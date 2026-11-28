@@ -670,6 +670,24 @@ impl Worker {
                 // Nothing is ready for this version yet: draw the previous
                 // colours, moved across the edits, instead of plain text.
                 result.push(provisional);
+            } else {
+                // A file just opened has neither a parse nor earlier colours. The
+                // generic highlighter reads one line at a time and needs no
+                // grammar, so the first frames are coloured by it, not drawn
+                // plain, until the parse replaces them.
+                let rules = generic::Rules::for_language(lang.definition());
+                result.push(WindowTokens {
+                    range: window.range.clone(),
+                    spans: generic::highlight(
+                        &request.source.text,
+                        &window.line,
+                        &window.range,
+                        &rules,
+                    )
+                    .into(),
+                    complete: false,
+                    freshness: Freshness::Provisional,
+                });
             }
         }
         let in_flight = state
@@ -902,6 +920,28 @@ mod tests {
         let plain = query(code, language::from_path(std::path::Path::new("a.txt")));
         assert_eq!(plain[0].spans.len(), 1);
         assert_eq!(plain[0].spans[0].class, None);
+    }
+
+    #[test]
+    fn a_file_just_opened_is_coloured_before_its_first_parse_is_ready() {
+        let worker = Worker::new(|_| {});
+        let buffer = TextBuffer::new("const a = 1; // c\n");
+        let stamp = DocumentStamp::new(FileId::new(1), 1, 0, &buffer);
+        let first = worker.query(
+            PaneId::new(1),
+            stamp,
+            Source::new(&buffer),
+            language::builtin("javascript"),
+            vec![Window {
+                line: 0..buffer.len(),
+                range: 0..buffer.len(),
+            }],
+        );
+        let classes: Vec<_> = first[0].spans.iter().map(|s| s.class).collect();
+        assert!(classes.contains(&Some(HighlightId::KEYWORD)), "{classes:?}");
+        assert!(classes.contains(&Some(HighlightId::COMMENT)), "{classes:?}");
+        assert!(!first[0].complete, "the parse has not answered yet");
+        assert!(matches!(first[0].freshness, Freshness::Provisional));
     }
 
     #[test]
