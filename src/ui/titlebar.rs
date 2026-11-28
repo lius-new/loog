@@ -295,6 +295,7 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
     );
     let open = project.menu_open;
     let initial = project.initial.to_string();
+    let has_name = !project.name.is_empty();
     let accessible = format!("Project {label}");
     let element = Element::new(move |cx| {
         let c = theme::c();
@@ -315,20 +316,22 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
         );
         let text_left = tile.right + 7.0;
         let chevron_left = rect.right - 8.0 - 12.0;
+        let mut tile_node = UiElement::panel(
+            UiId::new("titlebar.project.tile"),
+            tile,
+            VisualStyle::filled(c.accent).radius(4.0),
+        );
+        // With no folder open there is no initial to show: the tile is a plain block.
+        if has_name {
+            tile_node = tile_node.child(UiElement::text(
+                UiId::new("titlebar.project.initial"),
+                tile,
+                initial.clone(),
+                crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
+            ));
+        }
         UiElement::panel(cx.id, rect, fill)
-            .child(
-                UiElement::panel(
-                    UiId::new("titlebar.project.tile"),
-                    tile,
-                    VisualStyle::filled(c.accent).radius(4.0),
-                )
-                .child(UiElement::text(
-                    UiId::new("titlebar.project.initial"),
-                    tile,
-                    initial.clone(),
-                    crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
-                )),
-            )
+            .child(tile_node)
             .child(UiElement::text(
                 UiId::new("titlebar.project.name"),
                 UiRect::new(text_left, rect.top, chevron_left, rect.bottom),
@@ -729,6 +732,14 @@ mod tests {
         lists: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         menus: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) -> TitleBinding {
+        counting_in("loog", lists, menus)
+    }
+
+    fn counting_in(
+        project_name: &'static str,
+        lists: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        menus: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> TitleBinding {
         use std::sync::atomic::Ordering;
         TitleBinding::new(
             || TitleFrame {
@@ -737,8 +748,8 @@ mod tests {
                 restricted: None,
                 layout_open: false,
                 project: Project {
-                    name: "loog".into(),
-                    initial: 'L',
+                    name: project_name.into(),
+                    initial: if project_name.is_empty() { '·' } else { 'L' },
                     menu_open: false,
                 },
                 path: vec![
@@ -761,6 +772,31 @@ mod tests {
             || {},
             || {},
         )
+    }
+
+    #[test]
+    fn the_project_tile_shows_an_initial_only_when_a_folder_is_open() {
+        use lgui::application::AppView;
+        use lgui::core::{UiId, UiScale};
+        use lgui::session::UiSession;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+        let bar = UiRect::new(0.0, 0.0, 900.0, 36.0);
+        let has_initial = |name: &'static str| {
+            let binding = counting_in(
+                name,
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicUsize::new(0)),
+            );
+            let view: AppView = Arc::new(move |_| render(bar, binding.clone()));
+            let mut session = UiSession::new();
+            session.render_view(&view, bar, UiScale::ONE);
+            let tree = session.tree();
+            assert!(tree.node(&UiId::new("titlebar.project.tile")).is_some(), "the tile is drawn");
+            tree.node(&UiId::new("titlebar.project.initial")).is_some()
+        };
+        assert!(has_initial("loog"));
+        assert!(!has_initial(""), "no folder: a plain block, not a dot");
     }
 
     #[test]
