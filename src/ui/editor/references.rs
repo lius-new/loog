@@ -28,6 +28,8 @@ const TITLE_SIZE: f32 = 13.0;
 pub(crate) struct Info {
     /// The count in the key bar.
     pub note: String,
+    /// What the panel lists, in capitals, at the right of the header.
+    pub heading: &'static str,
     /// Whether typed keys go to the filter; it shows a caret then.
     pub focused: bool,
 }
@@ -173,7 +175,7 @@ pub(crate) fn render(
             card.right - 12.0,
             top + HEAD_H,
         ),
-        "REFERENCES",
+        view.references.as_ref().map_or("", |info| info.heading),
         kind,
     ));
     body = body.child(rule(card, top + HEAD_H - 1.0));
@@ -405,11 +407,14 @@ fn reference_row(
             break;
         }
         let inset = if in_symbol { 3.0 } else { 0.0 };
-        let wanted = tabs::measure(&piece, theme::UI_SIZE, 400);
+        let measure = |text: &str| {
+            tabs::with_trailing_spaces(text, |s| tabs::measure(s, theme::UI_SIZE, 400))
+        };
+        let wanted = measure(&piece);
         let room = limit - x - 2.0 * inset;
         let (piece, w) = if wanted > room {
             let cut = tabs::ellipsize(&piece, room.max(0.0), theme::UI_SIZE, 400);
-            let w = tabs::measure(&cut, theme::UI_SIZE, 400);
+            let w = measure(&cut);
             (cut, w)
         } else {
             (piece, wanted)
@@ -434,6 +439,23 @@ fn reference_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_at_the_end_of_a_piece_keep_their_width() {
+        // A text system that leaves trailing spaces out, as ours does.
+        let seven_per_character = |s: &str| {
+            if s.trim().is_empty() {
+                7.0 * s.len() as f32
+            } else {
+                7.0 * s.trim_end().len() as f32
+            }
+        };
+        let width = |s| tabs::with_trailing_spaces(s, seven_per_character);
+        assert_eq!(width("function"), 56.0);
+        assert_eq!(width("function "), 63.0);
+        assert_eq!(width("a  "), 21.0);
+        assert_eq!(width(""), 0.0);
+    }
 
     #[test]
     fn a_path_splits_into_folders_and_file() {

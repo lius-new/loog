@@ -1,7 +1,7 @@
 //! The commands that ask a server something and then do something with the
 //! answer: go to definition and its relatives, references, symbols.
 use super::navigate::{Place, display_resource};
-use super::popup::{Item, Kind, Payload, Popup};
+use super::popup::{Item, Kind, Listing, Payload, Popup};
 use super::{AppContext, AppState, Target, services, target};
 use crate::features::language_service::reply::{self, Location, Symbol};
 use crate::features::language_service::request::Feature;
@@ -189,24 +189,14 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
                     }
                 }
                 _ if same_document => {
-                    let mut items = location_items(app, &found, false);
-                    if matches!(pending.wanted, Wanted::Peek(_)) {
-                        for item in &mut items {
-                            if let Payload::Place(place) = &item.payload {
-                                item.payload = Payload::PeekPlace(place.clone());
-                            }
-                        }
-                    }
-                    app.editor.language.popup = Some(
-                        Popup::new(
-                            Kind::Locations,
-                            target.pane,
-                            target.stamp,
-                            Some(target.cursor),
-                            items,
-                        )
-                        .titled(format!("{} results", found.len())),
-                    );
+                    let listing = match feature {
+                        Feature::Declaration => Listing::Declarations,
+                        Feature::TypeDefinition => Listing::TypeDefinitions,
+                        Feature::Implementation => Listing::Implementations,
+                        _ => Listing::Definitions,
+                    };
+                    let peek = matches!(pending.wanted, Wanted::Peek(_));
+                    open_panel(app, &pending, &found, listing, peek, &mut effects);
                 }
                 _ => {}
             }
@@ -216,67 +206,14 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
             if found.is_empty() {
                 app.show_toast(why_nothing(pending.wanted, progress.failure.as_ref()));
             } else if same_document {
-                let mut uses: Vec<Found> = found
-                    .iter()
-                    .filter_map(|location| found_at(app, location))
-                    .collect();
-                uses.sort_by_key(|found| found.place.resource.clone());
-                let mut missing: Vec<Preview> = Vec::new();
-                for found in uses.iter().filter(|found| found.preview.is_empty()) {
-                    let Some(path) = found.place.resource.local_path() else {
-                        continue;
-                    };
-                    match missing.iter_mut().find(|want| want.path == path) {
-                        Some(want) => want.lines.push(found.line),
-                        None => missing.push(Preview {
-                            path: path.to_path_buf(),
-                            resource: found.place.resource.clone(),
-                            lines: vec![found.line],
-                        }),
-                    }
-                }
-                if !missing.is_empty() {
-                    effects.push(Effect::Previews(missing));
-                }
-                // One heading per file, carrying how many uses it holds, then its rows.
-                let mut grouped = Vec::new();
-                let mut at = 0;
-                while at < uses.len() {
-                    let resource = uses[at].place.resource.clone();
-                    let end = uses[at..]
-                        .iter()
-                        .position(|found| found.place.resource != resource)
-                        .map_or(uses.len(), |len| at + len);
-                    grouped.push(Item {
-                        label: display_resource(app, &resource),
-                        detail: (end - at).to_string(),
-                        badge: "▾",
-                        faint: false,
-                        payload: Payload::Group(resource),
-                    });
-                    grouped.extend(uses[at..end].iter().map(reference_item));
-                    at = end;
-                }
-                // The panel is headed by the symbol the uses are of, and opens where
-                // that word's hover card was.
-                let word = super::hover::word_at(&target.text, target.cursor);
-                let symbol = word
-                    .as_ref()
-                    .map(|range| target.text[range.clone()].to_owned())
-                    .unwrap_or_default();
-                let anchor = word.map_or(target.cursor, |range| range.start);
-                let mut panel = Popup::new(
-                    Kind::References,
-                    target.pane,
-                    target.stamp,
-                    Some(anchor),
-                    grouped,
-                )
-                .with_field()
-                .titled(symbol);
-                panel.resize(pending.rect.height());
-                panel.select(1);
-                app.editor.language.popup = Some(panel);
+                open_panel(
+                    app,
+                    &pending,
+                    &found,
+                    Listing::References,
+                    false,
+                    &mut effects,
+                );
             }
         }
         Wanted::DocumentSymbols => {
@@ -463,24 +400,87 @@ fn found_at(app: &AppState, location: &Location) -> Option<Found> {
     })
 }
 
-fn location_items(app: &AppState, found: &[Location], with_preview: bool) -> Vec<Item> {
-    found
+/// Opens the panel that lists `found`, grouped by file, where the hover card of
+/// the word under the caret was. References, definitions and the other lookups
+/// that lead to several places share it; with `peek` a chosen row opens a
+/// preview of the place instead of going there.
+fn open_panel(
+    app: &mut AppState,
+    pending: &Pending,
+    found: &[Location],
+    listing: Listing,
+    peek: bool,
+    effects: &mut Vec<Effect>,
+) {
+    let target = &pending.target;
+    let mut uses: Vec<Found> = found
         .iter()
-        .filter_map(|location| {
-            let at = found_at(app, location)?;
-            Some(Item {
-                label: format!("{}:{}", at.name, at.line + 1),
-                detail: if with_preview || !at.preview.is_empty() {
-                    at.preview
-                } else {
-                    String::new()
-                },
-                badge: "",
-                payload: Payload::Place(at.place),
-                faint: false,
-            })
-        })
-        .collect()
+        .filter_map(|location| found_at(app, location))
+        .collect();
+    uses.sort_by_key(|found| found.place.resource.clone());
+    let mut missing: Vec<Preview> = Vec::new();
+    for found in uses.iter().filter(|found| found.preview.is_empty()) {
+        let Some(path) = found.place.resource.local_path() else {
+            continue;
+        };
+        match missing.iter_mut().find(|want| want.path == path) {
+            Some(want) => want.lines.push(found.line),
+            None => missing.push(Preview {
+                path: path.to_path_buf(),
+                resource: found.place.resource.clone(),
+                lines: vec![found.line],
+            }),
+        }
+    }
+    if !missing.is_empty() {
+        effects.push(Effect::Previews(missing));
+    }
+    // One heading per file, carrying how many places it holds, then its rows.
+    let mut grouped = Vec::new();
+    let mut at = 0;
+    while at < uses.len() {
+        let resource = uses[at].place.resource.clone();
+        let end = uses[at..]
+            .iter()
+            .position(|found| found.place.resource != resource)
+            .map_or(uses.len(), |len| at + len);
+        grouped.push(Item {
+            label: display_resource(app, &resource),
+            detail: (end - at).to_string(),
+            badge: "▾",
+            faint: false,
+            payload: Payload::Group(resource),
+        });
+        grouped.extend(uses[at..end].iter().map(reference_item));
+        at = end;
+    }
+    if peek {
+        for item in &mut grouped {
+            if let Payload::Place(place) = &item.payload {
+                item.payload = Payload::PeekPlace(place.clone());
+            }
+        }
+    }
+    // The panel is headed by the word the places are of.
+    let word = super::hover::word_at(&target.text, target.cursor);
+    let symbol = word
+        .as_ref()
+        .map(|range| target.text[range.clone()].to_owned())
+        .unwrap_or_default();
+    let anchor = word.map_or(target.cursor, |range| range.start);
+    let mut panel = Popup::new(
+        Kind::References,
+        target.pane,
+        target.stamp,
+        Some(anchor),
+        grouped,
+    )
+    .with_field()
+    .with_listing(listing)
+    .titled(symbol);
+    panel.resize(pending.rect.height());
+    panel.select(1);
+    app.editor.language.popup = Some(panel);
 }
 
 /// A row of the references panel: the line's code as the label, so typing

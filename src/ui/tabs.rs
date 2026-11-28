@@ -108,6 +108,20 @@ pub(crate) fn measure_sans(s: &str, size: f32, weight: i32) -> f32 {
     measure_in(s, size, weight, false)
 }
 
+/// `measure` of `s` with the spaces at its end counted. The text system leaves
+/// them out of a line's width, so a piece of text that ends in a space would
+/// draw the next piece against it. The text of only spaces and the empty text
+/// are measured by their characters too.
+pub(crate) fn with_trailing_spaces(s: &str, measure: impl Fn(&str) -> f32) -> f32 {
+    let body = s.trim_end_matches(' ');
+    let spaces = s.len() - body.len();
+    let body_width = if body.is_empty() { 0.0 } else { measure(body) };
+    if spaces == 0 {
+        return body_width;
+    }
+    body_width + spaces as f32 * measure(" ")
+}
+
 fn measure_in(s: &str, size: f32, weight: i32, mono: bool) -> f32 {
     let style = (size.to_bits(), weight, mono);
     let cached = MEASURE_CACHE.with(|cache| {

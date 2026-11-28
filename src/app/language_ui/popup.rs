@@ -49,9 +49,49 @@ pub struct Item {
     pub faint: bool,
 }
 
+/// What the panel of places lists, which is what it calls them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listing {
+    References,
+    Definitions,
+    Declarations,
+    TypeDefinitions,
+    Implementations,
+}
+
+impl Listing {
+    /// The word at the right of the panel's header.
+    pub fn heading(self) -> &'static str {
+        match self {
+            Self::References => "REFERENCES",
+            Self::Definitions => "DEFINITIONS",
+            Self::Declarations => "DECLARATIONS",
+            Self::TypeDefinitions => "TYPE DEFINITIONS",
+            Self::Implementations => "IMPLEMENTATIONS",
+        }
+    }
+
+    /// What `count` of them are called, for the count in the key bar.
+    pub fn noun(self, count: usize) -> &'static str {
+        match (self, count == 1) {
+            (Self::References, true) => "reference",
+            (Self::References, false) => "references",
+            (Self::Definitions, true) => "definition",
+            (Self::Definitions, false) => "definitions",
+            (Self::Declarations, true) => "declaration",
+            (Self::Declarations, false) => "declarations",
+            (Self::TypeDefinitions, true) => "type definition",
+            (Self::TypeDefinitions, false) => "type definitions",
+            (Self::Implementations, true) => "implementation",
+            (Self::Implementations, false) => "implementations",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    Locations,
+    /// The panel of places: references, definitions and the other lookups that
+    /// lead to several places.
     References,
     DocumentSymbols,
     WorkspaceSymbols,
@@ -92,6 +132,8 @@ pub struct Popup {
     pub panel_focused: bool,
     /// Where the caret is in `query`, and what is selected.
     pub caret: Caret,
+    /// What a `Kind::References` panel lists.
+    pub listing: Listing,
     pub visible: usize,
     collapsed: std::collections::HashSet<loog_workspace_api::ResourceRef>,
 }
@@ -123,6 +165,7 @@ impl Popup {
             local_filter: true,
             panel_focused: true,
             caret: Caret::default(),
+            listing: Listing::References,
             visible: VISIBLE,
             collapsed: Default::default(),
         };
@@ -142,6 +185,11 @@ impl Popup {
         self.local_filter = false;
         self.empty = "Type the new name, then press Enter".to_owned();
         self.refilter();
+        self
+    }
+
+    pub fn with_listing(mut self, listing: Listing) -> Self {
+        self.listing = listing;
         self
     }
 
@@ -364,6 +412,7 @@ impl Popup {
             references: (self.kind == Kind::References).then(|| {
                 crate::ui::editor::references::Info {
                     note: self.references_note(),
+                    heading: self.listing.heading(),
                     focused: self.panel_focused,
                 }
             }),
@@ -379,11 +428,7 @@ impl Popup {
         };
         let total = (0..self.items.len()).filter(|at| is_use(*at)).count();
         let shown = self.shown.iter().filter(|(at, _)| is_use(*at)).count();
-        let noun = if total == 1 {
-            "reference"
-        } else {
-            "references"
-        };
+        let noun = self.listing.noun(total);
         if self.query.as_deref().is_some_and(|query| !query.is_empty()) {
             format!("{shown} of {total} {noun}")
         } else {
@@ -492,7 +537,7 @@ mod tests {
 
     fn popup(labels: &[&str]) -> Popup {
         Popup::new(
-            Kind::Locations,
+            Kind::DocumentSymbols,
             PaneId::new(1),
             DocumentStamp::new(
                 crate::domain::identity::FileId::new(1),
@@ -616,6 +661,28 @@ mod tests {
         assert_eq!(p.selected, 2, "the selection stays on its row");
         let labels: Vec<_> = p.items.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["b.rs", "", "let x = 1;"]);
+    }
+
+    #[test]
+    fn the_panel_names_what_it_lists_in_its_header_and_count() {
+        let path = std::path::PathBuf::from("a.rs");
+        let mut header = item("a.rs");
+        header.payload = Payload::Group(path.clone().into());
+        let mut row = item("use");
+        row.payload = Payload::Place(Place::bytes(path, 0..1));
+        let mut p = popup(&[]);
+        p.kind = Kind::References;
+        p.set_items(vec![header, row]);
+        let info = |p: &Popup| p.view().references.unwrap();
+        assert_eq!(
+            (info(&p).heading, info(&p).note.as_str()),
+            ("REFERENCES", "1 reference")
+        );
+        p.listing = Listing::TypeDefinitions;
+        assert_eq!(
+            (info(&p).heading, info(&p).note.as_str()),
+            ("TYPE DEFINITIONS", "1 type definition")
+        );
     }
 
     #[test]

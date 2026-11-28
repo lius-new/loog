@@ -19,11 +19,7 @@ const SIZE: f32 = theme::UI_SIZE;
 /// width at all; the text system reports a huge negative number for it, which
 /// would put a selection or the caret off screen when it starts at the left edge.
 fn width(text: &str) -> f32 {
-    if text.is_empty() {
-        0.0
-    } else {
-        tabs::measure_sans(text, SIZE, 400)
-    }
+    tabs::with_trailing_spaces(text, |s| tabs::measure_sans(s, SIZE, 400))
 }
 
 /// What to draw in `rect` (the area the text may use). `hint` stands in for
