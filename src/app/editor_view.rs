@@ -367,7 +367,9 @@ pub(crate) fn binding(
     let syntax_state = state.clone();
     Binding::new(
         move || {
-            let mut view = snapshot(reader.get(), read_git.get(), pane, rect);
+            let mut view = super::perf::stage("view.snapshot", || {
+                snapshot(reader.get(), read_git.get(), pane, rect)
+            });
             if let Some(document) = &view.document {
                 view.hover = reader
                     .get()
@@ -389,7 +391,9 @@ pub(crate) fn binding(
             }
             if let Some(document) = &view.document {
                 let app = reader.get();
-                view.popup = super::language_ui::popup_view(&app, pane, &document.stamp);
+                view.popup = super::perf::stage("view.popup", || {
+                    super::language_ui::popup_view(&app, pane, &document.stamp)
+                });
                 view.snippet_choices = super::language_ui::snippet_session::choice_view(&app, pane);
                 view.signature = super::language_ui::signature_view(&app, pane);
                 view.lightbulb = super::language_ui::lightbulb::for_view(&reader, &app, pane);
@@ -414,9 +418,11 @@ pub(crate) fn binding(
             }
             if let Some(document) = &view.document
                 && let Some(services) = reader.services().and_then(|r| r.language_services())
-                && let Some(found) = services
-                    .results(&document.meta.resource, &document.stamp)
-                    .diagnostics
+                && let Some(found) = super::perf::stage("view.diagnostics", || {
+                    services
+                        .results(&document.meta.resource, &document.stamp)
+                        .diagnostics
+                })
             {
                 view.diagnostics = found;
             }
@@ -707,13 +713,15 @@ pub(crate) fn binding(
                         .chunks
                         .query(&highlighter.worker, pane, document, windows)
                 } else {
-                    highlighter.worker.query(
-                        pane,
-                        document.stamp,
-                        crate::features::syntax::Source::new(&document.buffer),
-                        document.meta.lang.clone(),
-                        windows,
-                    )
+                    super::perf::stage("view.syntax-query", || {
+                        highlighter.worker.query(
+                            pane,
+                            document.stamp,
+                            crate::features::syntax::Source::new(&document.buffer),
+                            document.meta.lang.clone(),
+                            windows,
+                        )
+                    })
                 };
                 // The server's semantic tokens, when they describe exactly this text,
                 // are drawn over the syntax tree's classes.

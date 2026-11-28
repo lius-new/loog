@@ -244,20 +244,27 @@ pub(crate) fn observe(ctx: &AppContext, app: &mut AppState) {
         app.editor.language.popup = None;
     }
     let typed = app.editor.language.typed.take();
-    hover::observe(app);
-    link::observe(ctx, app);
-    peek::observe(app);
-    completion::observe(ctx, app, typed);
-    signature::observe(ctx, app, typed);
-    snippet_session::observe(app);
-    highlight::observe(ctx, app);
-    inlay::observe(ctx, app);
-    lightbulb::observe(ctx, app);
-    quickfix::observe(ctx, app);
-    outline::observe(ctx, app);
-    super::folding::observe(ctx, app);
-    super::editor_scrollbar::observe(ctx, app);
-    super::git_composer::observe(ctx, app);
+    use super::perf::stage;
+    stage("observe.hover", || hover::observe(app));
+    stage("observe.link", || link::observe(ctx, app));
+    stage("observe.peek", || peek::observe(app));
+    stage("observe.completion", || {
+        completion::observe(ctx, app, typed)
+    });
+    stage("observe.signature", || signature::observe(ctx, app, typed));
+    stage("observe.snippet", || snippet_session::observe(app));
+    stage("observe.highlight", || highlight::observe(ctx, app));
+    stage("observe.inlay", || inlay::observe(ctx, app));
+    stage("observe.lightbulb", || lightbulb::observe(ctx, app));
+    stage("observe.quickfix", || quickfix::observe(ctx, app));
+    stage("observe.outline", || outline::observe(ctx, app));
+    stage("observe.folding", || super::folding::observe(ctx, app));
+    stage("observe.scrollbar", || {
+        super::editor_scrollbar::observe(ctx, app)
+    });
+    stage("observe.git-composer", || {
+        super::git_composer::observe(ctx, app)
+    });
 }
 
 /// Ends what Escape ends: the hover card, the signature, a grown selection.
@@ -448,22 +455,23 @@ pub(crate) fn tick(state: &AppContext) {
     let mut changes = Vec::new();
     let mut proceed = None;
     state.try_update(|app| {
+        use super::perf::stage;
         app.editor.syntax_revision = app.editor.syntax_revision.wrapping_add(1);
-        hover::tick(app);
-        link::tick(app);
-        completion::tick(app);
-        signature::tick(app);
-        highlight::tick(app);
-        inlay::tick(app);
-        super::folding::tick(app);
-        lightbulb::tick(state, app);
-        quickfix::tick(state, app);
-        expand::tick(app);
-        effects = actions::tick(app);
-        changes = refactor::tick(app);
-        lists::tick(state, app);
-        outline::tick(state, app);
-        proceed = save::tick(state, app);
+        stage("tick.hover", || hover::tick(app));
+        stage("tick.link", || link::tick(app));
+        stage("tick.completion", || completion::tick(app));
+        stage("tick.signature", || signature::tick(app));
+        stage("tick.highlight", || highlight::tick(app));
+        stage("tick.inlay", || inlay::tick(app));
+        stage("tick.folding", || super::folding::tick(app));
+        stage("tick.lightbulb", || lightbulb::tick(state, app));
+        stage("tick.quickfix", || quickfix::tick(state, app));
+        stage("tick.expand", || expand::tick(app));
+        effects = stage("tick.actions", || actions::tick(app));
+        changes = stage("tick.refactor", || refactor::tick(app));
+        stage("tick.lists", || lists::tick(state, app));
+        stage("tick.outline", || outline::tick(state, app));
+        proceed = stage("tick.save", || save::tick(state, app));
         true
     });
     flush_files(state);

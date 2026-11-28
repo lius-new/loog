@@ -27,6 +27,9 @@ pub(crate) mod language_services;
 pub(crate) mod language_ui;
 pub(crate) mod log_panel;
 pub(crate) mod palette;
+pub(crate) mod perf;
+#[cfg(windows)]
+pub(crate) mod perf_stack;
 #[cfg(test)]
 mod phase0_baseline;
 mod presentation;

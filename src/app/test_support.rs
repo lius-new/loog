@@ -15,6 +15,47 @@ pub(crate) struct UiTasks(Arc<Mutex<Queue>>);
 struct Queue {
     sequence: u64,
     tasks: BTreeMap<u64, Task>,
+    /// Where each task was posted from, kept only while tracing is on.
+    origins: BTreeMap<u64, String>,
+}
+
+/// Names slow tasks and where they were posted from. Opt in, for latency probes.
+static TRACE_SLOW_TASKS_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Reports every task that takes at least `threshold` to run, with the application
+/// functions on the stack that posted it. Costs a stack capture per posted task.
+pub(crate) fn trace_slow_tasks(threshold: Duration) {
+    TRACE_SLOW_TASKS_MS.store(
+        threshold.as_millis().max(1) as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+fn origin() -> String {
+    let trace = std::backtrace::Backtrace::force_capture().to_string();
+    let mut names: Vec<String> = Vec::new();
+    for line in trace.lines() {
+        let line = line.trim();
+        let Some((_, name)) = line.split_once(": ") else {
+            continue;
+        };
+        if (name.starts_with("Loog::") || name.starts_with("loog::"))
+            && !name.contains("test_support")
+            && !name.contains("{{closure}}")
+        {
+            let name = name
+                .rsplit_once("::h")
+                .map_or(name, |(head, _)| head)
+                .to_owned();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if names.len() == 3 {
+            break;
+        }
+    }
+    names.join(" <- ")
 }
 
 impl UiTasks {
@@ -22,10 +63,15 @@ impl UiTasks {
         let queue = self.clone();
         lgui::ApplicationHandle::new(
             move |task| {
+                let traced = TRACE_SLOW_TASKS_MS.load(std::sync::atomic::Ordering::Relaxed) > 0;
+                let origin = traced.then(origin);
                 let mut queue = queue.0.lock().unwrap();
                 queue.sequence += 1;
                 let id = queue.sequence;
                 queue.tasks.insert(id, task);
+                if let Some(origin) = origin {
+                    queue.origins.insert(id, origin);
+                }
             },
             || {},
         )
@@ -36,9 +82,21 @@ impl UiTasks {
     }
 
     pub(crate) fn run(&self, id: u64) -> bool {
-        let task = self.0.lock().unwrap().tasks.remove(&id);
+        let (task, origin) = {
+            let mut queue = self.0.lock().unwrap();
+            (queue.tasks.remove(&id), queue.origins.remove(&id))
+        };
         if let Some(task) = task {
+            let started = std::time::Instant::now();
             task();
+            let limit = TRACE_SLOW_TASKS_MS.load(std::sync::atomic::Ordering::Relaxed);
+            if limit > 0 && started.elapsed().as_millis() as u64 >= limit {
+                println!(
+                    "[task] {:.1}ms posted by {}",
+                    started.elapsed().as_secs_f64() * 1000.0,
+                    origin.unwrap_or_default()
+                );
+            }
             true
         } else {
             false

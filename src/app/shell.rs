@@ -33,7 +33,9 @@ use crate::ui::{tabs, toast};
 
 pub fn app(cx: &mut RenderCx<'_, '_>) -> Element {
     // Pure caret composition frames keep the app's layout, text and hooks cached.
-    component(cx.viewport(), |cx, _| render_app(cx))
+    component(cx.viewport(), |cx, _| {
+        super::perf::stage("shell.render_app", || render_app(cx))
+    })
 }
 
 fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {

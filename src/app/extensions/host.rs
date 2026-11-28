@@ -131,6 +131,25 @@ impl Inner {
 
     fn apply(&self, app: &mut AppState, effects: Vec<Effect>) {
         for effect in effects {
+            let started = crate::app::perf::enabled().then(|| {
+                (
+                    std::time::Instant::now(),
+                    crate::app::perf::variant_of(&effect),
+                )
+            });
+            let timed = started;
+            self.apply_one(app, effect);
+            if let Some((started, name)) = timed {
+                crate::app::perf::record(
+                    std::borrow::Cow::Owned(format!("effect.{name}")),
+                    started.elapsed(),
+                );
+            }
+        }
+    }
+
+    fn apply_one(&self, app: &mut AppState, effect: Effect) {
+        {
             match effect {
                 Effect::ResourceBookmarks(bookmarks) => {
                     if app.explorer.resources.session == self.session {
@@ -139,7 +158,7 @@ impl Inner {
                 }
                 Effect::ResourceRoots(roots) => {
                     if app.explorer.resources.session != self.session {
-                        continue;
+                        return;
                     }
                     let added = roots
                         .iter()
@@ -317,7 +336,7 @@ impl Inner {
                     stamps,
                 } => {
                     let Some(weak) = self.self_ref.get().cloned() else {
-                        continue;
+                        return;
                     };
                     let context = self.context.clone();
                     self.application.post(move || {
@@ -387,7 +406,7 @@ impl Inner {
                     action,
                 } => {
                     let Some(weak) = self.self_ref.get().cloned() else {
-                        continue;
+                        return;
                     };
                     let context = self.context.clone();
                     self.application.post(move || {
@@ -1138,7 +1157,22 @@ impl ExtensionHost {
                 language_changed |= matches!(&event, Event::WorkspaceSubmissions { submissions, .. }
                     if submissions.iter().any(|item| matches!(item.command, loog_workspace_api::session::Command::ConfigureLanguageProviders { .. })));
                 context.update(|app| {
-                    let effects = inner.service.lock().unwrap().handle_event(app, event);
+                    let name = crate::app::perf::enabled().then(|| {
+                        std::borrow::Cow::Owned(format!(
+                            "event.{}",
+                            crate::app::perf::variant_of(&event)
+                        ))
+                    });
+                    let mut service = crate::app::perf::stage("event.service-lock", || {
+                        inner.service.lock().unwrap()
+                    });
+                    let effects = match name {
+                        Some(name) => crate::app::perf::stage_named(name, || {
+                            service.handle_event(app, event)
+                        }),
+                        None => service.handle_event(app, event),
+                    };
+                    drop(service);
                     // Results may arrive through any guest interface. Observe
                     // the effects rather than assuming the base provider event
                     // is the only delivery route that can complete a UI request.
@@ -1385,9 +1419,15 @@ impl ExtensionHost {
 
     /// Tell subscribed extensions about document changes this update made.
     pub(crate) fn observe(&self, app: &AppState) {
-        self.attach_language_hook();
-        let effects = self.inner.service.lock().unwrap().observe(app);
-        self.submit(effects);
+        crate::app::perf::stage("extensions.attach-hook", || self.attach_language_hook());
+        // The application thread waits here while another thread holds the service.
+        let mut service = crate::app::perf::stage("extensions.service-lock", || {
+            self.inner.service.lock().unwrap()
+        });
+        let effects =
+            crate::app::perf::stage("extensions.service-observe", || service.observe(app));
+        drop(service);
+        crate::app::perf::stage("extensions.submit", || self.submit(effects));
     }
 
     pub(super) fn start_language_resources(&self, app: &mut AppState) {

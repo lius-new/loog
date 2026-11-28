@@ -440,14 +440,16 @@ impl LanguageServices {
     pub fn request(&self, spec: RequestSpec) -> RequestHandle {
         let handle = RequestHandle::standalone();
         if let Some(source) = self.external.lock().unwrap().clone() {
-            let expected = source.expected(&spec);
+            let expected = crate::app::perf::stage("request.expected", || source.expected(&spec));
             if expected > 0 {
                 let sink = handle.expect_external(
                     expected,
                     spec.timeout
                         .unwrap_or(crate::features::providers::DEFAULT_TIMEOUT),
                 );
-                if let Some(cancel) = source.ask(spec, expected, sink) {
+                if let Some(cancel) =
+                    crate::app::perf::stage("request.ask", || source.ask(spec, expected, sink))
+                {
                     handle.on_cancel(cancel);
                 }
             }

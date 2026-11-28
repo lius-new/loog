@@ -125,6 +125,40 @@ pub(crate) fn install(state: &AppContext, runtime: &Arc<AppRuntime>, arguments: 
     state.update(|_| {});
 }
 
+/// Install real, already built extension packages (for example the user's own
+/// installed language server and its runtime), in the order given. `root` is the
+/// project folder that is trusted and opened. Used by the opt-in latency probes.
+pub(crate) fn install_packages(
+    state: &AppContext,
+    runtime: &Arc<AppRuntime>,
+    packages: &[PathBuf],
+    root: PathBuf,
+) {
+    let cache = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-real-package-cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    runtime.trust().set_workspace(std::slice::from_ref(&root));
+    runtime.trust().trust(&root).unwrap();
+    state.update(|app| {
+        app.explorer.model.add_root(
+            &crate::infrastructure::explorer_filesystem::ExplorerFilesystem,
+            root,
+        );
+    });
+    let host = crate::app::extensions::host::ExtensionHost::start(
+        state.clone(),
+        runtime.application().unwrap(),
+        cache,
+        runtime.trust().clone(),
+        None,
+    )
+    .unwrap();
+    for package in packages {
+        host.load_package(package).unwrap();
+    }
+    runtime.install_extensions(host);
+    state.update(|_| {});
+}
+
 pub(crate) fn saved(state: &AppContext, path: PathBuf, text: Arc<String>) {
     let app = state.get();
     let (file, document) = app

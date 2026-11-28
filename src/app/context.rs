@@ -16,6 +16,12 @@ impl AppContext {
             runtime: Weak::new(),
         }
     }
+    /// A copy of the application state. The framework's `State::get` clones its value
+    /// on every call, so a read costs as much as the state is big: what is in it
+    /// should be cheap to clone. Timed, to show what the reads of one update cost.
+    pub(crate) fn get(&self) -> AppState {
+        super::perf::stage("state.get", || self.model.get())
+    }
     pub(crate) fn with_runtime(mut self, runtime: &Arc<AppRuntime>) -> Self {
         self.runtime = Arc::downgrade(runtime);
         self
@@ -46,44 +52,58 @@ impl AppContext {
     /// Tells the language servers about document changes this update made.
     fn sync_document_services(&self, app: &AppState) {
         if let Some(services) = self.services().and_then(|r| r.language_services()) {
-            services.sync(app);
+            super::perf::stage("language-services.sync", || services.sync(app));
         }
         if let Some(markdown) = self.services().and_then(|r| r.markdown()) {
-            markdown.sync(app);
+            super::perf::stage("markdown.sync", || markdown.sync(app));
         }
         if let Some(extensions) = self.services().and_then(|r| r.extensions()) {
-            extensions.observe(app);
+            super::perf::stage("extensions.observe", || extensions.observe(app));
         }
     }
     pub(crate) fn update(&self, change: impl FnOnce(&mut AppState)) {
         self.model.update(|app| {
+            let started = std::time::Instant::now();
             let before = app.editor.pending_file.as_ref().map(|p| p.generation);
-            change(app);
-            self.sync_extension_resources(app);
-            super::markdown_view::sync_sources(app);
+            super::perf::stage("change", || change(app));
+            super::perf::stage("extension-resources", || self.sync_extension_resources(app));
+            super::perf::stage("markdown-sources", || {
+                super::markdown_view::sync_sources(app)
+            });
             app.editor
                 .markdown_views
                 .retain(|id, _| app.workspace.views.contains_key(id));
             super::image_preview::cleanup(app);
             self.invalidate_cancelled(before, app);
-            self.sync_trust(app);
+            super::perf::stage("trust", || self.sync_trust(app));
             self.sync_document_services(app);
-            super::language_ui::observe(self, app);
+            super::perf::stage("language-ui.observe", || {
+                super::language_ui::observe(self, app)
+            });
+            super::perf::finish("update", started.elapsed());
         });
     }
     pub(crate) fn try_update(&self, change: impl FnOnce(&mut AppState) -> bool) -> bool {
         self.model.try_update(|app| {
+            let started = std::time::Instant::now();
             let before = app.editor.pending_file.as_ref().map(|p| p.generation);
-            let changed = change(app);
-            let changed = self.sync_extension_resources(app) || changed;
+            let changed = super::perf::stage("change", || change(app));
+            let changed =
+                super::perf::stage("extension-resources", || self.sync_extension_resources(app))
+                    || changed;
             super::image_preview::cleanup(app);
             if changed {
-                super::markdown_view::sync_sources(app);
+                super::perf::stage("markdown-sources", || {
+                    super::markdown_view::sync_sources(app)
+                });
             }
             self.invalidate_cancelled(before, app);
-            self.sync_trust(app);
+            super::perf::stage("trust", || self.sync_trust(app));
             self.sync_document_services(app);
-            super::language_ui::observe(self, app);
+            super::perf::stage("language-ui.observe", || {
+                super::language_ui::observe(self, app)
+            });
+            super::perf::finish("try_update", started.elapsed());
             changed
         })
     }

@@ -175,6 +175,7 @@ impl AppRuntime {
     }
 
     pub(crate) fn set_application(&self, application: ApplicationHandle) {
+        super::perf::watch_for_blocking(application.clone());
         self.services.lock().unwrap().application = Some(application);
     }
 
