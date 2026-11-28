@@ -436,6 +436,9 @@ pub fn tick(app: &mut AppState) -> bool {
         }
         session.source = Some(part.instance);
         session.raw_help = Some(raw);
+        if let Some(shown) = &session.help {
+            keep_shown_markup(shown, &mut help);
+        }
         session.help = Some(help);
         session.revision = revision(app);
         app.editor.language.signature = Some(session);
@@ -443,6 +446,29 @@ pub fn tick(app: &mut AppState) -> bool {
         close(app);
     }
     true
+}
+
+/// Every answer carries its text as new markup, and a card reads its documentation
+/// afresh whenever the markup is a new one: it stays empty until the text is parsed
+/// again, so with every key the card lost its documentation for a frame or two and
+/// jumped in height. Where the answer says what the card already shows, the card
+/// keeps its markup.
+fn keep_shown_markup(shown: &SignatureHelp, answer: &mut SignatureHelp) {
+    for (index, signature) in answer.signatures.iter_mut().enumerate() {
+        let Some(old) = shown.signatures.get(index) else {
+            continue;
+        };
+        if signature.documentation == old.documentation {
+            signature.documentation = old.documentation.clone();
+        }
+        for (at, parameter) in signature.parameters.iter_mut().enumerate() {
+            if let Some(old) = old.parameters.get(at)
+                && parameter.documentation == old.documentation
+            {
+                parameter.documentation = old.documentation.clone();
+            }
+        }
+    }
 }
 
 pub fn close(app: &mut AppState) {
@@ -454,6 +480,58 @@ pub fn close(app: &mut AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_that_repeats_the_card_keeps_the_markup_the_card_has_read() {
+        use crate::features::language_service::reply::{Parameter, Signature};
+        let answer = |active: usize| SignatureHelp {
+            signatures: vec![Signature {
+                label: "log(a, b)".into(),
+                documentation: Some(Markup::markdown("Prints.")),
+                parameters: vec![Parameter {
+                    label: 4..5,
+                    documentation: Some(Markup::markdown("First.")),
+                }],
+                active_parameter: Some(active),
+            }],
+            active_signature: 0,
+            active_parameter: Some(active),
+        };
+        let shown = answer(0);
+        let mut next = answer(1);
+        assert_ne!(
+            next.signatures[0].documentation.as_ref().unwrap().identity,
+            shown.signatures[0].documentation.as_ref().unwrap().identity,
+            "a new answer brings new markup"
+        );
+        keep_shown_markup(&shown, &mut next);
+        let identity = |help: &SignatureHelp| {
+            let signature = &help.signatures[0];
+            (
+                signature.documentation.as_ref().unwrap().identity.clone(),
+                signature.parameters[0]
+                    .documentation
+                    .as_ref()
+                    .unwrap()
+                    .identity
+                    .clone(),
+            )
+        };
+        assert_eq!(identity(&next), identity(&shown));
+        assert_eq!(
+            next.active_parameter,
+            Some(1),
+            "what changed is still taken"
+        );
+        let mut changed = answer(1);
+        changed.signatures[0].documentation = Some(Markup::markdown("Different."));
+        let fresh = changed.signatures[0].documentation.clone();
+        keep_shown_markup(&shown, &mut changed);
+        assert_eq!(
+            changed.signatures[0].documentation, fresh,
+            "new text is kept"
+        );
+    }
 
     #[test]
     fn the_call_ends_at_its_closing_bracket() {
