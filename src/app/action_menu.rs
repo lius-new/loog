@@ -198,7 +198,7 @@ pub fn run(state: &AppContext, event: Event) {
 
 /// The row after an arrow key; the first arrow key picks the first row going down and the last
 /// going up.
-fn step(selected: Option<usize>, count: usize, down: bool) -> Option<usize> {
+pub(crate) fn step(selected: Option<usize>, count: usize, down: bool) -> Option<usize> {
     if count == 0 {
         return None;
     }

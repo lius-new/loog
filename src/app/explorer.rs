@@ -58,6 +58,51 @@ pub(crate) fn open_tree_file(
     open_tree_file_with(app, path, clicks, read_text_file)
 }
 
+/// Show a file in the tab that is active, in place of what the tab shows, and leave the tab
+/// as it is: a preview stays a preview and a kept tab stays kept. A file that already has a tab
+/// in the pane is switched to. Returns whether the editor should take focus.
+pub(crate) fn open_in_place(
+    app: &mut AppState,
+    path: PathBuf,
+    loader: Option<&crate::app::file_loading::FileLoader>,
+) -> bool {
+    use crate::app::workspace::OpenMode;
+    let pane = app.workspace.active_pane();
+    let Some(old) = app.workspace.pane(pane).and_then(|p| p.active()) else {
+        return open_tree_file(app, path, 1, loader);
+    };
+    let loaded = app
+        .workspace
+        .file_id_for_path(&path)
+        .filter(|id| app.workspace.open_error(*id).is_none());
+    let open_here = loaded.is_some_and(|id| {
+        app.workspace
+            .pane(pane)
+            .is_some_and(|p| p.items().iter().any(|v| app.workspace.view_document(*v) == Some(id)))
+    });
+    // The preview tab is what a new preview takes the place of; a file with a tab here is
+    // only switched to. Neither adds a tab.
+    if open_here || app.workspace.pane(pane).is_some_and(|p| p.is_preview(old)) {
+        return open_tree_file(app, path, 1, loader);
+    }
+    if loaded.is_none()
+        && crate::app::file_loading::request_replacing(
+            app,
+            path.clone(),
+            OpenMode::Permanent,
+            None,
+            Some(old),
+            loader,
+        )
+    {
+        return true;
+    }
+    // Read at once: the tab is opened beside the old one, and the old one then closes.
+    let focus = open_tree_file(app, path, 2, None);
+    crate::app::file_loading::finish_replacing(app, pane, old);
+    focus
+}
+
 fn open_tree_file_with(
     app: &mut AppState,
     path: PathBuf,

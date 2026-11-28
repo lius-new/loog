@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use lgui::core::{
     AnimProperty, AnimationBinding, CursorIcon, EventPolicy, IconStyle, LogicalKey, NamedKey,
-    SemanticRole, Semantics, UiElement, UiId,
+    SemanticRole, Semantics, UiElement, UiId, WheelUnit,
 };
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel};
 
@@ -24,6 +24,8 @@ const ROW_RADIUS: f32 = 5.0;
 const VEIL: f32 = 0.09;
 const TEXT_X: f32 = 10.0;
 const TILE: f32 = 18.0;
+/// The room a submenu chevron takes at a row's right edge.
+const CHEVRON: f32 = 20.0;
 
 /// Where the menu opens relative to the control that opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +46,8 @@ pub struct Item {
     pub label: String,
     /// An icon key, drawn where a project's tile would be.
     pub icon: Option<&'static str>,
+    /// What the icon is tinted with, in place of the row's own muted color.
+    pub icon_color: Option<Color>,
     pub tile: Option<Tile>,
     /// Quiet text at the right: a shortcut, or "current".
     pub hint: Option<String>,
@@ -52,6 +56,8 @@ pub struct Item {
     pub enabled: bool,
     /// Draw a rule above this row.
     pub rule_before: bool,
+    /// A chevron at the right: choosing the row opens another list beside this one.
+    pub submenu: bool,
 }
 
 impl Item {
@@ -59,11 +65,13 @@ impl Item {
         Self {
             label: label.into(),
             icon: None,
+            icon_color: None,
             tile: None,
             hint: None,
             warn: false,
             enabled: true,
             rule_before: false,
+            submenu: false,
         }
     }
 }
@@ -157,26 +165,32 @@ pub fn render(
         }
         let row = UiRect::new(card.left + PAD, y, card.right - PAD, y + ROW_H);
         y += ROW_H;
+        let choose = send.clone();
         menu = menu.child(row_element(
             row,
-            index,
+            index.to_string(),
             item,
             selected == Some(index),
-            send.clone(),
+            Arc::new(move || choose(Event::Select(index))),
+            None,
         ));
     }
     overlay.child(menu)
 }
 
+/// One row. `scope` tells it apart from the rows of other lists; `hover` is told when the
+/// pointer moves over it.
 fn row_element(
     row: UiRect,
-    index: usize,
+    scope: String,
     item: Item,
     selected: bool,
-    send: Arc<dyn Fn(Event) + Send + Sync>,
+    click: Arc<dyn Fn() + Send + Sync>,
+    hover: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Element {
     let name = item.label.clone();
     let enabled = item.enabled;
+    let scope_id = scope.clone();
     let element = Element::new(move |cx| {
         let palette = theme::c();
         // The hover fades in with the element's own animation, as the title bar buttons do;
@@ -196,7 +210,7 @@ fn row_element(
             ..VisualStyle::default()
         }
         .radius(ROW_RADIUS);
-        let id = |part: &str| UiId::owned(format!("chrome.action-menu.{index}.{part}"));
+        let id = |part: &str| UiId::owned(format!("chrome.action-menu.{scope_id}.{part}"));
         let middle = (row.top + row.bottom) / 2.0;
         let mut text_left = row.left + TEXT_X;
         let mut node = UiElement::panel(cx.id, row, fill);
@@ -231,6 +245,7 @@ fn row_element(
             );
             let color = match (enabled, lifted) {
                 (false, _) => palette.text_ghost,
+                _ if item.icon_color.is_some() => item.icon_color.unwrap_or(palette.text_muted),
                 (true, true) => palette.text_soft,
                 (true, false) => palette.text_muted,
             };
@@ -248,9 +263,16 @@ fn row_element(
         let hint_width = item.hint.as_ref().map_or(0.0, |hint| {
             crate::ui::tabs::measure(hint, theme::SMALL, 400) + 8.0
         });
+        // The chevron takes the right edge; a hint sits left of it.
+        let chevron_w = if item.submenu { CHEVRON } else { 0.0 };
         node = node.child(UiElement::text(
             id("label"),
-            UiRect::new(text_left, row.top, row.right - hint_width - 8.0, row.bottom),
+            UiRect::new(
+                text_left,
+                row.top,
+                row.right - chevron_w - hint_width - 8.0,
+                row.bottom,
+            ),
             item.label.clone(),
             theme::mono(label_color, theme::SMALL + 1.0),
         ));
@@ -265,35 +287,321 @@ fn row_element(
             node = node.child(UiElement::text(
                 id("hint"),
                 UiRect::new(
-                    row.right - hint_width - 8.0,
+                    row.right - chevron_w - hint_width - 8.0,
                     row.top,
-                    row.right - 8.0,
+                    row.right - chevron_w - 8.0,
                     row.bottom,
                 ),
                 hint.clone(),
                 theme::mono_right(color, theme::SMALL),
             ));
         }
+        if item.submenu {
+            let slot = UiRect::new(row.right - CHEVRON, middle - 6.0, row.right - 4.0, middle + 6.0);
+            node = node.child(
+                UiElement::icon(id("chevron"), slot, crate::ui::file_icons::CHEVRON_RIGHT_ICON)
+                    .icon_style(IconStyle::new(if lifted {
+                        palette.text_dim
+                    } else {
+                        palette.text_faint
+                    })),
+            );
+        }
         node
     })
-    .key(format!("chrome.action-menu.row.{index}"))
+    .key(format!("chrome.action-menu.row.{scope}"))
     .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
     .semantics(Semantics::new(SemanticRole::Button).name(name));
     if !enabled {
         return element;
     }
-    element
+    let element = element
         .event_policy(EventPolicy {
             focus: false,
             ..EventPolicy::INTERACTIVE
         })
         .cursor(CursorIcon::Pointer)
-        .on_click(move || send(Event::Select(index)))
+        .on_click(move || click());
+    match hover {
+        Some(hover) => element.on_pointer_move(move |_, _| hover()),
+        None => element,
+    }
+}
+
+/// One list of a cascading menu: the first opens under its control, each next one beside the
+/// row of the list before it that opened it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level {
+    /// Shared, so that drawing every frame does not copy a long list.
+    pub items: Arc<Vec<Item>>,
+    /// The row the arrow keys are on.
+    pub selected: Option<usize>,
+    /// The row whose list is open beside this one.
+    pub open: Option<usize>,
+    /// The first row shown, when the list is longer than the window has room for.
+    pub scroll: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CascadeEvent {
+    Close,
+    /// The pointer moved over a row.
+    Hover { level: usize, index: usize },
+    Select { level: usize, index: usize },
+    /// The wheel moved a list by this many rows (negative is up).
+    Scroll { level: usize, rows: isize },
+    Up,
+    Down,
+    /// Into the list of the row the keys are on.
+    Right,
+    /// Back out of the innermost list.
+    Left,
+    Accept,
+}
+
+/// How far a list keeps from the window's edge.
+const MARGIN: f32 = 8.0;
+/// How far a list opens over the edge of the one that opened it.
+const OVERLAP: f32 = 4.0;
+
+/// How many rows of `count` fit in the window.
+pub fn visible_rows(viewport: UiRect, count: usize) -> usize {
+    let room = ((viewport.height() - 2.0 * MARGIN - 2.0 * PAD) / ROW_H).floor();
+    count.min(room.max(1.0) as usize)
+}
+
+/// The first row to show so that `row` is shown, starting from `scroll`.
+pub fn scrolled_to(scroll: usize, row: usize, rows: usize, count: usize) -> usize {
+    let scroll = if row < scroll {
+        row
+    } else if row >= scroll + rows {
+        row + 1 - rows
+    } else {
+        scroll
+    };
+    scroll.min(count.saturating_sub(rows))
+}
+
+/// The rect of every list. The first is under `anchor` (above it when there is no room below);
+/// each next one opens beside the row that opened it, on the other side when the window ends.
+pub fn cascade_rects(viewport: UiRect, anchor: UiRect, levels: &[Level]) -> Vec<UiRect> {
+    let width = WIDTH.min(viewport.width() - 8.0).max(0.0);
+    let mut rects: Vec<UiRect> = Vec::with_capacity(levels.len());
+    for (depth, level) in levels.iter().enumerate() {
+        let rows = visible_rows(viewport, level.items.len());
+        let height = PAD * 2.0 + rows as f32 * ROW_H;
+        let bottom_limit = viewport.bottom - MARGIN;
+        let (x, y) = if depth == 0 {
+            let x = anchor.left.clamp(
+                viewport.left + 4.0,
+                (viewport.right - 4.0 - width).max(viewport.left + 4.0),
+            );
+            let below = anchor.bottom + 4.0;
+            let y = if below + height <= bottom_limit {
+                below
+            } else if anchor.top - 4.0 - height >= viewport.top + MARGIN {
+                anchor.top - 4.0 - height
+            } else {
+                below
+            };
+            (x, y)
+        } else {
+            let before = rects[depth - 1];
+            let open = levels[depth - 1].open.unwrap_or(0);
+            let shown = open.saturating_sub(levels[depth - 1].scroll);
+            let row_top = before.top + PAD + shown as f32 * ROW_H;
+            let right = before.right - OVERLAP;
+            let x = if right + width <= viewport.right - 4.0 {
+                right
+            } else {
+                (before.left + OVERLAP - width).max(viewport.left + 4.0)
+            };
+            (x, row_top - PAD)
+        };
+        let y = y.min(bottom_limit - height).max(viewport.top + MARGIN.min(4.0));
+        rects.push(UiRect::new(x, y, x + width, y + height));
+    }
+    rects
+}
+
+/// The cascading menu: every list of `levels`, each with its own scroll.
+pub fn render_cascade(
+    viewport: UiRect,
+    anchor: UiRect,
+    levels: Vec<Level>,
+    send: Arc<dyn Fn(CascadeEvent) + Send + Sync>,
+) -> Element {
+    let rects = cascade_rects(viewport, anchor, &levels);
+    let close = send.clone();
+    let outside = send.clone();
+    let key = send.clone();
+    let overlay = Element::new(move |cx| {
+        UiElement::panel(UiId::new(FOCUS_ID), viewport, VisualStyle::default())
+            .children(cx.children)
+    })
+    .event_policy(EventPolicy::INTERACTIVE)
+    .focus_scope()
+    .on_close_requested(move |_| close(CascadeEvent::Close))
+    .on_pointer_down_with_button(move |cx, _, _| {
+        outside(CascadeEvent::Close);
+        cx.stop_propagation();
+    })
+    .on_key_down(move |cx, event| {
+        if let LogicalKey::Named(named) = event.key {
+            match named {
+                NamedKey::ArrowUp => key(CascadeEvent::Up),
+                NamedKey::ArrowDown => key(CascadeEvent::Down),
+                NamedKey::ArrowRight => key(CascadeEvent::Right),
+                NamedKey::ArrowLeft => key(CascadeEvent::Left),
+                NamedKey::Enter => key(CascadeEvent::Accept),
+                _ => {}
+            }
+        }
+        cx.prevent_default();
+        cx.stop_propagation();
+    });
+    let palette = theme::c();
+    let mut root = overlay;
+    for (depth, (level, card)) in levels.into_iter().zip(rects).enumerate() {
+        let wheel = send.clone();
+        let mut menu = theme::bordered(card, palette.surface, palette.border, CARD_RADIUS, 1.0)
+            .key(format!("chrome.action-menu.card.{depth}"))
+            .shadow(
+                ShadowStyle::new(Color::BLACK)
+                    .alpha(palette.shadow_alpha)
+                    .offset(0.0, 6.0)
+                    .blur(14.0),
+            )
+            .event_policy(EventPolicy {
+                focus: false,
+                ..EventPolicy::INTERACTIVE
+            })
+            // A press inside a list is not a press outside every list.
+            .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
+            .on_wheel(move |cx, delta| {
+                let rows = match delta.unit {
+                    WheelUnit::Lines => delta.y.round() as isize,
+                    WheelUnit::Pixels => (delta.y / ROW_H).round() as isize,
+                };
+                if rows != 0 {
+                    wheel(CascadeEvent::Scroll {
+                        level: depth,
+                        rows: -rows,
+                    });
+                }
+                cx.stop_propagation();
+            });
+        let rows = visible_rows(viewport, level.items.len());
+        let mut y = card.top + PAD;
+        for (index, item) in level.items.iter().enumerate().skip(level.scroll).take(rows) {
+            let row = UiRect::new(card.left + PAD, y, card.right - PAD, y + ROW_H);
+            y += ROW_H;
+            let (choose, over) = (send.clone(), send.clone());
+            menu = menu.child(row_element(
+                row,
+                format!("{depth}.{index}"),
+                item.clone(),
+                level.selected == Some(index) || level.open == Some(index),
+                Arc::new(move || choose(CascadeEvent::Select { level: depth, index })),
+                Some(Arc::new(move || over(CascadeEvent::Hover { level: depth, index }))),
+            ));
+        }
+        root = root.child(menu);
+    }
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn level(count: usize, open: Option<usize>, scroll: usize) -> Level {
+        Level {
+            items: Arc::new((0..count).map(|n| Item::new(format!("row {n}"))).collect()),
+            selected: None,
+            open,
+            scroll,
+        }
+    }
+
+    #[test]
+    fn the_next_list_opens_beside_the_row_that_opened_it() {
+        let viewport = UiRect::new(0.0, 0.0, 1000.0, 700.0);
+        let anchor = UiRect::new(100.0, 0.0, 180.0, 30.0);
+        let levels = [level(10, Some(3), 0), level(5, None, 0)];
+        let rects = cascade_rects(viewport, anchor, &levels);
+        assert_eq!(rects.len(), 2);
+        assert!(rects[0].top > anchor.bottom, "under the control");
+        assert!(rects[1].left < rects[0].right && rects[1].left > rects[0].left + 100.0);
+        // Its first row is level with the row that opened it.
+        assert_eq!(rects[1].top, rects[0].top + 3.0 * ROW_H);
+    }
+
+    #[test]
+    fn the_next_list_goes_to_the_left_where_the_window_ends() {
+        let viewport = UiRect::new(0.0, 0.0, 600.0, 700.0);
+        let anchor = UiRect::new(400.0, 0.0, 480.0, 30.0);
+        let rects = cascade_rects(viewport, anchor, &[level(4, Some(0), 0), level(4, None, 0)]);
+        assert!(rects[1].right <= rects[0].left + OVERLAP + 0.5);
+        assert!(rects[1].left >= viewport.left);
+    }
+
+    #[test]
+    fn a_long_list_is_cut_to_the_window_and_keeps_inside_it() {
+        let viewport = UiRect::new(0.0, 0.0, 800.0, 300.0);
+        let anchor = UiRect::new(10.0, 0.0, 60.0, 30.0);
+        let rects = cascade_rects(viewport, anchor, &[level(200, None, 0)]);
+        assert!(rects[0].bottom <= viewport.bottom - MARGIN + 0.5);
+        assert!(rects[0].height() < 200.0 * ROW_H);
+        assert_eq!(visible_rows(viewport, 3), 3);
+        assert!(visible_rows(viewport, 200) < 200);
+    }
+
+    #[test]
+    fn a_scrolled_list_opens_the_next_beside_the_row_as_drawn() {
+        let viewport = UiRect::new(0.0, 0.0, 1000.0, 300.0);
+        let anchor = UiRect::new(10.0, 0.0, 60.0, 30.0);
+        let first = level(100, Some(12), 10);
+        let rects = cascade_rects(viewport, anchor, &[first, level(2, None, 0)]);
+        // Row 12 is the third row shown; the next list is cut off from the bottom edge only.
+        let wanted = rects[0].top + 2.0 * ROW_H;
+        assert!(rects[1].top <= wanted + 0.5 || rects[1].bottom >= viewport.bottom - MARGIN - 0.5);
+    }
+
+    #[test]
+    fn every_list_is_drawn_with_only_the_rows_in_its_window() {
+        let viewport = UiRect::new(0.0, 0.0, 1000.0, 300.0);
+        let anchor = UiRect::new(10.0, 0.0, 60.0, 30.0);
+        let mut first = level(100, Some(2), 40);
+        Arc::make_mut(&mut first.items)[2].submenu = true;
+        let levels = vec![first, level(3, None, 0)];
+        let shown = visible_rows(viewport, 100);
+        let ui: lgui::application::AppView = Arc::new(move |_| {
+            render_cascade(viewport, anchor, levels.clone(), Arc::new(|_| {}))
+        });
+        let mut session = lgui::session::UiSession::new();
+        session.render_view(&ui, viewport, lgui::core::UiScale::ONE);
+        let labels: Vec<String> = session
+            .tree()
+            .nodes()
+            .iter()
+            .filter_map(|node| node.text.as_deref().map(str::to_owned))
+            .collect();
+        // The first list shows rows 40.. and the second all three of its rows.
+        assert!(labels.contains(&"row 40".to_owned()), "{labels:?}");
+        assert!(!labels.contains(&"row 39".to_owned()));
+        assert!(labels.contains(&format!("row {}", 40 + shown - 1)));
+        assert!(!labels.contains(&format!("row {}", 40 + shown)));
+        assert_eq!(labels.iter().filter(|label| label.as_str() == "row 0").count(), 1);
+    }
+
+    #[test]
+    fn scrolling_to_a_row_shows_it_and_never_runs_past_the_end() {
+        assert_eq!(scrolled_to(0, 2, 5, 20), 0);
+        assert_eq!(scrolled_to(0, 7, 5, 20), 3);
+        assert_eq!(scrolled_to(6, 2, 5, 20), 2);
+        assert_eq!(scrolled_to(18, 19, 5, 20), 15);
+    }
 
     #[test]
     fn the_card_grows_with_rows_and_rules() {

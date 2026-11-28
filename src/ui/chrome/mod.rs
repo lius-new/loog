@@ -66,14 +66,25 @@ pub struct Project {
     pub initial: char,
     pub menu_open: bool,
 }
+/// What a part of the title bar's path stands for, and so what clicking it lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PathTarget {
+    /// A folder of the path: what is in it.
+    Folder(PathBuf),
+    /// The file: what is in its folder.
+    File(PathBuf),
+    /// A symbol of the file: the symbols of the file.
+    Symbol,
+}
+
 /// One part of the active file's path, or, after the file, of the symbols the
 /// caret is inside.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathSegment {
     pub label: String,
-    /// The folder a click shows in the file tree; none for the file itself and
-    /// for a symbol.
-    pub folder: Option<PathBuf>,
+    /// What a click lists; none for a part that stands for nothing, such as the
+    /// ellipsis that folds symbols.
+    pub target: Option<PathTarget>,
     /// A symbol of the file, not a part of its path.
     pub symbol: bool,
 }
@@ -89,7 +100,7 @@ pub struct Restricted {
 pub struct TitleBinding {
     read: Arc<dyn Fn() -> TitleFrame + Send + Sync>,
     open_project: Arc<dyn Fn() + Send + Sync>,
-    reveal: Arc<dyn Fn(PathBuf) + Send + Sync>,
+    open_path_menu: Arc<dyn Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync>,
     update: Arc<dyn Fn() -> bool + Send + Sync>,
     open_layout: Arc<dyn Fn() + Send + Sync>,
     review_trust: Arc<dyn Fn() + Send + Sync>,
@@ -98,7 +109,7 @@ impl TitleBinding {
     pub fn new(
         read: impl Fn() -> TitleFrame + Send + Sync + 'static,
         open_project: impl Fn() + Send + Sync + 'static,
-        reveal: impl Fn(PathBuf) + Send + Sync + 'static,
+        open_path_menu: impl Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync + 'static,
         update: impl Fn() -> bool + Send + Sync + 'static,
         open_layout: impl Fn() + Send + Sync + 'static,
         review_trust: impl Fn() + Send + Sync + 'static,
@@ -106,7 +117,7 @@ impl TitleBinding {
         Self {
             read: Arc::new(read),
             open_project: Arc::new(open_project),
-            reveal: Arc::new(reveal),
+            open_path_menu: Arc::new(open_path_menu),
             update: Arc::new(update),
             open_layout: Arc::new(open_layout),
             review_trust: Arc::new(review_trust),
@@ -126,9 +137,9 @@ impl TitleBinding {
     pub fn open_project(&self) {
         (self.open_project)();
     }
-    /// Show a folder of the active file's path in the file tree.
-    pub fn reveal(&self, folder: PathBuf) {
-        (self.reveal)(folder);
+    /// Open the list that clicking a part of the path shows, under that part at `rect`.
+    pub fn open_path_menu(&self, target: PathTarget, rect: lgui::prelude::UiRect) {
+        (self.open_path_menu)(target, rect);
     }
     /// Run the update button's action; true asks to close the window so the
     /// installer can run.

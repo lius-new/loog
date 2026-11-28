@@ -2,13 +2,13 @@
 use crate::app::context::AppContext;
 use crate::app::terminal_binding::TerminalStore;
 use crate::ui::chrome::{
-    HomeBinding, HomeCommand, HomeFrame, PathSegment, Project, TitleBinding, TitleFrame,
+    HomeBinding, HomeCommand, HomeFrame, PathSegment, PathTarget, Project, TitleBinding, TitleFrame,
 };
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};
 
 pub fn title_binding(state: &AppContext) -> TitleBinding {
-    let (reader, writer, revealer, updater, toggler, reviewer) = (
+    let (reader, writer, opener, updater, toggler, reviewer) = (
         state.clone(),
         state.clone(),
         state.clone(),
@@ -37,7 +37,7 @@ pub fn title_binding(state: &AppContext) -> TitleBinding {
                 crate::app::action_menu::toggle(app, crate::app::action_menu::Kind::Project)
             })
         },
-        move |folder| crate::app::explorer::reveal_folder(&revealer, &folder),
+        move |target, anchor| crate::app::path_menu::open(&opener, target, anchor),
         move || crate::app::update::activate(&updater),
         move || crate::app::layout_visibility::open(&toggler),
         move || crate::app::trust_prompt::review(&reviewer),
@@ -68,14 +68,14 @@ fn title_context(app: &crate::app::state::AppState) -> (Project, Vec<PathSegment
             if index + 1 == parts.len() {
                 path.push(PathSegment {
                     label,
-                    folder: None,
+                    target: Some(PathTarget::File(file.clone())),
                     symbol: false,
                 });
             } else {
                 folder.push(part);
                 path.push(PathSegment {
                     label,
-                    folder: Some(folder.clone()),
+                    target: Some(PathTarget::Folder(folder.clone())),
                     symbol: false,
                 });
             }
@@ -86,7 +86,7 @@ fn title_context(app: &crate::app::state::AppState) -> (Project, Vec<PathSegment
                 .into_iter()
                 .map(|label| PathSegment {
                     label: shorten(label),
-                    folder: None,
+                    target: Some(PathTarget::Symbol),
                     symbol: true,
                 }),
         );

@@ -1823,7 +1823,10 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     let chrome_menu_focus = cx.focus_handle(UiId::new(crate::ui::action_menu::FOCUS_ID));
     crate::ui::hold_focus(
         cx,
-        s.chrome.menu.map(|open| open.restore_terminal),
+        s.chrome
+            .menu
+            .map(|open| open.restore_terminal)
+            .or(s.chrome.path_menu.as_ref().map(|menu| menu.restore_terminal)),
         chrome_menu_focus,
         terminal_focus.clone(),
         editor_focus.clone(),
@@ -1863,6 +1866,18 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             super::action_menu::items(&state, &s, open.kind),
             open.selected,
             std::sync::Arc::new(move |event| super::action_menu::run(&menu_state, event)),
+        ));
+    }
+    // The lists a part of the title bar's path opened, side by side.
+    if let Some(menu) = &s.chrome.path_menu {
+        let menu_state = state.clone();
+        root = root.child(crate::ui::action_menu::render_cascade(
+            vp,
+            menu.anchor,
+            menu.levels(vp),
+            std::sync::Arc::new(move |event| {
+                super::path_menu::run(&menu_state, event, vp, code_rect)
+            }),
         ));
     }
     let editing_focus = cx.focus_handle(UiId::new(crate::ui::editing_menu::FOCUS_ID));

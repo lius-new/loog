@@ -13,7 +13,7 @@ use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 use crate::features::update::{Indicator, Stage};
 use crate::ui::git::badge::{BADGE_H, BADGE_ICON, BADGE_PAD, ICON_GAP, TEXT_MARGIN, measure};
 
-use crate::ui::chrome::{PathSegment, Project, Restricted, TitleBinding};
+use crate::ui::chrome::{PathSegment, PathTarget, Project, Restricted, TitleBinding};
 use crate::ui::theme;
 
 /// Windows 11 caption close-button red, the same in light and dark themes.
@@ -394,7 +394,7 @@ fn fit_path(segments: Vec<PathSegment>, budget: f32) -> Vec<PathSegment> {
         } else {
             std::iter::once(PathSegment {
                 label: "…".to_owned(),
-                folder: path[hidden - 1].folder.clone(),
+                target: path[hidden - 1].target.clone(),
                 symbol: false,
             })
             .chain(path[hidden..].iter().cloned())
@@ -418,7 +418,7 @@ fn fit_path(segments: Vec<PathSegment>, budget: f32) -> Vec<PathSegment> {
             .cloned()
             .chain(std::iter::once(PathSegment {
                 label: "…".to_owned(),
-                folder: None,
+                target: None,
                 symbol: true,
             }))
             .chain(symbols[hidden..].iter().cloned())
@@ -430,8 +430,8 @@ fn fit_path(segments: Vec<PathSegment>, budget: f32) -> Vec<PathSegment> {
     base.into_iter().chain(symbols.iter().cloned()).collect()
 }
 
-/// The active file's path as plain text. Folders show a fill on hover and show themselves in
-/// the file tree when clicked; the file has no fill, and neither has any part at rest.
+/// The active file's path, then the symbols the caret is in. A part that lists something shows a
+/// fill on hover and opens that list under itself when clicked; no part has a fill at rest.
 fn path_elements(
     bar: UiRect,
     left: f32,
@@ -465,7 +465,7 @@ fn path_elements(
         let rect = UiRect::new(x, top, x + width, top + 20.0);
         x += width;
         let label = segment.label;
-        let Some(folder) = segment.folder else {
+        let Some(target) = segment.target else {
             elements.push(
                 text(
                     UiRect::new(rect.left + SEGMENT_PAD, bar.top, rect.right, bar.bottom),
@@ -476,8 +476,14 @@ fn path_elements(
             );
             continue;
         };
-        let reveal = state.clone();
-        let name = format!("Show {label} in the file tree");
+        let opener = state.clone();
+        // The list opens under the whole bar, as the project menu does.
+        let under = UiRect::new(rect.left, bar.top, rect.right, bar.bottom);
+        let name = match &target {
+            PathTarget::Folder(_) => format!("Show what is in {label}"),
+            PathTarget::File(_) => format!("Show the files next to {label}"),
+            PathTarget::Symbol => format!("Show the symbols of the file, from {label}"),
+        };
         elements.push(
             Element::new(move |cx| {
                 let c = theme::c();
@@ -505,7 +511,7 @@ fn path_elements(
             .semantics(Semantics::new(SemanticRole::Button).name(name))
             .event_policy(EventPolicy::INTERACTIVE)
             .cursor(CursorIcon::Pointer)
-            .on_click(move |_: &mut UiEventContext| reveal.reveal(folder.clone())),
+            .on_click(move |_: &mut UiEventContext| opener.open_path_menu(target.clone(), under)),
         );
     }
     elements
@@ -647,7 +653,7 @@ mod tests {
     fn part(label: &str, symbol: bool) -> PathSegment {
         PathSegment {
             label: label.to_owned(),
-            folder: (!symbol && label != "file.rs").then(|| label.into()),
+            target: (!symbol).then(|| PathTarget::Folder(label.into())),
             symbol,
         }
     }

@@ -83,6 +83,8 @@ pub struct ChromeState {
     pub trust_review: Option<std::path::PathBuf>,
     /// The project or manage menu, opened from the title bar or the status bar.
     pub menu: Option<crate::app::action_menu::Open>,
+    /// The list a part of the title bar's path opened.
+    pub path_menu: Option<crate::app::path_menu::PathMenu>,
 }
 
 impl ChromeState {

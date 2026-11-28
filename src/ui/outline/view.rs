@@ -520,7 +520,7 @@ fn kind_badge(layer: &str, index: usize, kind: Kind, rect: UiRect) -> Element {
 }
 
 /// The icon key and highlight class whose color tints a kind.
-fn kind_style(kind: Kind) -> (&'static str, HighlightId) {
+pub(crate) fn kind_style(kind: Kind) -> (&'static str, HighlightId) {
     match kind {
         Kind::Class => ("symbol-class", HighlightId::TYPE),
         Kind::Struct => ("symbol-struct", HighlightId::TYPE),

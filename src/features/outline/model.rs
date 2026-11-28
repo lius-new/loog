@@ -169,6 +169,11 @@ impl Outline {
         self.nodes.is_empty()
     }
 
+    /// The top-level symbols, in document order.
+    pub fn roots(&self) -> &[usize] {
+        &self.roots
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }

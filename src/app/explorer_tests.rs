@@ -608,3 +608,95 @@ fn toggling_a_directory_ends_a_pending_reveal() {
     assert_eq!(app.explorer.ui.reveal, None);
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Three small files in a fresh folder: `a.txt`, `b.txt` and `c.txt`.
+fn in_place_files(name: &str) -> (PathBuf, [PathBuf; 3]) {
+    let root = close_test_directory(name);
+    let paths = ["a.txt", "b.txt", "c.txt"].map(|file| {
+        let path = root.join(file);
+        fs::write(&path, file).unwrap();
+        path
+    });
+    (root, paths)
+}
+
+fn tab_paths(app: &AppState) -> Vec<PathBuf> {
+    app.workspace
+        .active_items()
+        .iter()
+        .filter_map(|view| app.workspace.view_document(*view))
+        .filter_map(|id| app.workspace.meta(id)?.local_path().map(Path::to_path_buf))
+        .collect()
+}
+
+#[test]
+fn a_file_chosen_from_the_path_takes_the_place_of_a_kept_tab_and_the_tab_stays_kept() {
+    let (root, [a, b, c]) = in_place_files("in-place-kept");
+    let mut app = AppState::new();
+    open_tree_file(&mut app, a.clone(), 2, None);
+    open_tree_file(&mut app, c.clone(), 2, None);
+    // Back to `a`: it sits first, with `c` after it.
+    let first = app.workspace.active_items()[0];
+    let pane = app.workspace.active_pane();
+    app.workspace.activate(pane, first);
+    open_in_place(&mut app, b.clone(), None);
+    assert_eq!(tab_paths(&app), [b.clone(), c], "b is where a was");
+    assert_eq!(app.workspace.active_path(), Some(b.as_path()));
+    let active = app.workspace.active().unwrap();
+    assert!(
+        !app.workspace.pane(pane).unwrap().is_preview(active),
+        "a kept tab stays kept"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_file_chosen_from_the_path_takes_the_place_of_a_preview_and_stays_a_preview() {
+    let (root, [a, b, _]) = in_place_files("in-place-preview");
+    let mut app = AppState::new();
+    open_tree_file(&mut app, a.clone(), 1, None);
+    let pane = app.workspace.active_pane();
+    assert!(app.workspace.pane(pane).unwrap().is_preview(app.workspace.active().unwrap()));
+    open_in_place(&mut app, b.clone(), None);
+    assert_eq!(tab_paths(&app), [b.clone()]);
+    assert!(
+        app.workspace
+            .pane(pane)
+            .unwrap()
+            .is_preview(app.workspace.active().unwrap()),
+        "a preview stays a preview"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_file_that_has_a_tab_in_the_pane_is_switched_to_and_no_tab_is_added_or_changed() {
+    let (root, [a, b, _]) = in_place_files("in-place-open");
+    let mut app = AppState::new();
+    open_tree_file(&mut app, a.clone(), 2, None);
+    open_tree_file(&mut app, b.clone(), 2, None);
+    let pane = app.workspace.active_pane();
+    let first = app.workspace.active_items()[0];
+    app.workspace.activate(pane, first);
+    open_in_place(&mut app, b.clone(), None);
+    assert_eq!(tab_paths(&app), [a, b.clone()], "the same two tabs");
+    assert_eq!(app.workspace.active_path(), Some(b.as_path()));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unsaved_changes_are_asked_about_before_the_old_file_goes() {
+    let root = close_test_directory("in-place-dirty");
+    let b = root.join("b.txt");
+    fs::write(&b, "b").unwrap();
+    let mut app = AppState::new();
+    let a = root.join("a.txt");
+    dirty_test_file(&mut app, a.clone(), "disk", " edited");
+    open_in_place(&mut app, b.clone(), None);
+    // The edited file stays until the person has decided; the question is the one a tab shows.
+    assert!(app.editor.close_request.is_some());
+    assert_eq!(tab_paths(&app), [a.clone(), b.clone()]);
+    crate::app::workspace_commands::discard_close_request_in(&mut app);
+    assert_eq!(tab_paths(&app), [b.clone()], "once discarded, b is where a was");
+    fs::remove_dir_all(root).unwrap();
+}

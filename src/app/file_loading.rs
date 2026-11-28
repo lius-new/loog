@@ -28,6 +28,8 @@ pub struct PendingFile {
     origin_pane: PaneId,
     folders: Vec<PathBuf>,
     remaining: Vec<PathBuf>,
+    /// The tab this file takes the place of once it is open.
+    pub replaces: Option<ViewId>,
 }
 
 #[derive(Clone)]
@@ -110,6 +112,18 @@ pub fn request(
     drop: Option<TabDrop>,
     loader: Option<&FileLoader>,
 ) -> bool {
+    request_replacing(app, path, mode, drop, None, loader)
+}
+
+/// Like `request`, and once the file is open it takes the place of `replaces`.
+pub fn request_replacing(
+    app: &mut AppState,
+    path: PathBuf,
+    mode: OpenMode,
+    drop: Option<TabDrop>,
+    replaces: Option<ViewId>,
+    loader: Option<&FileLoader>,
+) -> bool {
     let Some(loader) = loader else {
         return false;
     };
@@ -152,6 +166,7 @@ pub fn request(
         origin_pane,
         folders: app.explorer.model.roots().to_vec(),
         remaining: Vec::new(),
+        replaces,
     };
     app.editor.pending_file = Some(pending.clone());
     if !loader.worker.send_work(pending.clone()) {
@@ -196,6 +211,24 @@ pub(crate) fn request_files(
         }
     }
     true
+}
+
+/// The file that was just opened (the active tab) goes next to `old`, which then closes, so
+/// that the new file ends up where `old` was. A tab with changes nobody has decided on is
+/// asked about, as when it is closed from its tab, and stays until that is answered.
+pub(crate) fn finish_replacing(app: &mut AppState, pane: PaneId, old: ViewId) {
+    let Some(new) = app.workspace.active().filter(|new| *new != old) else {
+        return;
+    };
+    let Some(index) = app
+        .workspace
+        .pane(pane)
+        .and_then(|p| p.items().iter().position(|view| *view == old))
+    else {
+        return;
+    };
+    app.workspace.move_tab(pane, new, index + 1);
+    crate::app::workspace_commands::request_close_tab_in(app, pane, old);
 }
 
 fn valid(app: &AppState, pending: &PendingFile) -> bool {
@@ -281,6 +314,9 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
             );
         }
     }
+    if succeeded && let Some(old) = pending.replaces {
+        finish_replacing(app, pane, old);
+    }
     app.chrome.toast = None;
     app.chrome.welcome_hover = None;
     app.chrome.workspace_home_hover = None;
@@ -333,6 +369,7 @@ mod tests {
             origin_pane: pane,
             folders: app.explorer.model.roots().to_vec(),
             remaining: Vec::new(),
+            replaces: None,
         });
         let text = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
         assert!(finish(
@@ -376,6 +413,7 @@ mod tests {
             origin_pane: pane,
             folders: Vec::new(),
             remaining: Vec::new(),
+            replaces: None,
         };
         assert!(valid(&app, &pending));
         app.editor.pending_file = Some(pending);
@@ -870,6 +908,7 @@ mod tests {
                             origin_pane: pane,
                             folders: Vec::new(),
                             remaining: Vec::new(),
+                            replaces: None,
                         });
                     } else {
                         app.workspace
