@@ -66,12 +66,16 @@ pub struct Project {
     pub initial: char,
     pub menu_open: bool,
 }
-/// One part of the active file's path.
+/// One part of the active file's path, or, after the file, of the symbols the
+/// caret is inside.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathSegment {
     pub label: String,
-    /// The folder a click shows in the file tree; none for the file itself.
+    /// The folder a click shows in the file tree; none for the file itself and
+    /// for a symbol.
     pub folder: Option<PathBuf>,
+    /// A symbol of the file, not a part of its path.
+    pub symbol: bool,
 }
 /// The title bar's standing note that open folders are not trusted.
 #[derive(Clone, Debug, PartialEq, Eq)]

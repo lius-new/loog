@@ -69,15 +69,27 @@ fn title_context(app: &crate::app::state::AppState) -> (Project, Vec<PathSegment
                 path.push(PathSegment {
                     label,
                     folder: None,
+                    symbol: false,
                 });
             } else {
                 folder.push(part);
                 path.push(PathSegment {
                     label,
                     folder: Some(folder.clone()),
+                    symbol: false,
                 });
             }
         }
+        // The symbols around the caret follow the file, as in a breadcrumb.
+        path.extend(
+            crate::app::language_ui::outline::trail(app)
+                .into_iter()
+                .map(|label| PathSegment {
+                    label: shorten(label),
+                    folder: None,
+                    symbol: true,
+                }),
+        );
     }
     let project = Project {
         initial: crate::app::action_menu::initial(&name),
@@ -89,6 +101,17 @@ fn title_context(app: &crate::app::state::AppState) -> (Project, Vec<PathSegment
     };
     (project, path)
 }
+/// A symbol's name as the title bar shows it: long signatures are cut short.
+fn shorten(label: String) -> String {
+    const MAX: usize = 32;
+    if label.chars().count() <= MAX {
+        return label;
+    }
+    let mut cut: String = label.chars().take(MAX - 1).collect();
+    cut.push('…');
+    cut
+}
+
 pub fn title(rect: UiRect, state: AppContext) -> Element {
     crate::ui::titlebar::render(rect, title_binding(&state))
 }

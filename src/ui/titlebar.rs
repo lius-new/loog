@@ -378,26 +378,56 @@ fn path_width(segments: &[PathSegment]) -> f32 {
         + separator_width() * segments.len().saturating_sub(1) as f32
 }
 
-/// The path that fits in `budget`: the whole path, else its leading folders folded into
-/// "…" until it fits, always keeping the last two parts.
+/// What fits in `budget`: the whole path and symbols, else the path's leading folders
+/// folded into "…" (always keeping the last two parts of the path), and only then the
+/// leading symbols folded into "…" (always keeping the innermost one).
 fn fit_path(segments: Vec<PathSegment>, budget: f32) -> Vec<PathSegment> {
-    let most = segments.len().saturating_sub(2);
-    for hidden in 0..=most {
-        let shown: Vec<PathSegment> = if hidden == 0 {
-            segments.clone()
+    let split = segments
+        .iter()
+        .position(|segment| segment.symbol)
+        .unwrap_or(segments.len());
+    let (path, symbols) = segments.split_at(split);
+    let most = path.len().saturating_sub(2);
+    let path_with = |hidden: usize| -> Vec<PathSegment> {
+        if hidden == 0 {
+            path.to_vec()
         } else {
             std::iter::once(PathSegment {
                 label: "…".to_owned(),
-                folder: segments[hidden - 1].folder.clone(),
+                folder: path[hidden - 1].folder.clone(),
+                symbol: false,
             })
-            .chain(segments[hidden..].iter().cloned())
+            .chain(path[hidden..].iter().cloned())
             .collect()
-        };
-        if path_width(&shown) <= budget || hidden == most {
+        }
+    };
+    for hidden in 0..=most {
+        let shown: Vec<PathSegment> = path_with(hidden)
+            .into_iter()
+            .chain(symbols.iter().cloned())
+            .collect();
+        if path_width(&shown) <= budget {
             return shown;
         }
     }
-    segments
+    let base = path_with(most);
+    let last = symbols.len().saturating_sub(1);
+    for hidden in 1..=last {
+        let shown: Vec<PathSegment> = base
+            .iter()
+            .cloned()
+            .chain(std::iter::once(PathSegment {
+                label: "…".to_owned(),
+                folder: None,
+                symbol: true,
+            }))
+            .chain(symbols[hidden..].iter().cloned())
+            .collect();
+        if path_width(&shown) <= budget || hidden == last {
+            return shown;
+        }
+    }
+    base.into_iter().chain(symbols.iter().cloned()).collect()
 }
 
 /// The active file's path as plain text. Folders show a fill on hover and show themselves in
@@ -608,4 +638,74 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
     ));
 
     bar
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(label: &str, symbol: bool) -> PathSegment {
+        PathSegment {
+            label: label.to_owned(),
+            folder: (!symbol && label != "file.rs").then(|| label.into()),
+            symbol,
+        }
+    }
+
+    fn labels(segments: &[PathSegment]) -> Vec<&str> {
+        segments.iter().map(|s| s.label.as_str()).collect()
+    }
+
+    #[test]
+    fn symbols_give_way_after_the_folders_and_keep_the_innermost() {
+        let all = vec![
+            part("src", false),
+            part("ui", false),
+            part("file.rs", false),
+            part("Menu", true),
+            part("render", true),
+            part("inner", true),
+        ];
+        assert_eq!(
+            labels(&fit_path(all.clone(), 10_000.0)),
+            ["src", "ui", "file.rs", "Menu", "render", "inner"]
+        );
+        // Without room for the whole path the leading folder goes first.
+        let without_src = path_width(&[
+            part("…", false),
+            part("ui", false),
+            part("file.rs", false),
+            part("Menu", true),
+            part("render", true),
+            part("inner", true),
+        ]);
+        assert_eq!(
+            labels(&fit_path(all.clone(), without_src)),
+            ["…", "ui", "file.rs", "Menu", "render", "inner"]
+        );
+        // Once only the file and the last folder are left, symbols fold up.
+        let tight = path_width(&[
+            part("…", false),
+            part("ui", false),
+            part("file.rs", false),
+            part("…", true),
+            part("inner", true),
+        ]);
+        assert_eq!(
+            labels(&fit_path(all.clone(), tight)),
+            ["…", "ui", "file.rs", "…", "inner"]
+        );
+        assert_eq!(
+            labels(&fit_path(all, 0.0)),
+            ["…", "ui", "file.rs", "…", "inner"],
+            "nothing fits: the shortest form is kept"
+        );
+    }
+
+    #[test]
+    fn a_path_without_symbols_folds_as_before() {
+        let path = vec![part("a", false), part("b", false), part("file.rs", false)];
+        assert_eq!(labels(&fit_path(path.clone(), 10_000.0)), ["a", "b", "file.rs"]);
+        assert_eq!(labels(&fit_path(path, 0.0)), ["…", "b", "file.rs"]);
+    }
 }

@@ -96,22 +96,39 @@ impl OutlineUi {
     }
 }
 
-fn visible(app: &AppState) -> bool {
-    app.drawer.visible && app.drawer.outline_open
+/// The names of the symbols around the caret, outermost first: the function, and
+/// the type it is in. Empty until the structure of the active file is known.
+pub fn trail(app: &AppState) -> Vec<String> {
+    let pane = app.workspace.active_pane();
+    let Some(t) = target(app, pane) else {
+        return Vec::new();
+    };
+    let ui = &app.editor.language.outline;
+    if ui.status != Status::Ready || ui.resource.as_ref() != Some(&t.resource) {
+        return Vec::new();
+    }
+    names_around(&ui.outline, t.cursor)
 }
 
-/// Runs after every update: when the drawer is showing, keeps the tree in step
-/// with the active document and the caret.
-pub fn observe(ctx: &AppContext, app: &mut AppState) {
-    if !visible(app) {
-        let ui = &mut app.editor.language.outline;
-        if ui.seen.is_some() || ui.timer.is_some() || ui.pending.is_some() {
-            ui.seen = None;
-            ui.timer = None;
-            ui.pending = None;
+fn names_around(outline: &Outline, caret: usize) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut at = outline.containing(caret);
+    while let Some(node) = at.and_then(|index| outline.node(index)) {
+        let name = node.name.lines().next().unwrap_or_default().trim();
+        if !name.is_empty() {
+            names.push(name.to_owned());
         }
-        return;
+        at = node.parent;
     }
+    names.reverse();
+    names
+}
+
+/// Runs after every update: keeps the tree in step with the active document and
+/// the caret. The tree has two readers, the Outline drawer and the symbols after
+/// the file's path in the title bar; the title bar is always there, so this does
+/// not wait for the drawer to be shown.
+pub fn observe(ctx: &AppContext, app: &mut AppState) {
     let pane = app.workspace.active_pane();
     let Some(t) = target(app, pane) else {
         let ui = &mut app.editor.language.outline;
@@ -162,9 +179,6 @@ fn schedule(ctx: &AppContext, app: &mut AppState, delay: Duration) {
 
 /// Reads the structure of the active document now.
 fn refresh(ctx: &AppContext, app: &mut AppState) {
-    if !visible(app) {
-        return;
-    }
     let pane = app.workspace.active_pane();
     let Some(t) = target(app, pane) else { return };
     if app.editor.language.outline.seen != Some(t.stamp) {
@@ -282,6 +296,20 @@ mod tests {
         ui.reveal = None;
         ui.follow();
         assert_eq!(ui.reveal, None);
+    }
+
+    #[test]
+    fn the_trail_names_the_symbols_around_the_caret_outermost_first() {
+        let outline = Outline::new(vec![
+            item("impl Menu", 0..40, vec![item("render", 5..30, vec![])]),
+            item("other", 41..60, vec![]),
+        ]);
+        assert_eq!(names_around(&outline, 10), ["impl Menu", "render"]);
+        assert_eq!(names_around(&outline, 35), ["impl Menu"]);
+        assert_eq!(names_around(&outline, 50), ["other"]);
+        assert!(names_around(&outline, 500).is_empty());
+        let unnamed = Outline::new(vec![item(" \n", 0..9, vec![item("f", 1..5, vec![])])]);
+        assert_eq!(names_around(&unnamed, 2), ["f"], "an empty name is left out");
     }
 
     #[test]
