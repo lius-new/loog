@@ -2004,6 +2004,12 @@ fn info_card_actions(
         for (action, label, key) in actions {
             let send = binding.clone();
             let focus = editor_focus.clone();
+            // The card was sized for the idle label; only the words change.
+            let label = if action.is_none() {
+                super::chrome::copy_label()
+            } else {
+                label
+            };
             bar = bar.button(label, key, move |cx| match action {
                 Some(action) => {
                     if let Some(focus) = &focus {

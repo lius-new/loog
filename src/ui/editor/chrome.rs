@@ -10,6 +10,30 @@ pub(crate) const RADIUS: f32 = 8.0;
 /// Height of the bar under a card, with its rule.
 pub(crate) const FOOTER_H: f32 = 28.0;
 
+/// How long a card's copy button reads "Copied" after a successful copy.
+pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1400);
+thread_local! {
+    // Read and written on the thread that draws, as the Markdown copy feedback is.
+    static COPIED_AT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Notes that a card's signature was just copied.
+pub(crate) fn mark_copied() {
+    COPIED_AT.set(Some(std::time::Instant::now()));
+}
+
+/// What the copy button of a card says now.
+pub(crate) fn copy_label() -> &'static str {
+    copy_label_at(std::time::Instant::now())
+}
+
+fn copy_label_at(now: std::time::Instant) -> &'static str {
+    match COPIED_AT.get() {
+        Some(at) if now.saturating_duration_since(at) < COPIED_FOR => "Copied",
+        _ => "Copy signature",
+    }
+}
+
 /// Width of `label` in the small proportional face the bar uses.
 pub(crate) fn measure(label: &str) -> f32 {
     crate::ui::tabs::measure_sans(label, theme::SMALL, 400)
@@ -199,5 +223,25 @@ impl Footer {
             card = card.child(item);
         }
         card
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_copy_button_says_copied_only_for_a_moment() {
+        let at = Instant::now();
+        COPIED_AT.set(None);
+        assert_eq!(copy_label_at(at), "Copy signature");
+        COPIED_AT.set(Some(at));
+        assert_eq!(copy_label_at(at), "Copied");
+        assert_eq!(
+            copy_label_at(at + COPIED_FOR - Duration::from_nanos(1)),
+            "Copied"
+        );
+        assert_eq!(copy_label_at(at + COPIED_FOR), "Copy signature");
     }
 }

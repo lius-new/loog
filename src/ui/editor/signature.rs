@@ -1,7 +1,7 @@
 //! The signature help card: the signature of the call being typed, with the
 //! parameter the caret is on in bold.
-use super::docs;
 use super::chrome;
+use super::docs;
 use crate::ui::editor_binding::HoverAction;
 use crate::ui::markdown::card::Document;
 use crate::ui::{fonts, theme};
@@ -38,8 +38,7 @@ pub(crate) struct View {
 }
 
 /// What a footer button asks for: `None` copies the signature.
-pub(crate) type Command =
-    Arc<dyn Fn(Option<HoverAction>, &mut UiEventContext) + Send + Sync>;
+pub(crate) type Command = Arc<dyn Fn(Option<HoverAction>, &mut UiEventContext) + Send + Sync>;
 
 /// The name of what is being called: `log` for `log(...data: any[]): void`.
 fn callee(label: &str) -> &str {
@@ -324,6 +323,12 @@ pub(crate) fn render(
         let mut bar = chrome::Footer::new(card);
         for (action, label, key) in buttons {
             let command = command.clone();
+            // The card was sized for the idle label; only the words change.
+            let label = if action.is_none() {
+                chrome::copy_label()
+            } else {
+                label
+            };
             bar = bar.button(label, key, move |cx| command(action, cx));
         }
         if !view.server.is_empty() {

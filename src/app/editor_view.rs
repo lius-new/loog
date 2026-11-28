@@ -624,11 +624,7 @@ pub(crate) fn binding(
                     .and_then(|card| {
                         super::language_ui::hover::signature(&card.documentation.text)
                     });
-                if let Some(text) = text
-                    && let Err(error) = clipboard.write_text(&text)
-                {
-                    dispatcher.update(|app| app.show_error(format!("Clipboard: {error}")));
-                }
+                copy_signature(&dispatcher, &clipboard, text);
                 return;
             }
             if let Event::HoverAction(action) = event {
@@ -637,11 +633,7 @@ pub(crate) fn binding(
             }
             if let Event::SignatureCopy(clipboard) = event {
                 let text = super::language_ui::signature::active_label(&dispatcher.get(), pane);
-                if let Some(text) = text
-                    && let Err(error) = clipboard.write_text(&text)
-                {
-                    dispatcher.update(|app| app.show_error(format!("Clipboard: {error}")));
-                }
+                copy_signature(&dispatcher, &clipboard, text);
                 return;
             }
             if let Event::SignatureAction(action) = event {
@@ -935,6 +927,29 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
         }
     }
     true
+}
+
+/// Puts a card's signature on the clipboard. The card's button then reads
+/// "Copied" for a moment, and is drawn again once that has run out.
+fn copy_signature(
+    state: &AppContext,
+    clipboard: &lgui::services::ClipboardHandle,
+    text: Option<String>,
+) {
+    let Some(text) = text else { return };
+    if let Err(error) = clipboard.write_text(&text) {
+        state.update(|app| app.show_error(format!("Clipboard: {error}")));
+        return;
+    }
+    crate::ui::editor::chrome::mark_copied();
+    state.try_update(|_| true);
+    let refresh = state.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(
+            crate::ui::editor::chrome::COPIED_FOR + std::time::Duration::from_millis(50),
+        );
+        refresh.try_update(|_| true);
+    });
 }
 
 /// The text offset under the pointer, if it is over the text of a line and not
