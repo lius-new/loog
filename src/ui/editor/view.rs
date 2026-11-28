@@ -953,6 +953,7 @@ pub(crate) fn render(
             let send = state.clone();
             let revision = view.revision;
             let (links, selections) = (state.clone(), state.clone());
+            let (commands, focus) = (state.clone(), editor_focus.clone());
             Some(super::signature::render(
                 view,
                 rect,
@@ -966,6 +967,13 @@ pub(crate) fn render(
                         selections.send(Event::SignatureSelect { revision, text })
                     }),
                 },
+                Some(std::sync::Arc::new(move |action, cx| match action {
+                    Some(action) => {
+                        focus.focus();
+                        commands.send(Event::SignatureAction(action))
+                    }
+                    None => commands.send(Event::SignatureCopy(cx.application().clipboard())),
+                })),
             ))
         });
         let popup_rect = popup.as_ref().map(|(rect, _)| *rect);

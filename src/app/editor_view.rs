@@ -635,6 +635,19 @@ pub(crate) fn binding(
                 super::language_ui::hover::run(&dispatcher, action, rect);
                 return;
             }
+            if let Event::SignatureCopy(clipboard) = event {
+                let text = super::language_ui::signature::active_label(&dispatcher.get(), pane);
+                if let Some(text) = text
+                    && let Err(error) = clipboard.write_text(&text)
+                {
+                    dispatcher.update(|app| app.show_error(format!("Clipboard: {error}")));
+                }
+                return;
+            }
+            if let Event::SignatureAction(action) = event {
+                super::language_ui::signature::run(&dispatcher, action, rect);
+                return;
+            }
             if let Event::OpenLink(url) = event {
                 super::language_ui::open_link(&dispatcher, url);
                 return;
@@ -913,6 +926,8 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
         | Event::OpenLink(_)
         | Event::HoverAction(_)
         | Event::HoverCopy(_)
+        | Event::SignatureAction(_)
+        | Event::SignatureCopy(_)
         | Event::HoverSelect(_)
         | Event::SignatureSelect { .. }
         | Event::HoverPress(_) => {

@@ -303,6 +303,8 @@ pub(crate) fn signature_view(
             active: view.active,
             docs: view.docs.map(Into::into),
             position: view.position,
+            kind: view.kind,
+            server: view.server,
             revision: session.revision,
         },
     ))

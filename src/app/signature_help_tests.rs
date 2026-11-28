@@ -478,6 +478,7 @@ fn signature_controls_stay_inside_narrow_cards_and_do_not_overlap_the_label() {
             area,
             Arc::new(|_| {}),
             crate::ui::editor::docs::Actions::ignored(),
+            Some(Arc::new(|_, _| {})),
         );
         assert!(
             card.left >= area.left
@@ -492,6 +493,7 @@ fn signature_controls_stay_inside_narrow_cards_and_do_not_overlap_the_label() {
                 area,
                 Arc::new(|_| {}),
                 crate::ui::editor::docs::Actions::ignored(),
+                Some(Arc::new(|_, _| {})),
             )
             .1
         });

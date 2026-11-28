@@ -161,6 +161,10 @@ pub(crate) enum Event {
     HoverAction(HoverAction),
     /// Copy the signature in the hover card.
     HoverCopy(lgui::services::ClipboardHandle),
+    /// A button in the footer of the signature card was clicked.
+    SignatureAction(HoverAction),
+    /// Copy the signature in the signature card.
+    SignatureCopy(lgui::services::ClipboardHandle),
     PeekOpen {
         revision: u64,
     },

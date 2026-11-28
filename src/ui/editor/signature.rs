@@ -1,6 +1,8 @@
 //! The signature help card: the signature of the call being typed, with the
 //! parameter the caret is on in bold.
 use super::docs;
+use super::chrome;
+use crate::ui::editor_binding::HoverAction;
 use crate::ui::markdown::card::Document;
 use crate::ui::{fonts, theme};
 use lgui::core::{CursorIcon, EventPolicy, UiEventContext, clip};
@@ -28,8 +30,16 @@ pub(crate) struct View {
     pub docs: Option<Document>,
     /// Which signature of how many.
     pub position: Option<(usize, usize)>,
+    /// The kind chip and the word beside it, as the hover card draws them.
+    pub kind: (&'static str, &'static str),
+    /// The server that answered, noted at the right of the footer.
+    pub server: String,
     pub revision: u64,
 }
+
+/// What a footer button asks for: `None` copies the signature.
+pub(crate) type Command =
+    Arc<dyn Fn(Option<HoverAction>, &mut UiEventContext) + Send + Sync>;
 
 /// The name of what is being called: `log` for `log(...data: any[]): void`.
 fn callee(label: &str) -> &str {
@@ -37,13 +47,17 @@ fn callee(label: &str) -> &str {
     head.rsplit('.').next().unwrap_or(head)
 }
 
-/// Draws the card above `anchor` (or below it when there is no room above).
+/// Draws the card below `anchor` (or above it when there is no room below).
+/// It is not withheld while its documentation is being prepared: a card that
+/// vanishes for a frame whenever the overload changes flickers worse than one
+/// that grows downward.
 pub(crate) fn render(
     view: &View,
     anchor: UiRect,
     area: UiRect,
     change: Arc<dyn Fn(bool) + Send + Sync>,
     actions: docs::Actions,
+    command: Option<Command>,
 ) -> (UiRect, Element) {
     let size = theme::UI_SIZE;
     let char_w = fonts::editor().char_w * size / fonts::editor().size.max(1.0);
@@ -55,8 +69,48 @@ pub(crate) fn render(
         .map(|blocks| docs::layout(blocks, max_width - 2.0 * PAD));
     let label_w = label_chars as f32 * char_w;
     let navigation_w = if view.position.is_some() { 104.0 } else { 0.0 };
+    // The title row: chip, name and the kind word at the right.
+    let name = callee(&view.label);
+    let title_w = 28.0 + chrome::measure(name) + 16.0 + chrome::measure(view.kind.1) + 24.0;
+    // The same buttons the hover card has, under the documentation.
+    let buttons: Vec<(Option<HoverAction>, &str, Option<&str>)> = if command.is_some() {
+        vec![
+            (
+                Some(HoverAction::Definition),
+                "Go to definition",
+                Some("Ctrl+click"),
+            ),
+            (Some(HoverAction::References), "References", None),
+            (None, "Copy signature", None),
+        ]
+    } else {
+        Vec::new()
+    };
+    let foot_h = if buttons.is_empty() {
+        0.0
+    } else {
+        chrome::FOOTER_H
+    };
+    let bottom_pad = if foot_h > 0.0 { 4.0 } else { PAD };
+    let foot_w = buttons
+        .iter()
+        .map(|(_, label, key)| {
+            chrome::measure(label)
+                + key.map_or(0.0, |key| (chrome::measure(key) + 10.0).max(16.0) + 5.0)
+                + 20.0
+        })
+        .sum::<f32>()
+        + if view.server.is_empty() {
+            0.0
+        } else {
+            chrome::measure(&view.server) + 40.0
+        }
+        + 20.0
+        - 2.0 * PAD;
     let width = ((label_w + 2.0 * WELL_PAD)
         .max(navigation_w)
+        .max(title_w)
+        .max(foot_w)
         .max(docs.as_ref().map_or(0.0, |l| l.width))
         + 2.0 * PAD)
         .min(max_width);
@@ -67,16 +121,10 @@ pub(crate) fn render(
         0.0
     };
     let well_h = ROW + 2.0 * WELL_PAD;
-    let height = (HEAD + well_h + navigation_h + docs_h + 2.0 * PAD)
+    let height = (HEAD + well_h + navigation_h + docs_h + PAD + bottom_pad + foot_h)
         .min((area.height() - 2.0 * GAP).max(0.0));
-    let above = anchor.top - GAP - height;
-    let top = if above >= area.top {
-        above
-    } else {
-        (anchor.bottom + GAP)
-            .min(area.bottom - height - GAP)
-            .max(area.top + GAP)
-    };
+    // Below the line, as the hover card sits; above it only where there is no room.
+    let (_, top) = super::view::card_origin(anchor, area, width, height);
     let left = anchor
         .left
         .min(area.right - width - GAP)
@@ -86,7 +134,7 @@ pub(crate) fn render(
         focus: false,
         ..EventPolicy::INTERACTIVE
     };
-    let mut body = theme::bordered(card, theme::c().surface, theme::c().border, 4.0, 1.0)
+    let mut body = chrome::surface(card)
         .key("language-signature")
         .event_policy(policy)
         .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation());
@@ -99,8 +147,8 @@ pub(crate) fn render(
     );
     let label_top = well.top + WELL_PAD;
     // The title row of the hover card: the kind chip, then the name.
-    let name = callee(&view.label);
-    let tint = super::popup::chip_tint("fn");
+    let (badge, kind_label) = view.kind;
+    let tint = super::popup::chip_tint(badge);
     let chip = UiRect::new(
         card.left + PAD,
         head_top + 1.0,
@@ -116,8 +164,23 @@ pub(crate) fn render(
                 VisualStyle::filled(crate::ui::palette::mix(theme::c().surface, tint, 0.16))
                     .radius(4.0),
             )
-            .child(text(chip, "fn", chip_style)),
+            .child(text(chip, badge, chip_style)),
         )
+        // The kind in words at the right edge of the title row.
+        .child(text(
+            UiRect::new(
+                card.left + PAD + 28.0,
+                head_top,
+                card.right - PAD,
+                head_top + 20.0,
+            ),
+            kind_label,
+            {
+                let mut style = theme::sans(theme::c().text_faint, theme::SMALL);
+                style.align = lgui::prelude::TextAlign::Right;
+                style
+            },
+        ))
         .child(text(
             UiRect::new(
                 card.left + PAD + 28.0,
@@ -229,7 +292,7 @@ pub(crate) fn render(
         card.left + PAD,
         label_top.min(card.bottom),
         card.right - PAD,
-        card.bottom - PAD,
+        card.bottom - bottom_pad - foot_h,
     );
     let interaction = actions.interaction();
     let texts: Vec<Element> = vec![label_line.into()];
@@ -241,7 +304,7 @@ pub(crate) fn render(
             card.left + PAD,
             well.bottom + DOCS_GAP,
             Some(&interaction),
-            (card.bottom - PAD - well.bottom - DOCS_GAP).max(1.0),
+            (region_rect.bottom - well.bottom - DOCS_GAP).max(1.0),
         );
         links = Some(documentation);
     }
@@ -257,5 +320,16 @@ pub(crate) fn render(
         layers = layers.child(links);
     }
     body = body.child(layers);
+    if let Some(command) = command.filter(|_| foot_h > 0.0) {
+        let mut bar = chrome::Footer::new(card);
+        for (action, label, key) in buttons {
+            let command = command.clone();
+            bar = bar.button(label, key, move |cx| command(action, cx));
+        }
+        if !view.server.is_empty() {
+            bar = bar.note(&view.server);
+        }
+        body = bar.attach(body);
+    }
     (card, body)
 }

@@ -353,6 +353,17 @@ pub fn signature(markdown: &str) -> Option<String> {
 /// first declaring keyword of the usual C-family spellings. A function that
 /// takes `self`/`this` or sits under an `impl` line is a method.
 pub fn kind_of(signature: &str) -> Option<(&'static str, &'static str)> {
+    // A field or local: `name: Type` with no declaring keyword.
+    declared_kind(signature).or_else(|| signature.contains(':').then_some(("f", "FIELD")))
+}
+
+/// Like [`kind_of`], but only what the text itself declares: a keyword or a
+/// leading `(method)` tag, never the `name: Type` guess for a field.
+pub fn declared_kind(signature: &str) -> Option<(&'static str, &'static str)> {
+    // Some servers tag the kind instead of spelling a keyword: `(method) A.b(): void`.
+    if signature.trim_start().starts_with("(method)") {
+        return Some(("m", "METHOD"));
+    }
     let words: Vec<&str> = signature
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|word| !word.is_empty())
@@ -366,7 +377,7 @@ pub fn kind_of(signature: &str) -> Option<(&'static str, &'static str)> {
             ("fn", "FUNCTION")
         });
     }
-    let first = words.iter().find_map(|word| match *word {
+    words.iter().find_map(|word| match *word {
         "struct" => Some(("S", "STRUCT")),
         "enum" => Some(("E", "ENUM")),
         "trait" | "interface" | "protocol" => Some(("I", "TRAIT")),
@@ -377,9 +388,7 @@ pub fn kind_of(signature: &str) -> Option<(&'static str, &'static str)> {
         "const" | "static" => Some(("c", "CONSTANT")),
         "let" | "var" | "val" => Some(("v", "VARIABLE")),
         _ => None,
-    });
-    // A field or local: `name: Type` with no declaring keyword.
-    first.or_else(|| signature.contains(':').then_some(("f", "FIELD")))
+    })
 }
 
 /// A footer button of the card: look the word up where it is defined or used.
@@ -455,6 +464,11 @@ pub const fn filter(self) -> Self"
         assert_eq!(kind("pub struct Entry { }"), Some("STRUCT"));
         assert_eq!(kind("const EMPTY: u8 = 0"), Some("CONSTANT"));
         assert_eq!(kind("in_partial: bool"), Some("FIELD"));
+        assert_eq!(
+            kind("(method) Console.log(...data: any[]): void"),
+            Some("METHOD"),
+            "a tagged method is not a field just because it has a type"
+        );
         assert_eq!(kind("plain words"), None);
     }
 

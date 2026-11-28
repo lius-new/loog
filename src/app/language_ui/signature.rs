@@ -31,6 +31,81 @@ pub struct Session {
     source: Option<u64>,
     raw_help: Option<Value>,
     selected: Option<(usize, String)>,
+    /// The kind chip and its label, as the hover card shows them.
+    kind: (&'static str, &'static str),
+    /// The server that answered, for the footer.
+    server: String,
+}
+
+const FUNCTION: (&str, &str) = ("fn", "FUNCTION");
+const METHOD: (&str, &str) = ("m", "METHOD");
+
+/// What is being called, as the hover card names it: a method when the label
+/// says so or the callee is reached through a `.`, else a function.
+fn kind(text: &str, opened_at: usize, label: &str) -> (&'static str, &'static str) {
+    if let Some(kind @ (("fn", _) | ("m", _))) = super::hover::declared_kind(label) {
+        return kind;
+    }
+    let callee = text.get(..opened_at).unwrap_or_default().trim_end();
+    let callee = callee.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
+    if callee.ends_with('.') {
+        METHOD
+    } else {
+        FUNCTION
+    }
+}
+
+/// The bytes of the name being called, just before its opening bracket.
+fn callee_range(text: &str, opened_at: usize) -> Option<std::ops::Range<usize>> {
+    let head = text.get(..opened_at)?.trim_end();
+    let start = head.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
+    (start.len() < head.len()).then(|| start.len()..head.len())
+}
+
+/// The signature the card shows, for copying.
+pub fn active_label(app: &AppState, pane: PaneId) -> Option<String> {
+    let session = app.editor.language.signature.as_ref()?;
+    if session.pane != pane {
+        return None;
+    }
+    let help = session.help.as_ref()?;
+    Some(help.signatures.get(help.active_signature)?.label.clone())
+}
+
+/// A footer button of the card: look the callee up where it is defined or used.
+pub fn run(
+    state: &AppContext,
+    action: crate::ui::editor_binding::HoverAction,
+    rect: lgui::prelude::UiRect,
+) {
+    use crate::ui::editor_binding::HoverAction;
+    let mut found = false;
+    state.update(|app| {
+        let pane = app.workspace.active_pane();
+        let word = app
+            .editor
+            .language
+            .signature
+            .as_ref()
+            .zip(target(app, pane))
+            .and_then(|(session, t)| callee_range(&t.text, session.opened_at));
+        close(app);
+        // The middle of the name: a server may not answer at its very edge.
+        if let Some(word) = word
+            && let Some(mut editor) = app.workspace.active_editor_mut()
+        {
+            editor.set_cursor(word.start + (word.end - word.start) / 2);
+            found = true;
+        }
+    });
+    if !found {
+        return;
+    }
+    let wanted = match action {
+        HoverAction::Definition => super::actions::Wanted::Goto(Feature::Definition),
+        HoverAction::References => super::actions::Wanted::References,
+    };
+    super::actions::begin(state, wanted, rect, None);
 }
 
 #[derive(Clone, Copy)]
@@ -101,6 +176,8 @@ pub struct View {
     pub docs: Option<Markup>,
     /// Which signature of how many, when there are several.
     pub position: Option<(usize, usize)>,
+    pub kind: (&'static str, &'static str),
+    pub server: String,
 }
 
 pub fn view(session: &Session) -> Option<View> {
@@ -131,6 +208,8 @@ pub fn view(session: &Session) -> Option<View> {
         docs: Markup::join(&parts),
         position: (help.signatures.len() > 1)
             .then_some((help.active_signature + 1, help.signatures.len())),
+        kind: session.kind,
+        server: session.server.clone(),
     })
 }
 
@@ -359,6 +438,8 @@ fn request_with_trigger(
                 source: None,
                 raw_help: None,
                 selected: None,
+                kind: FUNCTION,
+                server: String::new(),
             })
         }
     }
@@ -439,6 +520,11 @@ pub fn tick(app: &mut AppState) -> bool {
         if let Some(shown) = &session.help {
             keep_shown_markup(shown, &mut help);
         }
+        session.kind = help
+            .signatures
+            .get(help.active_signature)
+            .map_or(FUNCTION, |s| kind(&t.text, session.opened_at, &s.label));
+        session.server = part.server.to_string();
         session.help = Some(help);
         session.revision = revision(app);
         app.editor.language.signature = Some(session);
@@ -531,6 +617,22 @@ mod tests {
             changed.signatures[0].documentation, fresh,
             "new text is kept"
         );
+    }
+
+    #[test]
+    fn a_call_reached_through_a_dot_is_a_method() {
+        let text = "console.log('')";
+        let label = "log(...data: any[]): void";
+        assert_eq!(kind(text, 11, label), METHOD);
+        assert_eq!(kind("log('')", 3, label), FUNCTION);
+        assert_eq!(
+            kind("a?.b(1)", 4, "b(x: number): void"),
+            METHOD,
+            "optional chain"
+        );
+        assert_eq!(kind("fn f() {}", 4, "fn f(&self)"), METHOD, "the label says so");
+        assert_eq!(callee_range(text, 11), Some(8..11));
+        assert_eq!(callee_range("(a)", 0), None, "nothing is called");
     }
 
     #[test]
