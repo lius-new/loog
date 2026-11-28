@@ -35,7 +35,18 @@ pub(crate) struct Row {
 #[derive(Clone)]
 pub(crate) struct View {
     pub panel: bool,
+    /// The rows to draw: all of the list, or only a window of a long one that starts
+    /// at `offset`. Indexes everywhere else (`selected`, `scroll`, the events) are
+    /// those of the whole list.
     pub rows: Arc<[Row]>,
+    /// The index in the whole list of the first of `rows`.
+    pub offset: usize,
+    /// How many items the whole list has when `rows` is only a window; 0 when it
+    /// holds them all.
+    pub total: usize,
+    /// Rows beyond the window that still count for the width of the list, so it
+    /// does not change width as it scrolls.
+    pub sample: Arc<[Row]>,
     pub selected: usize,
     /// The first row shown.
     pub scroll: usize,
@@ -95,6 +106,7 @@ fn size(view: &View, area: UiRect) -> (f32, f32) {
     let widest = view
         .rows
         .iter()
+        .chain(view.sample.iter())
         .map(|row| {
             let tag = if row.tag.is_empty() {
                 0.0
@@ -235,8 +247,9 @@ pub(crate) fn render(
         .rows
         .iter()
         .enumerate()
-        .skip(view.scroll)
+        .skip(view.scroll.saturating_sub(view.offset))
         .take(view.visible)
+        .map(|(at, row)| (view.offset + at, row))
     {
         let r = UiRect::new(
             list.left,
@@ -367,10 +380,15 @@ pub(crate) fn render(
     }
     body = body.child(rows);
     if view.footer {
-        let count = if view.rows.len() == 1 {
+        let total = if view.total == 0 {
+            view.rows.len()
+        } else {
+            view.total
+        };
+        let count = if total == 1 {
             "1 item".to_owned()
         } else {
-            format!("{} items", view.rows.len())
+            format!("{total} items")
         };
         body = chrome::Footer::new(card)
             .icon_cap("arrow-up")
@@ -428,6 +446,9 @@ mod tests {
         View {
             panel: false,
             rows: rows(count),
+            offset: 0,
+            total: 0,
+            sample: Default::default(),
             selected: 0,
             scroll: 0,
             visible,

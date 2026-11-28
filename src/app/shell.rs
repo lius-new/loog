@@ -395,6 +395,10 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         changed
     });
     let s = state.get();
+    crate::features::output::hub().observe(matches!(
+        s.log_panel_visible(),
+        Some(crate::ui::terminal::state::PanelTab::Output)
+    ));
     let environment_git_state = state.clone();
     cx.use_effect((), move || {
         super::environment_git::install(environment_git_state)

@@ -50,6 +50,10 @@ type Providers = Vec<(u64, u64, u64)>;
 #[derive(Clone, Default)]
 pub struct State {
     available: HashMap<FileId, Available>,
+    /// The last answer for a document whose text has changed since, moved along with the
+    /// edits. It only keeps the fold arrows on screen until the next answer arrives; every
+    /// decision about what can be folded still reads `available`.
+    retained: HashMap<FileId, Available>,
     views: HashMap<ViewId, Collapsed>,
     pending: HashMap<FileId, Pending>,
     seen: HashMap<FileId, (DocumentStamp, Providers)>,
@@ -100,6 +104,59 @@ pub fn sync(app: &mut AppState) {
     let documents = &app.workspace.documents;
     let views = &app.workspace.views;
     let state = &mut app.editor.editing.folding;
+    // An answer belongs to one version of the text. Dropping it with every edit made all
+    // the fold arrows vanish until the next answer: each keystroke removed and rebuilt
+    // them, repainting the whole gutter. Keep the answer that just went stale, moved
+    // along with the edits, so the arrows stay where they are meanwhile.
+    let stale: Vec<_> = state
+        .available
+        .iter()
+        .filter(|(id, a)| {
+            documents
+                .get(id)
+                .is_some_and(|d| d.is_text() && d.stamp(**id) != a.stamp)
+        })
+        .map(|(id, a)| (*id, a.clone()))
+        .collect();
+    state.retained.extend(stale);
+    state.retained.retain(|id, kept| {
+        let Some(doc) = documents.get(id).filter(|d| d.is_text()) else {
+            return false;
+        };
+        let stamp = doc.stamp(*id);
+        if state.available.get(id).is_some_and(|a| a.stamp == stamp) {
+            return false;
+        }
+        if kept.stamp == stamp {
+            return true;
+        }
+        if stamp.incarnation != kept.stamp.incarnation
+            || stamp.language_generation != kept.stamp.language_generation
+            || !supported(&doc.buffer)
+        {
+            return false;
+        }
+        let Some(revisions) = doc
+            .buffer
+            .revisions_since(kept.stamp.version, kept.stamp.snapshot_identity)
+        else {
+            return false;
+        };
+        let moved: Vec<Range<usize>> = kept
+            .ranges
+            .iter()
+            .filter_map(|range| {
+                let mut range = range.clone();
+                for revision in &revisions {
+                    range = revision.map(range.start, true)..revision.map(range.end, false);
+                }
+                (range.start < range.end && range.end <= doc.buffer.len()).then_some(range)
+            })
+            .collect();
+        kept.ranges = moved.into();
+        kept.stamp = stamp;
+        true
+    });
     state.available.retain(|id, a| {
         documents
             .get(id)
@@ -199,13 +256,12 @@ pub fn markers(
         return Arc::from([]);
     }
     let mut headers = BTreeMap::new();
-    if let Some(a) = app
-        .editor
-        .editing
-        .folding
+    let folding = &app.editor.editing.folding;
+    if let Some(a) = folding
         .available
         .get(&id)
         .filter(|a| a.stamp == stamp)
+        .or_else(|| folding.retained.get(&id).filter(|a| a.stamp == stamp))
     {
         for range in a.ranges.iter() {
             headers.insert(range.start, (range.end, false));
@@ -721,6 +777,29 @@ mod tests {
         (app, view, stamp, start, end)
     }
     #[test]
+    fn fold_arrows_stay_where_the_text_moved_until_the_next_answer() {
+        let (mut app, view, _, start, _) = fixture();
+        let all = 0..usize::MAX;
+        assert_eq!(markers(&app, view, &all).len(), 1);
+        let mut ed = app.workspace.active_editor_mut().unwrap();
+        ed.set_cursor(0);
+        loog_editor_core::normal::insert(&mut ed, "x");
+        sync(&mut app);
+        let shown = markers(&app, view, &all);
+        assert_eq!(shown.len(), 1, "an edit must not remove the arrows");
+        assert_eq!(shown[0].start, start + 1, "and they follow the text");
+        assert_eq!(shown[0].line, 1);
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        assert!(
+            !app.editor.editing.folding.available.contains_key(&id),
+            "the stale answer is not offered as a current one"
+        );
+        publish_syntax(&mut app, stamp, Some(Arc::from([start + 1..start + 20])));
+        sync(&mut app);
+        assert!(app.editor.editing.folding.retained.is_empty());
+    }
+    #[test]
     fn folds_belong_to_views_and_map_only_across_edits_outside_the_region() {
         let (mut app, view, stamp, start, end) = fixture();
         let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
@@ -830,7 +909,9 @@ mod tests {
             Some(Arc::from(std::slice::from_ref(&range))),
         );
         sync(&mut app);
-        assert!(markers(&app, view, &(0..100)).is_empty());
+        // The answer for the old text only keeps its arrow in place meanwhile; it cannot
+        // be folded, as the check below shows.
+        assert_eq!(markers(&app, view, &(0..100)).len(), 1);
         assert!(!toggle(
             &mut app,
             view,

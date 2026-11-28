@@ -25,7 +25,9 @@ pub struct Completion {
     pub word_start: usize,
     /// The cursor when the list was requested.
     pub cursor: usize,
-    pub entries: Vec<Entry>,
+    /// Shared, so that copying the application state (which happens on every read of
+    /// it) copies a pointer instead of every item and the JSON each one carries.
+    pub entries: std::sync::Arc<Vec<Entry>>,
     /// Some server says typing more may bring other items: ask again then.
     pub incomplete: bool,
 }
@@ -79,7 +81,7 @@ impl Completion {
         for (instance, rank, list) in sources {
             for item in list.items {
                 if seen.insert((item.label.clone(), item.kind)) {
-                    completion.entries.push(Entry {
+                    std::sync::Arc::make_mut(&mut completion.entries).push(Entry {
                         item,
                         instance,
                         rank,
@@ -101,7 +103,7 @@ impl Completion {
                 .iter()
                 .any(|e| e.item.label == item.label && e.item.kind == item.kind)
             {
-                self.entries.push(Entry {
+                std::sync::Arc::make_mut(&mut self.entries).push(Entry {
                     item,
                     instance,
                     rank,

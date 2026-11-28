@@ -152,6 +152,9 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 pub(crate) struct LogHub {
     inner: Arc<Mutex<Inner>>,
     wake: Arc<Mutex<Option<Wake>>>,
+    /// Whether anything on screen shows the channels. A write is only worth a
+    /// repaint while one does.
+    observed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Default for LogHub {
@@ -170,6 +173,7 @@ impl LogHub {
                 revision: 0,
             })),
             wake: Arc::new(Mutex::new(None)),
+            observed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }
     }
 
@@ -179,7 +183,17 @@ impl LogHub {
         *self.wake.lock().unwrap() = Some(Arc::new(wake));
     }
 
+    /// Tells the hub whether a panel is showing its channels right now. While none is,
+    /// writes only store the line: a chatty source (a language server logging every
+    /// message) would otherwise repaint the whole window for text nobody sees.
+    pub fn observe(&self, shown: bool) {
+        self.observed.store(shown, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn touch(&self) {
+        if !self.observed.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         let wake = self.wake.lock().unwrap().clone();
         if let Some(wake) = wake {
             wake();
@@ -364,6 +378,24 @@ pub(crate) fn format_at(at: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_write_wakes_the_window_only_while_a_panel_shows_the_channels() {
+        let hub = LogHub::new();
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = wakes.clone();
+        hub.on_change(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        });
+        let id = ChannelId::new("test:quiet");
+        hub.observe(false);
+        hub.append(&id, Level::Info, "nobody looks");
+        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(hub.lines(&id, Level::Trace, "").len(), 1, "the line is still kept");
+        hub.observe(true);
+        hub.append(&id, Level::Info, "somebody looks");
+        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
 
     fn hub_with(id: &str) -> (LogHub, ChannelId) {
         let hub = LogHub::new();

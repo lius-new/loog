@@ -775,8 +775,13 @@ fn smooth_caret_keeps_input_and_ime_logical_and_snaps_during_drag_or_context_cha
         state.get().workspace.active_editor().unwrap().cursor(),
         "中".len()
     );
-    assert_eq!(caret(&session), start, "only the visual caret should lag");
+    // Typing places the caret with the new character; only navigation slides.
     assert!(logical(&state) > start.left);
+    assert_eq!(
+        caret(&session).left,
+        logical(&state),
+        "the caret must not trail the character just typed"
+    );
     assert_eq!(
         session
             .tree()
@@ -788,10 +793,6 @@ fn smooth_caret_keeps_input_and_ime_logical_and_snaps_during_drag_or_context_cha
             .round(),
         super::ime_cursor_rect(&state.get(), viewport).left.round()
     );
-    session.advance(0.0);
-    session.advance(40.0);
-    session.render_view(&view, viewport, UiScale::ONE);
-    assert!(caret(&session).left > start.left && caret(&session).left < logical(&state));
     let displayed = caret(&session);
     send(
         &mut session,
@@ -806,6 +807,10 @@ fn smooth_caret_keeps_input_and_ime_logical_and_snaps_during_drag_or_context_cha
         displayed,
         "navigation retargets without jumping"
     );
+    session.advance(0.0);
+    session.advance(40.0);
+    session.render_view(&view, viewport, UiScale::ONE);
+    assert!(caret(&session).left > displayed.left && caret(&session).left < logical(&state));
     session.advance(0.0);
     session.advance(80.0);
     session.render_view(&view, viewport, UiScale::ONE);

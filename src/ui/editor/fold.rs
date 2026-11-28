@@ -19,7 +19,7 @@ pub enum Content {
     Chevron {
         collapsed: bool,
         column: Column,
-        start: usize,
+        line: usize,
     },
     Placeholder(String),
 }
@@ -48,10 +48,13 @@ impl ComponentState for ColumnHover {
 }
 
 impl Column {
-    pub fn new(view: ViewId, starts: impl IntoIterator<Item = usize>) -> Self {
-        let mut buttons: Vec<_> = starts
+    /// `lines` are the lines that carry a fold. A control is named by its line, not by the
+    /// byte offset where the fold starts: typing above moves every offset below it, and
+    /// every control would then be removed and rebuilt, repainting the whole gutter.
+    pub fn new(view: ViewId, lines: impl IntoIterator<Item = usize>) -> Self {
+        let mut buttons: Vec<_> = lines
             .into_iter()
-            .map(|start| Self::id_for(view, start))
+            .map(|line| Self::id_for(view, line))
             .collect();
         buttons.push(UiId::owned(format!("editor-code-actions-{view:?}")));
         buttons.push(UiId::owned(format!("editor-gutter-change-{view:?}")));
@@ -70,16 +73,16 @@ impl Column {
         UiId::owned(format!("editor-gutter-change-{:?}", self.view))
     }
 
-    fn id_for(view: ViewId, start: usize) -> UiId {
-        UiId::owned(format!("editor-fold-button-{view:?}-{start}"))
+    fn id_for(view: ViewId, line: usize) -> UiId {
+        UiId::owned(format!("editor-fold-button-{view:?}-{line}"))
     }
 
-    fn button_id(&self, start: usize) -> UiId {
-        Self::id_for(self.view, start)
+    fn button_id(&self, line: usize) -> UiId {
+        Self::id_for(self.view, line)
     }
 
-    fn icon_id(view: ViewId, start: usize) -> UiId {
-        UiId::owned(format!("editor-fold-icon-{view:?}-{start}"))
+    fn icon_id(view: ViewId, line: usize) -> UiId {
+        UiId::owned(format!("editor-fold-icon-{view:?}-{line}"))
     }
 
     fn hovered(&self, context: &UiRenderContext<'_>) -> bool {
@@ -159,7 +162,7 @@ fn contains_control(children: &[UiElement], id: &UiId) -> bool {
         .any(|child| &child.node().id == id || contains_control(child.children_ref(), id))
 }
 
-fn chevron(rect: UiRect, collapsed: bool, column: Column, start: usize) -> Element {
+fn chevron(rect: UiRect, collapsed: bool, column: Column, line: usize) -> Element {
     let key = if collapsed {
         "chevron-right"
     } else {
@@ -172,14 +175,14 @@ fn chevron(rect: UiRect, collapsed: bool, column: Column, start: usize) -> Eleme
         let mut children = cx.children;
         children.push(
             UiElement::icon(
-                Column::icon_id(column.view, start),
+                Column::icon_id(column.view, line),
                 theme::icon_rect(rect),
                 key,
             )
             .hit_rect(rect)
             .icon_style(IconStyle::new(theme::c().text_dim).alpha(if visible { 255 } else { 0 })),
         );
-        UiElement::panel(column.button_id(start), rect, VisualStyle::default()).children(children)
+        UiElement::panel(column.button_id(line), rect, VisualStyle::default()).children(children)
     })
 }
 
@@ -193,13 +196,15 @@ pub fn button(
     view: ViewId,
     stamp: DocumentStamp,
     start: usize,
+    // The fold's line names the control; `start` only says what a click folds.
+    line: usize,
 ) -> Element {
     let (kind, control) = match content {
         Content::Chevron {
             collapsed,
             column,
-            start,
-        } => ("gutter", chevron(rect, collapsed, column, start)),
+            line,
+        } => ("gutter", chevron(rect, collapsed, column, line)),
         Content::Placeholder(label) => (
             "inline",
             panel(rect, VisualStyle::default()).child(text(
@@ -210,7 +215,7 @@ pub fn button(
         ),
     };
     control
-        .key(format!("fold-{view:?}-{start}-{kind}"))
+        .key(format!("fold-{view:?}-{line}-{kind}"))
         .event_policy(EventPolicy {
             focus: false,
             ..EventPolicy::INTERACTIVE

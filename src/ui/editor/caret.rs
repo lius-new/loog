@@ -18,11 +18,16 @@ const FRAME_INTERVAL_MS: u64 = 8;
 const BLINK_INTERVAL_MS: f32 = 500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+/// Where a caret lives. Any change snaps the caret instead of sliding it: a different
+/// pane, a scroll, or an edit (`edit_version`) moves the caret with the text it follows.
 pub(super) struct CaretContext {
     pub pane: PaneId,
     pub document: ViewId,
     pub viewport: UiRect,
     pub scroll: (f32, f32),
+    /// The document version. Typing must not leave the caret sliding behind the new
+    /// character, so a new version places the caret at once.
+    pub edit_version: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,7 +331,27 @@ mod tests {
             document: ViewId::new(1),
             viewport: UiRect::new(0.0, 0.0, 500.0, 300.0),
             scroll: (0.0, 0.0),
+            edit_version: 0,
         }
+    }
+
+    #[test]
+    fn typing_places_the_caret_at_once_while_moving_still_slides() {
+        let mut motion = CaretMotion::default();
+        let at = |x: f32| [x, 3.0];
+        motion.retarget(at(10.0), context(), true);
+
+        let mut moved = context();
+        assert_eq!(motion.retarget(at(110.0), moved, true), at(10.0), "moving slides");
+        assert!(motion.moving);
+
+        moved.edit_version += 1;
+        assert_eq!(
+            motion.retarget(at(118.0), moved, true),
+            at(118.0),
+            "an edit must not leave the caret behind the new character"
+        );
+        assert!(!motion.moving);
     }
 
     #[test]

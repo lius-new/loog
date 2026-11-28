@@ -294,7 +294,7 @@ pub(crate) fn render(
             })
             .collect();
         let fold_column =
-            super::fold::Column::new(id, fold_rows.iter().map(|(_, marker)| marker.start));
+            super::fold::Column::new(id, fold_rows.iter().map(|(_, marker)| marker.line));
         let mut fold_controls = fold_column
             .render(gutter_viewport, fold_viewport.left)
             .child(
@@ -325,13 +325,14 @@ pub(crate) fn render(
                 super::fold::Content::Chevron {
                     collapsed: marker.collapsed,
                     column: fold_column.clone(),
-                    start: marker.start,
+                    line: marker.line,
                 },
                 state.clone(),
                 editor_focus.clone(),
                 id,
                 document.stamp,
                 marker.start,
+                marker.line,
             ));
         }
         // The hovered change bar opens its peek, like a link.
@@ -447,6 +448,16 @@ pub(crate) fn render(
             let source_row = projection.row(&buffer, row_index);
             let line_index = source_row.line;
             let y = code_top + row_index as f32 * fonts::editor().line_h;
+            // Each row is its own keyed group. The host tells its nodes apart by position
+            // in the parent, so with one flat list a token more or fewer on one line
+            // renumbered every node after it: a keystroke then repainted tokens and
+            // indent guides all over the screen, and the damage grew past the limit that
+            // turns it into a whole-window repaint. Keyed rows confine a change to its row.
+            let rows_so_far = std::mem::replace(
+                &mut code,
+                group(UiRect::new(code_left, y, layout_right, y + fonts::editor().line_h))
+                    .key(format!("editor-row-{}-{row_index}", pane.get())),
+            );
             let window = projection::window(
                 &buffer,
                 &projection,
@@ -658,6 +669,7 @@ pub(crate) fn render(
                         id,
                         document.stamp,
                         marker.start,
+                        marker.line,
                     ));
                 }
             }
@@ -691,6 +703,8 @@ pub(crate) fn render(
                 code = code.child(text(span_rect, display, fonts::editor().style(color)));
                 x = next_x;
             }
+            let row = std::mem::replace(&mut code, rows_so_far);
+            code = code.child(row);
         }
 
         content = content.child(clip(code_viewport, -scroll_x, -scroll_y).child(code));
@@ -752,6 +766,7 @@ pub(crate) fn render(
                     document: id,
                     viewport: code_viewport,
                     scroll: (scroll_x, scroll_y),
+                    edit_version: document.stamp.version,
                 },
                 s.smooth_caret
                     && !(s.dragging && s.caret_dragging)

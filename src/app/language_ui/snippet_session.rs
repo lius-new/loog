@@ -149,6 +149,9 @@ pub fn choice_view(app: &AppState, pane: PaneId) -> Option<(u64, crate::ui::edit
                 })
                 .collect::<Vec<_>>()
                 .into(),
+            offset: 0,
+            total: 0,
+            sample: Default::default(),
             selected: choice.selected,
             scroll: choice.scroll,
             visible: super::popup::VISIBLE,

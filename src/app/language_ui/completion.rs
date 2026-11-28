@@ -49,6 +49,8 @@ pub struct Session {
     external_pending: usize,
     /// Items already sent to their extension for resolving: (source, raw JSON).
     resolve_asked: Vec<(u64, String)>,
+    /// The answers of the request in flight that were last read, by identity.
+    last_parts: Vec<usize>,
 }
 
 impl Session {
@@ -169,7 +171,23 @@ pub fn observe(ctx: &AppContext, app: &mut AppState, typed: Option<char>) {
     }
     let triggers = trigger_characters(ctx, app);
     let is_trigger = triggers.iter().any(|trigger| trigger.chars().eq([c]));
-    if (is_word(c) || is_trigger) && app.preferences.values().language_features.completion.auto {
+    // A list the servers called complete, already answered, is narrowed here as the
+    // word grows; asking again would only bring back the same list.
+    let answered = app
+        .editor
+        .language
+        .completion
+        .as_ref()
+        .is_some_and(|session| {
+            session.handle.is_none()
+                && !session.data.incomplete
+                && session.local_identity.is_none()
+                && session.external_pending == 0
+        });
+    if (is_word(c) || is_trigger)
+        && !(answered && !is_trigger)
+        && app.preferences.values().language_features.completion.auto
+    {
         schedule(ctx, app, is_trigger.then_some(c));
     }
 }
@@ -475,6 +493,7 @@ fn publish_words(
         external: Vec::new(),
         external_pending: 0,
         resolve_asked: Vec::new(),
+        last_parts: Vec::new(),
     });
     let typed = t.text[start..t.cursor].to_owned();
     if let Some(session) = app.editor.language.completion.as_mut() {
@@ -517,7 +536,7 @@ pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Opti
     let Some(services) = services(ctx) else {
         return;
     };
-    services.sync(app);
+    crate::app::perf::stage("completion.sync", || services.sync(app));
     if !offers_completion(ctx, app)
         && app
             .preferences
@@ -560,6 +579,7 @@ pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Opti
         if let Some(session) = app.editor.language.completion.as_mut() {
             session.resolving = None;
             session.handle = Some(handle);
+            session.last_parts = Vec::new();
             session.requested = t.text.clone();
             session.local_identity = None;
             session.data.cursor = t.cursor;
@@ -593,6 +613,7 @@ pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Opti
         external: Vec::new(),
         external_pending: 0,
         resolve_asked: Vec::new(),
+        last_parts: Vec::new(),
     });
     ask_extensions(ctx, app, start, t.cursor, trigger);
 }
@@ -699,7 +720,7 @@ fn replace_candidates(session: &mut Session, mut data: Completion, typed: &str) 
             .position(|entry| entry.instance == old.instance && entry.item.raw == old.item.raw)?;
         Some((index, handle))
     });
-    for entry in &mut data.entries {
+    for entry in std::sync::Arc::make_mut(&mut data.entries).iter_mut() {
         if let Some(item) =
             resolved.get(&(entry.instance, entry.item.label.clone(), entry.item.kind))
             && item.raw == entry.item.raw
@@ -732,28 +753,49 @@ pub fn tick(app: &mut AppState) -> bool {
     let mut changed = false;
     if let Some(handle) = session.handle.clone() {
         let progress = handle.poll();
-        let server_sources: Vec<(u64, usize, reply::CompletionList)> = progress
+        // A tick comes with every message of every server. Nothing is read again
+        // while the answers are the ones already read and the request goes on.
+        let parts: Vec<usize> = progress
             .parts
             .iter()
-            .map(|part| {
-                (
-                    part.instance,
-                    part.rank,
-                    reply::completion(&part.value, part.encoding),
-                )
-            })
+            .map(|part| Arc::as_ptr(part) as usize)
             .collect();
-        if !server_sources.is_empty() || progress.finished {
+        let unchanged = parts == session.last_parts && !progress.finished;
+        let server_sources: Vec<(u64, usize, reply::CompletionList)> = if unchanged {
+            Vec::new()
+        } else {
+            crate::app::perf::stage("completion.parse", || {
+                progress
+                    .parts
+                    .iter()
+                    .map(|part| {
+                        (
+                            part.instance,
+                            part.rank,
+                            reply::completion(&part.value, part.encoding),
+                        )
+                    })
+                    .collect()
+            })
+        };
+        if !unchanged && (!server_sources.is_empty() || progress.finished) {
+            session.last_parts = parts;
             let mut sources = server_sources;
             sources.extend(session.external.iter().cloned());
             let word_start = session.data.word_start;
             let cursor = session.data.cursor;
-            let merged = Completion::merge(word_start, cursor, sources);
+            let merged = crate::app::perf::stage("completion.merge", || {
+                Completion::merge(word_start, cursor, sources)
+            });
             if progress.finished {
                 session.handle = None;
             }
             let typed = typed_prefix(text, session);
-            replace_candidates(session, merged, &typed);
+            let count = merged.entries.len();
+            crate::app::perf::stage_named(
+                std::borrow::Cow::Owned(format!("completion.replace[{count} items]")),
+                || replace_candidates(session, merged, &typed),
+            );
             if session.shown.is_empty()
                 && session.handle.is_none()
                 && !session.data.incomplete
@@ -796,7 +838,7 @@ fn tick_resolve(app: &mut AppState) -> bool {
     session.resolving = None;
     if let Some(part) = progress.parts.first()
         && let Some(mut item) = reply::completion_item(&part.value, part.encoding)
-        && let Some(entry) = session.data.entries.get_mut(index)
+        && let Some(entry) = std::sync::Arc::make_mut(&mut session.data.entries).get_mut(index)
     {
         // Keep the unresolved source identity for matching later snapshots.
         item.raw = entry.item.raw.clone();
@@ -971,7 +1013,7 @@ fn offer(
         session.external.retain(|(known, ..)| *known != source);
         session.external.push((source, rank, list.clone()));
         // A new answer from this source replaces its earlier items.
-        data.entries.retain(|entry| entry.instance != source);
+        std::sync::Arc::make_mut(&mut data.entries).retain(|entry| entry.instance != source);
         data.add(source, rank, list);
     }
     let typed = typed_prefix(text, session);
@@ -1001,9 +1043,7 @@ pub fn offer_resolved(
     ) else {
         return;
     };
-    let Some(entry) = session
-        .data
-        .entries
+    let Some(entry) = std::sync::Arc::make_mut(&mut session.data.entries)
         .iter_mut()
         .find(|entry| entry.instance == source && entry.item.raw == *raw)
     else {
@@ -1015,13 +1055,19 @@ pub fn offer_resolved(
     entry.resolved = true;
 }
 
+/// Rows beyond the ones on screen that still set the width of the list.
+const SAMPLE_ROWS: usize = 40;
+
 /// How the list is drawn.
 pub fn view(session: &Session) -> crate::ui::editor::popup::View {
     use crate::ui::editor::popup::{Row, View};
-    let rows: Vec<Row> = session
-        .shown
-        .iter()
-        .map(|shown| {
+    // Only the rows on screen are built, as a long list (a server may offer thousands
+    // of names) would otherwise be rebuilt and measured in full on every frame. The
+    // first few more fix the width, so it does not change as the list scrolls.
+    let first = session.scroll.min(session.shown.len());
+    let last = (first + super::popup::VISIBLE).min(session.shown.len());
+    let row = |shown: &Shown| {
+        {
             let item = &session.data.entries[shown.entry].item;
             Row {
                 label: item.label.clone(),
@@ -1052,11 +1098,23 @@ pub fn view(session: &Session) -> crate::ui::editor::popup::View {
                     "auto-import"
                 },
             }
-        })
+        }
+    };
+    let rows: Vec<Row> = session.shown[first..last].iter().map(row).collect();
+    let sample: Vec<Row> = session.shown[..session.shown.len().min(SAMPLE_ROWS)]
+        .iter()
+        .map(row)
         .collect();
     View {
         panel: false,
         rows: rows.into(),
+        offset: first,
+        total: session.shown.len(),
+        sample: if first == 0 {
+            Default::default()
+        } else {
+            sample.into()
+        },
         selected: session.selected,
         scroll: session.scroll,
         visible: super::popup::VISIBLE,
@@ -1286,6 +1344,77 @@ mod tests {
         )
     }
 
+    /// What a big server answer costs the application thread. Opt in; prints.
+    #[test]
+    #[ignore = "measurement: how the cost of an answer grows with its size"]
+    fn how_the_cost_of_a_server_answer_grows_with_its_size() {
+        use crate::features::language_service::capabilities::PositionEncoding;
+        use std::time::Instant;
+        for count in [321usize, 2_000, 10_000, 20_000] {
+            let items = (0..count)
+                .map(|i| {
+                    json!({
+                        "label": format!("someGlobalName{i}"),
+                        "kind": 6,
+                        "sortText": format!("11{i:06}"),
+                        "data": {"entryNames": [format!("someGlobalName{i}")], "file": "main.mjs", "line": 1, "offset": 1},
+                        "labelDetails": {"description": "node:process"},
+                        "commitCharacters": [".", ",", ";"],
+                    })
+                })
+                .collect::<Vec<_>>();
+            let list = json!({"isIncomplete": false, "items": items});
+            let started = Instant::now();
+            let parsed = reply::completion(&list, PositionEncoding::Utf16);
+            let parse = started.elapsed();
+            let started = Instant::now();
+            let merged = Completion::merge(0, 0, vec![(1, 0, parsed)]);
+            let merge = started.elapsed();
+            let mut session = word_session();
+            let started = Instant::now();
+            replace_candidates(&mut session, merged, "con");
+            let replace = started.elapsed();
+            let started = Instant::now();
+            let rows = view(&session).rows.len();
+            let build = started.elapsed();
+            println!(
+                "ANSWER_COST {count} items: parse {:.0}ms, merge {:.0}ms, replace {:.0}ms, view {:.1}ms ({rows} rows)",
+                parse.as_secs_f64() * 1000.0,
+                merge.as_secs_f64() * 1000.0,
+                replace.as_secs_f64() * 1000.0,
+                build.as_secs_f64() * 1000.0,
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_list_builds_only_the_rows_on_screen_and_keeps_whole_list_indexes() {
+        let mut session = word_session();
+        let items = (0..3000)
+            .map(|index| json!({"label": format!("name{index}")}))
+            .collect::<Vec<_>>();
+        replace_candidates(&mut session, candidates(json!(items), 1), "");
+        assert_eq!(session.shown.len(), 3000);
+        let top = view(&session);
+        assert_eq!((top.rows.len(), top.offset, top.total), (10, 0, 3000));
+        assert!(top.sample.is_empty(), "the first rows are the window");
+        session.set_selected(1234);
+        let middle = view(&session);
+        assert_eq!(middle.rows.len(), 10, "not the whole list");
+        assert_eq!(middle.total, 3000);
+        assert!(
+            middle.offset <= 1234 && 1234 < middle.offset + middle.rows.len(),
+            "the selected row is in the window"
+        );
+        assert_eq!(middle.selected, 1234, "indexes are those of the whole list");
+        assert_eq!(middle.scroll, session.scroll);
+        assert_eq!(middle.offset, session.scroll);
+        assert!(middle.sample.len() <= SAMPLE_ROWS && !middle.sample.is_empty());
+        // The list is sorted, so what stands at 1234 is not "name1234".
+        let wanted = &session.data.entries[session.shown[1234].entry].item.label;
+        assert_eq!(&middle.rows[1234 - middle.offset].label, wanted);
+    }
+
     #[test]
     fn replacing_candidates_rebuilds_old_indices_for_every_shorter_list() {
         for count in 0..=7 {
@@ -1332,8 +1461,9 @@ mod tests {
         let original = json!([{"label":"alpha", "data":1}]);
         let mut session = word_session();
         replace_candidates(&mut session, candidates(original.clone(), 7), "");
-        session.data.entries[0].resolved = true;
-        session.data.entries[0].item.documentation = Some("old docs".into());
+        let entries = std::sync::Arc::make_mut(&mut session.data.entries);
+        entries[0].resolved = true;
+        entries[0].item.documentation = Some("old docs".into());
         for (items, instance, reused) in [
             (original.clone(), 7, true),
             (original, 8, false),

@@ -391,6 +391,9 @@ impl Popup {
                 })
                 .collect::<Vec<_>>()
                 .into(),
+            offset: 0,
+            total: 0,
+            sample: Default::default(),
             selected: self.selected,
             scroll: self.scroll,
             visible: self.visible,
