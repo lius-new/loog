@@ -728,9 +728,11 @@ pub(crate) fn binding(
                         .services()
                         .and_then(|runtime| runtime.language_services())
                         .and_then(|services| {
-                            services
-                                .results(&document.meta.resource, &document.stamp)
-                                .semantic
+                            services.semantic_colours(
+                                &document.meta.resource,
+                                &document.stamp,
+                                &crate::features::syntax::Source::new(&document.buffer),
+                            )
                         })
                         .filter(|spans| !spans.is_empty())
                 {

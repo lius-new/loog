@@ -1,5 +1,7 @@
 use super::TokenSpan;
-use super::presentation::{MAX_EDITS, MAX_REVISIONS, MAX_SPANS, Refused, project_window};
+use super::presentation::{
+    MAX_EDITS, MAX_REVISIONS, MAX_SPANS, Refused, project_spans, project_window,
+};
 use crate::features::highlighting::HighlightId;
 use loog_editor_core::text::{Edit, EditKind, EditorMut, Selection, TextBuffer};
 use std::ops::Range;
@@ -201,5 +203,41 @@ fn oversized_inputs_are_refused_instead_of_projected_slowly() {
     assert_eq!(
         project_window(0..200, &[span(0..200, None)], &[revision], buffer.len()).unwrap_err(),
         Refused::Edits
+    );
+}
+
+#[test]
+fn coloured_ranges_alone_follow_the_edits_and_leave_no_plain_spans() {
+    let (mut buffer, spans) = sample();
+    let coloured: Vec<TokenSpan> = spans.into_iter().filter(|s| s.class.is_some()).collect();
+    // Typing inside the name joins it, as with a whole window.
+    let revision = edit(&mut buffer, vec![Edit::insert(5, "XYZ")]);
+    let projected = project_spans(&coloured, &[revision], 100).unwrap();
+    assert_eq!(
+        classes(&projected),
+        [
+            (0..3, Some("keyword")),
+            (4..9, Some("variable")),
+            (12..14, Some("number")),
+        ]
+    );
+    // Text typed after a plain gap is not coloured by a faraway span.
+    let (mut buffer, spans) = sample();
+    let coloured: Vec<TokenSpan> = spans.into_iter().filter(|s| s.class.is_some()).collect();
+    let revision = edit(&mut buffer, vec![Edit::insert(7, "q")]);
+    let projected = project_spans(&coloured, &[revision], 100).unwrap();
+    assert_eq!(buffer.text(), "let ab q= 12;");
+    assert_eq!(
+        classes(&projected),
+        [
+            (0..3, Some("keyword")),
+            (4..6, Some("variable")),
+            (10..12, Some("number")),
+        ]
+    );
+    assert_eq!(
+        project_spans(&coloured, &[], 2).unwrap_err(),
+        Refused::Spans,
+        "more spans than the limit are refused"
     );
 }

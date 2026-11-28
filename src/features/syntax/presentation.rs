@@ -60,6 +60,35 @@ pub(crate) fn project_window(
     Ok((range.clone(), tile(range, current)))
 }
 
+/// Most spans carried across an edit when they cover a whole document, as the
+/// language server's semantic colours do, rather than one window of it.
+pub(crate) const MAX_DOCUMENT_SPANS: usize = 50_000;
+
+/// `spans` carried across `revisions`, for display only. They need not tile
+/// anything: only the ranges that have a class are given and returned. The rules
+/// are those of [`project_window`]. At most `limit` spans are carried.
+pub(crate) fn project_spans(
+    spans: &[TokenSpan],
+    revisions: &[TextRevision],
+    limit: usize,
+) -> Result<Vec<TokenSpan>, Refused> {
+    if spans.len() > limit {
+        return Err(Refused::Spans);
+    }
+    if revisions.len() > MAX_REVISIONS {
+        return Err(Refused::Revisions);
+    }
+    if revisions.iter().map(|r| r.edits.len()).sum::<usize>() > MAX_EDITS {
+        return Err(Refused::Edits);
+    }
+    let mut current = spans.to_vec();
+    for revision in revisions {
+        current = shift(&current, &revision.edits);
+    }
+    current.retain(|span| span.class.is_some());
+    Ok(current)
+}
+
 /// One revision's effect on `spans`: survivors shifted, insertions added.
 fn shift(spans: &[TokenSpan], edits: &[RevisionEdit]) -> Vec<TokenSpan> {
     if edits.is_empty() {

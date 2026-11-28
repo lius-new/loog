@@ -37,6 +37,9 @@ pub(crate) struct LanguageServices {
     sent: Mutex<Option<u64>>,
     external: Mutex<Option<Arc<dyn ExternalAnswers>>>,
     highlights: Mutex<std::collections::BTreeMap<(ResourceRef, u64), HighlightPublication>>,
+    /// The semantic colours of the last version a server described, carried across
+    /// the edits since, for drawing while the server answers for the new one.
+    carried: Mutex<std::collections::BTreeMap<ResourceRef, CarriedColours>>,
     results: Mutex<ResultStore>,
     /// What services found in files that are not open, by file and source.
     closed: Mutex<std::collections::BTreeMap<(String, u64), ClosedFindings>>,
@@ -48,6 +51,16 @@ struct ClosedFindings {
 struct HighlightPublication {
     stamp: crate::domain::document::DocumentStamp,
     length: usize,
+    spans: Arc<[crate::features::syntax::TokenSpan]>,
+}
+/// Semantic colours moved to the text of `version`, which a server described at
+/// `anchor`. Never used for anything but drawing.
+struct CarriedColours {
+    incarnation: u64,
+    language_generation: u64,
+    anchor: u64,
+    version: u64,
+    identity: usize,
     spans: Arc<[crate::features::syntax::TokenSpan]>,
 }
 
@@ -112,12 +125,22 @@ impl LanguageServices {
                 publication.diagnostics = diagnostics.into();
                 true
             });
+        // A publication for an older version stays until a newer one replaces it:
+        // `results` still answers only for the exact version, and `semantic_colours`
+        // draws the older one moved across the edits. It goes with the document's
+        // lifetime or language.
         self.highlights.lock().unwrap().retain(|(resource, _), p| {
             app.workspace.documents.values().any(|d| {
                 &d.meta.resource == resource
                     && d.incarnation == p.stamp.incarnation
                     && d.meta.language_generation == p.stamp.language_generation
-                    && d.buffer.version() == p.stamp.version
+            })
+        });
+        self.carried.lock().unwrap().retain(|resource, carried| {
+            app.workspace.documents.values().any(|d| {
+                &d.meta.resource == resource
+                    && d.incarnation == carried.incarnation
+                    && d.meta.language_generation == carried.language_generation
             })
         });
         let fingerprint = fingerprint(app);
@@ -241,6 +264,7 @@ impl LanguageServices {
     }
 
     pub fn clear_external(&self, source: u64) {
+        self.carried.lock().unwrap().clear();
         self.clear_findings(source);
         self.results.lock().unwrap().clear(source);
         self.highlights
@@ -253,6 +277,10 @@ impl LanguageServices {
         source: u64,
         matches: impl Fn(&ResourceRef) -> bool,
     ) {
+        self.carried
+            .lock()
+            .unwrap()
+            .retain(|resource, _| !matches(resource));
         self.results
             .lock()
             .unwrap()
@@ -280,6 +308,91 @@ impl LanguageServices {
             },
         );
     }
+    /// The semantic colours to draw for the text of `stamp`. When the servers have
+    /// described exactly this version these are theirs. While they have not (after
+    /// an edit, until they answer) the colours of the last version they described are
+    /// drawn moved across the edits since, so the colours do not fall back to the
+    /// syntax tree's for a moment and then change again. Text typed meanwhile takes
+    /// the colour of the character before it; the next answer corrects it.
+    pub fn semantic_colours(
+        &self,
+        resource: impl Into<ResourceRef>,
+        stamp: &crate::domain::document::DocumentStamp,
+        source: &crate::features::syntax::Source,
+    ) -> Option<Arc<[crate::features::syntax::TokenSpan]>> {
+        use crate::features::syntax::presentation::{MAX_DOCUMENT_SPANS, project_spans};
+        let resource = resource.into();
+        let publications = self.highlights.lock().unwrap();
+        let usable: Vec<&HighlightPublication> = publications
+            .iter()
+            .filter(|((p, _), v)| {
+                p == &resource
+                    && v.stamp.incarnation == stamp.incarnation
+                    && v.stamp.language_generation == stamp.language_generation
+                    && v.stamp.version <= stamp.version
+            })
+            .map(|(_, v)| v)
+            .collect();
+        let newest = usable.iter().map(|v| v.stamp.version).max()?;
+        let mut carried = self.carried.lock().unwrap();
+        let reusable = carried.get(&resource).filter(|c| {
+            (c.incarnation, c.language_generation, c.anchor)
+                == (stamp.incarnation, stamp.language_generation, newest)
+        });
+        let (version, identity, spans) = match reusable {
+            Some(c) => (c.version, c.identity, c.spans.clone()),
+            None => {
+                let group: Vec<&&HighlightPublication> = usable
+                    .iter()
+                    .filter(|v| v.stamp.version == newest)
+                    .collect();
+                let length = group[0].length;
+                let mut combined = vec![crate::features::syntax::TokenSpan {
+                    range: 0..length,
+                    class: None,
+                }];
+                for publication in &group {
+                    combined = crate::features::language_service::semantic::compose(
+                        &combined,
+                        &publication.spans,
+                        0..length,
+                    );
+                }
+                combined.retain(|span| span.class.is_some());
+                (newest, group[0].stamp.snapshot_identity, combined.into())
+            }
+        };
+        if newest == stamp.version {
+            // Described exactly: nothing to carry.
+            carried.remove(&resource);
+            return Some(spans);
+        }
+        if (version, identity) == (stamp.version, stamp.snapshot_identity) {
+            return Some(spans);
+        }
+        let moved = source
+            .changes_since_version(version, identity)
+            .and_then(|chain| project_spans(&spans, &chain, MAX_DOCUMENT_SPANS).ok());
+        let Some(moved) = moved else {
+            // The edits cannot be followed: say nothing rather than something wrong.
+            carried.remove(&resource);
+            return None;
+        };
+        let moved: Arc<[crate::features::syntax::TokenSpan]> = moved.into();
+        carried.insert(
+            resource,
+            CarriedColours {
+                incarnation: stamp.incarnation,
+                language_generation: stamp.language_generation,
+                anchor: newest,
+                version: stamp.version,
+                identity: stamp.snapshot_identity,
+                spans: moved.clone(),
+            },
+        );
+        Some(moved)
+    }
+
     pub fn results(
         &self,
         resource: impl Into<ResourceRef>,
