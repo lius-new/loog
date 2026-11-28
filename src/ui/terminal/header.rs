@@ -42,8 +42,12 @@ const ROOMY: Metrics = Metrics {
 };
 /// Narrowest header that uses the roomy distances.
 const ROOMY_MIN_W: f32 = 560.0;
-/// Narrower headers show the dock's tabs as icons without their names.
-const ICON_ONLY_BELOW_W: f32 = 1100.0;
+/// Room the session tabs keep between the dock's tabs and the tools. The tabs
+/// show their names while that much is left, and fall back to icons when not.
+const MIN_STRIP_W: f32 = 220.0;
+/// Space around a tab's name, and the width of a tab that shows only its icon.
+const NAME_PAD: f32 = 24.0;
+const ICON_SLOT_W: f32 = 26.0;
 const RULE_H: f32 = 14.0;
 
 /// Centre the dock controls between its two edges, including the painted rules.
@@ -232,17 +236,33 @@ pub(super) fn category(
         )
         .width()
     };
-    // A narrow header shows every tab as an icon, so four tabs leave the session
-    // tabs their room. Which tab is selected never decides this, so switching tabs
-    // moves nothing.
-    let labelled = |_tab: PanelTab| header.width() >= ICON_ONLY_BELOW_W;
+    // The tabs show their names, and become icons only when the names would not
+    // leave the session tabs their room before the tools. Which tab is selected
+    // never decides this, so switching tabs moves nothing.
+    let track_inset = (header.height() - 22.0) / 2.0;
+    let named_right = header.left
+        + track_inset
+        + 4.0
+        + PanelTab::ALL
+            .iter()
+            .map(|tab| label_width(tab.label()) + NAME_PAD + 2.0)
+            .sum::<f32>();
+    let tools_left = layout(
+        header,
+        Spec {
+            running: true,
+            panel: true,
+        },
+    )
+    .left;
+    let show_names = named_right + MIN_STRIP_W <= tools_left;
+    let labelled = |_tab: PanelTab| show_names;
     let slot_w = |tab: PanelTab| {
-        let name = if labelled(tab) {
-            label_width(tab.label()) + 6.0
+        if labelled(tab) {
+            label_width(tab.label()) + NAME_PAD
         } else {
-            0.0
-        };
-        name + 14.0 + 12.0
+            ICON_SLOT_W
+        }
     };
     let widths = PanelTab::ALL.map(slot_w);
     let track_h = 22.0;
@@ -318,35 +338,35 @@ pub(super) fn category(
         .semantics(semantics)
         .on_click(move || click(tab));
         let shows_label = labelled(tab);
-        let label_w = if shows_label {
-            label_width(label)
-        } else {
-            -6.0
-        };
-        let content_w = 14.0 + 6.0 + label_w;
-        let icon_left = slot.left + (slot.width() - content_w) / 2.0;
-        let label_rect = UiRect::new(
-            icon_left + 20.0,
-            slot.top,
-            icon_left + 20.0 + label_w + 2.0,
-            slot.bottom,
-        );
-        // Every tab uses one regular weight, so choosing a tab changes its
-        // colour and fill but never the width of its name.
-        let label_style = theme::sans(color, size);
-        button = button.child(super::view::icon(
-            id,
-            glyph,
-            UiRect::new(
-                icon_left,
-                slot.top + 2.0,
-                icon_left + 14.0,
-                slot.bottom - 2.0,
-            ),
-            color,
-        ));
+        let label_w = if shows_label { label_width(label) } else { 0.0 };
+        // A tab shows its name or its icon, never both. Every tab uses one
+        // regular weight, so choosing a tab changes its colour and fill but
+        // never the width of its name.
         if shows_label {
-            button = button.child(lgui::prelude::text(label_rect, label, label_style));
+            let label_rect = UiRect::new(
+                slot.left + (slot.width() - label_w) / 2.0,
+                slot.top,
+                slot.left + (slot.width() + label_w) / 2.0 + 2.0,
+                slot.bottom,
+            );
+            button = button.child(lgui::prelude::text(
+                label_rect,
+                label,
+                theme::sans(color, size),
+            ));
+        } else {
+            let icon_left = slot.left + (slot.width() - 14.0) / 2.0;
+            button = button.child(super::view::icon(
+                id,
+                glyph,
+                UiRect::new(
+                    icon_left,
+                    slot.top + 2.0,
+                    icon_left + 14.0,
+                    slot.bottom - 2.0,
+                ),
+                color,
+            ));
         }
         root = root.child(button);
     }

@@ -1947,6 +1947,38 @@ mod tests {
     }
 
     #[test]
+    fn dock_tabs_show_their_names_until_the_width_runs_out() {
+        let named = |width: f32| {
+            render_session(PanelTab::Output, width, 260.0, false, false)
+                .tree()
+                .nodes()
+                .iter()
+                .any(|n| n.text.as_deref() == Some("Problems"))
+        };
+        // A tab shows its name or its icon, never both: count the icons in the
+        // strip of tabs at the left of the header.
+        let icons_in_strip = |width: f32| {
+            render_session(PanelTab::Output, width, 260.0, false, false)
+                .tree()
+                .nodes()
+                .iter()
+                .filter(|n| format!("{:?}", n.kind) == "Icon" && n.layout_rect.right < 200.0)
+                .count()
+        };
+        assert_eq!(icons_in_strip(1400.0), 0, "names alone when they fit");
+        assert_eq!(icons_in_strip(700.0), 4, "icons alone when they do not");
+        assert!(named(1400.0), "names when there is plenty of room");
+        assert!(
+            named(1000.0),
+            "names while they still leave the session tabs room"
+        );
+        assert!(!named(700.0), "icons once they would not");
+        // Once the names fit, a wider header never takes them away again.
+        let fits: Vec<bool> = (300..1400).step_by(10).map(|w| named(w as f32)).collect();
+        assert!(fits.windows(2).all(|pair| !pair[0] || pair[1]));
+    }
+
+    #[test]
     fn the_filter_box_appears_only_while_open() {
         let closed = render_names(PanelTab::Output, 900.0, 260.0, false);
         assert!(!closed.iter().any(|n| n == "Filter output lines"));
