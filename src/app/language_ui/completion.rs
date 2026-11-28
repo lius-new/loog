@@ -81,6 +81,27 @@ impl Session {
     }
 }
 
+/// Whether what was typed lines up with the start of a word of `label`: its first
+/// letter, or one after a separator or a lower-to-upper change. A commit character
+/// accepts the highlighted item without a key press, so it must not act on a match
+/// that merely scatters the typed letters through the name (`console` is found in
+/// `ondeviceorientationabsolute`), which would replace what was typed.
+fn starts_a_word(label: &str, positions: &[usize]) -> bool {
+    let Some(&first) = positions.first() else {
+        return true;
+    };
+    if first == 0 {
+        return true;
+    }
+    let mut chars = label.chars().skip(first - 1);
+    match (chars.next(), chars.next()) {
+        (Some(before), Some(at)) => {
+            !before.is_alphanumeric() || (before.is_lowercase() && at.is_uppercase())
+        }
+        _ => false,
+    }
+}
+
 /// Whether the character continues an identifier.
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -133,6 +154,12 @@ pub fn observe(ctx: &AppContext, app: &mut AppState, typed: Option<char>) {
                     && session
                         .selected_entry()
                         .is_some_and(|entry| commits(entry, *c))
+                    && session.shown.get(session.selected).is_some_and(|shown| {
+                        starts_a_word(
+                            &session.data.entries[shown.entry].item.label,
+                            &shown.positions,
+                        )
+                    })
             })
     });
     let mut ended = false;
@@ -1325,6 +1352,25 @@ pub fn close(app: &mut AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commit_character_only_accepts_a_match_that_starts_a_word() {
+        // Typed from the first letter, or at a word of the name.
+        assert!(starts_a_word("console", &[0, 1, 2]));
+        assert!(starts_a_word("consoleLog", &[7, 8]), "a camel-case word");
+        assert!(starts_a_word("console_log", &[8]), "after a separator");
+        assert!(starts_a_word("foo", &[]), "nothing typed");
+        // The letters of `console` are all in this name, but not as its words.
+        let scattered = crate::features::language_service::fuzzy::fuzzy(
+            "console",
+            "ondeviceorientationabsolute",
+        )
+        .unwrap();
+        assert!(!starts_a_word(
+            "ondeviceorientationabsolute",
+            &scattered.positions
+        ));
+    }
 
     fn word_session() -> Session {
         let mut app = AppState::new();
