@@ -50,6 +50,10 @@ pub(crate) struct View {
     pub anchor: Option<usize>,
     /// A bar under the list with the keys that work on it and the item count.
     pub footer: bool,
+    /// Draws the list as the references panel, with these details.
+    pub references: Option<super::references::Info>,
+    /// The caret and selection of the field, when the list has one.
+    pub field: super::field::FieldView,
 }
 
 pub(crate) enum Event {
@@ -116,6 +120,9 @@ pub(crate) fn render(
     area: UiRect,
     send: Sender,
 ) -> (UiRect, Element) {
+    if view.references.is_some() {
+        return super::references::render(view, anchor, area, send);
+    }
     let (mut width, mut height) = size(view, area);
     if view.panel {
         width = (area.width() - 8.0).max(0.0);
@@ -199,10 +206,12 @@ pub(crate) fn render(
                         focus(Event::Focus);
                     }
                 })
-                .child(text(
+                .child(super::field::render(
                     UiRect::new(field.left + 6.0, field.top, field.right - 6.0, field.bottom),
-                    format!("{query}\u{258F}"),
-                    theme::sans(theme::c().text_bright, theme::UI_SIZE),
+                    query,
+                    "",
+                    &view.field,
+                    true,
                 )),
         );
         y += INPUT_H;
@@ -427,6 +436,8 @@ mod tests {
             empty: "none".into(),
             anchor: None,
             footer: false,
+            references: None,
+            field: Default::default(),
         }
     }
 

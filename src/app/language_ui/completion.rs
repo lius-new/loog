@@ -1065,6 +1065,8 @@ pub fn view(session: &Session) -> crate::ui::editor::popup::View {
         empty: String::new(),
         anchor: Some(session.data.word_start),
         footer: true,
+        references: None,
+        field: Default::default(),
     }
 }
 

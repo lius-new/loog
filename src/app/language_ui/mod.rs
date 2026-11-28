@@ -6,6 +6,7 @@ pub(crate) mod actions;
 pub(crate) mod completion;
 pub(crate) mod edit;
 pub(crate) mod expand;
+pub(crate) mod field;
 pub(crate) mod highlight;
 pub(crate) mod hover;
 pub(crate) mod inlay;
@@ -473,6 +474,7 @@ pub(crate) fn tick(state: &AppContext) {
         match effect {
             actions::Effect::Go(place, rect) => navigate::go(state, place, rect, true),
             actions::Effect::Peek(place) => peek::open(state, place),
+            actions::Effect::Previews(wanted) => actions::load_previews(state, wanted),
         }
     }
     for effect in changes {

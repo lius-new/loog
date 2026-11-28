@@ -177,6 +177,99 @@ pub(crate) fn perform_with(state: &AppContext, rect: UiRect, action: Action) -> 
     }
 }
 
+/// A key that works on the filter of a list over the code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FieldKey {
+    Edit(super::field::Edit),
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// Does `key` to the open list's filter. Returns whether there was a filter to
+/// take it, so the key must not go on to the editor.
+pub(crate) fn field_key(
+    state: &AppContext,
+    rect: UiRect,
+    key: FieldKey,
+    clipboard: &dyn lgui::services::Clipboard,
+) -> bool {
+    let write = |text: &str| {
+        if let Err(error) = clipboard.write_text(text) {
+            state.update(|app| app.show_error(format!("Clipboard: {error}")));
+        }
+    };
+    match key {
+        FieldKey::Edit(edit) => {
+            let mut result = None;
+            state.update(|app| {
+                result = app
+                    .editor
+                    .language
+                    .popup
+                    .as_mut()
+                    .and_then(|popup| popup.edit(edit));
+            });
+            if result == Some(true) {
+                workspace_query_changed(state, rect);
+            }
+            result.is_some()
+        }
+        FieldKey::Copy => {
+            let selected = state
+                .get()
+                .editor
+                .language
+                .popup
+                .as_ref()
+                .filter(|popup| popup.panel_focused)
+                .and_then(|popup| popup.selected_text());
+            if let Some(text) = selected {
+                write(&text);
+            }
+            true
+        }
+        FieldKey::Cut => {
+            let mut taken = None;
+            state.update(|app| {
+                taken = app
+                    .editor
+                    .language
+                    .popup
+                    .as_mut()
+                    .filter(|popup| popup.panel_focused)
+                    .and_then(|popup| popup.cut());
+            });
+            if let Some(text) = taken {
+                write(&text);
+                workspace_query_changed(state, rect);
+            }
+            true
+        }
+        FieldKey::Paste => {
+            match clipboard.read_text() {
+                Ok(Some(text)) => {
+                    let mut changed = false;
+                    state.update(|app| {
+                        changed = app
+                            .editor
+                            .language
+                            .popup
+                            .as_mut()
+                            .is_some_and(|popup| popup.paste(&text));
+                    });
+                    if changed {
+                        workspace_query_changed(state, rect);
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => state.update(|app| app.show_error(format!("Clipboard: {error}"))),
+            }
+            true
+        }
+    }
+}
+
 /// A language command typed in Vim's normal mode.
 pub(crate) fn vim_command(
     state: &AppContext,
@@ -341,8 +434,10 @@ pub(crate) fn choose(state: &AppContext, rect: UiRect) {
                 .language
                 .popup
                 .as_ref()
-                .is_some_and(|p| p.kind.is_panel())
+                .is_some_and(|p| p.kind.is_panel() && p.kind != Kind::References)
             {
+                // These panels stay open to step through; the references panel
+                // ends with the jump.
                 app.editor.language.popup.as_mut().unwrap().panel_focused = false;
             } else {
                 app.editor.language.close_popups();

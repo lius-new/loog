@@ -1,5 +1,6 @@
 //! The list popup's contents and behaviour: what is in it, how typing filters
 //! it, which row is selected, and what choosing a row means.
+use super::field::{Caret, Edit};
 use super::navigate::Place;
 use crate::domain::document::DocumentStamp;
 use crate::domain::identity::PaneId;
@@ -89,6 +90,8 @@ pub struct Popup {
     /// (workspace symbols) is trusted to have done so.
     pub local_filter: bool,
     pub panel_focused: bool,
+    /// Where the caret is in `query`, and what is selected.
+    pub caret: Caret,
     pub visible: usize,
     collapsed: std::collections::HashSet<loog_workspace_api::ResourceRef>,
 }
@@ -119,6 +122,7 @@ impl Popup {
             origin: 0,
             local_filter: true,
             panel_focused: true,
+            caret: Caret::default(),
             visible: VISIBLE,
             collapsed: Default::default(),
         };
@@ -133,6 +137,7 @@ impl Popup {
 
     /// A popup that is only a text field holding `text` (a rename box).
     pub fn with_text(mut self, text: String) -> Self {
+        self.caret = Caret::at_end(&text);
         self.query = Some(text);
         self.local_filter = false;
         self.empty = "Type the new name, then press Enter".to_owned();
@@ -167,33 +172,96 @@ impl Popup {
         self.scroll = 0;
     }
 
+    /// Gives the references that had no text their line, found by file and
+    /// one-based line number, keeping the selection and the scroll.
+    pub fn fill_previews(
+        &mut self,
+        found: &std::collections::HashMap<(loog_workspace_api::ResourceRef, usize), String>,
+    ) {
+        let items: Vec<Item> = self
+            .items
+            .iter()
+            .map(|item| {
+                let mut item = item.clone();
+                if item.label.is_empty()
+                    && let Payload::Place(place) = &item.payload
+                    && let Ok(line) = item.detail.parse::<usize>()
+                    && let Some(text) = found.get(&(place.resource.clone(), line))
+                {
+                    item.label = text.clone();
+                }
+                item
+            })
+            .collect();
+        let (selected, scroll) = (self.selected, self.scroll);
+        self.items = items.into();
+        self.refilter();
+        let last = self.shown.len().saturating_sub(1);
+        self.selected = selected.min(last);
+        self.scroll = scroll.min(last);
+    }
+
     pub fn set_query(&mut self, query: String) {
+        self.caret = Caret::at_end(&query);
         self.query = Some(query);
         self.refilter();
     }
 
-    pub fn type_text(&mut self, text: &str) -> bool {
+    /// The text and caret of the field, when it has one and takes the keys.
+    fn field(&mut self) -> Option<(&mut String, &mut Caret)> {
         if !self.panel_focused {
-            return false;
+            return None;
         }
-        let Some(query) = &mut self.query else {
+        let query = self.query.as_mut()?;
+        self.caret.clamp(query);
+        Some((query, &mut self.caret))
+    }
+
+    /// Types at the caret, over the selection if there is one.
+    pub fn type_text(&mut self, text: &str) -> bool {
+        let Some((query, caret)) = self.field() else {
             return false;
         };
-        query.push_str(text);
+        caret.insert(query, text);
         self.refilter();
         true
     }
 
     pub fn backspace(&mut self) -> bool {
-        if !self.panel_focused {
-            return false;
+        self.edit(Edit::Backspace { word: false }).is_some()
+    }
+
+    /// Does a key that edits the field. `None` when there is no field taking
+    /// keys; otherwise whether it was the text that changed, in which case the
+    /// rows were filtered again.
+    pub fn edit(&mut self, edit: Edit) -> Option<bool> {
+        let (query, caret) = self.field()?;
+        let changed = caret.apply(query, edit);
+        if changed {
+            self.refilter();
         }
-        let Some(query) = &mut self.query else {
-            return false;
-        };
-        query.pop();
-        self.refilter();
-        true
+        Some(changed)
+    }
+
+    /// What is selected in the field, for Copy.
+    pub fn selected_text(&self) -> Option<String> {
+        let mut caret = self.caret;
+        let query = self.query.as_deref()?;
+        caret.clamp(query);
+        caret.selected(query).map(str::to_owned)
+    }
+
+    /// Takes the selected text out of the field, for Cut.
+    pub fn cut(&mut self) -> Option<String> {
+        let taken = self.selected_text()?;
+        self.edit(Edit::Backspace { word: false })?;
+        Some(taken)
+    }
+
+    /// Puts text from the clipboard at the caret, as one line.
+    pub fn paste(&mut self, text: &str) -> bool {
+        let line = super::field::one_line(text);
+        !line.is_empty() && self.type_text(&line)
     }
 
     fn refilter(&mut self) {
@@ -283,6 +351,43 @@ impl Popup {
             empty: self.empty.clone(),
             anchor: self.anchor,
             footer: false,
+            field: {
+                let mut caret = self.caret;
+                if let Some(query) = &self.query {
+                    caret.clamp(query);
+                }
+                crate::ui::editor::field::FieldView {
+                    cursor: caret.cursor,
+                    selection: caret.selection(),
+                }
+            },
+            references: (self.kind == Kind::References).then(|| {
+                crate::ui::editor::references::Info {
+                    note: self.references_note(),
+                    focused: self.panel_focused,
+                }
+            }),
+        }
+    }
+
+    /// The count in the references panel's bar: all uses, or how many pass the filter.
+    fn references_note(&self) -> String {
+        let is_use = |at: usize| {
+            self.items
+                .get(at)
+                .is_some_and(|item| !matches!(item.payload, Payload::Group(_)))
+        };
+        let total = (0..self.items.len()).filter(|at| is_use(*at)).count();
+        let shown = self.shown.iter().filter(|(at, _)| is_use(*at)).count();
+        let noun = if total == 1 {
+            "reference"
+        } else {
+            "references"
+        };
+        if self.query.as_deref().is_some_and(|query| !query.is_empty()) {
+            format!("{shown} of {total} {noun}")
+        } else {
+            format!("{total} {noun}")
         }
     }
 
@@ -335,18 +440,39 @@ impl Popup {
 
     pub fn resize(&mut self, height: f32) {
         if self.kind.is_panel() {
-            self.visible = (((height * 0.45).max(90.0).min((height - 8.0).max(0.0)) - 56.0)
+            // The references panel has a header, a filter row and a key bar.
+            let chrome = if self.kind == Kind::References {
+                crate::ui::editor::references::CHROME_H
+            } else {
+                56.0
+            };
+            self.visible = (((height * 0.45).max(90.0).min((height - 8.0).max(0.0)) - chrome)
                 / crate::ui::editor::popup::ROW_H)
                 .floor()
                 .max(1.0) as usize;
             self.keep_selection_visible();
         }
     }
+    /// Folds or unfolds a file's group. The selection stays on its heading, so
+    /// the highlight does not jump to the first row and the list does not scroll.
     pub fn toggle_group(&mut self, path: loog_workspace_api::ResourceRef) {
+        let (selected, scroll) = (self.selected, self.scroll);
         if !self.collapsed.remove(&path) {
-            self.collapsed.insert(path);
+            self.collapsed.insert(path.clone());
         }
         self.refilter();
+        let last = self.shown.len().saturating_sub(1);
+        self.selected = self
+            .shown
+            .iter()
+            .position(|(at, _)| {
+                self.items.get(*at).is_some_and(
+                    |item| matches!(&item.payload, Payload::Group(group) if *group == path),
+                )
+            })
+            .unwrap_or(selected.min(last));
+        self.scroll = scroll.min(self.shown.len().saturating_sub(self.visible));
+        self.keep_selection_visible();
     }
 }
 
@@ -465,6 +591,66 @@ mod tests {
         p.panel_focused = false;
         assert!(!p.type_text("editor text"));
         assert!(!p.backspace());
+    }
+
+    #[test]
+    fn reference_lines_read_later_fill_their_rows_and_keep_the_selection() {
+        use loog_workspace_api::ResourceRef;
+        let path = std::path::PathBuf::from("b.rs");
+        let resource = ResourceRef::from(path.clone());
+        let mut header = item("b.rs");
+        header.payload = Payload::Group(resource.clone());
+        let mut rows = vec![header];
+        for line in [3usize, 7] {
+            let mut row = item("");
+            row.detail = line.to_string();
+            row.payload = Payload::Place(Place::bytes(path.clone(), 0..1));
+            rows.push(row);
+        }
+        let mut p = popup(&[]);
+        p.kind = Kind::References;
+        p.set_items(rows);
+        p.select(2);
+        let found = [((resource, 7usize), "let x = 1;".to_owned())].into();
+        p.fill_previews(&found);
+        assert_eq!(p.selected, 2, "the selection stays on its row");
+        let labels: Vec<_> = p.items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["b.rs", "", "let x = 1;"]);
+    }
+
+    #[test]
+    fn folding_and_unfolding_keep_the_selection_on_the_heading() {
+        use loog_workspace_api::ResourceRef;
+        let files =
+            ["a.rs", "b.rs", "c.rs"].map(|name| ResourceRef::from(std::path::PathBuf::from(name)));
+        let mut rows = Vec::new();
+        for resource in &files {
+            let mut header = item("file");
+            header.payload = Payload::Group(resource.clone());
+            rows.push(header);
+            for line in 0..3 {
+                let mut row = item("use");
+                row.payload =
+                    Payload::Place(Place::resource_bytes(resource.clone(), line..line + 1));
+                rows.push(row);
+            }
+        }
+        let mut p = popup(&[]);
+        p.kind = Kind::References;
+        p.visible = 4;
+        p.set_items(rows);
+        // The heading of the second file is row 4.
+        p.select(4);
+        p.toggle_group(files[1].clone());
+        assert_eq!(p.selected, 4, "folding keeps the highlight on the heading");
+        p.toggle_group(files[1].clone());
+        assert_eq!(p.selected, 4, "unfolding does too");
+        // Toggling a heading selects it, as clicking it does.
+        p.toggle_group(files[0].clone());
+        assert!(matches!(
+            p.selected_item().map(|item| &item.payload),
+            Some(Payload::Group(group)) if *group == files[0]
+        ));
     }
 
     #[test]

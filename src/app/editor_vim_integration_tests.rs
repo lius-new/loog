@@ -839,3 +839,108 @@ fn vim_write_and_quit_waits_for_disk_and_keeps_the_tab_on_failure() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn a_list_with_a_filter_takes_typed_characters_in_vim_normal_mode() {
+    use crate::app::language_ui::popup::{Item, Kind, Payload, Popup};
+    let mut ui = Ui::new("hello\n");
+    assert_eq!(ui.mode(), Mode::Normal);
+    ui.state.update(|app| {
+        let pane = app.workspace.active_pane();
+        let id = app.workspace.active_document().unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let row = Item {
+            label: "alpha".into(),
+            detail: String::new(),
+            badge: "",
+            payload: Payload::Nothing,
+            faint: false,
+        };
+        app.editor.language.popup =
+            Some(Popup::new(Kind::References, pane, stamp, None, vec![row]).with_field());
+    });
+    ui.keys("dd");
+    let query = |ui: &Ui| {
+        ui.state
+            .get()
+            .editor
+            .language
+            .popup
+            .as_ref()
+            .unwrap()
+            .query
+            .clone()
+    };
+    assert_eq!(
+        query(&ui).as_deref(),
+        Some("dd"),
+        "the filter takes the keys"
+    );
+    assert_eq!(ui.text(), "hello\n", "Vim did not run them as commands");
+    ui.keys("<BS>");
+    assert_eq!(
+        query(&ui).as_deref(),
+        Some("d"),
+        "Backspace edits the filter"
+    );
+    assert_eq!(ui.text(), "hello\n");
+    // The same when the editor does not hold the focus (the hover card had it).
+    ui.state.update(|app| app.editor.focused = false);
+    ui.keys("xy");
+    assert_eq!(query(&ui).as_deref(), Some("dxy"));
+    assert_eq!(ui.text(), "hello\n");
+}
+
+#[test]
+fn the_filter_of_a_list_takes_selection_and_word_keys_and_leaves_the_document_alone() {
+    use crate::app::language_ui::popup::{Item, Kind, Payload, Popup};
+    let mut ui = Ui::new("hello\n");
+    ui.state.update(|app| {
+        let pane = app.workspace.active_pane();
+        let id = app.workspace.active_document().unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let row = Item {
+            label: "alpha".into(),
+            detail: String::new(),
+            badge: "",
+            payload: Payload::Nothing,
+            faint: false,
+        };
+        app.editor.language.popup =
+            Some(Popup::new(Kind::References, pane, stamp, None, vec![row]).with_field());
+    });
+    let state = ui.state.clone();
+    let field = move || {
+        let app = state.get();
+        let popup = app.editor.language.popup.as_ref().unwrap();
+        (
+            popup.query.clone().unwrap(),
+            popup.caret.cursor,
+            popup.caret.selection(),
+        )
+    };
+    let ctrl = KeyModifiers::CONTROL;
+    let shift = KeyModifiers::SHIFT;
+    let key = |name: NamedKey| LogicalKey::Named(name);
+    ui.keys("foo bar");
+    assert_eq!(field().0, "foo bar");
+    // Ctrl+Backspace removes a word; Left and Home move the caret.
+    ui.press(key(NamedKey::Backspace), ctrl);
+    assert_eq!(field().0, "foo ");
+    ui.press(key(NamedKey::ArrowLeft), KeyModifiers::empty());
+    ui.keys("X");
+    assert_eq!(field().0, "fooX ", "typed before the last space");
+    ui.press(key(NamedKey::Home), shift);
+    assert_eq!(field().2, Some(0..4), "Shift+Home selects to the start");
+    ui.keys("z");
+    assert_eq!(field().0, "z ", "typing replaces the selection");
+    // Ctrl+A selects everything and typing replaces it.
+    ui.press(LogicalKey::Character("a".into()), ctrl);
+    assert_eq!(field().2, Some(0..2));
+    ui.keys("q");
+    assert_eq!(field().0, "q");
+    // Undo and select-all do not reach the document.
+    ui.press(LogicalKey::Character("z".into()), ctrl);
+    assert_eq!(ui.text(), "hello\n");
+    assert_eq!(field().0, "q");
+}

@@ -34,6 +34,15 @@ pub struct Pending {
 pub enum Effect {
     Go(Place, UiRect),
     Peek(Place),
+    /// Read the lines of files that are not open, for the references panel's rows.
+    Previews(Vec<Preview>),
+}
+
+/// The lines (zero-based) of one file the references panel has no text for.
+pub struct Preview {
+    path: std::path::PathBuf,
+    resource: loog_workspace_api::ResourceRef,
+    lines: Vec<usize>,
 }
 
 /// Asks the servers, replacing any earlier question still unanswered.
@@ -207,32 +216,64 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
             if found.is_empty() {
                 app.show_toast(why_nothing(pending.wanted, progress.failure.as_ref()));
             } else if same_document {
-                let mut items = location_items(app, &found, true);
-                items.sort_by_key(|item| match &item.payload {
-                    Payload::Place(place) => Some(place.resource.clone()),
-                    _ => None,
-                });
-                let mut grouped = Vec::new();
-                let mut previous = None;
-                for item in items {
-                    if let Payload::Place(place) = &item.payload
-                        && previous.as_ref() != Some(&place.resource)
-                    {
-                        grouped.push(Item {
-                            label: display_resource(app, &place.resource),
-                            detail: String::new(),
-                            badge: "▾",
-                            faint: false,
-                            payload: Payload::Group(place.resource.clone()),
-                        });
-                        previous = Some(place.resource.clone());
+                let mut uses: Vec<Found> = found
+                    .iter()
+                    .filter_map(|location| found_at(app, location))
+                    .collect();
+                uses.sort_by_key(|found| found.place.resource.clone());
+                let mut missing: Vec<Preview> = Vec::new();
+                for found in uses.iter().filter(|found| found.preview.is_empty()) {
+                    let Some(path) = found.place.resource.local_path() else {
+                        continue;
+                    };
+                    match missing.iter_mut().find(|want| want.path == path) {
+                        Some(want) => want.lines.push(found.line),
+                        None => missing.push(Preview {
+                            path: path.to_path_buf(),
+                            resource: found.place.resource.clone(),
+                            lines: vec![found.line],
+                        }),
                     }
-                    grouped.push(item);
                 }
-                let mut panel =
-                    Popup::new(Kind::References, target.pane, target.stamp, None, grouped)
-                        .with_field()
-                        .titled(format!("{} references", found.len()));
+                if !missing.is_empty() {
+                    effects.push(Effect::Previews(missing));
+                }
+                // One heading per file, carrying how many uses it holds, then its rows.
+                let mut grouped = Vec::new();
+                let mut at = 0;
+                while at < uses.len() {
+                    let resource = uses[at].place.resource.clone();
+                    let end = uses[at..]
+                        .iter()
+                        .position(|found| found.place.resource != resource)
+                        .map_or(uses.len(), |len| at + len);
+                    grouped.push(Item {
+                        label: display_resource(app, &resource),
+                        detail: (end - at).to_string(),
+                        badge: "▾",
+                        faint: false,
+                        payload: Payload::Group(resource),
+                    });
+                    grouped.extend(uses[at..end].iter().map(reference_item));
+                    at = end;
+                }
+                // The panel is headed by the symbol the uses are of, and opens where
+                // that word's hover card was.
+                let word = super::hover::word_at(&target.text, target.cursor);
+                let symbol = word
+                    .as_ref()
+                    .map(|range| target.text[range.clone()].to_owned())
+                    .unwrap_or_default();
+                let anchor = word.map_or(target.cursor, |range| range.start);
+                let mut panel = Popup::new(
+                    Kind::References,
+                    target.pane,
+                    target.stamp,
+                    Some(anchor),
+                    grouped,
+                )
+                .with_field()
+                .titled(symbol);
                 panel.resize(pending.rect.height());
                 panel.select(1);
                 app.editor.language.popup = Some(panel);
@@ -341,36 +382,118 @@ pub fn symbol_badge(kind: u32) -> &'static str {
     }
 }
 
+/// Reads the wanted lines on a worker thread and hands them to the references
+/// panel when it is still open. Large files and text that is not UTF-8 are
+/// skipped; their rows keep only the line number.
+pub(super) fn load_previews(state: &AppContext, wanted: Vec<Preview>) {
+    const MAX_FILE: u64 = 4 * 1024 * 1024;
+    const MAX_CHARS: usize = 300;
+    let Some(application) = state.services().and_then(|runtime| runtime.application()) else {
+        return;
+    };
+    let worker_state = state.clone();
+    let _ = std::thread::Builder::new()
+        .name("loog-reference-preview".to_owned())
+        .spawn(move || {
+            let mut found = std::collections::HashMap::new();
+            for want in wanted {
+                let Ok(meta) = std::fs::metadata(&want.path) else {
+                    continue;
+                };
+                if meta.len() > MAX_FILE {
+                    continue;
+                }
+                let Ok(Ok(text)) = std::fs::read(&want.path).map(String::from_utf8) else {
+                    continue;
+                };
+                let lines: Vec<&str> = text.lines().collect();
+                for line in want.lines {
+                    if let Some(text) = lines.get(line) {
+                        let text: String = text.trim().chars().take(MAX_CHARS).collect();
+                        found.insert((want.resource.clone(), line + 1), text);
+                    }
+                }
+            }
+            application.post(move || {
+                worker_state.update(|app| {
+                    if let Some(panel) = app
+                        .editor
+                        .language
+                        .popup
+                        .as_mut()
+                        .filter(|panel| panel.kind == Kind::References)
+                    {
+                        panel.fill_previews(&found);
+                    }
+                });
+            });
+        });
+}
+
+/// A location with what the lists show about it: its file, line and the text of
+/// the line when the file is open.
+#[derive(Clone)]
+struct Found {
+    place: Place,
+    name: String,
+    /// Zero-based.
+    line: usize,
+    preview: String,
+}
+
+fn found_at(app: &AppState, location: &Location) -> Option<Found> {
+    let place = place_of(location)?;
+    let name = display_resource(app, &place.resource);
+    let text = app
+        .workspace
+        .file_id_for_resource(&place.resource)
+        .and_then(|id| app.workspace.documents.get(&id))
+        .map(|doc| doc.buffer.text_snapshot());
+    let line = location.span.start.line as usize;
+    let preview = text
+        .as_ref()
+        .and_then(|text| text.lines().nth(line))
+        .map(|l| l.trim().to_owned())
+        .unwrap_or_default();
+    Some(Found {
+        place,
+        name,
+        line,
+        preview,
+    })
+}
+
 fn location_items(app: &AppState, found: &[Location], with_preview: bool) -> Vec<Item> {
     found
         .iter()
         .filter_map(|location| {
-            let place = place_of(location)?;
-            let name = display_resource(app, &place.resource);
-            let text = app
-                .workspace
-                .file_id_for_resource(&place.resource)
-                .and_then(|id| app.workspace.documents.get(&id))
-                .map(|doc| doc.buffer.text_snapshot());
-            let line = location.span.start.line as usize;
-            let preview = text
-                .as_ref()
-                .and_then(|text| text.lines().nth(line))
-                .map(|l| l.trim().to_owned())
-                .unwrap_or_default();
+            let at = found_at(app, location)?;
             Some(Item {
-                label: format!("{name}:{}", line + 1),
-                detail: if with_preview || !preview.is_empty() {
-                    preview
+                label: format!("{}:{}", at.name, at.line + 1),
+                detail: if with_preview || !at.preview.is_empty() {
+                    at.preview
                 } else {
                     String::new()
                 },
                 badge: "",
-                payload: Payload::Place(place),
+                payload: Payload::Place(at.place),
                 faint: false,
             })
         })
         .collect()
+}
+
+/// A row of the references panel: the line's code as the label, so typing
+/// filters on it, and the line number as the detail. A file that is not open
+/// has no text to show: its row keeps the line number, under the file's heading.
+fn reference_item(found: &Found) -> Item {
+    Item {
+        label: found.preview.clone(),
+        detail: (found.line + 1).to_string(),
+        badge: "",
+        payload: Payload::Place(found.place.clone()),
+        faint: false,
+    }
 }
 
 /// The diagnostic after (or, going backwards, before) `cursor`, wrapping around.

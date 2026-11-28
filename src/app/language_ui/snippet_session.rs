@@ -157,6 +157,8 @@ pub fn choice_view(app: &AppState, pane: PaneId) -> Option<(u64, crate::ui::edit
             empty: String::new(),
             anchor: stop.ranges.first().map(|r| r.start),
             footer: false,
+            references: None,
+            field: Default::default(),
         },
     ))
 }

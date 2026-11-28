@@ -2,6 +2,7 @@
 mod caret;
 pub(crate) mod chrome;
 pub(crate) mod docs;
+pub(crate) mod field;
 mod gutter;
 pub(crate) mod hints;
 mod indent;
@@ -10,6 +11,7 @@ mod lightbulb;
 pub(crate) mod menu;
 pub(crate) mod peek;
 pub(crate) mod popup;
+pub(crate) mod references;
 pub(crate) mod signature;
 mod syntax;
 pub(crate) mod view;

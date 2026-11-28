@@ -766,14 +766,15 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
             if app.workspace.pane(pane).and_then(|value| value.active()) != Some(document) {
                 return false;
             }
-            if let Some(popup) = app
+            // The references panel has no close button: a press in the code ends it.
+            if app
                 .editor
                 .language
                 .popup
-                .as_mut()
-                .filter(|p| p.kind == super::language_ui::popup::Kind::References)
+                .as_ref()
+                .is_some_and(|p| p.kind == super::language_ui::popup::Kind::References)
             {
-                popup.panel_focused = false;
+                app.editor.language.close_popups();
             }
             editor::pointer_down(app, pane, document, rect, code_left, metrics, point, button);
         }

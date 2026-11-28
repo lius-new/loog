@@ -2295,15 +2295,8 @@ fn references_open_a_list_whose_rows_go_to_their_places() {
     // The second reference is line 1, columns 2 to 4.
     h.until("the jump", |h| h.selection() == Some(16..18));
     assert!(
-        h.state
-            .get()
-            .editor
-            .language
-            .popup
-            .as_ref()
-            .is_some_and(
-                |p| p.kind == crate::app::language_ui::popup::Kind::References && !p.panel_focused
-            )
+        h.state.get().editor.language.popup.is_none(),
+        "the panel ends with the jump"
     );
 }
 
@@ -5431,4 +5424,66 @@ fn hover_card_preview() {
     let scale = lgui::core::UiScale::new(1.25);
     h.session.render_view(&h.view, h.rect, scale);
     h.save_png_scaled(&dir, "hover-card-125", scale);
+}
+
+#[test]
+fn the_filter_draws_its_selection_and_a_caret_at_the_left_edge() {
+    use crate::app::language_ui::field::{Edit, Motion};
+    use crate::features::keymap::action::Action;
+    let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "references"]);
+    h.until_ready();
+    h.act(Action::FindAllReferences);
+    h.until_popup("the references");
+    let edit = |h: &mut LanguageHarness, edit: Edit| {
+        h.state.update(|app| {
+            app.editor.language.popup.as_mut().unwrap().edit(edit);
+        });
+        h.render();
+    };
+    h.state.update(|app| {
+        app.editor.language.popup.as_mut().unwrap().type_text("ab");
+    });
+    h.render();
+    let text = |h: &LanguageHarness| {
+        h.session
+            .tree()
+            .nodes()
+            .iter()
+            .find(|n| n.text.as_deref() == Some("ab"))
+            .map(|n| n.layout_rect)
+            .expect("the typed text is drawn")
+    };
+    // Panels as wide as the text and as tall as a line of the field.
+    let panels = |h: &LanguageHarness, wanted: UiRect| {
+        h.session
+            .tree()
+            .nodes()
+            .iter()
+            .filter(|n| format!("{:?}", n.kind) == "Panel")
+            .filter(|n| {
+                let r = n.layout_rect;
+                (r.left - wanted.left).abs() < 0.5 && r.top > wanted.top && r.bottom < wanted.bottom
+            })
+            .map(|n| n.layout_rect)
+            .collect::<Vec<_>>()
+    };
+    let at = text(&h);
+    edit(&mut h, Edit::SelectAll);
+    let selected = panels(&h, at);
+    assert!(
+        selected.iter().any(|r| r.width() > 10.0),
+        "the selection is drawn behind the text: {selected:?}"
+    );
+    edit(
+        &mut h,
+        Edit::Move {
+            motion: Motion::Home,
+            extend: false,
+        },
+    );
+    let caret = panels(&h, at);
+    assert!(
+        caret.iter().any(|r| (r.width() - 1.5).abs() < 0.01),
+        "the caret shows at the left edge: {caret:?}"
+    );
 }

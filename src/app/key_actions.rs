@@ -93,6 +93,9 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     let Some(keystroke) = crate::ui::keymap_events::from_event(event) else {
         return false;
     };
+    if filter_key(env, &keystroke) {
+        return true;
+    }
     let mut composing = false;
     let mut workspace_picker = false;
     let mut pending = Vec::new();
@@ -145,6 +148,78 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     let waiting = !result.pending.is_empty();
     set_pending(&env.state, result.pending);
     waiting || run_actions(env, &result.actions) || vim_key(env, &stack, &typed)
+}
+
+/// A list with a filter of its own (references, symbols) takes the typed
+/// characters and Backspace before any binding. This does not depend on the
+/// editor holding the keyboard focus or on Vim's mode: Vim's Normal mode would
+/// run the characters as commands, and turns text input off, so they would never
+/// arrive as text either.
+fn filter_key(env: &KeyEnv, keystroke: &Keystroke) -> bool {
+    if !crate::app::language_ui::keys::takes_text(&env.state.get()) {
+        return false;
+    }
+    use crate::app::language_ui::field::{Edit, Motion};
+    use crate::app::language_ui::keys::{FieldKey, field_key};
+    let m = keystroke.modifiers;
+    let mac = cfg!(target_os = "macos");
+    // The modifier of copy and paste, and the one that moves or deletes by word.
+    let command = if mac {
+        m.platform && !m.ctrl
+    } else {
+        m.ctrl && !m.platform
+    };
+    let by_word = if mac { m.alt } else { m.ctrl };
+    let clipboard = env.application.clipboard();
+    let send = |key| field_key(&env.state, env.editor_rect, key, clipboard.as_ref());
+    let key = keystroke.key.as_str();
+    if command && !m.alt && !m.shift {
+        match key {
+            "a" => return send(FieldKey::Edit(Edit::SelectAll)),
+            "c" => return send(FieldKey::Copy),
+            "x" => return send(FieldKey::Cut),
+            "v" => return send(FieldKey::Paste),
+            // The filter has no history; the document's must not be undone from here.
+            "z" | "y" => return true,
+            _ => {}
+        }
+    }
+    let other = if mac {
+        m.ctrl || m.platform
+    } else {
+        m.alt || m.platform
+    };
+    let named = matches!(
+        key,
+        "backspace" | "delete" | "left" | "right" | "home" | "end"
+    );
+    if named && !other && (by_word || !(m.ctrl || m.alt)) {
+        let motion = |plain, word| Edit::Move {
+            motion: if by_word { word } else { plain },
+            extend: m.shift,
+        };
+        let edit = match key {
+            "backspace" => Edit::Backspace { word: by_word },
+            "delete" => Edit::Delete { word: by_word },
+            "left" => motion(Motion::Left, Motion::WordLeft),
+            "right" => motion(Motion::Right, Motion::WordRight),
+            "home" => Edit::Move {
+                motion: Motion::Home,
+                extend: m.shift,
+            },
+            _ => Edit::Move {
+                motion: Motion::End,
+                extend: m.shift,
+            },
+        };
+        return send(FieldKey::Edit(edit));
+    }
+    if m.ctrl || m.alt || m.platform {
+        return false;
+    }
+    keystroke.text().is_some_and(|text| {
+        crate::app::language_ui::keys::type_text(&env.state, &text, env.editor_rect)
+    })
 }
 
 /// Offer a keystroke no binding claimed to Vim, when it drives the editor.

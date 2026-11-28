@@ -868,6 +868,7 @@ pub(crate) fn render(
                     Some(&hover.name),
                     hover.kind,
                     Some(&hover.server),
+                    Some(editor_focus.clone()),
                 )
             })
         } else if let Some((anchor, range)) = &hovered_diagnostic {
@@ -883,6 +884,7 @@ pub(crate) fn render(
                 None,
                 None,
                 None,
+                Some(editor_focus.clone()),
             )
         } else {
             None
@@ -906,11 +908,17 @@ pub(crate) fn render(
                     )
                 });
                 let send = state.clone();
+                // The list never owns the keys: pressing it returns them to the editor,
+                // which is what types into the list's filter.
+                let focus = editor_focus.clone();
                 super::popup::render(
                     view,
                     anchor,
                     hover_area,
                     std::sync::Arc::new(move |event| {
+                        if matches!(event, super::popup::Event::Focus) {
+                            focus.focus();
+                        }
                         send.send(match choice_revision {
                             Some(revision) => Event::SnippetChoice { revision, event },
                             None => Event::Popup(event),
@@ -1565,9 +1573,14 @@ pub(crate) fn info_card(
     anchor: UiRect,
     area: UiRect,
 ) -> Option<(UiRect, Element)> {
-    info_card_actions(found, docs, anchor, area, None, None, None, None, None)
+    info_card_actions(
+        found, docs, anchor, area, None, None, None, None, None, None,
+    )
 }
 
+/// `editor_focus` gets the keys back when a button of the card is used: the card
+/// is gone by then, and what a button opens types into the editor.
+#[allow(clippy::too_many_arguments)]
 fn info_card_actions(
     found: &[&Diagnostic],
     docs: Option<&crate::ui::markdown::card::Document>,
@@ -1578,6 +1591,7 @@ fn info_card_actions(
     name: Option<&str>,
     kind: Option<(&'static str, &'static str)>,
     server: Option<&str>,
+    editor_focus: Option<UiFocusHandle>,
 ) -> Option<(UiRect, Element)> {
     let server = server.filter(|server| !server.is_empty());
     let docs = docs.filter(|blocks| !blocks.is_empty());
@@ -1966,8 +1980,14 @@ fn info_card_actions(
         let mut bar = super::chrome::Footer::new(card_rect);
         for (action, label, key) in actions {
             let send = binding.clone();
+            let focus = editor_focus.clone();
             bar = bar.button(label, key, move |cx| match action {
-                Some(action) => send.send(Event::HoverAction(action)),
+                Some(action) => {
+                    if let Some(focus) = &focus {
+                        focus.focus();
+                    }
+                    send.send(Event::HoverAction(action))
+                }
                 None => send.send(Event::HoverCopy(cx.application().clipboard())),
             });
         }
