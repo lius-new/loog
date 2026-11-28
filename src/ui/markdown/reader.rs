@@ -1084,7 +1084,11 @@ pub(crate) fn set_context_feedback(node: crate::features::markdown::model::NodeI
 /// A recessed block with a border of exactly one device pixel on every side.
 /// The edges are snapped to device pixels; on a fractional one the border is
 /// drawn thicker on some sides than on others.
-fn well(bounds: UiRect, fill: lgui::prelude::Color, edge: lgui::prelude::Color) -> Element {
+pub(crate) fn well(
+    bounds: UiRect,
+    fill: lgui::prelude::Color,
+    edge: lgui::prelude::Color,
+) -> Element {
     const RADIUS: f32 = 6.0;
     let snapped = move |scale: lgui::core::UiScale| {
         let snap = |value: f32| scale.physical_value(value) as f32 / scale.factor();

@@ -8,8 +8,15 @@ use lgui::prelude::{Element, UiRect, VisualStyle, panel, scroll_view, selection_
 use std::ops::Range;
 use std::sync::Arc;
 
-const PAD: f32 = 8.0;
+/// The same inset as the hover card, so both read as one family.
+const PAD: f32 = 12.0;
 const ROW: f32 = 18.0;
+/// The title row (kind chip and name), as in the hover card.
+const HEAD: f32 = 28.0;
+/// The room around the signature inside its well.
+const WELL_PAD: f32 = 8.0;
+/// Between the well and the documentation.
+const DOCS_GAP: f32 = 10.0;
 const MAX_W: f32 = 640.0;
 const GAP: f32 = 4.0;
 
@@ -22,6 +29,12 @@ pub(crate) struct View {
     /// Which signature of how many.
     pub position: Option<(usize, usize)>,
     pub revision: u64,
+}
+
+/// The name of what is being called: `log` for `log(...data: any[]): void`.
+fn callee(label: &str) -> &str {
+    let head = label.split('(').next().unwrap_or(label).trim();
+    head.rsplit('.').next().unwrap_or(head)
 }
 
 /// Draws the card above `anchor` (or below it when there is no room above).
@@ -42,19 +55,20 @@ pub(crate) fn render(
         .map(|blocks| docs::layout(blocks, max_width - 2.0 * PAD));
     let label_w = label_chars as f32 * char_w;
     let navigation_w = if view.position.is_some() { 104.0 } else { 0.0 };
-    let width = (label_w
+    let width = ((label_w + 2.0 * WELL_PAD)
         .max(navigation_w)
         .max(docs.as_ref().map_or(0.0, |l| l.width))
         + 2.0 * PAD)
         .min(max_width);
-    let docs_h = docs.as_ref().map_or(0.0, |l| l.height + 6.0);
+    let docs_h = docs.as_ref().map_or(0.0, |l| l.height + DOCS_GAP);
     let navigation_h = if view.position.is_some() {
         ROW + GAP
     } else {
         0.0
     };
-    let height =
-        (ROW + navigation_h + docs_h + 2.0 * PAD).min((area.height() - 2.0 * GAP).max(0.0));
+    let well_h = ROW + 2.0 * WELL_PAD;
+    let height = (HEAD + well_h + navigation_h + docs_h + 2.0 * PAD)
+        .min((area.height() - 2.0 * GAP).max(0.0));
     let above = anchor.top - GAP - height;
     let top = if above >= area.top {
         above
@@ -76,7 +90,54 @@ pub(crate) fn render(
         .key("language-signature")
         .event_policy(policy)
         .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation());
-    let label_top = card.top + PAD + navigation_h;
+    let head_top = card.top + PAD + navigation_h;
+    let well = UiRect::new(
+        card.left + PAD,
+        head_top + HEAD,
+        card.right - PAD,
+        (head_top + HEAD + well_h).min(card.bottom),
+    );
+    let label_top = well.top + WELL_PAD;
+    // The title row of the hover card: the kind chip, then the name.
+    let name = callee(&view.label);
+    let tint = super::popup::chip_tint("fn");
+    let chip = UiRect::new(
+        card.left + PAD,
+        head_top + 1.0,
+        card.left + PAD + 20.0,
+        head_top + 19.0,
+    );
+    let mut chip_style = theme::mono(tint, theme::SMALL);
+    chip_style.align = lgui::prelude::TextAlign::Center;
+    body = body
+        .child(
+            panel(
+                chip,
+                VisualStyle::filled(crate::ui::palette::mix(theme::c().surface, tint, 0.16))
+                    .radius(4.0),
+            )
+            .child(text(chip, "fn", chip_style)),
+        )
+        .child(text(
+            UiRect::new(
+                card.left + PAD + 28.0,
+                head_top,
+                card.right - PAD,
+                head_top + 20.0,
+            ),
+            name.to_owned(),
+            {
+                let mut style = theme::mono(theme::c().text_bright, size);
+                style.weight = 700;
+                style
+            },
+        ))
+        // The signature sits in the same well as the hover card's code.
+        .child(crate::ui::markdown::reader::well(
+            well,
+            theme::c().bg,
+            theme::c().border,
+        ));
     let mut label_pieces: Vec<Element> = Vec::new();
     let chars: Vec<char> = view.label.chars().collect();
     let (from, to) = view
@@ -86,12 +147,13 @@ pub(crate) fn render(
             (r.start.min(chars.len()), r.end.min(chars.len()))
         });
     let pieces = [(0, from, false), (from, to, true), (to, chars.len(), false)];
+    let text_left = well.left + WELL_PAD;
     for (start, end, active) in pieces {
         if start >= end {
             continue;
         }
         let piece: String = chars[start..end].iter().collect();
-        let x = card.left + PAD + start as f32 * char_w;
+        let x = text_left + start as f32 * char_w;
         let style = if active {
             theme::mono_bold(theme::c().accent, size)
         } else {
@@ -113,9 +175,9 @@ pub(crate) fn render(
     }
     // A long signature scrolls sideways in its line rather than being cut off.
     let label_view = UiRect::new(
-        card.left + PAD,
+        text_left,
         label_top,
-        (card.right - PAD).max(card.left + PAD),
+        (well.right - WELL_PAD).max(text_left),
         (label_top + ROW).min(card.bottom),
     );
     let label_line = scroll_view(label_view, (label_w, ROW))
@@ -177,9 +239,9 @@ pub(crate) fn render(
         let documentation = docs::render(
             layout,
             card.left + PAD,
-            label_top + ROW + 6.0,
+            well.bottom + DOCS_GAP,
             Some(&interaction),
-            (card.bottom - PAD - label_top - ROW - 6.0).max(1.0),
+            (card.bottom - PAD - well.bottom - DOCS_GAP).max(1.0),
         );
         links = Some(documentation);
     }
