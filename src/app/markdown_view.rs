@@ -485,7 +485,7 @@ pub(super) fn frame_for(app: &AppState, view: ViewId, result: &Rendered) -> Read
         }
     }
     ReaderFrame {
-        scrollbar_dragging: interaction.scrollbar.is_some(),
+        scrollbar_drag: interaction.scrollbar.map(|drag| drag.axis),
         key: result.frame,
         document: result.layout.document.clone(),
         layout: result.layout.clone(),

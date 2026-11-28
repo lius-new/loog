@@ -202,7 +202,8 @@ pub struct ParagraphGeometry {
 }
 #[derive(Clone)]
 pub struct ReaderFrame {
-    pub scrollbar_dragging: bool,
+    /// The scrollbar being dragged, if any.
+    pub scrollbar_drag: Option<ScrollAxis>,
     pub key: FrameKey,
     pub document: Arc<MarkdownDocument>,
     pub layout: Arc<DocumentLayout>,

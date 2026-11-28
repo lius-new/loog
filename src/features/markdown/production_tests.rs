@@ -246,7 +246,7 @@ fn frame(document: MarkdownDocument, width: f32) -> ReaderFrame {
         .unwrap(),
     );
     ReaderFrame {
-        scrollbar_dragging: false,
+        scrollbar_drag: None,
         key: FrameKey {
             parse: 1,
             layout: 1,

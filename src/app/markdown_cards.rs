@@ -176,7 +176,7 @@ impl MarkdownService {
         width: f32,
         height: f32,
     ) -> Result<Option<Frame>, String> {
-        let (key, position, selection, focused, horizontal, height, scrollbar_dragging, base) = {
+        let (key, position, selection, focused, horizontal, height, scrollbar_drag, base) = {
             let mut cards = self.cards.lock().unwrap();
             let card = cards
                 .get_mut(&owner)
@@ -192,7 +192,7 @@ impl MarkdownService {
                 card.focused,
                 card.interaction.horizontal.clone(),
                 card.height,
-                card.interaction.scrollbar.is_some(),
+                card.interaction.scrollbar.map(|drag| drag.axis),
                 card.extension.as_ref().map(|(_, path)| path.clone()),
             )
         };
@@ -254,7 +254,7 @@ impl MarkdownService {
             },
         );
         let reader = ReaderFrame {
-            scrollbar_dragging,
+            scrollbar_drag,
             key: result.frame,
             document: result.layout.document.clone(),
             layout: result.layout.clone(),
@@ -338,7 +338,7 @@ impl MarkdownService {
             },
         );
         let frame = ReaderFrame {
-            scrollbar_dragging: card.interaction.scrollbar.is_some(),
+            scrollbar_drag: card.interaction.scrollbar.map(|drag| drag.axis),
             key: result.frame,
             document: result.layout.document.clone(),
             layout: result.layout.clone(),

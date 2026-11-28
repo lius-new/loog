@@ -27,6 +27,33 @@ pub fn thumb(rect: UiRect) -> Element {
     thumb_with_radius(rect, 2.0)
 }
 
+/// How thick the thumb of a scrollbar inside a card is. A card's code is small,
+/// and a 12 px bar under one line of it reads as a second, heavier line.
+pub const SLIM_THICKNESS: f32 = 4.0;
+/// Opacity of a slim thumb the pointer is over.
+const THUMB_HOVER_ALPHA: u8 = 0x78;
+
+/// A thumb with three states: idle, hovered and pressed. `dragging` keeps it in
+/// the pressed state for as long as its owner is dragging it, wherever the
+/// pointer has moved to.
+pub fn slim_thumb(rect: UiRect, dragging: bool) -> Element {
+    Element::new(move |cx| {
+        let flags = cx.context.interaction_flags(&cx.id);
+        let alpha = if dragging || flags.pressed {
+            THUMB_PRESSED_ALPHA
+        } else if flags.hovered {
+            THUMB_HOVER_ALPHA
+        } else {
+            THUMB_ALPHA
+        };
+        let style = VisualStyle::filled(theme::c().text_dim)
+            .alpha(alpha)
+            .radius(SLIM_THICKNESS / 2.0);
+        UiElement::panel(cx.id, rect, style).children(cx.children)
+    })
+    .cursor(CursorIcon::Default)
+}
+
 /// The same two-state thumb with square corners, for the editor.
 pub fn square_thumb(rect: UiRect) -> Element {
     thumb_with_radius(rect, 0.0)

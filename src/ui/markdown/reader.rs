@@ -742,6 +742,7 @@ pub fn render_in(
                         track.width(),
                         current,
                         max,
+                        frame.scrollbar_drag,
                         binding.clone(),
                         focus.clone(),
                     )),
@@ -763,6 +764,7 @@ pub fn render_in(
             track.height(),
             frame.viewport.top,
             max,
+            frame.scrollbar_drag,
             binding.clone(),
             focus.clone(),
         ));
@@ -774,7 +776,7 @@ pub fn render_in(
     if let Some(layer) = scrollbar_layer {
         root = root.child(layer);
     }
-    if frame.scrollbar_dragging {
+    if frame.scrollbar_drag.is_some() {
         // Default cursors inherit from ancestors in lgui. A passive foreground
         // surface keeps the arrow while dragging across text or links, without
         // replacing the captured scrollbar's event target.
@@ -925,6 +927,7 @@ fn axis_scrollbar(
     viewport: f32,
     scroll: f32,
     max: f32,
+    dragged: Option<crate::features::markdown::reader::ScrollAxis>,
     binding: Binding,
     focus: UiFocusHandle,
 ) -> Element {
@@ -995,15 +998,22 @@ fn axis_scrollbar(
             thumb_start + thumb,
         )
     } else {
+        // A code block's bar is slim: the track under it keeps its full height
+        // for grabbing, but only a thin thumb is drawn at its lower edge.
         UiRect::new(
             thumb_start,
-            track.top + scrollbar::INSET,
+            track.bottom - scrollbar::INSET - scrollbar::SLIM_THICKNESS,
             thumb_start + thumb,
             track.bottom - scrollbar::INSET,
         )
     };
     let (down, drag, up) = (binding.clone(), binding.clone(), binding);
-    let thumb_hit = scrollbar::thumb(rect)
+    let thumb_element = if vertical {
+        scrollbar::thumb(rect)
+    } else {
+        scrollbar::slim_thumb(rect, dragged == Some(axis))
+    };
+    let thumb_hit = thumb_element
         .key("thumb")
         .semantics(Semantics::new(SemanticRole::Group).name(if vertical {
             "Markdown vertical scrollbar thumb"
