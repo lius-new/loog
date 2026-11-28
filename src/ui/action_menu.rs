@@ -124,6 +124,9 @@ pub fn render(
     .event_policy(EventPolicy::INTERACTIVE)
     .focus_scope()
     .on_close_requested(move |_| close(Event::Close))
+    // The overlay covers the window: nothing under it is moved over or scrolled.
+    .on_pointer_move(|_, _| {})
+    .on_wheel(|cx, _| cx.stop_propagation())
     .on_key_down(move |cx, event| {
         if let LogicalKey::Named(named) = event.key {
             match named {
@@ -442,6 +445,9 @@ pub fn render_cascade(
     .event_policy(EventPolicy::INTERACTIVE)
     .focus_scope()
     .on_close_requested(move |_| close(CascadeEvent::Close))
+    // The overlay covers the window: nothing under it is moved over or scrolled.
+    .on_pointer_move(|_, _| {})
+    .on_wheel(|cx, _| cx.stop_propagation())
     .on_pointer_down_with_button(move |cx, _, _| {
         outside(CascadeEvent::Close);
         cx.stop_propagation();
@@ -626,5 +632,96 @@ mod tests {
             &items,
         );
         assert!(below.top > 32.0);
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+    use lgui::application::{AppView, ApplicationContext};
+    use lgui::core::{
+        InputEvent, Point, PointerData, UiEventKind, UiEventPayload, UiScale, WheelDelta,
+        dispatch_runtime_output,
+    };
+    use lgui::session::UiSession;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    type Menu = Box<dyn Fn(UiRect, UiRect) -> Element + Send + Sync>;
+
+    /// How many pointer moves and how many wheel turns over a menu reach the layer under it.
+    fn reached_below(menu: Menu) -> (usize, usize) {
+        let moves = Arc::new(AtomicUsize::new(0));
+        let turns = Arc::new(AtomicUsize::new(0));
+        let (counted_moves, counted_turns) = (moves.clone(), turns.clone());
+        let viewport = UiRect::new(0.0, 0.0, 600.0, 400.0);
+        let anchor = UiRect::new(10.0, 0.0, 60.0, 30.0);
+        let view: AppView = Arc::new(move |_| {
+            let (counted_moves, counted_turns) = (counted_moves.clone(), counted_turns.clone());
+            let below = panel(viewport, VisualStyle::default())
+                .event_policy(EventPolicy::INTERACTIVE)
+                .on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
+                    if matches!(payload, UiEventPayload::PointerMove { .. }) {
+                        counted_moves.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+                .on_wheel(move |_cx, _delta| {
+                    counted_turns.fetch_add(1, Ordering::SeqCst);
+                });
+            panel(viewport, VisualStyle::default())
+                .child(below)
+                .child(menu(viewport, anchor))
+        });
+        let mut session = UiSession::new();
+        session.render_view(&view, viewport, UiScale::ONE);
+        let context = ApplicationContext::empty(Default::default());
+        let mut send = |input: InputEvent| {
+            dispatch_runtime_output(
+                session.handle_input(input),
+                &context,
+                &lgui::window::WindowId::new("overlay-test"),
+                |action| session.handle_default_action(action),
+                |_| {},
+            );
+        };
+        // Outside the menu's card, over what the overlay covers.
+        let point = Point::new(400.0, 300.0);
+        send(InputEvent::PointerMove(PointerData::mouse(point)));
+        send(InputEvent::Wheel {
+            point,
+            delta: WheelDelta::lines(0.0, 1.0),
+        });
+        (moves.load(Ordering::SeqCst), turns.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_menu_stops_the_pointer_and_the_wheel_from_reaching_what_is_under_it() {
+        let rows = || vec![Item::new("a"), Item::new("b")];
+        assert_eq!(
+            reached_below(Box::new(move |viewport, anchor| render(
+                viewport,
+                anchor,
+                Placement::Below,
+                rows(),
+                None,
+                Arc::new(|_| {}),
+            ))),
+            (0, 0),
+            "the single list"
+        );
+        assert_eq!(
+            reached_below(Box::new(move |viewport, anchor| render_cascade(
+                viewport,
+                anchor,
+                vec![Level {
+                    items: Arc::new(rows()),
+                    selected: None,
+                    open: None,
+                    scroll: 0,
+                }],
+                Arc::new(|_| {}),
+            ))),
+            (0, 0),
+            "the lists side by side"
+        );
     }
 }

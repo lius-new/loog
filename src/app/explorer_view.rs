@@ -389,6 +389,18 @@ fn batch_paths(
     Some(ordered.into_iter().chain(rest).collect())
 }
 
+/// A new terminal tab in `cwd`, shown.
+pub(crate) fn open_terminal_at(state: &AppContext, services: &Services, cwd: std::path::PathBuf) {
+    let shell = state.get().effective_shell_at(Some(&cwd));
+    services.terminal_tabs.update(move |tabs| {
+        tabs.add_at(shell, Some(cwd));
+    });
+    state.update(|app| {
+        app.terminal_chrome.show_terminal = true;
+        app.terminal.ui.terminal_shell_menu = false;
+    });
+}
+
 fn run_menu(
     state: &AppContext,
     services: &Services,
@@ -446,14 +458,7 @@ fn run_menu(
                 ExplorerTargetKind::Directory => Some(target.path),
             };
             if let Some(cwd) = cwd {
-                let shell = state.get().effective_shell_at(Some(&cwd));
-                services.terminal_tabs.update(move |tabs| {
-                    tabs.add_at(shell, Some(cwd));
-                });
-                state.update(|app| {
-                    app.terminal_chrome.show_terminal = true;
-                    app.terminal.ui.terminal_shell_menu = false;
-                });
+                open_terminal_at(state, services, cwd);
             }
         }
         MenuAction::Cut | MenuAction::Copy => {

@@ -85,6 +85,8 @@ pub struct ChromeState {
     pub menu: Option<crate::app::action_menu::Open>,
     /// The list a part of the title bar's path opened.
     pub path_menu: Option<crate::app::path_menu::PathMenu>,
+    /// The actions for a part of the path, opened with the right button.
+    pub path_context: Option<crate::app::path_context::PathContext>,
 }
 
 impl ChromeState {

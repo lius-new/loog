@@ -477,12 +477,14 @@ fn path_elements(
             continue;
         };
         let opener = state.clone();
+        let context = state.clone();
+        let context_target = target.clone();
         // The list opens under the whole bar, as the project menu does.
         let under = UiRect::new(rect.left, bar.top, rect.right, bar.bottom);
         let name = match &target {
             PathTarget::Folder(_) => format!("Show what is in {label}"),
             PathTarget::File(_) => format!("Show the files next to {label}"),
-            PathTarget::Symbol => format!("Show the symbols of the file, from {label}"),
+            PathTarget::Symbol(_) => format!("Show the symbols of the file, from {label}"),
         };
         elements.push(
             Element::new(move |cx| {
@@ -511,7 +513,20 @@ fn path_elements(
             .semantics(Semantics::new(SemanticRole::Button).name(name))
             .event_policy(EventPolicy::INTERACTIVE)
             .cursor(CursorIcon::Pointer)
-            .on_click(move |_: &mut UiEventContext| opener.open_path_menu(target.clone(), under)),
+            // Each button acts on its own press. A click would follow the right button's press
+            // too, and open the list in place of the menu that press had just opened.
+            .on_pointer_down_with_button(move |cx, _, button| {
+                match button {
+                    lgui::core::PointerButton::Left => {
+                        opener.open_path_menu(target.clone(), under)
+                    }
+                    lgui::core::PointerButton::Right => {
+                        context.open_path_context(context_target.clone(), under)
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }),
         );
     }
     elements
@@ -649,6 +664,7 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::chrome::TitleFrame;
 
     fn part(label: &str, symbol: bool) -> PathSegment {
         PathSegment {
@@ -705,6 +721,106 @@ mod tests {
             labels(&fit_path(all, 0.0)),
             ["…", "ui", "file.rs", "…", "inner"],
             "nothing fits: the shortest form is kept"
+        );
+    }
+
+    /// The binding of a title bar whose path is `src > main.rs`, counting what its parts ask for.
+    fn counting(
+        lists: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        menus: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> TitleBinding {
+        use std::sync::atomic::Ordering;
+        TitleBinding::new(
+            || TitleFrame {
+                maximized: false,
+                update: None,
+                restricted: None,
+                layout_open: false,
+                project: Project {
+                    name: "loog".into(),
+                    initial: 'L',
+                    menu_open: false,
+                },
+                path: vec![
+                    part("src", false),
+                    PathSegment {
+                        label: "main.rs".into(),
+                        target: Some(PathTarget::File("src/main.rs".into())),
+                        symbol: false,
+                    },
+                ],
+            },
+            || {},
+            move |_, _| {
+                lists.fetch_add(1, Ordering::SeqCst);
+            },
+            move |_, _| {
+                menus.fetch_add(1, Ordering::SeqCst);
+            },
+            || false,
+            || {},
+            || {},
+        )
+    }
+
+    #[test]
+    fn the_left_button_opens_the_list_and_the_right_button_the_menu_and_only_that() {
+        use lgui::application::{AppView, ApplicationContext};
+        use lgui::core::{
+            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
+        };
+        use lgui::session::UiSession;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let (lists, menus) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let binding = counting(lists.clone(), menus.clone());
+        let bar = UiRect::new(0.0, 0.0, 900.0, 36.0);
+        let view: AppView = Arc::new(move |_| render(bar, binding.clone()));
+        let mut session = UiSession::new();
+        session.render_view(&view, bar, UiScale::ONE);
+        let context = ApplicationContext::empty(Default::default());
+        let send = |session: &mut UiSession, point: Point, button, down: bool| {
+            let pointer = PointerData::mouse(point);
+            let input = if down {
+                InputEvent::PointerDown { pointer, button }
+            } else {
+                InputEvent::PointerUp { pointer, button }
+            };
+            dispatch_runtime_output(
+                session.handle_input(input),
+                &context,
+                &lgui::window::WindowId::new("titlebar-path-test"),
+                |action| session.handle_default_action(action),
+                |_| {},
+            );
+            session.render_view(&view, bar, UiScale::ONE);
+        };
+        // The file's part of the path is the node named for it.
+        let node = session
+            .tree()
+            .nodes()
+            .iter()
+            .find(|node| {
+                node.semantics
+                    .as_ref()
+                    .is_some_and(|s| s.name.as_deref().is_some_and(|n| n.contains("main.rs")))
+            })
+            .map(|node| node.layout_rect)
+            .expect("the file's part of the path");
+        let point = Point::new((node.left + node.right) / 2.0, (node.top + node.bottom) / 2.0);
+        send(&mut session, point, PointerButton::Right, true);
+        send(&mut session, point, PointerButton::Right, false);
+        assert_eq!(
+            (menus.load(Ordering::SeqCst), lists.load(Ordering::SeqCst)),
+            (1, 0),
+            "a right click opens the menu and not the list"
+        );
+        send(&mut session, point, PointerButton::Left, true);
+        send(&mut session, point, PointerButton::Left, false);
+        assert_eq!(
+            (menus.load(Ordering::SeqCst), lists.load(Ordering::SeqCst)),
+            (1, 1),
+            "a left click opens the list and not the menu"
         );
     }
 

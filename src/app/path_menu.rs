@@ -241,7 +241,7 @@ pub fn open(state: &AppContext, target: PathTarget, anchor: UiRect) {
                     .position(|choice| choice.as_ref() == Some(&Choice::File(file.clone())));
                 (rows, reveal)
             }
-            PathTarget::Symbol => (symbol_rows(&outline, outline.roots()), None),
+            PathTarget::Symbol(_) => (symbol_rows(&outline, outline.roots()), None),
         };
         let mut pane = Pane::new(rows);
         pane.reveal = reveal;

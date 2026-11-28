@@ -8,7 +8,8 @@ use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};
 
 pub fn title_binding(state: &AppContext) -> TitleBinding {
-    let (reader, writer, opener, updater, toggler, reviewer) = (
+    let (reader, writer, opener, contexter, updater, toggler, reviewer) = (
+        state.clone(),
         state.clone(),
         state.clone(),
         state.clone(),
@@ -38,6 +39,7 @@ pub fn title_binding(state: &AppContext) -> TitleBinding {
             })
         },
         move |target, anchor| crate::app::path_menu::open(&opener, target, anchor),
+        move |target, anchor| crate::app::path_context::open(&contexter, target, anchor),
         move || crate::app::update::activate(&updater),
         move || crate::app::layout_visibility::open(&toggler),
         move || crate::app::trust_prompt::review(&reviewer),
@@ -84,9 +86,10 @@ fn title_context(app: &crate::app::state::AppState) -> (Project, Vec<PathSegment
         path.extend(
             crate::app::language_ui::outline::trail(app)
                 .into_iter()
-                .map(|label| PathSegment {
+                .enumerate()
+                .map(|(depth, label)| PathSegment {
                     label: shorten(label),
-                    target: Some(PathTarget::Symbol),
+                    target: Some(PathTarget::Symbol(depth)),
                     symbol: true,
                 }),
         );

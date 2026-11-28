@@ -73,8 +73,9 @@ pub enum PathTarget {
     Folder(PathBuf),
     /// The file: what is in its folder.
     File(PathBuf),
-    /// A symbol of the file: the symbols of the file.
-    Symbol,
+    /// A symbol of the file, counted from the outermost one the caret is in: the symbols of
+    /// the file.
+    Symbol(usize),
 }
 
 /// One part of the active file's path, or, after the file, of the symbols the
@@ -101,6 +102,7 @@ pub struct TitleBinding {
     read: Arc<dyn Fn() -> TitleFrame + Send + Sync>,
     open_project: Arc<dyn Fn() + Send + Sync>,
     open_path_menu: Arc<dyn Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync>,
+    open_path_context: Arc<dyn Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync>,
     update: Arc<dyn Fn() -> bool + Send + Sync>,
     open_layout: Arc<dyn Fn() + Send + Sync>,
     review_trust: Arc<dyn Fn() + Send + Sync>,
@@ -110,6 +112,7 @@ impl TitleBinding {
         read: impl Fn() -> TitleFrame + Send + Sync + 'static,
         open_project: impl Fn() + Send + Sync + 'static,
         open_path_menu: impl Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync + 'static,
+        open_path_context: impl Fn(PathTarget, lgui::prelude::UiRect) + Send + Sync + 'static,
         update: impl Fn() -> bool + Send + Sync + 'static,
         open_layout: impl Fn() + Send + Sync + 'static,
         review_trust: impl Fn() + Send + Sync + 'static,
@@ -118,6 +121,7 @@ impl TitleBinding {
             read: Arc::new(read),
             open_project: Arc::new(open_project),
             open_path_menu: Arc::new(open_path_menu),
+            open_path_context: Arc::new(open_path_context),
             update: Arc::new(update),
             open_layout: Arc::new(open_layout),
             review_trust: Arc::new(review_trust),
@@ -140,6 +144,10 @@ impl TitleBinding {
     /// Open the list that clicking a part of the path shows, under that part at `rect`.
     pub fn open_path_menu(&self, target: PathTarget, rect: lgui::prelude::UiRect) {
         (self.open_path_menu)(target, rect);
+    }
+    /// Open the menu of actions for a part of the path, under that part at `rect`.
+    pub fn open_path_context(&self, target: PathTarget, rect: lgui::prelude::UiRect) {
+        (self.open_path_context)(target, rect);
     }
     /// Run the update button's action; true asks to close the window so the
     /// installer can run.

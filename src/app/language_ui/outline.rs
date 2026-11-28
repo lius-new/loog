@@ -110,18 +110,67 @@ pub fn trail(app: &AppState) -> Vec<String> {
     names_around(&ui.outline, t.cursor)
 }
 
-fn names_around(outline: &Outline, caret: usize) -> Vec<String> {
-    let mut names = Vec::new();
+/// The symbols around `caret` that have a name, outermost first.
+fn nodes_around(outline: &Outline, caret: usize) -> Vec<usize> {
+    let mut nodes = Vec::new();
     let mut at = outline.containing(caret);
-    while let Some(node) = at.and_then(|index| outline.node(index)) {
-        let name = node.name.lines().next().unwrap_or_default().trim();
-        if !name.is_empty() {
-            names.push(name.to_owned());
+    while let Some(index) = at {
+        let Some(node) = outline.node(index) else {
+            break;
+        };
+        if !first_line(&node.name).is_empty() {
+            nodes.push(index);
         }
         at = node.parent;
     }
-    names.reverse();
-    names
+    nodes.reverse();
+    nodes
+}
+
+fn first_line(name: &str) -> &str {
+    name.lines().next().unwrap_or_default().trim()
+}
+
+fn names_around(outline: &Outline, caret: usize) -> Vec<String> {
+    nodes_around(outline, caret)
+        .into_iter()
+        .filter_map(|index| outline.node(index))
+        .map(|node| first_line(&node.name).to_owned())
+        .collect()
+}
+
+/// One of the symbols around the caret, as the title bar's menu acts on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub name: String,
+    /// Everything it covers.
+    pub full: std::ops::Range<usize>,
+    /// Stable across edits, to find it in the Outline.
+    pub key: String,
+}
+
+/// The symbol `depth` places in from the outermost one around the caret, the same count the
+/// title bar's path uses.
+pub fn trail_symbol(app: &AppState, depth: usize) -> Option<Symbol> {
+    let t = target(app, app.workspace.active_pane())?;
+    let ui = &app.editor.language.outline;
+    if ui.status != Status::Ready || ui.resource.as_ref() != Some(&t.resource) {
+        return None;
+    }
+    let index = *nodes_around(&ui.outline, t.cursor).get(depth)?;
+    let node = ui.outline.node(index)?;
+    Some(Symbol {
+        name: first_line(&node.name).to_owned(),
+        full: node.full.clone(),
+        key: node.key.clone(),
+    })
+}
+
+/// Brings the Outline to the symbol with `key`: the drawer and its section are opened.
+pub fn reveal(app: &mut AppState, key: &str) {
+    app.drawer.visible = true;
+    app.drawer.outline_open = true;
+    app.editor.language.outline.reveal = Some(key.to_owned());
 }
 
 /// Runs after every update: keeps the tree in step with the active document and

@@ -1826,7 +1826,12 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         s.chrome
             .menu
             .map(|open| open.restore_terminal)
-            .or(s.chrome.path_menu.as_ref().map(|menu| menu.restore_terminal)),
+            .or(s.chrome.path_menu.as_ref().map(|menu| menu.restore_terminal))
+            .or(s
+                .chrome
+                .path_context
+                .as_ref()
+                .map(|menu| menu.restore_terminal)),
         chrome_menu_focus,
         terminal_focus.clone(),
         editor_focus.clone(),
@@ -1877,6 +1882,20 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             menu.levels(vp),
             std::sync::Arc::new(move |event| {
                 super::path_menu::run(&menu_state, event, vp, code_rect)
+            }),
+        ));
+    }
+    // The actions the right button opened on a part of the title bar's path.
+    if let Some(menu) = &s.chrome.path_context {
+        let (menu_state, services) = (state.clone(), explorer_services.clone());
+        root = root.child(crate::ui::action_menu::render(
+            vp,
+            menu.anchor,
+            crate::ui::action_menu::Placement::Below,
+            menu.items(),
+            menu.selected,
+            std::sync::Arc::new(move |event| {
+                super::path_context::run(&menu_state, &services, event, code_rect)
             }),
         ));
     }

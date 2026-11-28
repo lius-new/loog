@@ -773,11 +773,14 @@ impl AppState {
     }
 
     fn close_menus(&mut self) {
+        // A card over the code does not stay under a menu that opens.
+        crate::app::language_ui::hover::clear(self);
         self.palette.close();
         self.highlight_menu.close();
         self.language_services_menu.close();
         self.chrome.menu = None;
         self.chrome.path_menu = None;
+        self.chrome.path_context = None;
         self.terminal.ui.terminal_workspace_picker = None;
         self.editor.menu = None;
         self.explorer.ui.menu = None;
