@@ -1,6 +1,6 @@
 # Outline
 
-The Outline is the lowest of the sections under the file tree in the right
+The Outline is the lowest of the sections under the file tree in the left
 drawer: the file tree above, then [Search](search.md), then the structure of the
 current file as a tree. Run `workspace::OpenOutline` to open it from anywhere.
 It works for any text file, not only Markdown.

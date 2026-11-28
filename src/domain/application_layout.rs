@@ -139,8 +139,10 @@ impl ApplicationLayout {
             root: Node::Split {
                 id: 5,
                 axis: Axis::Horizontal,
+                // The file tree stands at the left of the editor and the changes
+                // at the right.
                 children: vec![
-                    leaf(2, Content::Git),
+                    leaf(3, Content::Files),
                     Node::Split {
                         id: 6,
                         axis: Axis::Vertical,
@@ -155,16 +157,16 @@ impl ApplicationLayout {
                             ),
                         ],
                     },
-                    leaf(3, Content::Files),
+                    leaf(2, Content::Git),
                 ],
             },
             sizes: HashMap::from([
                 (
                     5,
                     vec![
-                        git_width / rect.width(),
-                        (rect.width() - git_width - files_width).max(200.0) / rect.width(),
                         files_width / rect.width(),
+                        (rect.width() - git_width - files_width).max(200.0) / rect.width(),
+                        git_width / rect.width(),
                     ],
                 ),
                 (
@@ -1093,17 +1095,17 @@ mod tests {
                             if let Some(drawer) = drawer {
                                 assert_eq!(drawer.top, rect.top);
                                 assert_eq!(drawer.bottom, rect.bottom);
-                                if content == Content::Git {
+                                if content == Content::Files {
                                     assert_eq!(drawer.right, editor.left);
                                 } else {
                                     assert_eq!(drawer.left, editor.right);
                                 }
                             }
                         }
-                        if !git {
+                        if !files {
                             assert_eq!(editor.left, rect.left);
                         }
-                        if !files {
+                        if !git {
                             assert_eq!(editor.right, rect.right);
                         }
                     }
@@ -1383,7 +1385,7 @@ mod tests {
             )
             .unwrap();
         let r = region(&plan.layout, rect, plan.destination);
-        assert!(r.left >= region(&plan.layout, rect, 2).right - 0.01);
+        assert!(r.left >= region(&plan.layout, rect, 3).right - 0.01);
         assert!(r.right <= region(&plan.layout, rect, 1).left + 0.01);
         let mut layout = plan.layout;
         let topology = layout.root.clone();
@@ -1545,15 +1547,15 @@ mod tests {
         let (mut layout, _) = setup();
         let small = Rect::new(0.0, 0.0, 500.0, 600.0);
         let before = layout.snapshot(small, V);
-        let files = region(&layout, small, 3);
+        let git = region(&layout, small, 2);
         let sash = before
             .dividers
             .iter()
             .find(|d| d.split == 5 && d.before == 0)
             .unwrap();
         assert!(layout.resize(sash, sash.position + 20.0, V));
-        assert!((region(&layout, small, 3).left - files.left).abs() < 0.01);
-        assert!((region(&layout, small, 2).right - (sash.position + 20.0)).abs() < 0.01);
+        assert!((region(&layout, small, 2).left - git.left).abs() < 0.01);
+        assert!((region(&layout, small, 3).right - (sash.position + 20.0)).abs() < 0.01);
     }
 
     #[test]

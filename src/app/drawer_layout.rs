@@ -1,4 +1,4 @@
-//! How the right-hand drawer divides its height: the file tree takes what the
+//! How the file drawer divides its height: the file tree takes what the
 //! Search and Outline sections below it leave. A collapsed section is only its
 //! bar; an open one takes its share of the drawer's height, which its divider
 //! changes.

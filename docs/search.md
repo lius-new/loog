@@ -1,7 +1,7 @@
 # Workspace search
 
 Press **Ctrl+Shift+F** (Command+Shift+F on macOS), or open the **Search** bar
-under the file tree in the right drawer, to search the contents of every
+under the file tree in the left drawer, to search the contents of every
 workspace folder. The section starts collapsed to its bar; opening it takes a
 third of the drawer, and dragging the rule above it changes that. The bar shows
 the number of matches and, while there is a query, the refresh or stop button and

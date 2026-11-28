@@ -239,8 +239,9 @@ fn regions_float_and_swap_in_an_animated_private_draft_until_drop() {
         .iter()
         .map(|tab| tab.id)
         .collect::<Vec<_>>();
-    let left = h.cell(2);
-    let right = h.cell(3);
+    // The file tree (region 3) is at the left and the changes (region 2) at the right.
+    let left = h.cell(3);
+    let right = h.cell(2);
     h.save("layout-idle");
     h.down(body(left));
     assert!(

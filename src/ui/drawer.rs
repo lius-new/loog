@@ -1,4 +1,4 @@
-//! Right-hand drawer chrome: the icon helper used across drawer views and the
+//! File drawer chrome: the icon helper used across drawer views and the
 //! pieces shared by its collapsible sections (a title bar that folds the
 //! section and a rule above it that moves the split).
 

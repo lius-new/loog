@@ -63,11 +63,11 @@ pub struct AppState {
     pub terminal: TerminalPanelState,
     /// The Output and Problems panels of the bottom dock.
     pub log_panel: super::log_panel::LogPanel,
-    /// Right-hand drawer shared by Explorer and Search.
+    /// The file drawer, at the left by default, shared by Explorer and Search.
     pub drawer: DrawerChrome,
     /// Explorer business model and view state.
     pub explorer: crate::ui::explorer::state::ExplorerPanelState,
-    /// Left-hand Source Control drawer.
+    /// The Source Control drawer, at the right by default.
     pub source_control: SidebarChrome,
     /// Source Control business model and view state.
     pub git: crate::ui::git::state::GitPanelState,
@@ -1007,7 +1007,10 @@ mod tests {
     #[test]
     fn source_control_chrome_and_diff_split_keep_their_defaults() {
         let app = AppState::new();
-        assert!(!app.source_control.visible);
+        assert!(
+            app.source_control.visible,
+            "the changes drawer is shown by default"
+        );
         assert_eq!(app.source_control.width, crate::ui::theme::SIDEBAR_W);
         assert_eq!(app.editor.diff_split.ratio, 0.5);
         assert!(app.editor.diff_split.drag.is_none());
