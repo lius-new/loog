@@ -16,8 +16,12 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Typing waits this long before the servers are asked, so a burst is one request.
-const DEBOUNCE: Duration = Duration::from_millis(30);
+/// How long typing must pause before a word asks for suggestions. Asking on every
+/// keystroke made the list pop up and vanish while typing quickly. Once a list is
+/// showing it narrows at once, with no delay.
+const TYPING_DELAY: Duration = Duration::from_millis(120);
+/// A trigger character (a `.`) states that members are wanted, so it asks sooner.
+const TRIGGER_DELAY: Duration = Duration::from_millis(30);
 
 #[derive(Clone)]
 pub struct Session {
@@ -261,7 +265,11 @@ fn schedule(ctx: &AppContext, app: &mut AppState, trigger: Option<char>) {
     let timed = ctx.clone();
     app.editor.language.completion_timer = Some(Arc::new(ui_timer::after(
         application,
-        DEBOUNCE,
+        if trigger.is_some() {
+            TRIGGER_DELAY
+        } else {
+            TYPING_DELAY
+        },
         move || {
             timed.update(|app| request(&timed, app, false, trigger));
         },
@@ -319,7 +327,7 @@ fn schedule_words(ctx: &AppContext, app: &mut AppState) {
     let generation = t.input_generation;
     app.editor.language.completion_timer = Some(Arc::new(ui_timer::background_after(
         application,
-        DEBOUNCE,
+        TYPING_DELAY,
         move |cancelled| {
             collect_window(
                 &text,
