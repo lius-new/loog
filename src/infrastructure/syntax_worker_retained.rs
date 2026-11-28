@@ -114,6 +114,35 @@ impl RetainedSet {
         }
     }
 
+    /// Like [`keep`](Self::keep), for colours that are known to be of the current
+    /// text but no longer to be right (the language resources changed). They are
+    /// drawn as provisional until a parse replaces them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn keep_stale(
+        &mut self,
+        document: FileId,
+        version: u64,
+        identity: usize,
+        incarnation: u64,
+        language_generation: u64,
+        language: ResolvedLanguage,
+        pages: Vec<Page>,
+    ) {
+        self.keep(
+            document,
+            version,
+            identity,
+            incarnation,
+            language_generation,
+            language,
+            pages,
+        );
+        if let Some(retained) = self.documents.get_mut(&document) {
+            // No version is the anchor, so the freshness check never calls them fresh.
+            retained.anchor_version = u64::MAX;
+        }
+    }
+
     pub fn forget(&mut self, document: FileId) {
         if let Some(old) = self.documents.remove(&document) {
             self.bytes -= old.bytes;

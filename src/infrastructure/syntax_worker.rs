@@ -152,6 +152,43 @@ struct State {
     /// newer version is parsed.
     retained: RetainedSet,
 }
+/// The language resources changed (an extension was enabled, disabled or
+/// updated, or a query file edited). What was parsed is no longer known to be
+/// right, so nothing stays as a result; but the colours stay for drawing, moved
+/// the way an edit moves them, until the new resources have parsed the text.
+/// Dropping them would show the whole document in plain text for as long as
+/// loading the grammars takes. A document whose language or lifetime changed
+/// loses them on its next query, as with any retained colours.
+fn keep_for_drawing(state: &mut State) {
+    let ready = std::mem::take(&mut state.ready);
+    for (document, epoch) in &state.epochs {
+        let mut pages: Vec<_> = ready
+            .iter()
+            .filter(|(key, _)| {
+                key.document == *document
+                    && key.version == epoch.version
+                    && key.identity == epoch.identity
+            })
+            .map(|(key, entry)| (key.start..key.end, entry.window.spans.clone()))
+            .collect();
+        if pages.is_empty() {
+            continue;
+        }
+        pages.sort_by_key(|(range, _)| range.start);
+        state.retained.keep_stale(
+            *document,
+            epoch.version,
+            epoch.identity,
+            epoch.incarnation,
+            epoch.language_generation,
+            epoch.lang.clone(),
+            pages,
+        );
+    }
+    state.structural.clear();
+    state.bytes = 0;
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
@@ -242,10 +279,7 @@ impl Worker {
                 return;
             }
             let mut state = shared.state.lock().unwrap();
-            state.ready.clear();
-            state.structural.clear();
-            state.bytes = 0;
-            state.retained = RetainedSet::default();
+            keep_for_drawing(&mut state);
             for epoch in state.epochs.values_mut() {
                 epoch.cancel.store(true, Ordering::Release);
                 epoch.cancel = Arc::new(AtomicBool::new(false));
@@ -717,6 +751,77 @@ mod tests {
     use crate::features::highlighting::HighlightId;
     use loog_editor_core::text::TextBuffer;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn a_resource_change_keeps_the_last_colours_for_drawing_until_the_new_parse() {
+        let buffer = TextBuffer::new("let a = 1;");
+        let source = Source::new(&buffer);
+        let lang = language::builtin("javascript");
+        let document = FileId::new(1);
+        let mut state = State::default();
+        let epoch = Epoch {
+            identity: source.identity(),
+            version: source.version,
+            incarnation: 1,
+            language_generation: 0,
+            lang: lang.clone(),
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let key = Key {
+            document,
+            incarnation: 1,
+            language_generation: 0,
+            identity: source.identity(),
+            version: source.version,
+            lang: lang.clone(),
+            start: 0,
+            end: 10,
+        };
+        state.epochs.insert(document, epoch);
+        state.ready.insert(
+            key,
+            Cached {
+                window: WindowTokens::fresh(
+                    0..10,
+                    vec![
+                        TokenSpan {
+                            range: 0..3,
+                            class: Some(HighlightId::KEYWORD),
+                        },
+                        TokenSpan {
+                            range: 3..10,
+                            class: None,
+                        },
+                    ],
+                ),
+                used: 1,
+                bytes: 10,
+            },
+        );
+        keep_for_drawing(&mut state);
+        assert!(state.ready.is_empty(), "nothing stays as a parse result");
+        let window = Window {
+            line: 0..10,
+            range: 0..10,
+        };
+        let shown = state
+            .retained
+            .provisional(document, &source, 1, 0, &lang, &window)
+            .expect("the colours are still drawn");
+        assert_eq!(shown.spans[0].class, Some(HighlightId::KEYWORD));
+        assert!(
+            matches!(shown.freshness, Freshness::Provisional),
+            "but they are not called fresh"
+        );
+        // A different language takes them away.
+        let other = language::builtin("rust");
+        assert!(
+            state
+                .retained
+                .provisional(document, &source, 1, 0, &other, &window)
+                .is_none()
+        );
+    }
 
     #[test]
     fn plain_queries_release_sources_and_return_complete_windows_immediately() {
