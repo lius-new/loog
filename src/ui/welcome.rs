@@ -565,7 +565,7 @@ fn shorten_path(path: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> St
     }
     let trimmed = path.trim_end_matches(['\\', '/']);
     let tail_start = trimmed
-        .rmatch_indices(|c| c == '\\' || c == '/')
+        .rmatch_indices(['\\', '/'])
         .nth(1)
         .map_or(0, |(index, _)| index);
     let (head, tail) = path.split_at(tail_start);

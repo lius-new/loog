@@ -761,6 +761,8 @@ mod tests {
     fn setup() -> (AppState, MapStore, UiRect) {
         let r = UiRect::new(0.0, 0.0, 1200.0, 800.0);
         let mut app = AppState::new();
+        // Every region is shown: the file and Source Control drawers start closed.
+        app.drawer.visible = true;
         app.terminal_chrome.show_terminal = true;
         app.source_control.visible = true;
         let mut layout = ApplicationLayout::initial(r.into(), 220.0, 220.0, 240.0);

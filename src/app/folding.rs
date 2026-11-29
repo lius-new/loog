@@ -795,7 +795,8 @@ mod tests {
             !app.editor.editing.folding.available.contains_key(&id),
             "the stale answer is not offered as a current one"
         );
-        publish_syntax(&mut app, stamp, Some(Arc::from([start + 1..start + 20])));
+        let retained = start + 1..start + 20;
+        publish_syntax(&mut app, stamp, Some(Arc::from([retained])));
         sync(&mut app);
         assert!(app.editor.editing.folding.retained.is_empty());
     }

@@ -81,5 +81,5 @@ fn caret(rect: UiRect, x: f32, focused: bool) -> Element {
     } else {
         UiRect::new(x, rect.top, x, rect.top)
     };
-    panel(bar, VisualStyle::filled(theme::c().accent)).into()
+    panel(bar, VisualStyle::filled(theme::c().accent))
 }

@@ -197,7 +197,7 @@ impl Caret {
 
     pub fn select_all(&mut self, text: &str) {
         self.cursor = text.len();
-        self.anchor = Some(0).filter(|_| !text.is_empty());
+        self.anchor = (!text.is_empty()).then_some(0);
     }
 
     /// Does `edit`. Returns whether the text changed.

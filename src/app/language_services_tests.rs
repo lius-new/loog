@@ -390,13 +390,17 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
             class: Some(HighlightId::FUNCTION),
         }],
     );
+    // One range, as the server describes a single name.
+    fn one(range: std::ops::Range<usize>) -> Option<Vec<std::ops::Range<usize>>> {
+        Some(vec![range])
+    }
     let colours = |app: &AppState| {
         let doc = &app.workspace.documents[&file];
         services
             .semantic_colours(&path, &doc.stamp(file), &Source::new(&doc.buffer))
             .map(|spans| spans.iter().map(|s| s.range.clone()).collect::<Vec<_>>())
     };
-    assert_eq!(colours(&app), Some(vec![4..6]), "described exactly");
+    assert_eq!(colours(&app), one(4..6), "described exactly");
     // Typing before the name moves its colour; the server has not answered yet.
     app.workspace.active_editor_mut().unwrap().set_cursor(0);
     app.workspace
@@ -407,7 +411,7 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
     services.sync(&app);
     let current = app.workspace.documents[&file].stamp(file);
     assert!(services.results(&path, &current).semantic.is_none());
-    assert_eq!(colours(&app), Some(vec![5..7]), "carried across the edit");
+    assert_eq!(colours(&app), one(5..7), "carried across the edit");
     // More typing is followed one step at a time.
     app.workspace.active_editor_mut().unwrap().set_cursor(0);
     app.workspace
@@ -416,7 +420,7 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
         .replace_selection("y", crate::model::text::EditKind::Typing)
         .unwrap();
     services.sync(&app);
-    assert_eq!(colours(&app), Some(vec![6..8]));
+    assert_eq!(colours(&app), one(6..8));
     // The server's answer for this version replaces what was carried.
     let doc = &app.workspace.documents[&file];
     services.publish_highlights(
@@ -429,7 +433,7 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
             class: Some(HighlightId::VARIABLE),
         }],
     );
-    assert_eq!(colours(&app), Some(vec![7..9]));
+    assert_eq!(colours(&app), one(7..9));
     // A new lifetime of the language drops everything.
     app.workspace
         .documents

@@ -149,6 +149,8 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/image_filesystem.rs')return ['infrastructure','domain','image','resvg','ring','std::fs','skia_safe'].includes(root);
   if(file==='src/infrastructure/gif_stream.rs')return ['infrastructure','domain','image','skia_safe'].includes(root);
   if(file==='src/ui/markdown/native.rs')return ['ui','features','lgui','skia_safe','unicode_segmentation','unicode_width'].includes(root);
+  // Lists the installed font families from the system font manager, for the Settings font stack.
+  if(file==='src/ui/font_catalog.rs')return ['ui','skia_safe'].includes(root);
   // This cfg(test)-only module optionally exports rendered preview PNGs.
   // Register its encoder/file output explicitly; production page modules still
   // cannot acquire image decoding or filesystem dependencies.

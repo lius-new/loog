@@ -247,8 +247,16 @@ mod tests {
         let queue = UiTasks::default();
         a.set_application(queue.application());
         assert!(b.application().is_none());
-        a.application().unwrap().post(|| {});
-        assert_eq!(queue.pending_ids().len(), 1);
+        // Another test may have switched timing on, and its watchdog then posts a beat to
+        // whichever application was set first, possibly this queue. So check that this
+        // task arrives and runs, not that it is the only one.
+        let ran = Arc::new(AtomicBool::new(false));
+        let mark = ran.clone();
+        a.application()
+            .unwrap()
+            .post(move || mark.store(true, Ordering::Relaxed));
+        queue.run_all();
+        assert!(ran.load(Ordering::Relaxed));
         a.clear_application();
         a.clear_application();
         a.clear_file_loader();

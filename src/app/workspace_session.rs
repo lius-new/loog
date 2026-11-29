@@ -19,7 +19,7 @@ pub use crate::domain::window_geometry::WindowGeometry;
 pub use crate::domain::workspace_session::EditorLayout;
 #[cfg(test)]
 pub use crate::domain::workspace_session::{SavedAxis, SavedChild, SavedPaneNode};
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct WorkspaceSession {
     // COMPAT(local-only-workspace-session): Earlier sessions have no provider
     // roots. Keep them readable as empty while resource-aware sessions add
@@ -60,29 +60,6 @@ pub struct WorkspaceSession {
     pub show_terminal: bool,
     #[serde(default)]
     pub terminal_height: Option<f32>,
-}
-
-impl Default for WorkspaceSession {
-    fn default() -> Self {
-        Self {
-            resource_roots: Vec::new(),
-            open_folders: Vec::new(),
-            recent_folders: Vec::new(),
-            window: None,
-            editor_layout: None,
-            terminal_tabs: Vec::new(),
-            terminal_groups: Vec::new(),
-            terminal_widths: Vec::new(),
-            terminal_purposes: Vec::new(),
-            terminal_titles: Vec::new(),
-            terminal_directories: Vec::new(),
-            terminal_resources: Vec::new(),
-            terminal_workspace_root: None,
-            active_terminal: None,
-            show_terminal: false,
-            terminal_height: None,
-        }
-    }
 }
 
 fn read_resource_roots<'de, D: serde::Deserializer<'de>>(

@@ -82,7 +82,6 @@ fn rule(card: UiRect, y: f32) -> Element {
         UiRect::new(card.left + 1.0, y, card.right - 1.0, y + 1.0),
         VisualStyle::filled(theme::c().border),
     )
-    .into()
 }
 
 /// Draws the panel where the hover card it came from was, at `anchor`; without
@@ -375,7 +374,7 @@ fn group_row(
             .child(text(pill, row.detail.clone(), style)),
         );
     }
-    item.into()
+    item
 }
 
 /// One use of the symbol: its line number, then the line with the symbol marked.
@@ -433,7 +432,7 @@ fn reference_row(
         ));
         x += w + 2.0 * inset;
     }
-    item.into()
+    item
 }
 
 #[cfg(test)]

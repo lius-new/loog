@@ -1721,6 +1721,9 @@ fn diagnostics_from_a_server_are_underlined_in_the_editor() {
 
 use std::sync::Arc;
 
+/// Starts extensions other than the deterministic fixture, once the harness exists.
+type InstallHook = Box<dyn FnOnce(&AppContext, &Arc<crate::app::runtime::AppRuntime>)>;
+
 /// What a language-server feature test needs: the real editor view over a real
 /// fake-server process, with a way to pump the UI and move the pointer.
 struct LanguageHarness {
@@ -1754,7 +1757,7 @@ impl LanguageHarness {
         path: Option<std::path::PathBuf>,
         server_args: &[&str],
         configure: impl FnOnce(&mut AppState),
-        install: Option<Box<dyn FnOnce(&AppContext, &Arc<crate::app::runtime::AppRuntime>)>>,
+        install: Option<InstallHook>,
     ) -> Self {
         use lgui::{
             application::{AppView, ApplicationContext},

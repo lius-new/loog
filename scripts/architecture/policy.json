@@ -1217,7 +1217,9 @@
       "trust_prompt",
       "trust_review",
       "encoding",
-      "menu"
+      "menu",
+      "path_menu",
+      "path_context"
     ],
     "SidebarChrome": [
       "visible",

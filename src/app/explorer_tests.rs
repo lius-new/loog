@@ -656,9 +656,14 @@ fn a_file_chosen_from_the_path_takes_the_place_of_a_preview_and_stays_a_preview(
     let mut app = AppState::new();
     open_tree_file(&mut app, a.clone(), 1, None);
     let pane = app.workspace.active_pane();
-    assert!(app.workspace.pane(pane).unwrap().is_preview(app.workspace.active().unwrap()));
+    assert!(
+        app.workspace
+            .pane(pane)
+            .unwrap()
+            .is_preview(app.workspace.active().unwrap())
+    );
     open_in_place(&mut app, b.clone(), None);
-    assert_eq!(tab_paths(&app), [b.clone()]);
+    assert_eq!(tab_paths(&app), std::slice::from_ref(&b));
     assert!(
         app.workspace
             .pane(pane)
@@ -697,6 +702,10 @@ fn unsaved_changes_are_asked_about_before_the_old_file_goes() {
     assert!(app.editor.close_request.is_some());
     assert_eq!(tab_paths(&app), [a.clone(), b.clone()]);
     crate::app::workspace_commands::discard_close_request_in(&mut app);
-    assert_eq!(tab_paths(&app), [b.clone()], "once discarded, b is where a was");
+    assert_eq!(
+        tab_paths(&app),
+        std::slice::from_ref(&b),
+        "once discarded, b is where a was"
+    );
     fs::remove_dir_all(root).unwrap();
 }

@@ -59,7 +59,7 @@ fn kind(text: &str, opened_at: usize, label: &str) -> (&'static str, &'static st
 fn callee_range(text: &str, opened_at: usize) -> Option<std::ops::Range<usize>> {
     let head = text.get(..opened_at)?.trim_end();
     let start = head.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
-    (start.len() < head.len()).then(|| start.len()..head.len())
+    (start.len() < head.len()).then_some(start.len()..head.len())
 }
 
 /// The signature the card shows, for copying.
@@ -630,7 +630,11 @@ mod tests {
             METHOD,
             "optional chain"
         );
-        assert_eq!(kind("fn f() {}", 4, "fn f(&self)"), METHOD, "the label says so");
+        assert_eq!(
+            kind("fn f() {}", 4, "fn f(&self)"),
+            METHOD,
+            "the label says so"
+        );
         assert_eq!(callee_range(text, 11), Some(8..11));
         assert_eq!(callee_range("(a)", 0), None, "nothing is called");
     }
