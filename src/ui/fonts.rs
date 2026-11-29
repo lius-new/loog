@@ -94,22 +94,30 @@ impl Metrics {
     }
 }
 
-/// The family stack for `family`: the user's choice first, then the
-/// built-in monospace stack so a missing font still renders monospace.
+/// The family stack for `family`, a comma-separated list: the user's names in
+/// order, then the built-in monospace stack so a missing font still renders
+/// monospace. Names the user already listed are not repeated in the tail.
 pub fn families(family: &str) -> &'static [&'static str] {
-    if family.is_empty() {
+    let names = parse_stack(family);
+    if names.is_empty() {
         return MONO_FAMILIES;
     }
-    // Leaked once per distinct name; a session only ever sees a handful.
+    // Leaked once per distinct stack; a session only ever sees a handful.
     static INTERNED: OnceLock<Mutex<HashMap<String, &'static [&'static str]>>> = OnceLock::new();
     let mut interned = INTERNED
         .get_or_init(Default::default)
         .lock()
         .expect("font family cache poisoned");
-    interned.entry(family.to_owned()).or_insert_with(|| {
-        let name: &'static str = Box::leak(family.to_owned().into_boxed_str());
-        let stack: Vec<&'static str> = std::iter::once(name)
-            .chain(MONO_FAMILIES.iter().copied().filter(|f| *f != name))
+    interned.entry(join_stack(&names)).or_insert_with(|| {
+        let tail = MONO_FAMILIES
+            .iter()
+            .filter(|built_in| !names.iter().any(|name| name.eq_ignore_ascii_case(built_in)))
+            .map(|built_in| (*built_in).to_owned());
+        let stack: Vec<&'static str> = names
+            .iter()
+            .cloned()
+            .chain(tail)
+            .map(|name| &*Box::leak(name.into_boxed_str()))
             .collect();
         Box::leak(stack.into_boxed_slice())
     })
@@ -248,6 +256,37 @@ mod tests {
         assert!(std::ptr::eq(stack, families("Fira Code")));
         assert_eq!(families("Consolas")[0], "Consolas");
         assert_eq!(families("Consolas").len(), MONO_FAMILIES.len());
+    }
+
+    #[test]
+    fn a_comma_separated_family_becomes_an_ordered_stack() {
+        let stack = families(" Fira Code , \"Sarasa Mono SC\",consolas, fira code");
+        assert_eq!(
+            stack,
+            [
+                "Fira Code",
+                "Sarasa Mono SC",
+                "consolas",
+                "Cascadia Mono",
+                "Cascadia Code",
+                "Courier New",
+                "DengXian"
+            ]
+        );
+        assert!(std::ptr::eq(
+            stack,
+            families("Fira Code, Sarasa Mono SC, consolas")
+        ));
+        assert_eq!(families(" , "), MONO_FAMILIES);
+        assert_eq!(
+            FontSettings {
+                family: " Fira Code ,, 'Consolas' ".into(),
+                ..FontSettings::EDITOR
+            }
+            .clamped()
+            .family,
+            "Fira Code, Consolas"
+        );
     }
 
     #[test]

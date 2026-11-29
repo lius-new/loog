@@ -10,13 +10,40 @@ pub const MIN_LINE_HEIGHT: u16 = 100;
 pub const MAX_LINE_HEIGHT: u16 = 250;
 pub const LINE_HEIGHT_STEP: u16 = 10;
 
+/// The font names of a stored family, in priority order. Names are trimmed,
+/// surrounding quotes are dropped, and repeats (ignoring case) keep their
+/// first position.
+pub fn parse_stack(family: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for part in family.split(',') {
+        let name = part.trim();
+        let name = ['"', '\'']
+            .iter()
+            .find_map(|quote| name.strip_prefix(*quote)?.strip_suffix(*quote))
+            .unwrap_or(name)
+            .trim();
+        if !name.is_empty() && !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// The stored form of a font stack: names joined by `", "`.
+pub fn join_stack(names: &[String]) -> String {
+    names.join(", ")
+}
+
 /// A code font preference (`"editor_font"` / `"terminal_font"` in
 /// `settings.json`).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct FontSettings {
-    /// Preferred family. Empty inherits: the editor falls back to the
-    /// built-in monospace stack, the terminal to the editor's family.
+    /// Preferred font stack: family names separated by commas, tried in order
+    /// like CSS `font-family`. A single name is a stack of one. The built-in
+    /// monospace stack always follows, so a missing font still renders
+    /// monospace. Empty inherits: the editor uses the built-in stack alone,
+    /// the terminal the editor's stack.
     pub family: String,
     /// Font size in logical pixels.
     pub size: u16,
@@ -42,7 +69,7 @@ impl FontSettings {
     /// The same preference with every field in its supported range.
     pub fn clamped(&self) -> Self {
         Self {
-            family: self.family.trim().to_owned(),
+            family: join_stack(&parse_stack(&self.family)),
             size: self.size.clamp(MIN_SIZE, MAX_SIZE),
             weight: self.weight.clamp(MIN_WEIGHT, MAX_WEIGHT),
             line_height: self.line_height.clamp(MIN_LINE_HEIGHT, MAX_LINE_HEIGHT),

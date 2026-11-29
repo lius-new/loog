@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog font stack prototype</title>
+<style>
+  /* Replaces the single "Font family" field plus fixed preset chips in Settings → Editor and
+     Settings → Terminal. The setting becomes an ordered font stack (CSS font-family semantics):
+     the first installed font draws a character, later ones fill what it lacks, and a locked
+     built-in tail (theme::MONO_FAMILIES) guarantees monospace text. Colors follow the dark theme. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --surface: #1c1f26; --line: #262a35; --hover: #232731;
+    --sel: #273449; --accent: #818cf8; --accent-soft: #c7ccff; --warn: #fbbf24; --ok: #34d399;
+    --t1: #e4e4e7; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 32px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 22px; }
+  h1 { font: 600 22px/1.3 var(--sans); margin: 0 0 6px; }
+  p { margin: 0; color: var(--t2); max-width: 74ch; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: transparent; }
+  svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* prototype-only control: which fonts count as installed */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: var(--t3); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); padding: 2px; gap: 2px; }
+  .seg button { height: 22px; padding: 0 9px; border-radius: 3px; color: var(--t2); font-size: 12px; }
+  .seg button:hover { background: var(--hover); }
+  .seg button[aria-pressed="true"] { background: var(--sel); color: var(--t1); }
+
+  /* settings pane */
+  .pane { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 22px 26px 26px; display: grid; gap: 30px; }
+  .sec h2 { margin: 0 0 14px; font: 500 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--t3); display: flex; align-items: center; gap: 12px; }
+  .sec h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .ghost { font-size: 12px; color: var(--t4); margin-top: 12px; }
+  .lab { font-size: 13px; color: var(--t1); }
+  .desc { font-size: 12px; color: var(--t3); max-width: 60ch; }
+  .fhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+  .fctl { display: flex; align-items: center; gap: 8px; flex: none; }
+  .link { color: var(--accent); font-size: 12px; padding: 2px 4px; border-radius: 3px; }
+  .link:hover { background: var(--hover); }
+
+  .follow { display: flex; align-items: center; gap: 9px; margin: 0 4px 0 0; font-size: 12px; color: var(--t2); cursor: pointer; position: relative; height: 26px; }
+  .sw { width: 28px; height: 16px; border-radius: 8px; background: var(--line); position: relative; transition: background .12s; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--t2); transition: left .12s, background .12s; }
+  .follow input { position: absolute; opacity: 0; pointer-events: none; }
+  .follow input:checked + .sw { background: var(--accent); }
+  .follow input:checked + .sw::after { left: 14px; background: #f4f4f5; }
+  .follow input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* the stack */
+  .wrap { position: relative; }
+  .stack { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--line); }
+  .row[data-i] { border-radius: 0; }
+  .row[data-i]:hover { background: var(--hover); }
+  .row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+  .row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+  .row.dragging { opacity: .4; }
+  .row.flash { animation: flash .7s; }
+  @keyframes flash { from { background: var(--sel); } to { background: transparent; } }
+  .grip { color: var(--t4); cursor: grab; display: grid; place-items: center; width: 16px; }
+  .row:hover .grip { color: var(--t2); }
+  .idx { width: 14px; text-align: center; font: 11px var(--mono); color: var(--t4); }
+  .nm { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: baseline; gap: 8px; }
+  .nm.miss { font-family: var(--sans); color: var(--t3); }
+  .nm small { font: 11px var(--sans); color: var(--t4); }
+  .chip { font: 500 10px/1 var(--sans); padding: 3px 7px; border-radius: 9px; background: rgba(161,161,170,.12); color: var(--t2); flex: none; display: inline-flex; align-items: center; gap: 4px; }
+  .chip.pri { background: rgba(129,140,248,.18); color: var(--accent-soft); }
+  .chip.warn { background: rgba(251,191,36,.12); color: var(--warn); }
+  .x { width: 22px; height: 22px; border-radius: 4px; color: var(--t3); display: grid; place-items: center; opacity: 0; }
+  .row:hover .x, .row:focus-within .x, .row:focus .x { opacity: 1; }
+  .x:hover { background: var(--line); color: var(--t1); }
+  .stack.ro .row[data-i] { opacity: .72; }
+  .stack.ro .grip { visibility: hidden; }
+  .empty { padding: 10px 14px; font-size: 12px; color: var(--t3); border-bottom: 1px solid var(--line); }
+  .tail { flex-wrap: wrap; row-gap: 6px; padding: 8px 10px 8px 12px; background: rgba(0,0,0,.14); border-bottom: 0; border-radius: 0 0 6px 6px; font-size: 12px; color: var(--t3); }
+  .tail .lock { color: var(--t4); display: grid; }
+  .tail b { font-weight: 500; color: var(--t2); margin-right: 4px; }
+  .tail .f { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--t2); margin-right: 8px; }
+  .tail .f i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .tail .f.no { color: var(--t4); } .tail .f.no i { background: var(--t4); }
+  .add { display: flex; align-items: center; gap: 6px; width: 100%; height: 34px; padding: 0 12px; color: var(--accent); font-size: 12px; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .add:hover { background: var(--hover); }
+  .stack > .add:first-child { border-radius: 6px 6px 0 0; }
+
+  .status { margin: 10px 0 0; font-size: 12px; color: var(--t2); display: grid; gap: 3px; }
+  .status b { font-weight: 600; color: var(--t1); }
+  .status .w { color: var(--warn); }
+
+  .txt { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: 13px var(--mono); color: var(--t1); }
+  .txt::placeholder { color: var(--t4); }
+  .txt:focus { outline: none; border-color: var(--accent); }
+  .tok { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 24px; }
+  .tok .chip { font-size: 11px; padding: 4px 8px; }
+  .tok .chip.ok { background: rgba(52,211,153,.12); color: var(--ok); }
+  .tok .chip.ok.first { background: rgba(129,140,248,.18); color: var(--accent-soft); }
+  .hint { font-size: 11px; color: var(--t4); margin-top: 6px; }
+
+  .prev { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto; color: var(--t1); background: var(--bg); }
+  .prev .c { color: var(--t4); } .prev .k { color: var(--accent); } .prev .g { color: var(--ok); } .prev .p { color: var(--warn); }
+  .prev.term { background: #0f1014; }
+  .saved { margin-top: 8px; font: 11px var(--mono); color: var(--t4); }
+  .saved .v { color: var(--t3); }
+
+  /* add-font picker */
+  .pick { position: absolute; z-index: 5; left: 0; right: 0; bottom: -4px; transform: translateY(100%); background: #111216; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); overflow: hidden; }
+  .pick.up { bottom: auto; top: -4px; transform: translateY(-100%); }
+  .ps { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border-bottom: 1px solid var(--line); color: var(--t3); }
+  .ps input { flex: 1; border: 0; background: transparent; outline: none; font-size: 13px; color: var(--t1); }
+  .pl { max-height: 248px; overflow-y: auto; padding: 4px; }
+  .pg { font: 500 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--t4); padding: 8px 8px 4px; }
+  .pi { display: flex; align-items: baseline; gap: 12px; width: 100%; height: 28px; padding: 0 8px; border-radius: 4px; text-align: left; align-items: center; }
+  .pi.hl, .pi:hover { background: var(--hover); }
+  .pi .pn { font-size: 14px; }
+  .pi .sm { margin-left: auto; color: var(--t4); font-size: 12px; }
+  .pi.custom { color: var(--warn); font-size: 12px; }
+  .pe { padding: 10px 12px; font-size: 12px; color: var(--t3); }
+  .pf { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 30px; border-top: 1px solid var(--line); font-size: 12px; color: var(--t2); cursor: pointer; }
+
+  .notes { font-size: 13px; color: var(--t2); display: grid; gap: 8px; }
+  .notes h3 { margin: 0; font: 600 14px var(--sans); color: var(--t1); }
+  .notes ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+  code { font: 12px var(--mono); color: var(--t1); }
+  @media (max-width: 560px) { .pane { padding: 18px 14px; } .fhead { flex-direction: column; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Font family as a font stack</h1>
+    <p>Settings → Editor and Settings → Terminal. The one-name field and the fixed preset chips are replaced by an ordered list that behaves like CSS <code>font-family</code>: the first installed font draws each character and the next ones fill in what it lacks.</p>
+  </header>
+
+  <div class="bar">
+    <span>Pretend installed fonts are:</span>
+    <div class="seg" id="mode" role="group" aria-label="Installed fonts">
+      <button data-mode="detect" aria-pressed="true">Detected on this computer</button>
+      <button data-mode="core" aria-pressed="false">Only core Windows fonts</button>
+    </div>
+  </div>
+
+  <div class="pane">
+    <section class="sec" id="editor"></section>
+    <section class="sec" id="terminal"></section>
+  </div>
+
+  <section class="notes">
+    <h3>What changed</h3>
+    <ul>
+      <li><b>No chip can break the font.</b> Nothing is a preset any more. Fonts come from the list of fonts installed on this computer, drawn in their own face, so what you pick is what you get.</li>
+      <li><b>Every entry says what it does.</b> <i>Primary</i> draws text, <i>Fallback</i> fills missing characters, <i>Not installed</i> is skipped. A missing font is kept in the list (settings may be synced to a computer that has it) but never pretends to work.</li>
+      <li><b>A locked built-in tail.</b> The app's own monospace stack always comes last, so an empty or all-missing list still renders correctly. “Reset” simply empties the list.</li>
+      <li><b>Typing stays possible, but checked.</b> Text view takes a pasted <code>font-family</code> list and flags every name as it is typed; the picker can add an uninstalled name explicitly.</li>
+      <li><b>Terminal follows the editor</b> by default and shows the inherited stack read-only. Turning the switch off copies it as a starting point.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+/* ---------- fonts ---------- */
+const BUILTIN = ['Cascadia Mono', 'Cascadia Code', 'Consolas', 'Courier New', 'DengXian'];
+const GENERIC = ['monospace', 'system-ui', 'sans-serif'];
+const CAND_MONO = ['Cascadia Mono', 'Cascadia Code', 'Consolas', 'Courier New', 'Lucida Console', 'JetBrains Mono', 'Fira Code', 'Source Code Pro', 'Hack', 'IBM Plex Mono', 'Roboto Mono', 'Ubuntu Mono', 'Inconsolata', 'Iosevka', 'Victor Mono', 'Maple Mono NF CN', 'Sarasa Mono SC', 'Noto Sans Mono CJK SC', 'MesloLGS NF', 'DejaVu Sans Mono', 'SF Mono', 'Menlo', 'Monaco', 'NSimSun', 'DengXian'];
+const CAND_PROP = ['Segoe UI', 'Microsoft YaHei', 'Arial', 'Calibri', 'Times New Roman', 'SimSun'];
+const CORE = new Set([...BUILTIN, 'Lucida Console', 'Segoe UI', 'Microsoft YaHei', 'Arial', 'Calibri', 'Times New Roman', 'SimSun', 'NSimSun'].map(s => s.toLowerCase()));
+let mode = 'detect';
+const cache = new Map();
+const ctx = document.createElement('canvas').getContext('2d');
+const TEST = 'mmmmmmmmmmlliWW@#0Oo中文';
+const measure = f => { ctx.font = `72px ${f}`; return ctx.measureText(TEST).width; };
+const isGeneric = n => GENERIC.includes(n.toLowerCase());
+function detect(name) {
+  const k = name.toLowerCase();
+  if (!cache.has(k)) {
+    const n = name.replace(/"/g, '');
+    cache.set(k, ['monospace', 'serif', 'sans-serif'].some(b => measure(`"${n}", ${b}`) !== measure(b)));
+  }
+  return cache.get(k);
+}
+const installed = n => isGeneric(n) || (mode === 'core' ? CORE.has(n.toLowerCase()) && detect(n) : detect(n));
+const quote = n => isGeneric(n) ? n : `"${n.replace(/"/g, '')}"`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ownFont = n => installed(n) ? `font-family:${esc(quote(n))}, var(--mono)` : '';
+
+/* ---------- state ---------- */
+const S = {
+  editor: { list: ['JetBrains Mono', 'Maple Mono NF CN', 'Consolas'], text: false },
+  terminal: { list: [], follow: true, text: false },
+};
+const META = {
+  editor: { title: 'Editor', key: 'editor_font', desc: 'Font for code, diffs and change previews. Tried in order, top to bottom.' },
+  terminal: { title: 'Terminal', key: 'terminal_font', desc: 'Font for terminal text. Tried in order, top to bottom.' },
+};
+let picker = null;   // {t, q, prop, hl}
+let focusRef = null; // {t, i}
+let drag = null;
+
+const eff = t => t === 'terminal' && S.terminal.follow ? S.editor.list : S[t].list;
+const analyse = list => {
+  let first = -1;
+  return list.map((name, i) => {
+    const ok = installed(name);
+    if (ok && first < 0) first = i;
+    return { name, ok, primary: ok && first === i, generic: isGeneric(name) };
+  });
+};
+const cssStack = list => [...list.filter(installed).map(quote), ...BUILTIN.map(quote), 'monospace'].join(', ');
+
+/* ---------- icons ---------- */
+const IC = {
+  grip: '<svg class="i" viewBox="0 0 16 16"><circle cx="6" cy="4" r=".6"/><circle cx="10" cy="4" r=".6"/><circle cx="6" cy="8" r=".6"/><circle cx="10" cy="8" r=".6"/><circle cx="6" cy="12" r=".6"/><circle cx="10" cy="12" r=".6"/></svg>',
+  x: '<svg class="i" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
+  lock: '<svg class="i" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></svg>',
+  search: '<svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></svg>',
+  warn: '<svg class="i" viewBox="0 0 16 16" style="width:11px;height:11px"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v3M8 11.6v.1"/></svg>',
+};
+
+/* ---------- render ---------- */
+function chip(a) {
+  if (!a.ok) return `<span class="chip warn">${IC.warn}Not installed</span>`;
+  return a.primary ? '<span class="chip pri">Primary</span>' : '<span class="chip">Fallback</span>';
+}
+function rowHtml(t, a, i, ro) {
+  const nm = a.ok ? `<span class="nm" style="${ownFont(a.name)}">${esc(a.name)}${a.generic ? '<small>system default</small>' : ''}</span>`
+                  : `<span class="nm miss">${esc(a.name)}<small>skipped on this computer</small></span>`;
+  return `<div class="row" data-t="${t}" data-i="${i}" ${ro ? '' : 'draggable="true" tabindex="0"'} aria-label="${esc(a.name)}, position ${i + 1}">
+    <span class="grip" title="Drag to reorder · Alt+↑ / Alt+↓">${IC.grip}</span><span class="idx">${i + 1}</span>
+    ${nm}${chip(a)}
+    ${ro ? '' : `<button class="x" data-act="del" data-t="${t}" data-i="${i}" aria-label="Remove ${esc(a.name)}" title="Remove">${IC.x}</button>`}
+  </div>`;
+}
+function tailHtml() {
+  return `<div class="row tail"><span class="lock" title="Always last">${IC.lock}</span><b>Built-in fallback</b>` +
+    BUILTIN.map(n => `<span class="f ${detect(n) && (mode !== 'core' || CORE.has(n.toLowerCase())) ? '' : 'no'}"><i></i>${esc(n)}</span>`).join('') +
+    `<span style="flex-basis:100%;color:var(--t4);padding-left:24px">Always last, so text never loses a monospace font.</span></div>`;
+}
+function tokensHtml(list) {
+  const an = analyse(list);
+  if (!an.length) return '<span class="hint" style="margin:0">Nothing entered — the built-in stack is used.</span>';
+  return an.map(a => a.ok ? `<span class="chip ok ${a.primary ? 'first' : ''}">${esc(a.name)}</span>` : `<span class="chip warn">${IC.warn}${esc(a.name)} · not installed</span>`).join('');
+}
+function metaHtml(t) {
+  const list = eff(t), an = analyse(list), use = an.filter(a => a.ok), miss = an.filter(a => !a.ok);
+  let s;
+  if (!an.length) s = '<span>No custom fonts. Text uses the built-in stack below.</span>';
+  else if (!use.length) s = '<span class="w">None of these fonts is installed here. Text uses the built-in stack.</span>';
+  else s = `<span>Drawing with <b>${esc(use[0].name)}</b>${use.length > 1 ? `, then ${use.slice(1).map(a => esc(a.name)).join(' → ')}` : ''}, then the built-in fonts.</span>`;
+  if (miss.length && use.length) s += `<span class="w">${miss.map(a => esc(a.name)).join(', ')} ${miss.length > 1 ? 'are' : 'is'} not installed here and skipped. ${miss.length > 1 ? 'They stay' : 'It stays'} in the list for computers that have ${miss.length > 1 ? 'them' : 'it'}.</span>`;
+  const fam = `font-family:${esc(cssStack(list))}`;
+  const sample = t === 'editor'
+    ? `<span class="c"> 1  // the first installed font draws; others fill gaps</span>\n<span class="k"> 2  const</span> ok = a !== b &amp;&amp; c &gt;= d;  <span class="c">// =&gt; -&gt; 0O 1lI</span>\n<span class="k"> 3  fn</span> main() -&gt; Result&lt;(), Error&gt; {}  <span class="c">// 中文注释 日本語</span>`
+    : `<span class="p">PS D:\\loog&gt;</span> cargo build\n   <span class="g">Compiling</span> loog v0.4.0   <span class="c">0O 1lI | -&gt; =&gt; !==</span>\n    <span class="g">Finished</span> dev in 2.31s   构建完成 ✓`;
+  const key = META[t].key;
+  const own = t === 'terminal' && S.terminal.follow;
+  const saved = own ? `"${key}": { /* family omitted — follows editor_font */ }`
+    : list.length ? `"${key}": { "family": "<span class="v">${esc(list.join(', '))}</span>" }` : `"${key}": { /* family omitted — built-in stack */ }`;
+  return `<div class="status" aria-live="polite">${s}</div>
+    <div class="prev ${t === 'terminal' ? 'term' : ''}" style="${fam}">${sample}</div>
+    <div class="saved">${saved}</div>`;
+}
+function pickerData() {
+  const cur = new Set(S[picker.t].list.map(x => x.toLowerCase()));
+  const q = picker.q.trim().toLowerCase();
+  const m = n => !q || n.toLowerCase().includes(q);
+  const pool = [...new Set([...CAND_MONO, ...(picker.prop ? CAND_PROP : [])])].filter(n => installed(n) && !cur.has(n.toLowerCase())).sort((a, b) => a.localeCompare(b));
+  const fonts = pool.filter(m), gen = GENERIC.filter(n => !cur.has(n) && m(n));
+  const groups = [];
+  if (fonts.length) groups.push({ title: 'Installed on this computer', items: fonts.map(name => ({ name, kind: 'font' })) });
+  if (gen.length) groups.push({ title: 'Generic families', items: gen.map(name => ({ name, kind: 'generic' })) });
+  const raw = picker.q.trim();
+  if (raw && ![...pool, ...GENERIC, ...cur].some(n => n.toLowerCase() === q)) groups.push({ title: 'Not found', items: [{ name: raw, kind: 'custom' }] });
+  return { groups, flat: groups.flatMap(g => g.items) };
+}
+function pickerList() {
+  const d = pickerData();
+  picker.hl = Math.min(picker.hl, Math.max(0, d.flat.length - 1));
+  if (!d.flat.length) return '<div class="pe">No installed font matches.</div>';
+  let n = 0;
+  return d.groups.map(g => `<div class="pg">${g.title}</div>` + g.items.map(it => {
+    const hl = n++ === picker.hl ? ' hl' : '';
+    return it.kind === 'custom'
+      ? `<button class="pi custom${hl}" data-act="pick" data-name="${esc(it.name)}">${IC.plus}Add “${esc(it.name)}” anyway — not installed on this computer</button>`
+      : `<button class="pi${hl}" data-act="pick" data-name="${esc(it.name)}"><span class="pn" style="${ownFont(it.name)}">${esc(it.name)}</span><span class="sm" style="${ownFont(it.name)}">Aa 0O 1l {}</span></button>`;
+  }).join('')).join('');
+}
+function pickerHtml(t) {
+  return `<div class="pick" data-picker>
+    <div class="ps">${IC.search}<input id="pq" placeholder="Search installed fonts" autocomplete="off" spellcheck="false" aria-label="Search installed fonts"></div>
+    <div class="pl" id="pl">${pickerList()}</div>
+    <label class="pf"><input type="checkbox" id="pp" ${picker.prop ? 'checked' : ''}> Include proportional fonts</label>
+  </div>`;
+}
+function render(t) {
+  const el = document.getElementById(t), s = S[t], m = META[t];
+  const ro = t === 'terminal' && s.follow;
+  const list = eff(t), an = analyse(list);
+  const follow = t === 'terminal' ? `<label class="follow"><input type="checkbox" data-act="follow" ${s.follow ? 'checked' : ''}><span class="sw"></span>Same as editor font</label>` : '';
+  let body;
+  if (s.text && !ro) {
+    body = `<input class="txt" id="${t}-txt" value="${esc(list.join(', '))}" placeholder="e.g. JetBrains Mono, Consolas" spellcheck="false" aria-label="Font family list">
+      <div class="tok" id="${t}-tok">${tokensHtml(list)}</div>
+      <div class="hint">Comma-separated, same as CSS font-family. The built-in fallback is added after your list.</div>`;
+  } else {
+    body = `<div class="stack ${ro ? 'ro' : ''}" id="${t}-stack">
+      ${an.length ? an.map((a, i) => rowHtml(t, a, i, ro)).join('') : '<div class="empty">No custom fonts yet.</div>'}
+      ${ro ? '' : `<button class="add" data-act="add" data-t="${t}" aria-haspopup="listbox">${IC.plus}Add font</button>`}
+      ${tailHtml()}
+    </div>`;
+  }
+  const ctl = follow + (ro ? '' : `<div class="seg" role="group" aria-label="Edit as"><button data-act="view" data-t="${t}" data-v="list" aria-pressed="${!s.text}">List</button><button data-act="view" data-t="${t}" data-v="text" aria-pressed="${s.text}">Text</button></div>
+     ${s.list.length ? `<button class="link" data-act="reset" data-t="${t}">Reset</button>` : ''}`);
+  el.innerHTML = `<h2>${m.title}</h2>
+    <div class="fhead"><div><div class="lab">Font family</div><div class="desc">${m.desc}</div></div><div class="fctl">${ctl}</div></div>
+    <div class="wrap">${body}${picker && picker.t === t ? pickerHtml(t) : ''}</div>
+    <div id="${t}-meta">${metaHtml(t)}</div>
+    ${t === 'editor' ? '<div class="ghost">Size, weight and line height are unchanged.</div>' : '<div class="ghost">Size, weight and line height are unchanged.</div>'}`;
+  if (picker && picker.t === t) {
+    const pq = el.querySelector('#pq'); pq.value = picker.q; pq.focus();
+    const wrap = el.querySelector('.wrap'), box = el.querySelector('.pick');
+    if (wrap.getBoundingClientRect().bottom + box.offsetHeight > innerHeight - 8) box.classList.add('up');
+  }
+  if (focusRef && focusRef.t === t) { el.querySelector(`.row[data-i="${focusRef.i}"]`)?.focus(); focusRef = null; }
+}
+const renderAll = () => { render('editor'); render('terminal'); };
+
+/* ---------- actions ---------- */
+function setList(t, list) { S[t].list = list; }
+function move(t, from, to) {
+  const l = [...S[t].list]; if (to < 0 || to >= l.length || from === to) return;
+  l.splice(to, 0, l.splice(from, 1)[0]); setList(t, l); focusRef = { t, i: to }; render(t); if (t === 'editor') render('terminal');
+}
+function addFont(t, name) {
+  name = name.trim(); if (!name) return;
+  const at = S[t].list.findIndex(n => n.toLowerCase() === name.toLowerCase());
+  picker = null;
+  if (at >= 0) { render(t); const r = document.querySelector(`#${t} .row[data-i="${at}"]`); r?.classList.add('flash'); return; }
+  setList(t, [...S[t].list, name]); focusRef = null; render(t); if (t === 'editor') render('terminal');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (picker && !e.target.closest('.pick') && !(b && b.dataset.act === 'add')) { const t = picker.t; picker = null; render(t); }
+  if (!b) return;
+  const { act, t } = b.dataset, i = +b.dataset.i;
+  if (act === 'del') { setList(t, S[t].list.filter((_, k) => k !== i)); render(t); if (t === 'editor') render('terminal'); }
+  else if (act === 'add') { const open = picker && picker.t === t; const prev = picker && picker.t; picker = open ? null : { t, q: '', prop: false, hl: 0 }; if (prev && prev !== t) render(prev); render(t); }
+  else if (act === 'pick') addFont(picker.t, b.dataset.name);
+  else if (act === 'reset') { setList(t, []); render(t); if (t === 'editor') render('terminal'); }
+  else if (act === 'view') { S[t].text = b.dataset.v === 'text'; render(t); }
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.act === 'follow') {
+    const s = S.terminal; s.follow = e.target.checked;
+    if (!s.follow && !s.list.length) s.list = [...S.editor.list];
+    render('terminal');
+  } else if (e.target.id === 'pp') { picker.prop = e.target.checked; picker.hl = 0; document.getElementById('pl').innerHTML = pickerList(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'pq') { picker.q = e.target.value; picker.hl = 0; document.getElementById('pl').innerHTML = pickerList(); }
+  else if (e.target.classList.contains('txt')) {
+    const t = e.target.id.replace('-txt', '');
+    const seen = new Set();
+    setList(t, e.target.value.split(',').map(s => s.trim().replace(/^["']|["']$/g, '')).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())));
+    document.getElementById(`${t}-tok`).innerHTML = tokensHtml(S[t].list);
+    document.getElementById(`${t}-meta`).innerHTML = metaHtml(t);
+    if (t === 'editor') { document.getElementById('terminal-meta').innerHTML = metaHtml('terminal'); if (S.terminal.follow) render('terminal'); }
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'pq') {
+    const d = pickerData();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); picker.hl = (picker.hl + (e.key === 'ArrowDown' ? 1 : -1) + d.flat.length) % Math.max(1, d.flat.length); document.getElementById('pl').innerHTML = pickerList(); document.querySelector('#pl .hl')?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter') { e.preventDefault(); const it = d.flat[picker.hl]; if (it) addFont(picker.t, it.name); }
+    else if (e.key === 'Escape') { const t = picker.t; picker = null; render(t); document.querySelector(`#${t} [data-act="add"]`)?.focus(); }
+    return;
+  }
+  const row = e.target.closest?.('.row[data-i]'); if (!row || !row.draggable) return;
+  const t = row.dataset.t, i = +row.dataset.i;
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(t, i, i + (e.key === 'ArrowUp' ? -1 : 1)); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); setList(t, S[t].list.filter((_, k) => k !== i)); focusRef = { t, i: Math.min(i, S[t].list.length - 1) }; render(t); if (t === 'editor') render('terminal'); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = row.parentElement.querySelectorAll('.row[data-i]'); n[Math.max(0, Math.min(n.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus(); }
+});
+/* drag to reorder */
+const clear = () => document.querySelectorAll('.drop-before,.drop-after,.dragging').forEach(r => r.classList.remove('drop-before', 'drop-after', 'dragging'));
+document.addEventListener('dragstart', e => { const r = e.target.closest?.('.row[data-i]'); if (!r) return; drag = { t: r.dataset.t, i: +r.dataset.i }; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.dataset.i); });
+document.addEventListener('dragover', e => {
+  const r = e.target.closest?.('.row[data-i]'); if (!drag || !r || r.dataset.t !== drag.t) return;
+  e.preventDefault(); document.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  const b = r.getBoundingClientRect(); r.classList.add(e.clientY < b.top + b.height / 2 ? 'drop-before' : 'drop-after');
+});
+document.addEventListener('drop', e => {
+  const r = e.target.closest?.('.row[data-i]'); if (!drag || !r || r.dataset.t !== drag.t) return;
+  e.preventDefault(); const b = r.getBoundingClientRect(); let to = +r.dataset.i + (e.clientY < b.top + b.height / 2 ? 0 : 1);
+  if (drag.i < to) to--; const { t, i } = drag; drag = null; clear(); move(t, i, to);
+});
+document.addEventListener('dragend', () => { drag = null; clear(); });
+
+/* prototype mode switch */
+document.getElementById('mode').addEventListener('click', e => {
+  const b = e.target.closest('[data-mode]'); if (!b) return; mode = b.dataset.mode;
+  document.querySelectorAll('#mode button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  picker = null; renderAll();
+});
+renderAll();
+</script>
+</body>
+</html>

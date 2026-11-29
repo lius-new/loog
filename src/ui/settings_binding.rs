@@ -5,11 +5,28 @@ use crate::ui::components::{input::InputState, state_access::StateAccess};
 use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct SettingsUiState {
-    pub editor_font_input: InputState,
-    pub terminal_font_input: InputState,
+    /// The font stack whose "Add font" list is open.
+    pub font_picker: Option<FontTarget>,
+    /// Narrows the open list to families containing this text.
+    pub font_filter: InputState,
+    /// First visible row of the open list, and the filter text it was set
+    /// for; a different filter starts again from the top.
+    pub font_scroll: (usize, String),
+    /// The terminal edits its own stack even while that stack is empty, which
+    /// the saved settings cannot tell apart from following the editor.
+    pub terminal_custom: bool,
+}
+/// The parts of `SettingsUiState` the font stacks are drawn from.
+#[derive(Clone, Default)]
+pub struct FontView {
+    pub picker: Option<FontTarget>,
+    pub filter: String,
+    pub scroll: usize,
+    pub terminal_custom: bool,
 }
 #[derive(Clone)]
 pub struct Frame {
+    pub fonts: FontView,
     pub prefs: Settings,
     pub scroll: (f32, f32),
     pub profile: crate::ui::terminal::settings_binding::Frame,
@@ -20,10 +37,24 @@ pub enum Command {
     Toggle(Setting),
     UiScaleStep(bool),
     UiScaleReset,
-    FontPreset(FontTarget, String),
+    /// Appends a family to a font stack.
+    FontAdd(FontTarget, String),
+    /// Adds the first family of the open list, or the typed name when none
+    /// matches.
+    FontAddTyped(FontTarget),
+    FontRemove(FontTarget, usize),
+    /// Moves a family one place up (`true`) or down.
+    FontMove(FontTarget, usize, bool),
+    FontReset(FontTarget),
+    /// Opens or closes the "Add font" list of a stack.
+    FontPicker(FontTarget),
+    /// Scrolls the open list to a row.
+    FontPickerScrollTo(usize),
+    /// Scrolls the open list by that many rows (negative is up).
+    FontPickerScroll(i32),
+    /// Makes the terminal follow the editor's stack, or edit its own.
+    FontFollow(bool),
     FontStep(FontTarget, FontField, bool),
-    FontCommit(FontTarget),
-    FontCancel(FontTarget),
     FontFocus,
     Scroll { delta: f32, max: f32 },
     OpenUserFile,

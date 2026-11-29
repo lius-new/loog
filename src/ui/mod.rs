@@ -114,11 +114,13 @@ pub(crate) mod language;
 
 pub mod device_scale;
 pub mod file_icons;
+pub mod font_catalog;
 pub mod fonts;
 pub mod theme;
 pub(crate) mod theme_package;
 
 pub(crate) mod settings_binding;
+pub(crate) mod settings_font;
 
 pub(crate) mod keymap_events;
 

@@ -79,6 +79,30 @@ chosen font. Font preferences are user settings and cannot be overridden by a
 project's `.loog/settings.json`. Font family, size and line height remain
 independent of weight.
 
+### Font family
+
+Settings → Editor → **Font family** is an ordered list, like CSS `font-family`:
+the first installed font draws each character and later ones fill in the
+characters it lacks. Use **Add font** to pick from the fonts installed on this
+computer (each is shown in its own face), **↑** / **↓** to reorder and **×** to
+remove. A font that is not installed stays in the list, marked *Not installed*,
+and is skipped. The built-in monospace fonts always come last, so text keeps a
+monospace font even when the list is empty or none of it is installed.
+
+Settings → Terminal has its own list. While **Same as editor font** is on, the
+terminal shows the editor's list read-only; turning it off copies that list as a
+starting point.
+
+In `settings.json` a family is a comma-separated list; a single name is a list
+of one. The terminal follows the editor while its `family` is empty:
+
+```json
+{
+  "editor_font": { "family": "JetBrains Mono, Sarasa Mono SC" },
+  "terminal_font": { "family": "" }
+}
+```
+
 ## File associations
 
 Loog picks a file's language from the file itself: its name and extension. To

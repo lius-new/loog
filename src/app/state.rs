@@ -318,12 +318,7 @@ impl AppState {
     pub fn set_editor_font(&mut self, font: crate::ui::fonts::FontSettings) {
         use crate::features::git::diff_document::row_height_for;
         let font = font.clamped();
-        if font.family != self.preferences.values().editor_font.family {
-            self.settings_ui
-                .editor_font_input
-                .set_text(font.family.clone());
-        }
-        if font == self.preferences.values().editor_font {
+        if font ==self.preferences.values().editor_font {
             return;
         }
         let (old_size, new_size) = (
@@ -339,11 +334,6 @@ impl AppState {
 
     pub fn set_terminal_font(&mut self, font: crate::ui::fonts::FontSettings) {
         let font = font.clamped();
-        if font.family != self.preferences.values().terminal_font.family {
-            self.settings_ui
-                .terminal_font_input
-                .set_text(font.family.clone());
-        }
         self.preferences.values_mut().terminal_font = font;
     }
 

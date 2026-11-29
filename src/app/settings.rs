@@ -2,17 +2,27 @@
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::features::keymap::action::Action;
-use crate::ui::components::{input::InputState, state_access::StateAccess};
+use crate::ui::components::state_access::StateAccess;
 #[cfg(test)]
 use crate::ui::fonts;
-use crate::ui::fonts::FontSettings;
+use crate::ui::fonts::{FontSettings, join_stack, parse_stack};
 #[cfg(test)]
 use crate::ui::settings::FontField;
 use crate::ui::settings::{self, FontTarget, Setting};
-use crate::ui::settings_binding::{Binding, Command, Frame};
+use crate::ui::settings_binding::{Binding, Command, FontView, Frame};
 use lgui::prelude::{Element, UiRect};
 pub fn frame(app: &AppState) -> Frame {
     Frame {
+        fonts: FontView {
+            picker: app.settings_ui.font_picker,
+            filter: app.settings_ui.font_filter.text().to_owned(),
+            scroll: if app.settings_ui.font_scroll.1 == app.settings_ui.font_filter.text() {
+                app.settings_ui.font_scroll.0
+            } else {
+                0
+            },
+            terminal_custom: app.settings_ui.terminal_custom,
+        },
         prefs: app.settings(),
         scroll: app.workspace.active_scroll(),
         profile: crate::app::terminal_profiles::settings_frame(app),
@@ -53,13 +63,56 @@ pub fn run(state: &AppContext, command: Command) {
                 crate::features::settings::scale::step(app.preferences.values().ui_scale, up);
         }
         Command::UiScaleReset => app.preferences.values_mut().ui_scale = None,
-        Command::FontPreset(target, family) => target.set_family(app, &family),
+        Command::FontAdd(target, name) => target.add_family(app, &name),
+        Command::FontAddTyped(target) => {
+            let ui = &app.settings_ui;
+            let typed = ui.font_filter.text().trim().to_owned();
+            let stack = target.stack(app);
+            let name = crate::ui::font_catalog::matches(&typed, &stack)
+                .first()
+                .map_or(typed, |name| (*name).to_owned());
+            target.add_family(app, &name);
+        }
+        Command::FontRemove(target, index) => {
+            let mut stack = target.stack(app);
+            if index < stack.len() {
+                stack.remove(index);
+                target.set_stack(app, &stack);
+            }
+        }
+        Command::FontMove(target, index, up) => {
+            let mut stack = target.stack(app);
+            let to = if up { index.checked_sub(1) } else { Some(index + 1) };
+            if let Some(to) = to.filter(|to| *to < stack.len() && index < stack.len()) {
+                stack.swap(index, to);
+                target.set_stack(app, &stack);
+            }
+        }
+        Command::FontReset(target) => target.set_stack(app, &[]),
+        Command::FontPicker(target) => {
+            let open = app.settings_ui.font_picker != Some(target);
+            app.settings_ui.font_picker = open.then_some(target);
+            app.settings_ui.font_scroll = (0, String::new());
+            app.settings_ui.font_filter.set_text("");
+        }
+        Command::FontPickerScroll(rows) => {
+            scroll_font_list(app, |current| current as i64 + i64::from(rows));
+        }
+        Command::FontPickerScrollTo(row) => scroll_font_list(app, |_| row as i64),
+        Command::FontFollow(follow) => {
+            app.settings_ui.terminal_custom = !follow;
+            let stack = if follow {
+                Vec::new()
+            } else {
+                FontTarget::Editor.stack(app)
+            };
+            FontTarget::Terminal.set_stack(app, &stack);
+            app.settings_ui.font_picker = None;
+        }
         Command::FontStep(target, field, up) => {
             let font = field.step(target.get(app), up);
             target.set(app, font);
         }
-        Command::FontCommit(target) => target.commit_input(app),
-        Command::FontCancel(target) => target.revert_input(app),
         Command::FontFocus => app.terminal.ui.terminal_focused = false,
         Command::Scroll { delta, max } => {
             let (x, y) = app.workspace.active_scroll();
@@ -69,6 +122,25 @@ pub fn run(state: &AppContext, command: Command) {
         Command::OpenKeymap => app.apply(Action::OpenKeymap),
         Command::OpenUserFile => {}
     });
+}
+/// Moves the open "Add font" list to the row `target(current)`, kept within
+/// the list; a different filter than the one the scroll was set for starts
+/// from the top.
+fn scroll_font_list(app: &mut AppState, target_row: impl FnOnce(usize) -> i64) {
+    let ui = &app.settings_ui;
+    let Some(target) = ui.font_picker else {
+        return;
+    };
+    let filter = ui.font_filter.text().to_owned();
+    let total = crate::ui::font_catalog::matches(&filter, &target.stack(app)).len();
+    let last = total.saturating_sub(crate::ui::settings_font::VISIBLE_ROWS);
+    let current = if ui.font_scroll.1 == filter {
+        ui.font_scroll.0
+    } else {
+        0
+    };
+    let next = target_row(current).clamp(0, last as i64) as usize;
+    app.settings_ui.font_scroll = (next, filter);
 }
 impl Setting {
     pub(crate) fn toggle(self, app: &mut AppState) {
@@ -116,39 +188,29 @@ impl FontTarget {
         }
     }
 
-    pub(crate) fn set_family(self, app: &mut AppState, family: &str) {
+    /// The font names this target prefers, in priority order.
+    pub(crate) fn stack(self, app: &AppState) -> Vec<String> {
+        parse_stack(&self.get(app).family)
+    }
+
+    pub(crate) fn set_stack(self, app: &mut AppState, names: &[String]) {
         let font = FontSettings {
-            family: family.trim().to_owned(),
+            family: join_stack(names),
             ..self.get(app).clone()
         };
         self.set(app, font);
-        // Normalize the field even when the stored family did not change.
-        let family = self.get(app).family.clone();
-        self.input_mut(app).set_text(family);
     }
 
-    pub(crate) fn input(self, app: &AppState) -> &InputState {
-        match self {
-            Self::Editor => &app.settings_ui.editor_font_input,
-            Self::Terminal => &app.settings_ui.terminal_font_input,
+    /// Appends `name` unless the stack already has it, and closes the list.
+    pub(crate) fn add_family(self, app: &mut AppState, name: &str) {
+        let name = name.trim();
+        let mut stack = self.stack(app);
+        if !name.is_empty() && !stack.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+            stack.extend(parse_stack(name));
+            self.set_stack(app, &stack);
         }
-    }
-
-    pub(crate) fn input_mut(self, app: &mut AppState) -> &mut InputState {
-        match self {
-            Self::Editor => &mut app.settings_ui.editor_font_input,
-            Self::Terminal => &mut app.settings_ui.terminal_font_input,
-        }
-    }
-
-    pub(crate) fn commit_input(self, app: &mut AppState) {
-        let family = self.input(app).text().to_owned();
-        self.set_family(app, &family);
-    }
-
-    pub(crate) fn revert_input(self, app: &mut AppState) {
-        let family = self.get(app).family.clone();
-        self.input_mut(app).set_text(family);
+        app.settings_ui.font_picker = None;
+        app.settings_ui.font_filter.set_text("");
     }
 }
 #[cfg(test)]
@@ -369,21 +431,96 @@ mod tests {
     }
 
     #[test]
-    fn family_input_commits_trimmed_and_reverts_on_cancel() {
-        let mut app = AppState::new();
-        app.settings_ui.editor_font_input.set_text("  Fira Code ");
-        FontTarget::Editor.commit_input(&mut app);
-        assert_eq!(app.preferences.values().editor_font.family, "Fira Code");
-        assert_eq!(app.settings_ui.editor_font_input.text(), "Fira Code");
+    fn font_stack_commands_edit_the_family_list_in_order() {
+        let state = crate::app::test_support::live(AppState::new());
+        let family = |target: FontTarget| target.get(&state.get()).family.clone();
+        for name in ["  Fira Code ", "Consolas", "fira code", "   "] {
+            run(&state, Command::FontAdd(FontTarget::Editor, name.into()));
+        }
+        assert_eq!(family(FontTarget::Editor), "Fira Code, Consolas");
 
-        app.settings_ui.editor_font_input.set_text("Typo");
-        FontTarget::Editor.revert_input(&mut app);
-        assert_eq!(app.settings_ui.editor_font_input.text(), "Fira Code");
+        run(&state, Command::FontMove(FontTarget::Editor, 1, true));
+        assert_eq!(family(FontTarget::Editor), "Consolas, Fira Code");
+        // Moving past either end changes nothing.
+        run(&state, Command::FontMove(FontTarget::Editor, 0, true));
+        run(&state, Command::FontMove(FontTarget::Editor, 1, false));
+        assert_eq!(family(FontTarget::Editor), "Consolas, Fira Code");
 
-        FontTarget::Terminal.set_family(&mut app, "Consolas");
-        assert_eq!(app.preferences.values().terminal_font.family, "Consolas");
-        assert_eq!(app.settings_ui.terminal_font_input.text(), "Consolas");
-        assert_eq!(app.preferences.values().editor_font.family, "Fira Code");
+        run(&state, Command::FontRemove(FontTarget::Editor, 0));
+        assert_eq!(family(FontTarget::Editor), "Fira Code");
+        run(&state, Command::FontRemove(FontTarget::Editor, 5));
+        assert_eq!(family(FontTarget::Editor), "Fira Code");
+        run(&state, Command::FontReset(FontTarget::Editor));
+        assert_eq!(family(FontTarget::Editor), "");
+    }
+
+    #[test]
+    fn the_terminal_follows_the_editor_until_it_gets_its_own_stack() {
+        let state = crate::app::test_support::live(AppState::new());
+        run(&state, Command::FontAdd(FontTarget::Editor, "Fira Code".into()));
+        run(&state, Command::FontFollow(false));
+        assert!(state.get().settings_ui.terminal_custom);
+        assert_eq!(state.get().settings().terminal_font.family, "Fira Code");
+
+        run(&state, Command::FontAdd(FontTarget::Terminal, "Consolas".into()));
+        assert_eq!(
+            state.get().settings().terminal_font.family,
+            "Fira Code, Consolas"
+        );
+        assert_eq!(state.get().settings().editor_font.family, "Fira Code");
+
+        run(&state, Command::FontFollow(true));
+        assert!(!state.get().settings_ui.terminal_custom);
+        assert_eq!(state.get().settings().terminal_font.family, "");
+    }
+
+    #[test]
+    fn the_add_font_list_scrolls_within_its_rows_and_starts_over_for_a_new_filter() {
+        use crate::ui::settings_font::VISIBLE_ROWS;
+        let state = crate::app::test_support::live(AppState::new());
+        let total = crate::ui::font_catalog::matches("", &[]).len();
+        let last = total.saturating_sub(VISIBLE_ROWS);
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        run(&state, Command::FontPickerScroll(-5));
+        assert_eq!(frame(&state.get()).fonts.scroll, 0);
+        run(&state, Command::FontPickerScroll(1_000_000));
+        assert_eq!(frame(&state.get()).fonts.scroll, last);
+        run(&state, Command::FontPickerScroll(-1));
+        assert_eq!(frame(&state.get()).fonts.scroll, last.saturating_sub(1));
+        run(&state, Command::FontPickerScrollTo(2));
+        assert_eq!(frame(&state.get()).fonts.scroll, 2.min(last));
+        run(&state, Command::FontPickerScrollTo(usize::MAX / 2));
+        assert_eq!(frame(&state.get()).fonts.scroll, last);
+
+        // Typing a filter shows the top of its (shorter) list again.
+        state.update(|app| app.settings_ui.font_filter.set_text("a"));
+        assert_eq!(frame(&state.get()).fonts.scroll, 0);
+        // Reopening the list also starts at the top.
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        assert_eq!(frame(&state.get()).fonts.scroll, 0);
+    }
+
+    #[test]
+    fn the_add_font_list_opens_per_stack_and_adds_the_first_match_or_the_typed_name() {
+        let state = crate::app::test_support::live(AppState::new());
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        assert_eq!(state.get().settings_ui.font_picker, Some(FontTarget::Editor));
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        assert_eq!(state.get().settings_ui.font_picker, None);
+
+        run(&state, Command::FontPicker(FontTarget::Editor));
+        state.update(|app| {
+            app.settings_ui.font_filter.set_text("Surely Not A Font 9f3a");
+        });
+        run(&state, Command::FontAddTyped(FontTarget::Editor));
+        assert_eq!(
+            state.get().settings().editor_font.family,
+            "Surely Not A Font 9f3a"
+        );
+        let app = state.get();
+        assert_eq!(app.settings_ui.font_picker, None);
+        assert_eq!(app.settings_ui.font_filter.text(), "");
     }
 
     #[test]
@@ -562,7 +699,6 @@ mod tests {
         assert!(!app.preferences.values().smooth_caret);
         assert!(app.editor.vim.options.enabled);
         assert_eq!(app.preferences.values().editor_font.family, "Consolas");
-        assert_eq!(app.settings_ui.editor_font_input.text(), "Consolas");
         // Out-of-range values are clamped, so the next save normalizes them.
         assert_eq!(app.preferences.values().editor_font.size, fonts::MAX_SIZE);
         assert_eq!(app.settings().editor_font.size, fonts::MAX_SIZE);
@@ -597,7 +733,5 @@ mod snapshot_tests {
         assert_eq!(saved.preferences.values().editor_font, FontSettings::EDITOR);
         assert_eq!(app.preferences.values().terminal_profiles[0].name, "after");
         assert_eq!(app.preferences.values().editor_font.family, "Consolas");
-        assert_eq!(saved.settings_ui.editor_font_input.text(), "");
-        assert_eq!(app.settings_ui.editor_font_input.text(), "Consolas");
     }
 }

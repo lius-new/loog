@@ -107,6 +107,7 @@ pub(crate) fn svg_icons() -> SvgIconRegistry {
             .with_icon("extension-note", icondata::VsNote)
             .with_icon("extension-tools", icondata::VsTools)
             .with_icon("warning", icondata::VsWarning)
+            .with_icon("lock", icondata::VsLock)
             .with_icon("folder-opened", icondata::VsFolderOpened)
             .with_icon("folder-add", icondata::VsNewFolder)
             .with_icon("menu-keyboard", icondata::VsRecordKeys)

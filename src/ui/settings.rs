@@ -3,19 +3,15 @@
 //! Controls dispatch semantic commands; app-level effects persist the
 //! values, so there is no separate apply/save step.
 
-use lgui::core::{CursorIcon, EventPolicy, TextStyle, UiEventContext, WheelUnit, clip};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, component, group, panel, text};
+use lgui::core::{CursorIcon, EventPolicy, UiEventContext, WheelUnit, clip};
+use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
 use crate::features::update::About;
 use crate::ui::components::divider;
-use crate::ui::components::input::{
-    self, AccessInputOptions, InputBinding, InputState, InputStyle,
-};
 use crate::ui::fonts::{self, FontSettings};
-use crate::ui::settings_binding::{Binding, Command, Frame, SettingsUiState};
+use crate::ui::settings_binding::{Binding, Command, Frame};
 use crate::ui::tabs::{TEXT_MARGIN, measure};
 use crate::ui::theme;
-use std::sync::Arc;
 
 const MAX_PAGE_W: f32 = 720.0;
 const PAGE_PAD_X: f32 = 32.0;
@@ -25,32 +21,16 @@ const SECTION_TITLE_H: f32 = 28.0;
 const SECTION_GAP: f32 = 24.0;
 const ROW_H: f32 = 58.0;
 const CONTROL_GAP: f32 = 24.0;
-const SWITCH_W: f32 = 30.0;
-const SWITCH_H: f32 = 16.0;
+pub(super) const SWITCH_W: f32 = 30.0;
+pub(super) const SWITCH_H: f32 = 16.0;
 const KNOB: f32 = 12.0;
 const SEGMENT_W: f32 = 64.0;
 const SEGMENT_H: f32 = 24.0;
 const SCROLL_STEP: f32 = 24.0;
-const FAMILY_INPUT_W: f32 = 220.0;
-const FAMILY_INPUT_H: f32 = 26.0;
-const PRESET_H: f32 = 24.0;
-const PRESET_GAP: f32 = 8.0;
-const FAMILY_ROW_H: f32 = ROW_H + PRESET_H + 12.0;
 const STEP_BUTTON_W: f32 = 26.0;
 const STEP_VALUE_W: f32 = 44.0;
 const STEPPER_W: f32 = STEP_BUTTON_W * 2.0 + STEP_VALUE_W;
 const STEPPER_H: f32 = 26.0;
-
-/// Families offered as one-click choices under the font family field. They
-/// are only suggestions: one that is not installed falls back to the
-/// built-in monospace stack.
-const FONT_PRESETS: [&str; 5] = [
-    "Cascadia Code",
-    "Consolas",
-    "JetBrains Mono",
-    "Fira Code",
-    "Source Code Pro",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Setting {
@@ -145,13 +125,13 @@ impl Setting {
         match self {
             Self::UiScale => "Scale the entire app, including tabs, panels and menus.",
             Self::EditorFontFamily => {
-                "Font for code, diffs and change previews. Leave empty for the default."
+                "Font for code, diffs and change previews. Tried in order, top to bottom."
             }
             Self::EditorFontSize => "Size of code text in pixels.",
             Self::EditorFontWeight => "Weight of code text: 400 is regular, 700 is bold.",
             Self::EditorLineHeight => "Height of each code line, as a multiple of the font size.",
             Self::TerminalFontFamily => {
-                "Font for terminal text. Leave empty to use the editor font."
+                "Font for terminal text. Tried in order, top to bottom."
             }
             Self::TerminalFontSize => "Size of terminal text in pixels.",
             Self::TerminalFontWeight => "Weight of terminal text: 400 is regular, 700 is bold.",
@@ -213,7 +193,8 @@ impl Setting {
 
     fn height(self, app: &Frame) -> f32 {
         match self {
-            Self::EditorFontFamily | Self::TerminalFontFamily => FAMILY_ROW_H,
+            Self::EditorFontFamily => super::settings_font::height(FontTarget::Editor, app),
+            Self::TerminalFontFamily => super::settings_font::height(FontTarget::Terminal, app),
             Self::DefaultShell => {
                 crate::ui::terminal::settings::height(&app.profile, &app.terminal_ui)
             }
@@ -252,7 +233,7 @@ pub(crate) enum FontField {
 }
 
 impl FontTarget {
-    fn get_frame(self, frame: &Frame) -> &FontSettings {
+    pub(super) fn get_frame(self, frame: &Frame) -> &FontSettings {
         match self {
             Self::Editor => &frame.prefs.editor_font,
             Self::Terminal => &frame.prefs.terminal_font,
@@ -389,11 +370,15 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     ));
     top += HEADER_H;
 
+    let mut font_rows = Vec::new();
     for (title, settings) in SECTIONS {
         content = content.child(section_title(rect, page_left, page_right, top, title));
         top += SECTION_TITLE_H;
         for &setting in settings {
             let row = UiRect::new(page_left, top, page_right, top + setting.height(&app));
+            if let Some((target, FontField::Family)) = setting.font() {
+                font_rows.push((target, row));
+            }
             content = content.child(setting_row(row, setting, &app, state.clone()));
             top += setting.height(&app);
         }
@@ -415,6 +400,13 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
         app.about.clone(),
         state.clone(),
     ));
+
+    // The open "Add font" list floats over the rows, so it is added last.
+    for (target, row) in font_rows {
+        if let Some(list) = super::settings_font::popover(rect, row, target, &app, state.clone()) {
+            content = content.child(list);
+        }
+    }
 
     page = page.child(content);
     clip(rect, 0.0, 0.0).child(page)
@@ -559,8 +551,10 @@ fn setting_row(row: UiRect, setting: Setting, app: &Frame, state: Binding) -> El
     if setting == Setting::DefaultShell {
         return crate::ui::terminal::settings::render(row, state.profile.clone());
     }
+    if let Some((target, FontField::Family)) = setting.font() {
+        return super::settings_font::render(row, target, app, state);
+    }
     let control_w = match setting.font() {
-        Some((_, FontField::Family)) => FAMILY_INPUT_W,
         Some(_) => STEPPER_W,
         None if setting == Setting::UiScale => STEPPER_W + 62.0,
         None => SWITCH_W,
@@ -611,149 +605,21 @@ fn setting_row(row: UiRect, setting: Setting, app: &Frame, state: Binding) -> El
                 return element;
             };
             let control_top = row.top + (ROW_H - STEPPER_H) / 2.0;
-            if field == FontField::Family {
-                element = element
-                    .child(family_input(
-                        UiRect::new(
-                            control_left,
-                            control_top,
-                            row.right,
-                            control_top + FAMILY_INPUT_H,
-                        ),
-                        target,
-                        state.clone(),
-                    ))
-                    .child(font_presets(
-                        UiRect::new(
-                            row.left,
-                            row.top + ROW_H - 6.0,
-                            row.right,
-                            row.top + ROW_H - 6.0 + PRESET_H,
-                        ),
-                        target,
-                        &target.get_frame(app).family,
-                        state,
-                    ));
-            } else {
-                element = element.child(stepper(
-                    UiRect::new(
-                        control_left,
-                        control_top,
-                        row.right,
-                        control_top + STEPPER_H,
-                    ),
-                    target,
-                    field,
-                    target.get_frame(app),
-                    state,
-                ));
-            }
+            element = element.child(stepper(
+                UiRect::new(
+                    control_left,
+                    control_top,
+                    row.right,
+                    control_top + STEPPER_H,
+                ),
+                target,
+                field,
+                target.get_frame(app),
+                state,
+            ));
         }
     }
     element
-}
-
-fn family_input(frame: UiRect, target: FontTarget, state: Binding) -> Element {
-    type Read = fn(&SettingsUiState) -> &InputState;
-    type Write = fn(&mut SettingsUiState) -> &mut InputState;
-    let (read, write, placeholder): (Read, Write, &str) = match target {
-        FontTarget::Editor => (
-            |ui| &ui.editor_font_input,
-            |ui| &mut ui.editor_font_input,
-            "Default (Cascadia Mono)",
-        ),
-        FontTarget::Terminal => (
-            |ui| &ui.terminal_font_input,
-            |ui| &mut ui.terminal_font_input,
-            "Same as editor",
-        ),
-    };
-    theme::bordered(frame, theme::c().surface, theme::c().border, 4.0, 1.0).child(
-        component(
-            UiRect::new(
-                frame.left + 4.0,
-                frame.top + 1.0,
-                (frame.right - 4.0).max(frame.left + 4.0),
-                frame.bottom - 1.0,
-            ),
-            move |cx, &rect| {
-                let id = cx.use_stable_id();
-                let focus = cx.focus_handle(id.clone());
-                let submit = state.clone();
-                let cancel = state.clone();
-                let blur = state.clone();
-                let focused = state.clone();
-                input::render_access(
-                    rect,
-                    id,
-                    focus,
-                    InputBinding::new_access(state.ui.clone(), read, write),
-                    AccessInputOptions {
-                        label: "Font family",
-                        placeholder,
-                        style: InputStyle {
-                            text: theme::mono(theme::c().text, theme::UI_SIZE),
-                            placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                            caret: theme::c().text,
-                            selection: theme::c().selection,
-                        },
-                        on_submit: Some(Arc::new(move || submit.run(Command::FontCommit(target)))),
-                        on_cancel: Some(Arc::new(move || cancel.run(Command::FontCancel(target)))),
-                        on_blur: Some(Arc::new(move || blur.run(Command::FontCommit(target)))),
-                    },
-                )
-                .on_focus(move |_| focused.run(Command::FontFocus))
-            },
-        )
-        .key(match target {
-            FontTarget::Editor => "settings-editor-font-family",
-            FontTarget::Terminal => "settings-terminal-font-family",
-        }),
-    )
-}
-
-/// One-click family choices, each drawn in its own font. The first chip
-/// clears the field back to the inherited family.
-fn font_presets(rect: UiRect, target: FontTarget, current: &str, state: Binding) -> Element {
-    let default_label = match target {
-        FontTarget::Editor => "Default",
-        FontTarget::Terminal => "Same as editor",
-    };
-    let mut row = group(rect);
-    let mut left = rect.left;
-    for (family, label) in std::iter::once(("", default_label))
-        .chain(FONT_PRESETS.iter().map(|family| (*family, *family)))
-    {
-        let width = measure(label, theme::SMALL + 1.0, 400) + 20.0;
-        if left + width > rect.right {
-            break;
-        }
-        let chip = UiRect::new(left, rect.top, left + width, rect.bottom);
-        let active = current.eq_ignore_ascii_case(family);
-        let (fill, border, color) = if active {
-            (
-                theme::c().selection,
-                theme::c().accent,
-                theme::c().text_bright,
-            )
-        } else {
-            (theme::c().surface, theme::c().border, theme::c().text_muted)
-        };
-        let mut text_style =
-            TextStyle::new(color, theme::SMALL + 1.0, 400).font_families(fonts::families(family));
-        text_style.align = TextAlign::Center;
-        let select_state = state.clone();
-        row = row.child(
-            theme::bordered(chip, fill, border, 4.0, 1.0)
-                .key(format!("settings-font-preset-{target:?}-{label}"))
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || select_state.run(Command::FontPreset(target, family.to_owned())))
-                .child(text(chip, label, text_style)),
-        );
-        left += width + PRESET_GAP;
-    }
-    row
 }
 
 fn scale_picker(rect: UiRect, percent: Option<u16>, state: Binding) -> Element {
@@ -895,7 +761,7 @@ fn stepper(
     element
 }
 
-fn switch(rect: UiRect, on: bool) -> Element {
+pub(super) fn switch(rect: UiRect, on: bool) -> Element {
     let track = if on {
         theme::c().accent
     } else {
