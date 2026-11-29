@@ -803,30 +803,8 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
     }
 
     let mut active_rect = None;
+    // A pane with nothing open shows the welcome page alone, with no tab of its own.
     // Tabs fill the strip vertically and meet without gaps or outer padding.
-    if s.welcome_panes.contains(&pane)
-        && !s
-            .editor
-            .pending_file
-            .as_ref()
-            .is_some_and(|p| p.pane == pane)
-    {
-        let label = "welcome";
-        let label_w = measure(label, theme::UI_SIZE, 400);
-        let tab_w = (PAD * 2.0 + label_w + TEXT_MARGIN).clamp(MIN_TAB_W, MAX_TAB_W);
-        let pill = UiRect::new(
-            rect.left + TABS_PAD,
-            rect.top + PILL_INSET,
-            rect.left + TABS_PAD + tab_w,
-            rect.bottom - PILL_INSET,
-        );
-        active_rect = Some(pill);
-        tab_layer = tab_layer.child(panel(pill, active_tab_style()).child(text(
-            UiRect::new(pill.left + PAD, pill.top, pill.right - PAD, pill.bottom),
-            label,
-            theme::mono(theme::c().text_bright, theme::UI_SIZE),
-        )));
-    }
     // Only tabs near the viewport become elements. The drag source is kept
     // even when edge auto-scroll moves it away so its keyed element survives
     // until the gesture ends.

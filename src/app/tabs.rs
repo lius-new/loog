@@ -1,6 +1,6 @@
 //! Tab commands and cross-pane transactions; UI retains geometry and painting.
 use crate::app::context::AppContext;
-use crate::app::state::{AppState, MainSurface, TabContextMenuState, TabDragState, TabDrop};
+use crate::app::state::{AppState, TabContextMenuState, TabDragState, TabDrop};
 use crate::domain::identity::{PaneId, ViewId};
 #[cfg(test)]
 use crate::domain::pane_layout::Direction;
@@ -26,13 +26,6 @@ pub fn frame(app: &AppState) -> Frame<'_> {
                 generation: p.generation,
             }),
         },
-        welcome_panes: app
-            .workspace
-            .panes
-            .keys()
-            .copied()
-            .filter(|pane| app.pane_surface(*pane) == MainSurface::Welcome)
-            .collect(),
     }
 }
 pub fn binding(state: &AppContext) -> Binding {
@@ -41,7 +34,6 @@ pub fn binding(state: &AppContext) -> Binding {
     Binding::new(
         move || {
             let app = reader.get();
-            let welcome_panes = frame(&app).welcome_panes;
             Snapshot {
                 core: app.workspace.core,
                 tabs: app.editor.tabs,
@@ -51,7 +43,6 @@ pub fn binding(state: &AppContext) -> Binding {
                     indicator: p.indicator,
                     generation: p.generation,
                 }),
-                welcome_panes,
             }
         },
         move |command| run(&writer, command),
@@ -527,6 +518,33 @@ mod tests {
         } else {
             update_hover(app, regions, x, y)
         }
+    }
+
+    #[test]
+    fn a_pane_with_nothing_open_has_no_welcome_tab() {
+        use lgui::application::AppView;
+        use lgui::core::{UiId, UiScale};
+        use lgui::session::UiSession;
+        use std::sync::Arc;
+
+        let strip = UiRect::new(0.0, 0.0, 400.0, theme::TABS_H);
+        let view: AppView = Arc::new(move |cx| {
+            let state = AppContext::detached(cx.state_with(AppState::new));
+            let pane = state.get().workspace.active_pane();
+            render(pane, strip, state, cx.focus_handle(UiId::new("welcome-tab-test")))
+        });
+        let mut session = UiSession::new();
+        session.render_view(&view, strip, UiScale::ONE);
+        let drawn: Vec<String> = session
+            .tree()
+            .nodes()
+            .iter()
+            .filter_map(|node| node.text.as_deref().map(str::to_owned))
+            .collect();
+        assert!(
+            drawn.iter().all(|text| !text.eq_ignore_ascii_case("welcome")),
+            "the welcome page stands alone, without a tab: {drawn:?}"
+        );
     }
 
     #[test]

@@ -22,13 +22,11 @@ pub struct EditorFrame<'a> {
 pub struct Frame<'a> {
     pub workspace: &'a Core,
     pub editor: EditorFrame<'a>,
-    pub welcome_panes: Vec<PaneId>,
 }
 pub struct Snapshot {
     pub core: Core,
     pub tabs: UiState,
     pub pending: Option<Pending>,
-    pub welcome_panes: Vec<PaneId>,
 }
 impl Snapshot {
     pub fn frame(&self) -> Frame<'_> {
@@ -38,7 +36,6 @@ impl Snapshot {
                 tabs: &self.tabs,
                 pending_file: self.pending.clone(),
             },
-            welcome_panes: self.welcome_panes.clone(),
         }
     }
 }
