@@ -268,13 +268,19 @@ const PATH_GAP: f32 = 8.0;
 /// Padding inside one path segment.
 const SEGMENT_PAD: f32 = 4.0;
 
+/// What the project button says. With no folder open there is no project to name, so the
+/// application takes its place: it is the name of whatever you are working in.
 fn project_label(project: &Project) -> &str {
     if project.name.is_empty() {
-        "No Folder"
+        "Loog"
     } else {
         &project.name
     }
 }
+
+/// The application mark drawn in the project tile's place while no folder is open.
+const MARK_W: f32 = 24.0;
+const MARK_H: f32 = 17.0;
 
 fn project_style() -> lgui::prelude::TextStyle {
     theme::mono_bold(mix(theme::c().accent, Color::WHITE, 0.55), theme::UI_SIZE)
@@ -282,10 +288,15 @@ fn project_style() -> lgui::prelude::TextStyle {
 
 /// The project menu's button: a tinted fill, the project's initial on a solid tile, its
 /// name and a chevron. It is a control, so it is the one filled thing in the corner.
+///
+/// With no folder open nothing is saturated: the application mark and name sit on a faint
+/// neutral fill, and the accent arrives with the first project.
 fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Element, f32) {
     let label = project_label(&project).to_owned();
-    let width =
-        3.0 + TILE + 7.0 + measure(&label, &project_style()) + TEXT_MARGIN + 7.0 + 12.0 + 8.0;
+    let has_name = !project.name.is_empty();
+    // Room left of the label: the 3 px edge and the tile, or the 5 px edge and the mark.
+    let lead = if has_name { 3.0 + TILE } else { 5.0 + MARK_W };
+    let width = lead + 7.0 + measure(&label, &project_style()) + TEXT_MARGIN + 7.0 + 12.0 + 8.0;
     let top = bar.top + (bar.height() - PROJECT_H) / 2.0;
     let rect = UiRect::new(
         bar.left + EDGE,
@@ -295,48 +306,86 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
     );
     let open = project.menu_open;
     let initial = project.initial.to_string();
-    let has_name = !project.name.is_empty();
-    let accessible = format!("Project {label}");
+    let accessible = if has_name {
+        format!("Project {label}")
+    } else {
+        "Projects".to_owned()
+    };
     let element = Element::new(move |cx| {
         let c = theme::c();
         let hover = cx.animation_value(AnimProperty::Hover).clamp(0.0, 1.0);
-        let strength = 0.16 + 0.10 * if open { 1.0 } else { hover };
+        let lit = if open { 1.0 } else { hover };
+        // A project: accent fill and a light accent name. No project: a faint neutral fill and a
+        // muted name that brightens when hovered.
+        let (fill_color, strength, label_color) = if has_name {
+            (c.accent, 0.16 + 0.10 * lit, project_style().color)
+        } else {
+            (
+                Color::WHITE,
+                0.05 + 0.04 * lit,
+                mix(c.text_muted, c.text, lit),
+            )
+        };
         let fill = VisualStyle {
-            fill: Some(c.accent),
+            fill: Some(fill_color),
             fill_alpha: (strength * 255.0_f32).round() as u8,
             ..VisualStyle::default()
         }
         .radius(6.0);
         let middle = (rect.top + rect.bottom) / 2.0;
-        let tile = UiRect::new(
-            rect.left + 3.0,
-            middle - TILE / 2.0,
-            rect.left + 3.0 + TILE,
-            middle + TILE / 2.0,
-        );
-        let text_left = tile.right + 7.0;
+        let text_left = rect.left + lead + 7.0;
         let chevron_left = rect.right - 8.0 - 12.0;
-        let mut tile_node = UiElement::panel(
-            UiId::new("titlebar.project.tile"),
-            tile,
-            VisualStyle::filled(c.accent).radius(4.0),
-        );
-        // With no folder open there is no initial to show: the tile is a plain block.
+        let mut button = UiElement::panel(cx.id, rect, fill);
         if has_name {
-            tile_node = tile_node.child(UiElement::text(
-                UiId::new("titlebar.project.initial"),
-                tile,
-                initial.clone(),
-                crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
-            ));
+            let tile = UiRect::new(
+                rect.left + 3.0,
+                middle - TILE / 2.0,
+                rect.left + 3.0 + TILE,
+                middle + TILE / 2.0,
+            );
+            button = button.child(
+                UiElement::panel(
+                    UiId::new("titlebar.project.tile"),
+                    tile,
+                    VisualStyle::filled(c.accent).radius(4.0),
+                )
+                .child(UiElement::text(
+                    UiId::new("titlebar.project.initial"),
+                    tile,
+                    initial.clone(),
+                    crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
+                )),
+            );
+        } else {
+            let mark = UiRect::new(
+                rect.left + 5.0,
+                middle - MARK_H / 2.0,
+                rect.left + 5.0 + MARK_W,
+                middle + MARK_H / 2.0,
+            );
+            for (id, key, color) in [
+                (
+                    "titlebar.project.mark.hook",
+                    crate::ui::welcome::LOGO_HOOK_ICON,
+                    crate::ui::welcome::BRAND_INDIGO,
+                ),
+                (
+                    "titlebar.project.mark.wave",
+                    crate::ui::welcome::LOGO_WAVE_ICON,
+                    crate::ui::welcome::BRAND_ROSE,
+                ),
+            ] {
+                button = button.child(
+                    UiElement::icon(UiId::new(id), mark, key).icon_style(IconStyle::new(color)),
+                );
+            }
         }
-        UiElement::panel(cx.id, rect, fill)
-            .child(tile_node)
+        button
             .child(UiElement::text(
                 UiId::new("titlebar.project.name"),
                 UiRect::new(text_left, rect.top, chevron_left, rect.bottom),
                 label.clone(),
-                project_style(),
+                theme::mono_bold(label_color, theme::UI_SIZE),
             ))
             .child(
                 UiElement::icon(
@@ -349,7 +398,7 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
                     ),
                     "chevron-down",
                 )
-                .icon_style(IconStyle::new(project_style().color)),
+                .icon_style(IconStyle::new(label_color)),
             )
     })
     .key("titlebar.project.button")
@@ -520,9 +569,7 @@ fn path_elements(
             // too, and open the list in place of the menu that press had just opened.
             .on_pointer_down_with_button(move |cx, _, button| {
                 match button {
-                    lgui::core::PointerButton::Left => {
-                        opener.open_path_menu(target.clone(), under)
-                    }
+                    lgui::core::PointerButton::Left => opener.open_path_menu(target.clone(), under),
                     lgui::core::PointerButton::Right => {
                         context.open_path_context(context_target.clone(), under)
                     }
@@ -775,14 +822,15 @@ mod tests {
     }
 
     #[test]
-    fn the_project_tile_shows_an_initial_only_when_a_folder_is_open() {
+    fn the_project_button_shows_a_tile_with_an_initial_or_the_application_mark() {
         use lgui::application::AppView;
         use lgui::core::{UiId, UiScale};
         use lgui::session::UiSession;
         use std::sync::Arc;
         use std::sync::atomic::AtomicUsize;
         let bar = UiRect::new(0.0, 0.0, 900.0, 36.0);
-        let has_initial = |name: &'static str| {
+        // (tile drawn, initial drawn, mark drawn) for a project of this name.
+        let parts = |name: &'static str| {
             let binding = counting_in(
                 name,
                 Arc::new(AtomicUsize::new(0)),
@@ -792,11 +840,23 @@ mod tests {
             let mut session = UiSession::new();
             session.render_view(&view, bar, UiScale::ONE);
             let tree = session.tree();
-            assert!(tree.node(&UiId::new("titlebar.project.tile")).is_some(), "the tile is drawn");
-            tree.node(&UiId::new("titlebar.project.initial")).is_some()
+            let drawn = |id: &'static str| tree.node(&UiId::new(id)).is_some();
+            (
+                drawn("titlebar.project.tile"),
+                drawn("titlebar.project.initial"),
+                drawn("titlebar.project.mark.hook") && drawn("titlebar.project.mark.wave"),
+            )
         };
-        assert!(has_initial("loog"));
-        assert!(!has_initial(""), "no folder: a plain block, not a dot");
+        assert_eq!(
+            parts("loog"),
+            (true, true, false),
+            "a project: tile and initial"
+        );
+        assert_eq!(
+            parts(""),
+            (false, false, true),
+            "no folder: the application mark, no blank tile"
+        );
     }
 
     #[test]
@@ -806,8 +866,8 @@ mod tests {
             InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
         };
         use lgui::session::UiSession;
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let (lists, menus) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let binding = counting(lists.clone(), menus.clone());
         let bar = UiRect::new(0.0, 0.0, 900.0, 36.0);
@@ -843,7 +903,10 @@ mod tests {
             })
             .map(|node| node.layout_rect)
             .expect("the file's part of the path");
-        let point = Point::new((node.left + node.right) / 2.0, (node.top + node.bottom) / 2.0);
+        let point = Point::new(
+            (node.left + node.right) / 2.0,
+            (node.top + node.bottom) / 2.0,
+        );
         send(&mut session, point, PointerButton::Right, true);
         send(&mut session, point, PointerButton::Right, false);
         assert_eq!(
@@ -863,7 +926,10 @@ mod tests {
     #[test]
     fn a_path_without_symbols_folds_as_before() {
         let path = vec![part("a", false), part("b", false), part("file.rs", false)];
-        assert_eq!(labels(&fit_path(path.clone(), 10_000.0)), ["a", "b", "file.rs"]);
+        assert_eq!(
+            labels(&fit_path(path.clone(), 10_000.0)),
+            ["a", "b", "file.rs"]
+        );
         assert_eq!(labels(&fit_path(path, 0.0)), ["…", "b", "file.rs"]);
     }
 }

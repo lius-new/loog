@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog title bar, no folder open</title>
+<style>
+  /* The top left corner of the window while no folder is open. Sizes follow src/ui/theme.rs and
+     src/ui/titlebar.rs: title bar 32px, tab strip 28px, project button 24px high with an 18px
+     tile. Colors are the Aura Dark palette. Each card is the real corner drawn at 2x. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24;
+    --accent: #818cf8; --accent-h: #6366f1; --accent-soft: #c7ccff;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t2: #d4d4d8; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 24px 64px; }
+  main { max-width: 1480px; margin: 0 auto; }
+  h1 { font: 600 20px/1.3 var(--sans); margin: 0 0 6px; }
+  .lead { margin: 0 0 18px; color: var(--t3); max-width: 90ch; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .ctl { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin-bottom: 22px; padding: 10px 14px; background: #000; border: 1px solid #1c1d22; border-radius: 10px; font: 13px "Segoe UI", system-ui, sans-serif; }
+  .ctl .g { display: flex; gap: 6px; align-items: center; }
+  .ctl b { color: #777; font-weight: 500; margin-right: 4px; }
+  .ctl button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 12px; border-radius: 999px; font-size: 12px; }
+  .ctl button.on { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(620px, 1fr)); gap: 26px; }
+  .card h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .card h2 .tag { font: 500 11px var(--sans); color: #fff; background: var(--accent-h); border-radius: 999px; padding: 1px 9px; }
+  .card h2 .tag.ref { background: #2a2c33; color: #aaa; }
+  .card p { margin: 8px 0 0; color: var(--t3); font-size: 13px; max-width: 74ch; }
+  .card ul { margin: 6px 0 0; padding-left: 18px; color: var(--t3); font-size: 13px; display: grid; gap: 3px; }
+
+  /* the corner, drawn at 2x */
+  .frame { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); width: fit-content; max-width: 100%; }
+  .crop { zoom: 2; width: 360px; height: 214px; position: relative; font: 12px/1 var(--mono); color: var(--t3); user-select: none; overflow: hidden; }
+  .tb { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding-left: 6px; position: relative; }
+  .strip { height: 28px; background: var(--side); border-bottom: 1px solid var(--line); }
+  .canvas { position: absolute; inset: 0; z-index: -1; background: var(--bg); }
+  .strip-off .strip { display: none; }
+
+  .proj { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 3px; border-radius: 6px; font-weight: 700; white-space: nowrap; }
+  .tile { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; flex: none; }
+  .chev { color: inherit; }
+
+  /* 1 current: tinted accent fill, blank accent tile, light accent label */
+  .o1 .proj { background: rgba(129,140,248,.16); color: var(--accent-soft); }
+  .o1 .proj:hover, .o1 .proj.open { background: rgba(129,140,248,.26); }
+  .o1 .tile { background: var(--accent); }
+  /* 2 to 5 share one neutral look, so the cards differ only in what the button says */
+  .neu .proj { background: rgba(255,255,255,.05); color: var(--t3); }
+  .neu .proj:hover, .neu .proj.open { background: rgba(255,255,255,.09); color: var(--t1); }
+  .neu .tile { background: var(--surface); color: var(--t4); }
+  .neu .proj:hover .tile, .neu .proj.open .tile { color: var(--t3); }
+  .neu svg.logo { width: 24px; height: 17px; flex: none; }
+  .neu .proj.icon-only { gap: 5px; padding-right: 6px; }
+  .neu .proj.brand { padding-left: 5px; }
+
+  /* the tooltip of the icon-only button */
+  .tip { position: absolute; z-index: 4; left: 6px; top: 36px; padding: 4px 8px; background: var(--surface); border: 1px solid #323744; border-radius: 6px; font: 11px/1 var(--mono); color: var(--t2); white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.4); display: none; }
+  .proj:hover ~ .tip { display: block; }
+  .proj.open ~ .tip { display: none !important; }
+  body[data-force="hover"] .tip { display: block; }
+  body[data-force="open"] .tip { display: none; }
+
+  /* force a state on every card */
+  body[data-force="hover"] .o1 .proj { background: rgba(129,140,248,.26); }
+  body[data-force="hover"] .neu .proj { background: rgba(255,255,255,.09); color: var(--t1); }
+  body[data-force="hover"] .neu .tile { color: var(--t3); }
+
+  .pop { position: absolute; z-index: 5; left: 6px; top: 35px; min-width: 214px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; font-family: var(--mono); }
+  .pop.show { display: block; }
+  .pop .cap { padding: 4px 8px; color: var(--t5); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .pop .it { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 8px; border-radius: 5px; color: var(--t1); width: 100%; font-size: 12px; }
+  .pop .it:hover { background: rgba(255,255,255,.06); }
+  .pop .hr { height: 1px; background: var(--line); margin: 4px 2px; }
+  .pop .tile { width: 18px; height: 18px; font: 700 10px var(--mono); color: #101223; }
+  .pop .it svg { color: var(--t4); }
+  .pop .none { padding: 5px 8px 7px; color: var(--t5); font-size: 11px; }
+
+  .notes { margin-top: 34px; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 22px 34px; border-top: 1px solid var(--line); padding-top: 22px; }
+  .notes h3 { font: 600 14px var(--sans); margin: 0 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; color: var(--t3); font-size: 13px; display: grid; gap: 4px; }
+  .notes code { font: 12px var(--mono); color: var(--t1); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Top left corner with no folder open</h1>
+  <p class="lead">What the project button should say when there is no project, drawn at 2x. "No Folder" is a status written as if it were a name, which reads oddly, so this round changes the content and not only the styling: options 2 to 5 share one neutral look and differ in the words (or the lack of them). Click a button to open its menu; hover option 2 for its tooltip; use the controls to force a state or restore the empty tab strip.</p>
+
+  <div class="ctl">
+    <div class="g"><b>State</b><button data-force="rest" class="on">Rest</button><button data-force="hover">Hover</button><button data-force="open">Menu open</button></div>
+    <div class="g"><b>Tab strip</b><button data-strip="on">Drawn (today)</button><button data-strip="off" class="on">Removed</button></div>
+    <div class="g"><b>Menu</b><button data-recents="1" class="on">With recent folders</button><button data-recents="0">First run</button></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <section class="notes">
+    <div>
+      <h3>What is wrong with the corner today</h3>
+      <ul>
+        <li>The solid accent tile is empty. With a project it holds the project's initial; with none it is a bright blank square that reads as a missing image.</li>
+        <li>It is the only saturated thing in the corner, on a page where the mark is meant to be the focus, and the control it belongs to has nothing to switch between.</li>
+        <li>"No Folder" is a status, set in the same bold accent as a real project name.</li>
+        <li>Below the title bar the empty 28px tab strip is still drawn: a second band with a divider and nothing in it.</li>
+        <li>Opening a folder swaps the label and tint at once, so the corner jumps from the loudest block to a name.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Rules used for the options</h3>
+      <ul>
+        <li>The button stays the one entry to the project menu: recent folders and Open Folder. It does not duplicate the welcome page's own buttons beyond that.</li>
+        <li>Same width class as the project state where possible, so opening a folder changes content, not layout.</li>
+        <li>Nothing saturated while there is no project. Color arrives with the first project tile.</li>
+        <li>The empty tab strip is removed whenever the welcome page stands alone; the divider under the title bar stays.</li>
+        <li>Not covered: a single file open without a folder. The button would read the same; the path after it belongs to the title bar's path design.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+  const I = {
+    folder: '<path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/>',
+    chev: '<path d="m4 6 4 4 4-4"/>',
+    open: '<path d="M2 4.5h4l1.2 1.5H14v1.5M2 4.5v8h10.5L14 8H4.5L2 12.5"/>'
+  };
+  const ic = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 16 16">${I[k]}</svg>`;
+  const LOGO = '<svg class="logo" viewBox="14 22 88 62" fill="none"><g stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M30 32V58C30 69 37 73 44 71M22 32H38" stroke="#6366F1"/><path d="M44 71C50 69 52 64 54 62C58 52 66 52 72 64S88 76 94 64" stroke="#FB7185"/></g></svg>';
+  const tile = (bg, ch) => `<span class="tile" style="background:${bg}">${ch}</span>`;
+  const RECENT = [['loog', '#34d399'], ['lgui', '#34d399'], ['notes', '#fbbf24']];
+
+  // Options 2 to 5 use one neutral look; what differs is what the button says (or does not say).
+  const OPTIONS = [
+    { id: 'o1', tag: 'Today', ref: true, title: '1  "No Folder"',
+      body: '<ul><li>A status written as a label, in the same bold as a real project name.</li><li>Shown for comparison.</li></ul>',
+      button: `${'<span class="tile"></span>'}No Folder${ic('chev', 'chev')}` },
+    { id: 'o2', title: '2  No text, only the folder tile', rec: true, cls: 'icon-only',
+      tip: 'Open a folder',
+      body: '<ul><li>With no project there is nothing to name, so nothing is written: a neutral folder tile and the chevron. The tooltip says "Open a folder"; the accessible name is "Projects".</li><li>Nothing odd to read, nothing saturated, and the corner is the same button as with a project: opening a folder swaps the tile for the project\'s initial and adds its name.</li><li>Less self-explanatory than a word, but the page it sits on has the words (Open Folder, Recent), and the menu opens with them.</li></ul>',
+      button: `<span class="tile">${ic('folder')}</span>${ic('chev', 'chev')}` },
+    { id: 'o3', title: '3  "Projects"',
+      body: '<ul><li>The noun for what the menu holds, as a dropdown is usually labelled when nothing is selected.</li><li>Neutral and never wrong, but it is a new word: everywhere else in the app they are folders ("Open Folder", "recent folders").</li></ul>',
+      button: `<span class="tile">${ic('folder')}</span>Projects${ic('chev', 'chev')}` },
+    { id: 'o4', title: '4  "Open Folder"',
+      body: '<ul><li>Says what to do, in the app\'s own words.</li><li>It repeats the welcome page\'s Open Folder and is one word longer than the others, and the click opens a menu (with Open Folder in it), not the picker. After a folder opens the label becomes a name and the width changes.</li></ul>',
+      button: `<span class="tile">${ic('folder')}</span>Open Folder${ic('chev', 'chev')}` },
+    { id: 'o5', title: '5  "Loog"',
+      body: '<ul><li>The app takes the project\'s place: it is the name of whatever you are working in, the app now, a project later.</li><li>The most identity, but the welcome page already shows the mark and the name, so they appear twice on one screen.</li></ul>',
+      cls: 'brand', button: `${LOGO}Loog${ic('chev', 'chev')}` }
+  ];
+
+  function menu(withRecents) {
+    return `<div class="pop">
+      ${withRecents ? `<div class="cap">Recent</div>${RECENT.map(([n, c]) => `<button class="it">${tile(c, n[0].toUpperCase())}${n}</button>`).join('')}<div class="hr"></div>` : '<div class="none">No recent folders</div><div class="hr"></div>'}
+      <button class="it">${ic('folder')}Open Folder…</button>
+    </div>`;
+  }
+
+  const hashed = new URLSearchParams(location.hash.slice(1));
+  const state = { force: hashed.get('state') || 'rest', strip: hashed.get('strip') || 'off', recents: 1 };
+
+  function draw() {
+    document.body.dataset.force = state.force;
+    document.getElementById('grid').innerHTML = OPTIONS.map(o => `
+      <section class="card">
+        <h2>${o.title}${o.tag ? `<span class="tag ref">${o.tag}</span>` : ''}${o.rec ? '<span class="tag">Recommended</span>' : ''}</h2>
+        <div class="frame"><div class="crop ${o.id} ${o.id === 'o1' ? '' : 'neu'} ${state.strip === 'off' ? 'strip-off' : ''}">
+          <div class="canvas"></div>
+          <div class="tb"><button class="proj ${o.cls || ''} ${state.force === 'open' ? 'open' : ''}" data-pop>${o.button}</button>${o.tip ? `<span class="tip">${o.tip}</span>` : ''}</div>
+          <div class="strip"></div>
+          ${menu(state.recents)}
+        </div></div>
+        ${o.body}
+      </section>`).join('');
+    if (state.force === 'open') document.querySelectorAll('.pop').forEach(p => p.classList.add('show'));
+  }
+
+  document.addEventListener('click', e => {
+    const f = e.target.closest('[data-force]');
+    if (f) { state.force = f.dataset.force; sync(); draw(); return; }
+    const s = e.target.closest('[data-strip]');
+    if (s) { state.strip = s.dataset.strip; sync(); draw(); return; }
+    const r = e.target.closest('[data-recents]');
+    if (r) { state.recents = +r.dataset.recents; sync(); draw(); return; }
+    const b = e.target.closest('[data-pop]');
+    const crop = b && b.closest('.crop');
+    const pop = crop && crop.querySelector('.pop');
+    const was = pop && pop.classList.contains('show');
+    document.querySelectorAll('.pop.show').forEach(p => p.classList.remove('show'));
+    document.querySelectorAll('.proj.open').forEach(p => p.classList.remove('open'));
+    if (pop && !was) { pop.classList.add('show'); b.classList.add('open'); }
+  });
+  function sync() {
+    document.querySelectorAll('.ctl button').forEach(b => {
+      const on = (b.dataset.force && b.dataset.force === state.force) || (b.dataset.strip && b.dataset.strip === state.strip) || (b.dataset.recents && +b.dataset.recents === state.recents);
+      b.classList.toggle('on', !!on);
+    });
+  }
+  sync(); draw();
+</script>
+</body>
+</html>

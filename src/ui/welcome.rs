@@ -21,8 +21,8 @@ pub const LOGO_HOOK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewB
 pub const LOGO_WAVE_ICON: &str = "brand-wave";
 pub const LOGO_WAVE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 22 88 62" fill="none"><path d="M44 71C50 69 52 64 54 62C58 52 66 52 72 64S88 76 94 64" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 /// The brand colors do not follow the theme: the mark looks the same everywhere.
-const BRAND_INDIGO: Color = Color(0x6366f1);
-const BRAND_ROSE: Color = Color(0xfb7185);
+pub(crate) const BRAND_INDIGO: Color = Color(0x6366f1);
+pub(crate) const BRAND_ROSE: Color = Color(0xfb7185);
 
 const COLUMN_W: f32 = 440.0;
 const PAGE_PAD_X: f32 = 32.0;
