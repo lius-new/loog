@@ -675,27 +675,35 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     } else {
         vec![]
     };
+    // A pane that shows only the welcome page or the workspace home has no tabs, so it gets no
+    // strip either: its surface starts right under the title bar.
+    let strip_drawn = |pane| {
+        !matches!(
+            s.pane_surface(pane),
+            MainSurface::Welcome | MainSurface::WorkspaceHome
+        )
+    };
     let strips = pane_rects
         .iter()
-        .map(|(pane, rect)| (*pane, pane_strip_rect(*rect)))
+        .map(|(pane, rect)| (*pane, pane_strip_rect(*rect, strip_drawn(*pane))))
         .collect::<Vec<_>>();
     let bodies = pane_rects
         .iter()
-        .map(|(pane, rect)| (*pane, pane_body_rect(*rect)))
+        .map(|(pane, rect)| (*pane, pane_body_rect(*rect, strip_drawn(*pane))))
         .collect::<Vec<_>>();
     let regions = pane_rects
         .iter()
         .map(|(pane, rect)| tabs::PaneRegion {
             pane: *pane,
-            strip: pane_strip_rect(*rect),
-            body: pane_body_rect(*rect),
+            strip: pane_strip_rect(*rect, strip_drawn(*pane)),
+            body: pane_body_rect(*rect, strip_drawn(*pane)),
         })
         .collect::<Vec<_>>();
     let focused_rect = pane_rects
         .iter()
         .find(|(pane, _)| *pane == focused_pane)
         .map_or(editor_area, |(_, rect)| *rect);
-    let code_rect = pane_body_rect(focused_rect);
+    let code_rect = pane_body_rect(focused_rect, strip_drawn(focused_pane));
     let external_drop_state = state.clone();
     let external_drop_focus = editor_focus.clone();
     let external_drop_application = application.as_ref().clone();
@@ -1527,13 +1535,16 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
                 super::chrome::welcome(body, state.clone(), surface_id, editor_focus.clone())
             }
         });
-        // The surface's fractional top edge must not paint over the tab border.
-        root = root.child({
-            let (state, editor_focus) = (state.clone(), editor_focus.clone());
-            component((pane, strip), move |_cx, &(pane, strip)| {
-                super::tabs::render(pane, strip, state.clone(), editor_focus.clone())
-            })
-        });
+        // The surface's fractional top edge must not paint over the tab border. A pane with no
+        // strip has no tab border to protect.
+        if strip.height() > 0.0 {
+            root = root.child({
+                let (state, editor_focus) = (state.clone(), editor_focus.clone());
+                component((pane, strip), move |_cx, &(pane, strip)| {
+                    super::tabs::render(pane, strip, state.clone(), editor_focus.clone())
+                })
+            });
+        }
     }
     if editor_visible {
         for sash in s.workspace.layout().sashes(editor_area.into()) {
@@ -2190,14 +2201,16 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     )
 }
 
-/// The tab strip across the top of a pane.
-fn pane_strip_rect(pane: UiRect) -> UiRect {
-    UiRect::new(pane.left, pane.top, pane.right, pane.top + theme::TABS_H)
+/// The tab strip across the top of a pane. A pane without one has an empty strip.
+fn pane_strip_rect(pane: UiRect, drawn: bool) -> UiRect {
+    let height = if drawn { theme::TABS_H } else { 0.0 };
+    UiRect::new(pane.left, pane.top, pane.right, pane.top + height)
 }
 
 /// A pane's surface below its tab strip.
-fn pane_body_rect(pane: UiRect) -> UiRect {
-    UiRect::new(pane.left, pane.top + theme::TABS_H, pane.right, pane.bottom)
+fn pane_body_rect(pane: UiRect, strip_drawn: bool) -> UiRect {
+    let top = pane_strip_rect(pane, strip_drawn).bottom;
+    UiRect::new(pane.left, top, pane.right, pane.bottom)
 }
 
 pub(super) fn window_root(rect: UiRect) -> Element {
@@ -2224,6 +2237,17 @@ mod tests {
     use lgui::renderer::{FrameInfo, FrameReason};
     use lgui::session::UiSession;
     use std::sync::Arc;
+
+    #[test]
+    fn a_pane_without_a_tab_strip_gives_its_whole_height_to_the_surface() {
+        let pane = UiRect::new(0.0, 40.0, 600.0, 400.0);
+        let with = (pane_strip_rect(pane, true), pane_body_rect(pane, true));
+        assert_eq!(with.0.height(), theme::TABS_H);
+        assert_eq!(with.1.top, pane.top + theme::TABS_H);
+        let without = (pane_strip_rect(pane, false), pane_body_rect(pane, false));
+        assert_eq!(without.0.height(), 0.0, "no strip");
+        assert_eq!(without.1, pane, "the surface starts at the pane's top edge");
+    }
 
     #[test]
     fn fractional_history_boundary_stays_opaque() {
