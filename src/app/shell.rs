@@ -591,11 +591,6 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         }
         || {}
     });
-    let source_control_open = s.source_control.visible;
-    cx.use_effect(source_control_open, move || {
-        let _ = workspace_persistence::save_source_control_open(source_control_open);
-        || {}
-    });
     let settings = s.settings();
     let text_windows = application_context.windows();
     let text_rendering = theme::text_rendering(display_theme);

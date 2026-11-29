@@ -162,7 +162,6 @@ impl AppState {
             .model
             .restore(session.open_folders, session.recent_folders);
         app.explorer.resources.bookmarks = session.resource_roots;
-        app.source_control.visible = session.source_control_open;
         app.apply_settings(crate::infrastructure::settings_filesystem::load());
         app.refresh_shells();
         crate::app::explorer::hydrate_workspace_folders(&mut app);
@@ -1002,8 +1001,8 @@ mod tests {
     fn source_control_chrome_and_diff_split_keep_their_defaults() {
         let app = AppState::new();
         assert!(
-            app.source_control.visible,
-            "the changes drawer is shown by default"
+            !app.source_control.visible && !app.drawer.visible,
+            "no drawer is open when the application starts"
         );
         assert_eq!(app.source_control.width, crate::ui::theme::SIDEBAR_W);
         assert_eq!(app.editor.diff_split.ratio, 0.5);

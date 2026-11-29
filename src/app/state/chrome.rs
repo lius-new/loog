@@ -17,7 +17,7 @@ impl Default for TerminalChrome {
 
 use crate::ui::drawer::DrawerSection;
 /// Visibility and width of the Source Control drawer, which stands at the right
-/// by default and is shown until it is closed.
+/// by default and stays closed until the person opens it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidebarChrome {
     pub visible: bool,
@@ -29,7 +29,7 @@ pub struct SidebarChrome {
 impl Default for SidebarChrome {
     fn default() -> Self {
         Self {
-            visible: true,
+            visible: false,
             width: crate::ui::theme::SIDEBAR_W,
             resizing: false,
         }
@@ -38,6 +38,7 @@ impl Default for SidebarChrome {
 
 /// Visibility, width and sections of the drawer that stands at the left by
 /// default: the file tree with the collapsible Search and Outline sections below it.
+/// It starts closed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerChrome {
     pub visible: bool,
@@ -57,7 +58,7 @@ pub struct DrawerChrome {
 impl Default for DrawerChrome {
     fn default() -> Self {
         Self {
-            visible: true,
+            visible: false,
             width: crate::ui::theme::SIDEBAR_W,
             resizing: false,
             search_open: false,

@@ -60,16 +60,6 @@ pub struct WorkspaceSession {
     pub show_terminal: bool,
     #[serde(default)]
     pub terminal_height: Option<f32>,
-    // COMPAT(session-without-changes-drawer): Sessions written before the drawer
-    // was recorded omit it. They show it, as a new session does, because the
-    // changes drawer is open unless the person closed it. No removal version is
-    // scheduled; it can go with the old session format.
-    #[serde(default = "shown_by_default")]
-    pub source_control_open: bool,
-}
-
-fn shown_by_default() -> bool {
-    true
 }
 
 impl Default for WorkspaceSession {
@@ -91,7 +81,6 @@ impl Default for WorkspaceSession {
             active_terminal: None,
             show_terminal: false,
             terminal_height: None,
-            source_control_open: shown_by_default(),
         }
     }
 }
@@ -281,10 +270,6 @@ pub fn save_terminal_state(
         session.show_terminal = show_terminal;
         session.terminal_height = Some(terminal_height);
     })
-}
-
-pub fn save_source_control_open(source_control_open: bool) -> io::Result<()> {
-    update(|session| session.source_control_open = source_control_open)
 }
 
 fn update(change: impl FnOnce(&mut WorkspaceSession)) -> io::Result<()> {
@@ -633,7 +618,6 @@ mod tests {
             terminal_workspace_root: Some(PathBuf::from("two")),
             show_terminal: true,
             terminal_height: Some(320.0),
-            source_control_open: true,
         };
 
         let json = serde_json::to_string(&session).unwrap();
