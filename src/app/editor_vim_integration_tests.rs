@@ -919,13 +919,24 @@ fn the_filter_of_a_list_takes_selection_and_word_keys_and_leaves_the_document_al
             popup.caret.selection(),
         )
     };
-    let ctrl = KeyModifiers::CONTROL;
+    // The modifier of copy and select-all, and the one that deletes by word, differ by platform.
+    let mac = cfg!(target_os = "macos");
+    let command = if mac {
+        KeyModifiers::META
+    } else {
+        KeyModifiers::CONTROL
+    };
+    let word = if mac {
+        KeyModifiers::ALT
+    } else {
+        KeyModifiers::CONTROL
+    };
     let shift = KeyModifiers::SHIFT;
     let key = |name: NamedKey| LogicalKey::Named(name);
     ui.keys("foo bar");
     assert_eq!(field().0, "foo bar");
-    // Ctrl+Backspace removes a word; Left and Home move the caret.
-    ui.press(key(NamedKey::Backspace), ctrl);
+    // Ctrl+Backspace (Option+Backspace on macOS) removes a word; Left and Home move the caret.
+    ui.press(key(NamedKey::Backspace), word);
     assert_eq!(field().0, "foo ");
     ui.press(key(NamedKey::ArrowLeft), KeyModifiers::empty());
     ui.keys("X");
@@ -934,13 +945,13 @@ fn the_filter_of_a_list_takes_selection_and_word_keys_and_leaves_the_document_al
     assert_eq!(field().2, Some(0..4), "Shift+Home selects to the start");
     ui.keys("z");
     assert_eq!(field().0, "z ", "typing replaces the selection");
-    // Ctrl+A selects everything and typing replaces it.
-    ui.press(LogicalKey::Character("a".into()), ctrl);
+    // Select-all selects everything and typing replaces it.
+    ui.press(LogicalKey::Character("a".into()), command);
     assert_eq!(field().2, Some(0..2));
     ui.keys("q");
     assert_eq!(field().0, "q");
     // Undo and select-all do not reach the document.
-    ui.press(LogicalKey::Character("z".into()), ctrl);
+    ui.press(LogicalKey::Character("z".into()), command);
     assert_eq!(ui.text(), "hello\n");
     assert_eq!(field().0, "q");
 }
