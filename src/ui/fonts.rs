@@ -261,18 +261,17 @@ mod tests {
     #[test]
     fn a_comma_separated_family_becomes_an_ordered_stack() {
         let stack = families(" Fira Code , \"Sarasa Mono SC\",consolas, fira code");
-        assert_eq!(
-            stack,
-            [
-                "Fira Code",
-                "Sarasa Mono SC",
-                "consolas",
-                "Cascadia Mono",
-                "Cascadia Code",
-                "Courier New",
-                "DengXian"
-            ]
+        // The chosen families lead, in order and without repeats; the built-in stack follows
+        // with the one the person already named ("consolas") left out. DengXian is in the
+        // built-in stack on Windows only, so the expectation is built from it.
+        let mut expected = vec!["Fira Code", "Sarasa Mono SC", "consolas"];
+        expected.extend(
+            MONO_FAMILIES
+                .iter()
+                .copied()
+                .filter(|family| !family.eq_ignore_ascii_case("consolas")),
         );
+        assert_eq!(stack, expected);
         assert!(std::ptr::eq(
             stack,
             families("Fira Code, Sarasa Mono SC, consolas")
