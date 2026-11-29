@@ -2,12 +2,12 @@
 
 use lgui::core::{
     Color, CursorIcon, EventPolicy, SemanticRole, Semantics, Signal, TextStyle, UiElement,
-    UiEventKind, UiFocusHandle, UiId, UiNode, clip,
+    UiEventContext, UiEventKind, UiFocusHandle, UiId, UiNode, clip,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, group, panel, text};
 
 use crate::ui::chrome::{HomeBinding, HomeCommand};
-use crate::ui::tabs::{TEXT_MARGIN, ellipsize, measure};
+use crate::ui::tabs::{TEXT_MARGIN, ellipsize, icon, measure};
 use crate::ui::theme;
 
 const MAX_PAGE_W: f32 = 760.0;
@@ -21,6 +21,8 @@ const WORKSPACE_CARD_H: f32 = 50.0;
 const WORKSPACE_CARD_GAP: f32 = 6.0;
 const MAX_VISIBLE_RECENTS: usize = 5;
 const FOOTER_H: f32 = 52.0;
+/// The square button on a recent card that forgets the folder.
+const FORGET: f32 = 20.0;
 
 #[derive(Clone, Copy)]
 enum StartAction {
@@ -350,6 +352,7 @@ fn recent_workspace_card(
         .file_name()
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let name_label = name.clone();
     let path_label = super::display_path(path);
     let display_path = ellipsize(
         &path_label,
@@ -366,9 +369,18 @@ fn recent_workspace_card(
         (colors.border, colors.surface),
     );
     let hover_state = state.clone();
+    let forget_state = state.clone();
     let click_state = state;
     let hover_index = hover.index;
     let workspace_path = path.to_path_buf();
+    let forget_path = workspace_path.clone();
+    let forget_rect = UiRect::new(
+        rect.right - 12.0 - FORGET,
+        rect.top + 8.0 + (20.0 - FORGET) / 2.0,
+        rect.right - 12.0,
+        rect.top + 8.0 + (20.0 - FORGET) / 2.0 + FORGET,
+    );
+    let forget_key = format!("welcome.recent.{}.forget", hover.index);
     surface
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
@@ -383,7 +395,8 @@ fn recent_workspace_card(
             UiRect::new(
                 rect.left + 12.0,
                 rect.top + 8.0,
-                rect.right - 12.0,
+                // Leaves room for the button that forgets the folder.
+                rect.right - 12.0 - FORGET - 6.0,
                 rect.top + 28.0,
             ),
             name,
@@ -392,6 +405,28 @@ fn recent_workspace_card(
             colors.text_bright,
             &hover,
         ))
+        .child(
+            panel(forget_rect, VisualStyle::default().radius(4.0))
+                .key(forget_key.clone())
+                .event_policy(EventPolicy::INTERACTIVE)
+                .cursor(CursorIcon::Pointer)
+                .semantics(
+                    Semantics::new(SemanticRole::Button)
+                        .name(format!("Remove {name_label} from recent folders")),
+                )
+                // The press must not reach the card, which would open the folder.
+                .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())
+                .on_click(move |cx: &mut UiEventContext| {
+                    forget_state.run(HomeCommand::ForgetRecent(forget_path.clone()));
+                    cx.stop_propagation();
+                })
+                .child(icon(
+                    UiId::owned(format!("{forget_key}.icon")),
+                    "close",
+                    theme::icon_rect(forget_rect),
+                    colors.text_muted,
+                )),
+        )
         .child(text(
             UiRect::new(
                 rect.left + 12.0,
@@ -420,4 +455,91 @@ fn footer(rect: UiRect) -> Element {
             "A focused workspace for exploring projects, editing code, and running local shells.",
             theme::sans(theme::c().text_dim, theme::SMALL),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::chrome::HomeFrame;
+    use lgui::application::{AppView, ApplicationContext};
+    use lgui::core::{
+        InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
+    };
+    use lgui::session::UiSession;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn the_button_on_a_recent_card_forgets_the_folder_without_opening_it() {
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = heard.clone();
+        let viewport = UiRect::new(0.0, 0.0, 900.0, 600.0);
+        let view: AppView = Arc::new(move |cx| {
+            let log = log.clone();
+            let binding = HomeBinding::new(
+                || HomeFrame {
+                    paths: vec![PathBuf::from("projects").join("loog")],
+                    hover: None,
+                },
+                move |command| {
+                    log.lock().unwrap().push(match command {
+                        HomeCommand::OpenRecent(path) => format!("open {}", path.display()),
+                        HomeCommand::ForgetRecent(path) => format!("forget {}", path.display()),
+                        _ => "other".to_owned(),
+                    });
+                    true
+                },
+            );
+            render(
+                viewport,
+                binding,
+                UiId::new("welcome-test"),
+                cx.focus_handle(UiId::new("welcome-test-editor")),
+            )
+        });
+        let mut session = UiSession::new();
+        session.render_view(&view, viewport, UiScale::ONE);
+        let button = session
+            .tree()
+            .nodes()
+            .iter()
+            .find(|node| {
+                node.semantics
+                    .as_ref()
+                    .and_then(|s| s.name.as_deref())
+                    .is_some_and(|name| name.starts_with("Remove loog"))
+            })
+            .expect("the card has a remove button")
+            .layout_rect;
+        let point = Point::new(
+            (button.left + button.right) / 2.0,
+            (button.top + button.bottom) / 2.0,
+        );
+        let context = ApplicationContext::empty(Default::default());
+        for input in [
+            InputEvent::PointerDown {
+                pointer: PointerData::mouse(point),
+                button: PointerButton::Left,
+            },
+            InputEvent::PointerUp {
+                pointer: PointerData::mouse(point),
+                button: PointerButton::Left,
+            },
+        ] {
+            dispatch_runtime_output(
+                session.handle_input(input),
+                &context,
+                &lgui::window::WindowId::new("welcome-forget"),
+                |action| session.handle_default_action(action),
+                |_| {},
+            );
+        }
+        let expected = format!("forget {}", PathBuf::from("projects").join("loog").display());
+        let heard = heard.lock().unwrap();
+        assert!(heard.contains(&expected), "{heard:?}");
+        assert!(
+            !heard.iter().any(|entry| entry.starts_with("open")),
+            "the press reached the card: {heard:?}"
+        );
+    }
 }

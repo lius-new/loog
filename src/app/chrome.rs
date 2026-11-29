@@ -181,6 +181,12 @@ pub fn home_binding(
                 crate::app::explorer::open_recent_folder(&writer, path);
                 true
             }
+            HomeCommand::ForgetRecent(path) => {
+                writer.update(move |app| {
+                    crate::app::explorer::forget_recent_folder(app, &path);
+                });
+                true
+            }
             HomeCommand::ToggleTerminal => {
                 if let (Some(tabs), Some(terminal)) = (&tabs, &terminal) {
                     crate::app::terminal::toggle_panel(&writer, tabs, &editor, terminal);

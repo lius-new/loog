@@ -89,6 +89,8 @@ fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {
                         },
                     });
                     item.hint = current.then(|| "current".to_owned());
+                    // An open folder is the current project; the others can be forgotten.
+                    item.removable = !current;
                     (item, Choice::Recent(path.clone()))
                 })
                 .collect();
@@ -174,6 +176,7 @@ pub fn run(state: &AppContext, event: Event) {
     match event {
         Event::Close => state.update(|app| app.chrome.menu = None),
         Event::Select(index) => choose(state, index),
+        Event::Remove(index) => forget(state, index),
         Event::Accept => {
             if let Some(open) = state.get().chrome.menu
                 && let Some(selected) = open.selected
@@ -208,6 +211,26 @@ pub(crate) fn step(selected: Option<usize>, count: usize, down: bool) -> Option<
         (Some(selected), true) => (selected + 1) % count,
         (Some(selected), false) => (selected + count - 1) % count,
     })
+}
+
+/// Take the recent folder of row `index` off the list. The menu stays open, shorter by a row.
+fn forget(state: &AppContext, index: usize) {
+    let app = state.get();
+    let Some(open) = app.chrome.menu else {
+        return;
+    };
+    let Some((_, Choice::Recent(path))) = rows(state, &app, open.kind).into_iter().nth(index)
+    else {
+        return;
+    };
+    state.update(move |app| {
+        crate::app::explorer::forget_recent_folder(app, &path);
+        // The recent folders, then Open Folder and Add Folder.
+        let count = app.explorer.model.recents().len() + 2;
+        if let Some(open) = app.chrome.menu.as_mut() {
+            open.selected = open.selected.filter(|selected| *selected < count);
+        }
+    });
 }
 
 fn choose(state: &AppContext, index: usize) {

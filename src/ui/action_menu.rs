@@ -58,6 +58,8 @@ pub struct Item {
     pub rule_before: bool,
     /// A chevron at the right: choosing the row opens another list beside this one.
     pub submenu: bool,
+    /// A small button at the right removes the row's entry from the list it comes from.
+    pub removable: bool,
 }
 
 impl Item {
@@ -72,6 +74,7 @@ impl Item {
             enabled: true,
             rule_before: false,
             submenu: false,
+            removable: false,
         }
     }
 }
@@ -82,6 +85,39 @@ pub enum Event {
     Select(usize),
     Move(bool),
     Accept,
+    /// The button of a removable row was pressed.
+    Remove(usize),
+}
+
+/// The square button that removes a row's entry, at the row's right edge.
+const REMOVE: f32 = 18.0;
+
+fn remove_button(row: UiRect, index: usize, label: &str, send: Arc<dyn Fn(Event) + Send + Sync>) -> Element {
+    let middle = (row.top + row.bottom) / 2.0;
+    let rect = UiRect::new(
+        row.right - REMOVE - 4.0,
+        middle - REMOVE / 2.0,
+        row.right - 4.0,
+        middle + REMOVE / 2.0,
+    );
+    let key = format!("chrome.action-menu.remove.{index}");
+    panel(rect, VisualStyle::default().radius(4.0))
+        .key(key.clone())
+        .event_policy(EventPolicy {
+            focus: false,
+            ..EventPolicy::INTERACTIVE
+        })
+        .cursor(CursorIcon::Pointer)
+        .semantics(
+            Semantics::new(SemanticRole::Button).name(format!("Remove {label} from the recent list")),
+        )
+        .on_click(move || send(Event::Remove(index)))
+        .child(crate::ui::tabs::icon(
+            UiId::owned(format!("{key}.icon")),
+            "close",
+            theme::icon_rect(rect),
+            theme::c().text_muted,
+        ))
 }
 
 fn height(items: &[Item]) -> f32 {
@@ -169,6 +205,7 @@ pub fn render(
         let row = UiRect::new(card.left + PAD, y, card.right - PAD, y + ROW_H);
         y += ROW_H;
         let choose = send.clone();
+        let remove = item.removable.then(|| (item.label.clone(), send.clone()));
         menu = menu.child(row_element(
             row,
             index.to_string(),
@@ -177,6 +214,10 @@ pub fn render(
             Arc::new(move || choose(Event::Select(index))),
             None,
         ));
+        // Drawn after the row, so it takes the presses over its own part of the row.
+        if let Some((label, send)) = remove {
+            menu = menu.child(remove_button(row, index, &label, send));
+        }
     }
     overlay.child(menu)
 }
@@ -691,6 +732,85 @@ mod overlay_tests {
             delta: WheelDelta::lines(0.0, 1.0),
         });
         (moves.load(Ordering::SeqCst), turns.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn the_button_of_a_removable_row_removes_it_without_choosing_the_row() {
+        use lgui::core::PointerButton;
+        use std::sync::Mutex;
+
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = heard.clone();
+        let viewport = UiRect::new(0.0, 0.0, 600.0, 400.0);
+        let anchor = UiRect::new(10.0, 0.0, 60.0, 30.0);
+        let view: AppView = Arc::new(move |_| {
+            let log = log.clone();
+            let mut removable = Item::new("a");
+            removable.removable = true;
+            render(
+                viewport,
+                anchor,
+                Placement::Below,
+                vec![removable, Item::new("b")],
+                None,
+                Arc::new(move |event| {
+                    log.lock().unwrap().push(match event {
+                        Event::Select(index) => format!("select {index}"),
+                        Event::Remove(index) => format!("remove {index}"),
+                        _ => "other".to_owned(),
+                    });
+                }),
+            )
+        });
+        let mut session = UiSession::new();
+        session.render_view(&view, viewport, UiScale::ONE);
+        let names: Vec<String> = session
+            .tree()
+            .nodes()
+            .iter()
+            .filter_map(|node| node.semantics.as_ref().and_then(|s| s.name.clone()))
+            .collect();
+        assert!(
+            names.iter().any(|name| name.starts_with("Remove a")),
+            "{names:?}"
+        );
+        assert!(!names.iter().any(|name| name.starts_with("Remove b")));
+        let button = session
+            .tree()
+            .nodes()
+            .iter()
+            .find(|node| {
+                node.semantics
+                    .as_ref()
+                    .and_then(|s| s.name.as_deref())
+                    .is_some_and(|name| name.starts_with("Remove a"))
+            })
+            .unwrap()
+            .layout_rect;
+        let point = Point::new(
+            (button.left + button.right) / 2.0,
+            (button.top + button.bottom) / 2.0,
+        );
+        let context = ApplicationContext::empty(Default::default());
+        for input in [
+            InputEvent::PointerDown {
+                pointer: PointerData::mouse(point),
+                button: PointerButton::Left,
+            },
+            InputEvent::PointerUp {
+                pointer: PointerData::mouse(point),
+                button: PointerButton::Left,
+            },
+        ] {
+            dispatch_runtime_output(
+                session.handle_input(input),
+                &context,
+                &lgui::window::WindowId::new("action-menu-remove"),
+                |action| session.handle_default_action(action),
+                |_| {},
+            );
+        }
+        assert_eq!(*heard.lock().unwrap(), vec!["remove 0".to_owned()]);
     }
 
     #[test]

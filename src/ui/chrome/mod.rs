@@ -12,6 +12,8 @@ pub enum HomeCommand {
     OpenFile,
     OpenFolder,
     OpenRecent(PathBuf),
+    /// Take a folder off the recent list; the folder itself is not touched.
+    ForgetRecent(PathBuf),
     ToggleTerminal,
     OpenSourceControl,
 }
