@@ -13,7 +13,9 @@
 //
 // Small sizes use simplified artwork so the mark keeps its shape: the full
 // master is used from 48 px up, the medium master from 25 px up, and the
-// small master below that. Tray icons use the single-color mark.
+// small master below that. The masters are a bare two-color mark with no tile,
+// so they sit directly on the taskbar, Start menu and Explorer. Their colors must
+// stay legible on both light and dark surfaces. Tray icons use the single-color mark.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -54,13 +56,19 @@ function svgBody(svg) {
   return svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
 }
 
-// The tile on an opaque white square, as used for stores and web manifests.
+function svgViewBox(svg) {
+  return svg.match(/<svg[^>]*\sviewBox="([^"]+)"/)[1];
+}
+
+// The mark on an opaque white square, as used for stores and web manifests.
+// The masters have no tile and fill their canvas, so the mark is inset to leave
+// the margin those surfaces expect.
 function whiteSquare(size) {
-  const inner = svgBody(tierFor(size));
+  const master = tierFor(size);
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">',
     '<rect width="120" height="120" fill="#fff"/>',
-    `<g transform="translate(7.2 7.2) scale(0.88)">${inner}</g>`,
+    `<svg x="15" y="15" width="90" height="90" viewBox="${svgViewBox(master)}">${svgBody(master)}</svg>`,
     '</svg>',
   ].join('');
   return render(svg, size, '#ffffff');
