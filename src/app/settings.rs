@@ -82,7 +82,11 @@ pub fn run(state: &AppContext, command: Command) {
         }
         Command::FontMove(target, index, up) => {
             let mut stack = target.stack(app);
-            let to = if up { index.checked_sub(1) } else { Some(index + 1) };
+            let to = if up {
+                index.checked_sub(1)
+            } else {
+                Some(index + 1)
+            };
             if let Some(to) = to.filter(|to| *to < stack.len() && index < stack.len()) {
                 stack.swap(index, to);
                 target.set_stack(app, &stack);
@@ -457,12 +461,18 @@ mod tests {
     #[test]
     fn the_terminal_follows_the_editor_until_it_gets_its_own_stack() {
         let state = crate::app::test_support::live(AppState::new());
-        run(&state, Command::FontAdd(FontTarget::Editor, "Fira Code".into()));
+        run(
+            &state,
+            Command::FontAdd(FontTarget::Editor, "Fira Code".into()),
+        );
         run(&state, Command::FontFollow(false));
         assert!(state.get().settings_ui.terminal_custom);
         assert_eq!(state.get().settings().terminal_font.family, "Fira Code");
 
-        run(&state, Command::FontAdd(FontTarget::Terminal, "Consolas".into()));
+        run(
+            &state,
+            Command::FontAdd(FontTarget::Terminal, "Consolas".into()),
+        );
         assert_eq!(
             state.get().settings().terminal_font.family,
             "Fira Code, Consolas"
@@ -505,13 +515,18 @@ mod tests {
     fn the_add_font_list_opens_per_stack_and_adds_the_first_match_or_the_typed_name() {
         let state = crate::app::test_support::live(AppState::new());
         run(&state, Command::FontPicker(FontTarget::Editor));
-        assert_eq!(state.get().settings_ui.font_picker, Some(FontTarget::Editor));
+        assert_eq!(
+            state.get().settings_ui.font_picker,
+            Some(FontTarget::Editor)
+        );
         run(&state, Command::FontPicker(FontTarget::Editor));
         assert_eq!(state.get().settings_ui.font_picker, None);
 
         run(&state, Command::FontPicker(FontTarget::Editor));
         state.update(|app| {
-            app.settings_ui.font_filter.set_text("Surely Not A Font 9f3a");
+            app.settings_ui
+                .font_filter
+                .set_text("Surely Not A Font 9f3a");
         });
         run(&state, Command::FontAddTyped(FontTarget::Editor));
         assert_eq!(

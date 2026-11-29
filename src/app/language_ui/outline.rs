@@ -358,7 +358,11 @@ mod tests {
         assert_eq!(names_around(&outline, 50), ["other"]);
         assert!(names_around(&outline, 500).is_empty());
         let unnamed = Outline::new(vec![item(" \n", 0..9, vec![item("f", 1..5, vec![])])]);
-        assert_eq!(names_around(&unnamed, 2), ["f"], "an empty name is left out");
+        assert_eq!(
+            names_around(&unnamed, 2),
+            ["f"],
+            "an empty name is left out"
+        );
     }
 
     #[test]

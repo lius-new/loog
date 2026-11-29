@@ -92,7 +92,12 @@ pub enum Event {
 /// The square button that removes a row's entry, at the row's right edge.
 const REMOVE: f32 = 18.0;
 
-fn remove_button(row: UiRect, index: usize, label: &str, send: Arc<dyn Fn(Event) + Send + Sync>) -> Element {
+fn remove_button(
+    row: UiRect,
+    index: usize,
+    label: &str,
+    send: Arc<dyn Fn(Event) + Send + Sync>,
+) -> Element {
     let middle = (row.top + row.bottom) / 2.0;
     let rect = UiRect::new(
         row.right - REMOVE - 4.0,
@@ -109,7 +114,8 @@ fn remove_button(row: UiRect, index: usize, label: &str, send: Arc<dyn Fn(Event)
         })
         .cursor(CursorIcon::Pointer)
         .semantics(
-            Semantics::new(SemanticRole::Button).name(format!("Remove {label} from the recent list")),
+            Semantics::new(SemanticRole::Button)
+                .name(format!("Remove {label} from the recent list")),
         )
         .on_click(move || send(Event::Remove(index)))
         .child(crate::ui::tabs::icon(
@@ -341,14 +347,23 @@ fn row_element(
             ));
         }
         if item.submenu {
-            let slot = UiRect::new(row.right - CHEVRON, middle - 6.0, row.right - 4.0, middle + 6.0);
+            let slot = UiRect::new(
+                row.right - CHEVRON,
+                middle - 6.0,
+                row.right - 4.0,
+                middle + 6.0,
+            );
             node = node.child(
-                UiElement::icon(id("chevron"), slot, crate::ui::file_icons::CHEVRON_RIGHT_ICON)
-                    .icon_style(IconStyle::new(if lifted {
-                        palette.text_dim
-                    } else {
-                        palette.text_faint
-                    })),
+                UiElement::icon(
+                    id("chevron"),
+                    slot,
+                    crate::ui::file_icons::CHEVRON_RIGHT_ICON,
+                )
+                .icon_style(IconStyle::new(if lifted {
+                    palette.text_dim
+                } else {
+                    palette.text_faint
+                })),
             );
         }
         node
@@ -390,10 +405,19 @@ pub struct Level {
 pub enum CascadeEvent {
     Close,
     /// The pointer moved over a row.
-    Hover { level: usize, index: usize },
-    Select { level: usize, index: usize },
+    Hover {
+        level: usize,
+        index: usize,
+    },
+    Select {
+        level: usize,
+        index: usize,
+    },
     /// The wheel moved a list by this many rows (negative is up).
-    Scroll { level: usize, rows: isize },
+    Scroll {
+        level: usize,
+        rows: isize,
+    },
     Up,
     Down,
     /// Into the list of the row the keys are on.
@@ -462,7 +486,9 @@ pub fn cascade_rects(viewport: UiRect, anchor: UiRect, levels: &[Level]) -> Vec<
             };
             (x, row_top - PAD)
         };
-        let y = y.min(bottom_limit - height).max(viewport.top + MARGIN.min(4.0));
+        let y = y
+            .min(bottom_limit - height)
+            .max(viewport.top + MARGIN.min(4.0));
         rects.push(UiRect::new(x, y, x + width, y + height));
     }
     rects
@@ -549,8 +575,18 @@ pub fn render_cascade(
                 format!("{depth}.{index}"),
                 item.clone(),
                 level.selected == Some(index) || level.open == Some(index),
-                Arc::new(move || choose(CascadeEvent::Select { level: depth, index })),
-                Some(Arc::new(move || over(CascadeEvent::Hover { level: depth, index }))),
+                Arc::new(move || {
+                    choose(CascadeEvent::Select {
+                        level: depth,
+                        index,
+                    })
+                }),
+                Some(Arc::new(move || {
+                    over(CascadeEvent::Hover {
+                        level: depth,
+                        index,
+                    })
+                })),
             ));
         }
         root = root.child(menu);
@@ -623,9 +659,8 @@ mod tests {
         Arc::make_mut(&mut first.items)[2].submenu = true;
         let levels = vec![first, level(3, None, 0)];
         let shown = visible_rows(viewport, 100);
-        let ui: lgui::application::AppView = Arc::new(move |_| {
-            render_cascade(viewport, anchor, levels.clone(), Arc::new(|_| {}))
-        });
+        let ui: lgui::application::AppView =
+            Arc::new(move |_| render_cascade(viewport, anchor, levels.clone(), Arc::new(|_| {})));
         let mut session = lgui::session::UiSession::new();
         session.render_view(&ui, viewport, lgui::core::UiScale::ONE);
         let labels: Vec<String> = session
@@ -639,7 +674,13 @@ mod tests {
         assert!(!labels.contains(&"row 39".to_owned()));
         assert!(labels.contains(&format!("row {}", 40 + shown - 1)));
         assert!(!labels.contains(&format!("row {}", 40 + shown)));
-        assert_eq!(labels.iter().filter(|label| label.as_str() == "row 0").count(), 1);
+        assert_eq!(
+            labels
+                .iter()
+                .filter(|label| label.as_str() == "row 0")
+                .count(),
+            1
+        );
     }
 
     #[test]

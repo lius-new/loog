@@ -187,7 +187,8 @@ impl LogHub {
     /// writes only store the line: a chatty source (a language server logging every
     /// message) would otherwise repaint the whole window for text nobody sees.
     pub fn observe(&self, shown: bool) {
-        self.observed.store(shown, std::sync::atomic::Ordering::Relaxed);
+        self.observed
+            .store(shown, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn touch(&self) {
@@ -391,7 +392,11 @@ mod tests {
         hub.observe(false);
         hub.append(&id, Level::Info, "nobody looks");
         assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 0);
-        assert_eq!(hub.lines(&id, Level::Trace, "").len(), 1, "the line is still kept");
+        assert_eq!(
+            hub.lines(&id, Level::Trace, "").len(),
+            1,
+            "the line is still kept"
+        );
         hub.observe(true);
         hub.append(&id, Level::Info, "somebody looks");
         assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 1);

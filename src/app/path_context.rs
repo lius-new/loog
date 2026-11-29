@@ -21,7 +21,10 @@ use crate::ui::chrome::PathTarget;
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
     /// Shows a folder, or a file, in the file tree.
-    RevealInTree { path: PathBuf, directory: bool },
+    RevealInTree {
+        path: PathBuf,
+        directory: bool,
+    },
     CopyPath(PathBuf),
     CopyRelativePath(PathBuf),
     /// Shows it in the system's file manager.
@@ -263,7 +266,10 @@ mod tests {
                 "Open in Terminal"
             ]
         );
-        assert!(rows[3].0.rule_before, "the system's file manager starts a group");
+        assert!(
+            rows[3].0.rule_before,
+            "the system's file manager starts a group"
+        );
         assert_eq!(rows[4].1, Act::OpenTerminal("w/src".into()));
     }
 

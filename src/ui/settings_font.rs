@@ -8,22 +8,22 @@
 //! ignored.
 
 use lgui::core::{
-    AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, PointerButton, TextStyle, UiElement,
-    UiEventContext, UiId, WheelUnit,
+    AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, PointerButton, TextStyle,
+    UiElement, UiEventContext, UiId, WheelUnit,
 };
 use lgui::prelude::{
     Element, ShadowStyle, TextAlign, UiRect, VisualStyle, component, group, panel, text,
 };
 
-use crate::ui::components::{divider, scrollbar};
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
+use crate::ui::components::{divider, scrollbar};
 use crate::ui::font_catalog;
 use crate::ui::fonts::{self, parse_stack};
+use crate::ui::highlight_menu::mix;
 use crate::ui::settings::{FontTarget, SWITCH_H, SWITCH_W, switch};
 use crate::ui::settings_binding::{Binding, Command, Frame, SettingsUiState};
-use crate::ui::highlight_menu::mix;
 use crate::ui::tabs::{TEXT_MARGIN, ellipsize, icon, measure, measure_sans};
 use crate::ui::theme;
 
@@ -137,7 +137,13 @@ fn card_rect(row: UiRect, view: &View) -> UiRect {
 /// The open "Add font" list of the font row placed at `row`, floating over
 /// the page below the whole card, or above it when it would run past `page`.
 /// It sits outside the row, so opening it moves nothing.
-pub fn popover(page: UiRect, row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> Option<Element> {
+pub fn popover(
+    page: UiRect,
+    row: UiRect,
+    target: FontTarget,
+    app: &Frame,
+    state: Binding,
+) -> Option<Element> {
     let view = view(target, app);
     if !picker_open(target, app, &view) {
         return None;
@@ -316,7 +322,8 @@ pub fn render(row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> E
         style.align = TextAlign::Left;
         // While the list is open, pressing this row closes it, which the
         // list's outside-press handler already does.
-        let mut add = panel(area, VisualStyle::default()).key(format!("settings-font-add-{target:?}"));
+        let mut add =
+            panel(area, VisualStyle::default()).key(format!("settings-font-add-{target:?}"));
         if !open {
             let press = state.clone();
             add = add
@@ -515,7 +522,13 @@ fn glyph_button(
 
 /// A rounded status tag: `color` text, optionally led by an icon, on a faint
 /// tint of the same color.
-fn pill(rect: UiRect, label: &'static str, color: Color, icon_key: Option<&'static str>, id: String) -> Element {
+fn pill(
+    rect: UiRect,
+    label: &'static str,
+    color: Color,
+    icon_key: Option<&'static str>,
+    id: String,
+) -> Element {
     let mut style = theme::sans(color, theme::SMALL);
     style.align = TextAlign::Center;
     let mut left = rect.left;
@@ -549,7 +562,12 @@ fn pill(rect: UiRect, label: &'static str, color: Color, icon_key: Option<&'stat
 fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
     let size = theme::SMALL + 1.0;
     let label = "Built-in fallback";
-    let lock = UiRect::new(row.left + 12.0, row.top + 9.0, row.left + 24.0, row.top + 21.0);
+    let lock = UiRect::new(
+        row.left + 12.0,
+        row.top + 9.0,
+        row.left + 24.0,
+        row.top + 21.0,
+    );
     let label_left = lock.right + 6.0;
     let label_w = measure_sans(label, size, 600) + 2.0;
     let mut element = group(row)
@@ -560,7 +578,12 @@ fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
             theme::c().text_faint,
         ))
         .child(text(
-            UiRect::new(label_left, row.top + 7.0, label_left + label_w, row.top + 23.0),
+            UiRect::new(
+                label_left,
+                row.top + 7.0,
+                label_left + label_w,
+                row.top + 23.0,
+            ),
             label,
             theme::sans_semibold(theme::c().text_muted, size),
         ));
@@ -582,7 +605,12 @@ fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
                 VisualStyle::filled(dot).radius(3.0),
             ))
             .child(text(
-                UiRect::new(left + 12.0, row.top + 7.0, left + 12.0 + width, row.top + 23.0),
+                UiRect::new(
+                    left + 12.0,
+                    row.top + 7.0,
+                    left + 12.0 + width,
+                    row.top + 23.0,
+                ),
                 *name,
                 theme::mono(theme::c().text, size),
             ));
@@ -599,12 +627,7 @@ fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
     ))
 }
 
-fn picker(
-    area: UiRect,
-    target: FontTarget,
-    choices: &Choices,
-    state: &Binding,
-) -> Element {
+fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) -> Element {
     let wheel = state.clone();
     let mut root = theme::bordered(area, theme::c().sidebar, theme::c().border, 6.0, 1.0).on_wheel(
         move |cx, delta| {
@@ -613,7 +636,11 @@ fn picker(
                 WheelUnit::Pixels => -delta.y / RESULT,
             };
             // At least one row per notch, whichever way it turns.
-            let rows = if rows > 0.0 { rows.ceil() } else { rows.floor() };
+            let rows = if rows > 0.0 {
+                rows.ceil()
+            } else {
+                rows.floor()
+            };
             wheel.run(Command::FontPickerScroll(rows as i32));
             cx.stop_propagation();
         },
@@ -712,7 +739,9 @@ fn picker(
             Some(typed) => {
                 let pick = state.clone();
                 let family = typed.clone();
-                let label = format!("Add \u{201c}{typed}\u{201d} anyway \u{2014} it is not installed on this computer");
+                let label = format!(
+                    "Add \u{201c}{typed}\u{201d} anyway \u{2014} it is not installed on this computer"
+                );
                 root = root.child(
                     hover_row(rect)
                         .key("settings-font-pick-typed")
@@ -720,12 +749,7 @@ fn picker(
                         .on_click(move || pick.run(Command::FontAdd(target, family.clone())))
                         .child(text(
                             UiRect::new(rect.left + 12.0, rect.top, rect.right - 12.0, rect.bottom),
-                            ellipsize(
-                                &label,
-                                (rect.width() - 24.0).max(0.0),
-                                theme::UI_SIZE,
-                                400,
-                            ),
+                            ellipsize(&label, (rect.width() - 24.0).max(0.0), theme::UI_SIZE, 400),
                             theme::sans(theme::c().warning, theme::UI_SIZE),
                         )),
                 );
@@ -751,7 +775,12 @@ fn picker(
     }
 
     // Footer: how many fonts the list holds on the left, Cancel on the right.
-    let foot = UiRect::new(area.left, area.bottom - PICKER_FOOT, area.right, area.bottom);
+    let foot = UiRect::new(
+        area.left,
+        area.bottom - PICKER_FOOT,
+        area.right,
+        area.bottom,
+    );
     let count = if choices.filtered {
         format!("{} matches", choices.total)
     } else {
@@ -759,7 +788,12 @@ fn picker(
     };
     let count_rect = UiRect::new(foot.left + 12.0, foot.top, foot.left + 200.0, foot.bottom);
     let cancel_w = measure("Cancel", theme::SMALL + 1.0, 400) + TEXT_MARGIN;
-    let cancel_rect = UiRect::new(foot.right - 12.0 - cancel_w, foot.top, foot.right - 12.0, foot.bottom);
+    let cancel_rect = UiRect::new(
+        foot.right - 12.0 - cancel_w,
+        foot.top,
+        foot.right - 12.0,
+        foot.bottom,
+    );
     let cancel = state.clone();
     let mut cancel_style = theme::sans(theme::c().text_muted, theme::SMALL + 1.0);
     cancel_style.align = TextAlign::Right;
@@ -811,7 +845,8 @@ fn list_scrollbar(track: UiRect, choices: &Choices, state: &Binding) -> Element 
     let thumb_top = track.top + travel * choices.offset as f32 / last.max(1) as f32;
     let row_at = move |y: f32| {
         if travel > 0.0 {
-            (((y - track.top - thumb * 0.5) / travel).clamp(0.0, 1.0) * last as f32).round() as usize
+            (((y - track.top - thumb * 0.5) / travel).clamp(0.0, 1.0) * last as f32).round()
+                as usize
         } else {
             0
         }
@@ -858,7 +893,10 @@ fn status_line(rect: UiRect, stack: &[String]) -> Element {
         )
     } else if missing == 0 {
         (
-            format!("Drawing with {}, then the built-in fonts.", installed.join(", then ")),
+            format!(
+                "Drawing with {}, then the built-in fonts.",
+                installed.join(", then ")
+            ),
             theme::c().text_dim,
         )
     } else {

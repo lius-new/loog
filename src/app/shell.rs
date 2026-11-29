@@ -1832,7 +1832,11 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         s.chrome
             .menu
             .map(|open| open.restore_terminal)
-            .or(s.chrome.path_menu.as_ref().map(|menu| menu.restore_terminal))
+            .or(s
+                .chrome
+                .path_menu
+                .as_ref()
+                .map(|menu| menu.restore_terminal))
             .or(s
                 .chrome
                 .path_context

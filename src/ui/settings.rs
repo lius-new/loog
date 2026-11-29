@@ -130,9 +130,7 @@ impl Setting {
             Self::EditorFontSize => "Size of code text in pixels.",
             Self::EditorFontWeight => "Weight of code text: 400 is regular, 700 is bold.",
             Self::EditorLineHeight => "Height of each code line, as a multiple of the font size.",
-            Self::TerminalFontFamily => {
-                "Font for terminal text. Tried in order, top to bottom."
-            }
+            Self::TerminalFontFamily => "Font for terminal text. Tried in order, top to bottom.",
             Self::TerminalFontSize => "Size of terminal text in pixels.",
             Self::TerminalFontWeight => "Weight of terminal text: 400 is regular, 700 is bold.",
             Self::TerminalLineHeight => {

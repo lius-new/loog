@@ -76,9 +76,11 @@ pub(crate) fn open_in_place(
         .file_id_for_path(&path)
         .filter(|id| app.workspace.open_error(*id).is_none());
     let open_here = loaded.is_some_and(|id| {
-        app.workspace
-            .pane(pane)
-            .is_some_and(|p| p.items().iter().any(|v| app.workspace.view_document(*v) == Some(id)))
+        app.workspace.pane(pane).is_some_and(|p| {
+            p.items()
+                .iter()
+                .any(|v| app.workspace.view_document(*v) == Some(id))
+        })
     });
     // The preview tab is what a new preview takes the place of; a file with a tab here is
     // only switched to. Neither adds a tab.

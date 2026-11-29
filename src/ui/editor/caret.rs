@@ -342,7 +342,11 @@ mod tests {
         motion.retarget(at(10.0), context(), true);
 
         let mut moved = context();
-        assert_eq!(motion.retarget(at(110.0), moved, true), at(10.0), "moving slides");
+        assert_eq!(
+            motion.retarget(at(110.0), moved, true),
+            at(10.0),
+            "moving slides"
+        );
         assert!(motion.moving);
 
         moved.edit_version += 1;

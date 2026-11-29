@@ -71,7 +71,10 @@ mod tests {
             assert!(matches(&name, std::slice::from_ref(&name)).is_empty());
         }
         let all = matches("", &[]);
-        assert!(all.windows(2).all(|pair| pair[0].to_lowercase() <= pair[1].to_lowercase()));
+        assert!(
+            all.windows(2)
+                .all(|pair| pair[0].to_lowercase() <= pair[1].to_lowercase())
+        );
         #[cfg(windows)]
         {
             assert!(is_installed("consolas"));

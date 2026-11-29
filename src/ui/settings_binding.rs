@@ -56,7 +56,10 @@ pub enum Command {
     FontFollow(bool),
     FontStep(FontTarget, FontField, bool),
     FontFocus,
-    Scroll { delta: f32, max: f32 },
+    Scroll {
+        delta: f32,
+        max: f32,
+    },
     OpenUserFile,
     OpenKeymap,
 }

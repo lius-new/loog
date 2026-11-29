@@ -531,7 +531,12 @@ mod tests {
         let view: AppView = Arc::new(move |cx| {
             let state = AppContext::detached(cx.state_with(AppState::new));
             let pane = state.get().workspace.active_pane();
-            render(pane, strip, state, cx.focus_handle(UiId::new("welcome-tab-test")))
+            render(
+                pane,
+                strip,
+                state,
+                cx.focus_handle(UiId::new("welcome-tab-test")),
+            )
         });
         let mut session = UiSession::new();
         session.render_view(&view, strip, UiScale::ONE);
@@ -542,7 +547,9 @@ mod tests {
             .filter_map(|node| node.text.as_deref().map(str::to_owned))
             .collect();
         assert!(
-            drawn.iter().all(|text| !text.eq_ignore_ascii_case("welcome")),
+            drawn
+                .iter()
+                .all(|text| !text.eq_ignore_ascii_case("welcome")),
             "the welcome page stands alone, without a tab: {drawn:?}"
         );
     }

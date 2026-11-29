@@ -455,8 +455,13 @@ pub(crate) fn render(
             // turns it into a whole-window repaint. Keyed rows confine a change to its row.
             let rows_so_far = std::mem::replace(
                 &mut code,
-                group(UiRect::new(code_left, y, layout_right, y + fonts::editor().line_h))
-                    .key(format!("editor-row-{}-{row_index}", pane.get())),
+                group(UiRect::new(
+                    code_left,
+                    y,
+                    layout_right,
+                    y + fonts::editor().line_h,
+                ))
+                .key(format!("editor-row-{}-{row_index}", pane.get())),
             );
             let window = projection::window(
                 &buffer,

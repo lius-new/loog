@@ -317,7 +317,7 @@ impl AppState {
     pub fn set_editor_font(&mut self, font: crate::ui::fonts::FontSettings) {
         use crate::features::git::diff_document::row_height_for;
         let font = font.clamped();
-        if font ==self.preferences.values().editor_font {
+        if font == self.preferences.values().editor_font {
             return;
         }
         let (old_size, new_size) = (
