@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog welcome prototype</title>
+<style>
+  /* Target for the welcome screen redesign. Chrome sizes follow src/ui/theme.rs: title bar 32px,
+     status bar 24px. Colors are the Aura Dark palette. The strip on top and the notes panel are
+     prototype furniture, not product UI. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24;
+    --accent: #818cf8; --accent-h: #6366f1; --on-accent: #f4f4f5; --warn: #fbbf24;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t2: #d4d4d8; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); display: flex; flex-direction: column; overflow: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- prototype strip (not product) ---------- */
+  .proto { flex: none; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 7px 12px; background: #000; border-bottom: 1px solid #1c1d22; font-family: "Segoe UI", system-ui, sans-serif; }
+  .proto b { color: #777; font-weight: 500; margin-right: 4px; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; font-size: 12px; }
+  .proto button.on { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+  .proto .sp { flex: 1; }
+
+  /* ---------- window ---------- */
+  .app { flex: 1; min-height: 0; display: grid; grid-template-rows: 32px 1fr 24px; background: var(--bg); position: relative; font-family: var(--mono); user-select: none; }
+
+  .tb { background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; position: relative; color: var(--t3); }
+  .tb .l { padding-left: 6px; }
+  .tb .r { margin-left: auto; display: flex; height: 100%; align-items: center; }
+  .proj { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 3px; border-radius: 6px; font-weight: 600; background: rgba(255,255,255,.06); color: var(--t1); }
+  .proj:hover, .proj.open { background: rgba(255,255,255,.1); }
+  .tile { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; flex: none; font: 700 11px var(--mono); color: #101223; }
+  .tile.plain { background: var(--surface); color: var(--t3); }
+  .ibtn { width: 32px; height: 32px; display: grid; place-items: center; color: var(--t3); }
+  .ibtn:hover { color: var(--t1); }
+  .wc { width: 36px; height: 32px; display: grid; place-items: center; color: var(--t1); }
+  .wc:hover { background: rgba(255,255,255,.06); }
+  .wc svg { width: 11px; height: 11px; stroke-width: 1.1; }
+
+  .sb { background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px 0 4px; position: relative; }
+  .gear { width: 24px; height: 20px; border-radius: 4px; display: grid; place-items: center; color: var(--t3); }
+  .gear:hover, .gear.open { background: var(--hover); color: var(--t1); }
+
+  .pop { position: absolute; z-index: 5; min-width: 230px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; }
+  .pop.show { display: block; }
+  .pop .it { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 8px; border-radius: 5px; color: var(--t1); font-size: 12px; cursor: pointer; width: 100%; }
+  .pop .it:hover { background: rgba(255,255,255,.06); }
+  .pop .k { margin-left: auto; padding-left: 18px; color: var(--t5); font-size: 10px; }
+  .pop .hr { height: 1px; background: var(--line); margin: 4px 2px; }
+  .pop .cap { padding: 4px 8px; color: var(--t5); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .pop .tile { width: 18px; height: 18px; font-size: 10px; }
+  .pop.hv-pop { display: none; }
+  .hvwrap:hover .hv-pop { display: block; }
+  .box { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--t5); display: inline-block; }
+  .box.on { background: var(--accent); border-color: var(--accent); }
+
+  /* ---------- canvas ---------- */
+  .canvas { position: relative; overflow: auto; display: flex; background: radial-gradient(640px 320px at 50% 30%, rgba(129,140,248,.06), transparent 70%), var(--bg); }
+  .page { margin: auto; width: min(440px, 100% - 48px); min-width: 0; padding: 40px 0 72px; }
+  /* Icon and name are the visual center: large, centered, with a soft glow behind the mark. */
+  .head { display: flex; flex-direction: column; align-items: center; gap: 20px; margin-bottom: 34px; position: relative; }
+  .head::before { content: ""; position: absolute; left: 50%; top: -40px; width: 460px; height: 280px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(99,102,241,.16), rgba(251,113,133,.05) 55%, transparent 100%); pointer-events: none; }
+  .head svg.logo { width: 148px; height: 104px; flex: none; position: relative; }
+  .name { margin: 0; font: 700 44px/1 var(--sans); letter-spacing: -.03em; color: var(--bright); position: relative; }
+  /* Wordmark options. The mark already reads as an L and two half-Os, so the name is explored
+     as a different voice, a caption, a lockup, a code face, or a name with its category. */
+  .n2 { font: 300 32px/1 var(--sans); letter-spacing: .34em; margin-right: -.34em; }
+  .h-w3 { gap: 26px; }
+  .n3 { font: 500 13px/1 var(--sans); letter-spacing: .42em; margin-right: -.42em; color: var(--t3); }
+  .h-w4 { flex-direction: row; justify-content: center; gap: 20px; }
+  .h-w4 svg.logo { width: 92px; height: 65px; }
+  .n4 { font-size: 38px; }
+  .n5 { font: 500 34px/1 var(--mono); letter-spacing: -.04em; }
+  .cur { display: inline-block; width: .5em; height: .82em; margin-left: 6px; vertical-align: -.06em; background: var(--accent-h); animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .stack { display: flex; flex-direction: column; align-items: center; gap: 12px; position: relative; }
+  .n6 { font: 700 30px/1 var(--sans); letter-spacing: -.02em; }
+  .cat { font: 500 11px/1 var(--sans); letter-spacing: .3em; margin-right: -.3em; text-transform: uppercase; color: var(--t4); }
+
+  /* Start actions are quiet rows, so the mark and the name stay the focus. */
+  .group + .group { margin-top: 30px; }
+  .act { display: flex; align-items: center; gap: 11px; height: 32px; padding: 0 10px; border-radius: 8px; font: 13px var(--sans); color: var(--t3); cursor: pointer; width: 100%; }
+  .act svg { width: 16px; height: 16px; color: var(--t5); }
+  .act:hover { background: var(--hover); color: var(--bright); }
+  .act:hover svg { color: var(--t3); }
+  .act kbd { margin-left: auto; color: var(--t5); background: transparent; padding: 0; }
+  .act:hover kbd { color: var(--t4); }
+
+  .sec { display: flex; align-items: center; padding: 0 10px; margin-bottom: 6px; font: 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--t4); }
+  .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+  .row:hover { background: var(--hover); }
+  .row .tile { width: 32px; height: 32px; border-radius: 8px; font-size: 14px; }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .nm { font: 500 13px/1.3 var(--sans); color: var(--t2); }
+  .row:hover .nm, .row:focus-visible .nm { color: var(--bright); }
+  .row .pth { display: flex; min-width: 0; font: 11px/1.5 var(--mono); color: var(--t4); white-space: nowrap; }
+  .row .pth .ph { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .pth .pt { flex: none; }
+  .row .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--t4); opacity: 0; flex: none; }
+  .row:hover .x, .row:focus-within .x { opacity: 1; }
+  .row .x:hover { background: var(--surface); color: var(--bright); }
+  .row .x svg { width: 12px; height: 12px; }
+
+  .hintbar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; padding: 0 24px; color: var(--t5); font: 11px var(--sans); pointer-events: none; }
+  .hintbar span { display: inline-flex; align-items: center; gap: 7px; }
+  kbd { font: 10.5px var(--mono); color: var(--t4); background: var(--surface); border-radius: 4px; padding: 1px 6px; }
+  @media (max-height: 760px) { .head svg.logo { width: 104px; height: 73px; } .n1 { font-size: 34px; } .head { gap: 14px; margin-bottom: 26px; } .page { padding-top: 24px; } }
+  @media (max-height: 600px) { .hintbar { display: none; } .page { padding-bottom: 24px; } }
+  @media (max-width: 520px) { .hintbar { display: none; } }
+
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 12px); background: #000; color: #ddd; font: 12px "Segoe UI", system-ui, sans-serif; padding: 7px 14px; border-radius: 999px; opacity: 0; transition: .18s; pointer-events: none; z-index: 20; border: 1px solid #2a2c33; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---------- notes panel (not product) ---------- */
+  .notes { position: fixed; top: 0; right: 0; bottom: 0; width: min(400px, 100%); background: #0e0f12; border-left: 1px solid #1f2026; z-index: 30; overflow: auto; padding: 18px 20px 40px; font: 13px/1.55 "Segoe UI", system-ui, sans-serif; color: #b4b4bc; display: none; }
+  .notes.show { display: block; }
+  .notes h2 { margin: 0 0 4px; font-size: 15px; color: #eee; }
+  .notes h3 { margin: 20px 0 6px; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: #777; font-weight: 600; }
+  .notes ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+  .notes b { color: #ddd; font-weight: 600; }
+  .notes code { font: 12px var(--mono); color: #ddd; }
+  .notes .close { position: absolute; top: 12px; right: 14px; color: #888; font-size: 18px; }
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <b>Wordmark</b><span id="wmBtns" style="display:contents"></span>
+  <span class="sp"></span>
+  <b>State</b>
+  <button data-state="recent" class="on">Recent</button>
+  <button data-state="long">Long paths</button>
+  <button data-state="empty">First run</button>
+  <button id="notesBtn">Notes</button>
+  <div id="wmDesc" style="flex-basis:100%;color:#8a8a93;font-size:12px;padding:2px 2px 0"></div>
+</div>
+
+<div class="app" id="app">
+  <div class="tb">
+    <div class="l"><button class="proj" data-pop="m-project"><span class="tile plain" id="tbTile"></span>No Folder<svg class="i" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button></div>
+    <div class="r">
+      <span class="hvwrap" style="position:relative;display:block;height:32px">
+        <button class="ibtn" title="Layout view"><svg class="i" viewBox="0 0 16 16"><path d="M2 3.5h12v9H2zM6.5 3.5v9"/></svg></button>
+        <div class="pop hv-pop" style="right:0;top:33px;min-width:170px">
+          <div class="cap">Layout view</div>
+          <div class="it"><span class="box"></span>Explorer</div>
+          <div class="it"><span class="box on"></span>Editor</div>
+          <div class="it"><span class="box"></span>Source Control</div>
+          <div class="it"><span class="box"></span>Terminal</div>
+        </div>
+      </span>
+      <span class="wc"><svg class="i" viewBox="0 0 12 12"><path d="M1 5.5h10"/></svg></span>
+      <span class="wc"><svg class="i" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="8" height="8"/></svg></span>
+      <span class="wc"><svg class="i" viewBox="0 0 12 12"><path d="m1.5 1.5 8 8M9.5 1.5l-8 8"/></svg></span>
+    </div>
+    <div class="pop" id="m-project" style="left:6px;top:34px"></div>
+  </div>
+
+  <main class="canvas" id="canvas"></main>
+
+  <div class="sb">
+    <button class="gear" data-pop="m-gear" title="Manage"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+    <div class="pop" id="m-gear" style="left:4px;bottom:26px">
+      <button class="it"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg>Settings<span class="k">Ctrl+,</span></button>
+      <button class="it"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/></svg>Extensions</button>
+      <button class="it"><svg class="i" viewBox="0 0 16 16"><path d="M2 4.5h12v7H2zM4.5 7h.01M7 7h.01M9.5 7h.01M12 7h.01M5 9.5h6"/></svg>Keyboard Shortcuts<span class="k">Ctrl+K Ctrl+S</span></button>
+      <div class="hr"></div>
+      <button class="it"><svg class="i" viewBox="0 0 16 16"><path d="m3 4.5 3.5 3.5L3 11.5M8 12h5"/></svg>Command Palette<span class="k">Ctrl+Shift+P</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<aside class="notes" id="notes">
+  <button class="close" id="notesClose" aria-label="Close">×</button>
+  <h2>Wordmark options</h2>
+  <p style="margin:0 0 6px">The mark already reads as an L and two half-Os, so a bold "Loog" beside it says the same thing twice. Dropping the name would leave newcomers without a name or a category. Six ways to keep the name without the echo; the strip on top switches between them (<code>#w3</code> in the address opens one directly).</p>
+  <ul>
+    <li><b>1 Current</b>: baseline for comparison.</li>
+    <li><b>2 Light, tracked</b>: changes the voice, not the content. Still says "Loog", but nothing like the mark's strokes.</li>
+    <li><b>3 Caption</b>: the least competition for the mark. Smallest, so least readable at a distance.</li>
+    <li><b>4 Lockup</b>: familiar and safe. The mark loses a little of its focus, since the name is now beside it.</li>
+    <li><b>5 Code face</b>: has the most character, and tells you it is an editor. Lowercase plus a blinking cursor is a stronger statement than the others.</li>
+    <li><b>6 Name + category</b>: the only one that answers "what is this software?" on its own. It adds two words, which are not the sentence you removed, but check that you still want them.</li>
+  </ul>
+  <p style="margin:10px 0 0">Not drawn: setting the icon in place of "Lo" and typing "og" after it. It would read as a typo to anyone who has not seen the name before.</p>
+  <h3>Earlier notes</h3>
+  <h2 style="font-size:13px;color:#999">Welcome screen redesign, v5 (icon and name as the focus)</h2>
+  <p style="margin:0">Whole window in the "no folder, no document" state, on the decided title bar (<code>docs/prototypes/title-bar</code>). Nothing in the app was changed.</p>
+
+  <h3>Where this stands</h3>
+  <ul>
+    <li>The structure is the first version's. "Product elements" means the icon and the name, so those are now the visual center of the page.</li>
+    <li><b>Brand block</b>: the new bare mark (<code>icons/source/logo-mark.svg</code>) at 148px wide, the name at 44px beneath it, both centered, with a faint indigo and rose glow behind the mark. On windows under 760px high they shrink to 104px and 34px.</li>
+    <li>The description line and the version number are gone. The version stays available from the app's own menus.</li>
+  </ul>
+
+  <h3>What the page does</h3>
+  <ul>
+    <li><b>No empty tab strip.</b> With the welcome page standing alone there is nothing to tab.</li>
+    <li><b>Status bar shows only the gear.</b> No folder, no document: "No Git", 0/0/0 and Spaces/UTF-8 describe nothing.</li>
+    <li><b>Start actions are quiet rows</b> (icon and label, no fill, no border) in a narrow column under the brand. v5 used a filled button, and it pulled the eye away from the mark. Nothing on the page is filled or saturated except the mark; recent tiles are tinted, not solid.</li>
+    <li><b>Recent</b> is a flat list: tile, name, path with the last two parts kept. Remove on hover; arrows, Enter and Delete work. With nothing recent the section is absent.</li>
+    <li><b>Start has five rows</b>: Open Folder, Open File, Clone Repository, Open Command Palette, Open Settings. Where a default shortcut exists it is shown at the right edge in the quietest text style. The old shortcut hint line is gone, because these rows now carry the same shortcuts.</li>
+  </ul>
+
+  <h3>Not decided</h3>
+  <ul>
+    <li>Tile color rule (derived from the folder name, as in the project menu).</li>
+    <li>No shortcuts on Open File and Open Folder; the default keymap has none.</li>
+    <li>No "last opened" time: the recent list stores paths only.</li>
+    <li>Clone Repository is a real action (<code>workspace::CloneRepository</code>) with no default shortcut.</li>
+    <li>"Open Command Palette" is how I read the request for the control panel. Keyboard Shortcuts stays reachable from the status bar gear only.</li>
+  </ul>
+</aside>
+
+<script>
+  const COLORS = ['#818cf8', '#34d399', '#fbbf24', '#fb7185', '#38bdf8', '#a78bfa'];
+  const SETS = {
+    recent: [
+      ['loog', 'D:\\Documents\\cprojects\\loog'],
+      ['lgui', 'D:\\Documents\\cprojects\\lgui'],
+      ['notes', 'D:\\Documents\\notes'],
+      ['blog-web', 'C:\\Users\\liusnew\\Projects\\websites\\blog-web'],
+      ['dotfiles', 'C:\\Users\\liusnew\\.config\\dotfiles']
+    ],
+    long: [
+      ['billing-api', 'D:\\Documents\\cprojects\\clients\\acme-corporation\\platform\\services\\billing-api'],
+      ['loog', 'D:\\Documents\\cprojects\\loog'],
+      ['design-system', 'C:\\Users\\liusnew\\Projects\\company\\frontend\\packages\\design-system'],
+      ['infra', '\\\\fileserver\\engineering\\shared\\infrastructure\\terraform\\environments\\production\\infra'],
+      ['x', 'E:\\x']
+    ],
+    empty: []
+  };
+  let recents = SETS.recent.slice();
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const color = name => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+  // Muted tint on the page so the tiles do not compete with the mark; the menu keeps solid tiles.
+  const tile = (name, soft) => soft
+    ? `<span class="tile" style="background:${color(name)}26;color:${color(name)}">${esc(name[0].toUpperCase())}</span>`
+    : `<span class="tile" style="background:${color(name)}">${esc(name[0].toUpperCase())}</span>`;
+  // Keep the last two parts visible; the front gives way first.
+  function splitPath(p) {
+    const q = p.replace(/\\+$/, '');
+    const cut = Math.max(0, q.lastIndexOf('\\', q.lastIndexOf('\\') - 1));
+    return cut > 0 ? [p.slice(0, cut), p.slice(cut)] : ['', p];
+  }
+  const FOLDER = '<svg class="i" viewBox="0 0 16 16"><path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/></svg>';
+  const FILE = '<svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg>';
+  const CLONE = '<svg class="i" viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11v2.5h10V11"/></svg>';
+  const PALETTE = '<svg class="i" viewBox="0 0 16 16"><path d="m3 4.5 3.5 3.5L3 11.5M8 12h5"/></svg>';
+  const GEAR = '<svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg>';
+  // Shortcuts are the real defaults; Open File, Open Folder and Clone Repository have none.
+  const START = [
+    ['folder', FOLDER, 'Open Folder…', ''],
+    ['file', FILE, 'Open File…', ''],
+    ['clone', CLONE, 'Clone Repository…', ''],
+    ['palette', PALETTE, 'Open Command Palette', 'Ctrl+Shift+P'],
+    ['settings', GEAR, 'Open Settings', 'Ctrl+,']
+  ];
+  $('#tbTile').innerHTML = FOLDER;
+
+  const WM = {
+    w1: ['1 Current', 'Bold sans, 44px. The name repeats what the mark already spells, at the same weight.'],
+    w2: ['2 Light, tracked', 'Thin, wide-spaced capitals. A different typographic voice from the heavy strokes of the mark, so the two do not echo each other.'],
+    w3: ['3 Caption', 'The name shrinks to a label under the mark. The mark is the whole focus; the name is still there for anyone who needs it.'],
+    w4: ['4 Lockup', 'Mark and name side by side, the usual product lockup. The name is smaller than the mark and reads as one unit with it.'],
+    w5: ['5 Code face', 'Lowercase monospace with a cursor. Says "editor" without a word, and looks nothing like the rounded strokes of the mark.'],
+    w6: ['6 Name + category', 'A modest name and the words "Code Editor" under it. Answers what the software is without a sentence.']
+  };
+  let wm = WM[location.hash.slice(1)] ? location.hash.slice(1) : 'w3';
+  const LOGO = '<svg class="logo" viewBox="14 22 88 62" fill="none"><g stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M30 32V58C30 69 37 73 44 71M22 32H38" stroke="#6366F1"/><path d="M44 71C50 69 52 64 54 62C58 52 66 52 72 64S88 76 94 64" stroke="#FB7185"/></g></svg>';
+  function header() {
+    const name = {
+      w1: '<h1 class="name n1">Loog</h1>',
+      w2: '<h1 class="name n2">LOOG</h1>',
+      w3: '<h1 class="name n3">LOOG</h1>',
+      w4: '<h1 class="name n4">Loog</h1>',
+      w5: '<h1 class="name n5">loog<i class="cur"></i></h1>',
+      w6: '<div class="stack"><h1 class="name n6">Loog</h1><span class="cat">Code Editor</span></div>'
+    }[wm];
+    return `<header class="head h-${wm}">${LOGO}${name}</header>`;
+  }
+  function wordmarkStrip() {
+    $('#wmBtns').innerHTML = Object.entries(WM).map(([id, [label]]) => `<button data-wm="${id}" class="${id === wm ? 'on' : ''}">${label}</button>`).join('');
+    $('#wmDesc').textContent = WM[wm][1];
+  }
+
+  function render() {
+    const rows = recents.map(([name, path], i) => {
+      const [h, t] = splitPath(path);
+      return `<div class="row" tabindex="0" role="button" data-i="${i}" aria-label="Open ${esc(name)}">
+        ${tile(name, true)}
+        <div class="txt"><div class="nm">${esc(name)}</div><div class="pth" title="${esc(path)}"><span class="ph">${esc(h)}</span><span class="pt">${esc(t)}</span></div></div>
+        <button class="x" tabindex="-1" data-x="${i}" title="Remove from recent folders" aria-label="Remove ${esc(name)} from recent folders"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </div>`;
+    }).join('');
+
+    $('#canvas').innerHTML = `
+      <div class="page">
+        ${header()}
+        <section class="group">
+          <div class="sec">Start</div>
+          <div class="list">${START.map(([id, ic, label, key]) => `<button class="act" data-act="${id}">${ic}${label}${key ? `<kbd>${key}</kbd>` : ''}</button>`).join('')}</div>
+        </section>
+        ${recents.length ? `<section class="group"><div class="sec">Recent</div><div class="list" id="list">${rows}</div></section>` : ''}
+      </div>
+      `;
+
+    $('#m-project').innerHTML =
+      (recents.length ? `<div class="cap">Recent</div>` + recents.map(([n]) => `<button class="it">${tile(n)}${esc(n)}</button>`).join('') + `<div class="hr"></div>` : '') +
+      `<button class="it">${FOLDER}Open Folder…</button>`;
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  function remove(i) {
+    const [name] = recents.splice(i, 1)[0];
+    render();
+    const rows = [...document.querySelectorAll('.row')];
+    (rows[Math.min(i, rows.length - 1)] || $('.act')).focus();
+    toast(`Removed ${name} from recent folders (the folder itself is untouched)`);
+  }
+
+  document.addEventListener('click', e => {
+    const x = e.target.closest('[data-x]');
+    if (x) { e.stopPropagation(); remove(+x.dataset.x); return; }
+    const row = e.target.closest('.row');
+    if (row) { toast('Opens ' + recents[+row.dataset.i][1]); return; }
+    const act = e.target.closest('[data-act]');
+    if (act) { toast({ folder: 'Shows the folder picker', file: 'Shows the file picker', clone: 'Shows the clone dialog', palette: 'Opens the command palette', settings: 'Opens Settings' }[act.dataset.act]); return; }
+    const b = e.target.closest('[data-pop]');
+    const target = b && document.getElementById(b.dataset.pop);
+    const was = target && target.classList.contains('show');
+    document.querySelectorAll('.pop.show').forEach(p => p.classList.remove('show'));
+    document.querySelectorAll('.open').forEach(n => n.classList.remove('open'));
+    if (target && !was) { target.classList.add('show'); b.classList.add('open'); }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { document.querySelectorAll('.pop.show').forEach(p => p.classList.remove('show')); document.querySelectorAll('.open').forEach(n => n.classList.remove('open')); return; }
+    const row = e.target.closest && e.target.closest('.row');
+    if (!row) return;
+    const rows = [...document.querySelectorAll('.row')], at = rows.indexOf(row);
+    if (e.key === 'ArrowDown') { e.preventDefault(); (rows[at + 1] || rows[at]).focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (at > 0) rows[at - 1].focus(); else $('.act:last-child').focus(); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(+row.dataset.i); }
+  });
+
+  document.querySelector('.proto').addEventListener('click', e => {
+    const w = e.target.closest('[data-wm]');
+    if (w) { wm = w.dataset.wm; wordmarkStrip(); render(); return; }
+    const b = e.target.closest('[data-state]');
+    if (!b) return;
+    recents = SETS[b.dataset.state].slice();
+    document.querySelectorAll('[data-state]').forEach(n => n.classList.toggle('on', n === b));
+    render();
+  });
+  $('#notesBtn').onclick = () => $('#notes').classList.toggle('show');
+  $('#notesClose').onclick = () => $('#notes').classList.remove('show');
+
+  wordmarkStrip();
+  render();
+</script>
+</body>
+</html>

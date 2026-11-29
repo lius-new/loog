@@ -1,8 +1,11 @@
 //! Chrome composition: views receive only their relevant frames and commands.
 use crate::app::context::AppContext;
+use crate::app::state::AppState;
 use crate::app::terminal_binding::TerminalStore;
+use crate::features::keymap::action::Action;
 use crate::ui::chrome::{
-    HomeBinding, HomeCommand, HomeFrame, PathSegment, PathTarget, Project, TitleBinding, TitleFrame,
+    HomeBinding, HomeCommand, HomeFrame, HomeShortcuts, PathSegment, PathTarget, Project,
+    TitleBinding, TitleFrame,
 };
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};
@@ -118,6 +121,15 @@ fn shorten(label: String) -> String {
 pub fn title(rect: UiRect, state: AppContext) -> Element {
     crate::ui::titlebar::render(rect, title_binding(&state))
 }
+/// The keys the welcome page names beside its actions, as the active keymap binds them.
+fn home_shortcuts(app: &AppState) -> HomeShortcuts {
+    let stack = [crate::app::keymap_context::workspace_context(app)];
+    let label = |action| crate::app::key_actions::shortcut_label(action, &stack);
+    HomeShortcuts {
+        command_palette: label(Action::OpenCommandPalette),
+        settings: label(Action::OpenSettings),
+    }
+}
 pub fn home_binding(
     state: &AppContext,
     workspace: bool,
@@ -130,6 +142,7 @@ pub fn home_binding(
         move || {
             let app = reader.get();
             HomeFrame {
+                shortcuts: home_shortcuts(&app),
                 paths: if workspace {
                     app.explorer.model.roots().to_vec()
                 } else {
@@ -177,6 +190,18 @@ pub fn home_binding(
                 crate::app::explorer::choose_folder(&writer);
                 true
             }
+            HomeCommand::CloneRepository => {
+                writer.update(|app| app.apply(Action::CloneRepository));
+                true
+            }
+            HomeCommand::OpenCommandPalette => {
+                crate::app::palette::open(&writer);
+                true
+            }
+            HomeCommand::OpenSettings => {
+                writer.update(|app| app.apply(Action::OpenSettings));
+                true
+            }
             HomeCommand::OpenRecent(path) => {
                 crate::app::explorer::open_recent_folder(&writer, path);
                 true
@@ -208,30 +233,42 @@ pub fn home_binding(
 pub fn welcome(rect: UiRect, state: AppContext, id: UiId, editor: UiFocusHandle) -> Element {
     // The page is its own component and keeps hover as local state, so moving
     // over a row re-renders only this page instead of the whole application.
-    let recents = state.get().explorer.model.recents().to_vec();
-    lgui::prelude::component((rect, id, recents), move |cx, (rect, id, recents)| {
-        // A signal, not state: moving over a row repaints that row in place instead of
-        // re-rendering the page.
-        let hover = cx.signal(None::<usize>);
-        let app = home_binding(&state, false, editor.clone(), None, None);
-        let (reader, runner, recents) = (hover.clone(), hover.clone(), recents.clone());
-        let binding = HomeBinding::new(
-            move || HomeFrame {
-                paths: recents.clone(),
-                hover: reader.get(),
-            },
-            move |command| match command {
-                HomeCommand::Hover(value) => runner.try_update(|current| {
-                    let changed = *current != value;
-                    *current = value;
-                    changed
-                }),
-                other => app.run(other),
-            },
-        )
-        .with_hover_signal(hover);
-        crate::ui::welcome::render(*rect, binding, id.clone(), editor.clone())
-    })
+    let (recents, shortcuts) = {
+        let app = state.get();
+        (app.explorer.model.recents().to_vec(), home_shortcuts(&app))
+    };
+    lgui::prelude::component(
+        (rect, id, recents, shortcuts),
+        move |cx, (rect, id, recents, shortcuts)| {
+            // A signal, not state: moving over a row repaints that row in place instead of
+            // re-rendering the page.
+            let hover = cx.signal(None::<usize>);
+            let app = home_binding(&state, false, editor.clone(), None, None);
+            let (reader, runner, recents, shortcuts) = (
+                hover.clone(),
+                hover.clone(),
+                recents.clone(),
+                shortcuts.clone(),
+            );
+            let binding = HomeBinding::new(
+                move || HomeFrame {
+                    paths: recents.clone(),
+                    hover: reader.get(),
+                    shortcuts: shortcuts.clone(),
+                },
+                move |command| match command {
+                    HomeCommand::Hover(value) => runner.try_update(|current| {
+                        let changed = *current != value;
+                        *current = value;
+                        changed
+                    }),
+                    other => app.run(other),
+                },
+            )
+            .with_hover_signal(hover);
+            crate::ui::welcome::render(*rect, binding, id.clone(), editor.clone())
+        },
+    )
 }
 pub fn workspace_home(
     rect: UiRect,

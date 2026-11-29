@@ -5,12 +5,24 @@ use std::sync::Arc;
 pub struct HomeFrame {
     pub paths: Vec<PathBuf>,
     pub hover: Option<usize>,
+    /// Shortcut labels the welcome page shows beside its actions.
+    pub shortcuts: HomeShortcuts,
+}
+/// The keys bound to the welcome page's actions; `None` when a command has no binding.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HomeShortcuts {
+    pub command_palette: Option<String>,
+    pub settings: Option<String>,
 }
 pub enum HomeCommand {
     Hover(Option<usize>),
     Focus(bool),
     OpenFile,
     OpenFolder,
+    /// Show the dialog that clones a Git repository.
+    CloneRepository,
+    OpenCommandPalette,
+    OpenSettings,
     OpenRecent(PathBuf),
     /// Take a folder off the recent list; the folder itself is not touched.
     ForgetRecent(PathBuf),
