@@ -2,10 +2,21 @@
 //! groups: actions on the sessions, tools of the terminal itself, and actions
 //! of the whole panel. A thin rule separates the groups.
 
-use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiId, UiScale};
+use lgui::core::{
+    CursorIcon, EventPolicy, PointerButton, SemanticRole, Semantics, UiElement, UiId, UiScale,
+};
 use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel};
 
 use crate::ui::theme;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether the press that started the current click on a panel tab was the primary
+/// button. lgui reports a click for any button, so without this a right-click would
+/// switch tabs. A click always follows a press on the same tab, so one flag is enough;
+/// it lives here rather than in the element because the view is rebuilt between the
+/// press and the release.
+static PRIMARY_PRESS: AtomicBool = AtomicBool::new(true);
 
 /// Icon keys of the header's own dropdown chevron and magnifier. They are strokes
 /// rather than the Codicons' filled hairlines, whose diagonals and arcs come out
@@ -336,7 +347,14 @@ pub(super) fn category(
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .semantics(semantics)
-        .on_click(move || click(tab));
+        .on_pointer_down_with_button(|_, _, button| {
+            PRIMARY_PRESS.store(button == PointerButton::Left, Ordering::Relaxed);
+        })
+        .on_click(move || {
+            if PRIMARY_PRESS.load(Ordering::Relaxed) {
+                click(tab);
+            }
+        });
         let shows_label = labelled(tab);
         let label_w = if shows_label { label_width(label) } else { 0.0 };
         // A tab shows its name or its icon, never both. Every tab uses one

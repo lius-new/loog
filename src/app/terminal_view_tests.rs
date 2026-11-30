@@ -1821,6 +1821,38 @@ mod tests {
         let shell = ShellKind::default().short_label();
         let target = tabs.get().active_id().unwrap();
 
+        // Only the primary button switches the panel tab; a right-click does nothing.
+        {
+            use crate::ui::terminal::state::PanelTab;
+            let commits = named_point(&session, "Commits");
+            for (button, expected) in [
+                (PointerButton::Right, PanelTab::Terminal),
+                (PointerButton::Left, PanelTab::Commits),
+            ] {
+                send(
+                    &mut session,
+                    InputEvent::PointerDown {
+                        pointer: PointerData::mouse(commits),
+                        button,
+                    },
+                );
+                send(
+                    &mut session,
+                    InputEvent::PointerUp {
+                        pointer: PointerData::mouse(commits),
+                        button,
+                    },
+                );
+                assert_eq!(
+                    state.get().terminal.ui.panel_tab,
+                    expected,
+                    "{button:?} on Commits"
+                );
+            }
+            state.update(|app| app.terminal.ui.panel_tab = PanelTab::Terminal);
+            session.render_view(&view, viewport, UiScale::ONE);
+        }
+
         // More opens beneath its button, right-aligned to it.
         let more = named_point(&session, "More terminal actions");
         click(&mut session, more);
