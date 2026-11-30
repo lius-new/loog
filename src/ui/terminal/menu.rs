@@ -32,9 +32,9 @@ fn close_targets(
     model_close_targets(tabs.model(), target, action, region)
 }
 
-const MENU_W: f32 = 224.0;
-const PAD: f32 = 4.0;
-const ITEM_H: f32 = 22.0;
+pub(super) const MENU_W: f32 = 224.0;
+pub(super) const PAD: f32 = 4.0;
+pub(super) const ITEM_H: f32 = 22.0;
 const SEP_H: f32 = 5.0;
 /// Space between a row's highlight and the card edge on each side.
 const ROW_INSET: f32 = 4.0;
@@ -78,6 +78,106 @@ pub(super) fn clear_hover_on_move(element: Element, state: &Binding) -> Element 
     element.on_event(UiEventKind::PointerMove, move |_, _| {
         set_hover(&state, None)
     })
+}
+
+/// The card every terminal popup sits on: same radius, border and shadow.
+pub(super) fn card(rect: UiRect) -> Element {
+    theme::bordered(rect, theme::c().surface, theme::c().border, 6.0, 1.0).shadow(
+        ShadowStyle::new(Color::BLACK)
+            .alpha(theme::c().shadow_alpha)
+            .offset(0.0, 2.0)
+            .blur(3.0),
+    )
+}
+
+/// What a popup row says and how it behaves; the look comes from [`menu_row`].
+pub(super) struct Row<'a> {
+    pub label: &'a str,
+    /// Identifies the row for hover and as its node key; unique within a menu.
+    pub key: String,
+    pub enabled: bool,
+    /// `Some(chosen)` for a pick list: the chosen row is ticked and the others
+    /// are indented to line up with it.
+    pub mark: Option<bool>,
+    /// Drawn with a quiet fill while it is not hovered.
+    pub current: bool,
+}
+
+/// The text style every popup row uses.
+pub(super) fn row_text(enabled: bool) -> lgui::core::TextStyle {
+    theme::mono(
+        if enabled {
+            theme::c().text
+        } else {
+            theme::c().text_faint
+        },
+        theme::UI_SIZE,
+    )
+}
+
+/// The rectangle the label is laid out in.
+pub(super) fn row_label_rect(row: UiRect) -> UiRect {
+    UiRect::new(row.left + 10.0, row.top, row.right - 10.0, row.bottom)
+}
+
+/// The fill behind a row: hovered wins over current. The highlight stops short
+/// of the card's edges while the whole row stays clickable.
+pub(super) fn row_style(hovered: bool, current: bool) -> VisualStyle {
+    if hovered {
+        VisualStyle::filled(theme::c().selection).radius(4.0)
+    } else if current {
+        VisualStyle::filled(theme::c().active_line).radius(4.0)
+    } else {
+        VisualStyle::default()
+    }
+}
+
+pub(super) fn row_highlight(row: UiRect) -> UiRect {
+    UiRect::new(
+        row.left + ROW_INSET,
+        row.top,
+        row.right - ROW_INSET,
+        row.bottom,
+    )
+}
+
+/// One popup row. Give it the whole row width; the caller adds the click.
+pub(super) fn menu_row(
+    row: UiRect,
+    spec: Row<'_>,
+    state: &Binding,
+    hover: Option<&str>,
+) -> Element {
+    let Row {
+        label,
+        key,
+        enabled,
+        mark,
+        current,
+    } = spec;
+    let hovered = enabled && hover == Some(key.as_str());
+    let highlight = row_highlight(row);
+    let node_id = UiId::owned(key.clone());
+    let shown = match mark {
+        Some(true) => format!("✓ {label}"),
+        Some(false) => format!("  {label}"),
+        None => label.to_owned(),
+    };
+    let element = Element::new(move |cx| {
+        UiElement::panel(node_id.clone(), highlight, row_style(hovered, current))
+            .hit_rect(row)
+            .children(cx.children)
+    })
+    .key(key.clone())
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(if enabled {
+        CursorIcon::Pointer
+    } else {
+        CursorIcon::Default
+    })
+    .semantics(Semantics::new(SemanticRole::Button).name(label))
+    .child(text(row_label_rect(row), shown, row_text(enabled)));
+    track_row(element, state, key, enabled)
 }
 
 /// The menu's previous focus may be a tab button. Restore the terminal surface
@@ -172,13 +272,7 @@ pub fn render(
     });
     overlay = clear_hover_on_move(overlay, &state);
     let hover = snapshot.ui.terminal_menu_hover.clone();
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    let mut surface = self::card(card);
     let mut y = card.top + PAD;
     for &(label, action) in ITEMS {
         if action == Action::Close {
@@ -196,26 +290,18 @@ pub fn render(
         let action_application = application.clone();
         let action_terminal_focus = terminal_focus.clone();
         let action_editor_focus = editor_focus.clone();
-        let hovered = enabled && hover.as_deref() == Some(label);
-        let item = Element::new(move |cx| {
-            UiElement::panel(
-                cx.id,
-                row,
-                if hovered {
-                    VisualStyle::filled(theme::c().selection)
-                } else {
-                    VisualStyle::default()
-                },
-            )
-            .children(cx.children)
-        })
-        .key(label)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        })
+        let item = menu_row(
+            row,
+            Row {
+                label,
+                key: label.to_owned(),
+                enabled,
+                mark: None,
+                current: false,
+            },
+            &state,
+            hover.as_deref(),
+        )
         .on_click(move || {
             if !enabled {
                 return;
@@ -234,20 +320,8 @@ pub fn render(
             } else {
                 action_terminal_focus.focus();
             }
-        })
-        .child(text(
-            UiRect::new(row.left + 10.0, row.top, row.right - 10.0, row.bottom),
-            label,
-            theme::mono(
-                if enabled {
-                    theme::c().text
-                } else {
-                    theme::c().text_faint
-                },
-                theme::SMALL,
-            ),
-        ));
-        surface = surface.child(track_row(item, &state, label.to_owned(), enabled));
+        });
+        surface = surface.child(item);
         y += ITEM_H;
     }
     overlay = overlay.child(surface);
@@ -303,24 +377,22 @@ fn render_sessions(
         cx.prevent_default();
         cx.stop_propagation();
     });
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    let mut surface = self::card(card);
     let hover = state.ui.get().terminal_menu_hover;
     for (index, tab) in all.iter().take(rows).enumerate() {
         let top = card.top + PAD + ITEM_H * index as f32;
         let row = UiRect::new(card.left + 1.0, top, card.right - 1.0, top + ITEM_H);
         let (id, pick_state, pick_tabs) = (tab.id, state.clone(), tabs.clone());
         surface = surface.child(
-            keyed_row(
+            menu_row(
                 row,
-                &ellipsize(&tab.label(), width - 40.0, theme::SMALL, 400),
-                tab.id == menu.target,
-                format!("terminal-session-row-{id}"),
+                Row {
+                    label: &ellipsize(&tab.label(), width - 40.0, theme::UI_SIZE, 400),
+                    key: format!("terminal-session-row-{id}"),
+                    enabled: true,
+                    mark: Some(tab.id == menu.target),
+                    current: false,
+                },
                 &state,
                 hover.as_deref(),
             )
@@ -382,13 +454,7 @@ fn render_more(
         cx.prevent_default();
         cx.stop_propagation();
     });
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    let mut surface = self::card(card);
     let rename_row = UiRect::new(
         card.left + 1.0,
         card.top + PAD,
@@ -413,12 +479,7 @@ fn render_more(
     );
     let hover = state.ui.get().terminal_menu_hover;
     let label_id = UiId::owned("terminal-more-rename");
-    let highlight = UiRect::new(
-        rename_row.left + ROW_INSET,
-        rename_row.top,
-        rename_row.right - ROW_INSET,
-        rename_row.bottom,
-    );
+    let highlight = row_highlight(rename_row);
     let rename_state = state.clone();
     let label_node = label_id.clone();
     let rename_label = Element::new(move |cx| {
@@ -434,13 +495,13 @@ fn render_more(
     })
     .child(text(
         UiRect::new(
-            label_rect.left + 10.0,
+            row_label_rect(rename_row).left,
             label_rect.top,
             label_rect.right,
             label_rect.bottom,
         ),
-        "  Rename Session",
-        theme::mono(theme::c().text, theme::SMALL),
+        "Rename Session",
+        row_text(true),
     ));
     let rename_label = track_row(rename_label, &state, MORE_RENAME.to_owned(), true);
     let purpose_state = state.clone();
@@ -480,16 +541,7 @@ fn render_more(
     // One highlight covers the whole row, button included.
     let row_hot = matches!(hover.as_deref(), Some(MORE_RENAME | MORE_PURPOSE));
     let rename_row_element = Element::new(move |cx| {
-        UiElement::panel(
-            cx.id,
-            highlight,
-            if row_hot {
-                VisualStyle::filled(theme::c().selection).radius(4.0)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .children(cx.children)
+        UiElement::panel(cx.id, highlight, row_style(row_hot, false)).children(cx.children)
     })
     .key("terminal-more-rename-row")
     .child(rename_label)
@@ -508,11 +560,21 @@ fn render_more(
         rename_row.bottom + ITEM_H,
     );
     surface = surface.child(
-        purpose_row(clear_row, "Clear Output", false, &state, hover.as_deref()).on_click(
-            move || {
-                clear_state.run(Command::ClearOutput(target));
+        menu_row(
+            clear_row,
+            Row {
+                label: "Clear Output",
+                key: "Clear Output".to_owned(),
+                enabled: true,
+                mark: None,
+                current: false,
             },
-        ),
+            &state,
+            hover.as_deref(),
+        )
+        .on_click(move || {
+            clear_state.run(Command::ClearOutput(target));
+        }),
     );
     overlay.child(surface)
 }
@@ -566,13 +628,7 @@ fn render_purpose(
         cx.prevent_default();
         cx.stop_propagation();
     });
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    let mut surface = self::card(card);
     let hover = state.ui.get().terminal_menu_hover;
     let mut y = card.top + PAD;
     for &purpose in PURPOSES {
@@ -580,10 +636,15 @@ fn render_purpose(
         let choose_tabs = tabs.clone();
         let choose_state = state.clone();
         surface = surface.child(
-            purpose_row(
+            menu_row(
                 row,
-                purpose,
-                current.as_deref() == Some(purpose),
+                Row {
+                    label: purpose,
+                    key: purpose.to_owned(),
+                    enabled: true,
+                    mark: Some(current.as_deref() == Some(purpose)),
+                    current: false,
+                },
                 &state,
                 hover.as_deref(),
             )
@@ -602,10 +663,15 @@ fn render_purpose(
     let clear_state = state.clone();
     let row = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
     surface = surface.child(
-        purpose_row(
+        menu_row(
             row,
-            "Automatic name",
-            current.is_none(),
+            Row {
+                label: "Automatic name",
+                key: "Automatic name".to_owned(),
+                enabled: true,
+                mark: Some(current.is_none()),
+                current: false,
+            },
             &state,
             hover.as_deref(),
         )
@@ -614,63 +680,4 @@ fn render_purpose(
         }),
     );
     overlay.child(surface)
-}
-
-fn purpose_row(
-    row: UiRect,
-    label: &str,
-    selected: bool,
-    state: &Binding,
-    hover: Option<&str>,
-) -> Element {
-    keyed_row(row, label, selected, label.to_owned(), state, hover)
-}
-
-/// A menu row with an explicit key, for rows whose labels can repeat. `hover` is
-/// the key of the row under the pointer.
-fn keyed_row(
-    row: UiRect,
-    label: &str,
-    selected: bool,
-    key: String,
-    state: &Binding,
-    hover: Option<&str>,
-) -> Element {
-    // The highlight stops short of the card's edges; the whole row stays clickable.
-    let highlight = UiRect::new(
-        row.left + ROW_INSET,
-        row.top,
-        row.right - ROW_INSET,
-        row.bottom,
-    );
-    let hovered = hover == Some(key.as_str());
-    // An explicit node id, so a row can be found by its key.
-    let node_id = UiId::owned(key.clone());
-    let element = Element::new(move |cx| {
-        UiElement::panel(
-            node_id.clone(),
-            highlight,
-            if hovered {
-                VisualStyle::filled(theme::c().selection).radius(4.0)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .hit_rect(row)
-        .children(cx.children)
-    })
-    .key(key.clone())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .semantics(Semantics::new(SemanticRole::Button).name(label))
-    .child(text(
-        UiRect::new(row.left + 10.0, row.top, row.right - 10.0, row.bottom),
-        if selected {
-            format!("✓ {label}")
-        } else {
-            format!("  {label}")
-        },
-        theme::mono(theme::c().text, theme::SMALL),
-    ));
-    track_row(element, state, key, true)
 }

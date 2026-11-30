@@ -574,6 +574,17 @@ mod tests {
             session.render_view(&view, viewport, UiScale::ONE);
         };
         assert_eq!(row_fill(&session, "Custom(2)"), None);
+        // Every terminal popup draws its rows in the same size.
+        let label_height = |session: &UiSession, label: &str| {
+            session
+                .tree()
+                .nodes()
+                .iter()
+                .find(|n| n.text.as_deref().is_some_and(|t| t.starts_with(label)))
+                .and_then(|n| n.text_style.as_ref())
+                .map(|style| style.height)
+        };
+        assert_eq!(label_height(&session, "Custom 2"), Some(theme::UI_SIZE));
         let unavailable = label_point(&session, "Custom 1");
         hover(&mut session, unavailable);
         assert_eq!(row_fill(&session, "Custom(1)"), None);
@@ -1826,6 +1837,16 @@ mod tests {
         };
         assert_eq!(hovered(&state), None);
         let rename = text_point(&session, "Rename Session");
+        for label in ["Rename Session", "Clear Output"] {
+            let height = session
+                .tree()
+                .nodes()
+                .iter()
+                .find(|n| n.text.as_deref().is_some_and(|t| t.trim_start() == label))
+                .and_then(|n| n.text_style.as_ref())
+                .map(|style| style.height);
+            assert_eq!(height, Some(theme::UI_SIZE), "{label}");
+        }
         move_to(&mut session, rename);
         assert_eq!(hovered(&state).as_deref(), Some("terminal-more-rename"));
         let purpose = named_point(&session, "Choose purpose");

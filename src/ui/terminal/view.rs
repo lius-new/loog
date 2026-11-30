@@ -9,6 +9,7 @@ use super::bindings::{
 use super::find;
 use super::header;
 use super::layout_binding::{FloatingTab, MapBinding, MapCommand};
+use super::menu;
 use super::state::TerminalTabMenuKind;
 use super::strip;
 
@@ -58,8 +59,6 @@ const BODY_PAD_X: f32 = 12.0;
 const BODY_PAD_RIGHT: f32 = 0.0;
 const BODY_PAD_Y: f32 = 6.0;
 const RESIZE_HIT_H: f32 = 8.0;
-const SHELL_MENU_W: f32 = 172.0;
-const SHELL_MENU_ROW_H: f32 = 28.0;
 
 /// Observe the whole window so leaving a session also hides its scrollbar.
 pub(crate) fn track_hover(
@@ -2071,7 +2070,7 @@ pub(crate) fn shell_menu(
     let frame = state.get();
     let options = frame.shell_options;
     let space = (bounds.bottom - instance_rect.bottom).max(instance_rect.top - bounds.top);
-    let visible = (((space - 12.0) / SHELL_MENU_ROW_H).floor() as usize)
+    let visible = (((space - 12.0) / menu::ITEM_H).floor() as usize)
         .clamp(1, 7)
         .min(options.len().max(1));
     let offset = state
@@ -2079,17 +2078,17 @@ pub(crate) fn shell_menu(
         .ui
         .terminal_shell_scroll
         .min(options.len().saturating_sub(visible));
-    let height = 8.0 + SHELL_MENU_ROW_H * options.len().min(visible).max(1) as f32;
+    let height = menu::PAD * 2.0 + menu::ITEM_H * options.len().min(visible).max(1) as f32;
     let top = if instance_rect.bottom + 4.0 + height <= bounds.bottom {
         instance_rect.bottom + 4.0
     } else {
         (instance_rect.top - 4.0 - height).max(bounds.top)
     };
-    let width = SHELL_MENU_W.min(bounds.width().max(0.0));
+    let width = menu::MENU_W.min(bounds.width().max(0.0));
     let left =
         (instance_rect.right - width).clamp(bounds.left, (bounds.right - width).max(bounds.left));
     let menu_rect = UiRect::new(left, top, left + width, top + height);
-    let mut menu = theme::bordered(menu_rect, theme::c().surface, theme::c().border, 4.0, 1.0);
+    let mut menu = menu::card(menu_rect);
     let scroll_state = state.clone();
     let max_offset = options.len().saturating_sub(visible);
     let dismiss_state = state.clone();
@@ -2117,80 +2116,52 @@ pub(crate) fn shell_menu(
         });
     for (index, option) in options.iter().skip(offset).take(visible).enumerate() {
         let shell = option.kind;
-        let top = menu_rect.top + 4.0 + index as f32 * SHELL_MENU_ROW_H;
+        let top = menu_rect.top + menu::PAD + index as f32 * menu::ITEM_H;
         let row = UiRect::new(
-            menu_rect.left + 4.0,
+            menu_rect.left + 1.0,
             top,
-            menu_rect.right - 4.0,
-            top + SHELL_MENU_ROW_H,
+            menu_rect.right - 1.0,
+            top + menu::ITEM_H,
         );
         let row_state = state.clone();
         let row_focus = focus.clone();
-        let selected = frame.ui.terminal_shell_selection == Some(shell);
         let available = option.available();
-        let row_key = format!("terminal-shell-{shell:?}");
-        let row_id = UiId::owned(row_key.clone());
-        // Hover is a small value that changes only with the row, not an interaction
-        // flag: a flag marks the owning component dirty and runs the whole terminal
-        // again for every row the pointer crosses.
-        let hovered = available && frame.ui.terminal_menu_hover.as_deref() == Some(&row_key);
-        let mut item = Element::new(move |cx| {
-            let style = if hovered {
-                VisualStyle::filled(theme::c().selection)
-            } else if selected {
-                VisualStyle::filled(theme::c().active_line)
-            } else {
-                VisualStyle::default()
-            };
-            UiElement::panel(row_id.clone(), row, style.radius(3.0)).children(cx.children)
-        })
-        .key(row_key.clone());
-        if option.available() {
-            item = item
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || {
-                    row_state.ui.update(|app| {
-                        app.terminal_shell_selection = Some(shell);
-                        app.terminal_shell_menu = false;
-                    });
-                    row_focus.focus();
-                });
-        }
-        let item = item.child(text(
-            UiRect::new(row.left + 8.0, row.top, row.right - 8.0, row.bottom),
-            ellipsize(
-                &format!(
-                    "{}{}",
-                    option.name,
-                    if option.available() {
-                        ""
-                    } else {
-                        " (unavailable)"
-                    }
-                ),
-                (row.width() - 16.0).max(0.0),
-                theme::UI_SIZE,
-                400,
+        let label = ellipsize(
+            &format!(
+                "{}{}",
+                option.name,
+                if available { "" } else { " (unavailable)" }
             ),
-            theme::mono(
-                if option.available() {
-                    theme::c().text
-                } else {
-                    theme::c().text_dim
-                },
-                theme::UI_SIZE,
-            ),
-        ));
-        // An interactive row takes the move itself; a disabled one only clears.
+            (row.width() - 20.0).max(0.0),
+            theme::UI_SIZE,
+            400,
+        );
+        let item = menu::menu_row(
+            row,
+            menu::Row {
+                label: &label,
+                key: format!("terminal-shell-{shell:?}"),
+                enabled: available,
+                mark: None,
+                current: frame.ui.terminal_shell_selection == Some(shell),
+            },
+            &state,
+            frame.ui.terminal_menu_hover.as_deref(),
+        );
         let item = if available {
-            super::menu::track_row(item, &state, row_key, true)
+            item.on_click(move || {
+                row_state.ui.update(|app| {
+                    app.terminal_shell_selection = Some(shell);
+                    app.terminal_shell_menu = false;
+                });
+                row_focus.focus();
+            })
         } else {
             item
         };
         menu = menu.child(item);
     }
-    super::menu::clear_hover_on_move(menu, &state)
+    menu::clear_hover_on_move(menu, &state)
 }
 
 pub(crate) fn terminal_cursor_rect(
