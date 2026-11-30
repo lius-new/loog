@@ -549,7 +549,50 @@ mod tests {
         assert_eq!(tabs.get().tabs().len(), 1);
         assert!(state.get().terminal.ui.terminal_shell_selection.is_none());
         assert!(state.get().terminal.ui.terminal_shell_menu);
-        state.update(|app| app.terminal.ui.terminal_shell_scroll = 9);
+        // Hovering an available row highlights it; an unavailable row stays plain.
+        let row_fill = |session: &UiSession, kind: &str| {
+            let id = UiId::owned(format!("terminal-shell-{kind}"));
+            session
+                .tree()
+                .nodes()
+                .iter()
+                .find(|n| n.id == id)
+                .unwrap_or_else(|| panic!("missing row {kind}"))
+                .style
+                .fill
+        };
+        assert_eq!(row_fill(&session, "Custom(2)"), None);
+        for hover_label in ["Custom 2", "Custom 1"] {
+            let point = label_point(&session, hover_label);
+            session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
+            session.render_view(&view, viewport, UiScale::ONE);
+            session.render_view(&view, viewport, UiScale::ONE);
+        }
+        assert_eq!(row_fill(&session, "Custom(1)"), None);
+        let point = label_point(&session, "Custom 2");
+        session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
+        session.render_view(&view, viewport, UiScale::ONE);
+        session.render_view(&view, viewport, UiScale::ONE);
+        assert_eq!(row_fill(&session, "Custom(2)"), Some(theme::c().selection));
+        // A press outside the menu closes it, and the chevron button toggles it
+        // shut instead of closing and reopening it.
+        click(
+            &mut session,
+            &context,
+            &view,
+            viewport,
+            Point::new(2.0, 2.0),
+        );
+        assert!(!state.get().terminal.ui.terminal_shell_menu);
+        let chevron = named_point(&session, "Choose shell");
+        click(&mut session, &context, &view, viewport, chevron);
+        assert!(state.get().terminal.ui.terminal_shell_menu);
+        click(&mut session, &context, &view, viewport, chevron);
+        assert!(!state.get().terminal.ui.terminal_shell_menu);
+        state.update(|app| {
+            app.terminal.ui.terminal_shell_menu = true;
+            app.terminal.ui.terminal_shell_scroll = 9;
+        });
         session.render_view(&view, viewport, UiScale::ONE);
         let point = label_point(&session, "Custom 10");
         click(&mut session, &context, &view, viewport, point);

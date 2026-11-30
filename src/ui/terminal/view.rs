@@ -2092,8 +2092,18 @@ pub(crate) fn shell_menu(
     let mut menu = theme::bordered(menu_rect, theme::c().surface, theme::c().border, 4.0, 1.0);
     let scroll_state = state.clone();
     let max_offset = options.len().saturating_sub(visible);
+    let dismiss_state = state.clone();
     menu = menu
         .event_policy(EventPolicy::INTERACTIVE)
+        // A press anywhere else closes the menu. The chevron button toggles it
+        // itself, so it is left out or its press would close and reopen it.
+        .on_outside_pointer(move |_, pointer, _| {
+            if !instance_rect.contains(pointer.point) {
+                dismiss_state
+                    .ui
+                    .update(|app| app.terminal_shell_menu = false);
+            }
+        })
         .on_wheel(move |cx, delta| {
             let step = delta.y.abs().ceil().max(1.0) as usize;
             scroll_state.ui.update(|app| {
@@ -2116,12 +2126,22 @@ pub(crate) fn shell_menu(
         );
         let row_state = state.clone();
         let row_focus = focus.clone();
-        let style = if frame.ui.terminal_shell_selection == Some(shell) {
-            VisualStyle::filled(theme::c().active_line)
-        } else {
-            VisualStyle::default()
-        };
-        let mut item = panel(row, style.radius(3.0)).key(format!("terminal-shell-{shell:?}"));
+        let selected = frame.ui.terminal_shell_selection == Some(shell);
+        let available = option.available();
+        let row_key = format!("terminal-shell-{shell:?}");
+        let row_id = UiId::owned(row_key.clone());
+        let mut item = Element::new(move |cx| {
+            let hovered = available && cx.context.interaction_flags(&row_id).hovered;
+            let style = if hovered {
+                VisualStyle::filled(theme::c().selection)
+            } else if selected {
+                VisualStyle::filled(theme::c().active_line)
+            } else {
+                VisualStyle::default()
+            };
+            UiElement::panel(row_id.clone(), row, style.radius(3.0)).children(cx.children)
+        })
+        .key(row_key);
         if option.available() {
             item = item
                 .event_policy(EventPolicy::INTERACTIVE)
