@@ -17,8 +17,11 @@ use lgui::core::{
     Semantics, Signal, UiElement, UiEventKind, UiEventPayload, UiFocusHandle, UiId, UiScale,
     WheelUnit, clip,
 };
-use lgui::prelude::{Color, Element, UiRect, VisualStyle, component, group, panel, text};
+use lgui::prelude::{
+    Color, Element, TextAlign, UiRect, VisualStyle, component, group, panel, text,
+};
 use lgui::services::ServicesContextExt;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::features::terminal::SessionId;
 use crate::features::terminal::{TerminalRun, TerminalSize};
@@ -1888,17 +1891,48 @@ pub(crate) fn render_screen(
                     UiRect::new(left, top, left + 100_000.0, top + terminal_line_h()),
                     style,
                 );
-                let text_rect = UiRect::new(
-                    left,
-                    top,
-                    left + measured.width().max(right - left) + 2.0,
-                    top + terminal_line_h(),
-                );
-                screen = screen.child(clip(run_rect, 0.0, 0.0).child(text(
-                    text_rect,
-                    run.text.clone(),
-                    style,
-                )));
+                if run_drifts_from_grid(measured.width(), run.columns, terminal_cell_width()) {
+                    // The font's glyphs do not advance by exactly one cell
+                    // (proportional face, fallback glyphs, hinting), so shaping
+                    // the run as one string would slide it away from the cursor
+                    // and from every later run. Pin each cell to its column.
+                    style.align = TextAlign::Center;
+                    let cell_width = terminal_cell_width();
+                    let mut cells = clip(run_rect, 0.0, 0.0);
+                    for (offset, columns, grapheme) in run_cells(run) {
+                        if grapheme.trim().is_empty() {
+                            continue;
+                        }
+                        let cell_left = left + f32::from(offset) * cell_width;
+                        let cell_right = cell_left + f32::from(columns) * cell_width;
+                        // Centered text in a roomy box stays centered on the cell
+                        // even when the glyph is wider than the cell.
+                        let room = cell_width * 2.0;
+                        cells = cells.child(text(
+                            UiRect::new(
+                                cell_left - room,
+                                top,
+                                cell_right + room,
+                                top + terminal_line_h(),
+                            ),
+                            grapheme.to_owned(),
+                            style,
+                        ));
+                    }
+                    screen = screen.child(cells);
+                } else {
+                    let text_rect = UiRect::new(
+                        left,
+                        top,
+                        left + measured.width().max(right - left) + 2.0,
+                        top + terminal_line_h(),
+                    );
+                    screen = screen.child(clip(run_rect, 0.0, 0.0).child(text(
+                        text_rect,
+                        run.text.clone(),
+                        style,
+                    )));
+                }
                 if run.style.underline {
                     screen = screen.child(panel(
                         UiRect::new(
@@ -1953,6 +1987,32 @@ pub(crate) fn render_screen(
     }
 
     clip(content, 0.0, 0.0).child(screen)
+}
+
+/// Drift, in pixels, a run may accumulate over its whole width before it is
+/// drawn cell by cell instead of as one shaped string.
+const GRID_DRIFT_TOLERANCE: f32 = 0.5;
+
+/// Whether shaping a run as one string lands its glyphs off the cell grid.
+/// Monospace faces measure exactly `columns * cell_width`; anything else
+/// (proportional fonts, fallback glyphs) does not.
+pub(crate) fn run_drifts_from_grid(natural_width: f32, columns: u16, cell_width: f32) -> bool {
+    (natural_width - f32::from(columns) * cell_width).abs() > GRID_DRIFT_TOLERANCE
+}
+
+/// The grid cells of a run as `(column offset, columns, grapheme)`. Wide
+/// characters are alone in their run, so one grapheme spans the run's columns;
+/// otherwise every grapheme is one cell.
+pub(crate) fn run_cells(run: &TerminalRun) -> Vec<(u16, u16, &str)> {
+    let graphemes: Vec<&str> = run.text.graphemes(true).collect();
+    if graphemes.len() == 1 {
+        return vec![(0, run.columns.max(1), graphemes[0])];
+    }
+    graphemes
+        .into_iter()
+        .enumerate()
+        .map(|(index, grapheme)| (index as u16, 1, grapheme))
+        .collect()
 }
 
 pub(crate) fn run_span(content: UiRect, run: &TerminalRun) -> (f32, f32) {

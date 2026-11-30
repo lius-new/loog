@@ -31,6 +31,59 @@ mod tests {
     }
 
     #[test]
+    fn only_runs_that_miss_the_grid_are_drawn_cell_by_cell() {
+        use lgui::text::{TextLayoutRequest, layout};
+        let context = lgui::application::ApplicationContext::empty(Default::default());
+        let _text = lgui::backend::install_text_environment(
+            &context,
+            lgui::render_skia::skia_text_system_handle(),
+        );
+        let prompt = r"PS D:\Documents\cprojects>";
+        let columns = prompt.chars().count() as u16;
+        let drifts = |family: &str| {
+            let font = fonts::FontSettings {
+                family: family.into(),
+                ..fonts::FontSettings::TERMINAL
+            };
+            fonts::set(&fonts::FontSettings::EDITOR, &font);
+            let metrics = fonts::terminal();
+            let mut request = TextLayoutRequest::single_line(
+                prompt,
+                UiRect::new(0.0, 0.0, 100_000.0, metrics.line_h),
+                metrics.size,
+                metrics.weight,
+            );
+            request.font_families = metrics.families;
+            let width = layout(&request).unwrap().width;
+            run_drifts_from_grid(width, columns, metrics.char_w)
+        };
+        assert!(!drifts("Cascadia Mono"));
+        assert!(!drifts("Consolas"));
+        // Agency FB is a narrow proportional face; skip where it is missing.
+        if crate::ui::font_catalog::is_installed("Agency FB") {
+            assert!(drifts("Agency FB"));
+        }
+        fonts::set(&fonts::FontSettings::EDITOR, &fonts::FontSettings::TERMINAL);
+    }
+
+    #[test]
+    fn runs_split_into_grid_cells_with_wide_characters_spanning_two_columns() {
+        let run = |columns, text: &str| TerminalRun {
+            start_col: 3,
+            columns,
+            text: text.to_owned(),
+            style: Default::default(),
+        };
+        assert_eq!(
+            run_cells(&run(4, "a e\u{301}b")),
+            vec![(0, 1, "a"), (1, 1, " "), (2, 1, "e\u{301}"), (3, 1, "b")]
+        );
+        assert_eq!(run_cells(&run(2, "中")), vec![(0, 2, "中")]);
+        assert_eq!(run_cells(&run(1, "x")), vec![(0, 1, "x")]);
+        assert!(run_cells(&run(0, "")).is_empty());
+    }
+
+    #[test]
     fn selection_drag_scrolls_only_outside_the_screen_and_speeds_up_with_distance() {
         let content = UiRect::new(10.0, 100.0, 400.0, 300.0);
         let line = terminal_line_h();
