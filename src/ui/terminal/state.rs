@@ -107,6 +107,11 @@ pub struct TerminalUiState {
     pub terminal_focused: bool,
     pub pressed_keys: super::keys::PressedKeys,
     pub terminal_shell_menu: bool,
+    /// Key of the menu row under the pointer, for whichever terminal menu is open.
+    /// It is a small value changed only when the row changes, not an interaction
+    /// flag: a flag change marks the owning component dirty and so runs every
+    /// component inside it again.
+    pub terminal_menu_hover: Option<String>,
     pub terminal_shell_scroll: usize,
     pub terminal_shell_selection: Option<crate::features::terminal::ShellKind>,
     pub terminal_workspace_root: Option<std::path::PathBuf>,

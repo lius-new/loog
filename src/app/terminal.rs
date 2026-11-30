@@ -765,6 +765,7 @@ pub(crate) fn shell_menu(state: &AppContext, tabs: &TerminalStore, id: SessionId
     }
     state.update(|app| {
         app.terminal.ui.terminal_shell_menu = !app.terminal.ui.terminal_shell_menu;
+        app.terminal.ui.terminal_menu_hover = None;
         if app.terminal.ui.terminal_shell_menu {
             app.terminal.ui.terminal_shell_scroll = 0;
             app.refresh_shells();

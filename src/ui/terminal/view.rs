@@ -2130,8 +2130,11 @@ pub(crate) fn shell_menu(
         let available = option.available();
         let row_key = format!("terminal-shell-{shell:?}");
         let row_id = UiId::owned(row_key.clone());
+        // Hover is a small value that changes only with the row, not an interaction
+        // flag: a flag marks the owning component dirty and runs the whole terminal
+        // again for every row the pointer crosses.
+        let hovered = available && frame.ui.terminal_menu_hover.as_deref() == Some(&row_key);
         let mut item = Element::new(move |cx| {
-            let hovered = available && cx.context.interaction_flags(&row_id).hovered;
             let style = if hovered {
                 VisualStyle::filled(theme::c().selection)
             } else if selected {
@@ -2141,7 +2144,7 @@ pub(crate) fn shell_menu(
             };
             UiElement::panel(row_id.clone(), row, style.radius(3.0)).children(cx.children)
         })
-        .key(row_key);
+        .key(row_key.clone());
         if option.available() {
             item = item
                 .event_policy(EventPolicy::INTERACTIVE)
@@ -2179,9 +2182,15 @@ pub(crate) fn shell_menu(
                 theme::UI_SIZE,
             ),
         ));
+        // An interactive row takes the move itself; a disabled one only clears.
+        let item = if available {
+            super::menu::track_row(item, &state, row_key, true)
+        } else {
+            item
+        };
         menu = menu.child(item);
     }
-    menu
+    super::menu::clear_hover_on_move(menu, &state)
 }
 
 pub(crate) fn terminal_cursor_rect(

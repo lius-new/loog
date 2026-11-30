@@ -561,18 +561,38 @@ mod tests {
                 .style
                 .fill
         };
+        let hover = |session: &mut UiSession, point: Point| {
+            let events = session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
+            dispatch_runtime_output(
+                events,
+                &context,
+                &lgui::window::WindowId::new("shell-menu-test"),
+                |action| session.handle_default_action(action),
+                |_| {},
+            );
+            // One render is enough: the highlight must not wait for a second frame.
+            session.render_view(&view, viewport, UiScale::ONE);
+        };
         assert_eq!(row_fill(&session, "Custom(2)"), None);
-        for hover_label in ["Custom 2", "Custom 1"] {
-            let point = label_point(&session, hover_label);
-            session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
-            session.render_view(&view, viewport, UiScale::ONE);
-            session.render_view(&view, viewport, UiScale::ONE);
-        }
+        let unavailable = label_point(&session, "Custom 1");
+        hover(&mut session, unavailable);
         assert_eq!(row_fill(&session, "Custom(1)"), None);
-        let point = label_point(&session, "Custom 2");
-        session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
-        session.render_view(&view, viewport, UiScale::ONE);
-        session.render_view(&view, viewport, UiScale::ONE);
+        let available = label_point(&session, "Custom 2");
+        hover(&mut session, available);
+        assert_eq!(row_fill(&session, "Custom(2)"), Some(theme::c().selection));
+        assert_eq!(
+            state.get().terminal.ui.terminal_menu_hover.as_deref(),
+            Some("terminal-shell-Custom(2)")
+        );
+        // Moving within the same row changes no state, so nothing is re-rendered for it.
+        let before = state.get().terminal.ui.terminal_menu_hover.clone();
+        hover(&mut session, Point::new(available.x + 1.0, available.y));
+        assert_eq!(state.get().terminal.ui.terminal_menu_hover, before);
+        // Moving onto a row that cannot be chosen drops the highlight.
+        hover(&mut session, unavailable);
+        assert_eq!(row_fill(&session, "Custom(2)"), None);
+        assert!(state.get().terminal.ui.terminal_menu_hover.is_none());
+        hover(&mut session, available);
         assert_eq!(row_fill(&session, "Custom(2)"), Some(theme::c().selection));
         // A press outside the menu closes it, and the chevron button toggles it
         // shut instead of closing and reopening it.
@@ -1798,6 +1818,50 @@ mod tests {
             (menu.kind, menu.target),
             (TerminalTabMenuKind::More, target)
         );
+
+        // Rows follow the pointer through one small hover value, not interaction flags.
+        let hovered = |state: &AppContext| state.get().terminal.ui.terminal_menu_hover;
+        let move_to = |session: &mut UiSession, point: Point| {
+            send(session, InputEvent::PointerMove(PointerData::mouse(point)));
+        };
+        assert_eq!(hovered(&state), None);
+        let rename = text_point(&session, "Rename Session");
+        move_to(&mut session, rename);
+        assert_eq!(hovered(&state).as_deref(), Some("terminal-more-rename"));
+        let purpose = named_point(&session, "Choose purpose");
+        move_to(&mut session, purpose);
+        assert_eq!(hovered(&state).as_deref(), Some("terminal-purpose-button"));
+        let clear = text_point(&session, "Clear Output");
+        move_to(&mut session, clear);
+        assert_eq!(hovered(&state).as_deref(), Some("Clear Output"));
+        // Over the menu's backdrop nothing is highlighted.
+        move_to(&mut session, Point::new(5.0, 290.0));
+        assert_eq!(hovered(&state), None);
+        // The tab's own menu: a usable row is highlighted, a disabled one is not.
+        state.update(|app| {
+            app.terminal.ui.terminal_tab_context_menu =
+                Some(crate::ui::terminal::state::TerminalTabContextMenuState {
+                    target,
+                    position: (100.0, 100.0),
+                    kind: TerminalTabMenuKind::Actions,
+                });
+        });
+        session.render_view(&view, viewport, UiScale::ONE);
+        let split = text_point(&session, "Split Horizontally");
+        move_to(&mut session, split);
+        assert_eq!(hovered(&state).as_deref(), Some("Split Horizontally"));
+        let others = text_point(&session, "Close Others");
+        move_to(&mut session, others);
+        assert_eq!(hovered(&state), None);
+        state.update(|app| {
+            app.terminal.ui.terminal_tab_context_menu =
+                Some(crate::ui::terminal::state::TerminalTabContextMenuState {
+                    target,
+                    position: (700.0, 28.0),
+                    kind: TerminalTabMenuKind::More,
+                });
+        });
+        session.render_view(&view, viewport, UiScale::ONE);
 
         // The icon at the end of "Rename Session" opens the purpose presets.
         let purpose_button = named_point(&session, "Choose purpose");

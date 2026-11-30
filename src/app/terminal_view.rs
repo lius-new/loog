@@ -192,6 +192,7 @@ fn open_menu(
     app.explorer.ui.menu_target = None;
     app.editor.tabs.tab_context_menu = None;
     app.terminal.ui.terminal_shell_menu = false;
+    app.terminal.ui.terminal_menu_hover = None;
     app.terminal.ui.terminal_tab_context_menu =
         Some(crate::ui::terminal::state::TerminalTabContextMenuState {
             target,
