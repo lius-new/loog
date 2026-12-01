@@ -392,6 +392,38 @@ mod tests {
     }
 
     #[test]
+    fn a_file_preview_is_not_an_editor_so_the_editors_shortcuts_do_not_reach_for_it() {
+        use crate::app::workspace::{OpenMode, PreparedTextFile};
+        use crate::domain::document::DiskState;
+        use crate::domain::preview::Owner;
+        let path = std::path::PathBuf::from("table.csv");
+        let mut app = AppState::new();
+        app.workspace.open_prepared_text(
+            PreparedTextFile::with_disk_state(path, String::new(), DiskState::from_contents(""))
+                .with_preview(
+                    None,
+                    Owner {
+                        id: "example.table".into(),
+                        digest: "digest".into(),
+                    },
+                ),
+            OpenMode::Permanent,
+        );
+        app.editor.focused = true;
+        assert_eq!(
+            app.main_surface(),
+            crate::app::state::MainSurface::FilePreview
+        );
+        let s = secondary();
+        // Copy, select all, cut and paste are the preview's own to handle.
+        for key in ["c", "a", "x", "v", "z"] {
+            assert_eq!(action(&app, character(key, s)), None, "{key}");
+        }
+        // The application's own shortcuts still work.
+        assert_eq!(action(&app, character("b", s)), Some(Action::ToggleDrawer));
+    }
+
+    #[test]
     fn font_size_shortcuts_reach_the_markdown_preview() {
         let mut app = AppState::new();
         app.workspace.open_path("a.md".into(), "# Title\n".into());

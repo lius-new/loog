@@ -63,16 +63,18 @@ it. The remaining messages carry no extra bytes.
 | `key` | `key` (character or named key), `ctrl`, `shift`, `alt`, `meta` |
 | `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
 | `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
+| `paste` | `text`, the system clipboard's text cut to the length the last reply asked for; sent once, right after a reply with `paste` |
 
-Protocol 2 also includes `protocol: 2`, `ticks: true` and `copy: true` on the
-opening message. A worker that sees `ticks` may ask for a `tick`, and one that
-sees `copy` may ask for text to be copied. An older host omits them, and the
-worker must then work without.
+Protocol 2 also includes `protocol: 2`, `ticks: true`, `copy: true` and `paste: true` on the
+opening message. A worker that sees `ticks` may ask for a `tick`, one that sees `copy` may ask for
+text to be copied, and one that sees `paste` may ask for the clipboard's text. An older host omits
+them, and the worker must then work without.
 
-While a preview is the active surface, Loog sends Ctrl or Cmd with `+`, `=`,
-`-`, `0`, `C` and `A` to the preview as `key` messages instead of changing the
-editor font size or acting on the editor.
-
+A preview is not an editor. While one is shown, the editor's shortcuts (copy, cut, paste, select
+all, undo and the rest) and the shortcuts that change the editor or terminal font do not apply, so
+those keys reach the preview as `key` messages and it decides what they mean. The application's own
+shortcuts, such as the drawer, the palette and the tabs, still work. The preview reads the clipboard
+and writes to it itself through `paste` and `copy`; it does not depend on any particular key.
 A primary-button press in a preview is followed until it is released. While it
 lasts, pointer moves and the release reach the preview wherever the pointer is,
 including outside the preview and the window, as coordinates that are negative
@@ -112,6 +114,11 @@ A protocol 2 reply header may carry `copy`, a byte count up to 16 MiB. That many
 bytes of UTF-8 text follow the pixels (after them, or after the header when
 there are none), and Loog puts the text on the system clipboard. Loog does not
 report whether the clipboard accepted it.
+
+A protocol 2 reply header may also carry `paste`, a number of characters from 1 to 8192. Loog then
+reads the system clipboard and sends one `paste` event with its text, cut to that length, as the
+next event; an empty or unreadable clipboard gives an empty text. A worker that handles the `key`
+messages of a paste shortcut asks this way, so the application needs to know no shortcut.
 
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames

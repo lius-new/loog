@@ -65,18 +65,15 @@ pub fn attach(root: Element, env: KeyEnv) -> Element {
     })
 }
 
-/// An extension preview draws and selects its own content, so the zoom, copy and
-/// select-all shortcuts mean its own there. The keymap leaves them to the preview,
-/// which receives them as ordinary key events.
-fn leaves_key_to_preview(app: &AppState, event: &KeyboardEvent) -> bool {
-    use lgui::core::LogicalKey;
-    app.main_surface() == crate::app::state::MainSurface::FilePreview
-        && (event.modifiers.ctrl() || event.modifiers.meta())
-        && !event.modifiers.alt()
-        && matches!(&event.key, LogicalKey::Character(key)
-            if matches!(key.to_ascii_lowercase().as_str(), "+" | "=" | "-" | "0" | "c" | "a"))
+/// Actions that change the font of the focused editor or terminal. A file preview is neither,
+/// and draws its own content, so there they are not performed: the key is left to the
+/// preview, which receives it as an ordinary key event and may use it for its own zoom.
+fn acts_on_editor_font(action: Action) -> bool {
+    matches!(
+        action,
+        Action::IncreaseFontSize | Action::DecreaseFontSize | Action::ResetFontSize
+    )
 }
-
 /// Resolve one key-down event. Returns whether the keymap consumed it.
 pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     if crate::ui::explorer::confirm::visible(&env.state.get().explorer) {
@@ -98,9 +95,6 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     }
     if crate::app::image_preview::key(&env.state, event) {
         return true;
-    }
-    if leaves_key_to_preview(&env.state.get(), event) {
-        return false;
     }
     if event.is_composing {
         return false;
@@ -351,6 +345,11 @@ pub fn perform(env: &KeyEnv, action: Action) -> bool {
 }
 
 fn perform_action(env: &KeyEnv, action: Action) -> bool {
+    if acts_on_editor_font(action)
+        && env.state.get().main_surface() == crate::app::state::MainSurface::FilePreview
+    {
+        return false;
+    }
     if let Some(done) = crate::app::language_ui::keys::perform(env, action) {
         return done;
     }
@@ -939,4 +938,28 @@ fn change_trust(env: &KeyEnv, trust: bool) {
         return;
     };
     crate::app::trust_prompt::decide(&env.state, &root, trust);
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_font_size_of_the_editor_or_terminal_is_left_to_a_preview() {
+        for action in [
+            Action::IncreaseFontSize,
+            Action::DecreaseFontSize,
+            Action::ResetFontSize,
+        ] {
+            assert!(acts_on_editor_font(action));
+        }
+        // Everything else keeps working over a preview: the drawer, the palette, the tabs.
+        for action in [
+            Action::ToggleDrawer,
+            Action::OpenCommandPalette,
+            Action::CloseActiveItem,
+        ] {
+            assert!(!acts_on_editor_font(action));
+        }
+    }
 }

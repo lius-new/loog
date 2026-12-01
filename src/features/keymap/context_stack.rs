@@ -168,6 +168,10 @@ pub fn context_stack(app: &ContextFacts) -> Vec<KeyContext> {
         stack.push(KeyContext::new("Markdown"));
     } else if app.surface == "diff" && app.editor {
         stack.push(KeyContext::new("Diff"));
+    } else if app.surface == "preview" && app.editor {
+        // An extension's preview is not an editor, so the editor's shortcuts do not apply:
+        // the preview gets those keys itself.
+        stack.push(KeyContext::new("Preview"));
     } else if app.editor {
         stack.push(editor_context(app));
         if app.vim_active {

@@ -88,6 +88,9 @@ pub(crate) struct Reply {
     pub wake: Option<std::time::Duration>,
     /// Text for the system clipboard.
     pub copy: Option<String>,
+    /// Ask for the clipboard's text, as many characters of it as this: the next event is a
+    /// paste.
+    pub paste: Option<u32>,
 }
 
 /// The keyboard modifiers held while a pointer event happens.
@@ -125,4 +128,6 @@ pub(crate) enum Event {
     UiClick(String),
     /// The `wake` delay of the last reply elapsed without another event.
     Tick,
+    /// Text from the system clipboard, for a view that takes text and was asked to paste.
+    Paste(String),
 }

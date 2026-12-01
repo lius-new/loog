@@ -15,6 +15,7 @@ const POLL: Duration = Duration::from_millis(40);
 const REPLY_HEADER_LIMIT: usize = 16 * 1024;
 const MAX_WAKE_MS: u32 = 5000;
 const MAX_COPY: u32 = 16 * 1024 * 1024;
+const MAX_PASTE: u32 = 8192;
 
 pub(crate) struct Renderer {
     pub tool: tasks::Spec,
@@ -157,6 +158,7 @@ fn run(
             );
             let mut needs_frame = true;
             let mut wake_at: Option<Instant>;
+            let mut paste_wanted: Option<u32>;
             while !stopped.load(Ordering::Relaxed) {
                 write
                     .try_send(request)
@@ -174,6 +176,7 @@ fn run(
                                 .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
                         {
                             wake_at = reply.wake.map(|wake| Instant::now() + wake);
+                            paste_wanted = reply.paste;
                             if reply.frame.is_some() || reply.status.is_some() {
                                 publish(Ok(reply));
                             }
@@ -195,6 +198,14 @@ fn run(
                 let event = loop {
                     if stopped.load(Ordering::Relaxed) {
                         return Ok(());
+                    }
+                    // The view asked for the clipboard; whatever it holds, the answer is the next event.
+                    if let Some(limit) = paste_wanted.take() {
+                        let text = lgui::services::clipboard::read_text()
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default();
+                        break Event::Paste(text.chars().take(limit as usize).collect());
                     }
                     match events.try_recv() {
                         Ok(event) => break event,
@@ -254,6 +265,8 @@ struct ReplyHeader {
     wake: Option<u32>,
     /// Bytes of UTF-8 text for the clipboard, which follow the pixels.
     copy: Option<u32>,
+    /// Characters of the clipboard's text the view wants, 1 to 8192.
+    paste: Option<u32>,
 }
 
 fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str> {
@@ -273,6 +286,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             status: None,
             wake: None,
             copy: None,
+            paste: None,
         }
     } else {
         let length = length as usize;
@@ -298,6 +312,12 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
         width: header.width,
         height: header.height,
     };
+    if header
+        .paste
+        .is_some_and(|paste| !(1..=MAX_PASTE).contains(&paste))
+    {
+        return Err("The preview extension asked for an invalid amount of pasted text.");
+    }
     if header.copy.is_some_and(|copy| copy > MAX_COPY) {
         return Err("The preview extension returned too much text to copy.");
     }
@@ -321,6 +341,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             .wake
             .map(|wake| Duration::from_millis(u64::from(wake))),
         copy,
+        paste: header.paste,
     })
 }
 
@@ -394,6 +415,23 @@ mod tests {
                 .copy,
             None
         );
+    }
+
+    #[test]
+    fn a_reply_may_ask_for_the_clipboard_text_up_to_a_limit() {
+        let packet = |paste: Option<u32>| {
+            let bytes = serde_json::json!({"width": 0, "height": 0, "paste": paste}).to_string();
+            [
+                (bytes.len() as u32).to_le_bytes().as_slice(),
+                bytes.as_bytes(),
+            ]
+            .concat()
+        };
+        let ask = |value| read_reply(&mut packet(value).as_slice(), 2);
+        assert_eq!(ask(None).unwrap().paste, None);
+        assert_eq!(ask(Some(128)).unwrap().paste, Some(128));
+        assert!(ask(Some(0)).is_err());
+        assert!(ask(Some(MAX_PASTE + 1)).is_err());
     }
 
     #[test]

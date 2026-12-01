@@ -13,6 +13,8 @@ pub(crate) fn open(viewport: Viewport, length: usize, protocol: u32) -> Vec<u8> 
         request["ticks"] = json!(true);
         // Tells the worker that a reply may carry text for the system clipboard.
         request["copy"] = json!(true);
+        // Tells the worker that a reply may ask for the clipboard's text.
+        request["paste"] = json!(true);
     }
     packet(request)
 }
@@ -64,6 +66,7 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
         }
         Event::UiClick(id) => json!({"kind": "ui", "id": id, "event": "click"}),
         Event::Tick => json!({"kind": "tick"}),
+        Event::Paste(text) => json!({"kind": "paste", "text": text}),
     })
 }
 
@@ -95,8 +98,19 @@ mod tests {
         assert_eq!(body(&open(viewport, 3, 2))["ticks"], json!(true));
         assert_eq!(body(&open(viewport, 3, 2))["copy"], json!(true));
         assert!(body(&open(viewport, 3, 1)).get("ticks").is_none());
+        assert_eq!(body(&open(viewport, 3, 2))["paste"], json!(true));
         assert!(body(&open(viewport, 3, 1)).get("copy").is_none());
+        assert!(body(&open(viewport, 3, 1)).get("paste").is_none());
         assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
+        assert_eq!(
+            body(&event(Event::Paste(
+                "a \"b\"
+"
+                .into()
+            ))),
+            json!({"kind": "paste", "text": "a \"b\"
+"})
+        );
     }
 
     #[test]
