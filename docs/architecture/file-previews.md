@@ -13,10 +13,17 @@ extension ends the process.
 ## Registration
 
 An installed extension registers `contributes.previews`. Each entry has a
-`protocol` of `1`, a list of lowercase file suffixes, a `program` rooted at
+`protocol` of `1` or `2`, a list of lowercase file suffixes, a `program` rooted at
 `${extension}/` or a declared `${runtime.<name>}/` dependency, and optional
 fixed `args`. The package declares `process.execute-tool`. Loog resolves the
 program with its existing package permission and runtime rules.
+
+Protocol 2 allows a preview session to contribute native status bar nodes. The
+session owns their text, icons and behavior. Loog uses its general extension UI
+renderer and mounts the active view's contribution at `statusbar.right`.
+Switching views selects the new view's nodes, including when two views preview
+the same file. Closing a view, failing its session or disabling its extension
+removes its nodes. Declaring the contribution starts no extra process.
 
 ## Requests
 
@@ -31,6 +38,9 @@ it. The remaining messages carry no extra bytes.
 | `pointer` | `x`, `y`, `phase` (`down`, `up`, `move`), optional `button` (`primary`, `secondary`, `middle`) |
 | `wheel` | `x` and `y` deltas |
 | `key` | `key` (character or named key), `ctrl`, `shift`, `alt`, `meta` |
+| `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
+
+Protocol 2 also includes `protocol: 2` on the opening message.
 
 Viewport dimensions and pointer coordinates use physical framebuffer pixels.
 The host sends viewport dimensions between 1 and 2048 per edge. A file
@@ -38,11 +48,23 @@ snapshot is at most 64 MiB. The host may coalesce pointer motion.
 
 ## Replies
 
-For each request, write two little-endian unsigned 32-bit integers for width
+For protocol 1, write two little-endian unsigned 32-bit integers for width
 and height, followed by exactly `width * height * 4` premultiplied BGRA bytes,
 in row order from top to bottom. Respond to `open` and `resize` with a frame
 matching the requested viewport. To acknowledge an input that did not change
 the view, return eight zero bytes.
+
+For protocol 2, write a little-endian unsigned 32-bit JSON byte length followed
+by a UTF-8 object containing `width`, `height` and optional `status`. Append the
+same BGRA pixels when the dimensions are nonzero. Both dimensions must be zero
+to omit the frame. The first reply and each resize still require a frame.
+Omit `status` to leave the previous publication in place. A `status` object has
+a `gap` in logical pixels and an `items` list, which can be empty to clear the
+publication. An item provides a session-local `id`, a `kind` of `text`,
+`button` or `icon`, and optional `text`, `label`, `icon` and `width`.
+The JSON header is limited to 16 KiB and the list to 16 items. Loog routes
+button events only to the current owner. The worker decides whether the click
+updates the UI, the frame, or both.
 
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames

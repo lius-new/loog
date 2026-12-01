@@ -1,6 +1,6 @@
 //! Chrome composition: views receive only their relevant frames and commands.
 use crate::app::context::AppContext;
-use crate::app::state::AppState;
+use crate::app::state::{AppState, MainSurface};
 use crate::app::terminal_binding::TerminalStore;
 use crate::features::keymap::action::Action;
 use crate::ui::chrome::{
@@ -357,7 +357,8 @@ pub fn status_binding(state: &AppContext) -> crate::ui::chrome::StatusBinding {
                         .active_editor()
                         .map(|editor| editor.line_col()),
                     is_diff: app.workspace.is_diff(id),
-                    is_file: app.workspace.is_file(id),
+                    show_language_badge: app.main_surface() != MainSurface::FilePreview
+                        && (app.workspace.is_file(id) || app.workspace.is_diff(id)),
                 }),
             }
         },

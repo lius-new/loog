@@ -169,11 +169,16 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
         // Auto-sized text occupies its shaped advance. Paragraph paint bounds get
         // separate slack below, so avoiding line wrapping does not add layout gaps.
         let auto_text = p.kind == Kind::Text && p.width.is_none() && !external.is_empty();
+        let compact_button = p.kind == Kind::Button && node.children.is_empty() && p.padding == 0.0;
         let width = p.width.or(match p.kind {
             Kind::TextInput => Some(120.0),
             Kind::Icon => Some(16.0),
             Kind::Text if !external.is_empty() => {
                 Some(crate::ui::tabs::measure(&external, theme::SMALL, 400))
+            }
+            Kind::Button if compact_button && p.icon.is_some() => Some(22.0),
+            Kind::Button if compact_button && !external.is_empty() => {
+                Some(crate::ui::tabs::measure(&external, theme::SMALL, 400) + 12.0)
             }
             _ => None,
         });
@@ -203,6 +208,31 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                 )
             }
             Kind::Text => text(rect, external.clone(), style),
+            Kind::Button if compact_button => {
+                let mut button = Element::new(move |cx| {
+                    let hovered = cx.context.interaction_flags(&cx.id).hovered;
+                    let style = if hovered {
+                        VisualStyle::filled(theme::c().active_line).radius(4.0)
+                    } else {
+                        panel_style
+                    };
+                    UiElement::button(cx.id, rect, style).children(cx.children)
+                });
+                if let Some(icon) = p.icon.clone() {
+                    let size = 12.0_f32.min(rect.width()).min(height);
+                    let left = (rect.width() - size) / 2.0;
+                    let top = (height - size) / 2.0;
+                    let icon_rect = UiRect::new(left, top, left + size, top + size);
+                    let tint = p.foreground.map(Color).unwrap_or(theme::c().text_muted);
+                    button = button.child(Element::new(move |cx| {
+                        UiElement::icon(cx.id, icon_rect, icon.clone())
+                            .icon_style(IconStyle::new(tint))
+                    }));
+                } else if !external.is_empty() {
+                    button = button.child(text(rect, external.clone(), style.centered()));
+                }
+                button
+            }
             Kind::Icon => {
                 let icon = p.icon.clone().unwrap_or_else(|| Arc::from(""));
                 Element::new(move |cx: ElementRenderCx<'_, '_, '_>| {
@@ -309,6 +339,9 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                 _ => SemanticRole::Group,
             };
             let mut semantics = Semantics::new(role);
+            if p.kind == Kind::Button {
+                semantics = semantics.action(SemanticAction::Click);
+            }
             if let Some(label) = p
                 .label
                 .clone()
@@ -1120,6 +1153,86 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn compact_button_paints_the_whole_centered_label_at_fractional_scales() {
+        use lgui::application::{AppView, ApplicationContext};
+        use lgui::assets::RenderResources;
+        use lgui::render_skia::SkiaSoftwareSurface;
+        use lgui::renderer::{FrameInfo, FrameReason};
+        use lgui::session::UiSession;
+
+        let rect = UiRect::new(0.0, 0.0, 200.0, 24.0);
+        let context = ApplicationContext::empty(Default::default());
+        let _fonts = lgui::backend::install_text_environment(
+            &context,
+            lgui::render_skia::skia_text_system_handle(),
+        );
+        for label in ["85%", "100%", "400%"] {
+            let mut button = (*node(Kind::Button)).clone();
+            button.properties.text = Some(label.into());
+            button.properties.width = Some(40.0);
+            button.properties.height = Some(24.0);
+            button.properties.padding = 0.0;
+            button.properties.background = None;
+            button.properties.foreground = Some(0xffffffff);
+            let button = Arc::new(button);
+            let id = button.origin.public_id();
+            let actual: AppView =
+                Arc::new(move |_| group(rect).child(render(button.clone(), Arc::new(|_, _| {}))));
+            let reference: AppView = Arc::new(move |_| {
+                group(rect).child(text(
+                    UiRect::new(-60.0, 0.0, 100.0, 24.0),
+                    label,
+                    theme::mono(Color::WHITE, theme::SMALL).centered(),
+                ))
+            });
+            for factor in [1.0, 1.25, 1.5, 2.0] {
+                let scale = UiScale::new(factor);
+                let bounds =
+                    PhysicalRect::new(0, 0, (200.0 * factor) as i32, (24.0 * factor) as i32);
+                let damage = [bounds];
+                let frame = FrameInfo::new(bounds, &damage, scale, FrameReason::SceneChange, true);
+                let mut actual_session = UiSession::new();
+                let picture = actual_session.render_view(&actual, rect, scale);
+                assert_eq!(
+                    actual_session
+                        .tree()
+                        .public_node(&id)
+                        .unwrap()
+                        .bounds
+                        .width(),
+                    40.0
+                );
+                let mut expected_session = UiSession::new();
+                let expected = expected_session.render_view(&reference, rect, scale);
+                let mut actual_pixels = SkiaSoftwareSurface::new_opaque(1 << 20);
+                let mut expected_pixels = SkiaSoftwareSurface::new_opaque(1 << 20);
+                lgui::assets::backend::with_render_resources(
+                    &context,
+                    RenderResources::new(),
+                    || {
+                        actual_pixels
+                            .draw(&picture.scene.project_to_physical(scale), &frame)
+                            .unwrap();
+                        expected_pixels
+                            .draw(&expected.scene.project_to_physical(scale), &frame)
+                            .unwrap();
+                    },
+                );
+                assert!(
+                    expected_pixels
+                        .pixels()
+                        .chunks_exact(4)
+                        .any(|pixel| pixel[0] != 0)
+                );
+                assert!(
+                    actual_pixels.pixels() == expected_pixels.pixels(),
+                    "{label} at scale {factor} differs from the full centered label"
+                );
+            }
+        }
+    }
+
     #[test]
     fn auto_text_slack_keeps_a_ten_pixel_gap_without_clipping_words() {
         use lgui::assets::RenderResources;

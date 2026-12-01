@@ -1,6 +1,6 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
-use super::tasks::{self, Spec};
-use crate::domain::preview::{Event, Frame, Viewport};
+use super::tasks;
+use crate::domain::preview::{Event, Frame, Reply, Status, Viewport};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
 use std::io::{self, Read, Write};
@@ -12,6 +12,12 @@ use std::time::{Duration, Instant};
 pub(crate) const INPUT_LIMIT: u64 = 64 * 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(40);
+const REPLY_HEADER_LIMIT: usize = 16 * 1024;
+
+pub(crate) struct Renderer {
+    pub tool: tasks::Spec,
+    pub protocol: u32,
+}
 
 pub(crate) struct Session {
     events: mpsc::SyncSender<Event>,
@@ -21,10 +27,10 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn start(
-        spec: Spec,
+        renderer: Renderer,
         input: impl FnOnce() -> Result<Arc<Vec<u8>>, String> + Send + 'static,
         viewport: Viewport,
-        publish: impl Fn(Result<Frame, String>) + Send + 'static,
+        publish: impl Fn(Result<Reply, String>) + Send + 'static,
     ) -> Result<Self, String> {
         if viewport.byte_len().is_none() {
             return Err("The preview surface exceeds its size limit.".into());
@@ -49,7 +55,7 @@ impl Session {
                         return Err("The file exceeds the 64 MiB preview limit.".into());
                     }
                     run(
-                        &spec,
+                        &renderer,
                         bytes,
                         viewport,
                         receive,
@@ -93,15 +99,15 @@ impl Drop for Session {
 type Outbound = (Vec<u8>, Option<Arc<Vec<u8>>>);
 
 fn run(
-    spec: &Spec,
+    renderer: &Renderer,
     bytes: Arc<Vec<u8>>,
     mut viewport: Viewport,
     events: mpsc::Receiver<Event>,
     motion: &Mutex<Option<Event>>,
     stopped: &AtomicBool,
-    publish: &impl Fn(Result<Frame, String>),
+    publish: &impl Fn(Result<Reply, String>),
 ) -> Result<(), String> {
-    let mut child = tasks::command(spec)
+    let mut child = tasks::command(&renderer.tool)
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Could not launch the preview extension: {error}"))?;
@@ -128,7 +134,7 @@ fn run(
         let (frames, read) = mpsc::sync_channel(1);
         scope.spawn(move || {
             loop {
-                let frame = read_frame(&mut output);
+                let frame = read_reply(&mut output, renderer.protocol);
                 let failed = frame.is_err();
                 if frames.send(frame).is_err() || failed {
                     break;
@@ -143,7 +149,10 @@ fn run(
         });
 
         let result = (|| {
-            let mut request = (wire::open(viewport, bytes.len()), Some(bytes));
+            let mut request = (
+                wire::open(viewport, bytes.len(), renderer.protocol),
+                Some(bytes),
+            );
             let mut needs_frame = true;
             while !stopped.load(Ordering::Relaxed) {
                 write
@@ -155,11 +164,17 @@ fn run(
                         return Ok(());
                     }
                     match read.recv_timeout(POLL) {
-                        Ok(Ok(Some(frame))) if frame.viewport == viewport => {
-                            publish(Ok(frame));
+                        Ok(Ok(reply))
+                            if reply
+                                .frame
+                                .as_ref()
+                                .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
+                        {
+                            if reply.frame.is_some() || reply.status.is_some() {
+                                publish(Ok(reply));
+                            }
                             break;
                         }
-                        Ok(Ok(None)) if !needs_frame => break,
                         Ok(Ok(_)) => {
                             return Err("The preview extension returned the wrong frame size.");
                         }
@@ -222,14 +237,56 @@ fn run(
     })
 }
 
-fn read_frame(read: &mut impl Read) -> Result<Option<Frame>, &'static str> {
-    let mut dimensions = [0_u8; 8];
-    read.read_exact(&mut dimensions)
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyHeader {
+    width: u32,
+    height: u32,
+    status: Option<Status>,
+}
+
+fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str> {
+    let mut prefix = [0; 4];
+    read.read_exact(&mut prefix)
         .map_err(|_| "The preview extension closed the frame stream.")?;
-    let viewport = Viewport {
-        width: u32::from_le_bytes(dimensions[..4].try_into().unwrap()),
-        height: u32::from_le_bytes(dimensions[4..].try_into().unwrap()),
+    let length = u32::from_le_bytes(prefix);
+    // COMPAT(preview-protocol-v1): Preserve width/height replies for existing
+    // framebuffer-only packages. V2 precedes the pixels with a JSON header.
+    // Remove this branch when v1 support ends; no removal is scheduled.
+    let header = if protocol == 1 {
+        read.read_exact(&mut prefix)
+            .map_err(|_| "The preview extension returned a truncated frame header.")?;
+        ReplyHeader {
+            width: length,
+            height: u32::from_le_bytes(prefix),
+            status: None,
+        }
+    } else {
+        let length = length as usize;
+        if !(2..=REPLY_HEADER_LIMIT).contains(&length) {
+            return Err("The preview extension returned an invalid reply header size.");
+        }
+        let mut header = vec![0; length];
+        read.read_exact(&mut header)
+            .map_err(|_| "The preview extension returned a truncated reply header.")?;
+        serde_json::from_slice::<ReplyHeader>(&header)
+            .map_err(|_| "The preview extension returned an invalid reply header.")?
     };
+    if header.status.as_ref().is_some_and(|status| !status.valid()) {
+        return Err("The preview extension returned invalid UI nodes.");
+    }
+    let viewport = Viewport {
+        width: header.width,
+        height: header.height,
+    };
+    let frame = read_pixels(read, viewport)?;
+    Ok(Reply {
+        frame,
+        status: header.status,
+    })
+}
+
+fn read_pixels(read: &mut impl Read, viewport: Viewport) -> Result<Option<Frame>, &'static str> {
     if viewport.width == 0 && viewport.height == 0 {
         return Ok(None);
     }
@@ -252,7 +309,10 @@ mod tests {
     #[test]
     fn the_transport_only_reads_raw_pixels_and_rejects_invalid_buffers() {
         let mut message = [1_u32.to_le_bytes(), 1_u32.to_le_bytes(), [3, 2, 1, 255]].concat();
-        let frame = read_frame(&mut message.as_slice()).unwrap().unwrap();
+        let frame = read_reply(&mut message.as_slice(), 1)
+            .unwrap()
+            .frame
+            .unwrap();
         assert_eq!(
             frame.viewport,
             Viewport {
@@ -262,7 +322,45 @@ mod tests {
         );
         assert_eq!(&*frame.bgra, &[3, 2, 1, 255]);
         message.pop();
-        assert!(read_frame(&mut message.as_slice()).is_err());
-        assert!(read_frame(&mut &[0; 8][..]).unwrap().is_none());
+        assert!(read_reply(&mut message.as_slice(), 1).is_err());
+        assert!(read_reply(&mut &[0; 8][..], 1).unwrap().frame.is_none());
+    }
+
+    #[test]
+    fn preview_statusbar_updates_can_travel_without_pixels() {
+        let packet = |value: serde_json::Value| {
+            let bytes = value.to_string();
+            [
+                (bytes.len() as u32).to_le_bytes().as_slice(),
+                bytes.as_bytes(),
+            ]
+            .concat()
+        };
+        let item = serde_json::json!({"id": "action", "kind": "button", "text": "Action"});
+        let update = |items| {
+            serde_json::json!({
+                "width": 0, "height": 0, "status": {"gap": 4, "items": items}
+            })
+        };
+        let message = packet(update(vec![item.clone()]));
+        let reply = read_reply(&mut message.as_slice(), 2).unwrap();
+        assert!(reply.frame.is_none());
+        assert_eq!(reply.status.unwrap().items[0].id, "action");
+        assert!(
+            read_reply(&mut packet(update(vec![])).as_slice(), 2)
+                .unwrap()
+                .status
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        assert!(read_reply(&mut packet(update(vec![item.clone(), item])).as_slice(), 2).is_err());
+        assert!(
+            read_reply(
+                &mut (REPLY_HEADER_LIMIT as u32 + 1).to_le_bytes().as_slice(),
+                2
+            )
+            .is_err()
+        );
     }
 }

@@ -1,9 +1,12 @@
 //! Editor tab lifecycle for file preview sessions. The plugin owns its surface.
 use super::{context::AppContext, state::AppState, workspace::PreparedTextFile};
-use crate::domain::preview::{Event, Frame, MAX_EDGE, Owner, Viewport};
+use crate::domain::preview::{Event, Frame, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport};
 use crate::domain::workspace::OpenDocument;
 use crate::domain::{document::DiskState, identity::ViewId, pane_layout::PaneId};
-use crate::infrastructure::extensions::{preview, tasks::Spec};
+use crate::features::extensions::ui::{
+    Attachment, Kind, Node, Origin, Payload, Properties, Relation,
+};
+use crate::infrastructure::extensions::preview;
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, group};
 use std::collections::HashMap;
@@ -14,7 +17,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-type Renderer = (Owner, Spec);
+type Renderer = (Owner, preview::Renderer);
 type Source = (u64, u64);
 
 pub(super) fn renderer(state: &AppContext, path: &Path) -> Option<Result<Renderer, String>> {
@@ -67,6 +70,7 @@ pub(crate) struct View {
     revision: u64,
     source: Source,
     frame: Option<Frame>,
+    status: Option<Arc<Status>>,
     error: Option<String>,
 }
 pub(crate) type Views = HashMap<ViewId, View>;
@@ -77,6 +81,7 @@ pub(crate) struct Sessions {
     running: Mutex<HashMap<ViewId, Running>>,
 }
 struct Running {
+    generation: u64,
     source: Source,
     requested: Viewport,
     session: Option<preview::Session>,
@@ -143,6 +148,7 @@ impl Sessions {
                     source,
                     revision: 0,
                     frame: None,
+                    status: None,
                     error,
                 },
             );
@@ -151,6 +157,7 @@ impl Sessions {
         running.insert(
             view,
             Running {
+                generation,
                 source,
                 requested: viewport,
                 session,
@@ -165,6 +172,19 @@ impl Sessions {
             .get(&view)
             .and_then(|current| current.session.as_ref())
             .is_some_and(|session| session.send(event))
+    }
+
+    fn click(&self, view: ViewId, generation: u64, id: String) {
+        if let Some(session) = self
+            .running
+            .lock()
+            .unwrap()
+            .get(&view)
+            .filter(|session| session.generation == generation)
+            .and_then(|current| current.session.as_ref())
+        {
+            session.send(Event::UiClick(id));
+        }
     }
 }
 
@@ -301,7 +321,7 @@ fn publish(
     view: ViewId,
     generation: u64,
     source: Source,
-    result: Result<Frame, String>,
+    result: Result<Reply, String>,
 ) {
     state.try_update(|app| {
         if document(app, view).map(identity) != Some(source) {
@@ -316,12 +336,117 @@ fn publish(
             return false;
         };
         match result {
-            Ok(frame) => {
-                current.revision = current.revision.wrapping_add(1);
-                current.frame = Some(frame);
+            Ok(reply) => {
+                if let Some(frame) = reply.frame {
+                    current.revision = current.revision.wrapping_add(1);
+                    current.frame = Some(frame);
+                }
+                if let Some(status) = reply.status {
+                    current.status = (!status.items.is_empty()).then(|| Arc::new(status));
+                }
             }
-            Err(error) => current.error = Some(error),
+            Err(error) => {
+                current.status = None;
+                current.error = Some(error);
+            }
         }
         true
     });
+}
+
+fn active_status(app: &AppState) -> Option<(ViewId, u64, &Status)> {
+    let view = app.workspace.active()?;
+    let current = app.editor.previews.get(&view)?;
+    if current.error.is_some() || document(app, view).map(identity) != Some(current.source) {
+        return None;
+    }
+    Some((view, current.generation, current.status.as_deref()?))
+}
+
+/// Project the active preview's owned nodes into the ordinary native UI layer.
+pub(super) fn status_layer(rect: UiRect, app: &AppState, state: AppContext) -> Option<Element> {
+    let (view, generation, status) = active_status(app)?;
+    let origin = |id: Arc<str>, node| Origin {
+        owner: "preview:status".into(),
+        session: view.get(),
+        generation,
+        node,
+        id,
+    };
+    let props = |id, kind| Properties {
+        id,
+        kind,
+        text: None,
+        icon: None,
+        foreground: None,
+        background: None,
+        width: None,
+        height: Some(crate::ui::theme::STATUS_H),
+        padding: 0.0,
+        gap: 0.0,
+        visible: true,
+        label: None,
+    };
+    let root = Arc::new(Node {
+        origin: origin("@root".into(), 0),
+        attachment: Attachment::Relative {
+            target: "statusbar.right".into(),
+            relation: Relation::Append,
+            order: 0,
+        },
+        properties: Properties {
+            gap: status.gap,
+            ..props("@root".into(), Kind::Row)
+        },
+        motion: Default::default(),
+        children: status
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let kind = match item.kind {
+                    StatusKind::Text => Kind::Text,
+                    StatusKind::Button => Kind::Button,
+                    StatusKind::Icon => Kind::Icon,
+                };
+                Arc::new(Node {
+                    origin: origin(item.id.as_str().into(), index as u64 + 1),
+                    attachment: Attachment::Detached,
+                    properties: Properties {
+                        text: item.text.clone(),
+                        icon: item.icon.as_deref().map(Into::into),
+                        width: item.width,
+                        label: item.label.clone(),
+                        foreground: (kind != Kind::Button)
+                            .then(|| crate::ui::theme::c().text_muted.0),
+                        ..props(item.id.as_str().into(), kind)
+                    },
+                    motion: Default::default(),
+                    children: Vec::new(),
+                })
+            })
+            .collect(),
+    });
+    let send = Arc::new(move |origin: Origin, event| {
+        if event != Payload::Click {
+            return;
+        }
+        let app = state.get();
+        let Some((active, current_generation, status)) = active_status(&app) else {
+            return;
+        };
+        if active == view
+            && current_generation == generation
+            && status
+                .items
+                .iter()
+                .any(|item| item.kind == StatusKind::Button && item.id == origin.id.as_ref())
+            && let Some(runtime) = state.services()
+        {
+            runtime
+                .previews
+                .click(view, generation, origin.id.to_string());
+        }
+    });
+    Some(crate::ui::extension_widgets::layer(rect, vec![root], send).key("preview-ui-layer"))
 }

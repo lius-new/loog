@@ -2,8 +2,15 @@
 use crate::domain::preview::{Event, Viewport};
 use serde_json::{Value, json};
 
-pub(crate) fn open(viewport: Viewport, length: usize) -> Vec<u8> {
-    packet(json!({"kind": "open", "viewport": dimensions(viewport), "length": length}))
+pub(crate) fn open(viewport: Viewport, length: usize, protocol: u32) -> Vec<u8> {
+    let mut request = json!({"kind": "open", "viewport": dimensions(viewport), "length": length});
+    // COMPAT(preview-protocol-v1): Existing workers receive their original open
+    // packet. V2 explicitly announces the UI-capable transport. No v1 removal
+    // is scheduled; drop this branch when support for v1 packages ends.
+    if protocol == 2 {
+        request["protocol"] = json!(protocol);
+    }
+    packet(request)
 }
 
 pub(crate) fn event(event: Event) -> Vec<u8> {
@@ -25,6 +32,7 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
         } => {
             json!({"kind": "key", "key": key, "ctrl": ctrl, "shift": shift, "alt": alt, "meta": meta})
         }
+        Event::UiClick(id) => json!({"kind": "ui", "id": id, "event": "click"}),
     })
 }
 

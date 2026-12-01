@@ -1240,7 +1240,7 @@ impl ExtensionHost {
         Result<
             (
                 crate::domain::preview::Owner,
-                crate::infrastructure::extensions::tasks::Spec,
+                crate::infrastructure::extensions::preview::Renderer,
             ),
             String,
         >,
@@ -1274,7 +1274,15 @@ impl ExtensionHost {
         Some(
             service
                 .plan_user_tool(&package.manifest.id, &preview.program, &preview.args)
-                .map(|spec| (owner, spec))
+                .map(|tool| {
+                    (
+                        owner,
+                        crate::infrastructure::extensions::preview::Renderer {
+                            tool,
+                            protocol: preview.protocol,
+                        },
+                    )
+                })
                 .map_err(|error| error.to_string()),
         )
     }

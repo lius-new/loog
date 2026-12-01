@@ -2184,6 +2184,9 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     root = root.child(drag_feedback);
 
     root = root.child(crate::ui::extension_widgets::overlays(vp));
+    if let Some(layer) = super::file_preview::status_layer(vp, &s, state.clone()) {
+        root = root.child(layer);
+    }
     let ui_state = state.clone();
     let extension_layer = crate::ui::extension_widgets::layer(
         vp,

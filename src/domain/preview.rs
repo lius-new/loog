@@ -28,6 +28,64 @@ pub(crate) struct Frame {
     pub bgra: Arc<[u8]>,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Status {
+    pub gap: f32,
+    pub items: Vec<StatusItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StatusItem {
+    pub id: String,
+    pub kind: StatusKind,
+    pub text: Option<String>,
+    pub icon: Option<String>,
+    pub label: Option<String>,
+    pub width: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum StatusKind {
+    Text,
+    Button,
+    Icon,
+}
+
+impl Status {
+    pub(crate) fn valid(&self) -> bool {
+        let mut ids = std::collections::HashSet::new();
+        (0.0..=24.0).contains(&self.gap)
+            && self.items.len() <= 16
+            && self.items.iter().all(|item| {
+                !item.id.is_empty()
+                    && item.id.len() <= 48
+                    && item
+                        .id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+                    && ids.insert(&item.id)
+                    && item
+                        .width
+                        .is_none_or(|width| (12.0..=300.0).contains(&width))
+                    && [&item.text, &item.label, &item.icon]
+                        .into_iter()
+                        .all(|value| {
+                            value.as_ref().is_none_or(|text| {
+                                text.len() <= 256 && !text.chars().any(char::is_control)
+                            })
+                        })
+            })
+    }
+}
+
+pub(crate) struct Reply {
+    pub frame: Option<Frame>,
+    pub status: Option<Status>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Resize(Viewport),
@@ -48,4 +106,5 @@ pub(crate) enum Event {
         alt: bool,
         meta: bool,
     },
+    UiClick(String),
 }

@@ -180,7 +180,7 @@ pub struct FileStatus {
     pub conflict: bool,
     pub cursor: Option<(usize, usize)>,
     pub is_diff: bool,
-    pub is_file: bool,
+    pub show_language_badge: bool,
 }
 #[derive(Clone)]
 pub struct StatusFrame {

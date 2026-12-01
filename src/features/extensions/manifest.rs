@@ -659,7 +659,10 @@ impl Manifest {
         for preview in &self.contributes.previews {
             let bad =
                 |message| ManifestError::BadMetadata(format!("contributes.previews: {message}"));
-            if preview.protocol != 1 {
+            // COMPAT(preview-protocol-v1): Keep loading published framebuffer-only
+            // packages alongside v2 UI-capable workers. No removal is scheduled;
+            // stop accepting v1 when support for those packages ends.
+            if !matches!(preview.protocol, 1 | 2) {
                 return Err(bad("unsupported preview transport version"));
             }
             if !self

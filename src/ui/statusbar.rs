@@ -109,7 +109,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
     let items = status_items(&s);
     use lgui::core::{
         Axis, Dimension, DockSide, EdgeInsets, FlexItem, FlexLayout, Justify, LayoutSpec, Overflow,
-        SizeConstraints,
+        Point, Position, SizeConstraints,
     };
     let height = rect.height().max(0.0);
     let row = |width| UiRect::new(0.0, 0.0, width, height);
@@ -147,7 +147,8 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
                 .max_size(lgui::core::Size::new(available, height)),
         )
         .overflow(Overflow::Clip)
-        .dock(DockSide::Right);
+        .dock(DockSide::Right)
+        .public_id("statusbar.right");
     // The first item is wrapped, so a widget can be placed before the first item of the right
     // side whatever that item is. An empty side gets an empty anchor.
     let start = |index: usize, width: f32, element: lgui::prelude::Element| {
@@ -168,7 +169,12 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
             .child(element)
     };
     if items.items.is_empty() {
-        settings = settings.child(lgui::core::group(row(0.0)).public_id("statusbar.start"));
+        // Keep the placement target without consuming a flex gap next to a contribution.
+        settings = settings.child(
+            lgui::core::group(row(0.0))
+                .public_id("statusbar.start")
+                .position(Position::Absolute(Point::default())),
+        );
     }
     for index in 0..items.items.len() {
         let width = items.width_of(index);
@@ -441,7 +447,7 @@ fn status_items(s: &StatusFrame) -> Items {
                 theme::mono(theme::c().text_dim, theme::SMALL),
             ));
         }
-        if file.is_file || file.is_diff {
+        if file.show_language_badge {
             badge = Some(items.len());
             items.push((
                 file.lang.badge().into(),
@@ -791,7 +797,7 @@ mod tests {
                     conflict: false,
                     cursor: Some((0, 0)),
                     is_diff: false,
-                    is_file: true,
+                    show_language_badge: true,
                 }),
                 language: Vec::new(),
                 language_services: service,
@@ -831,6 +837,113 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn preview_statusbar_right_mount_lays_out_and_dispatches_native_clicks() {
+        use crate::features::extensions::ui::{
+            Attachment, Kind, Node, Origin, Payload, Properties, Relation,
+        };
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let rect = UiRect::new(0.0, 0.0, 800.0, 24.0);
+        let frame = StatusFrame {
+            extension_widgets: Vec::new(),
+            pending: Vec::new(),
+            vim: None,
+            file: Some(FileStatus {
+                line_ending: String::new(),
+                indent: String::new(),
+                encoding: String::new(),
+                lang: crate::domain::language::builtin(crate::domain::language::PLAIN_TEXT),
+                missing: false,
+                conflict: false,
+                cursor: None,
+                is_diff: false,
+                show_language_badge: false,
+            }),
+            language: Vec::new(),
+            language_services: None,
+            problems: None,
+        };
+        let binding = StatusBinding::new(move || frame.clone(), |_| {});
+        let origin = Origin {
+            owner: "sample".into(),
+            session: 1,
+            generation: 1,
+            node: 1,
+            id: "action".into(),
+        };
+        let public_id = origin.public_id();
+        let button = Arc::new(Node {
+            origin: origin.clone(),
+            attachment: Attachment::Relative {
+                target: "statusbar.right".into(),
+                relation: Relation::Append,
+                order: 0,
+            },
+            properties: Properties {
+                id: "action".into(),
+                kind: Kind::Button,
+                text: Some("Action".into()),
+                icon: None,
+                foreground: None,
+                background: None,
+                width: Some(64.0),
+                height: Some(rect.height()),
+                padding: 0.0,
+                gap: 0.0,
+                visible: true,
+                label: None,
+            },
+            motion: Default::default(),
+            children: Vec::new(),
+        });
+        let clicked = Arc::new(AtomicBool::new(false));
+        let received = clicked.clone();
+        let view: AppView = Arc::new(move |_| {
+            let (received, origin) = (received.clone(), origin.clone());
+            lgui::core::group(rect)
+                .child(render(rect, binding.clone()))
+                .child(crate::ui::extension_widgets::layer(
+                    rect,
+                    vec![button.clone()],
+                    Arc::new(move |source, event| {
+                        if source == origin && event == Payload::Click {
+                            received.store(true, Ordering::Relaxed);
+                        }
+                    }),
+                ))
+        });
+        let context = ApplicationContext::empty(Default::default());
+        let _fonts = lgui::backend::install_text_environment(
+            &context,
+            lgui::render_skia::skia_text_system_handle(),
+        );
+        let mut session = UiSession::new();
+        session.render_view(&view, rect, UiScale::ONE);
+        let bounds = session.tree().public_node(&public_id).unwrap().bounds;
+        assert!(
+            session
+                .tree()
+                .public_node("statusbar.highlighting")
+                .is_none()
+        );
+        assert!(
+            bounds.width() >= 63.0 && bounds.left > 700.0 && bounds.right <= rect.right,
+            "button bounds {bounds:?}, status bar right region {:?}",
+            session
+                .tree()
+                .public_node("statusbar.right")
+                .map(|node| node.bounds)
+        );
+        click(
+            &mut session,
+            &context,
+            (bounds.left + bounds.right) / 2.0,
+            12.0,
+        );
+        assert!(clicked.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -889,7 +1002,7 @@ mod tests {
                     conflict: false,
                     cursor: Some((0, 0)),
                     is_diff: false,
-                    is_file: true,
+                    show_language_badge: true,
                 }),
                 language: vec![StatusNote {
                     text: "2 diagnostics".into(),
@@ -1159,7 +1272,7 @@ mod tests {
                 conflict: false,
                 cursor: Some((0, 0)),
                 is_diff: false,
-                is_file: true,
+                show_language_badge: true,
             }),
             // A long note on the left leaves the right side little room.
             language: vec![StatusNote {
@@ -1366,7 +1479,7 @@ mod tests {
                 conflict: false,
                 cursor: Some((39, 24)),
                 is_diff: false,
-                is_file: true,
+                show_language_badge: true,
             }),
             language: Vec::new(),
             language_services: None,
@@ -1647,7 +1760,7 @@ mod tests {
                     conflict: false,
                     cursor: Some((0, 0)),
                     is_diff: false,
-                    is_file: true,
+                    show_language_badge: true,
                 }),
                 language: Vec::new(),
                 language_services: Some(state),
