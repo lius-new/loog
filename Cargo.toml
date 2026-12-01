@@ -60,7 +60,7 @@ loog-editor-core = { path = "crates/editor-core", features = ["diagnostics"] }
 
 [dependencies.lgui]
 git = "https://github.com/lius-new/lgui.git"
-branch = "main"
+rev = "67642a4121d25cf660664921ec4a0e0c2b93ac09"
 default-features = false
 features = ["renderer-skia-software", "widgets", "dialogs", "clipboard"]
 

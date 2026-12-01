@@ -7,6 +7,7 @@ fn surface_name(surface: MainSurface) -> &'static str {
         MainSurface::Editor => "editor",
         MainSurface::Markdown => "markdown",
         MainSurface::Image => "image",
+        MainSurface::FilePreview => "preview",
         MainSurface::Diff => "diff",
         MainSurface::Settings => "settings",
         MainSurface::Keymap => "keymap",

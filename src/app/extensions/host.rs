@@ -1232,6 +1232,53 @@ impl ExtensionHost {
         self.inner.service.lock().unwrap().commands()
     }
 
+    pub(crate) fn file_preview(
+        &self,
+        path: &Path,
+        owner: Option<&crate::domain::preview::Owner>,
+    ) -> Option<
+        Result<
+            (
+                crate::domain::preview::Owner,
+                crate::infrastructure::extensions::tasks::Spec,
+            ),
+            String,
+        >,
+    > {
+        let suffix = path.extension()?.to_str()?.to_ascii_lowercase();
+        let service = self.inner.service.lock().unwrap();
+        let (package, preview) = service
+            .contributing_packages()
+            .filter(|package| {
+                !package.disabled && package.lifecycle.state() != super::State::Failed
+            })
+            .filter(|package| {
+                owner.is_none_or(|owner| {
+                    package.manifest.id == owner.id && package.identity.digest == owner.digest
+                })
+            })
+            .filter_map(|package| {
+                package
+                    .manifest
+                    .contributes
+                    .previews
+                    .iter()
+                    .find(|preview| preview.extensions.contains(&suffix))
+                    .map(|preview| (package, preview))
+            })
+            .min_by(|(a, _), (b, _)| a.manifest.id.cmp(&b.manifest.id))?;
+        let owner = crate::domain::preview::Owner {
+            id: package.manifest.id.clone(),
+            digest: package.identity.digest.clone(),
+        };
+        Some(
+            service
+                .plan_user_tool(&package.manifest.id, &preview.program, &preview.args)
+                .map(|spec| (owner, spec))
+                .map_err(|error| error.to_string()),
+        )
+    }
+
     pub(crate) fn frame(&self) -> crate::ui::extensions_binding::Frame {
         let mut frame =
             crate::app::extensions_view::installed_frame(&self.inner.service.lock().unwrap());
@@ -1652,6 +1699,7 @@ impl ExtensionHost {
     /// Reload every package from disk; failures are shown, nothing is replayed.
     pub(crate) fn reload_all(&self, context: &AppContext) {
         context.update(|app| {
+            crate::app::file_preview::retire_owner(context, app, None);
             let mut service = self.inner.service.lock().unwrap();
             let mut ids: Vec<String> = service.packages().map(|p| p.manifest.id.clone()).collect();
             ids.sort();
@@ -1792,6 +1840,7 @@ impl ExtensionHost {
                 Ok(effects) => effects,
                 Err(error) => return app.show_error(format!("{id}: {error}")),
             };
+            crate::app::file_preview::retire_owner(context, app, Some(id));
             self.inner.apply(app, effects);
         });
     }

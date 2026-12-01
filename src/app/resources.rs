@@ -636,10 +636,27 @@ fn decode(app: &mut AppState, state: AppContext, opening: Opening, relative: Opt
     );
     let detached = opening.consumer.is_some();
     let generation = opening.generation;
-    let image =
-        !detached && crate::domain::media::is_raster(std::path::Path::new(&opening.file.name));
-    let result = runtime.save(Box::new(move || {
-        let prepared = if image {
+    let path = std::path::Path::new(&opening.file.name);
+    let renderer = (!detached)
+        .then(|| super::file_preview::renderer(&state, path))
+        .flatten();
+    let image = !detached && (renderer.is_some() || crate::domain::media::is_raster(path));
+    let work: crate::infrastructure::file_saver::Task = Box::new(move || {
+        let mut opening = opening;
+        let prepared = if let Some(renderer) = renderer {
+            renderer.map(|(owner, _)| {
+                let bytes = Arc::new(std::mem::take(&mut opening.bytes));
+                crate::domain::workspace::PreparedTextFile::with_resource(
+                    opening.resource.clone(),
+                    opening.file.name.clone(),
+                    String::new(),
+                    crate::domain::document::DiskState::from_contents(""),
+                )
+                .with_provider(opening.scope, opening.revision.clone())
+                .with_provider_root(Some(opening.root.clone()))
+                .with_preview(Some(bytes), owner)
+            })
+        } else if image {
             crate::infrastructure::image_filesystem::decode(&opening.bytes).map(|image| {
                 crate::domain::workspace::PreparedTextFile::provided_image(
                     opening.resource.clone(),
@@ -716,7 +733,8 @@ fn decode(app: &mut AppState, state: AppContext, opening: Opening, relative: Opt
                 }
             });
         });
-    }));
+    });
+    let result = runtime.save(work);
     if let Err(error) = result {
         if !detached && app.explorer.resources.open_generation == generation {
             app.explorer.resources.pending_open = None;

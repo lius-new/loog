@@ -74,6 +74,7 @@ impl AppContext {
                 .markdown_views
                 .retain(|id, _| app.workspace.views.contains_key(id));
             super::image_preview::cleanup(app);
+            super::file_preview::cleanup(self, app);
             self.invalidate_cancelled(before, app);
             super::perf::stage("trust", || self.sync_trust(app));
             self.sync_document_services(app);
@@ -92,6 +93,7 @@ impl AppContext {
                 super::perf::stage("extension-resources", || self.sync_extension_resources(app))
                     || changed;
             super::image_preview::cleanup(app);
+            super::file_preview::cleanup(self, app);
             if changed {
                 super::perf::stage("markdown-sources", || {
                     super::markdown_view::sync_sources(app)

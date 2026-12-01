@@ -11,6 +11,7 @@ pub(crate) mod language;
 pub(crate) mod line_change;
 pub mod media;
 pub mod pane_layout;
+pub(crate) mod preview;
 pub mod view;
 pub mod workspace;
 pub mod workspace_session;

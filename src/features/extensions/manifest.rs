@@ -163,7 +163,20 @@ pub struct Contributes {
     #[serde(default)]
     pub language_service: LanguageService,
     #[serde(default)]
+    pub previews: Vec<PreviewDecl>,
+    #[serde(default)]
     pub settings: Vec<SettingDecl>,
+}
+
+/// A package-owned renderer for a read-only editor surface.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewDecl {
+    pub protocol: u32,
+    pub extensions: Vec<String>,
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 /// Language providers answered by the package's own component.
@@ -642,6 +655,62 @@ impl Manifest {
     }
 
     fn validate_contributions(&self) -> Result<(), ManifestError> {
+        let mut suffixes = std::collections::BTreeSet::new();
+        for preview in &self.contributes.previews {
+            let bad =
+                |message| ManifestError::BadMetadata(format!("contributes.previews: {message}"));
+            if preview.protocol != 1 {
+                return Err(bad("unsupported preview transport version"));
+            }
+            if !self
+                .capabilities
+                .iter()
+                .any(|cap| cap == "process.execute-tool")
+            {
+                return Err(bad("process.execute-tool is required"));
+            }
+            if preview.extensions.is_empty()
+                || preview.extensions.iter().any(|suffix| {
+                    suffix.is_empty()
+                        || suffix.len() > 16
+                        || !suffix
+                            .bytes()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                        || !suffixes.insert(suffix)
+                })
+                || suffixes.len() > 32
+            {
+                return Err(bad("expected up to 32 distinct lowercase file extensions"));
+            }
+            let rest = preview.program.strip_prefix("${extension}/").or_else(|| {
+                let (runtime, path) = preview
+                    .program
+                    .strip_prefix("${runtime.")?
+                    .split_once("}/")?;
+                let id = format!("loog.runtime.{runtime}");
+                self.requires
+                    .iter()
+                    .filter_map(|entry| parse_requirement(entry))
+                    .any(|(required, _)| required == id)
+                    .then_some(path)
+            });
+            check_package_path(
+                rest.ok_or_else(|| bad("program must name a package file or declared runtime"))?,
+            )?;
+            if preview.args.len() > 16
+                || preview
+                    .args
+                    .iter()
+                    .any(|arg| arg.len() > 1024 || arg.contains('\0'))
+            {
+                return Err(bad("invalid renderer arguments"));
+            }
+            for arg in &preview.args {
+                if let Some(path) = arg.strip_prefix("${extension}/") {
+                    check_package_path(path)?;
+                }
+            }
+        }
         let c = &self.contributes;
         if !self.has_behaviour() {
             if !c.commands.is_empty() {

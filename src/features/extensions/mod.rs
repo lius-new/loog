@@ -7,6 +7,7 @@ pub mod command;
 pub mod lifecycle;
 pub mod manifest;
 pub mod motion;
+pub(crate) mod preview;
 pub mod providers;
 pub mod range;
 pub mod registry;

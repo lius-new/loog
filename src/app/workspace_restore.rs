@@ -47,6 +47,9 @@ impl SessionRestore {
     pub fn new(state: AppContext, application: ApplicationHandle) -> Self {
         let reader = state.clone();
         Self::with_prepare(state, application, move |path| {
+            if let Some(preview) = super::file_preview::renderer(&reader, path) {
+                return super::file_preview::prepare_local(path, preview?.0);
+            }
             let app = reader.get();
             let explicit = app
                 .workspace

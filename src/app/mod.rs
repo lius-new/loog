@@ -114,6 +114,7 @@ pub(crate) mod keymap_view;
 pub(crate) mod extensions_view;
 
 pub(crate) mod file_loading;
+mod file_preview;
 
 pub(crate) mod file_watcher;
 

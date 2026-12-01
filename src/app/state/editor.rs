@@ -28,6 +28,7 @@ pub struct EditorState {
     pub saving: crate::app::saving::State,
     pub editing: crate::app::editing::State,
     pub images: crate::app::image_preview::State,
+    pub(crate) previews: crate::app::file_preview::Views,
     /// Current Markdown publications changed; no service handle lives here.
     pub markdown_revision: u64,
     pub markdown_views:

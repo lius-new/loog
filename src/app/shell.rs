@@ -101,10 +101,6 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     });
     crate::features::problems::set_counts(super::log_panel::counts(&state));
     cx.use_effect((), move || {
-        let restore = crate::app::workspace_restore::SessionRestore::new(
-            loading_state.clone(),
-            loading_application.clone(),
-        );
         if let Some(directory) =
             crate::infrastructure::language_packs::user_resource_directory("trust")
         {
@@ -138,6 +134,10 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         loading_state
             .update(|app| app.editor.syntax_revision = app.editor.syntax_revision.wrapping_add(1));
         super::extensions::start(&loading_state, &loading_application, &loading_runtime);
+        let restore = crate::app::workspace_restore::SessionRestore::new(
+            loading_state.clone(),
+            loading_application.clone(),
+        );
         // Startup builds catalogs and the first retained scene, leaving allocator
         // scratch blocks behind. Release only those unused blocks off the UI thread.
         #[cfg(windows)]
@@ -1492,6 +1492,13 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
                 application_context.clipboard(),
             ),
             MainSurface::Image => super::image_preview::render(
+                pane,
+                body,
+                state.clone(),
+                surface_id,
+                editor_focus.clone(),
+            ),
+            MainSurface::FilePreview => super::file_preview::render(
                 pane,
                 body,
                 state.clone(),

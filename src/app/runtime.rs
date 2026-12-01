@@ -10,6 +10,7 @@ use lgui::ApplicationHandle;
 pub(crate) struct AppRuntime {
     services: Mutex<Services>,
     saver: Mutex<Option<crate::infrastructure::file_saver::Worker>>,
+    pub(crate) previews: super::file_preview::Sessions,
     git_poll: PollControl,
     terminals: Arc<crate::infrastructure::terminal::runtime::TerminalRuntime>,
     terminal_mounts: Arc<crate::app::terminal_effects::Mounts>,
@@ -166,6 +167,7 @@ impl AppRuntime {
     }
 
     pub(crate) fn clear_extensions(&self) {
+        self.previews.shutdown();
         let previous = self.services.lock().unwrap().extensions.take();
         drop(previous);
     }

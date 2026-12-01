@@ -55,6 +55,7 @@ pub(crate) struct OpenDocument {
     /// A failed file keeps its tab and path, but never exposes a staging buffer.
     pub(crate) open_error: Option<String>,
     pub(crate) image: Option<Arc<crate::domain::media::Image>>,
+    pub(crate) preview: Option<crate::domain::preview::Owner>,
 }
 
 impl OpenDocument {
@@ -92,6 +93,7 @@ impl OpenDocument {
             loading: None,
             open_error: None,
             image: None,
+            preview: None,
         }
     }
 
@@ -108,7 +110,10 @@ impl OpenDocument {
 
     /// Whether this tab edits a file on disk (not a diff or the settings page).
     pub(crate) fn is_text(&self) -> bool {
-        self.loading.is_none() && self.open_error.is_none() && self.image.is_none()
+        self.loading.is_none()
+            && self.open_error.is_none()
+            && self.image.is_none()
+            && self.preview.is_none()
     }
 
     pub(crate) fn format(&self) -> crate::domain::encoding::TextFormat {
@@ -343,6 +348,31 @@ impl PreparedTextFile {
         value.0.image = Some(Arc::new(image));
         value.0.provider = Some((scope, revision));
         value
+    }
+
+    pub(crate) fn with_preview(
+        mut self,
+        bytes: Option<Arc<Vec<u8>>>,
+        owner: crate::domain::preview::Owner,
+    ) -> Self {
+        if let Some(bytes) = bytes {
+            let hash = ring::digest::digest(&ring::digest::SHA256, &bytes);
+            self.0.disk_state.content_hash =
+                u64::from_le_bytes(hash.as_ref()[..8].try_into().unwrap());
+            self.0.disk_state.size = bytes.len() as u64;
+            self.0.disk_bytes = Some(bytes);
+        }
+        self.0.preview = Some(owner);
+        self
+    }
+
+    pub(crate) fn with_provider(
+        mut self,
+        scope: loog_workspace_api::ScopeId,
+        revision: Option<String>,
+    ) -> Self {
+        self.0.provider = Some((scope, revision));
+        self
     }
     pub(crate) fn failed(path: PathBuf, error: String) -> Self {
         let mut value = Self::with_disk_state(path, String::new(), DiskState::from_contents(""));
@@ -2438,6 +2468,9 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
             document.missing_on_disk = update.replacement.missing_on_disk;
             if document.image.is_some() || update.replacement.image.is_some() {
                 document.image = update.replacement.image.clone();
+                document.open_error = update.replacement.open_error.clone();
+            }
+            if document.preview.is_some() {
                 document.open_error = update.replacement.open_error.clone();
             }
             outcomes.push(update.outcome.clone());

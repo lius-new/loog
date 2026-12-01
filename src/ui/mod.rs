@@ -130,4 +130,5 @@ pub(crate) mod chrome;
 
 pub(crate) mod editing_menu;
 
+pub(crate) mod file_preview;
 pub(crate) mod layout_visibility;

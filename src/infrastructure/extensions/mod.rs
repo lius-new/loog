@@ -17,6 +17,7 @@ pub mod state;
 pub mod install;
 pub mod package;
 pub mod ports;
+pub(crate) mod preview;
 // Read by the extensions page and the installer, which are built on it next.
 pub mod processes;
 #[allow(dead_code)]

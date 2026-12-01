@@ -143,7 +143,7 @@ impl Workspace {
             .into_iter()
             .filter(|id| {
                 self.core.documents.get(id).is_some_and(|document| {
-                    (document.is_text() || document.image.is_some())
+                    (document.is_text() || document.image.is_some() || document.preview.is_some())
                         && document.meta.local_path().is_some_and(|local| {
                             full_rescan || changed_paths.iter().any(|path| local.starts_with(path))
                         })
@@ -187,7 +187,9 @@ impl Workspace {
             .filter(|id| {
                 full_rescan
                     || self.core.documents.get(id).is_some_and(|document| {
-                        (document.is_text() || document.image.is_some())
+                        (document.is_text()
+                            || document.image.is_some()
+                            || document.preview.is_some())
                             && changed_paths.iter().any(|changed| {
                                 document
                                     .meta
@@ -243,7 +245,7 @@ impl Workspace {
             .core
             .documents
             .get(&id)
-            .is_some_and(|d| d.image.is_some())
+            .is_some_and(|d| d.image.is_some() || d.preview.is_some())
         {
             let document = &self.core.documents[&id];
             let path = document
@@ -257,6 +259,17 @@ impl Workspace {
             });
             if unchanged && document.open_error.is_none() {
                 return ReconcileResult::Unchanged(path);
+            }
+            if document.preview.is_some() {
+                let document = self.core.documents.get_mut(&id).unwrap();
+                document.missing_on_disk = !path.exists();
+                document.open_error =
+                    Some("The file changed on disk. Open it again to refresh the preview.".into());
+                return if document.missing_on_disk {
+                    ReconcileResult::Missing(path)
+                } else {
+                    ReconcileResult::Reloaded(path)
+                };
             }
             let loaded = crate::infrastructure::image_filesystem::load(&path);
             let document = self.core.documents.get_mut(&id).unwrap();

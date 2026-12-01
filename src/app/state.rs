@@ -45,6 +45,7 @@ pub enum MainSurface {
     Editor,
     Markdown,
     Image,
+    FilePreview,
     Diff,
     Settings,
     Keymap,
@@ -815,6 +816,13 @@ impl AppState {
             MainSurface::Diff
         } else if self.workspace.pane_open_error(pane).is_some() {
             MainSurface::Empty
+        } else if self
+            .workspace
+            .pane_document(pane)
+            .and_then(|id| self.workspace.documents.get(&id))
+            .is_some_and(|doc| doc.preview.is_some())
+        {
+            MainSurface::FilePreview
         } else if self
             .workspace
             .pane(pane)

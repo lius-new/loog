@@ -223,6 +223,10 @@
       "owner": "app/state/editor: pure per-view reading selection, pointer and outline state; no native/layout resources",
       "migrated_in": "Markdown reading host"
     },
+    "previews": {
+      "owner": "app/file_preview: per-view framebuffer and errors; session processes belong to AppRuntime",
+      "migrated_in": "file preview surfaces"
+    },
     "editing": {
       "owner": "app/editing and app/folding: editing policy, status choices, and view-local display/folding state",
       "migrated_in": "editor preferences"

@@ -46,7 +46,11 @@ impl crate::infrastructure::file_loader::Request for PendingFile {
 }
 impl FileLoader {
     pub fn new(state: AppContext, application: ApplicationHandle) -> Self {
-        Self::with_prepare(state, application, |request| {
+        let reader = state.clone();
+        Self::with_prepare(state, application, move |request| {
+            if let Some(preview) = super::file_preview::renderer(&reader, &request.path) {
+                return super::file_preview::prepare_local(&request.path, preview?.0);
+            }
             crate::app::encoding::prepare(&request.path)
         })
     }
