@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog PDF preview toolbar</title>
+<style>
+  /* Three treatments of the vertical toolbar for the PDF preview. Only the visual language of the app is
+     shared (Aura Dark palette, mono UI, 32px title bar, 24px status bar). The page around the window is
+     prototype furniture, not product UI. The page itself is a drawn stand-in, not a rendered PDF. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --stage: #0e0f13;
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1 { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p { margin: 0; color: var(--t2); max-width: 82ch; }
+  kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--t1); background: var(--side); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs button { font: inherit; cursor: pointer; text-align: left; border: 1px solid var(--line); background: var(--side); color: var(--t2); border-radius: 8px; padding: 8px 14px; display: grid; gap: 1px; min-width: 250px; }
+  .tabs button b { color: var(--t1); font-weight: 600; }
+  .tabs button span { font-size: 12px; color: var(--t3); }
+  .tabs button.on { border-color: var(--accent); background: rgba(129,140,248,.10); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--t3); font-weight: 500; }
+  td:first-child { color: var(--t1); white-space: nowrap; }
+  td { color: var(--t2); }
+  .cost { font: 11px var(--mono); border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
+  .cost.s { color: #34d399; } .cost.m { color: #eab308; } .cost.h { color: #f43f5e; }
+
+  /* ---------- window ---------- */
+  .win { min-width: 940px; height: 640px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); font-size: 12px; }
+  .tab .x { color: var(--t4); display: grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; }
+  .tab .x:hover { background: var(--hover); color: var(--t1); }
+  .body { flex: 1; min-height: 0; display: flex; position: relative; }
+  .sb { flex: none; width: 128px; background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; transition: width .16s ease; }
+  .sb.off { width: 0; border-right-color: transparent; }
+  .sb-in { width: 127px; padding: 12px 0 8px; display: grid; justify-items: center; gap: 4px; }
+  .th { display: grid; justify-items: center; gap: 4px; padding: 5px 0 2px; width: 100%; cursor: pointer; color: var(--t3); }
+  .th svg.p { width: 66px; height: 93px; background: #fff; display: block; outline: 1px solid var(--line); }
+  .th:hover svg.p { outline-color: var(--t4); }
+  .th.sel { color: var(--accent); }
+  .th.sel svg.p { outline: 2px solid var(--accent); }
+  .stage { flex: 1; min-width: 0; position: relative; background: var(--stage); }
+  .sc { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .wrap { min-width: 100%; min-height: 100%; display: grid; place-items: center; padding: 24px; }
+  .sheet { position: relative; flex: none; box-shadow: 0 1px 10px rgba(0,0,0,.5); }
+  .paper { position: absolute; left: 50%; top: 50%; background: #fff; transform-origin: center; }
+  .paper svg { display: block; width: 100%; height: 100%; }
+  .sheet.inv .paper { filter: invert(.9) hue-rotate(180deg); }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; padding: 0 10px; color: var(--t3); }
+
+  /* ---------- toolbar ---------- */
+  .rail { flex: none; width: 40px; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 6px 0; gap: 2px; position: relative; z-index: 5; }
+  .dock { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); width: 38px; border-radius: 10px; background: rgba(20,22,27,.92); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.5); display: flex; flex-direction: column; align-items: center; padding: 4px 0; gap: 2px; z-index: 5; transform: translate(20px, -50%); opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+  .dock.show, .dock:focus-within { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+  /* a quiet hint that something lives at the edge; it gives way to the dock */
+  .edge-hint { position: absolute; right: 4px; top: 50%; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--t4); opacity: .55; pointer-events: none; transition: opacity .18s; z-index: 4; }
+  .dock.show ~ .edge-hint, .dock:focus-within ~ .edge-hint { opacity: 0; }
+  .rail .sp { flex: 1; }
+  .sep { width: 18px; height: 1px; background: var(--line); margin: 4px 0; flex: none; }
+  .tbb { width: 28px; height: 28px; border-radius: 5px; display: grid; place-items: center; color: var(--t2); position: relative; flex: none; }
+  .tbb:hover { background: var(--hover); color: var(--t1); }
+  .tbb.on { background: var(--sel); color: var(--accent-soft); }
+  .tbb[disabled] { color: var(--t4); cursor: default; background: transparent; }
+  .readout { position: relative; width: 34px; height: 22px; border-radius: 5px; font-size: 10.5px; color: var(--t1); display: grid; place-items: center; flex: none; }
+  .readout:hover { background: var(--hover); }
+  .pg { display: grid; justify-items: center; gap: 0; width: 34px; padding: 2px 0; flex: none; }
+  .pg input { width: 30px; height: 20px; text-align: center; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--t1); font: 12px var(--mono); outline: 0; padding: 0; user-select: text; }
+  .pg input:hover { border-color: var(--line); }
+  .pg input:focus { border-color: var(--accent); background: var(--bg); }
+  .pg i { width: 14px; height: 1px; background: var(--line); margin: 1px 0 2px; }
+  .pg span { font-size: 10.5px; color: var(--t3); }
+  /* scrubber (concept C) */
+  .scrub { position: relative; width: 28px; height: 150px; flex: none; cursor: pointer; touch-action: none; }
+  .scrub .tr { position: absolute; left: 13px; top: 8px; bottom: 8px; width: 2px; background: var(--line); border-radius: 1px; }
+  .scrub .tk { position: absolute; left: 10px; width: 8px; height: 2px; background: var(--t4); border-radius: 1px; }
+  .scrub .hd { position: absolute; left: 0; width: 28px; height: 22px; margin-top: -11px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 11px; display: grid; place-items: center; }
+  .of { font-size: 10px; color: var(--t4); margin: 2px 0 1px; }
+  /* tooltips */
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 3px 8px; border-radius: 5px; font: 11px var(--mono); white-space: nowrap; z-index: 30; pointer-events: none; animation: tip .1s .45s backwards; }
+  @keyframes tip { from { opacity: 0; } }
+  /* popovers */
+  .menu { position: absolute; z-index: 20; min-width: 224px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.55); padding: 4px; display: none; }
+  .menu.open { display: block; }
+  .menu button { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 18px; height: 26px; padding: 0 9px; border-radius: 5px; text-align: left; color: var(--t1); }
+  .menu button:hover { background: var(--hover); }
+  .menu .k { color: var(--t4); }
+  .menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 2px; }
+  .find { position: absolute; z-index: 15; top: 10px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .find.open { display: flex; }
+  .find input { width: 190px; background: transparent; border: 0; outline: 0; color: var(--t1); font: 12px var(--mono); user-select: text; }
+  .find .n { color: var(--t3); min-width: 44px; text-align: right; }
+  .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 5px 12px; border-radius: 6px; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6 3v10"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+    <symbol id="i-fitpage" viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/><rect x="6" y="5.5" width="4" height="5" rx=".6"/></symbol>
+    <symbol id="i-fitwidth" viewBox="0 0 16 16"><path d="M2 8h12M5 5L2 8l3 3M11 5l3 3-3 3"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.7-3.8M13 2.5V5.2h-2.7"/></symbol>
+    <symbol id="i-invert" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z" fill="currentColor"/></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <h1>PDF preview: vertical toolbar</h1>
+    <p>A toolbar on the right edge gathers the viewer's actions: sidebar, page navigation, zoom. Three treatments of it, same actions in each. The page is a drawn stand-in and the window is live: try <kbd>Ctrl</kbd>+wheel, <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>, <kbd>PageUp</kbd> <kbd>PageDown</kbd>, <kbd>S</kbd> (sidebar), <kbd>F</kbd> (fit), <kbd>Ctrl</kbd> <kbd>F</kbd> (find).</p>
+  </header>
+  <div class="tabs" id="tabs"></div>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <div class="cols" id="notes"></div>
+  <section>
+    <h2>Actions, where they live and what they cost</h2>
+    <table id="matrix"></table>
+  </section>
+  <section class="cols">
+    <div>
+      <h2>Decisions that hold for all three</h2>
+      <ul>
+        <li>One action, one entry point: zoom leaves the status bar, which keeps only the file type. Page position appears once, in the toolbar.</li>
+        <li>Frequency decides position. Page and zoom sit in the upper two thirds; rotate, find and the rare actions menu sit at the bottom. Dark page is a toggle inside that menu, not a button.</li>
+        <li>Selection is a background tint, never an accent border. Only the current page thumbnail keeps its outline, as today.</li>
+        <li>Every button has a tooltip with its shortcut. The zoom readout is a button: click to fit the page.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Not covered</h2>
+      <ul>
+        <li>Light theme (the toolbar only uses the existing surface and hover tokens).</li>
+        <li>Continuous scrolling and two-page layouts: they change how the wheel behaves and are a separate decision.</li>
+        <li>How the toolbar is drawn (plugin framebuffer or native widgets) and how it hides in very short windows.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const TOTAL = 5, ASPECT = 210 / 297;
+const st = {page: 1, zoom: 100, side: true, fit: 'page', rot: 0, inv: false, variant: 'rail'};
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- the drawn page ---------- */
+function paper(n) {
+  let s = n * 7919 + 13; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const g = '#c9ccd4', d = '#3b3e4a', b = '#2f6fd6';
+  let o = `<svg viewBox="0 0 210 297" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><rect width="210" height="297" fill="#fff"/>`;
+  o += `<rect x="14" y="10" width="26" height="2.6" fill="${d}"/><rect x="118" y="10" width="78" height="2.6" fill="${d}"/>`;
+  const lines = (y, count, w = 182) => { for (let i = 0; i < count; i++) { const len = i === count - 1 ? w * (.3 + rnd() * .4) : w * (.86 + rnd() * .14); o += `<rect x="14" y="${y + i * 5.2}" width="${len.toFixed(1)}" height="2" fill="${g}"/>`; } return y + count * 5.2; };
+  if (n === 1) {
+    o += `<rect x="14" y="24" width="190" height="2" fill="#e3e5ea"/><circle cx="20" cy="40" r="5" fill="${d}"/><rect x="30" y="38" width="30" height="3" fill="${d}"/>`;
+    o += `<rect x="14" y="58" width="22" height="22" rx="11" fill="#b9d3b0"/><rect x="42" y="64" width="30" height="5" fill="${d}"/><rect x="14" y="88" width="48" height="8" rx="2" fill="#e3e5ea"/>`;
+    let y = lines(108, 2); for (let i = 0; i < 5; i++) o += `<rect x="${14 + i * 28}" y="${y + 6}" width="22" height="3" rx="1.5" fill="#cfe0fb"/>`;
+    y += 22; for (let i = 0; i < 4; i++) o += `<rect x="14" y="${y + i * 6}" width="${[28, 40, 34, 26][i]}" height="2" fill="${g}"/>`;
+    y += 32; o += `<rect x="14" y="${y}" width="190" height="9" rx="2" fill="#eef0f4"/>`; y += 16;
+    for (let i = 0; i < 14; i++) { o += `<rect x="16" y="${y + i * 12}" width="8" height="6" fill="#7aa7e8"/><rect x="30" y="${y + 1 + i * 12}" width="${20 + rnd() * 14}" height="3" fill="${d}"/><rect x="84" y="${y + 1 + i * 12}" width="${60 + rnd() * 30}" height="3" fill="${g}"/><rect x="176" y="${y + 1 + i * 12}" width="24" height="3" fill="${g}"/>`; }
+  } else {
+    o += `<rect x="14" y="26" width="${70 + rnd() * 70}" height="6" fill="${d}"/>`;
+    let y = lines(42, 6);
+    if (n % 2 === 1) { o += `<rect x="14" y="${y + 6}" width="182" height="70" fill="#1c1f29"/><rect x="14" y="${y + 6}" width="70" height="70" fill="#2a2f3d"/>`; y += 84; }
+    o += `<rect x="14" y="${y + 4}" width="${50 + rnd() * 50}" height="4" fill="${d}"/>`;
+    y = lines(y + 16, 9); y = lines(y + 8, 7);
+    if (n % 2 === 0) { o += `<rect x="14" y="${y + 6}" width="182" height="3" fill="${b}" opacity=".5"/>`; lines(y + 16, 6); }
+  }
+  o += `<rect x="14" y="287" width="40" height="2" fill="${g}"/><text x="196" y="289" font-size="4.2" text-anchor="end" fill="#555" font-family="Arial">${n}/${TOTAL}</text></svg>`;
+  return o;
+}
+
+/* ---------- toolbar pieces ---------- */
+const btn = (act, ic, tip, cls = '') => `<button class="tbb ${cls}" data-act="${act}" data-tip="${tip}" aria-label="${tip.split(' · ')[0]}">${icon(ic)}</button>`;
+const sep = '<div class="sep"></div>';
+const G = {
+  side: () => btn('side', 'side', 'Toggle pages · S'),
+  pages: () => btn('prev', 'up', 'Previous page · PageUp') +
+    `<div class="pg"><input data-bind="pageInput" value="1" inputmode="numeric" aria-label="Page"><i></i><span data-bind="total"></span></div>` +
+    btn('next', 'down', 'Next page · PageDown'),
+  scrub: () => btn('prev', 'up', 'Previous page · PageUp') +
+    `<div class="scrub" data-scrub aria-label="Page scrubber"><div class="tr"></div>${Array.from({length: TOTAL}, (_, i) => `<div class="tk" style="top:calc(8px + (100% - 16px) * ${i / (TOTAL - 1)} - 1px)"></div>`).join('')}<div class="hd" data-bind="handle"></div></div><div class="of" data-bind="of"></div>` +
+    btn('next', 'down', 'Next page · PageDown'),
+  zoom: () => btn('zin', 'plus', 'Zoom in · Ctrl +') +
+    `<button class="readout" data-act="zreset" data-tip="Fit page · Ctrl 0" data-bind="zoom">100%</button>` +
+    btn('zout', 'minus', 'Zoom out · Ctrl −') + btn('fit', 'fitwidth', 'Fit width · F', '') ,
+  view: () => btn('rot', 'rotate', 'Rotate · R') + btn('find', 'find', 'Find · Ctrl F'),
+  more: () => btn('more', 'more', 'More'),
+};
+const TOOLS = {
+  rail: [G.side, G.pages, G.zoom, 'sp', G.view, G.more],
+  dock: [G.side, G.pages, G.zoom, G.view, G.more],
+  scrub: [G.side, G.scrub, G.zoom, 'sp', G.view, G.more],
+};
+function toolbar(v) {
+  const parts = TOOLS[v], out = [];
+  parts.forEach((p, i) => {
+    if (p === 'sp') { out.push('<div class="sp"></div>'); return; }
+    if (out.length && out[out.length - 1] !== '<div class="sp"></div>') out.push(sep);
+    out.push(p());
+  });
+  return out.join('');
+}
+
+/* ---------- window ---------- */
+const pdfIcon = `<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 1.5h6.5L13 5v9.5H3z" fill="none" stroke="#ef4444" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.5 1.5V5H13" fill="none" stroke="#ef4444" stroke-width="1.4"/><rect x="5" y="8" width="6" height="3" fill="#ef4444"/></svg>`;
+function mount() {
+  const v = st.variant, win = $('#win');
+  const tools = toolbar(v);
+  const thumbs = Array.from({length: TOTAL}, (_, i) => `<div class="th" data-page="${i + 1}"><svg class="p" viewBox="0 0 210 297" preserveAspectRatio="none">${paper(i + 1).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><span>${String(i + 1).padStart(2, '0')}</span></div>`).join('');
+  win.innerHTML = `
+    <div class="tb"><div class="tab">${pdfIcon}<span>123345678.pdf</span><span class="x">${icon('x')}</span></div></div>
+    <div class="body">
+      <div class="sb ${st.side ? '' : 'off'}" id="sb"><div class="sb-in">${thumbs}</div></div>
+      <div class="stage" id="stage">
+        <div class="sc" id="sc"><div class="wrap"><div class="sheet" id="sheet"><div class="paper" id="paper"></div></div></div></div>
+        <div class="find" id="find">${icon('find')}<input id="q" placeholder="Find in document" spellcheck="false"><span class="n" id="qn"></span><button class="tbb" data-act="findclose" aria-label="Close find" style="width:22px;height:22px">${icon('x')}</button></div>
+        ${v === 'dock' ? `<div class="dock" id="dock">${tools}</div><div class="edge-hint"></div>` : ''}
+      </div>
+      ${v === 'dock' ? '' : `<div class="rail" id="rail">${tools}</div>`}
+      <div class="menu" id="menu">
+        <button data-act="inv">Dark page <span class="k" data-bind="invMark"></span></button>
+        <hr>
+        <button data-menu="Copied page ${'${p}'} as image">Copy page as image <span class="k">Ctrl Shift C</span></button>
+        <button data-menu="Saved page ${'${p}'} as PNG">Save page as PNG…</button>
+        <hr>
+        <button data-menu="Opened in the system viewer">Open in system viewer</button>
+        <button data-menu="Revealed in file manager">Reveal in file manager</button>
+        <hr>
+        <button data-menu="5 pages · 1.2 MB · PDF 1.7">Document info</button>
+      </div>
+    </div>
+    <div class="st"><span>PDF</span></div>
+    <div class="toast" id="toast"></div>`;
+  const scrub = $('[data-scrub]', win);
+  if (scrub) {
+    const at = e => { const r = scrub.getBoundingClientRect(); const f = clamp((e.clientY - r.top - 8) / (r.height - 16), 0, 1); go(Math.round(f * (TOTAL - 1)) + 1); };
+    scrub.addEventListener('pointerdown', e => { scrub.setPointerCapture(e.pointerId); at(e); scrub.onpointermove = at; });
+    scrub.addEventListener('pointerup', () => { scrub.onpointermove = null; });
+  }
+  update();
+  if (v === 'dock') { dockShow(); dockLater(); } // shown once on open so it can be discovered
+}
+
+function layout() {
+  const sc = $('#sc'), sheet = $('#sheet'), paperEl = $('#paper');
+  if (!sc) return;
+  const pad = 24, cw = sc.clientWidth, ch = sc.clientHeight;
+  const turned = st.rot % 180 !== 0;
+  const a = turned ? 1 / ASPECT : ASPECT; // width / height of the displayed sheet
+  let h = ch - pad * 2, w = h * a;
+  if (w > cw - pad * 2) { w = cw - pad * 2; h = w / a; }
+  const baseW = w, baseH = h;
+  const fitWidth = Math.round(((cw - pad * 2) / baseW) * 100);
+  st.fitWidth = Math.max(25, Math.min(400, fitWidth));
+  const z = st.zoom / 100;
+  sheet.style.width = baseW * z + 'px'; sheet.style.height = baseH * z + 'px';
+  const pw = turned ? baseH * z : baseW * z, ph = turned ? baseW * z : baseH * z; // unrotated paper size
+  paperEl.style.width = pw + 'px'; paperEl.style.height = ph + 'px';
+  paperEl.style.transform = `translate(-50%,-50%) rotate(${st.rot}deg)`;
+  sheet.classList.toggle('inv', st.inv);
+}
+
+function update() {
+  const win = $('#win');
+  $('#paper').innerHTML = paper(st.page);
+  layout();
+  $$('[data-bind=zoom]', win).forEach(e => e.textContent = st.zoom + '%');
+  $$('[data-bind=total]', win).forEach(e => e.textContent = TOTAL);
+  $$('[data-bind=of]', win).forEach(e => e.textContent = 'of ' + TOTAL);
+  $$('[data-bind=handle]', win).forEach(e => { e.textContent = st.page; e.style.top = `calc(8px + (100% - 16px) * ${(st.page - 1) / (TOTAL - 1)})`; e.style.position = 'absolute'; e.parentElement.style.position = 'relative'; });
+  $$('[data-bind=pageInput]', win).forEach(e => { if (document.activeElement !== e) e.value = st.page; });
+  $$('.th', win).forEach(e => { const on = +e.dataset.page === st.page; e.classList.toggle('sel', on); });
+  const sel = $('.th.sel', win); if (sel) { const sb = $('#sb'); const t = sel.offsetTop, b = t + sel.offsetHeight; if (t < sb.scrollTop) sb.scrollTop = t - 8; else if (b > sb.scrollTop + sb.clientHeight) sb.scrollTop = b - sb.clientHeight + 8; }
+  $('#sb').classList.toggle('off', !st.side);
+  $$('[data-act=side]', win).forEach(e => e.classList.toggle('on', st.side));
+  $$('[data-act=prev]', win).forEach(e => e.disabled = st.page <= 1);
+  $$('[data-act=next]', win).forEach(e => e.disabled = st.page >= TOTAL);
+  $$('[data-act=zin]', win).forEach(e => e.disabled = st.zoom >= 400);
+  $$('[data-act=zout]', win).forEach(e => e.disabled = st.zoom <= 25);
+  $$('[data-bind=invMark]', win).forEach(e => e.textContent = st.inv ? 'On' : 'Off');
+  $$('[data-act=fit]', win).forEach(e => {
+    const next = st.fit === 'page' ? 'fitwidth' : 'fitpage';
+    e.innerHTML = icon(next); e.dataset.tip = (st.fit === 'page' ? 'Fit width' : 'Fit page') + ' · F';
+  });
+}
+
+function go(p) { const n = clamp(p, 1, TOTAL); if (n === st.page) return; st.page = n; update(); const sc = $('#sc'); sc.scrollTop = 0; }
+function zoomTo(z, fit = null) { const n = clamp(Math.round(z), 25, 400); st.fit = fit; if (n === st.zoom) { update(); return; } st.zoom = n; update(); }
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1600); }
+function openMenu(btnEl) {
+  const m = $('#menu'), body = $('.body'), r = btnEl.getBoundingClientRect(), b = body.getBoundingClientRect();
+  m.style.right = (b.right - r.left + 8) + 'px'; m.style.left = 'auto'; m.style.bottom = Math.max(8, b.bottom - r.bottom) + 'px'; m.style.top = 'auto';
+  m.classList.toggle('open');
+}
+function fitCycle() { if (st.fit === 'page') zoomTo(st.fitWidth, 'width'); else zoomTo(100, 'page'); }
+function openFind(on = true) { const f = $('#find'); f.classList.toggle('open', on); $$('[data-act=find]').forEach(e => e.classList.toggle('on', on)); if (on) $('#q').focus(); else $('#qn').textContent = ''; }
+
+document.addEventListener('click', e => {
+  const m = e.target.closest('[data-menu]');
+  if (m) { toast(m.dataset.menu.replace('${p}', st.page)); $('#menu').classList.remove('open'); return; }
+  const a = e.target.closest('[data-act]');
+  if (!e.target.closest('#menu') && !(a && a.dataset.act === 'more')) $('#menu')?.classList.remove('open');
+  const th = e.target.closest('.th'); if (th) { go(+th.dataset.page); return; }
+  if (!a) return;
+  switch (a.dataset.act) {
+    case 'side': st.side = !st.side; update(); break;
+    case 'prev': go(st.page - 1); break;
+    case 'next': go(st.page + 1); break;
+    case 'zin': zoomTo(st.zoom + 15); break;
+    case 'zout': zoomTo(st.zoom - 15); break;
+    case 'zreset': zoomTo(100, 'page'); break;
+    case 'fit': fitCycle(); break;
+    case 'rot': st.rot = (st.rot + 90) % 360; update(); break;
+    case 'inv': st.inv = !st.inv; update(); $('#menu').classList.remove('open'); break;
+    case 'find': openFind(!$('#find').classList.contains('open')); break;
+    case 'findclose': openFind(false); break;
+    case 'more': openMenu(a); break;
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input')) {
+    if (e.target.dataset.bind === 'pageInput' && e.key === 'Enter') { go(parseInt(e.target.value, 10) || st.page); e.target.blur(); update(); }
+    if (e.target.id === 'q' && e.key === 'Escape') openFind(false);
+    if (e.key === 'Escape' || e.key === 'Enter') return;
+    return;
+  }
+  const c = e.ctrlKey || e.metaKey;
+  if (c && ['=', '+'].includes(e.key)) { e.preventDefault(); zoomTo(st.zoom + 15); }
+  else if (c && e.key === '-') { e.preventDefault(); zoomTo(st.zoom - 15); }
+  else if (c && e.key === '0') { e.preventDefault(); zoomTo(100, 'page'); }
+  else if (c && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(true); }
+  else if (c || e.altKey) return;
+  else if (['PageUp', 'ArrowLeft'].includes(e.key)) go(st.page - 1);
+  else if (['PageDown', 'ArrowRight'].includes(e.key)) go(st.page + 1);
+  else if (e.key.toLowerCase() === 's') { st.side = !st.side; update(); }
+  else if (e.key.toLowerCase() === 'f') fitCycle();
+  else if (e.key.toLowerCase() === 'r') { st.rot = (st.rot + 90) % 360; update(); }
+  else if (e.key.toLowerCase() === 'd') { st.inv = !st.inv; update(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { const n = e.target.value.length ? (e.target.value.length * 3) % 17 + 1 : 0; $('#qn').textContent = n ? `1 / ${n}` : ''; }
+});
+let wheelAcc = 0, pageAcc = 0;
+document.addEventListener('wheel', e => {
+  const sc = e.target.closest('#sc'); if (!sc) return;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault(); wheelAcc += -e.deltaY; const steps = Math.trunc(wheelAcc / 36); if (steps) { wheelAcc -= steps * 36; zoomTo(st.zoom + steps * 15); }
+    return;
+  }
+  wheelAcc = 0;
+  if (st.zoom <= 100) { e.preventDefault(); pageAcc += e.deltaY; if (Math.abs(pageAcc) >= 36) { go(st.page + Math.sign(pageAcc)); pageAcc = 0; } }
+}, {passive: false});
+window.addEventListener('resize', layout);
+/* Edge reveal for the floating dock: the pointer within EDGE px of the right edge shows it, and
+   leaving that zone hides it after HIDE_MS. It stays while its menu is open or it holds focus. */
+const EDGE = 64, HIDE_MS = 1200;
+let hideTimer;
+function dockShow() { clearTimeout(hideTimer); $('#dock')?.classList.add('show'); }
+function dockLater() {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    const d = $('#dock'); if (!d) return;
+    if ($('#menu').classList.contains('open') || d.matches(':focus-within')) { dockLater(); return; }
+    d.classList.remove('show');
+  }, HIDE_MS);
+}
+document.addEventListener('mousemove', e => {
+  const stage = $('#stage'); if (!stage || !$('#dock')) return;
+  const r = stage.getBoundingClientRect();
+  const inside = e.clientY >= r.top && e.clientY <= r.bottom && e.clientX <= r.right && e.clientX >= r.right - EDGE;
+  if (inside || e.target.closest?.('#menu')) dockShow(); else if ($('#dock').classList.contains('show')) dockLater();
+});
+
+/* ---------- concepts ---------- */
+const CONCEPTS = {
+  rail: {
+    name: 'A · Docked rail', sub: 'What was asked: a full-height strip on the right edge',
+    what: ['The toolbar is part of the window frame: a 40 px strip with the same surface and border as the page sidebar, so the two edges mirror each other.', 'Top to bottom: pages toggle, previous, page number over total, next, zoom in, readout, zoom out, fit; view options and the more menu sit at the bottom.'],
+    trade: ['Takes 40 px of reading width from every window, including narrow ones.', 'Always visible: no discovery cost, no hiding logic, easiest to draw and hit-test.', 'Page number is typeable: click it, type, Enter.'],
+  },
+  dock: {
+    name: 'B · Floating dock', sub: 'A compact pill that appears when the pointer reaches the right edge',
+    what: ['The page keeps the whole width and stays truly centred. The toolbar is a 38 px pill at the right edge, vertically centred, hidden until needed.', 'Moving the pointer within 64 px of the right edge slides it in. Leaving that zone hides it after 1.2 s. It stays while its menu is open or a button has keyboard focus. A thin hint bar marks the edge while it is hidden, and it shows once when the file opens.'],
+    trade: ['Hidden controls cost discovery: the hint bar and the first-open reveal are the only cues, so every action also needs its shortcut.', 'At high zoom the dock covers part of the page while shown; the edge zone does not cover the page scrollbar.', 'Reads as a media-viewer control rather than a panel, which differs from the rest of Loog chrome.', 'Costs no layout width; the pill needs a minimum window height to show all groups.'],
+  },
+  scrub: {
+    name: 'C · Rail with page scrubber', sub: 'The page group becomes a vertical track you can drag',
+    what: ['Same docked rail, but pages are a scrubber: a track with one tick per page and a handle that shows the current page number. Drag or click a tick to jump.', 'The thumbnail sidebar becomes optional for navigation and mostly serves as an overview, so closing it costs little. Pays off most for long documents.'],
+    trade: ['Needs about 150 px of rail height for the track; below that it collapses to the previous/next buttons.', 'Position and total are readable at a glance, but typing a page number is no longer possible without a second control.', 'Most work to draw: drag handling, tick spacing for hundreds of pages.'],
+  },
+};
+const MATRIX = [
+  ['Toggle page sidebar', 'Top of toolbar', 'Often', 's', 'Plugin state only'],
+  ['Previous / next page, jump to page', 'Page group', 'Constantly', 's', 'Exists as keys and wheel today; adds buttons and a typed page'],
+  ['Zoom in / out, readout, fit page', 'Zoom group', 'Often', 's', 'Exists as status buttons today; moves here'],
+  ['Fit width', 'Zoom group (fit toggles page ↔ width)', 'Sometimes', 's', 'One zoom value computed from the viewport'],
+  ['Dark page (invert)', 'More menu, D', 'Rare', 's', 'Invert pixels of the page frame, keeps images readable with a hue turn'],
+  ['Rotate', 'View group', 'Rare, but sticky', 's', 'Applies to the page view; scanned files need it'],
+  ['Find in document', 'View group, Ctrl F', 'Often in long files', 'm', 'Text extraction and highlight boxes in the renderer'],
+  ['Copy / save page as image', 'More menu', 'Rare', 'm', 'Needs clipboard or save-file access from the plugin'],
+  ['Open in system viewer, reveal in file manager', 'More menu', 'Rare', 'h', 'Loog-side action on the file; no plugin involvement'],
+  ['Document info', 'More menu', 'Rare', 's', 'Page count and metadata the renderer already has'],
+];
+function drawChrome() {
+  $('#tabs').innerHTML = Object.entries(CONCEPTS).map(([k, c]) => `<button data-v="${k}" class="${k === st.variant ? 'on' : ''}"><b>${c.name}</b><span>${c.sub}</span></button>`).join('');
+  const c = CONCEPTS[st.variant];
+  $('#notes').innerHTML = `<div><h2>What it is</h2><ul>${c.what.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h2>What it trades away</h2><ul>${c.trade.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+}
+$('#matrix').innerHTML = '<tr><th>Action</th><th>Where</th><th>Use</th><th>Cost</th><th>Needs</th></tr>' + MATRIX.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td><span class="cost ${r[3]}">${{s: 'small', m: 'medium', h: 'host'}[r[3]]}</span></td><td>${r[4]}</td></tr>`).join('');
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; st.variant = b.dataset.v; drawChrome(); mount(); });
+drawChrome(); mount();
+</script>
+</body>
+</html>
