@@ -34,6 +34,8 @@ impl Session {
         input: impl FnOnce() -> Result<Arc<Vec<u8>>, String> + Send + 'static,
         viewport: Viewport,
         publish: impl Fn(Result<Reply, String>) + Send + 'static,
+        // The clipboard's text, for a view that asks for it; the application knows how to read it.
+        clipboard: impl Fn() -> String + Send + 'static,
     ) -> Result<Self, String> {
         if viewport.byte_len().is_none() {
             return Err("The preview surface exceeds its size limit.".into());
@@ -65,6 +67,7 @@ impl Session {
                         &pending_motion,
                         &stopped,
                         &publish,
+                        &clipboard,
                     )
                 })();
                 if let Err(error) = result
@@ -109,6 +112,7 @@ fn run(
     motion: &Mutex<Option<Event>>,
     stopped: &AtomicBool,
     publish: &impl Fn(Result<Reply, String>),
+    clipboard: &impl Fn() -> String,
 ) -> Result<(), String> {
     let mut child = tasks::command(&renderer.tool)
         .stdin(Stdio::piped())
@@ -201,10 +205,7 @@ fn run(
                     }
                     // The view asked for the clipboard; whatever it holds, the answer is the next event.
                     if let Some(limit) = paste_wanted.take() {
-                        let text = lgui::services::clipboard::read_text()
-                            .ok()
-                            .flatten()
-                            .unwrap_or_default();
+                        let text = clipboard();
                         break Event::Paste(text.chars().take(limit as usize).collect());
                     }
                     match events.try_recv() {

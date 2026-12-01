@@ -374,10 +374,22 @@ impl Sessions {
                 (None, Some(path)) => read_local(&path, &disk),
                 (None, None) => Err("The preview source is missing.".into()),
             };
-            preview::Session::start(spec, input, viewport, move |result| {
-                let state = ready.clone();
-                application.post(move || publish(&state, view, generation, source, result));
-            })
+            preview::Session::start(
+                spec,
+                input,
+                viewport,
+                move |result| {
+                    let state = ready.clone();
+                    application.post(move || publish(&state, view, generation, source, result));
+                },
+                // A view that asks for the clipboard gets its text; none, or none readable, is empty.
+                || {
+                    lgui::services::clipboard::read_text()
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default()
+                },
+            )
         });
         let (session, error) = match result {
             Ok(session) => (Some(session), None),

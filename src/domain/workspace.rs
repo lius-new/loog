@@ -356,9 +356,7 @@ impl PreparedTextFile {
         owner: crate::domain::preview::Owner,
     ) -> Self {
         if let Some(bytes) = bytes {
-            let hash = ring::digest::digest(&ring::digest::SHA256, &bytes);
-            self.0.disk_state.content_hash =
-                u64::from_le_bytes(hash.as_ref()[..8].try_into().unwrap());
+            self.0.disk_state.content_hash = crate::domain::document_snapshot::bytes_hash(&bytes);
             self.0.disk_state.size = bytes.len() as u64;
             self.0.disk_bytes = Some(bytes);
         }

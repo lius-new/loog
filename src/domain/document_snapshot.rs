@@ -15,3 +15,11 @@ pub fn content_hash(contents: &str) -> u64 {
     contents.hash(&mut hasher);
     hasher.finish()
 }
+
+/// The same identity for bytes that are not text, such as a file a preview extension shows.
+/// The domain stays free of the application's cryptography crates, so it builds on its own.
+pub fn bytes_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
