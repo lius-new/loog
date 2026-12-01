@@ -26,6 +26,8 @@ pub(crate) fn render(
         y: (point.y - rect.top) * viewport.height as f32 / rect.height(),
         button,
         phase,
+        // The owner of the callback adds the modifiers it knows to be held.
+        held: Default::default(),
     };
     let down = send.clone();
     let up = send.clone();

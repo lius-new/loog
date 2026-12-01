@@ -1432,6 +1432,30 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             });
         }
     });
+    // A press that began in a file preview goes on after the pointer leaves it, even
+    // out of the window, so dragging a scrollbar or a selection does not stop at an edge.
+    // A plain move is only reported over an element that takes hover, while a drag is
+    // reported for as long as the press lasts, wherever the pointer is.
+    let st_preview_move = state.clone();
+    root = root.on_event_capture(UiEventKind::PointerDrag, move |_ctx, payload| {
+        if let UiEventPayload::PointerDrag { pointer } = payload {
+            super::file_preview::follow_press(
+                &st_preview_move,
+                pointer.point.x,
+                pointer.point.y,
+                false,
+            );
+        }
+    });
+    let st_preview_up = state.clone();
+    root = root.on_event_capture(UiEventKind::PointerUp, move |_ctx, payload| {
+        // Whatever the button, the press ends; where the pointer is comes from the last move.
+        let (x, y) = match payload {
+            UiEventPayload::PointerUp { pointer, .. } => (pointer.point.x, pointer.point.y),
+            _ => return,
+        };
+        super::file_preview::follow_press(&st_preview_up, x, y, true);
+    });
     let st_editor_scrollbar_up = state.clone();
     root = root.on_event_capture(UiEventKind::PointerUp, move |_ctx, _payload| {
         st_editor_scrollbar_up.try_update(|app| {

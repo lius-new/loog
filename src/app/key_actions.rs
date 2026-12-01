@@ -65,15 +65,16 @@ pub fn attach(root: Element, env: KeyEnv) -> Element {
     })
 }
 
-/// An extension preview draws its own content, so the font-size shortcuts mean
-/// its zoom there. The keymap leaves them to the preview, which receives them as
-/// ordinary key events.
-fn leaves_zoom_key_to_preview(app: &AppState, event: &KeyboardEvent) -> bool {
+/// An extension preview draws and selects its own content, so the zoom, copy and
+/// select-all shortcuts mean its own there. The keymap leaves them to the preview,
+/// which receives them as ordinary key events.
+fn leaves_key_to_preview(app: &AppState, event: &KeyboardEvent) -> bool {
     use lgui::core::LogicalKey;
     app.main_surface() == crate::app::state::MainSurface::FilePreview
         && (event.modifiers.ctrl() || event.modifiers.meta())
         && !event.modifiers.alt()
-        && matches!(&event.key, LogicalKey::Character(key) if matches!(key.as_str(), "+" | "=" | "-" | "0"))
+        && matches!(&event.key, LogicalKey::Character(key)
+            if matches!(key.to_ascii_lowercase().as_str(), "+" | "=" | "-" | "0" | "c" | "a"))
 }
 
 /// Resolve one key-down event. Returns whether the keymap consumed it.
@@ -98,7 +99,7 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     if crate::app::image_preview::key(&env.state, event) {
         return true;
     }
-    if leaves_zoom_key_to_preview(&env.state.get(), event) {
+    if leaves_key_to_preview(&env.state.get(), event) {
         return false;
     }
     if event.is_composing {

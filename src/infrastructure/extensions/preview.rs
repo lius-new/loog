@@ -14,6 +14,7 @@ const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(40);
 const REPLY_HEADER_LIMIT: usize = 16 * 1024;
 const MAX_WAKE_MS: u32 = 5000;
+const MAX_COPY: u32 = 16 * 1024 * 1024;
 
 pub(crate) struct Renderer {
     pub tool: tasks::Spec,
@@ -251,6 +252,8 @@ struct ReplyHeader {
     status: Option<Status>,
     /// Milliseconds, 1 to 5000.
     wake: Option<u32>,
+    /// Bytes of UTF-8 text for the clipboard, which follow the pixels.
+    copy: Option<u32>,
 }
 
 fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str> {
@@ -269,6 +272,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             height: u32::from_le_bytes(prefix),
             status: None,
             wake: None,
+            copy: None,
         }
     } else {
         let length = length as usize;
@@ -294,13 +298,29 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
         width: header.width,
         height: header.height,
     };
+    if header.copy.is_some_and(|copy| copy > MAX_COPY) {
+        return Err("The preview extension returned too much text to copy.");
+    }
     let frame = read_pixels(read, viewport)?;
+    let copy =
+        match header.copy {
+            Some(length) if length > 0 => {
+                let mut bytes = vec![0; length as usize];
+                read.read_exact(&mut bytes)
+                    .map_err(|_| "The preview extension returned truncated text to copy.")?;
+                Some(String::from_utf8(bytes).map_err(
+                    |_| "The preview extension returned text to copy that is not UTF-8.",
+                )?)
+            }
+            _ => None,
+        };
     Ok(Reply {
         frame,
         status: header.status,
         wake: header
             .wake
             .map(|wake| Duration::from_millis(u64::from(wake))),
+        copy,
     })
 }
 
@@ -342,6 +362,38 @@ mod tests {
         message.pop();
         assert!(read_reply(&mut message.as_slice(), 1).is_err());
         assert!(read_reply(&mut &[0; 8][..], 1).unwrap().frame.is_none());
+    }
+
+    #[test]
+    fn a_reply_may_carry_text_for_the_clipboard_after_its_pixels() {
+        let packet = |header: serde_json::Value, tail: &[u8]| {
+            let bytes = header.to_string();
+            [
+                (bytes.len() as u32).to_le_bytes().as_slice(),
+                bytes.as_bytes(),
+                tail,
+            ]
+            .concat()
+        };
+        let text = "a\tb\n中".as_bytes();
+        let header = serde_json::json!({"width": 0, "height": 0, "copy": text.len()});
+        let reply = read_reply(&mut packet(header.clone(), text).as_slice(), 2).unwrap();
+        assert_eq!(reply.copy.as_deref(), Some("a\tb\n中"));
+        assert!(
+            read_reply(&mut packet(header, &text[..2]).as_slice(), 2).is_err(),
+            "truncated text"
+        );
+        let invalid = serde_json::json!({"width": 0, "height": 0, "copy": 2});
+        assert!(read_reply(&mut packet(invalid, &[0xff, 0xfe]).as_slice(), 2).is_err());
+        let huge = serde_json::json!({"width": 0, "height": 0, "copy": MAX_COPY + 1});
+        assert!(read_reply(&mut packet(huge, &[]).as_slice(), 2).is_err());
+        let none = serde_json::json!({"width": 0, "height": 0});
+        assert_eq!(
+            read_reply(&mut packet(none, &[]).as_slice(), 2)
+                .unwrap()
+                .copy,
+            None
+        );
     }
 
     #[test]

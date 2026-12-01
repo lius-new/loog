@@ -11,6 +11,8 @@ pub(crate) fn open(viewport: Viewport, length: usize, protocol: u32) -> Vec<u8> 
         request["protocol"] = json!(protocol);
         // Tells the worker that a reply's `wake` is honoured with a `tick` event.
         request["ticks"] = json!(true);
+        // Tells the worker that a reply may carry text for the system clipboard.
+        request["copy"] = json!(true);
     }
     packet(request)
 }
@@ -23,7 +25,23 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
             y,
             button,
             phase,
-        } => json!({"kind": "pointer", "phase": phase, "x": x, "y": y, "button": button}),
+            held,
+        } => {
+            let mut pointer =
+                json!({"kind": "pointer", "phase": phase, "x": x, "y": y, "button": button});
+            // Like wheel events, a pointer event names a modifier only while it is held.
+            for (name, on) in [
+                ("shift", held.shift),
+                ("ctrl", held.ctrl),
+                ("alt", held.alt),
+                ("meta", held.meta),
+            ] {
+                if on {
+                    pointer[name] = json!(true);
+                }
+            }
+            pointer
+        }
         Event::Wheel { x, y, ctrl, meta } => {
             let mut wheel = json!({"kind": "wheel", "x": x, "y": y});
             // Plain scrolling keeps its original packet; modifiers appear only when held.
@@ -75,7 +93,34 @@ mod tests {
             height: 6,
         };
         assert_eq!(body(&open(viewport, 3, 2))["ticks"], json!(true));
+        assert_eq!(body(&open(viewport, 3, 2))["copy"], json!(true));
         assert!(body(&open(viewport, 3, 1)).get("ticks").is_none());
+        assert!(body(&open(viewport, 3, 1)).get("copy").is_none());
         assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
+    }
+
+    #[test]
+    fn a_pointer_event_names_only_the_modifiers_that_are_held() {
+        use crate::domain::preview::Held;
+        let pointer = |held| {
+            body(&event(Event::Pointer {
+                x: 1.0,
+                y: 2.0,
+                button: Some("primary"),
+                phase: "down",
+                held,
+            }))
+        };
+        assert!(pointer(Held::default()).get("shift").is_none());
+        let held = pointer(Held {
+            shift: true,
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            (held["shift"].clone(), held["ctrl"].clone()),
+            (json!(true), json!(true))
+        );
+        assert!(held.get("alt").is_none() && held.get("meta").is_none());
     }
 }

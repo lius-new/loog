@@ -29,6 +29,8 @@ pub struct EditorState {
     pub editing: crate::app::editing::State,
     pub images: crate::app::image_preview::State,
     pub(crate) previews: crate::app::file_preview::Views,
+    /// The preview a pressed primary button belongs to, until it is released.
+    pub(crate) preview_press: Option<crate::app::file_preview::Press>,
     /// Current Markdown publications changed; no service handle lives here.
     pub markdown_revision: u64,
     pub markdown_views:

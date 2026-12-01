@@ -86,6 +86,17 @@ pub(crate) struct Reply {
     pub status: Option<Status>,
     /// Ask for one `tick` if no other event reaches the session within this time.
     pub wake: Option<std::time::Duration>,
+    /// Text for the system clipboard.
+    pub copy: Option<String>,
+}
+
+/// The keyboard modifiers held while a pointer event happens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Held {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub meta: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -96,6 +107,7 @@ pub(crate) enum Event {
         y: f32,
         button: Option<&'static str>,
         phase: &'static str,
+        held: Held,
     },
     Wheel {
         x: f32,

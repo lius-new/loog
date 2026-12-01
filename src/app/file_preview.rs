@@ -1,8 +1,14 @@
 //! Editor tab lifecycle for file preview sessions. The plugin owns its surface.
 use super::{context::AppContext, state::AppState, workspace::PreparedTextFile};
-use crate::domain::preview::{Event, Frame, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport};
+use crate::domain::preview::{
+    Event, Frame, Held, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport,
+};
 use crate::domain::workspace::OpenDocument;
-use crate::domain::{document::DiskState, identity::ViewId, pane_layout::PaneId};
+use crate::domain::{
+    document::DiskState,
+    identity::ViewId,
+    pane_layout::PaneId,
+};
 use crate::features::extensions::ui::{
     Attachment, Kind, Node, Origin, Payload, Properties, Relation,
 };
@@ -74,6 +80,68 @@ pub(crate) struct View {
     error: Option<String>,
 }
 pub(crate) type Views = HashMap<ViewId, View>;
+
+/// A press inside a preview. Until it is released the preview keeps receiving the pointer,
+/// wherever it goes, so a drag that leaves the preview or the window goes on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Press {
+    view: ViewId,
+    rect: UiRect,
+    viewport: Viewport,
+}
+
+impl Press {
+    /// A position in the preview's own framebuffer pixels; outside the preview it is
+    /// negative or larger than the viewport.
+    fn local(&self, x: f32, y: f32) -> (f32, f32) {
+        (
+            (x - self.rect.left) * self.viewport.width as f32 / self.rect.width(),
+            (y - self.rect.top) * self.viewport.height as f32 / self.rect.height(),
+        )
+    }
+
+    fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.rect.left && x < self.rect.right && y >= self.rect.top && y < self.rect.bottom
+    }
+}
+
+/// The pointer moved or a button was released somewhere in the window. The preview's own
+/// handlers see what happens over it; this carries on after the pointer has left it.
+pub(super) fn follow_press(state: &AppContext, x: f32, y: f32, release: bool) {
+    let Some(press) = state.get().editor.preview_press else {
+        return;
+    };
+    if release {
+        state.try_update(|app| app.editor.preview_press.take().is_some());
+    }
+    if press.contains(x, y) {
+        return;
+    }
+    let held = held(&state.get());
+    let (x, y) = press.local(x, y);
+    if let Some(runtime) = state.services() {
+        runtime.previews.send(
+            press.view,
+            Event::Pointer {
+                x,
+                y,
+                button: None,
+                phase: if release { "up" } else { "move" },
+                held,
+            },
+        );
+    }
+}
+
+fn held(app: &AppState) -> Held {
+    let modifiers = app.editor.modifiers;
+    Held {
+        shift: modifiers.shift(),
+        ctrl: modifiers.ctrl(),
+        alt: modifiers.alt(),
+        meta: modifiers.meta(),
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Sessions {
@@ -297,16 +365,33 @@ pub(super) fn render(
         &key,
         revision,
         publication.and_then(|current| current.frame.as_ref()),
-        Arc::new(move |event| {
+        Arc::new(move |mut event| {
             if let Some(runtime) = state.services() {
-                if matches!(event, Event::Pointer { phase: "down", .. }) {
-                    state.try_update(|app| {
-                        if app.workspace.active_pane() == pane {
-                            return false;
-                        }
-                        app.workspace.activate_pane(pane);
-                        true
-                    });
+                if let Event::Pointer {
+                    phase,
+                    button,
+                    held,
+                    ..
+                } = &mut event
+                {
+                    *held = self::held(&state.get());
+                    if *phase == "down" {
+                        let primary = *button == Some("primary");
+                        state.try_update(|app| {
+                            if primary {
+                                app.editor.preview_press = Some(Press {
+                                    view,
+                                    rect,
+                                    viewport,
+                                });
+                            }
+                            if app.workspace.active_pane() == pane {
+                                return primary;
+                            }
+                            app.workspace.activate_pane(pane);
+                            true
+                        });
+                    }
                 }
                 runtime.previews.send(view, event)
             } else {
@@ -323,6 +408,7 @@ fn publish(
     source: Source,
     result: Result<Reply, String>,
 ) {
+    let mut copy = None;
     state.try_update(|app| {
         if document(app, view).map(identity) != Some(source) {
             return false;
@@ -337,6 +423,9 @@ fn publish(
         };
         match result {
             Ok(reply) => {
+                if let Some(text) = reply.copy {
+                    copy = Some(text);
+                }
                 if let Some(frame) = reply.frame {
                     current.revision = current.revision.wrapping_add(1);
                     current.frame = Some(frame);
@@ -352,6 +441,11 @@ fn publish(
         }
         true
     });
+    // Text a preview asked to copy goes to the system clipboard. A failure is not
+    // reported: the preview has no way to take it back.
+    if let Some(text) = copy {
+        let _ = lgui::services::clipboard::write_text(&text);
+    }
 }
 
 fn active_status(app: &AppState) -> Option<(ViewId, u64, &Status)> {
@@ -449,4 +543,27 @@ pub(super) fn status_layer(rect: UiRect, app: &AppState, state: AppContext) -> O
         }
     });
     Some(crate::ui::extension_widgets::layer(rect, vec![root], send).key("preview-ui-layer"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_maps_the_pointer_into_the_preview_even_outside_it() {
+        // A preview of 200 x 100 points drawn at 400 x 200 pixels, starting at (50, 30).
+        let press = Press {
+            view: ViewId::new(1),
+            rect: UiRect::new(50.0, 30.0, 250.0, 130.0),
+            viewport: Viewport {
+                width: 400,
+                height: 200,
+            },
+        };
+        assert_eq!(press.local(150.0, 80.0), (200.0, 100.0));
+        assert_eq!(press.local(40.0, 30.0), (-20.0, 0.0), "left of the preview");
+        assert_eq!(press.local(250.0, 200.0), (400.0, 340.0), "below it");
+        assert!(press.contains(50.0, 30.0) && !press.contains(250.0, 80.0));
+        assert!(!press.contains(49.9, 80.0) && !press.contains(100.0, 130.0));
+    }
 }
