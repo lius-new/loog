@@ -84,6 +84,8 @@ impl Status {
 pub(crate) struct Reply {
     pub frame: Option<Frame>,
     pub status: Option<Status>,
+    /// Ask for one `tick` if no other event reaches the session within this time.
+    pub wake: Option<std::time::Duration>,
 }
 
 #[derive(Clone, Debug)]
@@ -98,6 +100,8 @@ pub(crate) enum Event {
     Wheel {
         x: f32,
         y: f32,
+        ctrl: bool,
+        meta: bool,
     },
     Key {
         key: String,
@@ -107,4 +111,6 @@ pub(crate) enum Event {
         meta: bool,
     },
     UiClick(String),
+    /// The `wake` delay of the last reply elapsed without another event.
+    Tick,
 }

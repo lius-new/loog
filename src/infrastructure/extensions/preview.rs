@@ -13,6 +13,7 @@ pub(crate) const INPUT_LIMIT: u64 = 64 * 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(40);
 const REPLY_HEADER_LIMIT: usize = 16 * 1024;
+const MAX_WAKE_MS: u32 = 5000;
 
 pub(crate) struct Renderer {
     pub tool: tasks::Spec,
@@ -154,6 +155,7 @@ fn run(
                 Some(bytes),
             );
             let mut needs_frame = true;
+            let mut wake_at: Option<Instant>;
             while !stopped.load(Ordering::Relaxed) {
                 write
                     .try_send(request)
@@ -170,6 +172,7 @@ fn run(
                                 .as_ref()
                                 .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
                         {
+                            wake_at = reply.wake.map(|wake| Instant::now() + wake);
                             if reply.frame.is_some() || reply.status.is_some() {
                                 publish(Ok(reply));
                             }
@@ -199,6 +202,9 @@ fn run(
                     }
                     if let Some(event) = motion.lock().unwrap().take() {
                         break event;
+                    }
+                    if wake_at.is_some_and(|at| Instant::now() >= at) {
+                        break Event::Tick;
                     }
                     match events.recv_timeout(POLL) {
                         Ok(event) => break event,
@@ -243,6 +249,8 @@ struct ReplyHeader {
     width: u32,
     height: u32,
     status: Option<Status>,
+    /// Milliseconds, 1 to 5000.
+    wake: Option<u32>,
 }
 
 fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str> {
@@ -260,6 +268,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             width: length,
             height: u32::from_le_bytes(prefix),
             status: None,
+            wake: None,
         }
     } else {
         let length = length as usize;
@@ -275,6 +284,12 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
     if header.status.as_ref().is_some_and(|status| !status.valid()) {
         return Err("The preview extension returned invalid UI nodes.");
     }
+    if header
+        .wake
+        .is_some_and(|wake| !(1..=MAX_WAKE_MS).contains(&wake))
+    {
+        return Err("The preview extension returned an invalid wake delay.");
+    }
     let viewport = Viewport {
         width: header.width,
         height: header.height,
@@ -283,6 +298,9 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
     Ok(Reply {
         frame,
         status: header.status,
+        wake: header
+            .wake
+            .map(|wake| Duration::from_millis(u64::from(wake))),
     })
 }
 
@@ -324,6 +342,26 @@ mod tests {
         message.pop();
         assert!(read_reply(&mut message.as_slice(), 1).is_err());
         assert!(read_reply(&mut &[0; 8][..], 1).unwrap().frame.is_none());
+    }
+
+    #[test]
+    fn a_reply_may_ask_for_one_tick_within_five_seconds() {
+        let packet = |wake: Option<u32>| {
+            let bytes = serde_json::json!({"width": 0, "height": 0, "wake": wake}).to_string();
+            [
+                (bytes.len() as u32).to_le_bytes().as_slice(),
+                bytes.as_bytes(),
+            ]
+            .concat()
+        };
+        let wake = |value| read_reply(&mut packet(value).as_slice(), 2);
+        assert_eq!(wake(None).unwrap().wake, None);
+        assert_eq!(
+            wake(Some(1200)).unwrap().wake,
+            Some(Duration::from_millis(1200))
+        );
+        assert!(wake(Some(0)).is_err());
+        assert!(wake(Some(MAX_WAKE_MS + 1)).is_err());
     }
 
     #[test]

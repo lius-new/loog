@@ -9,6 +9,8 @@ pub(crate) fn open(viewport: Viewport, length: usize, protocol: u32) -> Vec<u8> 
     // is scheduled; drop this branch when support for v1 packages ends.
     if protocol == 2 {
         request["protocol"] = json!(protocol);
+        // Tells the worker that a reply's `wake` is honoured with a `tick` event.
+        request["ticks"] = json!(true);
     }
     packet(request)
 }
@@ -22,7 +24,17 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
             button,
             phase,
         } => json!({"kind": "pointer", "phase": phase, "x": x, "y": y, "button": button}),
-        Event::Wheel { x, y } => json!({"kind": "wheel", "x": x, "y": y}),
+        Event::Wheel { x, y, ctrl, meta } => {
+            let mut wheel = json!({"kind": "wheel", "x": x, "y": y});
+            // Plain scrolling keeps its original packet; modifiers appear only when held.
+            if ctrl {
+                wheel["ctrl"] = json!(true);
+            }
+            if meta {
+                wheel["meta"] = json!(true);
+            }
+            wheel
+        }
         Event::Key {
             key,
             ctrl,
@@ -33,6 +45,7 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
             json!({"kind": "key", "key": key, "ctrl": ctrl, "shift": shift, "alt": alt, "meta": meta})
         }
         Event::UiClick(id) => json!({"kind": "ui", "id": id, "event": "click"}),
+        Event::Tick => json!({"kind": "tick"}),
     })
 }
 
@@ -45,4 +58,24 @@ fn packet(json: Value) -> Vec<u8> {
     let mut packet = (bytes.len() as u32).to_le_bytes().to_vec();
     packet.extend_from_slice(bytes.as_bytes());
     packet
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(packet: &[u8]) -> Value {
+        serde_json::from_slice(&packet[4..]).unwrap()
+    }
+
+    #[test]
+    fn protocol_two_announces_ticks_and_v1_keeps_its_open_packet() {
+        let viewport = Viewport {
+            width: 8,
+            height: 6,
+        };
+        assert_eq!(body(&open(viewport, 3, 2))["ticks"], json!(true));
+        assert!(body(&open(viewport, 3, 1)).get("ticks").is_none());
+        assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
+    }
 }

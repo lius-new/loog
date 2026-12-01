@@ -36,11 +36,18 @@ it. The remaining messages carry no extra bytes.
 | `open` | `viewport: {width, height}`, `length` |
 | `resize` | `viewport: {width, height}` |
 | `pointer` | `x`, `y`, `phase` (`down`, `up`, `move`), optional `button` (`primary`, `secondary`, `middle`) |
-| `wheel` | `x` and `y` deltas |
+| `wheel` | `x` and `y` deltas, and `ctrl` or `meta` set to `true` while that modifier is held |
 | `key` | `key` (character or named key), `ctrl`, `shift`, `alt`, `meta` |
 | `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
+| `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
 
-Protocol 2 also includes `protocol: 2` on the opening message.
+Protocol 2 also includes `protocol: 2` and `ticks: true` on the opening message.
+A worker that sees `ticks` may ask for a `tick`; an older host omits it, and the
+worker must then work without timers.
+
+While a preview is the active surface, Loog sends Ctrl or Cmd with `+`, `=`,
+`-` and `0` to the preview as `key` messages instead of changing the editor
+font size.
 
 Viewport dimensions and pointer coordinates use physical framebuffer pixels.
 The host sends viewport dimensions between 1 and 2048 per edge. A file
@@ -65,6 +72,12 @@ publication. An item provides a session-local `id`, a `kind` of `text`,
 The JSON header is limited to 16 KiB and the list to 16 items. Loog routes
 button events only to the current owner. The worker decides whether the click
 updates the UI, the frame, or both.
+
+A protocol 2 reply header may also carry `wake`, a delay in milliseconds from 1
+to 5000. If no other event arrives within that time, Loog sends one `tick` and
+the worker replies as for any event. Each reply replaces the previous request,
+so a worker repeats `wake` for as long as it wants timed events. This lets a
+view hide transient controls without a second channel for unsolicited frames.
 
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames

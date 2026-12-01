@@ -66,6 +66,8 @@ pub(crate) fn render(
         if wheel(Event::Wheel {
             x: delta.x * unit,
             y: delta.y * unit,
+            ctrl: delta.modifiers.ctrl(),
+            meta: delta.modifiers.meta(),
         }) {
             context.stop_propagation();
         }
