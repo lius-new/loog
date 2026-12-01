@@ -115,10 +115,16 @@ const SVG_ENTRIES: &[Entry] = &[
     Entry::Separator,
     item("Toggle SVG Preview", MenuAction::ToggleSvg),
 ];
+/// Appended to the menu of a file that has another form to open in. Its words come from the
+/// file and its preview extension, and this one is never shown.
+const SOURCE_ENTRIES: &[Entry] = &[
+    Entry::Separator,
+    item("Open as Preview", MenuAction::ToggleSource),
+];
 
 /// The entries for `target`: directory actions, or file actions plus the
 /// Markdown preview for Markdown files.
-fn entries_for(target: Option<&ExplorerContextTarget>) -> Vec<&'static Entry> {
+fn entries_for(target: Option<&ExplorerContextTarget>, source: bool) -> Vec<&'static Entry> {
     match target {
         Some(target) if target.kind == ExplorerTargetKind::File => {
             let markdown = crate::features::markdown::is_markdown_path(&target.path);
@@ -127,6 +133,7 @@ fn entries_for(target: Option<&ExplorerContextTarget>) -> Vec<&'static Entry> {
                 .iter()
                 .chain(markdown.then_some(MARKDOWN_ENTRIES).into_iter().flatten())
                 .chain(svg.then_some(SVG_ENTRIES).into_iter().flatten())
+                .chain(source.then_some(SOURCE_ENTRIES).into_iter().flatten())
                 .collect()
         }
         _ => DIRECTORY_ENTRIES.iter().collect(),
@@ -174,6 +181,7 @@ fn menu_content_width() -> f32 {
         BATCH_ENTRIES,
         MARKDOWN_ENTRIES,
         SVG_ENTRIES,
+        SOURCE_ENTRIES,
     ]
     .into_iter()
     .flatten()
@@ -218,7 +226,7 @@ pub fn render(
     } else if batch {
         BATCH_ENTRIES.iter().collect()
     } else {
-        entries_for(target.as_ref())
+        entries_for(target.as_ref(), s.ui.menu_source.is_some())
     };
     let mut entries = Vec::new();
     for entry in candidates {
@@ -347,8 +355,11 @@ pub fn render(
                 );
                 let hovered = enabled && s.ui.menu_hover == Some(index);
                 let idx = index;
-                let label = *label;
                 let action = *action;
+                let label: String = match (&s.ui.menu_source, action) {
+                    (Some(title), MenuAction::ToggleSource) => title.clone(),
+                    _ => (*label).to_owned(),
+                };
 
                 let st_hover = state.clone();
                 let st_click = state.clone();
@@ -551,15 +562,18 @@ mod tests {
             })
         };
         assert_eq!(
-            last(entries_for(Some(&file("a/readme.MD")))),
+            last(entries_for(Some(&file("a/readme.MD")), false)),
             Some("Preview Markdown")
         );
-        assert_eq!(last(entries_for(Some(&file("a/main.rs")))), Some("Delete"));
+        assert_eq!(
+            last(entries_for(Some(&file("a/main.rs")), false)),
+            Some("Delete")
+        );
         let folder = ExplorerContextTarget {
             path: PathBuf::from("a/b.md"),
             kind: ExplorerTargetKind::Directory,
         };
-        assert_eq!(last(entries_for(Some(&folder))), Some("Delete"));
+        assert_eq!(last(entries_for(Some(&folder), false)), Some("Delete"));
     }
 
     #[test]
@@ -608,16 +622,48 @@ mod tests {
                 kind,
             };
             assert_eq!(
-                entries_for(Some(&target)).iter().any(|entry| matches!(
-                    entry,
-                    Entry::Item {
-                        action: MenuAction::ToggleSvg,
-                        ..
-                    }
-                )),
+                entries_for(Some(&target), false)
+                    .iter()
+                    .any(|entry| matches!(
+                        entry,
+                        Entry::Item {
+                            action: MenuAction::ToggleSvg,
+                            ..
+                        }
+                    )),
                 expected
             );
         }
+    }
+
+    #[test]
+    fn the_open_as_item_is_only_in_a_file_menu_that_has_a_form_to_offer() {
+        let target = |name: &str, kind| ExplorerContextTarget {
+            path: PathBuf::from(name),
+            kind,
+        };
+        let has = |entries: Vec<&Entry>| {
+            entries.into_iter().any(|entry| {
+                matches!(
+                    entry,
+                    Entry::Item {
+                        action: MenuAction::ToggleSource,
+                        ..
+                    }
+                )
+            })
+        };
+        let file = target("data.csv", ExplorerTargetKind::File);
+        assert!(has(entries_for(Some(&file), true)));
+        assert!(!has(entries_for(Some(&file), false)));
+        let folder = target("data.csv", ExplorerTargetKind::Directory);
+        assert!(
+            !has(entries_for(Some(&folder), true)),
+            "a folder has no other form"
+        );
+        assert!(!has(entries_for(None, true)));
+        // Its placeholder is the longest words it can have, so the menu is wide enough.
+        assert!(measure("Open as Preview") <= menu_content_width());
     }
 
     #[cfg(target_os = "windows")]

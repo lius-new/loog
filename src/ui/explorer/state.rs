@@ -29,6 +29,8 @@ pub struct ExplorerUiState {
     pub menu: Option<(f32, f32)>,
     /// Row the menu was opened on; `None` acts on the containing root.
     pub menu_target: Option<ExplorerContextTarget>,
+    /// What the menu's Open as item says for the row's file, when it has one.
+    pub menu_source: Option<String>,
     pub resource_menu: Option<crate::features::resource_tree::Target>,
     pub pressed_resource: Option<ResourcePress>,
     pub menu_hover: Option<usize>,
@@ -62,6 +64,7 @@ impl ExplorerUiState {
     pub fn dismiss_menu(&mut self) {
         self.menu = None;
         self.menu_target = None;
+        self.menu_source = None;
         self.resource_menu = None;
         self.menu_hover = None;
     }

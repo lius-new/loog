@@ -33,8 +33,9 @@ removes its nodes. Declaring the contribution starts no extra process.
 A file an extension previews can also be opened as the text editor shows it, and back.
 The application offers this, not the extension, because the extension is not running
 while its file is shown as text. It is one action, `preview::ToggleSource`, in the tab
-context menu and the command palette, named `Open as Text` for a file in its preview and
-`Open as <label>` for a file in its text.
+context menu, the command palette and the file tree's context menu, named `Open as Text` for a
+file in its preview and `Open as <label>` for a file in its text. In the file tree, a file that is
+not open is opened as text.
 
 The option follows the extension's life. For a file in its text it exists only while an
 extension that is installed and enabled previews the file's suffix, and it is gone when

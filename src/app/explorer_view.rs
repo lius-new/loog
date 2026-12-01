@@ -252,23 +252,33 @@ fn run(state: &AppContext, services: &Services, command: Command) {
         Command::ToggleDirectory(key) => {
             state.update(move |app| explorer::toggle_directory(app, &key));
         }
-        Command::OpenMenu { point, target } => state.update(move |app| {
-            app.explorer.ui.resource_menu = None;
-            app.editor.tabs.tab_context_menu = None;
-            // Right-clicking outside the selection starts over; inside it the
-            // menu applies to the whole selection.
-            let keeps = target.as_ref().is_some_and(|target| {
-                target.kind == ExplorerTargetKind::File
-                    && app.explorer.ui.selection.contains(&target.path)
-            });
-            if !keeps {
-                app.explorer.ui.selection.clear();
-                app.explorer.ui.selection_anchor = None;
-            }
-            app.explorer.ui.menu = Some(point);
-            app.explorer.ui.menu_target = target;
-            app.explorer.ui.menu_hover = None;
-        }),
+        Command::OpenMenu { point, target } => {
+            // What the menu's "Open as" item says depends on the extensions, which only the
+            // application can ask.
+            let source = target
+                .as_ref()
+                .filter(|target| target.kind == ExplorerTargetKind::File)
+                .and_then(|target| super::file_preview::tree_choice(state, &target.path))
+                .map(|(_, title)| title);
+            state.update(move |app| {
+                app.explorer.ui.resource_menu = None;
+                app.editor.tabs.tab_context_menu = None;
+                // Right-clicking outside the selection starts over; inside it the
+                // menu applies to the whole selection.
+                let keeps = target.as_ref().is_some_and(|target| {
+                    target.kind == ExplorerTargetKind::File
+                        && app.explorer.ui.selection.contains(&target.path)
+                });
+                if !keeps {
+                    app.explorer.ui.selection.clear();
+                    app.explorer.ui.selection_anchor = None;
+                }
+                app.explorer.ui.menu = Some(point);
+                app.explorer.ui.menu_target = target;
+                app.explorer.ui.menu_source = source;
+                app.explorer.ui.menu_hover = None;
+            })
+        }
         Command::PressFile { path, point } => state.update(move |app| {
             app.explorer.ui.selected_directory = None;
             let ctrl = app.editor.modifiers.ctrl() || app.editor.modifiers.meta();
@@ -482,6 +492,12 @@ fn run_menu(
             if target.kind == ExplorerTargetKind::File
                 && super::image_preview::toggle_path(state, target.path)
             {
+                services.editor_focus.focus();
+            }
+        }
+        MenuAction::ToggleSource => {
+            if target.kind == ExplorerTargetKind::File {
+                super::file_preview::open_other_form(state, target.path);
                 services.editor_focus.focus();
             }
         }

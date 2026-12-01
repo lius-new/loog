@@ -24,6 +24,7 @@ pub enum MenuAction {
     CopyRelativePath,
     PreviewMarkdown,
     ToggleSvg,
+    ToggleSource,
 }
 
 #[derive(Clone, Debug, PartialEq)]

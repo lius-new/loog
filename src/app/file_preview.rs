@@ -155,6 +155,79 @@ pub(crate) fn toggle_source(state: &AppContext, view: ViewId) {
     });
 }
 
+/// What the `Open as` item of a file in the file tree says, and the form it opens, if the
+/// file has one. A file shown as its preview, or one an extension would preview, can be
+/// opened as text; a file open as text can be opened as its preview. It exists only while an
+/// extension that is installed and enabled previews the file's suffix, or the file is shown
+/// as a preview now.
+pub(crate) fn tree_choice(state: &AppContext, path: &Path) -> Option<(Form, String)> {
+    let app = state.get();
+    let doc = app
+        .workspace
+        .file_id_for_path(path)
+        .and_then(|file| app.workspace.documents.get(&file))
+        .filter(|doc| doc.open_error.is_none());
+    let label = state
+        .services()
+        .and_then(|runtime| runtime.extensions())
+        .and_then(|host| host.preview_label(path));
+    tree_form(
+        doc.map(|doc| doc.preview.is_some()),
+        label.as_ref().map(|label| label.as_deref()),
+    )
+}
+
+/// The decision of `tree_choice`: whether the file is open (and as its preview), and whether an
+/// enabled extension previews it (and what it calls its preview).
+fn tree_form(open_as_preview: Option<bool>, label: Option<Option<&str>>) -> Option<(Form, String)> {
+    match open_as_preview {
+        Some(true) => Some((Form::Text, "Open as Text".into())),
+        Some(false) => label.map(|label| {
+            (
+                Form::Preview,
+                format!("Open as {}", label.unwrap_or("Preview")),
+            )
+        }),
+        // Not open: it would open as its preview, so the other form is its text.
+        None => label.map(|_| (Form::Text, "Open as Text".into())),
+    }
+}
+/// Opens a file from the file tree in its other form: a file that is open is shown and its
+/// document switched, one that is not open is opened as text.
+pub(crate) fn open_other_form(state: &AppContext, path: PathBuf) {
+    let Some((to, _)) = tree_choice(state, &path) else {
+        return;
+    };
+    let loader = state.services().and_then(|runtime| runtime.file_loader());
+    state.update(|app| {
+        let open = app
+            .workspace
+            .file_id_for_path(&path)
+            .filter(|file| app.workspace.open_error(*file).is_none());
+        match (open, to) {
+            (Some(file), to) => {
+                if to == Form::Preview
+                    && app
+                        .workspace
+                        .documents
+                        .get(&file)
+                        .is_some_and(|doc| doc.is_dirty())
+                {
+                    app.show_toast("Save the file before opening it in its preview.");
+                    return;
+                }
+                super::explorer::open_tree_file(app, path.clone(), 2, loader.as_ref());
+                super::file_loading::queue_switch(app, file, path, to, loader.as_ref());
+            }
+            (None, Form::Text) => {
+                super::file_loading::request_as_text(app, path, loader.as_ref());
+            }
+            // A file that is not open would open as its preview.
+            (None, Form::Preview) => {}
+        }
+    });
+}
+
 /// An extension went away: the files it was previewing are shown as text again, so no tab
 /// is left on a surface nothing draws. A file whose extension is still there is left alone.
 fn revert_orphans(state: &AppContext, app: &mut AppState, owner: &str) {
@@ -758,5 +831,31 @@ mod switch_tests {
             app.workspace.documents[&file].incarnation, first,
             "a preview session of the first form is not taken for this one"
         );
+    }
+
+    #[test]
+    fn the_tree_offers_the_other_form_only_where_there_is_one() {
+        let table = Some(Some("Table"));
+        // Shown as its preview: always text. The extension need not be asked.
+        assert_eq!(
+            tree_form(Some(true), None),
+            Some((Form::Text, "Open as Text".into()))
+        );
+        // Open as text: its preview, named by the extension, and only while one is enabled.
+        assert_eq!(
+            tree_form(Some(false), table),
+            Some((Form::Preview, "Open as Table".into()))
+        );
+        assert_eq!(
+            tree_form(Some(false), Some(None)),
+            Some((Form::Preview, "Open as Preview".into()))
+        );
+        assert_eq!(tree_form(Some(false), None), None);
+        // Not open: it would open as its preview, so the text is the other form.
+        assert_eq!(
+            tree_form(None, table),
+            Some((Form::Text, "Open as Text".into()))
+        );
+        assert_eq!(tree_form(None, None), None);
     }
 }

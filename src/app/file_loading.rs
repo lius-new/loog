@@ -32,6 +32,8 @@ pub struct PendingFile {
     pub replaces: Option<ViewId>,
     /// Not a file to open but the other form of one that is open, for its document.
     pub switch: Option<Switch>,
+    /// Open as text even when an extension previews the file.
+    pub source: bool,
 }
 
 /// An open file's document changing between its text and its extension preview.
@@ -58,9 +60,10 @@ impl FileLoader {
         let reader = state.clone();
         Self::with_prepare(state, application, move |request| {
             // A file being switched to its text is not given to its preview.
-            let preview = request
-                .switch
-                .is_none_or(|switch| switch.to == super::file_preview::Form::Preview);
+            let preview = !request.source
+                && request
+                    .switch
+                    .is_none_or(|switch| switch.to == super::file_preview::Form::Preview);
             if preview && let Some(preview) = super::file_preview::renderer(&reader, &request.path)
             {
                 return super::file_preview::prepare_local(&request.path, preview?.0);
@@ -143,6 +146,27 @@ pub fn request_replacing(
     replaces: Option<ViewId>,
     loader: Option<&FileLoader>,
 ) -> bool {
+    request_with(app, path, mode, drop, replaces, false, loader)
+}
+
+/// Opens a file as text, even when an extension previews it.
+pub(crate) fn request_as_text(
+    app: &mut AppState,
+    path: PathBuf,
+    loader: Option<&FileLoader>,
+) -> bool {
+    request_with(app, path, OpenMode::Permanent, None, None, true, loader)
+}
+
+fn request_with(
+    app: &mut AppState,
+    path: PathBuf,
+    mode: OpenMode,
+    drop: Option<TabDrop>,
+    replaces: Option<ViewId>,
+    source: bool,
+    loader: Option<&FileLoader>,
+) -> bool {
     let Some(loader) = loader else {
         return false;
     };
@@ -187,6 +211,7 @@ pub fn request_replacing(
         remaining: Vec::new(),
         replaces,
         switch: None,
+        source,
     };
     app.editor.pending_file = Some(pending.clone());
     if !loader.worker.send_work(pending.clone()) {
@@ -261,6 +286,7 @@ pub(crate) fn pump_switches(app: &mut AppState, loader: Option<&FileLoader>) {
             remaining: Vec::new(),
             replaces: None,
             switch: Some(switch),
+            source: false,
         };
         app.editor.pending_file = Some(pending.clone());
         if !loader.worker.send_work(pending.clone()) {
@@ -477,6 +503,7 @@ mod tests {
             remaining: Vec::new(),
             replaces: None,
             switch: None,
+            source: false,
         });
         let text = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
         assert!(finish(
@@ -522,6 +549,7 @@ mod tests {
             remaining: Vec::new(),
             replaces: None,
             switch: None,
+            source: false,
         };
         assert!(valid(&app, &pending));
         app.editor.pending_file = Some(pending);
@@ -1018,6 +1046,7 @@ mod tests {
                             remaining: Vec::new(),
                             replaces: None,
                             switch: None,
+                            source: false,
                         });
                     } else {
                         app.workspace
