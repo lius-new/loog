@@ -9,6 +9,9 @@ pub struct Frame {
     pub target: ViewId,
     pub hovered: Option<usize>,
     pub enabled: Vec<Action>,
+    /// What the "Open as" item says, for the file it is about; `Open as Text` or `Open as
+    /// Table`, after the name the file's preview extension gives it.
+    pub source_title: Option<String>,
 }
 type Execute = dyn Fn(PaneId, ViewId, Action, &mut UiEventContext) + Send + Sync;
 #[derive(Clone)]

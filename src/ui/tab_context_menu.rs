@@ -15,6 +15,7 @@ const SEP_H: f32 = 5.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     KeepOpen,
+    ToggleSource,
     ToggleMarkdown,
     ToggleSvg,
     SplitRight,
@@ -58,6 +59,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry::Item("Reveal in File Tree", Action::RevealInTree),
     Entry::Item("Reveal in File Explorer", Action::RevealInFileExplorer),
     Entry::Separator,
+    // Its words come from the file and its preview extension; these are never shown.
+    Entry::Item("Open as Preview", Action::ToggleSource),
     Entry::Item("Toggle Markdown Preview", Action::ToggleMarkdown),
     Entry::Item("Toggle SVG Preview", Action::ToggleSvg),
 ];
@@ -68,6 +71,7 @@ fn visible(enabled: &[Action]) -> Vec<&'static Entry> {
     let mut shown: Vec<&'static Entry> = Vec::new();
     for entry in ENTRIES {
         match entry {
+            Entry::Item(_, Action::ToggleSource) if !enabled.contains(&Action::ToggleSource) => {}
             Entry::Item(_, Action::ToggleMarkdown)
                 if !enabled.contains(&Action::ToggleMarkdown) => {}
             Entry::Item(_, Action::ToggleSvg) if !enabled.contains(&Action::ToggleSvg) => {}
@@ -179,6 +183,10 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
                         click_state.execute(pane, target, action, cx);
                     }
                 });
+                let label = match (action, &menu.source_title) {
+                    (Action::ToggleSource, Some(title)) => title.clone(),
+                    _ => (*label).to_owned(),
+                };
                 item = item.child(text(
                     UiRect::new(
                         row.left + ITEM_PAD_X,
@@ -186,7 +194,7 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
                         row.right - ITEM_PAD_X,
                         row.bottom,
                     ),
-                    *label,
+                    label,
                     theme::mono(
                         if hovered {
                             theme::c().text_bright

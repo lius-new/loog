@@ -18,12 +18,34 @@ An installed extension registers `contributes.previews`. Each entry has a
 fixed `args`. The package declares `process.execute-tool`. Loog resolves the
 program with its existing package permission and runtime rules.
 
+An entry may also have a `label` of 1 to 32 characters, what the preview is called
+in "Open as …", such as `Table`. Without one Loog says `Preview`.
+
 Protocol 2 allows a preview session to contribute native status bar nodes. The
 session owns their text, icons and behavior. Loog uses its general extension UI
 renderer and mounts the active view's contribution at `statusbar.right`.
 Switching views selects the new view's nodes, including when two views preview
 the same file. Closing a view, failing its session or disabling its extension
 removes its nodes. Declaring the contribution starts no extra process.
+
+## Opening a file as text
+
+A file an extension previews can also be opened as the text editor shows it, and back.
+The application offers this, not the extension, because the extension is not running
+while its file is shown as text. It is one action, `preview::ToggleSource`, in the tab
+context menu and the command palette, named `Open as Text` for a file in its preview and
+`Open as <label>` for a file in its text.
+
+The option follows the extension's life. For a file in its text it exists only while an
+extension that is installed and enabled previews the file's suffix, and it is gone when
+that extension is disabled or removed. A file in its preview is switched back to its text
+when its extension is disabled or removed, so no tab is left on a surface nothing draws.
+
+The switch changes the file's document in place: its tabs, panes and views stay. Text
+with changes that are not saved is not replaced by a preview, and the application says so.
+Switches wait for each other and for a file being opened, so one does not cancel another.
+The choice is not remembered: a restored tab, or a file opened again, is previewed when an
+extension previews it.
 
 ## Requests
 

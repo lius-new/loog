@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::state::{AppState, TabDrop};
 use crate::app::workspace::{OpenMode, PreparedTextFile};
-use crate::domain::identity::ViewId;
+use crate::domain::identity::{FileId, ViewId};
 use crate::model::pane_layout::PaneId;
 use lgui::ApplicationHandle;
 
@@ -30,6 +30,15 @@ pub struct PendingFile {
     remaining: Vec<PathBuf>,
     /// The tab this file takes the place of once it is open.
     pub replaces: Option<ViewId>,
+    /// Not a file to open but the other form of one that is open, for its document.
+    pub switch: Option<Switch>,
+}
+
+/// An open file's document changing between its text and its extension preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub file: FileId,
+    pub to: crate::app::file_preview::Form,
 }
 
 #[derive(Clone)]
@@ -48,7 +57,12 @@ impl FileLoader {
     pub fn new(state: AppContext, application: ApplicationHandle) -> Self {
         let reader = state.clone();
         Self::with_prepare(state, application, move |request| {
-            if let Some(preview) = super::file_preview::renderer(&reader, &request.path) {
+            // A file being switched to its text is not given to its preview.
+            let preview = request
+                .switch
+                .is_none_or(|switch| switch.to == super::file_preview::Form::Preview);
+            if preview && let Some(preview) = super::file_preview::renderer(&reader, &request.path)
+            {
                 return super::file_preview::prepare_local(&request.path, preview?.0);
             }
             crate::app::encoding::prepare(&request.path)
@@ -81,6 +95,7 @@ impl FileLoader {
                             if let Some((pane, paths)) = next {
                                 request_files(app, pane, paths, loader.as_ref());
                             }
+                            pump_switches(app, loader.as_ref());
                             changed
                         });
                     } else {
@@ -171,6 +186,7 @@ pub fn request_replacing(
         folders: app.explorer.model.roots().to_vec(),
         remaining: Vec::new(),
         replaces,
+        switch: None,
     };
     app.editor.pending_file = Some(pending.clone());
     if !loader.worker.send_work(pending.clone()) {
@@ -183,6 +199,76 @@ pub fn request_replacing(
 
 pub fn cancel(app: &mut AppState) {
     app.editor.pending_file = None;
+}
+
+/// Asks for the other form of an open file in its own document. Requests wait for each
+/// other, and for a file that is being opened, so one does not cancel another.
+pub(crate) fn queue_switch(
+    app: &mut AppState,
+    file: FileId,
+    path: PathBuf,
+    to: crate::app::file_preview::Form,
+    loader: Option<&FileLoader>,
+) {
+    let switch = Switch { file, to };
+    if !app
+        .editor
+        .switch_queue
+        .iter()
+        .any(|(queued, queued_path)| *queued == switch && *queued_path == path)
+    {
+        app.editor.switch_queue.push((switch, path));
+    }
+    pump_switches(app, loader);
+}
+
+/// Starts the next waiting switch, when nothing else is being loaded.
+pub(crate) fn pump_switches(app: &mut AppState, loader: Option<&FileLoader>) {
+    let Some(loader) = loader else {
+        return;
+    };
+    while app.editor.pending_file.is_none() && !app.editor.switch_queue.is_empty() {
+        let (switch, path) = app.editor.switch_queue.remove(0);
+        // What was asked for may have happened already, or the tab may be gone.
+        let wanted = app
+            .workspace
+            .documents
+            .get(&switch.file)
+            .is_some_and(|doc| {
+                doc.open_error.is_none()
+                    && doc.preview.is_some() == (switch.to == crate::app::file_preview::Form::Text)
+            });
+        if !wanted {
+            continue;
+        }
+        let generation = loader.worker.reserve_generation();
+        let pane = app.workspace.active_pane();
+        let pending = PendingFile {
+            generation,
+            path,
+            pane,
+            mode: OpenMode::Permanent,
+            drop: None,
+            markdown: false,
+            markdown_fragment: None,
+            toggle_svg: false,
+            indicator: false,
+            started: Instant::now(),
+            active: None,
+            input_generation: None,
+            origin_pane: pane,
+            folders: Vec::new(),
+            remaining: Vec::new(),
+            replaces: None,
+            switch: Some(switch),
+        };
+        app.editor.pending_file = Some(pending.clone());
+        if !loader.worker.send_work(pending.clone()) {
+            app.editor.pending_file = None;
+            continue;
+        }
+        loader.worker.send_timer(pending);
+    }
 }
 
 /// Keep all files in a native drop; starting separate requests would supersede
@@ -276,6 +362,22 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
         crate::infrastructure::ui_dispatch::retire(prepared);
         return false;
     };
+    if let Some(switch) = pending.switch {
+        // It changes a document, wherever its tabs are, so the active tab does not matter.
+        cancel(app);
+        match prepared {
+            Ok(prepared) => {
+                if !app
+                    .workspace
+                    .switch_document_form(switch.file, &pending.path, prepared)
+                {
+                    app.show_toast("The file could not be opened in the other form.");
+                }
+            }
+            Err(error) => app.show_error(error),
+        }
+        return true;
+    }
     let valid = valid(app, &pending);
     cancel(app);
     if !valid {
@@ -374,6 +476,7 @@ mod tests {
             folders: app.explorer.model.roots().to_vec(),
             remaining: Vec::new(),
             replaces: None,
+            switch: None,
         });
         let text = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
         assert!(finish(
@@ -418,6 +521,7 @@ mod tests {
             folders: Vec::new(),
             remaining: Vec::new(),
             replaces: None,
+            switch: None,
         };
         assert!(valid(&app, &pending));
         app.editor.pending_file = Some(pending);
@@ -913,6 +1017,7 @@ mod tests {
                             folders: Vec::new(),
                             remaining: Vec::new(),
                             replaces: None,
+                            switch: None,
                         });
                     } else {
                         app.workspace

@@ -423,6 +423,17 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             });
             true
         }
+        Action::ToggleSource => {
+            let Some(view) = env.state.get().workspace.active() else {
+                return false;
+            };
+            // It only applies to a file that has another form to open in.
+            if crate::app::file_preview::choice(&env.state, view).is_none() {
+                return false;
+            }
+            crate::app::file_preview::toggle_source(&env.state, view);
+            true
+        }
         Action::NoAction => false,
         Action::SearchToggleCase
         | Action::SearchToggleWord

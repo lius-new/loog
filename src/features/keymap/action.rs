@@ -141,6 +141,7 @@ actions! {
     MoveItemToPaneDown => "pane::MoveItemToPaneDown", "Move the active tab to the pane below";
     ClosePane => "pane::ClosePane", "Close the focused pane and its tabs";
 
+    ToggleSource => "preview::ToggleSource", "Open the current file as its text, or as the preview an extension gives it";
     ToggleMarkdown => "markdown::TogglePreview", "Switch the current Markdown view between source and reading";
     MarkdownPreviewToSide => "markdown::OpenPreviewToSide", "Open or focus the associated Markdown reading view";
     MarkdownOpenSource => "markdown::OpenSource", "Focus the corresponding source view";

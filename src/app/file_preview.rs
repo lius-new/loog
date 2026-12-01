@@ -6,7 +6,7 @@ use crate::domain::preview::{
 use crate::domain::workspace::OpenDocument;
 use crate::domain::{
     document::DiskState,
-    identity::ViewId,
+    identity::{FileId, ViewId},
     pane_layout::PaneId,
 };
 use crate::features::extensions::ui::{
@@ -17,7 +17,7 @@ use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, group};
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
@@ -80,6 +80,108 @@ pub(crate) struct View {
     error: Option<String>,
 }
 pub(crate) type Views = HashMap<ViewId, View>;
+
+/// The two forms an open file can have when an extension previews it: its text in the
+/// editor, or the extension's own surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    Text,
+    Preview,
+}
+
+/// What the "Open as" option of an open file offers.
+pub(crate) struct Choice {
+    pub file: FileId,
+    pub path: PathBuf,
+    pub to: Form,
+    /// `Open as Text`, or `Open as Table` with the name the extension gives its preview.
+    pub title: String,
+}
+
+/// The other form this view's file can be opened in, if it has one. A file in its preview
+/// can always be shown as text; a file in its text is offered the preview only while an
+/// extension that is installed and enabled previews it, so the option comes and goes with
+/// the extension.
+pub(crate) fn choice(state: &AppContext, view: ViewId) -> Option<Choice> {
+    let app = state.get();
+    let file = app.workspace.view_document(view)?;
+    let doc = app.workspace.documents.get(&file)?;
+    if doc.open_error.is_some() || doc.loading.is_some() || doc.image.is_some() {
+        return None;
+    }
+    let path = doc.meta.local_path()?.to_path_buf();
+    if doc.preview.is_some() {
+        return Some(Choice {
+            file,
+            path,
+            to: Form::Text,
+            title: "Open as Text".into(),
+        });
+    }
+    let label = state.services()?.extensions()?.preview_label(&path)?;
+    Some(Choice {
+        file,
+        path,
+        to: Form::Preview,
+        title: format!("Open as {}", label.as_deref().unwrap_or("Preview")),
+    })
+}
+
+/// Opens the view's file in its other form, in the same tab.
+pub(crate) fn toggle_source(state: &AppContext, view: ViewId) {
+    let Some(choice) = choice(state, view) else {
+        return;
+    };
+    let loader = state.services().and_then(|runtime| runtime.file_loader());
+    state.update(|app| {
+        // Its text would be thrown away, so it has to be saved first.
+        if choice.to == Form::Preview
+            && app
+                .workspace
+                .documents
+                .get(&choice.file)
+                .is_some_and(|doc| doc.is_dirty())
+        {
+            app.show_toast("Save the file before opening it in its preview.");
+            return;
+        }
+        super::file_loading::queue_switch(
+            app,
+            choice.file,
+            choice.path,
+            choice.to,
+            loader.as_ref(),
+        );
+    });
+}
+
+/// An extension went away: the files it was previewing are shown as text again, so no tab
+/// is left on a surface nothing draws. A file whose extension is still there is left alone.
+fn revert_orphans(state: &AppContext, app: &mut AppState, owner: &str) {
+    let Some(runtime) = state.services() else {
+        return;
+    };
+    let Some(host) = runtime.extensions() else {
+        return;
+    };
+    let orphans: Vec<_> = app
+        .workspace
+        .documents
+        .iter()
+        .filter_map(|(file, doc)| {
+            let preview = doc.preview.as_ref().filter(|preview| preview.id == owner)?;
+            let path = doc.meta.local_path()?;
+            // `None` means no installed and enabled extension offers this file's preview.
+            host.file_preview(path, Some(preview))
+                .is_none()
+                .then(|| (*file, path.to_path_buf()))
+        })
+        .collect();
+    let loader = runtime.file_loader();
+    for (file, path) in orphans {
+        super::file_loading::queue_switch(app, file, path, Form::Text, loader.as_ref());
+    }
+}
 
 /// A press inside a preview. Until it is released the preview keeps receiving the pointer,
 /// wherever it goes, so a drag that leaves the preview or the window goes on.
@@ -313,6 +415,9 @@ pub(crate) fn retire_owner(state: &AppContext, app: &mut AppState, owner: Option
         .unwrap()
         .retain(|view, _| !matches(*view));
     app.editor.previews.retain(|view, _| !matches(*view));
+    if let Some(owner) = owner {
+        revert_orphans(state, app, owner);
+    }
 }
 
 pub(super) fn render(
@@ -565,5 +670,93 @@ mod tests {
         assert_eq!(press.local(250.0, 200.0), (400.0, 340.0), "below it");
         assert!(press.contains(50.0, 30.0) && !press.contains(250.0, 80.0));
         assert!(!press.contains(49.9, 80.0) && !press.contains(100.0, 130.0));
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use crate::app::state::{AppState, MainSurface};
+    use crate::app::workspace::{OpenMode, PreparedTextFile};
+    use crate::domain::document::DiskState;
+    use crate::domain::preview::Owner;
+
+    fn owner() -> Owner {
+        Owner {
+            id: "example.table".into(),
+            digest: "digest".into(),
+        }
+    }
+
+    fn previewed(path: &Path) -> PreparedTextFile {
+        PreparedTextFile::with_disk_state(
+            path.to_path_buf(),
+            String::new(),
+            DiskState::from_contents(""),
+        )
+        .with_preview(None, owner())
+    }
+
+    #[test]
+    fn a_file_changes_between_its_preview_and_its_text_in_the_same_tab() {
+        let path = PathBuf::from("table.csv");
+        let mut app = AppState::new();
+        let file = app
+            .workspace
+            .open_prepared_text(previewed(&path), OpenMode::Permanent);
+        let view = app.workspace.active().unwrap();
+        assert_eq!(app.main_surface(), MainSurface::FilePreview);
+
+        // To its text: the tab, the pane and the view stay, the surface becomes the editor.
+        let text = PreparedTextFile::new(path.clone(), "a,b\n1,2\n".into());
+        assert!(app.workspace.switch_document_form(file, &path, text));
+        assert_eq!(app.main_surface(), MainSurface::Editor);
+        assert_eq!(app.workspace.active(), Some(view));
+        assert_eq!(app.workspace.active_items().len(), 1);
+        assert_eq!(app.workspace.view_document(view), Some(file));
+        assert_eq!(app.workspace.documents[&file].buffer.text(), "a,b\n1,2\n");
+        assert!(app.workspace.documents[&file].preview.is_none());
+
+        // The same form is not a switch, and neither is another file.
+        let same = PreparedTextFile::new(path.clone(), "other".into());
+        assert!(!app.workspace.switch_document_form(file, &path, same));
+        let elsewhere = PathBuf::from("other.csv");
+        assert!(
+            !app.workspace
+                .switch_document_form(file, &path, previewed(&elsewhere))
+        );
+        assert_eq!(app.main_surface(), MainSurface::Editor);
+
+        // Text with changes nobody saved is never replaced by a preview of the file on disk.
+        let mut editor = app.workspace.document_editor_mut(file).unwrap();
+        editor.select_all();
+        loog_editor_core::normal::insert(&mut editor, "edited");
+        assert!(
+            !app.workspace
+                .switch_document_form(file, &path, previewed(&path))
+        );
+        assert_eq!(app.main_surface(), MainSurface::Editor);
+        assert_eq!(app.workspace.documents[&file].buffer.text(), "edited");
+    }
+
+    #[test]
+    fn a_clean_text_goes_back_to_its_preview_with_a_new_incarnation() {
+        let path = PathBuf::from("table.csv");
+        let mut app = AppState::new();
+        let file = app
+            .workspace
+            .open_prepared_text(previewed(&path), OpenMode::Permanent);
+        let first = app.workspace.documents[&file].incarnation;
+        let text = PreparedTextFile::new(path.clone(), "a\n".into());
+        assert!(app.workspace.switch_document_form(file, &path, text));
+        assert!(
+            app.workspace
+                .switch_document_form(file, &path, previewed(&path))
+        );
+        assert_eq!(app.main_surface(), MainSurface::FilePreview);
+        assert_ne!(
+            app.workspace.documents[&file].incarnation, first,
+            "a preview session of the first form is not taken for this one"
+        );
     }
 }

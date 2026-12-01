@@ -31,6 +31,8 @@ pub struct EditorState {
     pub(crate) previews: crate::app::file_preview::Views,
     /// The preview a pressed primary button belongs to, until it is released.
     pub(crate) preview_press: Option<crate::app::file_preview::Press>,
+    /// Open files waiting to change between their text and their extension preview.
+    pub(crate) switch_queue: Vec<(crate::app::file_loading::Switch, std::path::PathBuf)>,
     /// Current Markdown publications changed; no service handle lives here.
     pub markdown_revision: u64,
     pub markdown_views:

@@ -79,11 +79,17 @@ pub fn execute(
     cx: &mut UiEventContext,
 ) {
     let app = state.get();
+    // Whether the "Open as" item applies depends on the extensions, which only `state` can ask.
+    let enabled = if action == Action::ToggleSource {
+        crate::app::file_preview::choice(state, target).is_some()
+    } else {
+        action_enabled(&app, pane, target, action)
+    };
     if !app
         .workspace
         .pane(pane)
         .is_some_and(|pane| pane.items().contains(&target))
-        || !action_enabled(&app, pane, target, action)
+        || !enabled
     {
         return;
     }
@@ -115,6 +121,7 @@ pub fn execute(
         return;
     }
     match action {
+        Action::ToggleSource => crate::app::file_preview::toggle_source(state, target),
         Action::ToggleSvg => {
             state.update(|app| {
                 crate::app::image_preview::run(
@@ -207,21 +214,29 @@ pub fn binding(state: &AppContext) -> Binding {
             let app = reader.get();
             let menu = app.editor.tabs.tab_context_menu.as_ref()?;
             app.workspace.view_meta(menu.target)?;
+            // The item exists while the file has another form, which for a preview
+            // depends on its extension being installed and enabled.
+            let source = crate::app::file_preview::choice(&reader, menu.target);
+            let mut enabled: Vec<Action> = ENTRIES
+                .iter()
+                .filter_map(|entry| {
+                    if let Entry::Item(_, action) = entry {
+                        action_enabled(&app, menu.pane, menu.target, *action).then_some(*action)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if source.is_some() {
+                enabled.push(Action::ToggleSource);
+            }
             Some(Frame {
                 position: menu.position,
                 pane: menu.pane,
                 target: menu.target,
                 hovered: menu.hovered,
-                enabled: ENTRIES
-                    .iter()
-                    .filter_map(|entry| {
-                        if let Entry::Item(_, action) = entry {
-                            action_enabled(&app, menu.pane, menu.target, *action).then_some(*action)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect(),
+                enabled,
+                source_title: source.map(|choice| choice.title),
             })
         },
         move |pane, target, next| {

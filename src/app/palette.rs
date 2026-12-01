@@ -347,6 +347,13 @@ pub fn open(state: &AppContext) {
         .and_then(|runtime| runtime.extensions())
         .map(|host| host.retained_rows())
         .unwrap_or_default();
+    // The "Open as" command is listed only for a file that has another form to open in, and
+    // named after it.
+    let source = state
+        .get()
+        .workspace
+        .active()
+        .and_then(|view| super::file_preview::choice(state, view));
     state.update(move |app| {
         app.close_overlays_for_palette();
         let restore_terminal = app.terminal.ui.terminal_focused;
@@ -354,7 +361,17 @@ pub fn open(state: &AppContext) {
         palette.close();
         let mut published = published_entries(&palette.published);
         published.extend(retained_entries(&retained, &palette.published));
-        palette.entries = Arc::new(palette::catalog_with(&extension_commands, published));
+        let mut entries = palette::catalog_with(&extension_commands, published);
+        let source_id = crate::features::keymap::action::Action::ToggleSource.name();
+        match source {
+            None => entries.retain(|entry| entry.id != source_id),
+            Some(choice) => {
+                if let Some(entry) = entries.iter_mut().find(|entry| entry.id == source_id) {
+                    entry.title = choice.title;
+                }
+            }
+        }
+        palette.entries = Arc::new(entries);
         palette.placeholder = "Search commands".to_owned();
         palette.restore_terminal = restore_terminal;
         palette.visible = true;

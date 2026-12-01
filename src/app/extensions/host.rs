@@ -1287,6 +1287,31 @@ impl ExtensionHost {
         )
     }
 
+    /// Whether an extension that is installed and enabled previews this file, and what that
+    /// preview is called (`Some(None)` when its manifest gives no name). It follows the
+    /// extension: once the extension is disabled or removed there is no answer.
+    pub(crate) fn preview_label(&self, path: &Path) -> Option<Option<String>> {
+        let suffix = path.extension()?.to_str()?.to_ascii_lowercase();
+        let service = self.inner.service.lock().unwrap();
+        // The same extension is chosen as in `file_preview`.
+        service
+            .contributing_packages()
+            .filter(|package| {
+                !package.disabled && package.lifecycle.state() != super::State::Failed
+            })
+            .filter_map(|package| {
+                package
+                    .manifest
+                    .contributes
+                    .previews
+                    .iter()
+                    .find(|preview| preview.extensions.contains(&suffix))
+                    .map(|preview| (package.manifest.id.clone(), preview.label.clone()))
+            })
+            .min_by(|(a, _), (b, _)| a.cmp(b))
+            .map(|(_, label)| label)
+    }
+
     pub(crate) fn frame(&self) -> crate::ui::extensions_binding::Frame {
         let mut frame =
             crate::app::extensions_view::installed_frame(&self.inner.service.lock().unwrap());

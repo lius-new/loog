@@ -177,6 +177,10 @@ pub struct PreviewDecl {
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
+    /// What the preview is called in "Open as …", such as `Table`. Without one, the
+    /// application says `Preview`.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 /// Language providers answered by the package's own component.
@@ -671,6 +675,15 @@ impl Manifest {
                 .any(|cap| cap == "process.execute-tool")
             {
                 return Err(bad("process.execute-tool is required"));
+            }
+            if preview.label.as_deref().is_some_and(|label| {
+                label.trim().is_empty()
+                    || label.chars().count() > 32
+                    || label.chars().any(char::is_control)
+            }) {
+                return Err(bad(
+                    "label must be 1 to 32 characters without control characters",
+                ));
             }
             if preview.extensions.is_empty()
                 || preview.extensions.iter().any(|suffix| {
@@ -1216,5 +1229,45 @@ mod tests {
             parse(&good.replace("queries/rust.scm", "../rust.scm")),
             Err(ManifestError::UnsafePath(_))
         ));
+    }
+
+    #[test]
+    fn a_preview_may_name_itself_for_the_open_as_item() {
+        let preview = |label: &str| {
+            format!(
+                r#"{{
+                "schema": 1,
+                "id": "example.table",
+                "version": "0.1.0",
+                "capabilities": ["process.execute-tool"],
+                "contributes": {{ "previews": [{{
+                    "protocol": 2, "extensions": ["csv"],
+                    "program": "${{extension}}/preview"{label}
+                }}] }}
+            }}"#
+            )
+        };
+        let named = Manifest::parse(&preview(r#", "label": "Table""#)).unwrap();
+        assert_eq!(
+            named.contributes.previews[0].label.as_deref(),
+            Some("Table")
+        );
+        let plain = Manifest::parse(&preview("")).unwrap();
+        assert_eq!(plain.contributes.previews[0].label, None);
+        for bad in [
+            r#", "label": """#,
+            r#", "label": "  ""#,
+            r#", "label": "a\nb""#,
+        ] {
+            assert!(
+                matches!(
+                    Manifest::parse(&preview(bad)),
+                    Err(ManifestError::BadMetadata(_))
+                ),
+                "{bad}"
+            );
+        }
+        let long = format!(r#", "label": "{}""#, "x".repeat(33));
+        assert!(Manifest::parse(&preview(&long)).is_err());
     }
 }

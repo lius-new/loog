@@ -2202,6 +2202,48 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         true
     }
 
+    /// Puts the other form of an open file into its document: its text in place of its
+    /// extension preview, or the preview in place of its text. Tabs, panes and views stay as
+    /// they are. Nothing changes when the file is the same form, has unsaved changes, or is
+    /// not the document's file.
+    pub(crate) fn switch_document_form(
+        &mut self,
+        id: FileId,
+        path: &Path,
+        prepared: PreparedTextFile,
+    ) -> bool {
+        let next_incarnation = self.next_incarnation;
+        let Some(document) = self.documents.get_mut(&id).filter(|d| {
+            d.meta.resource.local_path() == Some(path)
+                && prepared.0.meta.resource.local_path() == Some(path)
+                && d.open_error.is_none()
+                && d.loading.is_none()
+                && prepared.0.open_error.is_none()
+                && d.preview.is_some() != prepared.0.preview.is_some()
+                && !d.is_dirty()
+        }) else {
+            self.retired.push(Retired::Document(prepared.0));
+            return false;
+        };
+        let mut replacement = prepared.0;
+        replacement.view_ids = std::mem::take(&mut document.view_ids);
+        replacement.recovery = document.recovery.take();
+        // A new incarnation, so that nothing computed for the old form is taken for this one.
+        replacement.incarnation = next_incarnation;
+        if replacement.preview.is_none() {
+            restore_encoding(&mut replacement);
+        }
+        let old = std::mem::replace(document, replacement);
+        self.next_incarnation += 1;
+        let language = self.language_for(path);
+        if let Some(document) = self.documents.get_mut(&id) {
+            document.meta.lang = language;
+        }
+        self.retired.push(Retired::Document(old));
+        self.clamp_document_views(id);
+        true
+    }
+
     pub(crate) fn attach_text_tab(&mut self, id: FileId, mode: OpenMode) -> FileId {
         let pane = self.active_pane;
         let svg = crate::domain::media::is_svg(self.documents[&id].meta.language_hint());

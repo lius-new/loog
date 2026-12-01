@@ -437,6 +437,16 @@ impl Workspace {
         self.transaction(|core| core.open_prepared_text(prepared, mode))
     }
 
+    /// The other form of an open file, in place of its document's current one.
+    pub(crate) fn switch_document_form(
+        &mut self,
+        id: FileId,
+        path: &Path,
+        prepared: PreparedTextFile,
+    ) -> bool {
+        self.transaction(|core| core.switch_document_form(id, path, prepared))
+    }
+
     pub(crate) fn install_restored(
         &mut self,
         id: FileId,
