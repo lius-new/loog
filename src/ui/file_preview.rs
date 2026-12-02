@@ -1,5 +1,6 @@
 //! A file-preview surface presents immutable pixels and forwards input.
 use crate::domain::preview::{Event, Frame, Viewport};
+use crate::ui::extension_widgets::text_input::TextInputBinding;
 use crate::ui::theme;
 use lgui::core::{
     EventPolicy, ImageFit, LogicalKey, PhysicalSize, PointerButton, SemanticRole, Semantics,
@@ -18,6 +19,7 @@ pub(crate) fn render(
     pixels_key: &str,
     revision: u64,
     frame: Option<&Frame>,
+    text_input: Option<TextInputBinding>,
     send: SendInput,
 ) -> Element {
     let pixels_id = UiId::owned(format!("{}.pixels", id.as_str()));
@@ -33,10 +35,16 @@ pub(crate) fn render(
     let up = send.clone();
     let motion = send.clone();
     let wheel = send.clone();
+    let semantics = text_input.clone();
+    let text_keys = text_input.clone();
     let root = Element::new(move |cx| {
-        UiElement::panel(id, rect, VisualStyle::filled(theme::c().bg))
+        let surface = UiElement::panel(id, rect, VisualStyle::filled(theme::c().bg))
             .semantics(Semantics::new(SemanticRole::Group).name("File preview"))
-            .children(cx.children)
+            .children(cx.children);
+        match semantics {
+            Some(binding) => binding.describe(surface),
+            None => surface,
+        }
     })
     .event_policy(EventPolicy::INTERACTIVE)
     .on_pointer_down_with_button(move |context, pointer, button| {
@@ -75,7 +83,11 @@ pub(crate) fn render(
         }
     })
     .on_key_down(move |context, input| {
-        if input.is_composing {
+        if text_keys
+            .as_ref()
+            .is_some_and(|binding| binding.handles_key(context, input))
+            || input.is_composing
+        {
             return;
         }
         let key = match &input.key {
@@ -91,9 +103,14 @@ pub(crate) fn render(
                 meta: input.modifiers.meta(),
             })
         {
+            context.prevent_default();
             context.stop_propagation();
         }
     });
+    let root = match text_input {
+        Some(binding) => binding.bind(root),
+        None => root,
+    };
     let Some(frame) = frame else {
         let mut style = theme::sans(theme::c().text_muted, theme::UI_SIZE);
         style.align = TextAlign::Center;

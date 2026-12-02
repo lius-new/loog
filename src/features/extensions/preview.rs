@@ -1,4 +1,5 @@
 //! Request envelope for out-of-process preview sessions.
+use crate::domain::extension_ui::TextEdit;
 use crate::domain::preview::{Event, Viewport};
 use serde_json::{Value, json};
 
@@ -65,6 +66,16 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
             json!({"kind": "key", "key": key, "ctrl": ctrl, "shift": shift, "alt": alt, "meta": meta})
         }
         Event::UiClick(id) => json!({"kind": "ui", "id": id, "event": "click"}),
+        Event::Text { id, edit } => match edit {
+            TextEdit::Commit(text) => {
+                json!({"kind": "text", "id": id, "event": "commit", "text": text})
+            }
+            TextEdit::Preedit { text, cursor } => json!({
+                "kind": "text", "id": id, "event": "preedit", "text": text,
+                "cursor": cursor.map(|range| [range.start, range.end])
+            }),
+            TextEdit::Cancel => json!({"kind": "text", "id": id, "event": "cancel"}),
+        },
         Event::Tick => json!({"kind": "tick"}),
         Event::Paste(text) => json!({"kind": "paste", "text": text}),
     })
@@ -110,6 +121,31 @@ mod tests {
             ))),
             json!({"kind": "paste", "text": "a \"b\"
 "})
+        );
+    }
+
+    #[test]
+    fn composition_and_commit_keep_the_control_id_and_utf8_offsets() {
+        let packet = |edit| {
+            body(&event(Event::Text {
+                id: "filter".into(),
+                edit,
+            }))
+        };
+        assert_eq!(
+            packet(TextEdit::Preedit {
+                text: "中文".into(),
+                cursor: Some(3..6)
+            }),
+            json!({"kind": "text", "id": "filter", "event": "preedit", "text": "中文", "cursor": [3, 6]})
+        );
+        assert_eq!(
+            packet(TextEdit::Commit("中文".into())),
+            json!({"kind": "text", "id": "filter", "event": "commit", "text": "中文"})
+        );
+        assert_eq!(
+            packet(TextEdit::Cancel),
+            json!({"kind": "text", "id": "filter", "event": "cancel"})
         );
     }
 

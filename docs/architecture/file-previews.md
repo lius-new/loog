@@ -61,6 +61,7 @@ it. The remaining messages carry no extra bytes.
 | `pointer` | `x`, `y`, `phase` (`down`, `up`, `move`), optional `button` (`primary`, `secondary`, `middle`), and `shift`, `ctrl`, `alt` or `meta` set to `true` while that modifier is held |
 | `wheel` | `x` and `y` deltas, and `ctrl` or `meta` set to `true` while that modifier is held |
 | `key` | `key` (character or named key), `ctrl`, `shift`, `alt`, `meta` |
+| `text` (protocol 2) | `id` of the registered control and `event` (`preedit`, `commit`, or `cancel`). A preedit or commit carries `text`. A preedit also carries `cursor`, a UTF-8 byte range `[start, end]` or `null`. |
 | `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
 | `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
 | `paste` | `text`, the system clipboard's text cut to the length the last reply asked for; sent once, right after a reply with `paste` |
@@ -119,6 +120,15 @@ A protocol 2 reply header may also carry `paste`, a number of characters from 1 
 reads the system clipboard and sends one `paste` event with its text, cut to that length, as the
 next event; an empty or unreadable clipboard gives an empty text. A worker that handles the `key`
 messages of a paste shortcut asks this way, so the application needs to know no shortcut.
+
+A protocol 2 reply may publish the **focused editable control** with
+`text_input: {state: "active", id, label, caret: {x, y, height}}`. The optional
+label is its accessible name. The caret uses framebuffer pixels. Use
+`text_input: {state: "inactive"}` when the control loses focus or is closed.
+Omission keeps the previous publication. The adapter sends the generic
+[extension UI text edits](shared-extension-ui.md#text-input-for-custom-drawn-controls)
+to the registered control while its surface has window focus. Once a control
+has registered, printable input reaches it as `text` events.
 
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames

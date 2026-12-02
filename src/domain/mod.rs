@@ -5,6 +5,7 @@ mod dirty;
 pub mod document;
 pub(crate) mod document_snapshot;
 pub mod encoding;
+pub(crate) mod extension_ui;
 pub mod geometry;
 pub(crate) mod identity;
 pub(crate) mod language;

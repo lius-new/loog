@@ -1,4 +1,6 @@
 //! Runtime widget descriptions composed through the normal retained LGUI tree.
+pub(crate) mod text_input;
+
 use crate::features::extensions::motion::Player;
 use crate::features::extensions::ui::{Attachment, Kind, Node, Origin, Payload, Relation};
 use crate::ui::theme;
@@ -900,6 +902,139 @@ mod tests {
             assert_eq!(before, Some(90.0), "{name}");
         }
     }
+    #[test]
+    fn a_plugin_drawn_control_receives_ime_without_a_native_text_widget() {
+        use crate::domain::extension_ui::{Caret, TextEdit, TextInputTarget};
+        use crate::ui::extension_widgets::text_input::{TextInputBinding, TextInputSession};
+
+        let edit_id = UiId::new("drawn-text");
+        let other_id = UiId::new("other-control");
+        let caret = UiRect::new(32.0, 6.0, 33.0, 22.0);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let received = events.clone();
+        let raw = keys.clone();
+        let text_input = TextInputSession::default();
+        let view: lgui::application::AppView = Arc::new(move |_| {
+            let edit_id = edit_id.clone();
+            let other_id = other_id.clone();
+            let received = received.clone();
+            let raw = raw.clone();
+            let binding = TextInputBinding::new(
+                &TextInputTarget {
+                    id: "drawn".into(),
+                    label: Some("Editable drawing".into()),
+                    caret: Caret {
+                        x: 32.0,
+                        y: 6.0,
+                        height: 16.0,
+                    },
+                },
+                caret,
+                text_input.clone(),
+                Arc::new(move |edit| {
+                    received.lock().unwrap().push(edit);
+                    true
+                }),
+            );
+            let description = binding.clone();
+            let routed = binding.clone();
+            let field = Element::new(move |_| {
+                description.describe(UiElement::panel(
+                    edit_id,
+                    UiRect::new(0.0, 0.0, 150.0, 30.0),
+                    VisualStyle::default(),
+                ))
+            })
+            .event_policy(EventPolicy::INTERACTIVE)
+            .on_key_down(move |cx, key| {
+                if !routed.handles_key(cx, key) {
+                    raw.lock().unwrap().push(key.key.clone());
+                }
+            });
+            group(UiRect::new(0.0, 0.0, 250.0, 30.0))
+                .child(binding.bind(field))
+                .child(
+                    Element::new(move |_| {
+                        UiElement::button(
+                            other_id,
+                            UiRect::new(160.0, 0.0, 250.0, 30.0),
+                            VisualStyle::default(),
+                        )
+                    })
+                    .event_policy(EventPolicy::INTERACTIVE),
+                )
+        });
+        let context = lgui::application::ApplicationContext::empty(Default::default());
+        let mut session = lgui::session::UiSession::new();
+        session.render_view(&view, UiRect::new(0.0, 0.0, 250.0, 30.0), UiScale::ONE);
+        assert_eq!(
+            session
+                .tree()
+                .node(&UiId::new("drawn-text"))
+                .unwrap()
+                .ime_cursor_rect,
+            Some(caret)
+        );
+        let key = |key| {
+            InputEvent::Keyboard(KeyboardEvent {
+                state: KeyState::Down,
+                key,
+                code: PhysicalKey::default(),
+                location: KeyLocation::Standard,
+                modifiers: KeyModifiers::empty(),
+                repeat: false,
+                is_composing: false,
+            })
+        };
+        let focus = |id| InputEvent::Semantic(SemanticInput::Focus(UiId::new(id)));
+        input(&mut session, &context, focus("drawn-text"));
+        assert_eq!(
+            session.runtime().interaction_state().focused,
+            Some(UiId::new("drawn-text"))
+        );
+        for event in [
+            InputEvent::Ime(ImeEvent::Preedit {
+                text: "zhong".into(),
+                cursor: Some(5..5),
+            }),
+            key(LogicalKey::Named(NamedKey::Enter)),
+            InputEvent::Ime(ImeEvent::Commit("中文".into())),
+            key(LogicalKey::Character("é".into())),
+            InputEvent::TextInput("é".into()),
+            key(LogicalKey::Named(NamedKey::Enter)),
+            InputEvent::Ime(ImeEvent::Preedit {
+                text: "wen".into(),
+                cursor: None,
+            }),
+        ] {
+            input(&mut session, &context, event);
+        }
+        input(&mut session, &context, focus("other-control"));
+        input(
+            &mut session,
+            &context,
+            InputEvent::Ime(ImeEvent::Commit("ignored".into())),
+        );
+        assert_eq!(*keys.lock().unwrap(), [LogicalKey::Named(NamedKey::Enter)]);
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                TextEdit::Preedit {
+                    text: "zhong".into(),
+                    cursor: Some(5..5)
+                },
+                TextEdit::Commit("中文".into()),
+                TextEdit::Commit("é".into()),
+                TextEdit::Preedit {
+                    text: "wen".into(),
+                    cursor: None
+                },
+                TextEdit::Cancel,
+            ]
+        );
+    }
+
     #[test]
     fn a_relative_text_input_keeps_focus_and_utf8_state_when_moved() {
         let mut initial = (*node(Kind::TextInput)).clone();

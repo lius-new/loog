@@ -1,4 +1,5 @@
 //! Immutable state shared between a preview session and its editor view.
+use crate::domain::extension_ui::{TextEdit, TextInputUpdate};
 use std::sync::Arc;
 
 pub(crate) const MAX_EDGE: u32 = 2048;
@@ -84,6 +85,7 @@ impl Status {
 pub(crate) struct Reply {
     pub frame: Option<Frame>,
     pub status: Option<Status>,
+    pub text_input: Option<TextInputUpdate>,
     /// Ask for one `tick` if no other event reaches the session within this time.
     pub wake: Option<std::time::Duration>,
     /// Text for the system clipboard.
@@ -126,6 +128,10 @@ pub(crate) enum Event {
         meta: bool,
     },
     UiClick(String),
+    Text {
+        id: String,
+        edit: TextEdit,
+    },
     /// The `wake` delay of the last reply elapsed without another event.
     Tick,
     /// Text from the system clipboard, for a view that takes text and was asked to paste.

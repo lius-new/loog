@@ -1,5 +1,6 @@
 //! Editor tab lifecycle for file preview sessions. The plugin owns its surface.
 use super::{context::AppContext, state::AppState, workspace::PreparedTextFile};
+use crate::domain::extension_ui::{TextEdit, TextInputTarget, TextInputUpdate};
 use crate::domain::preview::{
     Event, Frame, Held, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport,
 };
@@ -13,6 +14,7 @@ use crate::features::extensions::ui::{
     Attachment, Kind, Node, Origin, Payload, Properties, Relation,
 };
 use crate::infrastructure::extensions::preview;
+use crate::ui::extension_widgets::text_input::{TextInputBinding, TextInputSession};
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, group};
 use std::collections::HashMap;
@@ -77,6 +79,8 @@ pub(crate) struct View {
     source: Source,
     frame: Option<Frame>,
     status: Option<Arc<Status>>,
+    text_input: Option<TextInputTarget>,
+    text_input_session: TextInputSession,
     error: Option<String>,
 }
 pub(crate) type Views = HashMap<ViewId, View>;
@@ -404,6 +408,8 @@ impl Sessions {
                     revision: 0,
                     frame: None,
                     status: None,
+                    text_input: None,
+                    text_input_session: TextInputSession::default(),
                     error,
                 },
             );
@@ -471,12 +477,25 @@ pub(super) fn cleanup(state: &AppContext, app: &mut AppState) {
         .previews
         .retain(|view, entry| still_open(*view, entry.source));
     if let Some(runtime) = state.services() {
-        runtime
-            .previews
-            .running
-            .lock()
-            .unwrap()
-            .retain(|view, entry| still_open(*view, entry.source));
+        let mut running = runtime.previews.running.lock().unwrap();
+        running.retain(|view, entry| still_open(*view, entry.source));
+        // A tab can replace a surface without a focus event for the old node.
+        let active = workspace.active();
+        for (&view, entry) in &app.editor.previews {
+            if Some(view) != active
+                && let Some(target) = &entry.text_input
+                && entry.text_input_session.reset()
+                && let Some(session) = running
+                    .get(&view)
+                    .filter(|running| running.generation == entry.generation)
+                    .and_then(|running| running.session.as_ref())
+            {
+                session.send(Event::Text {
+                    id: target.id.clone(),
+                    edit: TextEdit::Cancel,
+                });
+            }
+        }
     }
 }
 
@@ -547,6 +566,7 @@ pub(super) fn render(
         view.get(),
         publication.map_or(0, |current| current.generation)
     );
+    let text_input = publication.and_then(|current| bind_text_input(&state, view, rect, current));
     crate::ui::file_preview::render(
         rect,
         id,
@@ -555,6 +575,7 @@ pub(super) fn render(
         &key,
         revision,
         publication.and_then(|current| current.frame.as_ref()),
+        text_input,
         Arc::new(move |mut event| {
             if let Some(runtime) = state.services() {
                 if let Event::Pointer {
@@ -591,6 +612,55 @@ pub(super) fn render(
     )
 }
 
+fn bind_text_input(
+    state: &AppContext,
+    view: ViewId,
+    rect: UiRect,
+    current: &View,
+) -> Option<TextInputBinding> {
+    let target = current.text_input.as_ref()?;
+    let viewport = current.frame.as_ref()?.viewport;
+    let scale_x = rect.width() / viewport.width as f32;
+    let scale_y = rect.height() / viewport.height as f32;
+    let caret = target.caret;
+    let x = rect.left + caret.x * scale_x;
+    let y = rect.top + caret.y * scale_y;
+    let caret = UiRect::new(x, y, x + scale_x, y + caret.height * scale_y);
+    let state = state.clone();
+    let generation = current.generation;
+    let id = target.id.clone();
+    Some(TextInputBinding::new(
+        target,
+        caret,
+        current.text_input_session.clone(),
+        Arc::new(move |edit| {
+            let app = state.get();
+            let active = app.workspace.active() == Some(view);
+            let current = app.editor.previews.get(&view).is_some_and(|current| {
+                current.generation == generation
+                    && current.error.is_none()
+                    && document(&app, view).map(identity) == Some(current.source)
+                    && current
+                        .text_input
+                        .as_ref()
+                        .is_some_and(|target| target.id == id)
+            });
+            if !current || (!active && !matches!(edit, TextEdit::Cancel)) {
+                return false;
+            }
+            state.services().is_some_and(|runtime| {
+                runtime.previews.send(
+                    view,
+                    Event::Text {
+                        id: id.clone(),
+                        edit,
+                    },
+                )
+            })
+        }),
+    ))
+}
+
 fn publish(
     state: &AppContext,
     view: ViewId,
@@ -623,9 +693,23 @@ fn publish(
                 if let Some(status) = reply.status {
                     current.status = (!status.items.is_empty()).then(|| Arc::new(status));
                 }
+                if let Some(update) = reply.text_input {
+                    let target = match update {
+                        TextInputUpdate::Active(target) => Some(target),
+                        TextInputUpdate::Inactive => None,
+                    };
+                    if current.text_input.as_ref().map(|target| &target.id)
+                        != target.as_ref().map(|target| &target.id)
+                    {
+                        current.text_input_session.reset();
+                    }
+                    current.text_input = target;
+                }
             }
             Err(error) => {
                 current.status = None;
+                current.text_input = None;
+                current.text_input_session.reset();
                 current.error = Some(error);
             }
         }

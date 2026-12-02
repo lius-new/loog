@@ -1,8 +1,10 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
 use super::tasks;
+use crate::domain::extension_ui::{TextEdit, TextInputUpdate};
 use crate::domain::preview::{Event, Frame, Reply, Status, Viewport};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +25,8 @@ pub(crate) struct Renderer {
 }
 
 pub(crate) struct Session {
-    events: mpsc::SyncSender<Event>,
+    events: Arc<Mutex<VecDeque<Event>>>,
+    ready: mpsc::SyncSender<()>,
     motion: Arc<Mutex<Option<Event>>>,
     cancelled: Arc<AtomicBool>,
 }
@@ -40,7 +43,9 @@ impl Session {
         if viewport.byte_len().is_none() {
             return Err("The preview surface exceeds its size limit.".into());
         }
-        let (events, receive) = mpsc::sync_channel(8);
+        let (ready, receive) = mpsc::sync_channel(1);
+        let events = Arc::new(Mutex::new(VecDeque::new()));
+        let pending = events.clone();
         let motion = Arc::new(Mutex::new(None));
         let pending_motion = motion.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -63,6 +68,7 @@ impl Session {
                         &renderer,
                         bytes,
                         viewport,
+                        &pending,
                         receive,
                         &pending_motion,
                         &stopped,
@@ -79,6 +85,7 @@ impl Session {
             .map_err(|error| format!("Could not start the preview session: {error}"))?;
         Ok(Self {
             events,
+            ready,
             motion,
             cancelled,
         })
@@ -87,12 +94,36 @@ impl Session {
     pub(crate) fn send(&self, event: Event) -> bool {
         if matches!(&event, Event::Pointer { phase: "move", .. }) {
             *self.motion.lock().unwrap() = Some(event);
+            let _ = self.ready.try_send(());
             return true;
         }
         if matches!(&event, Event::Pointer { .. } | Event::Resize(_)) {
             self.motion.lock().unwrap().take();
         }
-        self.events.try_send(event).is_ok()
+        let mut events = self.events.lock().unwrap();
+        // Drop intermediate composition frames, never committed text or cancellation.
+        if let (
+            Event::Text {
+                id,
+                edit: TextEdit::Preedit { .. },
+            },
+            Some(Event::Text {
+                id: last,
+                edit: TextEdit::Preedit { .. },
+            }),
+        ) = (&event, events.back())
+            && id == last
+        {
+            events.pop_back();
+        } else if events.len() >= 8 && !matches!(&event, Event::Text { .. }) {
+            return false;
+        }
+        events.push_back(event);
+        drop(events);
+        !matches!(
+            self.ready.try_send(()),
+            Err(mpsc::TrySendError::Disconnected(_))
+        )
     }
 }
 
@@ -108,7 +139,8 @@ fn run(
     renderer: &Renderer,
     bytes: Arc<Vec<u8>>,
     mut viewport: Viewport,
-    events: mpsc::Receiver<Event>,
+    events: &Mutex<VecDeque<Event>>,
+    ready: mpsc::Receiver<()>,
     motion: &Mutex<Option<Event>>,
     stopped: &AtomicBool,
     publish: &impl Fn(Result<Reply, String>),
@@ -181,7 +213,17 @@ fn run(
                         {
                             wake_at = reply.wake.map(|wake| Instant::now() + wake);
                             paste_wanted = reply.paste;
-                            if reply.frame.is_some() || reply.status.is_some() {
+                            if reply.text_input.as_ref().is_some_and(|state| {
+                                !state.valid_in(viewport.width as f32, viewport.height as f32)
+                            }) {
+                                return Err(
+                                    "The preview extension returned an invalid text input target.",
+                                );
+                            }
+                            if reply.frame.is_some()
+                                || reply.status.is_some()
+                                || reply.text_input.is_some()
+                            {
                                 publish(Ok(reply));
                             }
                             break;
@@ -208,10 +250,8 @@ fn run(
                         let text = clipboard();
                         break Event::Paste(text.chars().take(limit as usize).collect());
                     }
-                    match events.try_recv() {
-                        Ok(event) => break event,
-                        Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
-                        Err(mpsc::TryRecvError::Empty) => {}
+                    if let Some(event) = events.lock().unwrap().pop_front() {
+                        break event;
                     }
                     if let Some(event) = motion.lock().unwrap().take() {
                         break event;
@@ -219,8 +259,8 @@ fn run(
                     if wake_at.is_some_and(|at| Instant::now() >= at) {
                         break Event::Tick;
                     }
-                    match events.recv_timeout(POLL) {
-                        Ok(event) => break event,
+                    match ready.recv_timeout(POLL) {
+                        Ok(()) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             if child.try_wait().ok().flatten().is_some() {
@@ -262,6 +302,7 @@ struct ReplyHeader {
     width: u32,
     height: u32,
     status: Option<Status>,
+    text_input: Option<TextInputUpdate>,
     /// Milliseconds, 1 to 5000.
     wake: Option<u32>,
     /// Bytes of UTF-8 text for the clipboard, which follow the pixels.
@@ -285,6 +326,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             width: length,
             height: u32::from_le_bytes(prefix),
             status: None,
+            text_input: None,
             wake: None,
             copy: None,
             paste: None,
@@ -338,6 +380,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
     Ok(Reply {
         frame,
         status: header.status,
+        text_input: header.text_input,
         wake: header
             .wake
             .map(|wake| Duration::from_millis(u64::from(wake))),
@@ -453,6 +496,36 @@ mod tests {
         );
         assert!(wake(Some(0)).is_err());
         assert!(wake(Some(MAX_WAKE_MS + 1)).is_err());
+    }
+
+    #[test]
+    fn preview_text_input_registration_and_release_can_travel_without_pixels() {
+        let read = |state: serde_json::Value| {
+            let header =
+                serde_json::json!({"width": 0, "height": 0, "text_input": state}).to_string();
+            let packet = [
+                (header.len() as u32).to_le_bytes().as_slice(),
+                header.as_bytes(),
+            ]
+            .concat();
+            read_reply(&mut packet.as_slice(), 2).unwrap()
+        };
+        let reply = read(serde_json::json!({
+            "state": "active",
+            "id": "filter",
+            "label": "Filter",
+            "caret": {"x": 200, "y": 13, "height": 15}
+        }));
+        assert!(reply.frame.is_none());
+        let state = reply.text_input.unwrap();
+        assert!(state.valid_in(420.0, 208.0));
+        assert!(!state.valid_in(420.0, 20.0));
+        let TextInputUpdate::Active(target) = state else {
+            panic!("the editable control should be registered");
+        };
+        assert_eq!(target.id, "filter");
+        let reply = read(serde_json::json!({"state": "inactive"}));
+        assert!(matches!(reply.text_input, Some(TextInputUpdate::Inactive)));
     }
 
     #[test]

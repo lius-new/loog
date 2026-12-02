@@ -24,6 +24,24 @@ Auto-sized text occupies its measured advance. Extra paragraph paint width used
 to prevent wrapping MUST NOT become an implicit external layout margin. Shared
 regions inherit spacing from their native layout; plugin padding is explicit.
 
+## Text input for custom-drawn controls
+
+An extension that draws its own editable control declares the focused
+control's local ID, accessible label and caret rectangle. The generic
+extension UI binding attaches the system's text input to the focused surface.
+The surface adapter maps its own caret coordinates into the window's logical
+coordinates and delivers edits to the current owner.
+
+Each edit is a composition update, committed text, or cancellation. A
+composition may include the platform's UTF-8 byte range. The extension owns
+selection, drawing and application of the text. The host positions the OS
+candidate window and cancels composition when focus leaves the control.
+Printable keys take the text input path once. Navigation and shortcuts keep
+their existing event path outside composition.
+
+The contract and the binding are shared between extension UI adapters.
+[File previews](file-previews.md) are one adapter for an out-of-process surface.
+
 ## General shared-region contract
 
 `loog:ui/shared@0.1.0` is independent of the original host ABI. An extension:
