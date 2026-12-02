@@ -244,6 +244,7 @@ impl Tree {
                 placement: None,
                 motion: UiMotion::default(),
                 shared: None,
+                cursor: None,
             },
         );
         self.sequence.push(node);
@@ -304,7 +305,7 @@ impl Tree {
     }
 
     /// Count one operation and find the node a motion request is about.
-    fn motion_node(&mut self, node: u64) -> Result<&mut UiNode, HostError> {
+    fn owned_node_mut(&mut self, node: u64) -> Result<&mut UiNode, HostError> {
         self.budget()?;
         self.nodes.get_mut(&node).ok_or_else(|| {
             host_error(
@@ -313,6 +314,15 @@ impl Tree {
             )
         })
     }
+    pub fn set_cursor(&mut self, node: u64, cursor: Option<UiCursor>) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        if target.cursor != cursor {
+            target.cursor = cursor;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
     pub fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), HostError> {
         self.animate_at(node, animation, std::time::Instant::now())
     }
@@ -350,7 +360,7 @@ impl Tree {
                 "too many nodes are animated at once",
             ));
         }
-        let target = self.motion_node(node)?;
+        let target = self.owned_node_mut(node)?;
         target.motion.revision += 1;
         target.motion.animation = Some((target.motion.revision, animation));
         target.motion.started_at = Some(now);
@@ -358,7 +368,7 @@ impl Tree {
         Ok(())
     }
     pub fn stop_motion(&mut self, node: u64) -> Result<(), HostError> {
-        let target = self.motion_node(node)?;
+        let target = self.owned_node_mut(node)?;
         if target.motion.animation.take().is_some() {
             target.motion.started_at = None;
             target.motion.revision += 1;
@@ -375,7 +385,7 @@ impl Tree {
         if !value_allowed(property, value) {
             return Err(motion_error("a motion value is out of range"));
         }
-        let target = self.motion_node(node)?;
+        let target = self.owned_node_mut(node)?;
         match target
             .motion
             .resting
@@ -393,7 +403,7 @@ impl Tree {
         if smoothing.duration_ms > MAX_MOTION_MS || !easing_allowed(&smoothing.easing) {
             return Err(motion_error("invalid smoothing"));
         }
-        let target = self.motion_node(node)?;
+        let target = self.owned_node_mut(node)?;
         target
             .motion
             .smoothing
@@ -672,6 +682,26 @@ mod tests {
         assert!(tree.nodes.is_empty());
         assert!(tree.update(child, props("child")).is_err());
     }
+    #[test]
+    fn owned_node_cursor_can_be_set_and_cleared() {
+        let mut tree = Tree::default();
+        let node = tree
+            .create(UiParent::Mount("ui.detached".into()), props("handle"))
+            .unwrap();
+        assert_eq!(tree.take().unwrap()[0].cursor, None);
+
+        let resize = Some(UiCursor::ResizeHorizontal);
+        tree.set_cursor(node, resize).unwrap();
+        assert_eq!(tree.take().unwrap()[0].cursor, resize);
+        tree.set_cursor(node, resize).unwrap();
+        assert!(tree.take().is_none());
+        tree.set_cursor(node, None).unwrap();
+        assert_eq!(tree.take().unwrap()[0].cursor, None);
+
+        tree.remove(node).unwrap();
+        assert!(tree.set_cursor(node, resize).is_err());
+    }
+
     #[test]
     fn operations_and_depth_have_independent_budgets() {
         let mut tree = Tree::default();

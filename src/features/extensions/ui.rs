@@ -1,4 +1,5 @@
 //! Owned widget descriptions; no window IDs or rendering framework types.
+use crate::domain::extension_ui::CursorStyle;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -51,6 +52,7 @@ pub struct Properties {
     pub gap: f32,
     pub visible: bool,
     pub label: Option<String>,
+    pub cursor: Option<CursorStyle>,
 }
 
 #[cfg(test)]
@@ -74,6 +76,7 @@ mod tests {
                 gap: 0.0,
                 visible,
                 label: None,
+                cursor: None,
             },
             motion: Default::default(),
         }

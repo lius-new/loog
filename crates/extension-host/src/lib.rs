@@ -56,6 +56,7 @@ pub use bindings::loog::extension::types::{
     UiDescription, UiEvent, UiEventPayload, UiKind, UiParent,
 };
 pub use bindings::loog::service::status::{Report as ServiceReport, State as ServiceState};
+pub use bindings::loog::ui::cursor::Style as UiCursor;
 pub use bindings::loog::ui::motion::{
     Animation as MotionAnimation, Direction as MotionDirection, Easing as MotionEasing,
     Keyframe as MotionKeyframe, Property as MotionProperty, Smoothing as MotionSmoothing,
@@ -67,9 +68,9 @@ pub use bindings::loog::ui::tree::{
 };
 pub use ui::UiMotion;
 
-// COMPAT(base-extension-world): Keep placement, motion and shared regions outside the original WIT
+// COMPAT(base-extension-world): Keep optional UI properties outside the original WIT
 // ui-node record so installed base/tree components retain their ABI. New components
-// use independent loog:ui/tree, motion and shared interfaces. Revisit this split
+// use independent loog:ui interfaces. Revisit this split
 // only when the base 0.1.0 ABI is retired; no removal version has been scheduled.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct UiNode {
@@ -81,6 +82,7 @@ pub struct UiNode {
     /// description for the same reason as `placement`.
     pub motion: UiMotion,
     pub shared: Option<UiContribution>,
+    pub cursor: Option<UiCursor>,
 }
 pub use publication_budget::{Budget as PublicationBudget, Credit as PublicationCredit};
 
@@ -681,6 +683,16 @@ impl bindings::loog::ui::tree::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::cursor::Host for HostState {
+    fn set(&mut self, node: u64, value: Option<UiCursor>) -> Result<(), String> {
+        self.unrestricted("setting a UI node cursor")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_cursor(node, value)
+            .map_err(|error| error.message)
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")
@@ -1253,6 +1265,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:extension/types@0.1.0",
     "loog:extension/host@0.1.0",
     "loog:ui/tree@0.1.0",
+    "loog:ui/cursor@0.1.0",
     "loog:ui/motion@0.1.0",
     "loog:ui/shared@0.1.0",
     "loog:service/status@0.1.0",

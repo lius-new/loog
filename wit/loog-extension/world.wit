@@ -695,6 +695,7 @@ world extension {
 world extension-ui {
     include extension;
     import loog:ui/tree@0.1.0;
+    import loog:ui/cursor@0.1.0;
     import loog:ui/motion@0.1.0;
     import loog:ui/shared@0.1.0;
     import loog:service/status@0.1.0;

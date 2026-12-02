@@ -1,12 +1,32 @@
 use super::*;
+use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Smoothing, Track};
 use crate::features::extensions::ui::{
     Attachment, FlatNode, Kind, Origin, Payload, Properties, Relation,
 };
 use loog_extension_host::{
-    UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
+    UiCursor, UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
 };
 use std::sync::Arc;
+
+fn cursor_of(style: UiCursor) -> CursorStyle {
+    match style {
+        UiCursor::Default => CursorStyle::Default,
+        UiCursor::Text => CursorStyle::Text,
+        UiCursor::Pointer => CursorStyle::Pointer,
+        UiCursor::Move => CursorStyle::Move,
+        UiCursor::NotAllowed => CursorStyle::NotAllowed,
+        UiCursor::Crosshair => CursorStyle::Crosshair,
+        UiCursor::Wait => CursorStyle::Wait,
+        UiCursor::ResizeHorizontal => CursorStyle::ResizeHorizontal,
+        UiCursor::ResizeVertical => CursorStyle::ResizeVertical,
+        UiCursor::ResizeDiagonalTopLeftBottomRight => CursorStyle::ResizeDiagonalTopLeftBottomRight,
+        UiCursor::ResizeDiagonalTopRightBottomLeft => CursorStyle::ResizeDiagonalTopRightBottomLeft,
+        UiCursor::ResizeColumn => CursorStyle::ResizeColumn,
+        UiCursor::ResizeRow => CursorStyle::ResizeRow,
+        UiCursor::ScrollAll => CursorStyle::ScrollAll,
+    }
+}
 
 /// What the extension asked for one node, in the model the renderer plays.
 fn motion_of(asked: &loog_extension_host::UiMotion) -> Motion {
@@ -157,6 +177,7 @@ impl ExtensionService {
                         gap: p.gap,
                         visible: p.visible,
                         label: p.label,
+                        cursor: node.cursor.map(cursor_of),
                     },
                     motion: motion_of(&node.motion),
                 }

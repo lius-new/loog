@@ -1,6 +1,6 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
 use super::tasks;
-use crate::domain::extension_ui::{TextEdit, TextInputUpdate};
+use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputUpdate};
 use crate::domain::preview::{Event, Frame, Reply, Status, Viewport};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
@@ -223,6 +223,7 @@ fn run(
                             if reply.frame.is_some()
                                 || reply.status.is_some()
                                 || reply.text_input.is_some()
+                                || reply.cursor.is_some()
                             {
                                 publish(Ok(reply));
                             }
@@ -303,6 +304,7 @@ struct ReplyHeader {
     height: u32,
     status: Option<Status>,
     text_input: Option<TextInputUpdate>,
+    cursor: Option<CursorStyle>,
     /// Milliseconds, 1 to 5000.
     wake: Option<u32>,
     /// Bytes of UTF-8 text for the clipboard, which follow the pixels.
@@ -327,6 +329,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             height: u32::from_le_bytes(prefix),
             status: None,
             text_input: None,
+            cursor: None,
             wake: None,
             copy: None,
             paste: None,
@@ -381,6 +384,7 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
         frame,
         status: header.status,
         text_input: header.text_input,
+        cursor: header.cursor,
         wake: header
             .wake
             .map(|wake| Duration::from_millis(u64::from(wake))),
@@ -496,6 +500,27 @@ mod tests {
         );
         assert!(wake(Some(0)).is_err());
         assert!(wake(Some(MAX_WAKE_MS + 1)).is_err());
+    }
+
+    #[test]
+    fn preview_cursor_updates_can_travel_without_pixels() {
+        for (json, expected) in [
+            (
+                r#"{"width":0,"height":0,"cursor":"resize-horizontal"}"#,
+                Some(CursorStyle::ResizeHorizontal),
+            ),
+            (
+                r#"{"width":0,"height":0,"cursor":"default"}"#,
+                Some(CursorStyle::Default),
+            ),
+            (r#"{"width":0,"height":0}"#, None),
+        ] {
+            let mut bytes = (json.len() as u32).to_le_bytes().to_vec();
+            bytes.extend_from_slice(json.as_bytes());
+            let reply = read_reply(&mut bytes.as_slice(), 2).unwrap();
+            assert!(reply.frame.is_none());
+            assert_eq!(reply.cursor, expected);
+        }
     }
 
     #[test]

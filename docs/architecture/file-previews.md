@@ -130,6 +130,11 @@ Omission keeps the previous publication. The adapter sends the generic
 to the registered control while its surface has window focus. Once a control
 has registered, printable input reaches it as `text` events.
 
+A protocol 2 reply may set the system mouse cursor for its surface with
+`cursor`, for example `"resize-horizontal"`. Send `"default"` to restore the
+arrow, or omit the field to keep the current style. The cursor can change in a
+reply without pixels.
+
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames
 for a closed or superseded view. Stdout is reserved for the binary replies.

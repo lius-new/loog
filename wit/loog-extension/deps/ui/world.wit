@@ -29,6 +29,28 @@ interface tree {
     place: func(node: u64, placement: placement) -> result<_, string>;
 }
 
+/// Sets the system mouse cursor for an owned UI node.
+interface cursor {
+    enum style {
+        default,
+        text,
+        pointer,
+        move,
+        not-allowed,
+        crosshair,
+        wait,
+        resize-horizontal,
+        resize-vertical,
+        resize-diagonal-top-left-bottom-right,
+        resize-diagonal-top-right-bottom-left,
+        resize-column,
+        resize-row,
+        scroll-all,
+    }
+    /// None restores the node's normal cursor behavior.
+    set: func(node: u64, value: option<style>) -> result<_, string>;
+}
+
 /// Motion of a node, described by the extension and run by the host.
 ///
 /// The host has no named effects: an extension says which properties change, through

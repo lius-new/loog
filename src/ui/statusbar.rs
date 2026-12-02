@@ -752,6 +752,7 @@ mod tests {
                     gap: 4.0,
                     visible: true,
                     label: None,
+                    cursor: None,
                 },
                 motion: Default::default(),
                 children: vec![],
@@ -895,6 +896,7 @@ mod tests {
                 gap: 0.0,
                 visible: true,
                 label: None,
+                cursor: None,
             },
             motion: Default::default(),
             children: Vec::new(),
@@ -983,6 +985,7 @@ mod tests {
                             gap: 0.0,
                             visible: true,
                             label: Some(owner.into()),
+                            cursor: None,
                         },
                         motion: Default::default(),
                         children: vec![],
@@ -1170,6 +1173,7 @@ mod tests {
                 gap: 0.0,
                 visible: true,
                 label: None,
+                cursor: None,
             };
             edit(&mut properties);
             Arc::new(Node {
@@ -1368,6 +1372,7 @@ mod tests {
                 gap: 0.0,
                 visible: true,
                 label: None,
+                cursor: None,
             };
             edit(&mut properties);
             Arc::new(Node {

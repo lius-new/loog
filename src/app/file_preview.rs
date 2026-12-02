@@ -1,6 +1,6 @@
 //! Editor tab lifecycle for file preview sessions. The plugin owns its surface.
 use super::{context::AppContext, state::AppState, workspace::PreparedTextFile};
-use crate::domain::extension_ui::{TextEdit, TextInputTarget, TextInputUpdate};
+use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputTarget, TextInputUpdate};
 use crate::domain::preview::{
     Event, Frame, Held, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport,
 };
@@ -80,6 +80,7 @@ pub(crate) struct View {
     frame: Option<Frame>,
     status: Option<Arc<Status>>,
     text_input: Option<TextInputTarget>,
+    cursor: CursorStyle,
     text_input_session: TextInputSession,
     error: Option<String>,
 }
@@ -409,6 +410,7 @@ impl Sessions {
                     frame: None,
                     status: None,
                     text_input: None,
+                    cursor: CursorStyle::default(),
                     text_input_session: TextInputSession::default(),
                     error,
                 },
@@ -576,6 +578,7 @@ pub(super) fn render(
         revision,
         publication.and_then(|current| current.frame.as_ref()),
         text_input,
+        publication.map_or(CursorStyle::default(), |current| current.cursor),
         Arc::new(move |mut event| {
             if let Some(runtime) = state.services() {
                 if let Event::Pointer {
@@ -693,6 +696,9 @@ fn publish(
                 if let Some(status) = reply.status {
                     current.status = (!status.items.is_empty()).then(|| Arc::new(status));
                 }
+                if let Some(cursor) = reply.cursor {
+                    current.cursor = cursor;
+                }
                 if let Some(update) = reply.text_input {
                     let target = match update {
                         TextInputUpdate::Active(target) => Some(target),
@@ -754,6 +760,7 @@ pub(super) fn status_layer(rect: UiRect, app: &AppState, state: AppContext) -> O
         gap: 0.0,
         visible: true,
         label: None,
+        cursor: None,
     };
     let root = Arc::new(Node {
         origin: origin("@root".into(), 0),

@@ -1,5 +1,7 @@
 //! A file-preview surface presents immutable pixels and forwards input.
+use crate::domain::extension_ui::CursorStyle;
 use crate::domain::preview::{Event, Frame, Viewport};
+use crate::ui::extension_widgets::native_cursor;
 use crate::ui::extension_widgets::text_input::TextInputBinding;
 use crate::ui::theme;
 use lgui::core::{
@@ -20,6 +22,7 @@ pub(crate) fn render(
     revision: u64,
     frame: Option<&Frame>,
     text_input: Option<TextInputBinding>,
+    cursor: CursorStyle,
     send: SendInput,
 ) -> Element {
     let pixels_id = UiId::owned(format!("{}.pixels", id.as_str()));
@@ -47,6 +50,7 @@ pub(crate) fn render(
         }
     })
     .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(native_cursor(cursor))
     .on_pointer_down_with_button(move |context, pointer, button| {
         let button = match button {
             PointerButton::Left => Some("primary"),

@@ -1,6 +1,7 @@
 //! Runtime widget descriptions composed through the normal retained LGUI tree.
 pub(crate) mod text_input;
 
+use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::Player;
 use crate::features::extensions::ui::{Attachment, Kind, Node, Origin, Payload, Relation};
 use crate::ui::theme;
@@ -98,6 +99,29 @@ pub fn layer(rect: UiRect, nodes: Vec<Arc<Node>>, sink: Sink) -> Element {
                 }),
         )
 }
+pub(crate) fn native_cursor(style: CursorStyle) -> CursorIcon {
+    match style {
+        CursorStyle::Default => CursorIcon::Default,
+        CursorStyle::Text => CursorIcon::Text,
+        CursorStyle::Pointer => CursorIcon::Pointer,
+        CursorStyle::Move => CursorIcon::Move,
+        CursorStyle::NotAllowed => CursorIcon::NotAllowed,
+        CursorStyle::Crosshair => CursorIcon::Crosshair,
+        CursorStyle::Wait => CursorIcon::Wait,
+        CursorStyle::ResizeHorizontal => CursorIcon::ResizeHorizontal,
+        CursorStyle::ResizeVertical => CursorIcon::ResizeVertical,
+        CursorStyle::ResizeDiagonalTopLeftBottomRight => {
+            CursorIcon::ResizeDiagonalTopLeftBottomRight
+        }
+        CursorStyle::ResizeDiagonalTopRightBottomLeft => {
+            CursorIcon::ResizeDiagonalTopRightBottomLeft
+        }
+        CursorStyle::ResizeColumn => CursorIcon::ResizeColumn,
+        CursorStyle::ResizeRow => CursorIcon::ResizeRow,
+        CursorStyle::ScrollAll => CursorIcon::ScrollAll,
+    }
+}
+
 /// The state of a node's composited layer: the host plays the `Motion` of the node.
 #[derive(Clone, Default)]
 struct LayerMotion(Player);
@@ -333,6 +357,9 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                     .cursor(CursorIcon::Pointer);
             }
         }
+        if let Some(style) = p.cursor {
+            element = element.cursor(native_cursor(style));
+        }
         if p.kind != Kind::TextInput {
             let role = match p.kind {
                 Kind::Text => SemanticRole::Text,
@@ -453,6 +480,7 @@ mod tests {
                 gap: 0.0,
                 visible: true,
                 label: Some("Extension status".into()),
+                cursor: None,
             },
             motion: Default::default(),
             children: vec![],

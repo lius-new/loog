@@ -1,5 +1,25 @@
-//! Framework-free text input contract for plugin-owned editable controls.
+//! Framework-free UI contracts for plugin-owned controls.
 use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CursorStyle {
+    #[default]
+    Default,
+    Text,
+    Pointer,
+    Move,
+    NotAllowed,
+    Crosshair,
+    Wait,
+    ResizeHorizontal,
+    ResizeVertical,
+    ResizeDiagonalTopLeftBottomRight,
+    ResizeDiagonalTopRightBottomLeft,
+    ResizeColumn,
+    ResizeRow,
+    ScrollAll,
+}
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -233,6 +233,13 @@ base/tree/motion components remain supported without participating in sharing.
 New components require the independent shared interface. Unknown versions are
 rejected rather than stubbed. No removal of the old import surfaces is scheduled.
 
+## Mouse cursor
+
+`loog:ui/cursor@0.1.0` provides `set(node, value)` to choose a system cursor on
+an instance-owned UI node. Use `none` to restore the node's normal cursor.
+A custom-drawn surface can choose a cursor for its own pointer interaction
+through its adapter, such as the [preview reply](file-previews.md#replies).
+
 ## Plugin-owned vector icons
 
 The existing icon string accepts a registered icon name or
