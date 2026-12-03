@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Git client prototype</title>
+<style>
+  /* A Git client built from Loog's existing chrome and Git panels (docs/git.md).
+     Sizes follow src/ui/theme.rs: title bar 32px, tab strip 28px, status bar 24px.
+     Colors are the Aura Dark palette. The page around the window is prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --veil: rgba(212,212,216,.06);
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223; --warn: #fbbf24;
+    --add: #34d399; --mod: #eab308; --del: #f43f5e;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 32px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+  main { max-width: 1240px; margin: 0 auto; display: grid; gap: 28px; }
+  h1 { font: 600 22px/1.3 var(--sans); margin: 0 0 6px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 10px; }
+  p { margin: 0; color: var(--t2); max-width: 78ch; }
+  code { font: 12px var(--mono); color: var(--t1); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .spec { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px 32px; }
+  .spec ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 4px; }
+  .notes { border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+
+  /* ---------- window ---------- */
+  .win { min-width: 1120px; height: 700px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  input, textarea { font: inherit; color: var(--t1); }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+  .btn:hover, .btn.open { background: var(--hover); }
+  .btn.quiet { color: var(--t3); }
+  .btn.quiet:hover { color: var(--t1); }
+  .mute { color: var(--t3); } .faint { color: var(--t4); } .acc { color: var(--accent); } .warn { color: var(--warn); }
+
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: center; border-bottom: 1px solid var(--line); position: relative; }
+  .tb .l { display: flex; align-items: center; gap: 8px; padding-left: 6px; }
+  .tb .r { margin-left: auto; display: flex; height: 100%; align-items: center; }
+  .proj { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 3px; border-radius: 6px; font-weight: 600; background: rgba(129,140,248,.16); color: var(--accent-soft); }
+  .proj:hover, .proj.open { background: rgba(129,140,248,.26); }
+  .tile { width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font: 700 11px var(--mono); display: grid; place-items: center; flex: none; }
+  .q { color: var(--t3); padding: 0 4px; height: 20px; display: inline-flex; align-items: center; border-radius: 3px; }
+  .qs { color: var(--t4); }
+  .wc { width: 36px; height: 32px; display: grid; place-items: center; color: var(--t1); }
+  .wc svg { width: 11px; height: 11px; stroke-width: 1.1; }
+
+  .strip { flex: none; height: 28px; background: var(--side); display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--t3); border-right: 1px solid var(--line); }
+  .tab:hover { color: var(--t1); }
+  .tab.on { background: var(--bg); color: var(--t1); box-shadow: inset 0 -2px 0 var(--accent); }
+  .tab .n { font-size: 10px; padding: 1px 5px; border-radius: 8px; background: rgba(129,140,248,.18); color: var(--accent-soft); }
+  .strip .r { margin-left: auto; display: flex; align-items: center; gap: 2px; padding-right: 6px; }
+  .brn { font-weight: 600; color: var(--t1); }
+
+  .main { flex: 1; min-height: 0; display: flex; }
+  .sb { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px 0 4px; gap: 10px; font-size: 11px; color: var(--t3); position: relative; }
+  .sb .grow { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+
+  /* changes view */
+  .chg { width: 340px; flex: none; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; min-width: 0; }
+  .filter { flex: none; padding: 8px 8px 6px; }
+  .field { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 5px; background: var(--bg); border: 1px solid var(--line); color: var(--t3); }
+  .field:focus-within { border-color: var(--accent); }
+  .field input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; font-size: 12px; }
+  .field input::placeholder { color: var(--t4); }
+  .summary { flex: none; padding: 0 10px 6px; font-size: 11px; color: var(--t3); }
+  .secth { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 10px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--t3); }
+  .secth .cnt { color: var(--t4); }
+  .secth .btn { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 11px; opacity: 0; }
+  .secth:hover .btn { opacity: 1; }
+  .frow { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 10px; cursor: pointer; }
+  .frow:hover { background: var(--veil); }
+  .frow.sel { background: var(--sel); }
+  .cb { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--t4); display: grid; place-items: center; flex: none; color: var(--on-accent); }
+  .cb svg { width: 11px; height: 11px; stroke-width: 2; opacity: 0; }
+  .cb.on { background: var(--accent); border-color: var(--accent); }
+  .cb.on svg { opacity: 1; }
+  .ks { width: 10px; font-weight: 700; flex: none; text-align: center; }
+  .kM { color: var(--mod); } .kA, .kU { color: var(--add); } .kD { color: var(--del); }
+  .fn { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fn.kM { color: var(--mod); } .fn.kA, .fn.kU { color: var(--add); } .fn.kD { color: var(--del); text-decoration: line-through; text-decoration-thickness: 1px; }
+  .fd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t4); direction: rtl; text-align: left; }
+  .fx { margin-left: auto; display: flex; opacity: 0; }
+  .frow:hover .fx { opacity: 1; }
+  .fx .btn { padding: 0 4px; color: var(--t3); }
+  .clean { padding: 28px 10px; text-align: center; color: var(--t3); }
+  .comp { flex: none; border-top: 1px solid var(--line); padding: 8px; display: grid; gap: 6px; }
+  .clab { display: flex; align-items: center; color: var(--t3); font-size: 11px; }
+  .clab .opt { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .clab .opt.dis { opacity: .4; cursor: default; }
+  .clab .cb { width: 12px; height: 12px; }
+  .clab .cb svg { width: 9px; height: 9px; }
+  textarea.msg { width: 100%; height: 72px; resize: none; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; font-size: 12px; line-height: 1.5; outline: 0; user-select: text; }
+  textarea.msg:focus { border-color: var(--accent); }
+  textarea.msg::placeholder { color: var(--t4); }
+  .crow2 { display: flex; align-items: center; gap: 8px; }
+  .why { color: var(--t4); font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp { margin-left: auto; display: flex; flex: none; }
+  .pri { height: 26px; padding: 0 14px; background: var(--accent); color: var(--on-accent); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px 0 0 5px; }
+  .pri.arrow { padding: 0; width: 26px; border-radius: 0 5px 5px 0; margin-left: 1px; }
+  .pri:hover { background: #939cfa; }
+  .pri[disabled] { background: var(--hover); color: var(--t4); cursor: default; }
+
+  /* diff */
+  .viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .vh { flex: none; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .vh .path { color: var(--t1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vh .path i { font-style: normal; color: var(--t4); }
+  .pill { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--hover); color: var(--t2); }
+  .vb { flex: 1; min-height: 0; font-size: 12px; line-height: 19px; padding-bottom: 20px; user-select: text; }
+  .hh { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; height: 24px; padding: 0 12px; background: var(--side); color: var(--t3); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .dl { display: flex; min-width: max-content; }
+  .dl i { font-style: normal; width: 44px; flex: none; text-align: right; padding-right: 8px; color: var(--t4); }
+  .dl b { width: 18px; flex: none; text-align: center; font-weight: 400; color: var(--t4); }
+  .dl code { white-space: pre; padding-right: 24px; color: var(--t2); }
+  .dl.add { background: rgba(52,211,153,.10); } .dl.add b { color: var(--add); } .dl.add code { color: var(--t1); }
+  .dl.del { background: rgba(244,63,94,.10); } .dl.del b { color: var(--del); } .dl.del code { color: var(--t1); }
+  code .k { color: var(--accent); } code .s { color: #86efac; } code .c { color: var(--t4); } code .n { color: #fbbf24; }
+  .empty { margin: auto; text-align: center; color: var(--t3); }
+
+  /* history view */
+  .nav { width: 244px; flex: none; border-right: 1px solid var(--line); background: var(--side); display: flex; min-width: 0; }
+  .rail { width: 34px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding-top: 6px; gap: 2px; }
+  .rb { width: 28px; height: 32px; border-radius: 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--t3); }
+  .rb em { font-style: normal; font-size: 9px; line-height: 1; color: var(--t4); }
+  .rb:hover { color: var(--t1); background: var(--veil); }
+  .rb.on { color: var(--t1); background: var(--sel); }
+  .nl { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .nh { flex: none; display: flex; align-items: center; height: 28px; padding: 0 6px 0 10px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--t3); }
+  .nh .btn { margin-left: auto; width: 20px; justify-content: center; padding: 0; }
+  .nr { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 10px; cursor: pointer; white-space: nowrap; }
+  .nr:hover { background: var(--veil); }
+  .nr.on { background: var(--sel); color: var(--t1); }
+  .nr .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nr .rt { margin-left: auto; font-size: 10px; color: var(--t3); display: flex; gap: 6px; align-items: center; }
+  .nr.cur .nm { color: var(--t1); font-weight: 700; }
+  .nr .hover { display: none; }
+  .nr:hover .hover { display: inline-flex; }
+  .nr:hover .hide { display: none; }
+  .ncap { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 10px; color: var(--t4); font-size: 11px; cursor: pointer; }
+  .ncap:hover { color: var(--t2); }
+  .ncap svg { width: 11px; height: 11px; transition: transform .12s; }
+  .ncap.shut svg { transform: rotate(-90deg); }
+
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .ch { flex: none; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  .seg { display: inline-flex; padding: 2px; border-radius: 6px; background: var(--side); border: 1px solid var(--line); }
+  .seg button { height: 20px; padding: 0 9px; border-radius: 4px; color: var(--t3); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg button:hover { color: var(--t1); }
+  .seg button.on { background: var(--sel); color: var(--t1); }
+  .seg button[disabled] { opacity: .4; cursor: default; }
+  .ch .field { width: 230px; margin-left: auto; height: 22px; }
+  .ch .count { color: var(--t3); font-size: 11px; min-width: 52px; text-align: right; }
+  .cols, .crow { display: grid; grid-template-columns: var(--gw) minmax(0,1fr) 110px 112px 62px; align-items: center; padding: 0 12px 0 6px; }
+  .cols { flex: none; height: 22px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--t4); border-bottom: 1px solid var(--line); }
+  .crow { height: 26px; cursor: pointer; }
+  .crow:hover { background: var(--veil); }
+  .crow.sel { background: var(--sel); }
+  .crow .g { display: block; height: 26px; }
+  .crow .g svg { display: block; overflow: visible; }
+  .crow .msg { min-width: 0; display: flex; align-items: center; gap: 6px; padding-right: 10px; }
+  .crow .msg .sj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); }
+  .crow .au, .crow .dt { color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
+  .crow .hs { color: var(--t4); }
+  .crow.local .sj { color: var(--t1); }
+  .ref { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; padding: 0 6px; border-radius: 4px; font-size: 10.5px; background: var(--hover); color: var(--t2); border: 1px solid var(--line); }
+  .ref svg { width: 10px; height: 10px; }
+  .ref.head { background: rgba(129,140,248,.22); border-color: transparent; color: var(--accent-soft); font-weight: 700; }
+  .ref.remote { color: var(--t3); border-style: dashed; }
+  .ref.tag { color: var(--warn); border-color: rgba(251,191,36,.35); background: transparent; }
+
+  .detail { width: 330px; flex: none; border-left: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; min-width: 0; }
+  .dh { flex: none; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--t3); font-size: 11px; }
+  .dh b { color: var(--t1); font-weight: 600; }
+  .dfiles { flex: 1; min-height: 0; }
+  .dir { position: sticky; top: 0; z-index: 1; background: var(--side); display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; color: var(--t3); cursor: pointer; white-space: nowrap; overflow: hidden; }
+  .dir:hover { color: var(--t1); }
+  .dir svg { width: 11px; height: 11px; transition: transform .12s; }
+  .dir.shut svg { transform: rotate(-90deg); }
+  .sum { flex: none; max-height: 30%; min-height: 88px; border-top: 1px solid var(--line); padding: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; user-select: text; }
+  .sum .sj { color: var(--t1); font-weight: 600; line-height: 1.45; }
+  .sum .meta { color: var(--t3); font-size: 11px; margin: 4px 0 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .sum .body { color: var(--t2); white-space: pre-wrap; line-height: 1.5; }
+  .ins { color: var(--add); } .dels { color: var(--del); }
+  .acts { flex: none; display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+  .ghost { height: 24px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--line); color: var(--t1); display: inline-flex; align-items: center; }
+  .ghost:hover { background: var(--hover); }
+  .ghost.danger { color: var(--del); }
+
+  /* overlays */
+  .pop { position: absolute; z-index: 20; min-width: 220px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+  .pop .it { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 8px; border-radius: 5px; color: var(--t1); width: 100%; white-space: nowrap; }
+  .pop .it:hover { background: var(--veil); }
+  .pop .it.dis { color: var(--t4); pointer-events: none; }
+  .pop .it .k { margin-left: auto; padding-left: 18px; color: var(--t4); font-size: 10px; }
+  .pop .hr { height: 1px; background: var(--line); margin: 4px 2px; }
+  .pop .cap { padding: 4px 8px; color: var(--t4); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .pop .tile { width: 18px; height: 18px; font-size: 10px; }
+  .pick { width: 300px; padding: 0; }
+  .pick .field { margin: 6px; }
+  .pick .lst { max-height: 320px; padding: 0 4px 4px; }
+  .pick .it .cur { margin-left: auto; color: var(--accent); }
+  .scrim { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.45); display: grid; place-items: start center; padding-top: 120px; }
+  .dlg { width: 380px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.55); display: grid; gap: 10px; }
+  .dlg h3 { margin: 0; font: 600 13px var(--sans); color: var(--t1); }
+  .dlg p { font-size: 12px; color: var(--t2); }
+  .dlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+  .dlg .field { height: 28px; }
+  .dlg .pri { border-radius: 5px; }
+  .dlg .pri.danger { background: var(--del); color: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Loog Git client prototype</h1>
+    <p>A window that uses only what Loog already has for Git: the decided title bar, the Source Control drawer, the Commits panel (navigator, graph, detail) and the status bar. Stage with the checkboxes, write a message and commit, then switch to History. Right-click a commit, open the branch menu, pull, push or stash. Everything is live in this page: the graph, ahead/behind counts and file lists are derived from the same data.</p>
+  </header>
+
+  <div class="frame"><div class="win" id="win"></div></div>
+
+  <section class="spec">
+    <div>
+      <h2>Two views, one switch</h2>
+      <ul>
+        <li><b>Changes</b>: file filter and summary, staged and working-tree groups, commit composer pinned at the bottom, diff on the right. Same behavior as the Source Control drawer, given the whole window.</li>
+        <li><b>History</b>: navigator (Branches, Tags, Stashes, Worktrees), commit list with graph, detail pane with changed files above the summary. Same structure as the Commits panel.</li>
+        <li>The switch is the tab strip; History and the changed files of a commit stay in their own columns, never in one tab.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Weight by frequency</h2>
+      <ul>
+        <li>One filled button on the screen: <b>Commit</b>. Everything else is text, icon or outline.</li>
+        <li>Pull and push appear only when there is something to pull or push (count buttons). Fetch, stash and tag live in the <b>⋯</b> menu.</li>
+        <li>Branch is shown once, in the strip. The status bar holds the operation message and app-level state only.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Reused as is</h2>
+      <ul>
+        <li>Change colors and strike-through for deleted names; folder rows that fold and stay pinned.</li>
+        <li>Graph lanes: main lane takes the accent, branches cycle through other hues; the HEAD commit has a ring, merges are hollow.</li>
+        <li>A narrowed (searched or file-scoped) list is drawn without lanes, with a count that shows the commits listed.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="notes">
+    <h2>Not in this prototype</h2>
+    <ul style="margin:0;padding-left:18px;color:var(--t2);display:grid;gap:4px">
+      <li>Hunk-level staging, conflict resolution and the merge/rebase recovery bar (the backend has them; they need their own screens).</li>
+      <li>An “All branches” row at the top of the navigator is new: the current Commits panel lists one branch at a time, and a client needs the whole graph.</li>
+      <li>Remote, submodule, LFS and sparse-checkout management are not drawn.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+/* ---------------- data ---------------- */
+const C = [
+  { id: 'e4f1a90', p: ['d3b8c71'], s: 'wip: tidy history header spacing', a: 'lius-new', d: 'Nov 29, 10:42', f: [['M', 'src/ui/git/workbench.rs']], b: '' },
+  { id: 'a91c0be', p: ['b5d2f19'], s: 'fix(git): keep scroll position when switching to Commits', a: 'Mira Chen', d: 'Nov 29, 09:58', f: [['M', 'src/ui/git/workbench.rs'], ['M', 'src/app/chrome.rs']], b: 'Switching the bottom panel to Terminal and back reset the history list to the top.\n\nStore the offset with the panel state instead of the list, so a reopened panel lands where it was left.' },
+  { id: 'b5d2f19', p: ['d3b8c71'], s: 'chore(deps): update gpui and tree-sitter', a: 'Dev Patel', d: 'Nov 29, 09:12', f: [['M', 'Cargo.toml'], ['M', 'Cargo.lock']], b: '' },
+  { id: '7c19d42', p: ['2e5a8b0'], s: 'fix(status): align Problems counts with the gear', a: 'lius-new', d: 'Nov 28, 21:30', f: [['M', 'src/ui/statusbar.rs']], b: '' },
+  { id: 'd3b8c71', p: ['c6a0e35', '91f7b2d'], s: "Merge branch 'feat/worktrees'", a: 'lius-new', d: 'Nov 28, 18:04', f: [['A', 'src/ui/git/worktree_dialog.rs'], ['M', 'src/ui/git/branch_picker.rs'], ['M', 'docs/git.md']], b: '' },
+  { id: '91f7b2d', p: ['5ae3d08'], s: 'feat(git): New Worktree dialog', a: 'Mira Chen', d: 'Nov 28, 17:20', f: [['A', 'src/ui/git/worktree_dialog.rs'], ['M', 'src/ui/git/branch_picker.rs']], b: 'The dialog shows the branch and a destination folder that defaults to a sibling such as ../loog-feature-x.' },
+  { id: 'c6a0e35', p: ['a3e6f14'], s: 'feat(editor): breadcrumb overflow menu', a: 'Dev Patel', d: 'Nov 28, 15:45', f: [['M', 'src/ui/editor/breadcrumb.rs'], ['M', 'src/ui/titlebar.rs']], b: '' },
+  { id: '5ae3d08', p: ['a3e6f14'], s: 'feat(git): list worktrees in the branch picker', a: 'Mira Chen', d: 'Nov 28, 14:10', f: [['M', 'src/ui/git/branch_picker.rs'], ['M', 'docs/git.md']], b: '' },
+  { id: '2e5a8b0', p: ['a3e6f14'], s: 'refactor(statusbar): split leading controls', a: 'lius-new', d: 'Nov 27, 16:20', f: [['M', 'src/ui/statusbar.rs'], ['A', 'src/ui/git/badge.rs']], b: '' },
+  { id: 'a3e6f14', p: ['f08d213'], s: 'chore(release): v0.9.1', a: 'lius-new', d: 'Nov 26, 11:00', f: [['M', 'Cargo.toml'], ['M', 'CHANGELOG.md']], b: '' },
+  { id: 'f08d213', p: ['b27c6e8'], s: 'fix(terminal): restore sessions after restart', a: 'Dev Patel', d: 'Nov 24, 19:35', f: [['M', 'src/terminal/session.rs']], b: '' },
+  { id: 'b27c6e8', p: ['64d90ac'], s: 'feat(search): include ignored files option', a: 'Mira Chen', d: 'Nov 22, 10:12', f: [['M', 'src/search/query.rs'], ['M', 'docs/search.md']], b: '' },
+  { id: '64d90ac', p: ['1fd7a39'], s: 'docs: describe the Commits panel', a: 'lius-new', d: 'Nov 20, 17:48', f: [['M', 'docs/git.md']], b: '' },
+  { id: '1fd7a39', p: [], s: 'chore: initial commit', a: 'lius-new', d: 'Nov 18, 09:00', f: [['A', 'Cargo.toml'], ['A', 'src/main.rs'], ['A', 'docs/building.md']], b: '' }
+];
+const R = { 'main': 'e4f1a90', 'feat/worktrees': '91f7b2d', 'fix/status-bar': '7c19d42' };
+const RR = { 'origin/main': 'a91c0be' };
+const T = { 'v0.9.1': 'a3e6f14', 'v0.9.0': '64d90ac' };
+const UP = { 'main': 'origin/main' };
+const WT = [
+  { path: 'D:/Documents/cprojects/loog', branch: 'main', cur: true },
+  { path: 'D:/Documents/cprojects/loog-feat-worktrees', branch: 'feat/worktrees' }
+];
+let W = [
+  { p: 'src/app/action_menu.rs', k: 'M', st: true },
+  { p: 'src/ui/git/clone_progress.rs', k: 'A', st: true },
+  { p: 'src/ui/git/workbench.rs', k: 'M', st: false },
+  { p: 'src/ui/titlebar.rs', k: 'M', st: false },
+  { p: 'src/ui/git/tag_card.rs', k: 'D', st: false },
+  { p: 'docs/prototypes/git-client/index.html', k: 'U', st: false }
+];
+let STASH = [{ m: 'WIP on main: d3b8c71 Merge branch \'feat/worktrees\'', d: 'Nov 27, 22:10', files: [['M', 'src/ui/git/history_graph.rs'], ['M', 'docs/git.md']] }];
+
+const DIFFS = {
+  'src/ui/git/workbench.rs': [
+    { h: '@@ -248,7 +248,9 @@ fn render_body(', a: 248, b: 248, l: [
+      ' let header = history_toolbar(rect, state.clone());',
+      '-let top = HEADER_HEIGHT;',
+      '+// Keep the list below the header rule so the first row is not clipped.',
+      '+let top = HEADER_HEIGHT + 1.0;',
+      ' let list = rows(rect, top, &commits);',
+      ' let detail = detail_pane(rect, &selected);',
+      '+let scroll = state.history_scroll();',
+      ' panel(rect, "history").child(header).child(list)'] },
+    { h: '@@ -681,6 +683,6 @@ fn columns_header(', a: 681, b: 683, l: [
+      ' fn columns_header(rect: UiRect) -> Element {',
+      '     let cols = [("", 0.0), ("Message", 1.0), ("Author", 110.0)];',
+      '-    let date = ("Date", 96.0);',
+      '+    let date = ("Date", 112.0);',
+      '     header_row(rect, cols, date)',
+      ' }'] }
+  ],
+  'src/ui/titlebar.rs': [
+    { h: '@@ -40,9 +40,10 @@ pub fn render(', a: 40, b: 40, l: [
+      ' pub fn render(rect: UiRect, state: TitleBinding) -> Element {',
+      '     let mut bar = panel(rect, "titlebar");',
+      '-    bar = bar.child(git_controls(rect, &state));',
+      '+    bar = bar.child(project_button(rect, &state));',
+      '+    bar = bar.child(path_segments(rect, &state));',
+      '     bar = bar.child(window_controls(rect));',
+      '     bar',
+      ' }'] }
+  ],
+  'src/app/action_menu.rs': [
+    { h: '@@ -12,6 +12,10 @@ impl ActionMenu {', a: 12, b: 12, l: [
+      ' impl ActionMenu {',
+      '     pub fn project(&self) -> Menu {',
+      '         let mut items = self.recent_items();',
+      '+        items.push(Item::separator());',
+      '+        items.push(Item::new("Open Folder…", Command::OpenFolder));',
+      '+        items.push(Item::new("Add Folder to Workspace…", Command::AddFolder));',
+      '+        items.push(Item::new("Clone Repository…", Command::CloneRepository));',
+      '         Menu::new(items)',
+      '     }'] }
+  ]
+};
+function stem(p) { return p.split('/').pop().replace(/\.[^.]+$/, ''); }
+function diffFor(p, k) {
+  if (DIFFS[p]) return DIFFS[p];
+  const n = stem(p), ext = p.split('.').pop();
+  if (k === 'A' || k === 'U') {
+    const body = ext === 'rs' ? ['+//! ' + n.replace(/_/g, ' ') + '.', '+', '+use crate::ui::*;', '+', '+pub fn render(rect: UiRect) -> Element {', '+    panel(rect, "' + n + '")', '+}']
+      : ext === 'html' ? ['+<!doctype html>', '+<html lang="en">', '+<title>Loog Git client prototype</title>', '+<body>', '+</body>', '+</html>']
+      : ['+# ' + n, '+', '+Initial content.'];
+    return [{ h: '@@ -0,0 +1,' + body.length + ' @@', a: 0, b: 1, l: body }];
+  }
+  if (k === 'D') {
+    const body = ['-//! ' + n.replace(/_/g, ' ') + '.', '-', '-use crate::ui::*;', '-', '-pub fn render(rect: UiRect) -> Element {', '-    panel(rect, "' + n + '")', '-}'];
+    return [{ h: '@@ -1,' + body.length + ' +0,0 @@', a: 1, b: 0, l: body }];
+  }
+  if (ext === 'toml') return [{ h: '@@ -18,5 +18,5 @@ [dependencies]', a: 18, b: 18, l: [' serde = "1"', '-gpui = "0.2.1"', '+gpui = "0.2.2"', ' tree-sitter = "0.24"', ' regex = "1"'] }];
+  if (ext === 'lock') return [{ h: '@@ -1204,7 +1204,7 @@', a: 1204, b: 1204, l: [' [[package]]', ' name = "gpui"', '-version = "0.2.1"', '+version = "0.2.2"', ' source = "registry+https://github.com/rust-lang/crates.io-index"', ' checksum = "9f3c…"'] }];
+  if (ext === 'md') return [{ h: '@@ -41,6 +41,7 @@', a: 41, b: 41, l: [' Commit is disabled when the message or staged changes are missing,', ' conflicts remain, or Git is busy.', '+A repository with no changes says **Working tree clean.**', ' ', ' ## Git panel'] }];
+  return [{ h: '@@ -20,7 +20,8 @@ pub fn render(', a: 20, b: 20, l: [
+    ' pub fn render(rect: UiRect, state: Binding) -> Element {',
+    '-    let gap = 8.0;',
+    '+    let gap = theme::GAP;',
+    '+    let rule = theme::rule();',
+    '     let rows = build_rows(rect, gap);',
+    '     panel(rect, "' + n + '").children(rows)',
+    ' }'] }];
+}
+function diffStat(p, k) {
+  let a = 0, d = 0;
+  diffFor(p, k).forEach(h => h.l.forEach(x => { if (x[0] === '+') a++; else if (x[0] === '-') d++; }));
+  return [a, d];
+}
+
+/* ---------------- state ---------------- */
+const S = {
+  view: 'changes', head: 'main', sel: 'e4f1a90', selFile: 'src/ui/git/workbench.rs', scopeFile: 'src/ui/git/workbench.rs', histFile: null,
+  nav: 'branches', scope: { k: 'all' }, scopeMode: 'branch', q: '', fq: '', bq: '', draft: '', amend: false,
+  shut: {}, fold: {}, stashSel: null, msg: 'Ready', pop: null, ctx: null, dlg: null, pa: null
+};
+const byId = id => C.find(c => c.id === id);
+function reach(id) {
+  const out = new Set(), todo = [id];
+  while (todo.length) { const i = todo.pop(); if (!i || out.has(i)) continue; out.add(i); const c = byId(i); if (c) todo.push(...c.p); }
+  return out;
+}
+function counts() {
+  const up = UP[S.head];
+  if (!up) return null;
+  const a = reach(R[S.head]), b = reach(RR[up]);
+  let ahead = 0, behind = 0;
+  a.forEach(i => { if (!b.has(i)) ahead++; });
+  b.forEach(i => { if (!a.has(i)) behind++; });
+  return { ahead, behind, up };
+}
+let msgTimer;
+function say(t) {
+  S.msg = t; paintSb();
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { S.msg = 'Ready'; paintSb(); }, 5000);
+}
+const hex7 = () => Array.from({ length: 7 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+/* ---------------- icons ---------------- */
+const I = {
+  branch: '<circle cx="4.5" cy="3.5" r="1.4"/><circle cx="4.5" cy="12.5" r="1.4"/><circle cx="11.5" cy="5.5" r="1.4"/><path d="M4.5 4.9v6.2M11.5 6.9c0 2.6-3 2.4-7 4"/>',
+  up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>',
+  chev: '<path d="m4 6 4 4 4-4"/>', plus: '<path d="M8 3v10M3 8h10"/>', check: '<path d="m3.5 8.5 3 3 6-7"/>',
+  search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
+  tag: '<path d="M2.5 2.5h5l6 6-5 5-6-6z"/><circle cx="5.2" cy="5.2" r=".7"/>',
+  stash: '<path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3"/>',
+  folder: '<path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/>',
+  cloud: '<path d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.7 1 2.7 2.7 0 0 1-.4 5z"/>',
+  more: '<circle cx="3.5" cy="8" r="1" style="fill:currentColor;stroke:none"/><circle cx="8" cy="8" r="1" style="fill:currentColor;stroke:none"/><circle cx="12.5" cy="8" r="1" style="fill:currentColor;stroke:none"/>',
+  undo: '<path d="M3.5 6.5h6a3 3 0 0 1 0 6H6M3.5 6.5l2.5-2.5M3.5 6.5 6 9"/>',
+  back: '<path d="M10 3 5 8l5 5"/>', gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/>',
+  keys: '<path d="M2 4.5h12v7H2zM4.5 7h.01M7 7h.01M9.5 7h.01M12 7h.01M5 9.5h6"/>', cmd: '<path d="m3 4.5 3.5 3.5L3 11.5M8 12h5"/>',
+  ext: '<path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/>',
+  min: '<path d="M1 5.5h10"/>', max: '<rect x="1.5" y="1.5" width="8" height="8"/>', cls: '<path d="m1.5 1.5 8 8M9.5 1.5l-8 8"/>'
+};
+const ic = (k, c = '', s = '') => `<svg class="i ${c}" ${s ? `style="${s}"` : ''} viewBox="0 0 16 16">${I[k]}</svg>`;
+const wc = k => `<span class="wc"><svg class="i" viewBox="0 0 12 12">${I[k]}</svg></span>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------------- graph (parent-based lanes, drawn per row so alignment holds by construction) ---------------- */
+const LC = ['#818cf8', '#34d399', '#fbbf24', '#f472b6', '#38bdf8', '#fb923c'];
+const GH = 26, GM = 13, LW = 14;
+function lanes(list) {
+  let pend = [], rows = [], maxL = 1;
+  for (const c of list) {
+    const before = pend.slice();
+    let L = before.indexOf(c.id);
+    if (L < 0) { L = before.indexOf(null); if (L < 0) L = before.length; }
+    const after = before.slice();
+    while (after.length <= L) after.push(null);
+    after.forEach((v, i) => { if (v === c.id) after[i] = null; });
+    const targets = [];
+    c.p.forEach((p, k) => {
+      let t = after.indexOf(p);
+      if (t < 0) {
+        t = k === 0 ? L : after.indexOf(null);
+        if (t < 0) t = after.length;
+        while (after.length <= t) after.push(null);
+        after[t] = p;
+      }
+      targets.push(t);
+    });
+    while (after.length && after[after.length - 1] === null) after.pop();
+    rows.push({ c, L, before, targets });
+    maxL = Math.max(maxL, before.length, after.length, L + 1, ...targets.map(t => t + 1));
+    pend = after;
+  }
+  return { rows, w: maxL * LW + 6 };
+}
+const gx = i => 8 + i * LW;
+const lc = i => LC[i % LC.length];
+function curve(x1, y1, x2, y2, col) {
+  const h = (y2 - y1) * 0.6;
+  return `<path d="M${x1} ${y1}C${x1} ${y1 + h} ${x2} ${y2 - h} ${x2} ${y2}" stroke="${col}" stroke-width="1.5" fill="none"/>`;
+}
+function graphSvg(r, w) {
+  let s = '';
+  r.before.forEach((id, i) => {
+    if (!id) return;
+    if (id === r.c.id) s += i === r.L ? `<path d="M${gx(i)} 0V${GM}" stroke="${lc(i)}" stroke-width="1.5"/>` : curve(gx(i), 0, gx(r.L), GM, lc(i));
+    else s += `<path d="M${gx(i)} 0V${GH}" stroke="${lc(i)}" stroke-width="1.5"/>`;
+  });
+  r.targets.forEach(t => {
+    s += t === r.L ? `<path d="M${gx(r.L)} ${GM}V${GH}" stroke="${lc(t)}" stroke-width="1.5"/>` : curve(gx(r.L), GM, gx(t), GH, lc(t));
+  });
+  const col = lc(r.L), x = gx(r.L);
+  if (r.c.id === R[S.head]) s += `<circle cx="${x}" cy="${GM}" r="6.5" fill="none" stroke="${col}" stroke-width="1"/>`;
+  s += r.c.p.length > 1
+    ? `<circle cx="${x}" cy="${GM}" r="3.6" style="fill:var(--bg)" stroke="${col}" stroke-width="2"/>`
+    : `<circle cx="${x}" cy="${GM}" r="4" fill="${col}"/>`;
+  return `<svg width="${w}" height="${GH}" viewBox="0 0 ${w} ${GH}">${s}</svg>`;
+}
+
+/* ---------------- history helpers ---------------- */
+function visible() {
+  let list = C;
+  if (S.scope.k !== 'all') {
+    const id = S.scope.k === 'tag' ? T[S.scope.n] : (R[S.scope.n] || RR[S.scope.n]);
+    const r = reach(id);
+    list = C.filter(c => r.has(c.id));
+  }
+  if (S.scopeMode === 'file') list = list.filter(c => c.f.some(x => x[1] === S.scopeFile));
+  const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) list = list.filter(c => words.every(w => (c.s + ' ' + c.a + ' ' + c.id).toLowerCase().includes(w)));
+  return list;
+}
+function refsOf(id) {
+  let out = '';
+  Object.keys(R).forEach(n => { if (R[n] === id) out += n === S.head ? `<span class="ref head">${ic('branch')}${esc(n)}</span>` : `<span class="ref">${esc(n)}</span>`; });
+  Object.keys(RR).forEach(n => { if (RR[n] === id) out += `<span class="ref remote">${esc(n)}</span>`; });
+  Object.keys(T).forEach(n => { if (T[n] === id) out += `<span class="ref tag">${ic('tag')}${esc(n)}</span>`; });
+  return out;
+}
+const kmeta = { M: 'kM', A: 'kA', U: 'kU', D: 'kD' };
+function groupDirs(files) {
+  const m = new Map();
+  files.forEach(([k, p]) => { const i = p.lastIndexOf('/'); const d = i < 0 ? '' : p.slice(0, i); if (!m.has(d)) m.set(d, []); m.get(d).push([k, p]); });
+  return [...m.entries()];
+}
+
+/* ---------------- views ---------------- */
+function codeHtml(t, ext) {
+  let h = esc(t);
+  if (ext !== 'rs') return h;
+  h = h.replace(/(\/\/.*$)/, '<span class="c">$1</span>');
+  if (h.indexOf('class="c"') < 0) {
+    h = h.replace(/(&quot;[^&]*?&quot;)/g, '<span class="s">$1</span>')
+         .replace(/\b(fn|let|mut|pub|use|impl|struct|self|for|in|if|else|match|const)\b/g, '<span class="k">$1</span>')
+         .replace(/\b(\d+(\.\d+)?)\b/g, '<span class="n">$1</span>');
+  }
+  return h;
+}
+function diffView(p, k, opts) {
+  const hunks = diffFor(p, k), ext = p.split('.').pop(), [a, d] = diffStat(p, k);
+  const parts = p.split('/');
+  let body = '';
+  hunks.forEach(h => {
+    let n1 = h.a, n2 = h.b;
+    body += `<div class="hh">${esc(h.h)}</div>`;
+    h.l.forEach(x => {
+      const t = x[0], text = x.slice(1);
+      const l1 = t === '+' ? '' : n1++, l2 = t === '-' ? '' : n2++;
+      body += `<div class="dl ${t === '+' ? 'add' : t === '-' ? 'del' : ''}"><i>${l1}</i><i>${l2}</i><b>${t === ' ' ? '' : t}</b><code>${codeHtml(text, ext)}</code></div>`;
+    });
+  });
+  return `<div class="viewer">
+    <div class="vh">${opts.back ? `<button class="btn quiet" data-a="back">${ic('back')}Commits</button>` : ''}
+      <span class="path">${parts.slice(0, -1).map(esc).join('<i> › </i>')}${parts.length > 1 ? '<i> › </i>' : ''}<b style="font-weight:600">${esc(parts[parts.length - 1])}</b></span>
+      <span class="pill">${esc(opts.label)}</span>
+      <span style="margin-left:auto"><span class="ins">+${a}</span> <span class="dels">−${d}</span></span></div>
+    <div class="vb scroll" data-keep="diff">${body}</div></div>`;
+}
+
+function changesView() {
+  const q = S.fq.toLowerCase();
+  const match = f => !q || f.p.toLowerCase().includes(q);
+  const st = W.filter(f => f.st && match(f)), un = W.filter(f => !f.st && match(f));
+  const row = f => {
+    const name = f.p.split('/').pop(), dir = f.p.slice(0, f.p.length - name.length - 1);
+    return `<div class="frow ${S.selFile === f.p ? 'sel' : ''}" data-a="file" data-v="${esc(f.p)}">
+      <span class="cb ${f.st ? 'on' : ''}" data-a="toggle" data-v="${esc(f.p)}">${ic('check')}</span>
+      <span class="ks ${kmeta[f.k]}">${f.k}</span><span class="fn ${kmeta[f.k]}">${esc(name)}</span><span class="fd">${esc(dir)}</span>
+      <span class="fx">${f.st ? '' : `<button class="btn" data-a="discard" data-v="${esc(f.p)}" title="Discard changes">${ic('undo')}</button>`}</span></div>`;
+  };
+  let adds = 0, dels = 0;
+  W.forEach(f => { const [a, d] = diffStat(f.p, f.k); adds += a; dels += d; });
+  const list = (W.length === 0)
+    ? '<div class="clean">Working tree clean.</div>'
+    : `${st.length ? `<div class="secth">Staged Changes <span class="cnt">${st.length}</span><button class="btn quiet" data-a="unstageAll">Unstage all</button></div>${st.map(row).join('')}` : ''}
+       ${un.length ? `<div class="secth">Changes <span class="cnt">${un.length}</span><button class="btn quiet" data-a="stageAll">Stage all</button></div>${un.map(row).join('')}` : ''}
+       ${!st.length && !un.length ? '<div class="clean">No files match.</div>' : ''}`;
+  const why = commitWhy();
+  const head = byId(R[S.head]), canAmend = !C.some(c => c.p.includes(head.id));
+  const f = W.find(x => x.p === S.selFile);
+  const viewer = f ? diffView(f.p, f.k, { label: f.st ? 'Staged' : f.k === 'U' ? 'Untracked' : 'Working tree' })
+    : `<div class="viewer"><div class="empty">${W.length ? 'Select a file to see its changes.' : 'Nothing to commit.'}</div></div>`;
+  return `<aside class="chg">
+      <div class="filter"><label class="field">${ic('search')}<input id="fq" placeholder="Filter changed files" value="${esc(S.fq)}" autocomplete="off"></label></div>
+      <div class="summary">${plural(W.length, 'changed file')} · <span class="ins">+${adds}</span> <span class="dels">−${dels}</span></div>
+      <div class="scroll" data-keep="chg" style="flex:1;min-height:0">${list}</div>
+      <div class="comp">
+        <div class="clab"><span>Commit message</span><span class="opt ${canAmend ? '' : 'dis'}" data-a="amend"><span class="cb ${S.amend ? 'on' : ''}">${ic('check')}</span>Amend</span></div>
+        <textarea class="msg" id="msg" placeholder="Message (Ctrl+Enter to commit)" spellcheck="false">${esc(S.draft)}</textarea>
+        <div class="crow2"><span class="why" id="why">${esc(why)}</span>
+          <span class="sp"><button class="pri" id="commitBtn" data-a="commit" ${why ? 'disabled' : ''}>${S.amend ? 'Amend' : 'Commit'}</button><button class="pri arrow" id="commitArrow" data-pop="cmenu" ${why ? 'disabled' : ''}>${ic('chev')}</button></span></div>
+      </div></aside>${viewer}`;
+}
+function commitWhy() {
+  const head = byId(R[S.head]);
+  if (S.amend && C.some(c => c.p.includes(head.id))) return 'This commit has descendants';
+  if (!S.amend && !W.some(f => f.st)) return 'Stage changes to commit';
+  if (!S.draft.trim()) return 'Enter a message';
+  return '';
+}
+
+function navBody() {
+  const cur = S.head, c = counts();
+  const sel = (k, n) => S.scope.k === k && S.scope.n === n;
+  if (S.nav === 'branches') {
+    const locals = Object.keys(R).sort((a, b) => a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b));
+    const isWt = n => WT.some(w => w.branch === n && !w.cur);
+    const lrow = (n, label, indent) => `<div class="nr ${sel('branch', n) ? 'on' : ''} ${n === cur ? 'cur' : ''}" style="padding-left:${10 + indent * 14}px" data-a="scope" data-v="branch:${esc(n)}">
+        ${ic('branch', '', n === cur ? 'color:var(--accent)' : '')}<span class="nm">${esc(label)}</span>
+        <span class="rt">${isWt(n) ? ic('folder') : ''}${n === cur && c ? `${c.behind ? `<span>↓${c.behind}</span>` : ''}${c.ahead ? `<span>↑${c.ahead}</span>` : ''}` : ''}</span></div>`;
+    const flat = locals.filter(n => !n.includes('/')), groups = {};
+    locals.filter(n => n.includes('/')).forEach(n => { const g = n.split('/')[0]; (groups[g] = groups[g] || []).push(n); });
+    let out = `<div class="nr ${S.scope.k === 'all' ? 'on' : ''}" data-a="scope" data-v="all">${ic('branch')}<span class="nm">All branches</span></div>`;
+    out += `<div class="ncap ${S.shut.local ? 'shut' : ''}" data-a="shut" data-v="local">${ic('chev')}Local</div>`;
+    if (!S.shut.local) {
+      out += flat.map(n => lrow(n, n, 1)).join('');
+      Object.keys(groups).forEach(g => {
+        out += `<div class="ncap ${S.shut['g' + g] ? 'shut' : ''}" style="padding-left:24px" data-a="shut" data-v="g${g}">${ic('chev')}${esc(g)}</div>`;
+        if (!S.shut['g' + g]) out += groups[g].map(n => lrow(n, n.slice(g.length + 1), 2)).join('');
+      });
+    }
+    out += `<div class="ncap ${S.shut.remote ? 'shut' : ''}" data-a="shut" data-v="remote">${ic('chev')}Remote</div>`;
+    if (!S.shut.remote) {
+      out += `<div class="ncap" style="padding-left:24px;cursor:default">${ic('cloud')}origin</div>`;
+      out += Object.keys(RR).map(n => `<div class="nr ${sel('branch', n) ? 'on' : ''}" style="padding-left:38px" data-a="scope" data-v="branch:${esc(n)}">${ic('branch')}<span class="nm">${esc(n.replace('origin/', ''))}</span></div>`).join('');
+    }
+    return out;
+  }
+  if (S.nav === 'tags') return Object.keys(T).map(n => `<div class="nr ${sel('tag', n) ? 'on' : ''}" data-a="scope" data-v="tag:${esc(n)}">${ic('tag')}<span class="nm">${esc(n)}</span><span class="rt">${T[n]}</span></div>`).join('') || '<div class="clean">No tags.</div>';
+  if (S.nav === 'stashes') return STASH.map((s, i) => `<div class="nr ${S.stashSel === i ? 'on' : ''}" data-a="stash" data-v="${i}">${ic('stash')}<span class="nm">stash@{${i}}</span><span class="rt hide">${esc(s.d.split(',')[0])}</span></div>`).join('') || '<div class="clean">No stashes.</div>';
+  return WT.map(w => `<div class="nr ${w.cur ? 'cur' : ''}" data-a="wt" data-v="${esc(w.path)}">${ic('folder')}<span class="nm" title="${esc(w.path)}">${esc(w.path.split('/').pop())}</span><span class="rt"><span class="hide">${esc(w.branch)}</span>${w.cur ? '<span class="hide acc">current</span>' : '<span class="hover acc">Open</span>'}</span></div>`).join('');
+}
+function historyView() {
+  if (S.histFile) {
+    const c = byId(S.sel), f = c.f.find(x => x[1] === S.histFile);
+    return `<aside class="nav" style="width:0;border:0"></aside><section class="center">${diffView(S.histFile, f ? f[0] : 'M', { back: true, label: c.id })}</section>${detailPane()}`;
+  }
+  const list = visible(), words = S.q.trim().length > 0, plain = words || S.scopeMode === 'file';
+  const g = plain ? null : lanes(list), gw = plain ? 12 : g.w;
+  const rows = list.map((c, i) => {
+    return `<div class="crow ${S.sel === c.id && S.stashSel === null ? 'sel' : ''}" style="--gw:${gw}px" data-a="pick" data-v="${c.id}" data-ctx="${c.id}">
+      <span class="g">${plain ? '' : graphSvg(g.rows[i], gw)}</span>
+      <span class="msg">${refsOf(c.id)}<span class="sj">${esc(c.s)}</span></span><span class="au">${esc(c.a)}</span><span class="dt">${esc(c.d)}</span><span class="hs">${c.id}</span></div>`;
+  }).join('');
+  const scopeName = S.scope.k === 'all' ? 'All' : S.scope.n;
+  const tabs = [['branches', 'branch', Object.keys(R).length + Object.keys(RR).length], ['tags', 'tag', Object.keys(T).length], ['stashes', 'stash', STASH.length], ['worktrees', 'folder', WT.length]];
+  const title = { branches: 'Branches', tags: 'Tags', stashes: 'Stashes', worktrees: 'Worktrees' }[S.nav];
+  return `<aside class="nav"><div class="rail">${tabs.map(t => `<button class="rb ${S.nav === t[0] ? 'on' : ''}" data-a="nav" data-v="${t[0]}" title="${t[0]}">${ic(t[1])}<em>${t[2]}</em></button>`).join('')}</div>
+      <div class="nl"><div class="nh">${title}<button class="btn quiet" data-a="navAdd" title="New">${ic('plus')}</button></div><div class="scroll" data-keep="nav" style="flex:1;min-height:0;padding-bottom:6px">${navBody()}</div></div></aside>
+    <section class="center">
+      <div class="ch"><span class="seg"><button class="${S.scopeMode === 'branch' ? 'on' : ''}" data-a="mode" data-v="branch">Branch · ${esc(scopeName)}</button><button class="${S.scopeMode === 'file' ? 'on' : ''}" data-a="mode" data-v="file" >File · ${esc(S.scopeFile.split('/').pop())}</button></span>
+        <label class="field">${ic('search')}<input id="q" placeholder="Search commits" value="${esc(S.q)}" autocomplete="off"></label><span class="count">${plural(list.length, 'commit')}</span></div>
+      <div class="cols" style="--gw:${gw}px"><span></span><span>Message</span><span>Author</span><span>Date</span><span>Hash</span></div>
+      <div class="scroll" data-keep="list" style="flex:1;min-height:0">${rows || `<div class="clean">${S.scopeMode === 'file' ? 'No commits touch this file.' : 'No commits match.'}</div>`}</div>
+    </section>${detailPane()}`;
+}
+function detailPane() {
+  if (S.stashSel !== null && STASH[S.stashSel] && !S.histFile) {
+    const s = STASH[S.stashSel];
+    return `<aside class="detail"><div class="dh"><b>stash@{${S.stashSel}}</b><span>${plural(s.files.length, 'file')}</span></div>
+      <div class="dfiles scroll" data-keep="files">${filesList(s.files, false)}</div>
+      <div class="sum"><div class="sj">${esc(s.m)}</div><div class="meta"><span>${esc(s.d)}</span></div></div>
+      <div class="acts"><button class="ghost" data-a="stashApply">Apply</button><button class="ghost" data-a="stashPop">Pop</button><button class="ghost danger" data-a="stashDrop">Drop</button></div></aside>`;
+  }
+  const c = byId(S.sel);
+  if (!c) return '<aside class="detail"></aside>';
+  let a = 0, d = 0;
+  c.f.forEach(x => { const s = diffStat(x[1], x[0]); a += s[0]; d += s[1]; });
+  return `<aside class="detail"><div class="dh"><b>${c.id}</b><span>${plural(c.f.length, 'file')} changed</span></div>
+    <div class="dfiles scroll" data-keep="files">${c.f.length ? filesList(c.f, true) : '<div class="clean">No file changes.</div>'}</div>
+    <div class="sum"><div class="sj">${esc(c.s)}</div>
+      <div class="meta"><span>${esc(c.a)}</span><span>${esc(c.d)}</span><span><span class="ins">+${a}</span> <span class="dels">−${d}</span></span></div>
+      ${c.b ? `<div class="body">${esc(c.b)}</div>` : ''}</div></aside>`;
+}
+function filesList(files, openable) {
+  return groupDirs(files).map(([dir, fs]) => {
+    const shut = S.fold[dir];
+    return (dir ? `<div class="dir ${shut ? 'shut' : ''}" data-a="fold" data-v="${esc(dir)}">${ic('chev')}${esc(dir)}</div>` : '') +
+      (shut ? '' : fs.map(([k, p]) => `<div class="frow ${S.histFile === p ? 'sel' : ''}" style="padding-left:${dir ? 24 : 10}px" ${openable ? `data-a="hfile" data-v="${esc(p)}"` : ''}>
+        <span class="ks ${kmeta[k]}">${k}</span><span class="fn ${kmeta[k]}">${esc(p.split('/').pop())}</span></div>`).join(''));
+  }).join('');
+}
+
+/* ---------------- chrome ---------------- */
+function titleBar() {
+  const p = S.view === 'changes' ? S.selFile : S.histFile;
+  const crumbs = p ? p.split('/').map(x => `<span class="q">${esc(x)}</span>`).join('<span class="qs">›</span>') : `<span class="q">${S.view === 'history' ? esc(S.sel) : ''}</span>`;
+  return `<div class="tb"><div class="l"><button class="proj ${S.pop === 'proj' ? 'open' : ''}" data-pop="proj"><span class="tile">L</span>loog${ic('chev')}</button><span>${crumbs}</span></div>
+    <div class="r">${wc('min')}${wc('max')}${wc('cls')}</div></div>`;
+}
+function strip() {
+  const c = counts(), n = W.length;
+  const noUp = !UP[S.head];
+  return `<div class="strip"><button class="tab ${S.view === 'changes' ? 'on' : ''}" data-a="view" data-v="changes">Changes${n ? `<span class="n">${n}</span>` : ''}</button><button class="tab ${S.view === 'history' ? 'on' : ''}" data-a="view" data-v="history">History</button>
+    <div class="r">
+      <button class="btn brn ${S.pop === 'branch' ? 'open' : ''}" data-pop="branch" id="brBtn">${ic('branch', 'acc')}${esc(S.head)}${ic('chev')}</button>
+      ${c && c.behind ? `<button class="btn" data-a="pull" title="Pull">${ic('down')}${c.behind}</button>` : ''}
+      ${c && c.ahead ? `<button class="btn" data-a="push" title="Push">${ic('up')}${c.ahead}</button>` : ''}
+      ${noUp ? `<button class="btn acc" data-a="push" title="Publish branch">${ic('up')}Publish</button>` : ''}
+      <button class="btn quiet ${S.pop === 'more' ? 'open' : ''}" data-pop="more" id="moreBtn">${ic('more')}</button></div></div>`;
+}
+function statusBar() {
+  const c = counts();
+  return `<div class="sb"><button class="btn quiet" data-pop="gear" id="gearBtn" style="width:24px;justify-content:center;padding:0">${ic('gear')}</button><span id="sbmsg">${esc(S.msg)}</span>
+    <div class="grow"><span>origin · github.com/lius-new/loog</span><span>Git 2.47.1 · managed</span></div></div>`;
+}
+function paintSb() { const e = document.getElementById('sbmsg'); if (e) e.textContent = S.msg; }
+
+function overlays() {
+  let o = '';
+  const it = (a, v, label, k, icon) => `<button class="it" data-a="${a}" data-v="${esc(v || '')}">${icon ? ic(icon) : ''}${label}${k ? `<span class="k">${k}</span>` : ''}</button>`;
+  if (S.pop === 'proj') o += `<div class="pop" style="left:6px;top:34px"><div class="cap">Recent</div><button class="it"><span class="tile">L</span>loog<span class="k">current</span></button><button class="it"><span class="tile" style="background:#34d399">L</span>lgui</button><button class="it"><span class="tile" style="background:#fbbf24">N</span>notes</button><div class="hr"></div>${it('say', 'Open Repository…', 'Open Repository…', '', 'folder')}${it('say', 'Clone Repository…', 'Clone Repository…', '', 'folder')}</div>`;
+  if (S.pop === 'gear') o += `<div class="pop" style="left:4px;bottom:26px">${it('say', 'Settings', 'Settings', 'Ctrl+,', 'gear')}${it('say', 'Extensions', 'Extensions', '', 'ext')}${it('say', 'Keyboard Shortcuts', 'Keyboard Shortcuts', '', 'keys')}<div class="hr"></div>${it('say', 'Command Palette', 'Command Palette', 'Ctrl+Shift+P', 'cmd')}</div>`;
+  if (S.pop === 'more') o += `<div class="pop" style="right:6px;top:62px">${it('fetch', '', 'Fetch', '', 'down')}${it('stashPush', '', 'Stash Changes', '', 'stash')}${it('tagHere', '', 'New Tag at HEAD…', '', 'tag')}<div class="hr"></div>${it('say', 'Pull (rebase)', 'Pull with Rebase', '', 'down')}</div>`;
+  if (S.pop === 'cmenu') o += `<div class="pop" style="left:206px;bottom:30px;min-width:200px">${it('commitPush', '', 'Commit and Push', 'Ctrl+Alt+Enter', 'up')}${it('say', 'Commit (sign off)', 'Commit with Sign-off', '')}</div>`;
+  if (S.pop === 'branch') {
+    const q = S.bq.trim().toLowerCase(), c = counts();
+    const loc = Object.keys(R).filter(n => n.toLowerCase().includes(q)), rem = Object.keys(RR).filter(n => n.toLowerCase().includes(q));
+    const row = (n, cur, extra) => `<button class="it" data-a="checkout" data-v="${esc(n)}">${ic('branch')}<span>${esc(n)}</span>${extra || ''}${cur ? `<span class="cur">${ic('check')}</span>` : ''}</button>`;
+    const create = q && !Object.keys(R).includes(S.bq.trim()) ? `<div class="hr"></div><button class="it" data-a="newBranch" data-v="${esc(S.bq.trim())}">${ic('plus')}Create branch “${esc(S.bq.trim())}” from ${esc(S.head)}</button><button class="it" data-a="say" data-v="New Worktree…">${ic('folder')}New Worktree…</button>` : '';
+    o += `<div class="pop pick" style="right:44px;top:62px"><label class="field">${ic('search')}<input id="bq" placeholder="Find or create a branch" value="${esc(S.bq)}" autocomplete="off"></label>
+      <div class="lst scroll">${loc.length ? '<div class="cap">Local</div>' : ''}${loc.map(n => row(n, n === S.head, WT.some(w => w.branch === n && !w.cur) ? `<span class="faint">${ic('folder')}</span>` : '')).join('')}
+      ${rem.length ? '<div class="cap">Remote</div>' : ''}${rem.map(n => row(n, false)).join('')}${create}</div></div>`;
+  }
+  if (S.ctx) {
+    const c = byId(S.ctx.id), br = Object.keys(R).filter(n => R[n] === c.id && n !== S.head);
+    o += `<div class="pop" style="left:${S.ctx.x}px;top:${S.ctx.y}px">
+      ${it('copy', c.id, 'Copy Hash', '', '')}${br.map(n => it('checkout', n, 'Checkout ' + esc(n), '', '')).join('')}
+      ${it('branchAt', c.id, 'Create Branch Here…', '', '')}${it('tagAt', c.id, 'Create Tag…', '', '')}<div class="hr"></div>
+      ${it('say', 'Cherry-pick ' + c.id + ' onto ' + S.head, 'Cherry-pick', '', '')}${it('say', 'Revert ' + c.id, 'Revert Commit', '', '')}${it('say', 'Reset ' + S.head + ' to ' + c.id + ' (mixed)', 'Reset ' + esc(S.head) + ' to Here', '', '')}</div>`;
+  }
+  if (S.dlg) {
+    const d = S.dlg;
+    o += `<div class="scrim" data-a="dlgCancel"><div class="dlg"><h3>${esc(d.title)}</h3>${d.text ? `<p>${esc(d.text)}</p>` : ''}
+      ${d.input !== undefined ? `<label class="field"><input id="dlgin" placeholder="${esc(d.input)}" autocomplete="off"></label>` : ''}
+      <div class="row"><button class="ghost" data-a="dlgCancel">Cancel</button><button class="pri ${d.danger ? 'danger' : ''}" data-a="dlgOk">${esc(d.ok)}</button></div></div></div>`;
+  }
+  return o;
+}
+
+/* ---------------- render ---------------- */
+let composing = false;
+function render() {
+  if (S.selFile) S.scopeFile = S.selFile;
+  if (S.histFile) S.scopeFile = S.histFile;
+  const win = document.getElementById('win');
+  const keep = {};
+  win.querySelectorAll('[data-keep]').forEach(e => keep[e.dataset.keep] = e.scrollTop);
+  const ae = document.activeElement, fid = ae && ae.id && win.contains(ae) ? ae.id : null;
+  const sel = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
+  win.innerHTML = titleBar() + strip() + `<div class="main">${S.view === 'changes' ? changesView() : historyView()}</div>` + statusBar() + overlays();
+  win.querySelectorAll('[data-keep]').forEach(e => { if (keep[e.dataset.keep] != null) e.scrollTop = keep[e.dataset.keep]; });
+  let want = fid;
+  if (S.dlg && !S.dlg.focused) { want = 'dlgin'; S.dlg.focused = true; }
+  if (S.pop === 'branch' && !S.pa) { want = 'bq'; S.pa = true; }
+  const el = want && document.getElementById(want);
+  if (el) { el.focus(); if (sel && want === fid) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+}
+
+/* ---------------- actions ---------------- */
+function ask(o) { S.dlg = o; render(); }
+function checkout(n) {
+  let name = n;
+  if (RR[n]) { name = n.replace('origin/', ''); if (!R[name]) { R[name] = RR[n]; UP[name] = n; } }
+  S.head = name; S.sel = R[name]; S.pop = null; S.pa = null; S.bq = '';
+  say(`Switched to branch '${name}'`); render();
+}
+function doPush() {
+  const up = UP[S.head];
+  if (up) {
+    const c = counts();
+    if (!c.ahead) return say('Nothing to push');
+    RR[up] = R[S.head]; say(`Pushed ${plural(c.ahead, 'commit')} to ${up}`);
+  } else { UP[S.head] = 'origin/' + S.head; RR['origin/' + S.head] = R[S.head]; say(`Published '${S.head}' to origin`); }
+}
+function doCommit(push) {
+  if (commitWhy()) return;
+  const files = W.filter(f => f.st).map(f => [f.k, f.p]);
+  const lines = S.draft.trim().split('\n'), subject = lines[0], body = lines.slice(1).join('\n').trim();
+  const old = byId(R[S.head]);
+  let parents = [old.id], all = files;
+  if (S.amend) {
+    parents = old.p; all = [...old.f.filter(x => !files.some(y => y[1] === x[1])), ...files];
+    C.splice(C.indexOf(old), 1);
+  }
+  const id = hex7();
+  C.unshift({ id, p: parents, s: subject, a: 'lius-new', d: 'Nov 29, ' + new Date().toTimeString().slice(0, 5), f: all, b: body });
+  if (S.amend) { Object.keys(R).forEach(n => { if (R[n] === old.id) R[n] = id; }); Object.keys(T).forEach(n => { if (T[n] === old.id) T[n] = id; }); }
+  R[S.head] = id;
+  W = W.filter(f => !f.st);
+  if (S.selFile && !W.some(f => f.p === S.selFile)) S.selFile = (W[0] || {}).p || null;
+  const verb = S.amend ? 'Amended ' : 'Committed ';
+  S.draft = ''; S.amend = false; S.sel = id; S.pop = null;
+  say(verb + id + ' · ' + subject);
+  if (push) doPush();
+  render();
+}
+function doPull() {
+  const c = counts();
+  if (!c || !c.behind) return say('Already up to date');
+  const remote = RR[c.up];
+  if (!c.ahead) { R[S.head] = remote; say(`Fast-forwarded ${S.head} by ${plural(c.behind, 'commit')}`); }
+  else {
+    const mine = reach(R[S.head]), files = [];
+    reach(remote).forEach(i => { if (!mine.has(i)) byId(i).f.forEach(x => { if (!files.some(y => y[1] === x[1])) files.push(x); }); });
+    const id = hex7();
+    C.unshift({ id, p: [R[S.head], remote], s: `Merge branch '${S.head}' of origin`, a: 'lius-new', d: 'Nov 29, ' + new Date().toTimeString().slice(0, 5), f: files, b: '' });
+    R[S.head] = id; S.sel = id; say(`Pulled ${plural(c.behind, 'commit')} · merged into ${S.head}`);
+  }
+  render();
+}
+function doStash() {
+  if (!W.length) return say('Nothing to stash');
+  const h = byId(R[S.head]);
+  STASH.unshift({ m: `WIP on ${S.head}: ${h.id} ${h.s}`, d: 'Nov 29, ' + new Date().toTimeString().slice(0, 5), files: W.map(f => [f.k, f.p]) });
+  W = []; S.selFile = null; S.pop = null; say('Stashed ' + plural(STASH[0].files.length, 'file')); render();
+}
+function stashApply(drop) {
+  const s = STASH[S.stashSel]; if (!s) return;
+  s.files.forEach(([k, p]) => { if (!W.some(f => f.p === p)) W.push({ p, k, st: false }); });
+  if (drop) { STASH.splice(S.stashSel, 1); S.stashSel = null; }
+  say((drop ? 'Popped' : 'Applied') + ' stash — ' + plural(s.files.length, 'file')); render();
+}
+
+document.addEventListener('click', e => {
+  const win = document.getElementById('win');
+  if (!win.contains(e.target)) return;
+  const pb = e.target.closest('[data-pop]');
+  if (pb) { const v = pb.dataset.pop; S.pop = S.pop === v ? null : v; S.ctx = null; S.pa = null; render(); return; }
+  const inPop = e.target.closest('.pop');
+  const t = e.target.closest('[data-a]');
+  if (!t) { if (S.pop || S.ctx) { S.pop = null; S.ctx = null; render(); } return; }
+  const a = t.dataset.a, v = t.dataset.v;
+  if (!inPop && (S.pop || S.ctx) && a !== 'dlgOk') { S.pop = null; S.ctx = null; }
+  switch (a) {
+    case 'view': S.view = v; S.histFile = null; S.pop = null; break;
+    case 'file': S.selFile = v; break;
+    case 'toggle': { e.stopPropagation(); const f = W.find(x => x.p === v); f.st = !f.st; break; }
+    case 'stageAll': W.forEach(f => f.st = true); break;
+    case 'unstageAll': W.forEach(f => f.st = false); break;
+    case 'discard': e.stopPropagation(); ask({ title: 'Discard changes?', text: v + ' will be restored to the last commit. This cannot be undone.', ok: 'Discard', danger: true, fn: () => { W = W.filter(f => f.p !== v); if (S.selFile === v) S.selFile = (W[0] || {}).p || null; say('Discarded changes to ' + v.split('/').pop()); } }); return;
+    case 'amend': { const head = byId(R[S.head]); if (C.some(c => c.p.includes(head.id))) break; S.amend = !S.amend; if (S.amend && !S.draft.trim()) S.draft = head.s; break; }
+    case 'commit': doCommit(false); return;
+    case 'commitPush': doCommit(true); return;
+    case 'pull': doPull(); return;
+    case 'push': doPush(); break;
+    case 'fetch': say('Fetched origin'); S.pop = null; break;
+    case 'stashPush': doStash(); return;
+    case 'tagHere': S.pop = null; ask({ title: 'New tag at HEAD', text: 'Tag ' + R[S.head], input: 'Tag name', ok: 'Create tag', fn: n => { if (n) { T[n] = R[S.head]; say(`Tagged ${R[S.head]} as ${n}`); } } }); return;
+    case 'tagAt': S.ctx = null; ask({ title: 'Create tag', text: 'Tag ' + v, input: 'Tag name', ok: 'Create tag', fn: n => { if (n) { T[n] = v; say(`Tagged ${v} as ${n}`); } } }); return;
+    case 'branchAt': S.ctx = null; ask({ title: 'Create branch', text: 'Start at ' + v, input: 'Branch name', ok: 'Create and switch', fn: n => { if (n) { R[n] = v; S.head = n; say(`Created and switched to '${n}'`); } } }); return;
+    case 'copy': try { navigator.clipboard.writeText(v); } catch (x) {} say('Copied ' + v); S.ctx = null; break;
+    case 'say': say(v); S.pop = null; break;
+    case 'checkout': checkout(v); return;
+    case 'newBranch': R[v] = R[S.head]; S.head = v; S.pop = null; S.bq = ''; say(`Created and switched to '${v}'`); break;
+    case 'pick': S.sel = v; S.stashSel = null; S.histFile = null; break;
+    case 'nav': S.nav = v; break;
+    case 'navAdd':
+      if (S.nav === 'branches') { S.pop = 'branch'; S.pa = null; }
+      else if (S.nav === 'tags') { ask({ title: 'New tag', text: 'Tag ' + S.sel, input: 'Tag name', ok: 'Create tag', fn: n => { if (n) { T[n] = S.sel; say(`Tagged ${S.sel} as ${n}`); } } }); return; }
+      else if (S.nav === 'stashes') { doStash(); return; }
+      else say('New Worktree…');
+      break;
+    case 'scope': { S.stashSel = null; S.histFile = null; S.scope = v === 'all' ? { k: 'all' } : { k: v.split(':')[0], n: v.slice(v.indexOf(':') + 1) }; const id = S.scope.k === 'tag' ? T[S.scope.n] : S.scope.k === 'branch' ? (R[S.scope.n] || RR[S.scope.n]) : null; if (id) S.sel = id; break; }
+    case 'mode': S.scopeMode = v; break;
+    case 'shut': S.shut[v] = !S.shut[v]; break;
+    case 'fold': S.fold[v] = !S.fold[v]; break;
+    case 'stash': S.stashSel = +v; S.histFile = null; break;
+    case 'stashApply': stashApply(false); return;
+    case 'stashPop': stashApply(true); return;
+    case 'stashDrop': STASH.splice(S.stashSel, 1); S.stashSel = null; say('Dropped stash'); break;
+    case 'wt': say(v === WT[0].path ? 'This is the current worktree' : 'Added ' + v.split('/').pop() + ' to the workspace'); break;
+    case 'hfile': S.histFile = v; break;
+    case 'back': S.histFile = null; break;
+    case 'dlgCancel': if (t.classList.contains('scrim') && e.target !== t) return; S.dlg = null; break;
+    case 'dlgOk': { const d = S.dlg, i = document.getElementById('dlgin'); S.dlg = null; d.fn(i ? i.value.trim() : ''); break; }
+  }
+  render();
+});
+document.addEventListener('contextmenu', e => {
+  const r = e.target.closest('[data-ctx]'), win = document.getElementById('win');
+  if (!r || !win.contains(e.target)) return;
+  e.preventDefault();
+  const b = win.getBoundingClientRect();
+  S.sel = r.dataset.ctx; S.stashSel = null; S.pop = null;
+  S.ctx = { id: r.dataset.ctx, x: Math.min(e.clientX - b.left, b.width - 240), y: Math.min(e.clientY - b.top, b.height - 190) };
+  render();
+});
+document.addEventListener('compositionstart', () => composing = true);
+document.addEventListener('compositionend', e => { composing = false; e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+document.addEventListener('input', e => {
+  const id = e.target.id;
+  if (id === 'msg') {
+    S.draft = e.target.value;
+    const why = commitWhy(), b = document.getElementById('commitBtn'), ar = document.getElementById('commitArrow');
+    document.getElementById('why').textContent = why; b.disabled = !!why; ar.disabled = !!why;
+  } else if (composing) return;
+  else if (id === 'fq') { S.fq = e.target.value; render(); }
+  else if (id === 'q') { S.q = e.target.value; render(); }
+  else if (id === 'bq') { S.bq = e.target.value; render(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (S.dlg) S.dlg = null; else if (S.ctx || S.pop) { S.ctx = null; S.pop = null; }
+    else if (S.q) S.q = ''; else return;
+    render();
+  } else if (e.key === 'Enter' && e.target.id === 'msg' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doCommit(e.altKey); }
+  else if (e.key === 'Enter' && e.target.id === 'dlgin') { e.preventDefault(); document.querySelector('[data-a="dlgOk"]').click(); }
+  else if (e.key === 'Enter' && e.target.id === 'bq' && S.bq.trim()) {
+    e.preventDefault();
+    const n = S.bq.trim();
+    if (R[n]) checkout(n); else { R[n] = R[S.head]; S.head = n; S.pop = null; S.bq = ''; say(`Created and switched to '${n}'`); render(); }
+  }
+});
+
+/* routes used for screenshots and sharing: #history, #branch, #hdiff, #ctx, #stash */
+(function () {
+  const h = location.hash.slice(1);
+  if (h === 'history' || h === 'branch' || h === 'hdiff' || h === 'ctx' || h === 'stash') S.view = 'history';
+  if (h === 'branch') S.pop = 'branch';
+  if (h === 'hdiff') S.histFile = 'src/ui/git/workbench.rs', S.sel = 'a91c0be';
+  if (h === 'stash') { S.nav = 'stashes'; S.stashSel = 0; }
+  if (h === 'ctx') { S.sel = 'd3b8c71'; S.ctx = { id: 'd3b8c71', x: 420, y: 230 }; }
+  render();
+})();
+</script>
+</body>
+</html>

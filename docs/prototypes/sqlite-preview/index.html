@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog SQLite preview</title>
+<style>
+  /* One design for reading a SQLite file in a Loog preview. Only the visual language of the app is shared (Aura Dark palette, mono UI, 32px tab strip,
+     24px status bar). The page around the window is prototype furniture, not product UI. The database is generated in this file. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --stage: #0e0f13;
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --ok: #34d399; --warn: #eab308; --err: #f43f5e;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1.pt { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p.lead { margin: 0; color: var(--t2); max-width: 88ch; }
+  kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--t1); background: var(--side); }
+  code { font: 12px var(--mono); color: var(--t1); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+  .tabs button { font: inherit; cursor: pointer; text-align: left; border: 1px solid var(--line); background: var(--side); color: var(--t2); border-radius: 8px; padding: 8px 14px; display: grid; gap: 1px; min-width: 250px; }
+  .tabs button b { color: var(--t1); font-weight: 600; }
+  .tabs button span { font-size: 12px; color: var(--t3); }
+  .tabs button.on { border-color: var(--accent); background: rgba(129,140,248,.10); }
+  .tabs .gap { flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 3px; gap: 2px; align-self: center; }
+  .seg button { min-width: 0; border: 0; border-radius: 6px; padding: 5px 12px; display: block; background: transparent; font-size: 13px; color: var(--t2); }
+  .seg button.on { background: var(--sel); color: var(--t1); }
+  .furn { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; color: var(--t3); font-size: 13px; }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+  table.mx { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mx th, .mx td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .mx th { color: var(--t3); font-weight: 500; }
+  .mx td:first-child { color: var(--t1); white-space: nowrap; }
+  .mx td { color: var(--t2); }
+  .cost { font: 11px var(--mono); border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
+  .cost.s { color: #34d399; } .cost.m { color: #eab308; } .cost.h { color: #f43f5e; }
+
+  /* ---------- window ---------- */
+  .win { width: 100%; min-width: 940px; height: 660px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; background: var(--bg); }
+  .win.narrow { width: 540px; min-width: 0; }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; }
+  .win input { font: inherit; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); white-space: nowrap; }
+  .tab .x { color: var(--t4); display: grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .view { flex: 1; min-height: 0; display: flex; position: relative; }
+  .vw { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--t3); }
+  .notice { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; background: rgba(234,179,8,.08); border-bottom: 1px solid var(--line); color: var(--t2); }
+  .notice svg { color: var(--warn); }
+  .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 5px 12px; border-radius: 6px; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+  .tbb { width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; color: var(--t2); flex: none; }
+  .tbb:hover { background: var(--hover); color: var(--t1); }
+  .tbb.on { background: var(--sel); color: var(--accent-soft); }
+  .tbb[disabled] { color: var(--t4); cursor: default; background: transparent; }
+  .segc { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px; gap: 1px; }
+  .segc button { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t2); }
+  .segc button.on { background: var(--sel); color: var(--t1); }
+  .segc button:hover:not(.on) { color: var(--t1); }
+  .menu { position: absolute; z-index: 20; min-width: 224px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.55); padding: 4px; display: none; }
+  .menu.open { display: block; }
+  .menu .mi { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 18px; height: 26px; padding: 0 9px; border-radius: 5px; text-align: left; color: var(--t1); }
+  .menu .mi:hover, .menu .mi.on { background: var(--hover); }
+  .menu .mi .k { color: var(--t4); }
+  .menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 2px; }
+  .menu .kv { display: flex; justify-content: space-between; gap: 24px; padding: 3px 9px; color: var(--t3); }
+  .menu .kv b { color: var(--t1); font-weight: 400; }
+  .center { flex: 1; display: grid; place-items: center; padding: 24px; }
+  .card { max-width: 400px; text-align: center; display: grid; gap: 6px; justify-items: center; color: var(--t3); font: 12.5px/1.5 var(--sans); }
+  .card svg { width: 28px; height: 28px; color: var(--t4); stroke-width: 1.2; }
+  .card b { color: var(--t1); font-weight: 600; font-size: 14px; }
+
+  /* ---------- the data grid, shared by all three ---------- */
+  .grid { font: 12px/1.3 var(--mono); }
+  .gh, .gr { display: grid; height: 24px; align-items: center; width: max-content; min-width: 100%; }
+  .gh { position: sticky; top: 0; z-index: 2; background: var(--side); border-bottom: 1px solid var(--line); height: 40px; }
+  .gr { border-bottom: 1px solid #1a1d24; }
+  .gr:hover { background: #171a20; }
+  .gr.sel { background: var(--sel); }
+  .rn { padding: 0 8px; color: var(--t4); text-align: right; font-size: 10.5px; }
+  .hc { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; height: 40px; padding: 0 14px 0 8px; color: var(--t1); min-width: 0; text-align: left; position: relative; }
+  .hc .hn { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; }
+  .hc:hover { background: var(--hover); }
+  .hc .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hc .ct { color: var(--t4); font-size: 10px; }
+  .hc .bd { font-style: normal; font-size: 9px; color: var(--t3); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; line-height: 13px; }
+  .hc .so { color: var(--accent-soft); display: flex; }
+  .hc .so svg { width: 11px; height: 11px; }
+  .hc.r { align-items: flex-end; text-align: right; }
+
+  .gc { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); }
+  .gc.r { text-align: right; font-variant-numeric: tabular-nums; padding-right: 14px; }
+  .nul { color: var(--t4); font-style: italic; }
+  .blb { color: var(--t3); }
+  a.fk { color: var(--accent-soft); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; }
+  a.fk:hover { text-decoration-color: currentColor; }
+  .sc { overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .sql { margin: 0; padding: 12px 14px; white-space: pre; font: 12px/1.6 var(--mono); color: var(--t1); background: var(--side); border: 1px solid var(--line); border-radius: 6px; overflow: auto; user-select: text; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .sql .kw { color: var(--accent-soft); } .sql .ty { color: var(--t3); }
+
+  /* ---------- A: browser ---------- */
+  .nv { flex: none; width: 212px; background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 8px; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .nv .gh2 { font: 10.5px var(--mono); color: var(--t4); padding: 0 8px 6px; letter-spacing: .04em; text-transform: uppercase; display: flex; justify-content: space-between; }
+  .nv .gh2:not(:first-child) { margin-top: 12px; }
+  .nv .it { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 5px; color: var(--t2); width: 100%; text-align: left; }
+  .nv .it .l { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .nv .it .l span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nv .it .l svg { color: var(--t4); }
+  .nv .it .c { color: var(--t4); font-size: 10.5px; }
+  .nv .it:hover { background: var(--hover); color: var(--t1); }
+  .nv .it.on { background: var(--sel); color: var(--t1); }
+  .mn { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); position: relative; }
+  .mh { flex: none; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  .mh .tn { color: var(--t1); font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .mh .rc { color: var(--t3); }
+  .mh .sp { flex: 1; }
+  .fb { flex: none; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--t3); }
+  .fb input { flex: 1; min-width: 0; height: 24px; background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; color: var(--t1); outline: 0; user-select: text; }
+  .fb input:focus { border-color: var(--accent); background: var(--bg); }
+  .fb input::placeholder { color: var(--t4); }
+  .fb .err { color: var(--err); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .back { height: 24px; padding: 0 8px 0 4px; border-radius: 5px; display: flex; align-items: center; gap: 2px; color: var(--t2); background: var(--side); border: 1px solid var(--line); }
+  .back:hover { color: var(--t1); background: var(--hover); }
+  .sch { padding: 14px; display: grid; gap: 16px; align-content: start; }
+  .sch h3 { font: 600 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--t4); margin: 0 0 6px; }
+  .sch table { border-collapse: collapse; width: 100%; }
+  .sch td { padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--t2); }
+  .sch td:first-child { color: var(--t1); }
+  .sch .lk { color: var(--accent-soft); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; }
+
+  .nv .it.ov { margin-bottom: 6px; }
+  .mh .lnk { color: var(--accent-soft); text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; margin-left: 6px; }
+  .mh .lnk:hover { text-decoration-color: currentColor; }
+  .fb .err.hint { color: var(--t4); }
+  .hc[disabled] { cursor: default; } .hc[disabled]:hover { background: transparent; }
+  .jb { flex: none; display: none; align-items: center; gap: 10px; height: 28px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--side); color: var(--t2); }
+  .jb.on { display: flex; }
+  .jb .bar { width: 170px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; flex: none; }
+  .jb .bar i { display: block; height: 100%; background: var(--accent); }
+  .jb .cancel { margin-left: auto; height: 22px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--t1); background: var(--bg); }
+  .jb .cancel:hover { background: var(--hover); }
+  .jb .jx { margin-left: auto; width: 22px; height: 22px; }
+  .bb { position: relative; }
+  .br { position: sticky; top: 40px; width: max-content; min-width: 100%; overflow: hidden; }
+  .rp { display: none; flex: none; width: 320px; background: var(--side); border-left: 1px solid var(--line); flex-direction: column; min-height: 0; }
+  .rp.open { display: flex; }
+  .rp.sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 56%; border-left: 0; border-top: 1px solid var(--line); z-index: 10; box-shadow: 0 -8px 24px rgba(0,0,0,.45); }
+  .rph { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--line); }
+  .rph .rpt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; justify-content: center; overflow: hidden; white-space: nowrap; }
+  .rph .rpt .tn { color: var(--t4); font-size: 10.5px; }
+  .rph .rpt b { color: var(--t1); font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .rph .show { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; color: var(--t1); background: var(--bg); }
+  .rph .show:hover { background: var(--hover); }
+  .rpb { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 18px; display: grid; gap: 12px; align-content: start; }
+  .rpb h3 { font: 600 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--t4); margin: 6px 0 -4px; }
+  .pf { display: grid; gap: 3px; }
+  .pf .n { color: var(--t3); display: flex; gap: 6px; align-items: baseline; }
+  .pf .n i { font-style: normal; color: var(--t4); font-size: 10px; }
+  .pf .v { color: var(--t1); font-size: 12.5px; user-select: text; word-break: break-word; }
+  .pf pre.sql { padding: 8px 10px; font-size: 11.5px; line-height: 1.5; background: var(--bg); }
+  .ovw { padding: 16px 18px 28px; display: grid; gap: 20px; align-content: start; }
+  .ovw h3 { font: 600 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--t4); margin: 0 0 6px; }
+  .ovw .nm { color: var(--t1); font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .ovw .sub { color: var(--t3); margin-top: 3px; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .win.narrow .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--side); }
+  .stats b { display: block; color: var(--t1); font-size: 16px; font-weight: 700; }
+  .ovw table { border-collapse: collapse; width: 100%; }
+  .ovw th { text-align: left; color: var(--t4); font-weight: 400; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  .ovw td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--t2); }
+  .ovw td:first-child { color: var(--t1); } .ovw td em { font-style: normal; color: var(--t4); margin-left: 6px; }
+  .ovw .r { text-align: right; font-variant-numeric: tabular-nums; }
+  .ovw tr.clk { cursor: pointer; } .ovw tr.clk:hover td { background: var(--hover); }
+  .rels { display: grid; gap: 2px; }
+  .rels button { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 8px; border-radius: 5px; color: var(--t2); text-align: left; }
+  .rels button:hover { background: var(--hover); color: var(--t1); }
+  .rels button i { font-style: normal; color: var(--t4); }
+
+  /* ---------- Overview diagram ---------- */
+  .dg { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .dgh { flex: none; height: 34px; display: flex; align-items: center; gap: 14px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--side); color: var(--t3); white-space: nowrap; overflow: hidden; }
+  .dgh .sp { flex: 1; }
+  .dgh .zr { min-width: 44px; text-align: center; color: var(--t1); }
+  .dgh .go { height: 22px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--t1); background: var(--bg); }
+  .dgh .go:hover { background: var(--hover); }
+  .stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--stage); background-image: radial-gradient(circle, #1b1e27 1px, transparent 1px); background-size: 22px 22px; cursor: grab; touch-action: none; }
+  .stage.drag { cursor: grabbing; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .world svg.edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .edge { fill: none; stroke: #3b4050; stroke-width: 1.5; transition: stroke .12s; }
+  .edge.hot { stroke: var(--accent); stroke-width: 2; }
+  .edge.dim { opacity: .35; }
+  .edot { fill: #3b4050; } .edot.hot { fill: var(--accent); }
+  .tc { position: absolute; width: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; transition: opacity .12s; }
+  .tc.v { border-style: dashed; }
+  .tc.dim { opacity: .5; }
+  .tc .th { height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: var(--side); border-bottom: 1px solid var(--line); color: var(--t1); font-weight: 700; }
+  .tc .th em { font-style: normal; font-weight: 400; color: var(--t4); font-size: 10.5px; }
+  .tc.on .th, .tc.on { background: var(--sel); }
+  .tc:hover { border-color: #343947; }
+  .tc .cr { height: 20px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--t2); }
+  .tc .cr .k { color: var(--t3); font-size: 9px; margin-left: 5px; }
+  .tc .cr .ty { color: var(--t4); font-size: 10px; }
+  .tc .pad { height: 8px; }
+
+  /* ---------- shared: links, "Referenced by" sections, Go to ---------- */
+  .lk { color: var(--accent-soft); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; }
+  .lk:hover { text-decoration-color: currentColor; }
+  .lk .tn { color: var(--t3); text-decoration: none; display: inline-block; margin-right: 6px; }
+  .lk em { font-style: normal; color: var(--t3); margin-left: 6px; }
+  .sec { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
+  .sec .sh { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--t1); }
+  .sec .sh em { font-style: normal; color: var(--t4); }
+  .sec .sh b { margin-left: auto; font-weight: 400; color: var(--t3); }
+  .rr { display: flex; justify-content: space-between; gap: 10px; align-items: center; height: 28px; padding: 0 10px; width: 100%; text-align: left; color: var(--t1); border-bottom: 1px solid #1a1d24; }
+  .rr:hover { background: var(--hover); }
+  .rr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rr em { font-style: normal; color: var(--t3); flex: none; }
+  .all { display: flex; height: 28px; align-items: center; padding: 0 10px; width: 100%; color: var(--accent-soft); }
+  .all:hover { background: var(--hover); }
+  .none { padding: 12px 14px; color: var(--t4); border: 1px dashed var(--line); border-radius: 8px; }
+  .pal { position: absolute; inset: 0; z-index: 30; background: rgba(8,9,11,.55); display: none; justify-content: center; align-items: flex-start; padding-top: 56px; }
+  .pal.open { display: flex; }
+  .pal .box { width: 460px; max-width: calc(100% - 24px); background: var(--bg); border: 1px solid #343947; border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.6); overflow: hidden; }
+  .pal input { width: 100%; height: 40px; padding: 0 14px; background: transparent; border: 0; border-bottom: 1px solid var(--line); outline: 0; color: var(--t1); font-size: 13px; user-select: text; }
+  .pal .res { max-height: 320px; overflow-y: auto; padding: 4px; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .pal .rs { display: flex; justify-content: space-between; gap: 12px; height: 28px; align-items: center; padding: 0 10px; border-radius: 5px; width: 100%; text-align: left; color: var(--t1); }
+  .pal .rs.on { background: var(--sel); }
+  .pal .rs .tn { color: var(--t4); margin-right: 8px; }
+  .pal .rs em { font-style: normal; color: var(--t4); }
+  .pal .gl { padding: 8px 10px 4px; color: var(--t4); font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="3.8" rx="5" ry="2"/><path d="M3 3.8v8.4c0 1.1 2.2 2 5 2s5-.9 5-2V3.8M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></symbol>
+    <symbol id="i-table" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.4"/><path d="M2 6.5h12M2 10h12M6.2 3v10"/></symbol>
+    <symbol id="i-view" viewBox="0 0 16 16"><path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.8"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-left" viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></symbol>
+    <symbol id="i-right" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v3M8 11.4v.2"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <h1 class="pt">SQLite preview</h1>
+    <p class="lead">A database is not a document: it has several tables, and what connects them matters as much as the rows. This is one design for a read-only preview of any SQLite file: a navigator, one grid, a record panel for following keys, and an Overview that shows the file’s shape as a list or a diagram. The database is generated in this page (five small tables, a view, and <code>events</code> with 2.16 million rows). Try a click on a row, a click on a blue key value, <kbd>Ctrl</kbd> <kbd>P</kbd>, the Overview’s Diagram, a column header on <code>events</code> (<code>kind</code> is not indexed), and the switches below.</p>
+  </header>
+  <div class="furn" id="furn"></div>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <section class="cols">
+    <div>
+      <h2>Find your way</h2>
+      <ul>
+        <li><b>Overview</b> is the file’s front page: size, counts, every table with what it points to and what points at it, and every relationship. A click opens the table.</li>
+        <li><b>List or Diagram.</b> The diagram draws a card per table and a line per foreign key. Select a card to light up its lines, double-click or “Open table” to go in. Drag to pan, <kbd>Ctrl</kbd>+wheel to zoom, <kbd>0</kbd> to fit.</li>
+        <li><b>Go to…</b> (<kbd>Ctrl</kbd> <kbd>P</kbd> or the search button) finds a table, a row by name or status, or an <code>events</code> row by id.</li>
+        <li><b>Back</b> (<kbd>Alt</kbd>+←) returns from every jump.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Read and follow</h2>
+      <ul>
+        <li>A table is the CSV and Excel grid with typed headers (PK, FK, type): sort, resize, find. One filter field takes plain text or a WHERE-style expression, never anything that writes.</li>
+        <li>Select a row and the <b>record panel</b> shows it in full. A blue key value peeks at the row it points to; Back in the panel returns to where you were. “Show in table” is the jump, and it keeps the neighbouring rows.</li>
+        <li><b>Referenced by</b> lists the rows that point at the record, with counts. “All N →” opens that table filtered.</li>
+        <li>Data and Schema per table. Schema holds the CREATE statement, columns, indexes and what refers to the table.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Any size</h2>
+      <ul>
+        <li>No size limit. The file is read on demand and never loaded whole.</li>
+        <li><code>events</code> shows what that means: its count is an estimate until you press Count, and the grid reads a window of rows.</li>
+        <li>Lookups on indexed columns (<code>id</code>, <code>customer_id</code>) are instant. Any other filter, or a sort on an unindexed column, reads every row: it shows progress, streams matches into the grid, and can be cancelled.</li>
+        <li>Filters on a big table run on Enter, not on every key. The delays in this page are simulated.</li>
+      </ul>
+    </div>
+  </section>
+  <section class="cols">
+    <div>
+      <h2>Decisions</h2>
+      <ul>
+        <li><b>Merged from the earlier concepts:</b> the record view became a panel beside the grid, the schema diagram became the Overview’s second view, and Go to became <kbd>Ctrl</kbd> <kbd>P</kbd>.</li>
+        <li><b>Left out:</b> a trail of visited records and a full-page record (the grid is the main view; Back covers the way home), the diagram’s side inspector (the record panel, Schema and Overview say the same), and rows inside the diagram (open the table).</li>
+        <li><b>Open:</b> whether the filter goes to the SQLite engine as it is, if the extension runs one (otherwise it needs its own parser); a filter per column header.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Constraints from the preview protocol</h2>
+      <ul>
+        <li>Only the main file is read. A write-ahead log next to it (<code>-wal</code>) holds newer writes that are not included (see “With WAL”).</li>
+        <li>Read only. The filter accepts a <code>WHERE</code>-style expression and plain text, never a statement that changes data.</li>
+        <li>Text input is drawn by the extension, like the table preview’s Find box: Latin and input-method text, no spellcheck, no autocomplete.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Not covered</h2>
+      <ul>
+        <li>Light theme, and databases with hundreds of tables (the navigator needs a search, and the diagram needs grouping, past about fifteen tables).</li>
+        <li>Encrypted files (SQLCipher), virtual tables, attached databases, <code>WITHOUT ROWID</code> internals.</li>
+        <li>Editing, SQL consoles and exporting. A query console is a separate decision: it adds a text editor and result handling.</li>
+        <li>Large blobs: images inside a blob column could preview in the record panel, not here.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ================================================================ the database (generated, deterministic) */
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pad = n => String(n).padStart(2, '0');
+const stamp = (y0, y1) => `${int(y0, y1)}-${pad(int(1, 12))}-${pad(int(1, 28))} ${pad(int(7, 21))}:${pad(int(0, 59))}:${pad(int(0, 59))}`;
+const col = (n, t, o = {}) => ({n, t, ...o});
+const T = {
+  categories: {cols: [col('id', 'INTEGER', {pk: 1, w: 88}), col('name', 'TEXT', {nn: 1, w: 170}), col('parent_id', 'INTEGER', {fk: ['categories', 'id'], w: 110})], idx: []},
+  customers:  {cols: [col('id', 'INTEGER', {pk: 1, w: 88}), col('name', 'TEXT', {nn: 1, w: 170}), col('email', 'TEXT', {nn: 1, uq: 1, w: 250}), col('country', 'TEXT', {w: 110}), col('created_at', 'TEXT', {nn: 1, w: 168})], idx: []},
+  products:   {cols: [col('id', 'INTEGER', {pk: 1, w: 88}), col('sku', 'TEXT', {nn: 1, uq: 1, w: 110}), col('name', 'TEXT', {nn: 1, w: 200}), col('category_id', 'INTEGER', {fk: ['categories', 'id'], w: 120}), col('price', 'REAL', {nn: 1, w: 90}), col('stock', 'INTEGER', {nn: 1, w: 100}), col('thumbnail', 'BLOB', {w: 130})], idx: []},
+  orders:     {cols: [col('id', 'INTEGER', {pk: 1, w: 88}), col('customer_id', 'INTEGER', {nn: 1, fk: ['customers', 'id'], w: 120}), col('status', 'TEXT', {nn: 1, w: 100}), col('total', 'REAL', {nn: 1, w: 100}), col('placed_at', 'TEXT', {nn: 1, w: 168}), col('note', 'TEXT', {w: 240})], idx: [{name: 'idx_orders_customer', cols: ['customer_id']}]},
+  order_items: {cols: [col('order_id', 'INTEGER', {pk: 1, nn: 1, fk: ['orders', 'id'], w: 100}), col('product_id', 'INTEGER', {pk: 2, nn: 1, fk: ['products', 'id'], w: 110}), col('quantity', 'INTEGER', {nn: 1, w: 100}), col('unit_price', 'REAL', {nn: 1, w: 100})], idx: [{name: 'idx_items_product', cols: ['product_id']}], wor: true},
+};
+const ROWS = {};
+ROWS.categories = [[1, 'Electronics', null], [2, 'Audio', 1], [3, 'Computing', 1], [4, 'Home', null], [5, 'Kitchen', 4], [6, 'Garden', 4], [7, 'Books', null], [8, 'Stationery', null]].map(([id, name, parent_id]) => ({id, name, parent_id}));
+const FIRST = ['Ada', 'Noor', 'Ines', 'Theo', 'Mara', 'Jonas', 'Lena', 'Omar', 'Priya', 'Ravi', 'Sofia', 'Yuki'];
+const LAST = ['Quinn', 'Okafor', 'Lindqvist', 'Moreau', 'Tanaka', 'Haddad', 'Novak', 'Brandt'];
+const COUNTRIES = ['United Kingdom', 'Germany', 'France', 'Sweden', 'Japan', 'Canada'];
+const used = new Set(); ROWS.customers = [];
+while (ROWS.customers.length < 36) {
+  const f = pick(FIRST), l = pick(LAST), name = `${f} ${l}`; if (used.has(name)) continue; used.add(name);
+  ROWS.customers.push({id: ROWS.customers.length + 1, name, email: `${f}.${l}@example.com`.toLowerCase(), country: pick(COUNTRIES), created_at: stamp(2023, 2025)});
+}
+const GOODS = {2: ['Wireless Earbuds', 'Studio Headphones', 'Bluetooth Speaker', 'Soundbar'], 3: ['Mechanical Keyboard', 'USB-C Hub', '27-inch Monitor', 'Webcam 1080p'], 5: ['Chef Knife', 'Cast Iron Pan', 'Pour-over Kettle', 'Burr Grinder'], 6: ['Pruning Shears', 'Watering Can', 'Raised Bed Kit', 'Solar Lantern'], 7: ['Field Guide', 'Cookbook', 'World Atlas', 'Biography'], 8: ['Notebook A5', 'Gel Pens, 10', 'Desk Planner', 'Fountain Pen']};
+ROWS.products = [];
+Object.entries(GOODS).forEach(([cid, names]) => names.forEach(name => {
+  const id = ROWS.products.length + 1, blob = rnd() < .7 ? int(15, 90) / 10 : null;
+  ROWS.products.push({id, sku: `SKU-${1000 + id}`, name, category_id: +cid, price: Math.round((4.5 + rnd() * rnd() * 300) * 100) / 100, stock: int(0, 240), thumbnail: blob ? {blob} : null});
+}));
+ROWS.orders = []; ROWS.order_items = [];
+for (let i = 0; i < 84; i++) {
+  const id = 1001 + i, cust = ROWS.customers[Math.min(35, Math.floor(rnd() * rnd() * 36 * 1.6))];
+  const n = int(1, 4), ps = []; while (ps.length < n) { const p = pick(ROWS.products); if (!ps.includes(p)) ps.push(p); }
+  let total = 0; ps.forEach(p => { const q = int(1, 4); total += q * p.price; ROWS.order_items.push({order_id: id, product_id: p.id, quantity: q, unit_price: p.price}); });
+  const r = rnd(), status = r < .1 ? 'pending' : r < .25 ? 'paid' : r < .4 ? 'shipped' : r < .9 ? 'delivered' : 'cancelled';
+  ROWS.orders.push({id, customer_id: cust.id, status, total: Math.round(total * 100) / 100, placed_at: stamp(2025, 2025), note: rnd() < .2 ? pick(['Gift wrap, please', 'Leave at reception', 'Call before delivery', 'Fragile: handle with care']) : null});
+}
+ROWS.orders.sort((a, b) => a.placed_at < b.placed_at ? -1 : 1).forEach((o, i) => { const old = o.id; o.id = 1001 + i; ROWS.order_items.filter(x => x.order_id === old).forEach(x => x.order_id = -o.id); });
+ROWS.order_items.forEach(x => { x.order_id = Math.abs(x.order_id); });
+ROWS.order_items.sort((a, b) => a.order_id - b.order_id || a.product_id - b.product_id);
+/* the view */
+const VIEW = {name: 'customer_revenue', cols: [col('customer_id', 'INTEGER', {w: 110}), col('name', 'TEXT', {w: 170}), col('orders', 'INTEGER', {w: 90}), col('revenue', 'REAL', {w: 110})],
+  sql: 'CREATE VIEW customer_revenue AS\n  SELECT c.id AS customer_id, c.name,\n         COUNT(o.id) AS orders,\n         ROUND(SUM(o.total), 2) AS revenue\n  FROM customers c\n  JOIN orders o ON o.customer_id = c.id\n  WHERE o.status <> \'cancelled\'\n  GROUP BY c.id;'};
+ROWS[VIEW.name] = ROWS.customers.map(c => { const os = ROWS.orders.filter(o => o.customer_id === c.id && o.status !== 'cancelled'); return os.length ? {customer_id: c.id, name: c.name, orders: os.length, revenue: Math.round(os.reduce((s, o) => s + o.total, 0) * 100) / 100} : null; }).filter(Boolean).sort((a, b) => b.revenue - a.revenue);
+T[VIEW.name] = {cols: VIEW.cols, view: true, idx: []};
+const TABLES = Object.keys(T).filter(k => !T[k].view), VIEWS = Object.keys(T).filter(k => T[k].view);
+const EDGES = []; TABLES.forEach(t => T[t].cols.forEach((c, i) => { if (c.fk) EDGES.push({from: t, fi: i, to: c.fk[0], ti: T[c.fk[0]].cols.findIndex(x => x.n === c.fk[1]), col: c.n}); }));
+/* the one big table: 2.16 million rows that are never held in memory. A row is computed from its position, the way a read from the file would
+   produce it. Only concept A shows it (B and C keep the small database), so TABLES stays the five small tables. */
+const N_EV = 2160000, KINDS = ['click', 'view', 'purchase', 'error', 'login', 'logout'];
+const KIND_RANK = KINDS.map(k => [...KINDS].sort().indexOf(k));
+const DAYS = Array.from({length: 366}, (_, d) => new Date(Date.UTC(2025, 0, 1 + d)).toISOString().slice(0, 10));
+const kindOf = i => ((Math.imul(i + 1, 2654435761) >>> 0) >>> 8) % 6;
+const eventAt = i => {
+  const s = Math.floor(i * 14.6), d = Math.floor(s / 86400), r = s - d * 86400, k = kindOf(i);
+  return {id: i + 1, customer_id: i % 36 + 1, kind: KINDS[k], created_at: `${DAYS[d]} ${pad(r / 3600 | 0)}:${pad(r % 3600 / 60 | 0)}:${pad(r % 60)}`,
+          payload: `{"ua":"${i % 5 ? 'web' : 'ios'}","ms":${(i * 37) % 900 + 12},"path":"/${KINDS[k]}/${(i * 13) % 5000}"}`};
+};
+T.events = {big: {n: N_EV, at: eventAt}, idx: [{name: 'idx_events_customer', cols: ['customer_id']}, {name: 'idx_events_created', cols: ['created_at']}],
+  cols: [col('id', 'INTEGER', {pk: 1, w: 100, ix: 1}), col('customer_id', 'INTEGER', {nn: 1, fk: ['customers', 'id'], w: 120, ix: 1}), col('kind', 'TEXT', {nn: 1, w: 110}),
+         col('created_at', 'TEXT', {nn: 1, w: 168, ix: 1}), col('payload', 'TEXT', {w: 380, nosort: 1})]};
+const EDGE_EV = {from: 'events', fi: 1, to: 'customers', ti: 0, col: 'customer_id'};
+const BYTES = ROWS.products.reduce((s, p) => s + (p.thumbnail ? p.thumbnail.blob * 1024 : 0), 0) + TABLES.reduce((s, t) => s + ROWS[t].length * 72, 0);
+const PAGE = 4096, PAGES = Math.ceil(BYTES / PAGE) + 3, FILE_S = PAGES * PAGE;
+const FILE = FILE_S + N_EV * 84;      /* concept A also shows the events table; B and C keep the small file */
+const kb = n => n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+
+/* ================================================================ helpers */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const money = n => '£' + n.toFixed(2);
+const pkCols = t => T[t].cols.filter(c => c.pk).sort((a, b) => a.pk - b.pk);
+const keyOf = (t, r) => pkCols(t).map(c => r[c.n]).join('-');
+const findRow = (t, k) => T[t].big ? (+k >= 1 && +k <= T[t].big.n ? T[t].big.at(+k - 1) : undefined) : ROWS[t].find(r => keyOf(t, r) === String(k));
+const cnt = t => T[t].big ? T[t].big.n : ROWS[t].length;
+function labelOf(t, r) {
+  switch (t) {
+    case 'customers': case 'products': case 'categories': return r.name;
+    case 'orders': return `${r.status} · ${r.placed_at.slice(0, 10)}`;
+    case 'order_items': return `${findRow('products', r.product_id).name} × ${r.quantity}`;
+    case 'events': return `${r.kind} · ${r.created_at.slice(0, 16)}`;
+  } return '';
+}
+function detailOf(t, r) {
+  switch (t) {
+    case 'customers': return r.country; case 'products': return money(r.price); case 'orders': return money(r.total);
+    case 'order_items': return money(r.quantity * r.unit_price); case 'events': return '#' + r.id; case 'categories': return r.parent_id ? 'child of ' + findRow('categories', r.parent_id).name : '';
+  } return '';
+}
+const refsTo = t => EDGES.filter(e => e.to === t);
+const refsToA = t => t === 'customers' ? [...refsTo(t), EDGE_EV] : refsTo(t);   /* concept A also sees the events table */
+let toastT;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1500); }
+
+/* ---------- CREATE statements, generated from the same metadata the grid uses ---------- */
+function sqlOf(t) {
+  const m = T[t]; if (m.view) return VIEW.sql;
+  const multi = pkCols(t).length > 1;
+  const lines = m.cols.map(c => {
+    let s = `  ${c.n} ${c.t}`;
+    if (c.pk && !multi) s += ' PRIMARY KEY'; if (c.nn && !(c.pk && !multi)) s += ' NOT NULL'; if (c.uq) s += ' UNIQUE';
+    if (c.fk) s += ` REFERENCES ${c.fk[0]}(${c.fk[1]})`; return s;
+  });
+  if (multi) lines.push(`  PRIMARY KEY (${pkCols(t).map(c => c.n).join(', ')})`);
+  let s = `CREATE TABLE ${t} (\n${lines.join(',\n')}\n)${m.wor ? ' WITHOUT ROWID' : ''};`;
+  m.idx.forEach(ix => { s += `\nCREATE INDEX ${ix.name} ON ${t}(${ix.cols.join(', ')});`; });
+  return s;
+}
+const sqlHtml = s => esc(s).replace(/\b(CREATE|TABLE|VIEW|INDEX|PRIMARY KEY|NOT NULL|UNIQUE|REFERENCES|WITHOUT ROWID|ON|AS|SELECT|FROM|JOIN|WHERE|GROUP BY|COUNT|ROUND|SUM)\b/g, '<span class="kw">$1</span>').replace(/\b(INTEGER|TEXT|REAL|BLOB)\b/g, '<span class="ty">$1</span>');
+
+/* ---------- filter: WHERE-style or plain text. Never anything that changes data ---------- */
+function compileFilter(t, expr) {
+  expr = expr.trim(); if (!expr) return {test: null};
+  const cols = T[t].cols.map(c => c.n);
+  const parts = expr.split(/\s+(AND|OR)\s+/i), clauses = [], ops = [];
+  parts.forEach((p, i) => (i % 2 ? ops.push(p.toUpperCase()) : clauses.push(p)));
+  const RE = /^([A-Za-z_]\w*)\s*(==|=|!=|<>|<=|>=|<|>|NOT\s+LIKE|LIKE|IS\s+NOT|IS)\s*(.*)$/i;
+  if (!clauses.every(c => RE.test(c.trim()))) {                         /* plain text: any column contains it */
+    const q = expr.toLowerCase();
+    return {test: r => cols.some(c => { const v = r[c]; return v != null && typeof v !== 'object' && String(v).toLowerCase().includes(q); })};
+  }
+  const tests = [];
+  for (const c of clauses) {
+    const [, name, op0, raw0] = c.trim().match(RE); const op = op0.toUpperCase().replace(/\s+/g, ' ');
+    if (!cols.includes(name)) return {err: `no such column: ${name}`};
+    let raw = raw0.trim(), v;
+    if (/^NULL$/i.test(raw)) v = null; else if (/^'.*'$/.test(raw)) v = raw.slice(1, -1).replace(/''/g, "'"); else if (raw !== '' && !isNaN(raw)) v = +raw; else if (raw === '') return {err: `missing value after ${op0}`}; else return {err: `use quotes for text: '${raw}'`};
+    const like = (x, p) => new RegExp('^' + String(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i').test(String(x));
+    tests.push(r => {
+      const x = r[name];
+      switch (op) {
+        case '=': case '==': return x != null && (typeof v === 'number' ? +x === v : String(x).toLowerCase() === String(v).toLowerCase());
+        case '!=': case '<>': return x == null ? false : !(typeof v === 'number' ? +x === v : String(x).toLowerCase() === String(v).toLowerCase());
+        case '<': return x != null && x < v; case '>': return x != null && x > v; case '<=': return x != null && x <= v; case '>=': return x != null && x >= v;
+        case 'LIKE': return x != null && like(x, v); case 'NOT LIKE': return x != null && !like(x, v);
+        case 'IS': return v === null ? x == null : x === v; case 'IS NOT': return v === null ? x != null : x !== v;
+      } return false;
+    });
+  }
+  return {test: r => { const acc = [tests[0](r)]; ops.forEach((o, i) => { const nx = tests[i + 1](r); if (o === 'AND') acc[acc.length - 1] = acc[acc.length - 1] && nx; else acc.push(nx); }); return acc.some(Boolean); }};
+}
+function runFilter(t, expr) {
+  const rows = ROWS[t], c = compileFilter(t, expr);
+  if (c.err) return {rows: [], err: c.err};
+  return {rows: c.test ? rows.filter(c.test) : rows};
+}
+function sortRows(rows, s) {
+  if (!s || !s.col) return rows;
+  const d = s.dir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => { const x = a[s.col], y = b[s.col]; if (x == null && y == null) return 0; if (x == null) return -d; if (y == null) return d; if (typeof x === 'object' || typeof y === 'object') return 0; return (x < y ? -1 : x > y ? 1 : 0) * d; });
+}
+
+/* ---------- grid ---------- */
+function cellHtml(t, c, r, o) {
+  const v = r[c.n], num = c.t === 'INTEGER' || c.t === 'REAL', cls = 'gc' + (num ? ' r' : '');
+  if (v == null) return `<div class="${cls}"><span class="nul">NULL</span></div>`;
+  if (typeof v === 'object') return `<div class="${cls}"><span class="blb">‹blob ${v.blob.toFixed(1)} KB›</span></div>`;
+  let txt = c.t === 'REAL' ? Number(v).toFixed(2) : esc(v);
+  if (c.fk && o.links !== false) { const ref = findRow(c.fk[0], v); return `<div class="${cls}"><a class="fk" data-fk="${c.fk[0]}:${v}" title="${c.fk[0]} #${v}${ref ? ' · ' + esc(labelOf(c.fk[0], ref)) : ''}">${txt}</a></div>`; }
+  return `<div class="${cls}">${txt}</div>`;
+}
+const gridTpl = (t, o) => (o.rnw || 44) + 'px ' + T[t].cols.map(c => c.w + 'px').join(' ');
+function headHtml(t, o = {}) {
+  const sortIc = c => o.sort && o.sort.col === c.n ? `<span class="so">${icon(o.sort.dir === 'desc' ? 'down' : 'up')}</span>` : '';
+  return `<div class="gh" style="grid-template-columns:${gridTpl(t, o)}"><div class="rn">#</div>${T[t].cols.map(c => {
+    const num = c.t === 'INTEGER' || c.t === 'REAL';
+    return `<button class="hc ${num ? 'r' : ''}" data-col="${c.n}" ${c.nosort ? 'disabled title="Long text is not sorted"' : `title="Sort by ${c.n}"`}><span class="hn"><span class="cn">${c.n}</span>${c.pk ? '<i class="bd">PK</i>' : ''}${c.fk ? '<i class="bd">FK</i>' : ''}${sortIc(c)}</span><span class="ct">${c.t.toLowerCase()}</span></button>`;
+  }).join('')}</div>`;
+}
+function rowHtml(t, r, pos, o = {}) {
+  const k = T[t].view ? pos : keyOf(t, r);
+  return `<div class="gr ${o.hl === String(k) ? 'sel' : ''}" data-k="${k}" style="grid-template-columns:${gridTpl(t, o)}"><div class="rn">${(pos + 1).toLocaleString('en-US')}</div>${T[t].cols.map(c => cellHtml(t, c, r, o)).join('')}</div>`;
+}
+function gridHtml(t, rows, o = {}) {
+  let h = `<div class="grid">${headHtml(t, o)}`;
+  rows.forEach((r, i) => { h += rowHtml(t, r, i, o); });
+  if (!rows.length) h += `<div style="padding:24px;color:var(--t4)">No rows match.</div>`;
+  return h + '</div>';
+}
+function cycleSort(s, c) { if (!s || s.col !== c) return {col: c, dir: 'asc'}; if (s.dir === 'asc') return {col: c, dir: 'desc'}; return null; }
+
+/* ================================================================ state */
+const st = {c: 'browser', narrow: false, file: 'ok', t: '@overview', ov: 'list', sub: 'data', filter: '', sort: null, hist: [], hl: null, navOpen: false, panel: [], counted: false, big: null,
+            sel: null, drawer: null, map: {x: 0, y: 0, k: 1, fit: true}, dsort: null,
+            trail: [], pos: -1};
+let A = null;
+
+/* every render builds a fresh wrapper, so listeners never stack up on the long-lived #view */
+function mount(v, html) { v.innerHTML = '<div class="vw">' + html + '</div>'; return v.firstElementChild; }
+
+/* ================================================================ A: browser (the proposal) */
+/* A navigator (Overview, tables, views), one grid, and a record panel on the right. Select a row, or click a key value, and the panel shows that
+   record in full with the rows that point at it. A key value peeks in the panel first; "Show in table" is the jump. The Overview is the file's front page,
+   as a list or a diagram, and Ctrl+P goes to a table or a row. The big table (events) is read in windows: its count is an estimate, and anything
+   that has to scan the file shows progress and can be cancelled. */
+const OV = '@overview', CH = 120000, CAP = 15000000;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtN = n => n.toLocaleString('en-US');
+const fmtBig = (n, exact) => exact ? (n / 1e6).toFixed(2) + 'M' : '≈' + (n / 1e6).toFixed(1) + 'M';
+const allRows = () => ({k: 'range', lo: 0, hi: N_EV});
+const newBig = () => ({base: allRows(), view: allRows(), applied: '', job: null, msg: ''});
+const viewN = v => v.k === 'range' ? v.hi - v.lo : v.ids.length;
+const viewAt = (v, j) => { const p = v.rev ? viewN(v) - 1 - j : j; return v.k === 'range' ? v.lo + p : v.ids[p]; };
+const tName = t => t === OV ? 'Overview' : t;
+const NAMED = ['customers', 'products', 'categories'];
+function setStatus(t) { const el = $('#stl'); if (el) el.textContent = t; }
+/* the rows of table e.from that point at row k; for events this is answered from the customer index, so it is exact and instant */
+function refInfo(e, k) {
+  if (e.from === 'events') { const c = +k; return {count: N_EV / 36, rows: Array.from({length: 5}, (_, q) => eventAt(c - 1 + 36 * q))}; }
+  const rows = ROWS[e.from].filter(x => String(x[e.col]) === String(k));
+  return {count: rows.length, rows: rows.slice(0, 5)};
+}
+
+function viewBrowser(v) {
+  const isBig = () => !!(T[st.t] && T[st.t].big);
+  if (isBig() && !st.big) st.big = newBig();
+  let mapCtl = null, items = [], cur = 0;
+  const cntLabel = n => T[n].big ? fmtBig(cnt(n), st.counted) : cnt(n);
+  const rowsLabel = n => (T[n].big ? fmtBig(cnt(n), st.counted) : fmtN(cnt(n))) + ' rows';
+  const group = (title, names) => `<div class="gh2"><span>${title}</span><span>${names.length}</span></div>` + names.map(n => `<button class="it ${st.t === n ? 'on' : ''}" data-t="${n}"><span class="l">${icon(T[n].view ? 'view' : 'table')}<span>${n}</span></span><span class="c">${cntLabel(n)}</span></button>`).join('');
+  const navHtml = () => `<button class="it ov ${st.t === OV ? 'on' : ''}" data-t="${OV}"><span class="l">${icon('db')}<span>Overview</span></span></button>${group('Tables', [...TABLES, 'events'])}${group('Views', VIEWS)}`;
+  const refreshNav = () => { const nv = $('#nv'); if (nv) nv.innerHTML = navHtml(); };
+  const w = mount(v, `${st.narrow ? '' : `<aside class="nv" id="nv">${navHtml()}</aside>`}<div class="mn" id="mn"></div>${st.narrow ? '' : '<aside class="rp" id="rp"></aside>'}<div class="pal" id="pal"><div class="box"><input id="pq" placeholder="Go to a table, or a row by name, status or id" spellcheck="false"><div class="res" id="pr"></div></div></div>`);
+  const mn = $('#mn');
+  mn.innerHTML = `<div class="mh" id="mh"></div><div class="fb" id="fb"></div><div class="jb" id="jb"></div><div class="sc" id="gs" style="flex:1;min-height:0;position:relative"></div>${st.narrow ? '<div class="rp sheet" id="rp"></div>' : ''}`;
+  const filtered = () => runFilter(st.t, st.filter);
+  const setFe = (m, hint) => { const el = $('#fe'); if (!el) return; el.textContent = m || ''; el.classList.toggle('hint', !!hint); };
+
+  /* ---------- header, filter bar, job bar ---------- */
+  const head = () => {
+    const ov = st.t === OV, meta = T[st.t];
+    const bk = st.hist.length ? `<button class="back" id="bk" title="Back · Alt+←">${icon('left')}<span>${tName(st.hist[st.hist.length - 1].t)}</span></button>` : '';
+    const ic = ov ? 'db' : meta.view ? 'view' : 'table', nm = ov ? 'shop.sqlite' : st.t;
+    const title = st.narrow ? `<button class="tn" id="tsw">${icon(ic)}${nm}${icon('chev')}</button>` : `<span class="tn">${icon(ic)}${nm}</span>`;
+    let rc = '';
+    if (isBig()) { const b = st.big; rc = b.applied ? `${fmtN(viewN(b.base))} matches of ${fmtBig(N_EV, st.counted)} rows` : st.counted ? `${fmtN(N_EV)} rows` : `${fmtBig(N_EV, false)} rows <button class="lnk" id="cnt" title="Read the whole table to count it">Count</button>`; }
+    else if (!ov) { const r = filtered(); rc = st.filter.trim() && !r.err ? `${fmtN(r.rows.length)} of ${fmtN(cnt(st.t))} rows` : `${fmtN(cnt(st.t))} rows`; }
+    const gt = `<button class="tbb" id="gt" title="Go to… · Ctrl+P" aria-label="Go to">${icon('find')}</button>`;
+    const tools = ov ? `<div class="segc"><button data-ov="list" class="${st.ov === 'list' ? 'on' : ''}">List</button><button data-ov="map" class="${st.ov === 'map' ? 'on' : ''}">Diagram</button></div>` : `<div class="segc"><button data-s="data" class="${st.sub === 'data' ? 'on' : ''}">Data</button><button data-s="schema" class="${st.sub === 'schema' ? 'on' : ''}">Schema</button></div><button class="tbb" id="mb" aria-label="More">${icon('more')}</button>`;
+    $('#mh').innerHTML = `${bk}${title}<span class="rc">${rc}</span><span class="sp"></span>${gt}${tools}
+      <div class="menu" id="mm" style="right:10px;top:34px"><button class="mi" data-x="sql">Copy CREATE statement</button><button class="mi" data-x="tsv">Copy rows as TSV</button></div>
+      <div class="menu" id="tm" style="left:10px;top:34px">${[OV, ...TABLES, 'events', ...VIEWS].map(n => `<button class="mi ${n === st.t ? 'on' : ''}" data-t="${n}"><span>${tName(n)}</span><span class="k">${n === OV ? '' : cntLabel(n)}</span></button>`).join('')}</div>`;
+  };
+  const fb = () => {
+    const show = st.t !== OV && st.sub === 'data'; $('#fb').style.display = show ? '' : 'none'; if (!show) return;
+    const ph = st.t === 'events' ? "kind = 'error' AND customer_id = 5 — Enter to run" : st.t === 'orders' ? "status = 'shipped' AND total > 100" : st.t === 'customers' ? "country = 'Japan'" : 'text, or column = value';
+    $('#fb').innerHTML = `${icon('find')}<input id="fq" placeholder="Filter: ${ph}" value="${esc(st.filter)}" spellcheck="false"><span class="err" id="fe"></span>${st.filter ? `<button class="tbb" id="fx" aria-label="Clear filter">${icon('x')}</button>` : ''}`;
+  };
+  const jobBar = () => {
+    const el = $('#jb'), b = st.big; if (!el) return; const j = b && b.job;
+    el.className = 'jb' + (j || (b && b.msg) ? ' on' : '');
+    el.innerHTML = j ? `<div class="bar"><i style="width:${Math.round(j.pct * 100)}%"></i></div><span>${j.label} · ${Math.round(j.pct * 100)}%${j.note ? ' · ' + j.note : ''}</span><button class="cancel" id="jc">Cancel</button>`
+      : b && b.msg ? `<span>${b.msg}</span><button class="tbb jx" id="jx" aria-label="Dismiss">${icon('x')}</button>` : '';
+  };
+
+  /* ---------- record panel ---------- */
+  const panelHtml = () => {
+    const stk = st.panel, {t, k} = stk[stk.length - 1], r = findRow(t, k);
+    const title = r && NAMED.includes(t) ? r.name : '#' + k;
+    const hd = `<div class="rph">${stk.length > 1 ? `<button class="tbb" data-pb="1" aria-label="Back to the previous record" title="Back to the previous record">${icon('left')}</button>` : ''}<div class="rpt"><span class="tn">${t}</span><b>${esc(title)}</b></div><button class="show" data-pshow="${t}:${k}">Show in table</button><button class="tbb" data-pclose="1" aria-label="Close" title="Close · Esc">${icon('x')}</button></div>`;
+    if (!r) return hd + '<div class="rpb"><div class="none">This row does not exist.</div></div>';
+    const fields = T[t].cols.map(c => {
+      const val = r[c.n]; let out;
+      if (val == null) out = '<span class="nul">NULL</span>';
+      else if (typeof val === 'object') out = `<span class="blb">‹blob ${val.blob.toFixed(1)} KB›</span>`;
+      else if (c.fk) { const p = findRow(c.fk[0], val); out = p ? `<a class="lk" data-pgo="${c.fk[0]}:${val}"><span class="tn">${c.fk[0]}</span>${esc(labelOf(c.fk[0], p))}<em>#${val}</em></a>` : `${esc(val)} <span class="nul">(no such row)</span>`; }
+      else if (c.n === 'payload') { let s = String(val); try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (_) { /* not JSON: show as is */ } out = `<pre class="sql">${esc(s)}</pre>`; }
+      else out = c.t === 'REAL' ? Number(val).toFixed(2) : esc(val);
+      return `<div class="pf"><div class="n">${c.n}${c.pk ? '<i>PK</i>' : ''}<i>${c.t.toLowerCase()}</i></div><div class="v">${out}</div></div>`;
+    }).join('');
+    const secs = refsToA(t).map(e => {
+      const ri = refInfo(e, k);
+      return `<div class="sec"><div class="sh">${icon('table')}${e.from}<em>${e.col}</em><b>${fmtN(ri.count)}</b></div>${ri.rows.length ? ri.rows.map(x => `<button class="rr" data-pgo="${e.from}:${keyOf(e.from, x)}"><span>${esc(labelOf(e.from, x))}</span><em>${esc(detailOf(e.from, x))}</em></button>`).join('') : '<div class="none" style="border:0">Nothing points here.</div>'}${ri.count > ri.rows.length ? `<button class="all" data-pall="${e.from}:${e.col}:${k}">All ${fmtN(ri.count)} →</button>` : ''}</div>`;
+    }).join('');
+    return hd + `<div class="rpb sc">${fields}${secs ? '<h3>Referenced by</h3>' + secs : ''}</div>`;
+  };
+  const drawPanel = () => {
+    const rp = $('#rp'); if (!rp) return;
+    const show = st.panel.length && st.t !== OV && st.sub === 'data';
+    rp.classList.toggle('open', !!show); rp.innerHTML = show ? panelHtml() : '';
+  };
+
+  /* ---------- overview ---------- */
+  const ovHtml = () => {
+    const all = [...TABLES, 'events'], rel = [...EDGES, EDGE_EV], idx = all.reduce((s, t) => s + T[t].idx.length, 0), total = all.reduce((s, t) => s + cnt(t), 0);
+    return `<div class="ovw"><div class="sub" style="margin:0">${kb(FILE)} · SQLite 3 · UTF-8 · page size ${PAGE} · journal mode delete · no write-ahead log</div>
+      <div class="stats"><div><b>${all.length}</b><span>tables</span></div><div><b>${VIEWS.length}</b><span>view</span></div><div><b>${rel.length}</b><span>relationships</span></div><div><b>${idx}</b><span>indexes</span></div><div><b>${fmtBig(total, st.counted)}</b><span>rows</span></div></div>
+      <div><h3>Tables</h3><table><tr><th>Name</th><th class="r">Rows</th><th>Columns</th><th>Points to</th><th>Referenced by</th></tr>${[...all, ...VIEWS].map(t => {
+        const to = [...new Set(T[t].cols.filter(c => c.fk).map(c => c.fk[0]))], by = [...new Set(refsToA(t).map(e => e.from))];
+        return `<tr class="clk" data-t="${t}"><td>${t}${T[t].view ? ' <em>view</em>' : ''}</td><td class="r">${cntLabel(t)}</td><td>${T[t].cols.length}</td><td>${to.join(', ') || '—'}</td><td>${by.join(', ') || '—'}</td></tr>`; }).join('')}</table></div>
+      <div><h3>Relationships</h3><div class="rels">${rel.map(e => `<button data-t="${e.from}"><span>${e.from}.${e.col}</span><i>→</i><span>${e.to}.${T[e.to].cols[e.ti].n}</span></button>`).join('')}</div></div></div>`;
+  };
+
+  /* ---------- the diagram: a second view of the Overview ---------- */
+  const drawMap = () => {
+    const gs = $('#gs'), sel = st.sel, E = [...EDGES, EDGE_EV], M = st.map, names = [...TABLES, 'events', ...VIEWS];
+    const hot = e => sel && (e.from === sel || e.to === sel);
+    const connected = new Set(sel ? [sel, ...E.filter(hot).flatMap(e => [e.from, e.to])] : []);
+    const card = t => {
+      const m = T[t], p = LAY[t];
+      return `<div class="tc ${m.view ? 'v' : ''} ${sel === t ? 'on' : ''} ${sel && !connected.has(t) ? 'dim' : ''}" data-c="${t}" style="left:${p.x}px;top:${p.y}px"><div class="th"><span>${t}</span><em>${m.view ? 'view' : cntLabel(t)}</em></div>${m.cols.map(c => `<div class="cr"><span>${c.n}${c.pk ? '<span class="k">PK</span>' : ''}${c.fk ? '<span class="k">FK</span>' : ''}</span><span class="ty">${c.t.toLowerCase()}</span></div>`).join('')}<div class="pad"></div></div>`;
+    };
+    const edges = E.map(e => { const p = edgePath(e), cls = `edge ${hot(e) ? 'hot' : sel ? 'dim' : ''}`; return `<path class="${cls}" d="${p.d}"/><circle class="edot ${hot(e) ? 'hot' : ''}" cx="${p.sx}" cy="${p.y1}" r="3"/><path class="${cls}" d="M${p.ex} ${p.y2 - 5}V${p.y2 + 5}"/>`; }).join('');
+    let info;
+    if (sel) {
+      const to = [...new Set(T[sel].cols.filter(c => c.fk).map(c => c.fk[0]))], by = [...new Set(refsToA(sel).map(e => e.from))];
+      info = `<b style="color:var(--t1)">${sel}</b><span>${T[sel].view ? 'view' : rowsLabel(sel)}</span><span>points to ${to.join(', ') || 'nothing'}</span><span>referenced by ${by.join(', ') || 'nothing'}</span><button class="go" data-t="${sel}">Open table</button>`;
+    } else info = `<span>${names.length} tables and views · ${E.length} relationships</span><span style="color:var(--t4)">Select a table to follow its lines. Double-click to open it.</span>`;
+    gs.innerHTML = `<div class="dg"><div class="dgh">${info}<span class="sp"></span><button class="tbb" data-z="out" aria-label="Zoom out">${icon('minus')}</button><span class="zr" id="zr">100%</span><button class="tbb" data-z="in" aria-label="Zoom in">${icon('plus')}</button><button class="tbb" data-z="fit" aria-label="Fit" title="Fit · 0">${icon('fit')}</button></div>
+      <div class="stage" id="stg"><div class="world" id="wd" style="width:${WORLD.w}px;height:${WORLD.h}px"><svg class="edges" width="${WORLD.w}" height="${WORLD.h}">${edges}</svg>${names.map(card).join('')}</div></div></div>`;
+    const stg = $('#stg'), wd = $('#wd'), dg = $('.dg', gs);
+    const apply = () => {
+      if (!stg.isConnected) return;
+      if (M.fit) { const r = stg.getBoundingClientRect(); M.k = Math.min(1, (r.width - 32) / WORLD.w, (r.height - 32) / WORLD.h); M.x = (r.width - WORLD.w * M.k) / 2; M.y = Math.max(12, (r.height - WORLD.h * M.k) / 2); }
+      wd.style.transform = `translate(${M.x}px,${M.y}px) scale(${M.k})`; $('#zr').textContent = Math.round(M.k * 100) + '%';
+    };
+    const zoom = (f, cx, cy) => { const r = stg.getBoundingClientRect(); cx = cx ?? r.width / 2; cy = cy ?? r.height / 2; const k = clamp(M.k * f, .3, 2); M.x = cx - (cx - M.x) * (k / M.k); M.y = cy - (cy - M.y) * (k / M.k); M.k = k; M.fit = false; apply(); };
+    mapCtl = {fit() { M.fit = true; apply(); }, zoom};
+    apply(); new ResizeObserver(() => { if (M.fit) apply(); }).observe(stg);
+    stg.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) { const r = stg.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left, e.clientY - r.top); } else { M.x -= e.deltaX; M.y -= e.deltaY; M.fit = false; apply(); } }, {passive: false});
+    let drag = null, moved = false;
+    stg.addEventListener('pointerdown', e => { if (e.target.closest('.tc')) return; drag = {x: e.clientX, y: e.clientY, mx: M.x, my: M.y}; moved = false; stg.setPointerCapture(e.pointerId); stg.classList.add('drag'); });
+    stg.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; M.x = drag.mx + dx; M.y = drag.my + dy; M.fit = false; apply(); });
+    stg.addEventListener('pointerup', () => { drag = null; stg.classList.remove('drag'); });
+    dg.addEventListener('click', e => {
+      const z = e.target.closest('[data-z]'); if (z) { if (z.dataset.z === 'fit') mapCtl.fit(); else zoom(z.dataset.z === 'in' ? 1.2 : 1 / 1.2); return; }
+      const c = e.target.closest('.tc'); if (c) { st.sel = st.sel === c.dataset.c ? null : c.dataset.c; drawMap(); return; }
+      if (!moved && !e.target.closest('.dgh') && st.sel) { st.sel = null; drawMap(); }
+    });
+    dg.addEventListener('dblclick', e => { const c = e.target.closest('.tc'); if (c) open(c.dataset.c, {close: true}); });
+  };
+
+  /* ---------- Go to: a table, or a row by name, status or id ---------- */
+  const palResults = q => {
+    q = q.trim().toLowerCase(); const out = [];
+    [...TABLES, 'events', ...VIEWS].filter(t => !q || t.includes(q)).forEach(t => out.push({g: 'Tables', kind: 'table', t, l: t, d: rowsLabel(t)}));
+    if (q) {
+      ['customers', 'products', 'categories', 'orders'].forEach(t => ROWS[t].filter(r => String(keyOf(t, r)) === q || (t === 'orders' ? (r.status + ' ' + r.placed_at + ' ' + r.id).toLowerCase().includes(q) : r.name.toLowerCase().includes(q))).slice(0, 5)
+        .forEach(r => out.push({g: t, kind: 'rec', t, k: String(keyOf(t, r)), l: t === 'orders' ? '#' + r.id + ' · ' + labelOf(t, r) : r.name, d: '#' + keyOf(t, r)})));
+      if (/^\d+$/.test(q) && +q >= 1 && +q <= N_EV) out.push({g: 'events', kind: 'rec', t: 'events', k: q, l: labelOf('events', eventAt(+q - 1)), d: '#' + q});
+    }
+    return out;
+  };
+  const drawPal = () => {
+    items = palResults($('#pq').value); cur = clamp(cur, 0, Math.max(0, items.length - 1)); let g = '', h = '';
+    items.forEach((it, i) => { if (it.g !== g) { g = it.g; h += `<div class="gl">${it.g}</div>`; } h += `<button class="rs ${i === cur ? 'on' : ''}" data-ri="${i}"><span>${it.kind === 'rec' ? `<span class="tn">${it.t}</span>` : ''}${esc(it.l)}</span><em>${esc(it.d)}</em></button>`; });
+    $('#pr').innerHTML = h || '<div class="gl">No match</div>';
+  };
+  const openPal = () => { $('#pal').classList.add('open'); $('#pq').value = ''; cur = 0; drawPal(); $('#pq').focus(); };
+  const closePal = () => $('#pal').classList.remove('open');
+  const choose = it => { closePal(); if (!it) return; if (it.kind === 'rec') { st.panel = [{t: it.t, k: it.k}]; open(it.t, {hl: it.k}); } else nav(it.t); };
+  $('#pq').addEventListener('input', () => { cur = 0; drawPal(); });
+  $('#pq').addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown') { cur = Math.min(items.length - 1, cur + 1); drawPal(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { cur = Math.max(0, cur - 1); drawPal(); e.preventDefault(); }
+    if (e.key === 'Enter') choose(items[cur]);
+    if (e.key === 'Escape') closePal();
+  });
+
+  /* ---------- small tables: rows are in memory, filter and sort run on every keystroke ---------- */
+  const smallStatus = () => { const r = filtered(); setStatus(`${st.t} · ${r.rows.length === cnt(st.t) ? fmtN(cnt(st.t)) : fmtN(r.rows.length) + ' of ' + fmtN(cnt(st.t))} rows${st.hl ? ' · 1 selected' : ''}`); };
+  const renderSmall = () => {
+    const gs = $('#gs'), r = filtered(); setFe(r.err);
+    gs.innerHTML = gridHtml(st.t, sortRows(r.rows, st.sort), {sort: st.sort, hl: st.hl}); smallStatus();
+  };
+
+  /* ---------- the big table: a window of rows, jobs that scan the file ---------- */
+  const startJob = label => { const b = st.big, j = {label, pct: 0, note: '', dead: false, revert: null, set(p, note) { j.pct = p; j.note = note || ''; jobBar(); }}; b.job = j; b.msg = ''; jobBar(); return j; };
+  const endJob = j => { const b = st.big; if (b && b.job === j) b.job = null; jobBar(); };
+  const killJob = () => { const b = st.big, j = b && b.job; if (!j) return; j.dead = true; b.job = null; if (j.revert) j.revert(); b.msg = 'Cancelled. The previous result is still shown.'; jobBar(); };
+  const mkRevert = (prev, withFilter) => () => {
+    const b = st.big; b.base = prev.base; b.view = prev.view; b.applied = prev.applied; st.sort = prev.sort;
+    if (withFilter) { st.filter = prev.applied; fb(); }
+    head(); bigBody();
+  };
+  const renderWindow = () => {
+    const b = st.big, gs = $('#gs'), br = $('#br'), bb = $('#bb'); if (!b || !br || !bb) return;
+    const n = viewN(b.view);
+    if (!n) { bb.style.height = '70px'; br.style.height = 'auto'; br.innerHTML = '<div style="padding:24px;color:var(--t4)">No rows match.</div>'; setStatus('events · 0 rows'); return; }
+    const ch = gs.clientHeight, vis = Math.max(1, Math.ceil((ch - 40) / 24) + 1), total = n * 24, H = Math.min(total, CAP);
+    bb.style.height = H + 'px'; br.style.height = Math.min(vis, n) * 24 + 'px';
+    let start = total <= CAP ? Math.floor(gs.scrollTop / 24) : Math.round(gs.scrollTop / Math.max(1, 40 + H - ch) * (n - vis));
+    start = clamp(start, 0, Math.max(0, n - vis));
+    let h = ''; for (let k = start; k < Math.min(n, start + vis); k++) h += rowHtml('events', eventAt(viewAt(b.view, k)), k, {hl: st.hl, rnw: 76});
+    br.innerHTML = h;
+    setStatus(`events · rows ${fmtN(start + 1)}–${fmtN(Math.min(n, start + vis))} of ${fmtN(n)}${st.hl ? ' · 1 selected' : ''}`);
+  };
+  const scrollToPos = j => {
+    const gs = $('#gs'), b = st.big, n = viewN(b.view), ch = gs.clientHeight, vis = Math.ceil((ch - 40) / 24) + 1, total = n * 24, H = Math.min(total, CAP);
+    gs.scrollTop = total <= CAP ? Math.max(0, (j - 3) * 24) : Math.max(0, j - 3) / Math.max(1, n - vis) * Math.max(1, 40 + H - ch);
+    renderWindow();
+  };
+  const bigBody = () => {
+    const gs = $('#gs');
+    gs.innerHTML = `<div class="grid">${headHtml('events', {sort: st.sort, rnw: 76})}<div class="bb" id="bb"><div class="br" id="br"></div></div></div>`;
+    gs.scrollTop = 0; renderWindow();
+    if (st.hl && !st.big.applied && !st.sort) scrollToPos(+st.hl - 1);
+  };
+  /* sort the current set. id and created_at follow insertion order, so they only flip the direction. The other columns are bucketed: the indexed one
+     (customer_id) is instant, the unindexed one (kind) reads every row, with progress and Cancel. */
+  const derive = async revert => {
+    const b = st.big, s = st.sort, base = b.base;
+    if (!s || s.col === 'id' || s.col === 'created_at') { b.view = {...base, rev: !!s && s.dir === 'desc'}; return true; }
+    const byKind = s.col === 'kind', K = byKind ? 6 : 36, key = byKind ? i => KIND_RANK[kindOf(i)] : i => i % 36, n = viewN(base);
+    const slow = !T.events.cols.find(c => c.n === s.col).ix, j = slow ? startJob(`Sorting ${fmtN(n)} rows by ${s.col}`) : null;
+    if (j) j.revert = revert;
+    const counts = new Int32Array(K + 1), out = new Int32Array(n);
+    for (let a = 0; a < n; a += CH) { const e = Math.min(n, a + CH); for (let q = a; q < e; q++) counts[key(viewAt(base, q)) + 1]++; if (j) { j.set(.5 * e / n); await sleep(60); if (j.dead || st.big !== b) return false; } }
+    for (let k = 0; k < K; k++) counts[k + 1] += counts[k];
+    for (let a = 0; a < n; a += CH) { const e = Math.min(n, a + CH); for (let q = a; q < e; q++) { const i = viewAt(base, q); out[counts[key(i)]++] = i; } if (j) { j.set(.5 + .5 * e / n); await sleep(60); if (j.dead || st.big !== b) return false; } }
+    if (j) endJob(j);
+    b.view = {k: 'ids', ids: out, rev: s.dir === 'desc'}; return true;
+  };
+  const scan = async (test, revert) => {
+    const b = st.big, j = startJob(`Scanning ${fmtN(N_EV)} rows`); j.revert = revert; const out = new Int32Array(N_EV); let n = 0;
+    for (let a = 0; a < N_EV; a += CH) {
+      const e = Math.min(N_EV, a + CH); for (let i = a; i < e; i++) if (test(eventAt(i))) out[n++] = i;
+      b.view = {k: 'ids', ids: out.subarray(0, n)}; renderWindow();                       /* matches stream into the grid while the scan goes on */
+      j.set(e / N_EV, `${fmtN(n)} matches so far`); await sleep(60); if (j.dead || st.big !== b) return null;
+    }
+    endJob(j); return {k: 'ids', ids: out.slice(0, n)};
+  };
+  /* Enter runs the filter. Equality on the indexed id and customer_id and ranges on id are answered from the index (instant); anything else is a scan. */
+  const applyBig = async expr => {
+    const b = st.big; if (!b || b.job) return;
+    expr = expr.trim(); setFe('');
+    const c = compileFilter('events', expr); if (c.err) { setFe(c.err); return; }
+    const prev = {base: b.base, view: b.view, applied: b.applied, sort: st.sort}, revert = mkRevert(prev, true);
+    let nb, m;
+    if (!c.test) nb = allRows();
+    else if ((m = expr.match(/^customer_id\s*=\s*(\d+)$/i))) { const cid = +m[1]; nb = {k: 'ids', ids: cid >= 1 && cid <= 36 ? Int32Array.from({length: N_EV / 36}, (_, q) => cid - 1 + 36 * q) : new Int32Array(0)}; }
+    else if ((m = expr.match(/^id\s*(=|>=|>|<=|<)\s*(\d+)$/i))) {
+      const x = +m[2], o = m[1], lo = o === '=' ? x - 1 : o === '>' ? x : o === '>=' ? x - 1 : 0, hi = o === '=' ? x : o === '<' ? x - 1 : o === '<=' ? x : N_EV;
+      nb = {k: 'range', lo: clamp(lo, 0, N_EV), hi: clamp(Math.max(lo, hi), 0, N_EV)};
+    } else nb = await scan(c.test, revert);
+    if (!nb || st.big !== b) return;
+    b.base = nb; b.applied = expr;
+    const ok = await derive(revert); if (!ok || st.big !== b) return;
+    b.msg = ''; jobBar(); head(); bigBody();
+  };
+  const countAll = async () => {
+    const b = st.big; if (!b || b.job) return; const j = startJob('Counting rows in events'); j.revert = () => {};
+    for (let a = 0; a < N_EV; a += CH) { await sleep(55); if (j.dead || st.big !== b) return; j.set(Math.min(1, (a + CH) / N_EV), `${fmtN(Math.min(N_EV, a + CH))} rows`); }
+    endJob(j); st.counted = true; head(); refreshNav();
+  };
+
+  /* ---------- body ---------- */
+  const body = () => {
+    const gs = $('#gs'); drawPanel(); jobBar(); mapCtl = null;
+    if (st.t === OV) { if (st.ov === 'map') drawMap(); else gs.innerHTML = ovHtml(); setStatus(`${TABLES.length + 1} tables · ${VIEWS.length} view · ${kb(FILE)}`); return; }
+    if (st.sub === 'schema') {
+      const m = T[st.t], by = refsToA(st.t);
+      gs.innerHTML = `<div class="sch"><div><h3>${m.view ? 'View definition' : 'Definition'}</h3><pre class="sql">${sqlHtml(sqlOf(st.t))}</pre></div>
+        <div><h3>Columns</h3><table>${m.cols.map(c => `<tr><td>${c.n}</td><td>${c.t}</td><td>${[c.pk ? 'primary key' : '', c.nn && !c.pk ? 'not null' : '', c.uq ? 'unique' : ''].filter(Boolean).join(', ')}</td><td>${c.fk ? `→ <span class="lk" data-t="${c.fk[0]}">${c.fk[0]}.${c.fk[1]}</span>` : ''}</td></tr>`).join('')}</table></div>
+        ${m.idx.length ? `<div><h3>Indexes</h3><table>${m.idx.map(ix => `<tr><td>${ix.name}</td><td>${ix.cols.join(', ')}</td></tr>`).join('')}</table></div>` : ''}
+        ${by.length ? `<div><h3>Referenced by</h3><table>${by.map(e => `<tr><td><span class="lk" data-t="${e.from}">${e.from}</span>.${e.col}</td><td>${rowsLabel(e.from)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
+      setStatus(`${st.t} · structure`); return;
+    }
+    if (isBig()) { bigBody(); return; }
+    renderSmall();
+    if (st.hl) { const e = $('.gr.sel', gs); if (e) gs.scrollTop = Math.max(0, e.offsetTop - 80); }
+  };
+  const all = () => { head(); fb(); body(); };
+
+  /* ---------- navigation ---------- */
+  const snap = () => ({t: st.t, filter: st.filter, sort: st.sort, sub: st.sub, hl: st.hl, big: st.big});
+  const open = (t, o = {}) => {
+    if (o.push !== false) st.hist.push(snap());
+    killJob();
+    Object.assign(st, {t, filter: o.filter || '', sort: null, sub: 'data', hl: o.hl || null, big: T[t] && T[t].big ? newBig() : null});
+    if (o.close) st.panel = [];
+    viewBrowser(v);
+    if (st.big && st.filter) applyBig(st.filter);
+  };
+  const nav = t => { st.hist = []; open(t, {push: false, close: true}); };
+  const back = () => { const h = st.hist.pop(); if (!h) return; killJob(); Object.assign(st, h); viewBrowser(v); };
+  const clearFilter = () => {
+    st.filter = ''; fb(); head();
+    if (isBig()) { if (st.big.applied) applyBig(''); } else body();
+    const q = $('#fq'); if (q) q.focus();
+  };
+  const select = row => { $$('.gr.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel'); st.hl = row.dataset.k; };
+
+  $('#gs').addEventListener('scroll', () => { if (isBig() && st.big && st.sub === 'data') renderWindow(); });
+  w.addEventListener('click', e => {
+    if (e.target.closest('#jc')) { killJob(); return; }
+    if (e.target.closest('#jx')) { st.big.msg = ''; jobBar(); return; }
+    if (e.target.closest('#cnt')) { countAll(); return; }
+    if (e.target.closest('#gt')) { openPal(); return; }
+    const ri = e.target.closest('[data-ri]'); if (ri) { choose(items[+ri.dataset.ri]); return; }
+    if (e.target.id === 'pal') { closePal(); return; }
+    const ovb = e.target.closest('[data-ov]'); if (ovb) { st.ov = ovb.dataset.ov; head(); body(); return; }
+    /* record panel */
+    const pg = e.target.closest('[data-pgo]'); if (pg) { const [t, k] = pg.dataset.pgo.split(':'); st.panel.push({t, k}); drawPanel(); return; }
+    if (e.target.closest('[data-pb]')) { st.panel.pop(); drawPanel(); return; }
+    if (e.target.closest('[data-pclose]')) { st.panel = []; drawPanel(); return; }
+    const ps = e.target.closest('[data-pshow]'); if (ps) { const [t, k] = ps.dataset.pshow.split(':'); open(t, {hl: k}); return; }
+    const pa = e.target.closest('[data-pall]'); if (pa) { const [t, c, k] = pa.dataset.pall.split(':'); open(t, {filter: `${c} = ${k}`}); return; }
+    /* navigator, overview, table menu */
+    const t = e.target.closest('[data-t]'); if (t && !e.target.closest('.sch .lk')) { closePops(); if (e.target.closest('.ovw, .dg')) open(t.dataset.t, {close: true}); else nav(t.dataset.t); return; }
+    const lk = e.target.closest('.sch .lk'); if (lk) { open(lk.dataset.t, {push: false, close: true}); return; }
+    /* a key value peeks at the record it points to; the row it sits in is selected too, so Back in the panel returns to it */
+    const fk = e.target.closest('[data-fk]'); if (fk) { const [tt, id] = fk.dataset.fk.split(':'), row = fk.closest('.gr'); select(row); st.panel = [{t: st.t, k: row.dataset.k}, {t: tt, k: id}]; drawPanel(); return; }
+    const hc = e.target.closest('.hc');
+    if (hc) {
+      if (hc.disabled) return;
+      if (isBig()) {
+        const b = st.big; if (b.job) return;
+        const prev = {base: b.base, view: b.view, applied: b.applied, sort: st.sort}; st.sort = cycleSort(st.sort, hc.dataset.col); st.hl = null;
+        derive(mkRevert(prev, false)).then(ok => { if (ok && st.big === b) { b.msg = ''; jobBar(); bigBody(); } });
+        return;
+      }
+      st.sort = cycleSort(st.sort, hc.dataset.col); st.hl = null; body(); return;
+    }
+    const sg = e.target.closest('[data-s]'); if (sg) { st.sub = sg.dataset.s; all(); return; }
+    if (e.target.closest('#bk')) { back(); return; }
+    if (e.target.closest('#fx')) { clearFilter(); return; }
+    if (e.target.closest('#mb')) { const mm = $('#mm'), o = !mm.classList.contains('open'); closePops(); mm.classList.toggle('open', o); return; }
+    if (e.target.closest('#tsw')) { const mm = $('#tm'), o = !mm.classList.contains('open'); closePops(); mm.classList.toggle('open', o); return; }
+    const x = e.target.closest('[data-x]'); if (x) { closePops(); toast(x.dataset.x === 'sql' ? 'Copied the CREATE statement' : isBig() ? `Copied the first 10,000 of ${fmtN(viewN(st.big.view))} rows as TSV` : `Copied ${filtered().rows.length} rows as TSV`); return; }
+    const row = e.target.closest('.gr'); if (row && !e.target.closest('a')) { select(row); if (!T[st.t].view) { st.panel = [{t: st.t, k: row.dataset.k}]; drawPanel(); } setStatusSel(); }
+  });
+  const setStatusSel = () => { if (isBig()) renderWindow(); else smallStatus(); };
+  w.addEventListener('input', e => {
+    if (e.target.id !== 'fq') return;
+    st.filter = e.target.value; st.hl = null;
+    let msg = '', hint = false;
+    if (isBig()) { hint = st.filter.trim() !== st.big.applied; msg = hint ? 'Enter to run' : ''; }
+    else { head(); renderSmall(); msg = filtered().err || ''; }
+    const fx = $('#fx');
+    if (!!st.filter !== !!fx) { const i = $('#fq'), pos = i.selectionStart; fb(); $('#fq').focus(); $('#fq').setSelectionRange(pos, pos); }
+    setFe(msg, hint);
+  });
+  w.addEventListener('keydown', e => { if (e.target.id === 'fq' && e.key === 'Enter' && isBig()) { e.preventDefault(); applyBig(st.filter); } });
+  A = {key(e) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'f' && st.sub === 'data' && st.t !== OV) { $('#fq').focus(); $('#fq').select(); return true; }
+    if (mod && e.key.toLowerCase() === 'p') { openPal(); return true; }
+    if (e.altKey && e.key === 'ArrowLeft') { back(); return true; }
+    if (mapCtl && st.t === OV && st.ov === 'map') { if (e.key === '0') { mapCtl.fit(); return true; } if (e.key === '+' || e.key === '=') { mapCtl.zoom(1.2); return true; } if (e.key === '-') { mapCtl.zoom(1 / 1.2); return true; } }
+  }, esc() {
+    if ($('#pal').classList.contains('open')) { closePal(); return true; }
+    if (st.t === OV && st.ov === 'map' && st.sel) { st.sel = null; drawMap(); return true; }
+    if (document.activeElement === $('#fq') && st.filter) { clearFilter(); return true; }
+    if (st.big && st.big.job) { killJob(); return true; }
+    if (st.panel.length && st.t !== OV && st.sub === 'data') { st.panel = []; drawPanel(); return true; }
+  }};
+  all();
+}
+
+/* ================================================================ diagram geometry (Overview) */
+const W = 200, HEAD = 30, ROW = 20;
+const LAY = {events: {x: 20, y: 24}, customers: {x: 270, y: 24}, orders: {x: 520, y: 24}, order_items: {x: 770, y: 24}, products: {x: 770, y: 236}, categories: {x: 520, y: 290}, customer_revenue: {x: 270, y: 250}};
+const cardH = t => HEAD + T[t].cols.length * ROW + 8;
+const WORLD = {w: 990, h: 236 + cardH('products') + 30};
+function edgePath(e) {
+  const a = LAY[e.from], b = LAY[e.to], y1 = a.y + HEAD + e.fi * ROW + ROW / 2, y2 = b.y + HEAD + e.ti * ROW + ROW / 2;
+  let sx, ex, ds, de;
+  if (e.from === e.to) { sx = a.x + W; ex = sx; ds = de = 1; }
+  else if (a.x >= b.x + W + 20) { sx = a.x; ex = b.x + W; ds = -1; de = 1; }
+  else if (b.x >= a.x + W + 20) { sx = a.x + W; ex = b.x; ds = 1; de = -1; }
+  else { sx = a.x + W; ex = b.x + W; ds = de = 1; }
+  const d = e.from === e.to ? 44 : Math.max(26, Math.min(72, Math.abs(sx - ex) / 2 + (ds === de ? 34 : 0)));
+  return {d: `M${sx} ${y1} C${sx + ds * d} ${y1} ${ex + de * d} ${y2} ${ex} ${y2}`, sx, y1, ex, y2, de};
+}
+/* ================================================================ shell: the page around the window is prototype furniture */
+const STATES = {ok: 'Normal', wal: 'With WAL', bad: 'Not a database'};
+function drawChrome() {
+  $('#furn').innerHTML = `<span>Window</span><div class="seg" id="wseg"><button data-w="wide" class="${st.narrow ? '' : 'on'}">Wide</button><button data-w="narrow" class="${st.narrow ? 'on' : ''}">Split pane</button></div>
+    <span>File state</span><div class="seg" id="fseg">${Object.entries(STATES).map(([k, l]) => `<button data-f="${k}" class="${st.file === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
+function closePops() { $$('.menu.open').forEach(m => m.classList.remove('open')); }
+function render() {
+  const win = $('#win'); win.className = 'win' + (st.narrow ? ' narrow' : '');
+  const notice = st.file === 'wal' ? `<div class="notice">${icon('warn')}<span>Showing the database file only. <b style="color:var(--t1);font-weight:400">shop.sqlite-wal</b> sits next to it and holds newer changes that are not included.</span></div>` : '';
+  let content;
+  if (st.file === 'bad') content = `<div class="center"><div class="card"><svg class="i"><use href="#i-warn"/></svg><b>This file is not a SQLite database</b><span>It does not start with the “SQLite format 3” header. It may be encrypted (SQLCipher) or damaged.</span></div></div>`;
+  win.innerHTML = `<div class="tb"><div class="tab">${icon('db')}<span>shop.sqlite</span><span class="x">${icon('x')}</span></div></div><div class="body">${notice}<div class="view" id="view">${content || ''}</div></div><div class="st"><span id="stl"></span><span>SQLite database</span></div><div class="toast" id="toast"></div>`;
+  A = null; if (!content) viewBrowser($('#view'));
+  drawChrome();
+}
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input')) {
+    if (e.key === 'Escape' && A && A.esc && A.esc()) e.preventDefault();
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && A && A.key(e)) e.preventDefault();
+    return;
+  }
+  if (e.key === 'Escape') { if (A && A.esc && A.esc()) { e.preventDefault(); return; } closePops(); return; }
+  if (A && A.key(e)) e.preventDefault();
+});
+document.addEventListener('click', e => { if (!e.target.closest('.menu, #mb, #tsw')) closePops(); });
+$('#furn').addEventListener('click', e => {
+  const w = e.target.closest('[data-w]'); if (w) { st.narrow = w.dataset.w === 'narrow'; render(); return; }
+  const f = e.target.closest('[data-f]'); if (f) { st.file = f.dataset.f; render(); }
+});
+/* hash routes for screenshots, flags joined by dashes: overview map sel schema filter fk rec recfk custrec big bigrec pal narrow wal bad
+   for example #map-sel, #recfk, #bigrec-narrow, #pal */
+(function route() {
+  const f = location.hash.slice(1).split('-'); if (!f[0]) return;
+  if (f.includes('narrow')) st.narrow = true;
+  ['wal', 'bad'].forEach(s => { if (f.includes(s)) st.file = s; });
+  if (f.includes('overview')) st.t = OV;
+  if (f.includes('map')) { st.t = OV; st.ov = 'map'; }
+  if (f.includes('sel')) st.sel = 'orders';
+  if (f.includes('schema')) { st.t = 'orders'; st.sub = 'schema'; }
+  if (f.includes('filter')) { st.t = 'orders'; st.filter = "status = 'shipped' AND total > 100"; }
+  if (f.includes('fk')) { st.hist = [{t: 'orders', filter: '', sort: null, sub: 'data', hl: null}]; st.t = 'customers'; st.filter = 'id = ' + ROWS.orders[10].customer_id; st.hl = String(ROWS.orders[10].customer_id); }
+  if (f.includes('big')) { st.t = 'events'; st.big = newBig(); }
+  if (f.includes('rec')) { const o = ROWS.orders[10]; st.t = 'orders'; st.hl = String(o.id); st.panel = [{t: 'orders', k: String(o.id)}]; }
+  if (f.includes('recfk')) { const o = ROWS.orders[10]; st.t = 'orders'; st.hl = String(o.id); st.panel = [{t: 'orders', k: String(o.id)}, {t: 'customers', k: String(o.customer_id)}]; }
+  if (f.includes('bigrec')) { st.t = 'events'; st.big = newBig(); st.hl = '5'; st.panel = [{t: 'events', k: '5'}]; }
+  if (f.includes('custrec')) { st.t = 'customers'; st.hl = '5'; st.panel = [{t: 'customers', k: '5'}]; }
+})();
+render();
+if (location.hash.includes('pal')) { setTimeout(() => { const g = $('#gt'); g && g.click(); const q = $('#pq'); if (q) { q.value = 'o'; q.dispatchEvent(new Event('input')); } }, 40); }
+</script>
+</body>
+</html>

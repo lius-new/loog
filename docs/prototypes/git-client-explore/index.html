@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Git client explorations</title>
+<style>
+  /* Four structurally different answers to "what is a Git client?". Only the visual language of the
+     app is shared (Aura Dark palette, mono UI, 32px title bar, 24px status bar). The page around the
+     window is prototype furniture, not product UI. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --veil: rgba(212,212,216,.06);
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223; --warn: #fbbf24;
+    --add: #34d399; --mod: #eab308; --del: #f43f5e;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+  main { max-width: 1280px; margin: 0 auto; display: grid; gap: 18px; }
+  h1 { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p { margin: 0; color: var(--t2); max-width: 80ch; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs button { font: inherit; cursor: pointer; text-align: left; border: 1px solid var(--line); background: var(--side); color: var(--t2); border-radius: 8px; padding: 8px 14px; display: grid; gap: 1px; min-width: 190px; }
+  .tabs button b { color: var(--t1); font-weight: 600; }
+  .tabs button span { font-size: 12px; color: var(--t3); }
+  .tabs button.on { border-color: var(--accent); background: rgba(129,140,248,.10); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .tr ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+
+  /* ---------- window ---------- */
+  .win { min-width: 1120px; height: 720px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; }
+  :where(.win) button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :where(.win) input, :where(.win) textarea { font: inherit; color: var(--t1); }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 4px; white-space: nowrap; }
+  .btn:hover { background: var(--hover); }
+  .out { border: 1px solid var(--line); border-radius: 5px; height: 24px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; color: var(--t1); white-space: nowrap; }
+  .out:hover { background: var(--hover); }
+  .pri { height: 28px; padding: 0 16px; background: var(--accent); color: var(--on-accent); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 5px; white-space: nowrap; }
+  .pri:hover { background: #939cfa; }
+  .pri[disabled] { background: var(--hover); color: var(--t4); cursor: default; }
+  .mute { color: var(--t3); } .faint { color: var(--t4); } .acc { color: var(--accent); } .warn { color: var(--warn); }
+  .ins { color: var(--add); } .dels { color: var(--del); }
+  .kM { color: var(--mod); } .kA, .kU { color: var(--add); } .kD { color: var(--del); }
+  .ks { width: 10px; font-weight: 700; flex: none; text-align: center; }
+  .cb { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--t4); display: grid; place-items: center; flex: none; color: var(--on-accent); cursor: pointer; }
+  .cb svg { width: 11px; height: 11px; stroke-width: 2; opacity: 0; }
+  .cb.on, .cb.part { background: var(--accent); border-color: var(--accent); }
+  .cb.on svg, .cb.part svg { opacity: 1; }
+  .field { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 5px; background: var(--bg); border: 1px solid var(--line); color: var(--t3); }
+  .field:focus-within { border-color: var(--accent); }
+  .field input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; font-size: 12px; user-select: text; }
+  .field input::placeholder, textarea::placeholder { color: var(--t4); }
+  textarea.msg { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; font-size: 12px; line-height: 1.5; outline: 0; resize: none; user-select: text; }
+  textarea.msg:focus { border-color: var(--accent); }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 16px; padding: 0 6px; border-radius: 4px; font-size: 10.5px; background: var(--hover); color: var(--t2); border: 1px solid var(--line); white-space: nowrap; }
+  .chip.head { background: rgba(129,140,248,.22); border-color: transparent; color: var(--accent-soft); font-weight: 700; }
+  .chip.tag { color: var(--warn); border-color: rgba(251,191,36,.35); background: transparent; }
+  .chip svg { width: 10px; height: 10px; }
+
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .tb .l { padding-left: 6px; display: flex; align-items: center; gap: 10px; }
+  .tb .r { margin-left: auto; display: flex; height: 100%; align-items: center; }
+  .proj { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 3px; border-radius: 6px; font-weight: 600; background: rgba(129,140,248,.16); color: var(--accent-soft); }
+  .tile { width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font: 700 11px var(--mono); display: grid; place-items: center; }
+  .wc { width: 36px; height: 32px; display: grid; place-items: center; color: var(--t1); }
+  .wc svg { width: 11px; height: 11px; stroke-width: 1.1; }
+  .sb { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px 0 10px; gap: 12px; font-size: 11px; color: var(--t3); }
+  .sb .grow { margin-left: auto; display: flex; gap: 12px; }
+  .body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; background: var(--bg); }
+  .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; color: var(--t1); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+
+  /* ---- A: lanes ---- */
+  .a-head { flex: none; display: flex; padding-left: 64px; border-bottom: 1px solid var(--line); background: var(--side); height: 46px; }
+  .a-lane { width: 250px; flex: none; padding: 6px 12px 0 0; display: grid; gap: 3px; align-content: start; }
+  .a-lane .t { display: flex; align-items: center; gap: 6px; color: var(--t1); font-weight: 600; height: 20px; }
+  .a-lane .s { display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: 11px; height: 14px; }
+  .a-grid { position: relative; }
+  .a-grid svg.edges { position: absolute; inset: 0; pointer-events: none; }
+  .a-card { position: absolute; width: 214px; height: 48px; border-radius: 6px; padding: 5px 8px; display: grid; align-content: center; gap: 2px; cursor: pointer; border: 1px solid transparent; }
+  .a-card:hover { background: var(--veil); }
+  .a-card.sel { background: var(--sel); border-color: var(--line); }
+  .a-card .sj { color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-card .mt { display: flex; align-items: center; gap: 6px; color: var(--t4); font-size: 10.5px; white-space: nowrap; overflow: hidden; }
+  .a-card.wip { border: 1px dashed #3a3f4d; }
+  .a-card .un { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); position: absolute; right: 8px; top: 8px; }
+  .a-insp { position: absolute; width: 310px; z-index: 5; background: var(--side); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 12px; display: grid; gap: 9px; user-select: text; }
+  .a-insp h3 { margin: 0; font: 600 12.5px/1.4 var(--mono); color: var(--t1); }
+  .a-insp .row { display: flex; align-items: center; gap: 7px; height: 22px; }
+  .a-insp .row span.n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-insp .x { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; display: grid; place-items: center; color: var(--t3); border-radius: 4px; }
+  .a-insp .x:hover { background: var(--hover); }
+  .a-insp .acts { display: flex; gap: 8px; align-items: center; }
+
+  /* ---- B: stream ---- */
+  .b-map { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; background: var(--side); }
+  .b-map .bar { display: flex; gap: 3px; height: 14px; }
+  .b-map .seg { border-radius: 3px; background: #2a2e39; cursor: pointer; position: relative; overflow: hidden; min-width: 8px; }
+  .b-map .seg i { position: absolute; inset: 0; background: var(--accent); }
+  .b-map .seg.on { outline: 1.5px solid var(--t1); outline-offset: 1px; }
+  .b-map .cap { display: flex; gap: 14px; font-size: 11px; color: var(--t3); }
+  .b-wrap { flex: 1; min-height: 0; display: flex; }
+  .b-stream { flex: 1; min-width: 0; padding: 14px 18px 40px; display: flex; flex-direction: column; gap: 14px; }
+  .b-file { flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+  .b-fh { position: sticky; top: -14px; z-index: 2; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 12px; background: var(--side); border-bottom: 1px solid var(--line); }
+  .b-fh .p { color: var(--t1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-fh .r { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .b-hunk.on { box-shadow: inset 3px 0 0 var(--accent); }
+  .b-hh { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 12px; color: var(--t3); background: rgba(255,255,255,.02); }
+  .b-hh .r { margin-left: auto; font-size: 11px; color: var(--t4); }
+  .dl { display: flex; min-width: max-content; font-size: 12px; line-height: 19px; user-select: text; }
+  .dl i { font-style: normal; width: 40px; flex: none; text-align: right; padding-right: 8px; color: var(--t4); }
+  .dl b { width: 18px; flex: none; text-align: center; font-weight: 400; color: var(--t4); }
+  .dl code { white-space: pre; padding-right: 24px; color: var(--t2); font: inherit; }
+  .dl.add { background: rgba(52,211,153,.10); } .dl.add b { color: var(--add); } .dl.add code { color: var(--t1); }
+  .dl.del { background: rgba(244,63,94,.10); } .dl.del b { color: var(--del); } .dl.del code { color: var(--t1); }
+  .b-side { width: 300px; flex: none; border-left: 1px solid var(--line); background: var(--side); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .b-side .big { font: 600 26px/1.1 var(--sans); color: var(--t1); }
+  .b-side .big small { font: 400 12px var(--mono); color: var(--t3); margin-left: 6px; }
+  .meter { height: 4px; border-radius: 2px; background: #2a2e39; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .b-done { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+
+  /* ---- C: brief ---- */
+  .c-wrap { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; padding: 40px 20px 30px; }
+  .c-col { width: 600px; display: grid; gap: 22px; align-content: start; }
+  .c-sentence { font: 500 24px/1.35 var(--sans); color: var(--t1); letter-spacing: -.01em; }
+  .c-sentence em { font-style: normal; color: var(--accent-soft); }
+  .c-sentence s { text-decoration: none; color: var(--t3); }
+  .c-steps { display: grid; gap: 8px; }
+  .c-step { border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
+  .c-step.open { background: var(--bg); border-color: #333847; }
+  .c-sh { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px; cursor: pointer; }
+  .c-num { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--t4); display: grid; place-items: center; font-size: 11px; color: var(--t3); flex: none; }
+  .c-step.done .c-num { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .c-step.open .c-num { border-color: var(--accent); color: var(--accent-soft); }
+  .c-sh .t { color: var(--t1); font-size: 13px; }
+  .c-sh .s { margin-left: auto; color: var(--t3); }
+  .c-sb { padding: 2px 14px 14px 48px; display: grid; gap: 10px; }
+  .c-frow { display: flex; align-items: center; gap: 9px; height: 26px; }
+  .c-frow .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); }
+  .c-frow .d { margin-left: auto; font-size: 11px; }
+  .c-recent { display: grid; gap: 0; }
+  .c-recent .r { display: flex; gap: 12px; height: 24px; align-items: center; color: var(--t3); }
+  .c-recent .r span:first-child { color: var(--t4); width: 56px; }
+  .c-recent .r .sj { color: var(--t2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-foot { display: flex; align-items: center; gap: 8px; color: var(--t3); }
+  kbd { font: 10.5px var(--mono); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--t2); background: var(--side); }
+  .scrim { position: absolute; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: grid; place-items: start center; padding-top: 90px; }
+  .pal { width: 520px; background: var(--side); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 16px 50px rgba(0,0,0,.6); overflow: hidden; }
+  .pal .field { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; height: 40px; background: transparent; }
+  .pal .it { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 14px; width: 100%; color: var(--t1); }
+  .pal .it.on { background: var(--sel); }
+  .pal .it .k { margin-left: auto; color: var(--t4); font-size: 11px; }
+  .pal .cap { padding: 8px 14px 4px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--t4); }
+
+  /* ---- D: file lens ---- */
+  .d-wrap { flex: 1; min-height: 0; display: flex; }
+  .d-tree { width: 280px; flex: none; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; }
+  .d-dir { padding: 8px 12px 3px; color: var(--t4); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .d-f { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; cursor: pointer; }
+  .d-f:hover { background: var(--veil); }
+  .d-f.sel { background: var(--sel); color: var(--t1); }
+  .d-f .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-f .heat { margin-left: auto; display: flex; gap: 2px; align-items: center; }
+  .d-f .heat i { width: 3px; height: 10px; border-radius: 1px; background: #2f3441; }
+  .d-f .heat i.on { background: var(--accent); }
+  .d-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .d-top { flex: none; padding: 14px 20px 0; border-bottom: 1px solid var(--line); }
+  .d-top h3 { margin: 0 0 2px; font: 600 14px var(--mono); color: var(--t1); }
+  .d-rail { position: relative; height: 92px; margin: 6px 4px 0; }
+  .d-rail .line { position: absolute; left: 0; right: 0; top: 40px; height: 2px; background: #2a2e39; }
+  .d-mk { position: absolute; top: 0; width: 64px; margin-left: -32px; height: 92px; display: flex; flex-direction: column; align-items: center; cursor: pointer; color: var(--t3); }
+  .d-mk .dt { height: 36px; display: flex; align-items: flex-end; padding-bottom: 6px; font-size: 10.5px; color: var(--t4); white-space: nowrap; }
+  .d-mk .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 2px solid var(--t3); margin-top: 0; position: relative; z-index: 1; }
+  .d-mk:hover .dot { border-color: var(--t1); }
+  .d-mk.sel .dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 4px rgba(129,140,248,.2); }
+  .d-mk.wip .dot { border-style: dashed; }
+  .d-mk .h { margin-top: 10px; font-size: 10.5px; }
+  .d-mk.sel .h { color: var(--accent-soft); }
+  .d-info { display: flex; align-items: center; gap: 12px; height: 38px; }
+  .d-info .sj { color: var(--t1); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-diff { flex: 1; min-height: 0; padding: 6px 0 24px; }
+  .d-hh { height: 24px; display: flex; align-items: center; padding: 0 20px; color: var(--t3); background: rgba(255,255,255,.02); }
+  .nav2 { margin-left: auto; display: flex; gap: 2px; }
+  .empty { margin: auto; color: var(--t3); text-align: center; }
+  code .k { color: var(--accent); } code .s { color: #86efac; } code .c { color: var(--t4); } code .n { color: #fbbf24; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Loog Git client — four directions</h1>
+    <p>Each tab asks a different question: what is the main object a Git client shows? Same palette and chrome, different structure. All four share one live model (commits, branches, working tree), so commit or pull in one and switch tabs to see it carried over.</p>
+  </header>
+  <div class="tabs" id="tabs"></div>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <section class="tr" id="tr"></section>
+</main>
+
+<script>
+/* ======================= shared model ======================= */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const hex7 = () => Array.from({ length: 7 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+const now = () => 'Nov 29, ' + new Date().toTimeString().slice(0, 5);
+
+const C = [ // newest first; col = lane column used by concept A (0 main, 1 origin, 2 feat/worktrees, 3 fix/status-bar)
+  { id: 'e4f1a90', p: ['d3b8c71'], col: 0, s: 'wip: tidy history header spacing', a: 'lius-new', d: 'Nov 29, 10:42', f: [['M', 'src/ui/git/workbench.rs']], b: '' },
+  { id: 'a91c0be', p: ['b5d2f19'], col: 1, s: 'fix(git): keep scroll position when switching to Commits', a: 'Mira Chen', d: 'Nov 29, 09:58', f: [['M', 'src/ui/git/workbench.rs'], ['M', 'src/app/chrome.rs']], b: 'Switching the bottom panel to Terminal and back reset the history list to the top.' },
+  { id: 'b5d2f19', p: ['d3b8c71'], col: 1, s: 'chore(deps): update gpui and tree-sitter', a: 'Dev Patel', d: 'Nov 29, 09:12', f: [['M', 'Cargo.toml'], ['M', 'Cargo.lock']], b: '' },
+  { id: '7c19d42', p: ['2e5a8b0'], col: 3, s: 'fix(status): align Problems counts with the gear', a: 'lius-new', d: 'Nov 28, 21:30', f: [['M', 'src/ui/statusbar.rs']], b: '' },
+  { id: 'd3b8c71', p: ['c6a0e35', '91f7b2d'], col: 0, s: "Merge branch 'feat/worktrees'", a: 'lius-new', d: 'Nov 28, 18:04', f: [['A', 'src/ui/git/worktree_dialog.rs'], ['M', 'src/ui/git/branch_picker.rs'], ['M', 'docs/git.md']], b: '' },
+  { id: '91f7b2d', p: ['5ae3d08'], col: 2, s: 'feat(git): New Worktree dialog', a: 'Mira Chen', d: 'Nov 28, 17:20', f: [['A', 'src/ui/git/worktree_dialog.rs'], ['M', 'src/ui/git/branch_picker.rs']], b: '' },
+  { id: 'c6a0e35', p: ['a3e6f14'], col: 0, s: 'feat(editor): breadcrumb overflow menu', a: 'Dev Patel', d: 'Nov 28, 15:45', f: [['M', 'src/ui/editor/breadcrumb.rs'], ['M', 'src/ui/titlebar.rs']], b: '' },
+  { id: '5ae3d08', p: ['a3e6f14'], col: 2, s: 'feat(git): list worktrees in the branch picker', a: 'Mira Chen', d: 'Nov 28, 14:10', f: [['M', 'src/ui/git/branch_picker.rs'], ['M', 'src/ui/git/workbench.rs'], ['M', 'docs/git.md']], b: '' },
+  { id: '2e5a8b0', p: ['a3e6f14'], col: 3, s: 'refactor(statusbar): split leading controls', a: 'lius-new', d: 'Nov 27, 16:20', f: [['M', 'src/ui/statusbar.rs'], ['A', 'src/ui/git/badge.rs']], b: '' },
+  { id: 'a3e6f14', p: ['f08d213'], col: 0, s: 'chore(release): v0.9.1', a: 'lius-new', d: 'Nov 26, 11:00', f: [['M', 'Cargo.toml'], ['M', 'CHANGELOG.md']], b: '' },
+  { id: 'f08d213', p: ['b27c6e8'], col: 0, s: 'fix(terminal): restore sessions after restart', a: 'Dev Patel', d: 'Nov 24, 19:35', f: [['M', 'src/terminal/session.rs'], ['M', 'src/ui/git/workbench.rs']], b: '' },
+  { id: 'b27c6e8', p: ['64d90ac'], col: 0, s: 'feat(search): include ignored files option', a: 'Mira Chen', d: 'Nov 22, 10:12', f: [['M', 'src/search/query.rs'], ['M', 'docs/search.md']], b: '' },
+  { id: '64d90ac', p: ['1fd7a39'], col: 0, s: 'docs: describe the Commits panel', a: 'lius-new', d: 'Nov 20, 17:48', f: [['M', 'docs/git.md']], b: '' },
+  { id: '1fd7a39', p: [], col: 0, s: 'chore: initial commit', a: 'lius-new', d: 'Nov 18, 09:00', f: [['A', 'Cargo.toml'], ['A', 'src/main.rs'], ['A', 'src/ui/git/workbench.rs']], b: '' }
+];
+const R = { 'main': 'e4f1a90', 'feat/worktrees': '91f7b2d', 'fix/status-bar': '7c19d42' };
+const RR = { 'origin/main': 'a91c0be' };
+const T = { 'v0.9.1': 'a3e6f14', 'v0.9.0': '64d90ac' };
+const UP = { 'main': 'origin/main' };
+let HEAD = 'main';
+const byId = id => C.find(c => c.id === id);
+function reach(id) { const o = new Set(), t = [id]; while (t.length) { const i = t.pop(); if (!i || o.has(i)) continue; o.add(i); const c = byId(i); if (c) t.push(...c.p); } return o; }
+function sync() {
+  const up = UP[HEAD]; if (!up) return { ahead: 0, behind: 0, up: null };
+  const a = reach(R[HEAD]), b = reach(RR[up]); let ahead = 0, behind = 0;
+  a.forEach(i => { if (!b.has(i)) ahead++; }); b.forEach(i => { if (!a.has(i)) behind++; });
+  return { ahead, behind, up };
+}
+const unpushed = () => { const up = UP[HEAD]; if (!up) return new Set(); const b = reach(RR[up]), s = new Set(); reach(R[HEAD]).forEach(i => { if (!b.has(i)) s.add(i); }); return s; };
+
+/* diffs */
+const DIFFS = {
+  'src/ui/git/workbench.rs': [
+    { h: '@@ -248,7 +248,9 @@ fn render_body(', a: 248, b: 248, l: [' let header = history_toolbar(rect, state.clone());', '-let top = HEADER_HEIGHT;', '+// Keep the list below the header rule so the first row is not clipped.', '+let top = HEADER_HEIGHT + 1.0;', ' let list = rows(rect, top, &commits);', ' let detail = detail_pane(rect, &selected);', '+let scroll = state.history_scroll();', ' panel(rect, "history").child(header).child(list)'] },
+    { h: '@@ -681,6 +683,6 @@ fn columns_header(', a: 681, b: 683, l: [' fn columns_header(rect: UiRect) -> Element {', '     let cols = [("", 0.0), ("Message", 1.0), ("Author", 110.0)];', '-    let date = ("Date", 96.0);', '+    let date = ("Date", 112.0);', '     header_row(rect, cols, date)', ' }'] }],
+  'src/ui/titlebar.rs': [
+    { h: '@@ -40,9 +40,10 @@ pub fn render(', a: 40, b: 40, l: [' pub fn render(rect: UiRect, state: TitleBinding) -> Element {', '     let mut bar = panel(rect, "titlebar");', '-    bar = bar.child(git_controls(rect, &state));', '+    bar = bar.child(project_button(rect, &state));', '+    bar = bar.child(path_segments(rect, &state));', '     bar = bar.child(window_controls(rect));', '     bar', ' }'] }],
+  'src/app/action_menu.rs': [
+    { h: '@@ -12,6 +12,10 @@ impl ActionMenu {', a: 12, b: 12, l: [' impl ActionMenu {', '     pub fn project(&self) -> Menu {', '         let mut items = self.recent_items();', '+        items.push(Item::separator());', '+        items.push(Item::new("Open Folder…", Command::OpenFolder));', '+        items.push(Item::new("Add Folder to Workspace…", Command::AddFolder));', '         Menu::new(items)', '     }'] },
+    { h: '@@ -58,4 +62,5 @@ impl ActionMenu {', a: 58, b: 62, l: [' fn manage(&self) -> Menu {', '-    Menu::new(vec![settings(), extensions()])', '+    Menu::new(vec![settings(), extensions(), shortcuts()])', ' }', ' '] }]
+};
+const stem = p => p.split('/').pop().replace(/\.[^.]+$/, '');
+function hunksFor(p, k, seed) {
+  if (!seed && DIFFS[p]) return JSON.parse(JSON.stringify(DIFFS[p]));
+  const n = stem(p), ext = p.split('.').pop(), s = seed || 0, st = 10 + s % 70;
+  if (k === 'A' || k === 'U') {
+    const body = ext === 'rs' ? ['+//! ' + n.replace(/_/g, ' ') + '.', '+', '+use crate::ui::*;', '+', '+pub fn render(rect: UiRect) -> Element {', '+    panel(rect, "' + n + '")', '+}'] : ext === 'html' ? ['+<!doctype html>', '+<title>Loog Git client explorations</title>', '+<body></body>'] : ['+# ' + n, '+', '+Initial content.'];
+    return [{ h: '@@ -0,0 +1,' + body.length + ' @@', a: 0, b: 1, l: body }];
+  }
+  if (k === 'D') { const body = ['-//! ' + n.replace(/_/g, ' ') + '.', '-', '-use crate::ui::*;', '-', '-pub fn render(rect: UiRect) -> Element {', '-    panel(rect, "' + n + '")', '-}']; return [{ h: '@@ -1,' + body.length + ' +0,0 @@', a: 1, b: 0, l: body }]; }
+  if (ext === 'toml') return [{ h: `@@ -${st},5 +${st},5 @@ [dependencies]`, a: st, b: st, l: [' serde = "1"', '-gpui = "0.2.' + (s % 4) + '"', '+gpui = "0.2.' + (s % 4 + 1) + '"', ' tree-sitter = "0.24"', ' regex = "1"'] }];
+  if (ext === 'lock') return [{ h: `@@ -${st * 20},7 +${st * 20},7 @@`, a: st * 20, b: st * 20, l: [' [[package]]', ' name = "gpui"', '-version = "0.2.1"', '+version = "0.2.2"', ' checksum = "9f3c…"'] }];
+  if (ext === 'md') return [{ h: `@@ -${st},6 +${st},7 @@`, a: st, b: st, l: [' Commit is disabled when the message or staged changes are missing,', ' conflicts remain, or Git is busy.', '+A repository with no changes says **Working tree clean.**', ' ', ' ## Git panel'] }];
+  return [{ h: `@@ -${st},7 +${st},8 @@ pub fn render(`, a: st, b: st, l: [' pub fn render(rect: UiRect, state: Binding) -> Element {', `-    let gap = ${4 + s % 5}.0;`, '+    let gap = theme::GAP;', '+    let rule = theme::rule();', '     let rows = build_rows(rect, gap);', '     panel(rect, "' + n + '").children(rows)', ' }'] }];
+}
+const seedOf = id => parseInt(id.slice(0, 4), 16) % 997;
+const statOf = hs => { let a = 0, d = 0; hs.forEach(h => h.l.forEach(x => { if (x[0] === '+') a++; else if (x[0] === '-') d++; })); return [a, d]; };
+
+/* working tree: each hunk has an `on` flag (staged). Partial staging is a per-hunk state. */
+let W = [];
+function addWork(p, k, staged) { W.push({ p, k, h: hunksFor(p, k, 0).map(h => ({ ...h, on: staged })) }); }
+addWork('src/app/action_menu.rs', 'M', true);
+addWork('src/ui/git/clone_progress.rs', 'A', true);
+addWork('src/ui/git/workbench.rs', 'M', false); W[2].h[0].on = true;
+addWork('src/ui/titlebar.rs', 'M', false);
+addWork('src/ui/git/tag_card.rs', 'D', false);
+const fstate = f => f.h.every(h => h.on) ? 'on' : f.h.some(h => h.on) ? 'part' : '';
+const fstat = f => statOf(f.h);
+const stagedFiles = () => W.filter(f => f.h.some(h => h.on));
+const totalHunks = () => W.reduce((n, f) => n + f.h.length, 0);
+const stagedHunks = () => W.reduce((n, f) => n + f.h.filter(h => h.on).length, 0);
+function toggleFile(p) { const f = W.find(x => x.p === p); const on = fstate(f) !== 'on'; f.h.forEach(h => h.on = on); }
+function commitIt(msg, amend) {
+  const sf = stagedFiles(); if (!sf.length || !msg.trim()) return null;
+  const lines = msg.trim().split('\n'), files = sf.map(f => [f.k, f.p]);
+  const id = hex7(), col = { main: 0, 'feat/worktrees': 2, 'fix/status-bar': 3 }[HEAD] ?? 0;
+  C.unshift({ id, p: [R[HEAD]], col, s: lines[0], a: 'lius-new', d: now(), f: files, b: lines.slice(1).join('\n').trim() });
+  R[HEAD] = id;
+  W.forEach(f => { f.h = f.h.filter(h => !h.on); });
+  W = W.filter(f => f.h.length);
+  return id;
+}
+function pullIt() {
+  const c = sync(); if (!c.behind) return null;
+  const remote = RR[c.up];
+  if (!c.ahead) { R[HEAD] = remote; return 'Fast-forwarded ' + HEAD; }
+  const mine = reach(R[HEAD]), files = [];
+  reach(remote).forEach(i => { if (!mine.has(i)) byId(i).f.forEach(x => { if (!files.some(y => y[1] === x[1])) files.push(x); }); });
+  const id = hex7();
+  C.unshift({ id, p: [R[HEAD], remote], col: 0, s: `Merge branch '${HEAD}' of origin`, a: 'lius-new', d: now(), f: files, b: '' });
+  R[HEAD] = id; return 'Pulled ' + plural(c.behind, 'commit') + ' and merged';
+}
+function pushIt() { const c = sync(); if (!c.ahead) return null; RR[c.up] = R[HEAD]; return 'Pushed ' + plural(c.ahead, 'commit'); }
+
+/* ======================= shared UI bits ======================= */
+const I = {
+  branch: '<circle cx="4.5" cy="3.5" r="1.4"/><circle cx="4.5" cy="12.5" r="1.4"/><circle cx="11.5" cy="5.5" r="1.4"/><path d="M4.5 4.9v6.2M11.5 6.9c0 2.6-3 2.4-7 4"/>',
+  up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>', chev: '<path d="m4 6 4 4 4-4"/>', chevr: '<path d="m6 4 4 4-4 4"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>', check: '<path d="m3.5 8.5 3 3 6-7"/>', dash: '<path d="M4 8h8"/>', x: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>', tag: '<path d="M2.5 2.5h5l6 6-5 5-6-6z"/><circle cx="5.2" cy="5.2" r=".7"/>',
+  stash: '<path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3"/>', folder: '<path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/>', cmd: '<path d="m3 4.5 3.5 3.5L3 11.5M8 12h5"/>',
+  left: '<path d="M10 3 5 8l5 5"/>', right: '<path d="m6 3 5 5-5 5"/>', gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/>',
+  min: '<path d="M1 5.5h10"/>', max: '<rect x="1.5" y="1.5" width="8" height="8"/>', cls: '<path d="m1.5 1.5 8 8M9.5 1.5l-8 8"/>'
+};
+const ic = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 16 16">${I[k]}</svg>`;
+const wc = k => `<span class="wc"><svg class="i" viewBox="0 0 12 12">${I[k]}</svg></span>`;
+const cb = (st, attrs) => `<span class="cb ${st}" ${attrs}>${ic(st === 'part' ? 'dash' : 'check')}</span>`;
+const LC = ['#818cf8', '#34d399', '#fbbf24', '#f472b6', '#38bdf8', '#fb923c'];
+function codeHtml(t, ext) {
+  let h = esc(t); if (ext !== 'rs') return h;
+  h = h.replace(/(\/\/.*$)/, '<span class="c">$1</span>');
+  if (h.indexOf('class="c"') < 0) h = h.replace(/(&quot;[^&]*?&quot;)/g, '<span class="s">$1</span>').replace(/\b(fn|let|mut|pub|use|impl|struct|self|for|in|if|else|match|const)\b/g, '<span class="k">$1</span>').replace(/\b(\d+(\.\d+)?)\b/g, '<span class="n">$1</span>');
+  return h;
+}
+function diffLines(h, ext) {
+  let n1 = h.a, n2 = h.b;
+  return h.l.map(x => { const t = x[0], tx = x.slice(1), l1 = t === '+' ? '' : n1++, l2 = t === '-' ? '' : n2++;
+    return `<div class="dl ${t === '+' ? 'add' : t === '-' ? 'del' : ''}"><i>${l1}</i><i>${l2}</i><b>${t === ' ' ? '' : t}</b><code>${codeHtml(tx, ext)}</code></div>`; }).join('');
+}
+let toastTimer;
+function toast(t) { S.toast = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; const e = document.querySelector('.toast'); if (e) e.remove(); }, 3200); const e = document.querySelector('.toast'); if (e) e.textContent = t; else document.querySelector('.body').insertAdjacentHTML('beforeend', `<div class="toast">${esc(t)}</div>`); }
+
+/* ======================= A · Lanes ======================= */
+const LANES = [['main', 'main'], ['origin/main', 'origin/main'], ['feat/worktrees', 'feat/worktrees'], ['fix/status-bar', 'fix/status-bar']];
+const AX0 = 64, ACW = 250, APITCH = 58, ATOP = 12;
+function bodyA() {
+  const sy = sync(), un = unpushed();
+  const cx = col => AX0 + col * ACW + 10;
+  /* Rows are packed per day: commits of one day in different lanes share a row when no parent link forbids it. */
+  const pos = {}, days = []; let y = ATOP, wipY = null;
+  if (W.length) { wipY = y + 28; y += APITCH; }
+  const groups = []; C.forEach(c => { const d = c.d.split(',')[0]; if (!groups.length || groups[groups.length - 1].d !== d) groups.push({ d, cs: [] }); groups[groups.length - 1].cs.push(c); });
+  groups.forEach(g => {
+    const rowOf = {}, last = {}; let maxr = 0;
+    g.cs.forEach(c => {
+      let r = last[c.col] === undefined ? 0 : last[c.col] + 1;
+      C.filter(x => x.p.includes(c.id) && rowOf[x.id] !== undefined).forEach(x => { r = Math.max(r, rowOf[x.id] + 1); });
+      rowOf[c.id] = r; last[c.col] = r; maxr = Math.max(maxr, r);
+      pos[c.id] = y + r * APITCH + 28;
+    });
+    days.push({ d: g.d, y: y + 28 });
+    y += (maxr + 1) * APITCH + 12;
+  });
+  const gridH = y + ATOP, gridW = AX0 + 4 * ACW + 40;
+  let edges = '', cards = '', dots = '';
+  const R0 = 9;
+  if (wipY !== null) edges += `<path d="M${cx(0)} ${wipY}V${pos[C[0].id]}" stroke="#3a3f4d" stroke-width="1.5" stroke-dasharray="3 3" fill="none"/>`;
+  C.forEach(c => {
+    c.p.forEach(pid => {
+      const p = byId(pid); if (!p) return;
+      const xc = cx(c.col), yc = pos[c.id], xp = cx(p.col), yp = pos[pid];
+      if (c.col === p.col) edges += `<path d="M${xc} ${yc}V${yp}" stroke="${LC[c.col]}" stroke-width="1.5" fill="none"/>`;
+      else if (c.col > p.col) edges += `<path d="M${xc} ${yc}V${yp - R0}Q${xc} ${yp} ${xc - R0} ${yp}H${xp}" stroke="${LC[c.col]}" stroke-width="1.5" fill="none"/>`;
+      else edges += `<path d="M${xp} ${yp}V${yc + R0}Q${xp} ${yc} ${xp - R0} ${yc}H${xc}" stroke="${LC[p.col]}" stroke-width="1.5" fill="none"/>`;
+    });
+  });
+  if (wipY !== null) {
+    const [a, d] = W.reduce((s, f) => { const t = fstat(f); return [s[0] + t[0], s[1] + t[1]]; }, [0, 0]);
+    dots += `<circle cx="${cx(0)}" cy="${wipY}" r="4" style="fill:var(--bg)" stroke="#6b7080" stroke-width="1.5" stroke-dasharray="2 2"/>`;
+    cards += `<div class="a-card wip ${S.a.sel === 'wip' ? 'sel' : ''}" data-a="asel" data-v="wip" style="left:${cx(0) + 16}px;top:${wipY - 24}px"><span class="sj">Working tree</span><span class="mt">${plural(W.length, 'change')} · <span class="ins">+${a}</span> <span class="dels">−${d}</span> · ${stagedHunks()}/${totalHunks()} staged</span></div>`;
+  }
+  C.forEach(c => {
+    const yy = pos[c.id], col = LC[c.col], x = cx(c.col);
+    if (c.id === R[HEAD]) dots += `<circle cx="${x}" cy="${yy}" r="7" fill="none" stroke="${col}" stroke-width="1"/>`;
+    dots += c.p.length > 1 ? `<circle cx="${x}" cy="${yy}" r="3.6" style="fill:var(--bg)" stroke="${col}" stroke-width="2"/>` : `<circle cx="${x}" cy="${yy}" r="4" fill="${col}"/>`;
+    const chips = (c.id === R[HEAD] ? '<span class="chip head">HEAD</span>' : '') + Object.keys(T).filter(n => T[n] === c.id).map(n => `<span class="chip tag">${ic('tag')}${n}</span>`).join('');
+    cards += `<div class="a-card ${S.a.sel === c.id ? 'sel' : ''}" data-a="asel" data-v="${c.id}" style="left:${x + 16}px;top:${yy - 24}px">${un.has(c.id) ? '<i class="un" title="Not pushed"></i>' : ''}<span class="sj">${esc(c.s)}</span><span class="mt">${c.id} · ${esc(c.a)} ${chips}</span></div>`;
+  });
+  const dayLabels = days.map(d => `<span style="position:absolute;left:10px;top:${d.y - 7}px;font-size:10.5px;color:var(--t4)">${esc(d.d)}</span>`).join('');
+  /* lane headers */
+  const hs = (i) => {
+    const n = LANES[i][0];
+    if (i === 0) return `<div class="t">${ic('branch', 'acc')}main${sy.ahead ? `<button class="out" style="height:20px;margin-left:auto" data-a="push">${ic('up')}Push ${sy.ahead}</button>` : ''}</div><div class="s">${sy.ahead ? plural(sy.ahead, 'commit') + ' not pushed' : 'in sync with origin'}</div>`;
+    if (i === 1) return `<div class="t">${ic('branch')}origin/main${sy.behind ? `<button class="out" style="height:20px;margin-left:auto" data-a="pull">${ic('down')}Pull ${sy.behind}</button>` : ''}</div><div class="s">${sy.behind ? plural(sy.behind, 'commit') + ' to pull' : 'nothing to pull'}</div>`;
+    if (i === 2) return `<div class="t">${ic('branch')}${n}</div><div class="s">merged · has a worktree</div>`;
+    return `<div class="t">${ic('branch')}${n}</div><div class="s">${plural(2, 'commit')} ahead of main</div>`;
+  };
+  /* inspector */
+  let insp = '';
+  const sel = S.a.sel;
+  if (sel) {
+    const yy0 = sel === 'wip' ? wipY : pos[sel];
+    if (yy0 !== undefined && yy0 !== null) {
+      const c = sel === 'wip' ? null : byId(sel), col = sel === 'wip' ? 0 : c.col, left0 = cx(col) + 16;
+      let left = left0 + 214 + 12; if (left + 310 > gridW) left = left0 - 322;
+      const top = Math.max(8, yy0 - 30);
+      let inner;
+      if (sel === 'wip') {
+        const why = !stagedFiles().length ? 'Stage something first' : !S.a.msg.trim() ? 'Write a message' : '';
+        inner = `<h3>Working tree</h3>${W.map(f => `<div class="row">${cb(fstate(f), `data-a="atog" data-v="${esc(f.p)}"`)}<span class="ks k${f.k}">${f.k}</span><span class="n k${f.k}">${esc(f.p.split('/').pop())}</span></div>`).join('')}
+          <textarea class="msg" id="amsg" rows="3" placeholder="Message" spellcheck="false">${esc(S.a.msg)}</textarea>
+          <div class="acts"><span class="faint" id="awhy">${why}</span><button class="pri" style="margin-left:auto" id="acommit" data-a="acommit" ${why ? 'disabled' : ''}>Commit</button></div>`;
+      } else {
+        inner = `<h3>${esc(c.s)}</h3><div class="mute">${c.id} · ${esc(c.a)} · ${esc(c.d)}</div>${c.b ? `<div style="color:var(--t2);line-height:1.5">${esc(c.b)}</div>` : ''}
+          ${c.f.map(([k, p]) => `<div class="row"><span class="ks k${k}">${k}</span><span class="n" title="${esc(p)}">${esc(p)}</span></div>`).join('')}
+          <div class="acts"><button class="out" data-a="atoast" data-v="Branch from ${c.id}…">Branch from here</button><button class="out" data-a="atoast" data-v="Copied ${c.id}">Copy hash</button></div>`;
+      }
+      insp = `<div class="a-insp" style="left:${left}px;top:${top}px"><button class="x" data-a="aclose">${ic('x')}</button>${inner}</div>`;
+    }
+  }
+  return `<div class="a-head">${LANES.map((l, i) => `<div class="a-lane">${hs(i)}</div>`).join('')}</div>
+    <div class="scroll" data-keep="a" style="flex:1;min-height:0"><div class="a-grid" style="height:${gridH}px;width:${gridW}px"><svg class="edges" width="${gridW}" height="${gridH}">${edges}${dots}</svg>${dayLabels}${cards}${insp}</div></div>`;
+}
+
+/* ======================= B · Stream ======================= */
+function bodyB() {
+  const sf = stagedFiles(), sh = stagedHunks(), th = totalHunks();
+  const size = f => Math.max(2, fstat(f)[0] + fstat(f)[1]);
+  const map = W.length ? `<div class="b-map"><div class="bar">${W.map(f => { const n = f.h.filter(h => h.on).length; return `<div class="seg ${S.b.focus === f.p ? 'on' : ''}" style="flex:${size(f)} 1 0" data-a="bjump" data-v="${esc(f.p)}" title="${esc(f.p)}"><i style="width:${n / f.h.length * 100}%"></i></div>`; }).join('')}</div>
+      <div class="cap"><span>Change map — one segment per file, width is size, fill is what will be committed</span></div></div>` : '';
+  const files = W.map(f => {
+    const [a, d] = fstat(f), ext = f.p.split('.').pop();
+    return `<div class="b-file" id="bf-${esc(f.p)}"><div class="b-fh">${cb(fstate(f), `data-a="btogf" data-v="${esc(f.p)}"`)}<span class="ks k${f.k}">${f.k}</span><span class="p">${esc(f.p)}</span>
+      <span class="r"><span><span class="ins">+${a}</span> <span class="dels">−${d}</span></span></span></div>
+      ${f.h.map((h, i) => `<div class="b-hunk ${h.on ? 'on' : ''}"><div class="b-hh">${cb(h.on ? 'on' : '', `data-a="btogh" data-v="${esc(f.p)}|${i}"`)}<span>${esc(h.h)}</span><span class="r">${h.on ? 'will be committed' : 'left out'}</span></div>${diffLines(h, ext)}</div>`).join('')}</div>`;
+  }).join('') || `<div class="empty" style="margin-top:120px">Working tree clean.<br><span class="faint">Nothing to review.</span></div>`;
+  const sy = sync(), why = !sf.length ? 'Check at least one hunk' : !S.b.msg.trim() ? 'Write a message' : '';
+  const side = S.b.done ? `<div class="b-done"><div style="color:var(--t1)">${ic('check', 'ins')} Committed <b>${S.b.done}</b></div><div class="mute">${sy.ahead ? plural(sy.ahead, 'commit') + ' ahead of origin.' : 'In sync with origin.'}</div>${sy.ahead ? `<button class="out" data-a="push">${ic('up')}Push ${sy.ahead}</button>` : ''}<button class="btn faint" data-a="bdone">Dismiss</button></div>` : '';
+  return `${map}<div class="b-wrap"><div class="b-stream scroll" data-keep="b">${files}</div>
+    <aside class="b-side"><div class="mute" style="letter-spacing:.06em;font-size:10px;text-transform:uppercase">Will be committed</div>
+      <div class="big">${sh}<small>of ${th} hunks · ${plural(sf.length, 'file')}</small></div><div class="meter"><i style="width:${th ? sh / th * 100 : 0}%"></i></div>
+      <div style="display:flex;gap:6px"><button class="btn mute" data-a="ball">Check all</button><button class="btn mute" data-a="bnone">Clear</button></div>
+      <textarea class="msg" id="bmsg" rows="5" placeholder="Describe the change" spellcheck="false">${esc(S.b.msg)}</textarea>
+      <div style="display:flex;align-items:center;gap:8px"><span class="faint" id="bwhy">${why}</span><button class="pri" style="margin-left:auto" id="bcommit" data-a="bcommit" ${why ? 'disabled' : ''}>Commit</button></div>${side}</aside></div>`;
+}
+
+/* ======================= C · Brief ======================= */
+const CMDS = [['Commit staged changes', 'commit', 'Ctrl+Enter'], ['Stage all changes', 'stage', ''], ['Pull and merge', 'pull', ''], ['Push', 'push', ''], ['Create branch…', 'x', ''], ['Switch branch…', 'x', ''], ['Stash changes', 'x', ''], ['Apply latest stash', 'x', ''], ['Create tag at HEAD…', 'x', ''], ['Amend last commit', 'x', ''], ['Undo last commit (keep changes)', 'x', ''], ['Show history', 'x', ''], ['Open worktree…', 'x', ''], ['Fetch origin', 'x', '']];
+function bodyC() {
+  const sy = sync(), sf = stagedFiles(), c = S.c;
+  const [a, d] = W.reduce((s, f) => { const t = fstat(f); return [s[0] + t[0], s[1] + t[1]]; }, [0, 0]);
+  const parts = [];
+  parts.push(W.length ? `<em>${plural(W.length, 'file')}</em> changed` : `<s>No changes</s>`);
+  parts.push(sy.ahead ? `<em>${plural(sy.ahead, 'commit')}</em> not shared yet` : '');
+  parts.push(sy.behind ? `<em>${plural(sy.behind, 'commit')}</em> waiting on origin` : '');
+  const sentence = (!W.length && !sy.ahead && !sy.behind) ? 'Everything is committed and shared. <s>You’re up to date.</s>' : parts.filter(Boolean).join(', ') + '.';
+  const stepDone = [!W.length || (sf.length && c.cont1), !W.length && !c.pending, !sy.ahead && !sy.behind];
+  const step = (n, title, sum, body) => { const open = c.open === n, done = stepDone[n - 1] && !open; return `<div class="c-step ${open ? 'open' : ''} ${done ? 'done' : ''}"><div class="c-sh" data-a="copen" data-v="${n}"><span class="c-num">${done ? ic('check') : n}</span><span class="t">${title}</span><span class="s">${sum}</span></div>${open ? `<div class="c-sb">${body}</div>` : ''}</div>`; };
+  const s1 = `${W.map(f => { const [x, y] = fstat(f); return `<div class="c-frow">${cb(fstate(f), `data-a="ctog" data-v="${esc(f.p)}"`)}<span class="ks k${f.k}">${f.k}</span><span class="n">${esc(f.p)}</span><span class="d"><span class="ins">+${x}</span> <span class="dels">−${y}</span></span></div>`; }).join('') || '<div class="mute">Nothing to choose.</div>'}
+     <div style="display:flex;gap:8px;align-items:center"><button class="btn mute" data-a="call">Choose all</button><span class="faint">${sf.length} of ${W.length} chosen · +${a} −${d}</span></div>`;
+  const why = !sf.length ? 'Choose files first' : !c.msg.trim() ? 'Write a message' : '';
+  const s2 = `<textarea class="msg" id="cmsg" rows="3" placeholder="What did you change, and why?" spellcheck="false">${esc(c.msg)}</textarea><div style="display:flex;align-items:center;gap:10px"><span class="faint" id="cwhy">${why}</span><button class="pri" style="margin-left:auto" id="ccommit" data-a="ccommit" ${why ? 'disabled' : ''}>Commit ${sf.length ? plural(sf.length, 'file') : ''}</button></div>`;
+  const s3 = (sy.behind ? `<div class="c-frow" style="height:auto;gap:12px"><span class="mute" style="flex:1">${plural(sy.behind, 'commit')} from teammates ${sy.ahead ? 'will be merged with yours.' : 'can be brought in.'}</span><button class="out" data-a="pull">${ic('down')}Pull</button></div>` : '') +
+     (sy.ahead ? `<div class="c-frow" style="height:auto;gap:12px"><span class="mute" style="flex:1">${plural(sy.ahead, 'commit')} only on this machine.${sy.behind ? ' Pull first to avoid a rejected push.' : ''}</span><button class="${sy.behind ? 'out' : 'pri'}" data-a="push">${ic('up')}Push</button></div>` : '') +
+     (!sy.ahead && !sy.behind ? '<div class="mute">Nothing to sync.</div>' : '');
+  const recent = C.slice(0, 5).map(x => `<div class="r"><span>${x.id}</span><span class="sj">${esc(x.s)}</span><span style="margin-left:auto" class="faint">${esc(x.d.split(',')[0])}</span></div>`).join('');
+  let pal = '';
+  if (c.pal) {
+    const q = c.q.toLowerCase(), list = CMDS.filter(x => x[0].toLowerCase().includes(q));
+    pal = `<div class="scrim" data-a="cpalx"><div class="pal"><label class="field">${ic('cmd')}<input id="cq" placeholder="Type a Git command" value="${esc(c.q)}" autocomplete="off"></label>
+      <div class="cap">Commands</div>${list.map((x, i) => `<button class="it ${i === c.pi ? 'on' : ''}" data-a="cpal" data-v="${CMDS.indexOf(x)}">${esc(x[0])}<span class="k">${x[2]}</span></button>`).join('') || '<div class="empty" style="padding:18px">No command.</div>'}<div style="height:6px"></div></div></div>`;
+  }
+  return `<div class="c-wrap"><div class="c-col"><div><div class="faint" style="margin-bottom:8px;display:flex;gap:8px;align-items:center">${ic('branch', 'acc')}<span style="color:var(--t2)">${esc(HEAD)}</span></div><div class="c-sentence">${sentence}</div></div>
+      <div class="c-steps">${step(1, 'Choose what to include', W.length ? sf.length + ' of ' + W.length + ' chosen' : 'nothing to choose', s1)}${step(2, 'Commit', sf.length ? 'ready when you have a message' : 'waiting', s2)}${step(3, 'Share with origin', sy.ahead || sy.behind ? (sy.behind ? '↓' + sy.behind + ' ' : '') + (sy.ahead ? '↑' + sy.ahead : '') : 'in sync', s3)}</div>
+      <div><div class="faint" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px">Latest</div><div class="c-recent">${recent}</div></div>
+      <div class="c-foot"><button class="out" data-a="cpalo">${ic('cmd')}All Git commands</button><kbd>Ctrl</kbd><kbd>K</kbd></div></div>${pal}</div>`;
+}
+
+/* ======================= D · File lens ======================= */
+function fileList() {
+  const set = new Map();
+  C.forEach(c => c.f.forEach(([k, p]) => set.set(p, (set.get(p) || 0) + 1)));
+  W.forEach(f => { if (!set.has(f.p)) set.set(f.p, 0); });
+  return set;
+}
+function versions(p) {
+  const v = C.filter(c => c.f.some(x => x[1] === p)).reverse().map(c => ({ id: c.id, c, k: c.f.find(x => x[1] === p)[0] }));
+  const w = W.find(f => f.p === p); if (w) v.push({ id: 'wip', wip: w, k: w.k });
+  return v;
+}
+function bodyD() {
+  const set = fileList(), cur = S.d.file, vs = versions(cur);
+  if (S.d.v == null || S.d.v >= vs.length) S.d.v = vs.length - 1;
+  const v = vs[S.d.v], churn = Math.max(...set.values());
+  const dirs = {}; [...set.keys()].sort().forEach(p => { const i = p.lastIndexOf('/'), d = i < 0 ? '' : p.slice(0, i); (dirs[d] = dirs[d] || []).push(p); });
+  const tree = Object.keys(dirs).map(d => `<div class="d-dir">${esc(d || '/')}</div>` + dirs[d].map(p => { const n = set.get(p), w = W.find(f => f.p === p); return `<div class="d-f ${p === cur ? 'sel' : ''}" data-a="dfile" data-v="${esc(p)}">${w ? `<span class="ks k${w.k}">${w.k}</span>` : '<span class="ks faint">·</span>'}<span class="n">${esc(p.split('/').pop())}</span><span class="heat">${[0, 1, 2, 3, 4].map(i => `<i class="${n > i * churn / 5 && n > 0 ? 'on' : ''}"></i>`).join('')}</span></div>`; }).join('')).join('');
+  const N = vs.length, rail = vs.map((x, i) => { const left = N === 1 ? 50 : 4 + i * (92 / (N - 1)); const label = x.wip ? 'Working' : x.c.d.split(',')[0]; return `<div class="d-mk ${i === S.d.v ? 'sel' : ''} ${x.wip ? 'wip' : ''}" style="left:${left}%" data-a="dv" data-v="${i}"><span class="dt">${label}</span><span class="dot"></span><span class="h">${x.wip ? 'uncommitted' : x.id}</span></div>`; }).join('');
+  const hs = v.wip ? v.wip.h : hunksFor(cur, v.k, seedOf(v.id));
+  const [a, d] = statOf(hs), ext = cur.split('.').pop();
+  const info = v.wip ? `<span class="sj">Working tree</span><span class="mute">not committed yet</span>` : `<span class="sj">${esc(v.c.s)}</span><span class="mute">${esc(v.c.a)} · ${esc(v.c.d)}</span>`;
+  return `<div class="d-wrap"><aside class="d-tree"><div class="field" style="margin:10px 10px 4px"><svg class="i" viewBox="0 0 16 16">${I.search}</svg><input placeholder="Find a file" disabled></div>
+      <div class="scroll" style="flex:1;min-height:0" data-keep="dt">${tree}</div><div class="faint" style="padding:8px 12px;border-top:1px solid var(--line);font-size:10.5px">Bars show how often a file changed</div></aside>
+    <section class="d-main"><div class="d-top"><h3>${esc(cur)}</h3><div class="mute">${plural(vs.filter(x => !x.wip).length, 'commit')}${vs.some(x => x.wip) ? ' + uncommitted changes' : ''}</div>
+      <div class="d-rail"><div class="line"></div>${rail}</div>
+      <div class="d-info">${info}<span style="margin-left:auto"><span class="ins">+${a}</span> <span class="dels">−${d}</span></span><span class="nav2"><button class="btn" data-a="dstep" data-v="-1" ${S.d.v === 0 ? 'disabled style="opacity:.3"' : ''}>${ic('left')}</button><button class="btn" data-a="dstep" data-v="1" ${S.d.v === N - 1 ? 'disabled style="opacity:.3"' : ''}>${ic('right')}</button></span></div></div>
+      <div class="d-diff scroll" data-keep="dd">${hs.map(h => `<div class="d-hh">${esc(h.h)}</div>${diffLines(h, ext)}`).join('')}</div></section></div>`;
+}
+
+/* ======================= shell ======================= */
+const CONCEPTS = {
+  a: { name: 'A · Lanes', sub: 'The graph is the whole screen', body: bodyA,
+    tr: [['Idea', ['Branches are columns; commits are cards in their branch. Divergence from origin is something you see, side by side, not a pair of numbers.', 'Working tree is the newest card on the HEAD lane. Pull and push sit on the lane they act on.']], ['Gains', ['Merge shape, who is ahead, and what is unpushed are readable at a glance.', 'No panels: details float next to the card they belong to.']], ['Gives up', ['Long histories get tall; many branches need lane folding.', 'Dense file-by-file review is weaker than a list.']]] },
+  b: { name: 'B · Stream', sub: 'Review all changes as one document', body: bodyB,
+    tr: [['Idea', ['No file list: every changed file is a card in one scroll, every hunk has its own checkbox. Committing is finishing a review.', 'The change map on top replaces the tree: segment width is size, fill is what is included.']], ['Gains', ['Partial commits are the normal path, not a hidden feature.', 'You read the diff while deciding; nothing to open or click through.']], ['Gives up', ['Large changes make a long page; needs fold and filter to scale.', 'History and branches are out of sight.']]] },
+  c: { name: 'C · Brief', sub: 'Say what to do next, hide the rest', body: bodyC, tr: [['Idea', ['The screen starts with one sentence about the repository, then three steps; only the current step is open.', 'Every other Git operation is one keystroke away in a command palette.']], ['Gains', ['Calm and teachable; the next action is obvious.', 'Small surface, so a mistake is hard to make.']], ['Gives up', ['Slower for experts who want everything visible.', 'No diff or graph on this page; they live behind the palette.']]] },
+  d: { name: 'D · File lens', sub: 'Start from a file, travel through time', body: bodyD, tr: [['Idea', ['Git seen from the code: pick a file, drag along its own timeline, see exactly what each commit did to it.', 'The tree shows churn, so hot files stand out.']], ['Gains', ['Answers “when and why did this change?” directly, which is most of what people open history for.', 'Natural fit for an editor: the same tree, with time added.']], ['Gives up', ['Not a place to make commits; it pairs with A, B or C for that.', 'Multi-file commits are hard to see as a unit.']]] }
+};
+const S = { tab: 'a', a: { sel: null, msg: '' }, b: { msg: '', done: null, focus: null }, c: { open: 1, msg: '', cont1: true, pal: false, q: '', pi: 0, pending: false }, d: { file: 'src/ui/git/workbench.rs', v: null }, toast: null };
+
+function render() {
+  const win = document.getElementById('win'), keep = {};
+  win.querySelectorAll('[data-keep]').forEach(e => keep[e.dataset.keep] = [e.scrollTop, e.scrollLeft]);
+  const ae = document.activeElement, fid = ae && ae.id && win.contains(ae) ? ae.id : null, sel = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
+  const sy = sync();
+  win.innerHTML = `<div class="tb"><div class="l"><span class="proj"><span class="tile">L</span>loog${ic('chev')}</span></div><div class="r">${wc('min')}${wc('max')}${wc('cls')}</div></div>
+    <div class="body">${CONCEPTS[S.tab].body()}${S.toast ? `<div class="toast">${esc(S.toast)}</div>` : ''}</div>
+    <div class="sb"><span>${ic('gear')}</span><span>${ic('branch')} ${esc(HEAD)}${sy.ahead ? ' ↑' + sy.ahead : ''}${sy.behind ? ' ↓' + sy.behind : ''}</span><div class="grow"><span>${plural(W.length, 'change')}</span><span>Git 2.47.1 · managed</span></div></div>`;
+  win.querySelectorAll('[data-keep]').forEach(e => { const k = keep[e.dataset.keep]; if (k) { e.scrollTop = k[0]; e.scrollLeft = k[1]; } });
+  let want = fid; if (S.tab === 'c' && S.c.pal && !S.c.palFocused) { want = 'cq'; S.c.palFocused = true; }
+  if (!(S.tab === 'c' && S.c.pal)) S.c.palFocused = false;
+  const el = want && document.getElementById(want); if (el) { el.focus(); if (sel && want === fid) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+  document.getElementById('tabs').innerHTML = Object.keys(CONCEPTS).map(k => `<button class="${k === S.tab ? 'on' : ''}" data-tab="${k}"><b>${CONCEPTS[k].name}</b><span>${CONCEPTS[k].sub}</span></button>`).join('');
+  document.getElementById('tr').innerHTML = CONCEPTS[S.tab].tr.map(([h, l]) => `<div><h2>${h}</h2><ul>${l.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('');
+}
+
+function paintWhy() {
+  const m = { a: ['amsg', 'awhy', 'acommit'], b: ['bmsg', 'bwhy', 'bcommit'], c: ['cmsg', 'cwhy', 'ccommit'] }[S.tab]; if (!m) return;
+  const msg = S[S.tab].msg, sf = stagedFiles();
+  const why = !sf.length ? (S.tab === 'a' ? 'Stage something first' : S.tab === 'b' ? 'Check at least one hunk' : 'Choose files first') : !msg.trim() ? 'Write a message' : '';
+  const w = document.getElementById(m[1]), b = document.getElementById(m[2]); if (w) w.textContent = why; if (b) b.disabled = !!why;
+}
+document.addEventListener('click', e => {
+  const tb = e.target.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; render(); return; }
+  if (!document.getElementById('win').contains(e.target)) return;
+  const t = e.target.closest('[data-a]'); if (!t) return;
+  const a = t.dataset.a, v = t.dataset.v;
+  switch (a) {
+    case 'asel': S.a.sel = S.a.sel === v ? null : v; break;
+    case 'aclose': S.a.sel = null; break;
+    case 'atoast': toast(v); return;
+    case 'atog': e.stopPropagation(); toggleFile(v); break;
+    case 'acommit': { const id = commitIt(S.a.msg); if (id) { S.a.msg = ''; S.a.sel = id; toast('Committed ' + id); } break; }
+    case 'push': { const r = pushIt(); toast(r || 'Nothing to push'); break; }
+    case 'pull': { const r = pullIt(); toast(r || 'Already up to date'); break; }
+    case 'bjump': S.b.focus = v; render(); { const el = document.getElementById('bf-' + v); if (el) el.scrollIntoView({ block: 'nearest' }); } return;
+    case 'btogf': toggleFile(v); break;
+    case 'btogh': { const [p, i] = v.split('|'); const h = W.find(f => f.p === p).h[+i]; h.on = !h.on; break; }
+    case 'ball': W.forEach(f => f.h.forEach(h => h.on = true)); break;
+    case 'bnone': W.forEach(f => f.h.forEach(h => h.on = false)); break;
+    case 'bcommit': { const id = commitIt(S.b.msg); if (id) { S.b.msg = ''; S.b.done = id; } break; }
+    case 'bdone': S.b.done = null; break;
+    case 'copen': S.c.open = +v; break;
+    case 'ctog': e.stopPropagation(); toggleFile(v); break;
+    case 'call': W.forEach(f => f.h.forEach(h => h.on = true)); break;
+    case 'ccommit': { const id = commitIt(S.c.msg); if (id) { S.c.msg = ''; S.c.open = 3; toast('Committed ' + id); } break; }
+    case 'cpalo': S.c.pal = true; S.c.q = ''; S.c.pi = 0; break;
+    case 'cpalx': if (e.target !== t) return; S.c.pal = false; break;
+    case 'cpal': runCmd(+v); return;
+    case 'dfile': S.d.file = v; S.d.v = null; break;
+    case 'dv': S.d.v = +v; break;
+    case 'dstep': S.d.v += +v; break;
+  }
+  render();
+});
+function runCmd(i) {
+  const n = CMDS[i][1]; S.c.pal = false;
+  if (n === 'commit') { const id = commitIt(S.c.msg); toast(id ? 'Committed ' + id : 'Choose files and write a message first'); }
+  else if (n === 'stage') W.forEach(f => f.h.forEach(h => h.on = true));
+  else if (n === 'pull') toast(pullIt() || 'Already up to date');
+  else if (n === 'push') toast(pushIt() || 'Nothing to push');
+  else S.toast = CMDS[i][0] + ' — not drawn in this prototype';
+  render();
+}
+document.addEventListener('input', e => {
+  const id = e.target.id;
+  if (id === 'amsg') { S.a.msg = e.target.value; paintWhy(); }
+  else if (id === 'bmsg') { S.b.msg = e.target.value; paintWhy(); }
+  else if (id === 'cmsg') { S.c.msg = e.target.value; paintWhy(); }
+  else if (id === 'cq') { S.c.q = e.target.value; S.c.pi = 0; render(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && S.tab === 'c') { e.preventDefault(); S.c.pal = !S.c.pal; S.c.q = ''; S.c.pi = 0; render(); return; }
+  if (e.key === 'Escape' && S.tab === 'c' && S.c.pal) { S.c.pal = false; render(); return; }
+  if (e.key === 'Enter' && e.target.id === 'cq') { const q = S.c.q.toLowerCase(), l = CMDS.filter(x => x[0].toLowerCase().includes(q)); if (l[S.c.pi]) runCmd(CMDS.indexOf(l[S.c.pi])); }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.id === 'cq') { e.preventDefault(); const q = S.c.q.toLowerCase(), n = CMDS.filter(x => x[0].toLowerCase().includes(q)).length; S.c.pi = Math.max(0, Math.min(n - 1, S.c.pi + (e.key === 'ArrowDown' ? 1 : -1))); render(); }
+  if (S.tab === 'd' && !/INPUT|TEXTAREA/.test(e.target.tagName) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { const n = versions(S.d.file).length; S.d.v = Math.max(0, Math.min(n - 1, S.d.v + (e.key === 'ArrowRight' ? 1 : -1))); render(); }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && /^[abc]msg$/.test(e.target.id)) { e.preventDefault(); document.getElementById(S.tab + 'commit').click(); }
+});
+(function () { const h = location.hash.slice(1); if (CONCEPTS[h[0]]) S.tab = h[0]; if (h === 'a1') S.a.sel = 'wip'; if (h === 'a2') S.a.sel = 'd3b8c71'; if (h === 'c1') { S.c.pal = true; } render(); })();
+</script>
+</body>
+</html>

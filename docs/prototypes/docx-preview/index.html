@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog DOCX preview</title>
+<style>
+  /* DOCX preview, third round: the page view with one sidebar (Pages and Outline, switched from the edge dock)
+     and a Find that works like the CSV preview's. Only the visual language of the app is shared (Aura Dark
+     palette, mono UI, 32px tab strip, 24px status bar). The page around the window is prototype furniture,
+     not product UI. The document is invented. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --stage: #0e0f13; --header: #1c1f26;
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1.pt { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2.sh { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p.lead { margin: 0; color: var(--t2); max-width: 90ch; }
+  kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--t1); background: var(--side); }
+  code { font: 12px var(--mono); color: var(--t1); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+  table.mx { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mx th, .mx td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .mx th { color: var(--t3); font-weight: 500; }
+  .mx td:first-child { color: var(--t1); white-space: nowrap; }
+  .mx td { color: var(--t2); }
+
+  /* ---------- window ---------- */
+  .win { width: 100%; min-width: 940px; height: 680px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; background: var(--bg); }
+  .win.narrow { width: 540px; min-width: 0; }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; }
+  .win input { font: inherit; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); white-space: nowrap; }
+  .tab .x { color: var(--t4); display: grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; }
+  .body { flex: 1; min-height: 0; display: flex; position: relative; }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; padding: 0 10px; color: var(--t3); }
+  .stage { flex: 1; min-width: 0; position: relative; background: var(--stage); }
+  .sc { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 5px 12px; border-radius: 6px; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 3px 8px; border-radius: 5px; font: 11px var(--mono); white-space: nowrap; z-index: 30; pointer-events: none; animation: tip .1s .45s backwards; }
+  .find [data-tip]:hover::after { right: 0; left: auto; top: calc(100% + 6px); transform: none; }
+  @keyframes tip { from { opacity: 0; } }
+
+  /* ---------- the document ---------- */
+  .dx .ti { font-size: 2.1em; font-weight: 700; line-height: 1.2; margin: 0 0 .15em; color: var(--fg); }
+  .dx .su { color: var(--fg2); margin: 0 0 1.6em; font-size: .92em; }
+  .dx h1 { font-size: 1.25em; line-height: 1.3; margin: 1.5em 0 .4em; color: var(--fg); font-weight: 700; }
+  .dx h2 { font-size: 1.05em; line-height: 1.3; margin: 1.1em 0 .3em; color: var(--fg); font-weight: 700; }
+  .dx h1 + h2 { margin-top: .5em; }
+  .dx p { margin: .55em 0; color: var(--fg); }
+  .dx p.fh { font-weight: 700; margin-top: 1.2em; }
+  .dx ul { margin: .5em 0; padding-left: 1.4em; color: var(--fg); }
+  .dx li { margin: .2em 0; }
+  .dx table { border-collapse: collapse; width: 100%; font-size: .92em; margin: .8em 0; color: var(--fg); }
+  .dx th, .dx td { border: 1px solid var(--rule); padding: .35em .6em; text-align: left; font-weight: normal; }
+  .dx th { background: var(--shade); font-weight: 600; }
+  .dx td.r, .dx th.r { text-align: right; }
+  .dx tr.tot td { font-weight: 700; }
+  .dx .fig { margin: 1em 0; border: 1px dashed var(--rule); border-radius: 4px; padding: 1.1em 1em .8em; display: grid; justify-items: center; gap: .5em; color: var(--fg2); }
+  .dx .fig .fx { width: 100%; height: 5.4em; display: grid; place-items: center; background: var(--shade); border-radius: 3px; }
+  .dx .fig svg { width: 2.4em; height: 2.4em; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+  .dx .fig .cap { font-size: .85em; color: var(--fg); }
+  .dx .fig .un { font-size: .75em; font-family: var(--sans); color: var(--fg2); }
+  /* matches use the CSV preview's colours: found #493b26 with #ffe5af text, current #775628 with a #e1a94f outline */
+  .dx mark.fd { background: #493b26; color: #ffe5af; border-radius: 0; }
+  .dx mark.fd.cur { background: #775628; outline: 1px solid #e1a94f; }
+  .flash { animation: flash 1.3s ease-out; border-radius: 2px; }
+  @keyframes flash { from { box-shadow: 0 0 0 4px rgba(129,140,248,.9); } to { box-shadow: 0 0 0 4px rgba(129,140,248,0); } }
+
+  /* a drawn A4 sheet; 595 x 842 is A4 at 72 per inch */
+  .pp { --fg: #1f2430; --fg2: #5b6070; --rule: #cfd3dc; --shade: #f0f1f5; --fs: 11.5px; position: relative; width: 595px; height: 842px; background: #fff; color: var(--fg); font: var(--fs)/1.5 Cambria, Georgia, "Times New Roman", serif; margin: 0 auto 14px; box-shadow: 0 1px 10px rgba(0,0,0,.5); flex: none; }
+  .pp .ph { position: absolute; left: 64px; right: 64px; top: 30px; display: flex; justify-content: space-between; font: 8.5px var(--sans); color: #8b90a0; border-bottom: 1px solid #e3e5ea; padding-bottom: 5px; }
+  .pp .pb { position: absolute; left: 64px; right: 64px; top: 66px; bottom: 66px; overflow: hidden; }
+  .pp .pb > :first-child { margin-top: 0; }
+  .pp .pf { position: absolute; bottom: 30px; left: 0; right: 0; text-align: center; font: 8.5px var(--sans); color: #8b90a0; }
+  .wrap { width: max-content; min-width: 100%; padding: 24px; }
+  .col { margin: 0 auto; width: max-content; }
+
+  /* ---------- the edge dock (the PDF preview's own pattern) ---------- */
+  /* the dock is the PDF preview's pill, unchanged: same panel, same 28 px buttons, same icon set */
+  .dock { position: absolute; right: 14px; top: 50%; width: 38px; border-radius: 10px; background: rgba(20,22,27,.92); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.5); display: flex; flex-direction: column; align-items: center; padding: 4px 0; gap: 2px; z-index: 5; transform: translate(20px, -50%); opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+  .dock.show, .dock.pin, .dock:focus-within { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+  .edge-hint { position: absolute; right: 4px; top: 50%; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--t4); opacity: .55; pointer-events: none; transition: opacity .18s; z-index: 4; }
+  .dock.show ~ .edge-hint, .dock.pin ~ .edge-hint, .dock:focus-within ~ .edge-hint { opacity: 0; }
+  .sep { width: 18px; height: 1px; background: var(--line); margin: 4px 0; flex: none; }
+  .tbb { width: 28px; height: 28px; border-radius: 5px; display: grid; place-items: center; color: var(--t2); position: relative; flex: none; }
+  .tbb:hover { background: var(--hover); color: var(--t1); }
+  .tbb.on { background: var(--sel); color: var(--accent-soft); }
+  .tbb.dis, .tbb.dis:hover { color: var(--t4); cursor: default; background: transparent; }
+  .readout { position: relative; width: 34px; height: 22px; border-radius: 5px; font-size: 10.5px; color: var(--t1); display: grid; place-items: center; flex: none; }
+  .readout:hover { background: var(--hover); }
+  .pg { display: grid; justify-items: center; width: 34px; padding: 2px 0; flex: none; }
+  .pg b { height: 20px; display: grid; place-items: center; color: var(--t1); font: 700 12px var(--mono); }
+  .pg i { width: 14px; height: 1px; background: var(--line); margin: 1px 0 2px; }
+  .pg span { font-size: 10.5px; color: var(--t3); }
+
+  /* ---------- Find: the CSV preview's box. 272 x 27, square, top right; header fill; 1px line, lighter when focused ---------- */
+  .find { position: absolute; z-index: 15; top: 7px; right: 14px; width: 272px; max-width: calc(100% - 28px); height: 27px; display: none; align-items: center; background: var(--header); border: 1px solid var(--line); }
+  .find.open { display: flex; }
+  .find:focus-within { border-color: #353846; }
+  .find input { flex: 1; min-width: 0; height: 100%; padding: 0 0 0 10px; background: transparent; border: 0; outline: 0; color: #e4e4e7; font: 11px var(--mono); user-select: text; caret-color: var(--accent); }
+  .win .find input:focus-visible { outline: 0; }
+  .find input::placeholder { color: #85858f; }
+  .find input::selection { background: #273449; }
+  .find .n { flex: none; color: var(--t2); font: 11px var(--mono); padding: 0 8px; white-space: nowrap; }
+  .find .fi { flex: none; width: 19px; height: 25px; display: grid; place-items: center; color: var(--t2); }
+  .find .fi:hover { color: var(--t1); }
+  .find .fi svg { width: 13px; height: 13px; }
+
+  /* ---------- the sidebar ---------- */
+  .sb { flex: none; background: var(--side); border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .sb.off { width: 0 !important; border-right-color: transparent; }
+  .sb.ov { position: absolute; left: 0; top: 0; bottom: 0; z-index: 9; box-shadow: 8px 0 28px rgba(0,0,0,.55); }
+  .sbb { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .tl { display: grid; justify-items: center; gap: 4px; padding: 12px 0 10px; }
+  .th { display: grid; justify-items: center; gap: 4px; padding: 5px 0 2px; width: 100%; cursor: pointer; color: var(--t3); }
+  .tp { overflow: hidden; position: relative; background: #fff; outline: 1px solid var(--line); }
+  .tp .pp { transform-origin: 0 0; margin: 0; box-shadow: none; position: absolute; left: 0; top: 0; pointer-events: none; }
+  .th:hover .tp { outline-color: var(--t4); }
+  .th.sel { color: var(--accent); }
+  .th.sel .tp { outline: 2px solid var(--accent); }
+  .ot { padding: 10px 8px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; }
+  .win .it { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 12px 0 6px; min-width: 0; border-radius: 5px; color: var(--t2); width: 100%; text-align: left; position: relative; }
+  .it .cv { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--t4); border-radius: 3px; opacity: 0; transition: transform .12s; }
+  .it .cv svg { width: 12px; height: 12px; }
+  .it:hover .cv, .it .cv.shut { opacity: 1; }
+  .it .cv.shut { transform: rotate(-90deg); }
+  .it .cv:hover { background: var(--hover); color: var(--t1); }
+  .it .cv.none { visibility: hidden; }
+  .it .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it .pn { color: var(--t4); font-size: 10.5px; flex: none; margin-left: 8px; }
+  .win .it.l2 { padding-left: 24px; color: var(--t3); }
+  .it:hover { background: var(--hover); color: var(--t1); }
+  .it.on { background: var(--sel); color: var(--t1); }
+  .it.on .pn { color: var(--t3); }
+  .empty { padding: 18px 14px; color: var(--t3); font: 12px/1.5 var(--sans); }
+  .empty b { color: var(--t1); font-weight: 600; display: block; margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- the PDF preview's own sidebar icon, reused for Pages: the same thumbnail sidebar -->
+    <symbol id="i-pages" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6 3v10"/></symbol>
+    <!-- Outline: drawn in the same 16 px, 1.4 stroke, round-cap line style as the PDF icons -->
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M2.5 4h2M7 4h6.5M5 8h2M9 8h4.5M5 12h2M9 12h4.5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+    <symbol id="i-fitpage" viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/><rect x="6" y="5.5" width="4" height="5" rx=".6"/></symbol>
+    <symbol id="i-fitwidth" viewBox="0 0 16 16"><path d="M2 8h12M5 5L2 8l3 3M11 5l3 3-3 3"/></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.5M6 8.5h4.5M6 11h4.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2.5 13.5h11M4.5 13V8M8 13V4M11.5 13V6.5"/></symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <h1 class="pt">DOCX preview: pages, one sidebar, and Find</h1>
+    <p class="lead">A4 sheets in one continuous column with the PDF preview’s edge dock. The sidebar lists either <b>Pages</b> or <b>Outline</b>. The first dock button, the PDF preview’s sidebar icon, opens and closes it (<kbd>S</kbd>); the second, the list icon, switches between the two (<kbd>O</kbd>). <b>Find</b> is the CSV preview’s: same box, same keys, same colours, over the text of the pages. Try <kbd>Ctrl</kbd> <kbd>F</kbd> and type <code>liab</code> or <code>the</code>, then <kbd>Enter</kbd>, <kbd>Shift</kbd> <kbd>Enter</kbd>, <kbd>Esc</kbd>.</p>
+  </header>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <section>
+    <h2 class="sh">Find, compared with the CSV preview</h2>
+    <table class="mx" id="matrix"></table>
+  </section>
+  <section class="cols">
+    <div>
+      <h2 class="sh">The sidebar and its switch</h2>
+      <ul>
+        <li>One sidebar and nothing inside it but the list. The dock’s sidebar icon opens and closes it, exactly as in the PDF preview. The list icon next to it switches the list between Pages and Outline, and opens the sidebar on Outline if it was closed, and is tinted while Outline is showing.</li>
+        <li>Pages is the PDF preview’s thumbnails at 128 px. Outline is the heading tree at 244 px with page numbers, and its current entry follows the scroll. Hover an entry to fold its subsections.</li>
+        <li>The outline is the file’s own heading styles. A file without them dims the switch icon and says so when <kbd>O</kbd> is pressed; it never opens a blank list.</li>
+        <li>Outline page numbers come from the layout that draws the sheets, so they cannot disagree with it. Outline text is the final text.</li>
+        <li>Split pane: the sidebar is a drawer over the page and closes after a pick.</li>
+        <li>The dock hides until the pointer reaches the right edge, so changing mode with the mouse needs the pointer there. The keys do not.</li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="sh">Decisions that hold</h2>
+      <ul>
+        <li>The dock, zoom and keys are the PDF preview’s unchanged. The status bar keeps only the file type.</li>
+        <li>A click on a heading scrolls it near the top and marks it once. The current entry is a background tint, never an accent border.</li>
+        <li>Objects the renderer cannot draw (charts, SmartArt, equations) keep their place and show their caption with “not drawn”, as in Figure 1.</li>
+        <li>Read only. Tracked changes show as final text, and comments are not shown.</li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="sh">Not covered</h2>
+      <ul>
+        <li>Marking pages that hold matches in the thumbnails, or listing matching headings in the outline. The CSV preview has no such second surface, so Find stays one box.</li>
+        <li>Find and replace, whole-word and case options. The CSV preview has none.</li>
+        <li>An outline filter box, and a level control for very long outlines.</li>
+        <li>Light theme, legacy <code>.doc</code>, footnotes, columns, right-to-left text, headers that differ per section.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ---------------------------------------------------------------- data */
+const ins = t => ({k: 'ins', t}), del = t => ({k: 'del', t});
+const DOC = [
+  {t: 'title', r: ['Master Services Agreement']},
+  {t: 'sub',   r: ['Draft 3 · Alder & Finch Ltd. and Kestrel Systems Ltd.']},
+  {t: 'h1',    r: ['1. Parties and purpose']},
+  {t: 'p',     r: ['This Agreement is made between Alder & Finch Ltd. (the “Supplier”) and Kestrel Systems Ltd. (the “Customer”). It sets out the terms on which the Supplier provides the data platform services described in Schedule A.']},
+  {t: 'h1',    r: ['2. Services']},
+  {t: 'h2',    r: ['2.1 Scope']},
+  {t: 'p',     r: ['The Supplier shall provide the Services with ', del('reasonable skill and care'), ins('the standard of a competent professional'), ' and in accordance with the service levels in Schedule B. The Services include:']},
+  {t: 'ul',    items: [
+    ['Hosting and operation of the analytics environment;'],
+    ['Daily backups retained for ', del('30'), ins('35'), ' days;'],
+    ['Support during business hours', ins(' and a named on-call contact for severity 1 incidents'), '.'],
+  ]},
+  {t: 'h2',    r: ['2.2 Architecture']},
+  {t: 'fig',   cap: 'Figure 1. Service architecture', kind: 'Embedded chart'},
+  {t: 'h1',    r: ['3. Fees and payment']},
+  {t: 'h2',    r: ['3.1 Payment']},
+  {t: 'p',     r: ['The Customer shall pay the fees set out below within ', del('45'), ins('30'), ' days of receiving a valid invoice. Fees are quoted exclusive of VAT.']},
+  {t: 'table', head: ['Item', 'Basis', 'Monthly fee (£)'], al: ['', '', 'r'], rows: [
+    [['Platform'], ['Per environment'], ['4,200']],
+    [['Storage'], ['Per TB'], ['310']],
+    [['Support'], ['Flat'], ['950']],
+  ], foot: [['Total'], [''], ['5,460']]},
+  {t: 'h2',    r: ['3.2 Increases']},
+  {t: 'p',     r: ['Fees may be increased once in any 12-month period by the lesser of 5% and the annual change in the Consumer Prices Index.']},
+  {t: 'h1',    r: ['4. Term and termination']},
+  {t: 'h2',    r: ['4.1 Initial term']},
+  {t: 'p',     r: ['This Agreement starts on the Effective Date and continues for an initial term of ', del('24'), ins('12'), ' months. After the initial term either party may terminate it on 90 days’ written notice.']},
+  {t: 'h2',    r: ['4.2 Early termination']},
+  {t: 'p',     ins: true, r: ['The Customer may terminate this Agreement immediately by written notice if the Supplier suffers a material security incident affecting Customer data.']},
+  {t: 'h1',    r: ['5. Liability']},
+  {t: 'h2',    r: ['5.1 Cap']},
+  {t: 'p',     r: ['Neither party excludes liability for death or personal injury caused by negligence, or for fraud. Subject to that, each party’s total liability under this Agreement is limited to the fees paid in the previous ', del('6'), ins('12'), ' months.']},
+  {t: 'h2',    r: ['5.2 Exclusions']},
+  {t: 'p',     r: ['The Supplier shall not be liable for loss of profit, goodwill or data arising from the Customer’s use of the Services.']},
+  {t: 'h1',    r: ['6. Confidentiality']},
+  {t: 'p',     r: ['Each party shall keep the other’s Confidential Information secret and shall use it only to perform this Agreement. Confidential Information does not include information that is public, was already known to the recipient, or is independently developed.']},
+  {t: 'p',     r: ['A party may disclose Confidential Information to its employees, advisers and subcontractors who need to know it, provided they are bound by obligations no less strict than these, and where required by law or a court.']},
+  {t: 'h1',    r: ['7. Data protection']},
+  {t: 'p',     r: ['The Supplier acts as processor of any personal data in the Customer’s environments and shall process it only on the Customer’s documented instructions, with appropriate technical and organisational measures against unauthorised access, loss or destruction.']},
+  {t: 'p',     r: ['The Supplier shall notify the Customer without undue delay, and in any case within 48 hours, after becoming aware of a personal data breach, and shall give the Customer the information it reasonably needs to meet its own obligations.']},
+  {t: 'h1',    r: ['8. General']},
+  {t: 'p',     r: ['This Agreement is governed by the laws of England and Wales. Any dispute shall be resolved by the courts of London, and neither party may assign it without the other’s written consent, which shall not be unreasonably withheld.']},
+  {t: 'p',     r: ['Notices must be in writing and sent to the address on the first page. They are treated as received two business days after posting, or on the next business day after email.']},
+  {t: 'h1',    r: ['Schedule A. Environments']},
+  {t: 'table', head: ['Environment', 'Region', 'Backup retention'], al: ['', '', 'r'], rows: [
+    [['Production'], ['eu-west'], ['35 days']],
+    [['Staging'], ['eu-west'], ['7 days']],
+    [['Analytics sandbox'], ['eu-central'], ['7 days']],
+  ]},
+  {t: 'p',     r: ['Signed on behalf of each party by its authorised representative on the Effective Date.']},
+];
+
+/* ---------------------------------------------------------------- helpers */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const fromHtml = h => { const t = document.createElement('template'); t.innerHTML = h; return t.content.firstElementChild; };
+const st = {narrow: false, plain: false, z: 0, fit: 'page', side: true, mode: 'outline', shut: new Set()};
+
+/* final text: a tracked insertion is in, a tracked deletion is out */
+const runsHtml = runs => runs.map(r => typeof r === 'string' ? esc(r) : r.k === 'ins' ? esc(r.t) : '').join('');
+function blockHtml(b, i) {
+  const r = b.r ? runsHtml(b.r) : '';
+  switch (b.t) {
+    case 'title': return `<div class="ti" data-i="${i}">${r}</div>`;
+    case 'sub':   return `<div class="su" data-i="${i}">${r}</div>`;
+    case 'h1': case 'h2': return st.plain ? `<p class="fh" data-i="${i}">${r}</p>` : `<${b.t} data-i="${i}">${r}</${b.t}>`;
+    case 'p':     return `<p data-i="${i}">${r}</p>`;
+    case 'ul':    return `<ul data-i="${i}">${b.items.map(it => `<li>${runsHtml(it)}</li>`).join('')}</ul>`;
+    case 'fig':   return `<div class="fig" data-i="${i}"><div class="fx"><svg viewBox="0 0 16 16"><use href="#i-chart"/></svg></div><div class="cap">${esc(b.cap)}</div><div class="un">${b.kind} · not drawn</div></div>`;
+    case 'table': {
+      const cell = (c, tag, al) => `<${tag}${al ? ` class="${al}"` : ''}>${runsHtml(c)}</${tag}>`;
+      return `<table data-i="${i}"><thead><tr>${b.head.map((h, k) => `<th class="${b.al[k]}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map(r => `<tr>${r.map((c, k) => cell(c, 'td', b.al[k])).join('')}</tr>`).join('')}${b.foot ? `<tr class="tot">${b.foot.map((c, k) => cell(c, 'td', b.al[k])).join('')}</tr>` : ''}</tbody></table>`;
+    }
+  }
+  return '';
+}
+/* pagination into A4 sheets: whole blocks only; a heading is never left alone at the foot of a page */
+function buildPages(host) {
+  host.innerHTML = '';
+  const pages = [];
+  const mk = () => { const el = fromHtml('<div class="pp dx"><div class="ph"><span>Master Services Agreement</span><span>Draft 3</span></div><div class="pb"></div><div class="pf">Page <b></b> of <i></i></div></div>'); host.append(el); pages.push(el); return el; };
+  let cur = mk();
+  DOC.forEach((b, i) => {
+    const h = blockHtml(b, i); if (!h) return;
+    const el = fromHtml(h), body = $('.pb', cur);
+    body.append(el);
+    if (body.scrollHeight > body.clientHeight + 1 && body.children.length > 1) {
+      const mv = [el]; let prev = el.previousElementSibling;
+      while (prev && prev.matches('h1,h2,p.fh') && body.children.length > mv.length + 1) { mv.unshift(prev); prev = prev.previousElementSibling; }
+      cur = mk(); mv.forEach(x => $('.pb', cur).append(x));
+    }
+  });
+  pages.forEach((p, n) => { $('b', p).textContent = n + 1; $('i', p).textContent = pages.length; });
+  return pages;
+}
+let toastT;
+function toast(t) { const el = $('#toast'); if (!el) return; el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1500); }
+
+/* ---------------------------------------------------------------- Find, as in the CSV preview
+   Box: 272 x 27 at the top right, placeholder "Find", count "n / total" ("+" past 10,000), up, down, close.
+   Ctrl/Cmd+F opens it and selects its text (again: selects all). Enter or Down: next; Shift+Enter or Up: previous;
+   Esc closes. With the box not focused, Enter and Esc still work. Matches are tinted in place, the current one stronger.
+   The query is case-insensitive and at most 128 characters; at most 10,000 matches are tracked. */
+const MATCH_LIMIT = 10000;
+function setupFind(scope) {
+  const box = fromHtml(`<div class="find" id="find"><input id="fq" placeholder="Find" spellcheck="false" maxlength="128" aria-label="Find"><span class="n" id="fn"></span><button class="fi" data-f="prev" data-tip="Previous match · Shift Enter" aria-label="Previous match">${icon('up')}</button><button class="fi" data-f="next" data-tip="Next match · Enter" aria-label="Next match">${icon('down')}</button><button class="fi" data-f="close" data-tip="Close · Esc" aria-label="Close">${icon('x')}</button></div>`);
+  $('#stage').append(box);
+  const input = $('#fq');
+  let marks = [], idx = -1, more = false;
+  const clear = () => { $$('mark.fd', scope).forEach(m => m.replaceWith(document.createTextNode(m.textContent))); scope.normalize(); marks = []; idx = -1; more = false; };
+  const show = (reveal = true) => {
+    marks.forEach(m => m.classList.remove('cur'));
+    $('#fn').textContent = !input.value ? '' : `${marks.length ? idx + 1 : 0} / ${marks.length}${more ? '+' : ''}`;
+    if (!marks.length) return;
+    const m = marks[idx]; m.classList.add('cur');
+    if (!reveal) return;
+    const sc = $('#sc'), r = m.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    if (r.top < s.top + 60 || r.bottom > s.bottom - 40) sc.scrollTop += r.top - s.top - s.height / 3;
+  };
+  const run = () => {
+    clear(); const q = input.value.toLowerCase(); if (!q) { show(); return; }
+    const w = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT), nodes = [];
+    while (w.nextNode()) if (!w.currentNode.parentElement.closest('.ph, .pf')) nodes.push(w.currentNode);   /* page headers and footers are not text of the document */
+    outer: for (const n of nodes) {
+      const t = n.nodeValue, low = t.toLowerCase(); let p = 0, k, frag = null;
+      while ((k = low.indexOf(q, p)) >= 0) {
+        if (marks.length === MATCH_LIMIT) { more = true; break outer; }
+        frag = frag || document.createDocumentFragment(); frag.append(t.slice(p, k));
+        const m = document.createElement('mark'); m.className = 'fd'; m.textContent = t.slice(k, k + q.length); frag.append(m); marks.push(m); p = k + q.length;
+      }
+      if (frag) { frag.append(t.slice(p)); n.replaceWith(frag); }
+    }
+    idx = marks.length ? 0 : -1; show();
+  };
+  const step = d => { if (marks.length) { idx = (idx + d + marks.length) % marks.length; show(); } return true; };
+  const open = () => { box.classList.add('open'); input.focus(); input.select(); };
+  const close = () => { box.classList.remove('open'); input.blur(); clear(); return true; };
+  input.addEventListener('input', run);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { step(e.shiftKey || e.key === 'ArrowUp' ? -1 : 1); e.preventDefault(); }
+    if (e.key === 'Escape') close();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { input.select(); e.preventDefault(); }
+    e.stopPropagation();
+  });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; if (b.dataset.f === 'close') close(); else step(b.dataset.f === 'next' ? 1 : -1); });
+  return {open, close, step, isOpen: () => box.classList.contains('open')};
+}
+
+/* ---------------------------------------------------------------- the page view with one sidebar */
+let A = null;
+function viewPages(body) {
+  body.innerHTML = `<aside class="sb" id="sb"></aside>
+    <div class="stage" id="stage"><div class="sc" id="sc"><div class="wrap"><div class="col" id="col"></div></div></div>
+      <div class="dock" id="dock">
+        <button class="tbb" data-act="side" id="sideb" data-tip="Toggle sidebar · S" aria-label="Toggle sidebar">${icon('pages')}</button>
+        <button class="tbb ${st.plain ? 'dis' : ''}" data-act="view" id="viewb" data-tip="${st.plain ? 'Pages / Outline · no headings in this file' : 'Switch Pages / Outline · O'}" aria-label="Switch Pages and Outline">${icon('list')}</button>
+        <div class="sep"></div>
+        <button class="tbb" data-act="prev" data-tip="Previous page · PageUp" aria-label="Previous page">${icon('up')}</button>
+        <div class="pg"><b id="pgin" aria-label="Current page">1</b><i></i><span id="pgtot">1</span></div>
+        <button class="tbb" data-act="next" data-tip="Next page · PageDown" aria-label="Next page">${icon('down')}</button><div class="sep"></div>
+        <button class="tbb" data-act="zin" data-tip="Zoom in · Ctrl +" aria-label="Zoom in">${icon('plus')}</button>
+        <button class="readout" data-act="fitpage" data-tip="Fit the page · Ctrl 0" id="zr">100%</button>
+        <button class="tbb" data-act="zout" data-tip="Zoom out · Ctrl −" aria-label="Zoom out">${icon('minus')}</button>
+        <button class="tbb" data-act="fit" data-tip="Fit width · F" id="fitb" aria-label="Fit width">${icon('fitwidth')}</button><div class="sep"></div>
+        <button class="tbb" data-act="find" data-tip="Find · Ctrl F" aria-label="Find">${icon('find')}</button>
+      </div><div class="edge-hint"></div></div><div class="toast" id="toast"></div>`;
+  const sc = $('#sc'), col = $('#col'), dock = $('#dock'), stage = $('#stage'), sb = $('#sb');
+  const pages = buildPages(col); const TOTAL = pages.length; $('#pgtot').textContent = TOTAL;
+  const HEADS = $$('.pb h1, .pb h2', col).map(el => ({el, level: el.tagName === 'H1' ? 1 : 2, text: el.textContent, page: pages.indexOf(el.closest('.pp')) + 1}));
+  const hasOutline = HEADS.length > 0;
+  if (!hasOutline && st.mode === 'outline') st.mode = 'pages';
+  const find = setupFind(col);
+  let curHead = -1, curPage = 1;
+
+  /* --- sidebar lists --- */
+  const thumbs = size => {
+    const w = document.createElement('div'); w.className = 'tl';
+    pages.forEach((p, n) => {
+      const h = Math.round(size * 842 / 595), d = fromHtml(`<div class="th" data-n="${n + 1}"><div class="tp" style="width:${size}px;height:${h}px"></div><span>${n + 1}</span></div>`);
+      const c = p.cloneNode(true); c.style.transform = `scale(${size / 595})`; $('.tp', d).append(c); w.append(d);
+    });
+    return w;
+  };
+  const visibleHeads = () => { const out = []; let shut = false; HEADS.forEach((h, i) => { if (h.level === 1) shut = st.shut.has(i); if (h.level === 1 || !shut) out.push(i); }); return out; };
+  const outline = () => {
+    const w = document.createElement('div'); w.className = 'ot';
+    visibleHeads().forEach(i => {
+      const h = HEADS[i], kids = h.level === 1 && HEADS[i + 1] && HEADS[i + 1].level === 2;
+      w.append(fromHtml(`<button class="it l${h.level}" data-h="${i}" title="${esc(h.text)}"><span class="cv ${kids ? (st.shut.has(i) ? 'shut' : '') : 'none'}" data-cv="${i}">${icon('chev')}</span><span class="tx">${esc(h.text)}</span><span class="pn">${h.page}</span></button>`));
+    });
+    return w;
+  };
+  const drawSide = () => {
+    const open = st.side; sb.className = 'sb' + (open ? '' : ' off') + (st.narrow ? ' ov' : '');
+    $('#sideb').classList.toggle('on', open); $('#viewb').classList.toggle('on', open && st.mode === 'outline');
+    sb.style.width = (st.mode === 'outline' ? 244 : 128) + 'px'; sb.innerHTML = '';
+    if (!open) return;
+    const b = fromHtml('<div class="sbb"></div>'); b.append(st.mode === 'pages' ? thumbs(66) : outline()); sb.append(b);
+    mark();
+  };
+
+  /* --- reading position: current page and current heading --- */
+  const mark = () => {
+    $$('.th', sb).forEach(t => t.classList.toggle('sel', +t.dataset.n === curPage));
+    let on = curHead; if (on >= 0 && !visibleHeads().includes(on)) { while (on > 0 && HEADS[on].level !== 1) on--; }
+    $$('.it', sb).forEach(b => b.classList.toggle('on', +b.dataset.h === on));
+    [$('.th.sel', sb), $('.it.on', sb)].forEach(t => { if (!t) return; const sbb = t.closest('.sbb'), tr = t.getBoundingClientRect(), sr = sbb.getBoundingClientRect(); if (tr.top < sr.top + 4 || tr.bottom > sr.bottom - 4) sbb.scrollTop += tr.top - sr.top - sr.height / 3; });
+  };
+  const track = () => {
+    const s = sc.getBoundingClientRect(); let best = 1, h = -1;
+    pages.forEach((p, n) => { if (p.getBoundingClientRect().top <= s.top + s.height * .4) best = n + 1; });
+    HEADS.forEach((x, i) => { if (x.el.getBoundingClientRect().top <= s.top + 100) h = i; });
+    curPage = best; curHead = h; $('#pgin').textContent = best;
+    $('[data-act=prev]', dock).classList.toggle('dis', best <= 1); $('[data-act=next]', dock).classList.toggle('dis', best >= TOTAL);   /* dimmed at the ends, as in the PDF dock */
+    mark();
+  };
+  const goPage = n => { n = clamp(n, 1, TOTAL); sc.scrollTop += pages[n - 1].getBoundingClientRect().top - sc.getBoundingClientRect().top - 24; };
+  const goHead = i => {
+    const e = HEADS[i].el; sc.scrollTop += e.getBoundingClientRect().top - sc.getBoundingClientRect().top - 60;
+    e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash');
+    if (st.narrow) { st.side = false; drawSide(); }
+  };
+
+  /* --- zoom --- */
+  const zPage = () => Math.max(.1, (sc.clientHeight - 48) / 842), zWidth = () => Math.max(.1, (sc.clientWidth - 48) / 595);
+  const apply = keep => {
+    if (st.fit) st.z = st.fit === 'width' ? zWidth() : zPage();
+    const ratio = keep ? sc.scrollTop / Math.max(1, sc.scrollHeight) : 0;
+    col.style.zoom = st.z; if (keep) sc.scrollTop = ratio * sc.scrollHeight;
+    $('#zr').textContent = Math.round(st.z / zPage() * 100) + '%';
+    $('#fitb').innerHTML = icon(st.fit === 'width' ? 'fitpage' : 'fitwidth'); $('#fitb').dataset.tip = st.fit === 'width' ? 'Fit the page · F' : 'Fit width · F';
+    track();
+  };
+  const zoomBy = f => { st.fit = null; st.z = clamp(st.z * f, zPage() * .25, zPage() * 4); apply(true); };
+
+  /* --- the two dock buttons: the sidebar icon opens and closes the sidebar (as in the PDF dock); the list icon switches
+         what it shows, Pages or Outline, and opens it if it was closed. The list icon is tinted while Outline is showing. --- */
+  const press = action => {
+    if (action === 'view') {
+      if (!hasOutline) { toast('This file has no headings, so there is no outline'); return; }
+      st.mode = !st.side || st.mode === 'pages' ? 'outline' : 'pages'; st.side = true;   /* closed: open on Outline, which the icon stands for; open: flip */
+    } else st.side = !st.side;
+    drawSide(); setTimeout(() => apply(true), 30);
+  };
+  A = {
+    find,
+    key(e) {
+      const k = e.key, mod = e.ctrlKey || e.metaKey;
+      if (mod && k.toLowerCase() === 'f') { find.open(); return true; }
+      if (find.isOpen()) { if (k === 'Escape') return find.close(); if (k === 'Enter') return find.step(e.shiftKey ? -1 : 1); }
+      if (k === 'PageDown' || k === 'ArrowRight') { goPage(curPage + 1); return true; }
+      if (k === 'PageUp' || k === 'ArrowLeft') { goPage(curPage - 1); return true; }
+      if (k === 'Home') { goPage(1); return true; } if (k === 'End') { goPage(TOTAL); return true; }
+      if (k === '+' || k === '=') { zoomBy(1.2); return true; } if (k === '-') { zoomBy(1 / 1.2); return true; }
+      if (k === '0') { st.fit = 'page'; apply(true); return true; }
+      if (k.toLowerCase() === 'f' && !mod) { st.fit = st.fit === 'width' ? 'page' : 'width'; apply(true); return true; }
+      if (k.toLowerCase() === 's') { press('side'); return true; }
+      if (k.toLowerCase() === 'o') { press('view'); return true; }
+    }
+  };
+  sb.addEventListener('click', e => {
+    const cv = e.target.closest('[data-cv]'); if (cv) { e.stopPropagation(); const i = +cv.dataset.cv; st.shut.has(i) ? st.shut.delete(i) : st.shut.add(i); drawSide(); return; }
+    const it = e.target.closest('[data-h]'); if (it) { goHead(+it.dataset.h); return; }
+    const th = e.target.closest('.th'); if (th) { goPage(+th.dataset.n); if (st.narrow) { st.side = false; drawSide(); } }
+  });
+  dock.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+    if (a === 'side' || a === 'view') press(a);
+    if (a === 'prev') goPage(curPage - 1); if (a === 'next') goPage(curPage + 1);
+    if (a === 'zin') zoomBy(1.2); if (a === 'zout') zoomBy(1 / 1.2);
+    if (a === 'fitpage') { st.fit = 'page'; apply(true); }
+    if (a === 'fit') { st.fit = st.fit === 'width' ? 'page' : 'width'; apply(true); }
+    if (a === 'find') find.open();
+  });
+  sc.addEventListener('scroll', track);
+  sc.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1); } }, {passive: false});
+  let hideT; const show = () => { dock.classList.add('show'); clearTimeout(hideT); }, later = () => { clearTimeout(hideT); hideT = setTimeout(() => dock.classList.remove('show'), 1200); };
+  stage.addEventListener('mousemove', e => { const r = stage.getBoundingClientRect(); if (e.clientX >= r.right - 64) show(); else if (dock.classList.contains('show')) later(); });
+  stage.addEventListener('mouseleave', later);
+  new ResizeObserver(() => apply(true)).observe(sc);
+  show(); later(); setTimeout(() => dock.classList.remove('show'), 1800);
+  apply(false); drawSide();
+  if (location.hash.includes('dock')) dock.classList.add('pin');
+  if (location.hash.includes('scroll') && HEADS.length) { const e = HEADS[Math.min(HEADS.length - 1, 12)].el; sc.scrollTop += e.getBoundingClientRect().top - sc.getBoundingClientRect().top - 60; }
+  const q = (location.hash.match(/find=([a-z]+)/) || [])[1];
+  if (q) { find.open(); $('#fq').value = q; $('#fq').dispatchEvent(new Event('input')); }
+}
+
+/* ---------------------------------------------------------------- shell */
+const MATRIX = [
+  ['Open', 'Ctrl/Cmd+F with the preview focused', 'The same, and a Find button at the foot of the dock'],
+  ['Box', 'Top right under the toolbar, 272 × 27, square, header fill, 1 px line (lighter when focused), placeholder “Find”', 'The same box at the top right of the page area; it sits over the page column, clear of the dock'],
+  ['Count and buttons', '“n / total”, “+” past 10,000 matches; up, down, close', 'The same'],
+  ['Keys', 'Enter or ↓ next; Shift+Enter or ↑ previous; Esc closes; Ctrl+F again selects all; Enter and Esc still work when the box is not focused', 'The same'],
+  ['Editing the query', 'A text field: caret, selection by drag or Shift, double-click, copy, cut, paste, system input methods (Chinese Pinyin)', 'The same component; the prototype uses a real input so these come with it'],
+  ['What it matches', 'Cell text, case-insensitive, at most 128 characters', 'Text of paragraphs, headings, lists and table cells, as final text. Not page headers and footers, not the “not drawn” caption lines, not tracked deletions'],
+  ['Highlight', 'Found cells tinted #493b26 with #ffe5af text; the current cell #775628 with a #e1a94f outline', 'Found text tinted the same; the current match #775628 with the same outline'],
+  ['Moving to a match', 'Scrolls the cell into view', 'Scrolls the match into the upper third of the preview, across page breaks'],
+  ['When it closes', 'Esc or the close button clears the highlights', 'The same; the page, zoom and sidebar are untouched'],
+];
+$('#matrix').innerHTML = '<tr><th>Behaviour</th><th>CSV preview</th><th>DOCX preview</th></tr>' + MATRIX.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+function render() {
+  const win = $('#win'); win.className = 'win' + (st.narrow ? ' narrow' : '');
+  win.innerHTML = `<div class="tb"><div class="tab">${icon('doc')}<span>Master-Services-Agreement.docx</span><span class="x">${icon('x')}</span></div></div><div class="body" id="body"></div><div class="st"><span>Word document</span></div>`;
+  A = null; viewPages($('#body'));
+}
+document.addEventListener('keydown', e => { if (e.target.matches('input')) return; if (A && A.key(e)) e.preventDefault(); });
+/* hash routes, for screenshots only: #outline #pages #narrow-open #plain, plus -scroll, -dock and -find=word */
+(function route() {
+  const h = location.hash.slice(1); if (!h) return;
+  const f = h.split('-');
+  st.mode = f.includes('pages') ? 'pages' : 'outline';
+  if (f.includes('plain')) { st.plain = true; st.mode = 'pages'; }
+  if (f.includes('narrow')) { st.narrow = true; st.side = f.includes('open'); }
+})();
+render();
+</script>
+</body>
+</html>
