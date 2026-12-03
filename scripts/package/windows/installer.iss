@@ -74,6 +74,7 @@ english.AddContextMenuFiles=Add "Open with %1" to file context menus
 english.AddContextMenuFolders=Add "Open with %1" to folder context menus
 english.AddToPath=Add to PATH (requires shell restart)
 english.OpenWith=Open with %1
+english.RegisterLinks=Open loog:// links with %1
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
@@ -81,6 +82,9 @@ Name: "startmenuicon"; Description: "{cm:StartMenuIcon}"; GroupDescription: "{cm
 Name: "addcontextmenufiles"; Description: "{cm:AddContextMenuFiles,{#AppName}}"; GroupDescription: "{cm:WindowsIntegration}"
 Name: "addcontextmenufolders"; Description: "{cm:AddContextMenuFolders,{#AppName}}"; GroupDescription: "{cm:WindowsIntegration}"
 Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:WindowsIntegration}"
+; On by default: it only lets other programs and web pages hand a link to Loog, which
+; asks before doing anything an extension requests.
+Name: "registerlinks"; Description: "{cm:RegisterLinks,{#AppName}}"; GroupDescription: "{cm:WindowsIntegration}"
 
 [InstallDelete]
 ; Replace the managed Git runtime wholesale so files dropped by a newer
@@ -117,6 +121,13 @@ Root: HKCU; Subkey: "Software\Classes\Drive\shell\{#AppName}"; ValueType: none; 
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\{#AppName}"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWith,{#AppName}}"; Flags: uninsdeletekey; Tasks: addcontextmenufolders
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\{#AppName}"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExeName}"; Tasks: addcontextmenufolders
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\{#AppName}\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%V"""; Tasks: addcontextmenufolders
+
+; The loog:// link scheme. The link follows `--`, so Loog never reads it as an option.
+Root: HKCU; Subkey: "Software\Classes\loog"; ValueType: none; Flags: deletekey; Tasks: not registerlinks
+Root: HKCU; Subkey: "Software\Classes\loog"; ValueType: string; ValueName: ""; ValueData: "URL:Loog Link"; Flags: uninsdeletekey; Tasks: registerlinks
+Root: HKCU; Subkey: "Software\Classes\loog"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Tasks: registerlinks
+Root: HKCU; Subkey: "Software\Classes\loog\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"; Tasks: registerlinks
+Root: HKCU; Subkey: "Software\Classes\loog\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" -- ""%1"""; Tasks: registerlinks
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

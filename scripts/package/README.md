@@ -145,6 +145,8 @@ ready-to-install confirmation page. Silent updates skip these interactive pages.
   While Loog is running, "Open with Loog" on files (and `loog <file>...`) opens them
   as tabs in that window instead of starting another one. Launches that name a
   folder, or pass `--trust` or `--new-window`, still get a window of their own.
+  A `loog://` link is handled the same way and never carries `--trust`. The portable zip
+  registers nothing; check the installer with `node --test scripts/package/windows/installer.test.mjs`.
 - `Loog-<version>-windows-x86_64-portable.zip`: the same application folder.
 - Both carry the Visual C++ runtime DLLs Loog.exe imports (`msvcp140.dll`,
   `vcruntime140.dll`, ...) next to it, so a machine without the Visual C++
