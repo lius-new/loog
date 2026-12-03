@@ -106,7 +106,15 @@ pub(crate) struct Reply {
     /// Ask for the clipboard's text, as many characters of it as this: the next event is a
     /// paste.
     pub paste: Option<u32>,
+    /// Where the view now is, as the view names it; empty means nowhere in particular.
+    /// Only a view that declared `deeplinks` may send it.
+    pub location: Option<String>,
+    /// The view asks for a link to its current place to be copied.
+    pub copy_link: bool,
 }
+
+/// The longest `target` or `location`, in bytes.
+pub(crate) const MAX_LOCATION: usize = 1024;
 
 /// The keyboard modifiers held while a pointer event happens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,6 +153,8 @@ pub(crate) enum Event {
         id: String,
         edit: TextEdit,
     },
+    /// A link named a place in the file: the view's own name for it, passed on untouched.
+    Navigate(String),
     /// The `wake` delay of the last reply elapsed without another event.
     Tick,
     /// Text from the system clipboard, for a view that takes text and was asked to paste.

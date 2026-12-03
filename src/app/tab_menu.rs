@@ -54,6 +54,8 @@ fn action_enabled(app: &AppState, pane: PaneId, target: ViewId, action: Action) 
             .view_document(target)
             .is_some_and(|id| app.workspace.has_disk_conflict(id)),
         Action::CopyPath => true,
+        // A link names a local file; a provider's file has its own kind of link.
+        Action::CopyLoogLink => crate::app::deeplink::link_for(app, target).is_some(),
         Action::CopyRelativePath => meta
             .local_path()
             .and_then(|path| app.explorer.model.root_for_path(path))
@@ -183,6 +185,12 @@ pub fn execute(
                 resource.local_path().expect("local resource"),
                 action == Action::CopyRelativePath,
             );
+        }
+        Action::CopyLoogLink => {
+            let Some(link) = crate::app::deeplink::link_for(&state.get(), target) else {
+                return;
+            };
+            crate::app::deeplink::copy_link(state, &link);
         }
         Action::RevealInTree => {
             if let Some(id) = state.get().workspace.view_document(target) {

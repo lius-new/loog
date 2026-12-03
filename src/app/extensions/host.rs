@@ -1280,6 +1280,7 @@ impl ExtensionHost {
                         crate::infrastructure::extensions::preview::Renderer {
                             tool,
                             protocol: preview.protocol,
+                            deeplinks: preview.deeplinks,
                         },
                     )
                 })

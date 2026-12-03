@@ -57,6 +57,8 @@ pub(crate) struct View {
     text_input: Option<TextInputTarget>,
     cursor: CursorStyle,
     text_input_session: TextInputSession,
+    /// Where the view says it is, for a link back to the same place.
+    location: Option<String>,
     error: Option<String>,
 }
 pub(crate) type Views = HashMap<ViewId, View>;
@@ -345,7 +347,17 @@ impl Sessions {
             .ok_or_else(|| "The file preview extension is unavailable.".to_owned())
             .and_then(|spec| spec);
         let ready = state.clone();
+        // The place a link named, taken once, by the session it was meant for.
+        let mut wanted = None;
+        if let Some(path) = doc.meta.local_path() {
+            state.model().try_update(|app| {
+                wanted = app.editor.deeplinks.take_target(path);
+                wanted.is_some()
+            });
+        }
         let result = result.and_then(|(_, spec)| {
+            // A view that did not declare links is never told of one.
+            let wanted = wanted.filter(|_| spec.deeplinks);
             let cached = doc.disk_bytes.clone();
             let local = doc.meta.local_path().map(Path::to_path_buf);
             let disk = doc.disk_state.clone();
@@ -371,6 +383,7 @@ impl Sessions {
                         .flatten()
                         .unwrap_or_default()
                 },
+                wanted,
             )
         });
         let (session, error) = match result {
@@ -389,6 +402,7 @@ impl Sessions {
                     text_input: None,
                     cursor: CursorStyle::default(),
                     text_input_session: TextInputSession::default(),
+                    location: None,
                     error,
                 },
             );
@@ -649,6 +663,7 @@ fn publish(
     result: Result<Reply, String>,
 ) {
     let mut copy = None;
+    let mut copy_link = false;
     state.try_update(|app| {
         if document(app, view).map(identity) != Some(source) {
             return false;
@@ -665,6 +680,12 @@ fn publish(
             Ok(reply) => {
                 if let Some(text) = reply.copy {
                     copy = Some(text);
+                }
+                if let Some(location) = reply.location {
+                    current.location = Some(location).filter(|location| !location.is_empty());
+                }
+                if reply.copy_link {
+                    copy_link = true;
                 }
                 if let Some(frame) = reply.frame {
                     current.revision = current.revision.wrapping_add(1);
@@ -703,6 +724,75 @@ fn publish(
     if let Some(text) = copy {
         let _ = lgui::services::clipboard::write_text(&text);
     }
+    if copy_link {
+        copy_loog_link(state, view);
+    }
+}
+
+/// The link that opens this view's file in its preview, at the place the view reported.
+pub(crate) fn link(app: &AppState, view: ViewId) -> Option<String> {
+    let doc = document(app, view)?;
+    let path = doc.meta.local_path()?;
+    let location = app
+        .editor
+        .previews
+        .get(&view)
+        .and_then(|current| current.location.clone());
+    Some(crate::features::deeplink::open_url(
+        path,
+        &crate::features::deeplink::OpenTarget {
+            view: Some(crate::features::deeplink::View::Preview),
+            target: location,
+            ..crate::features::deeplink::OpenTarget::native(path)
+        },
+    ))
+}
+
+fn copy_loog_link(state: &AppContext, view: ViewId) {
+    let Some(link) = link(&state.get(), view) else {
+        return;
+    };
+    super::deeplink::copy_link(state, &link);
+}
+
+/// A link named a place in a file that is already shown as its preview: tell the running
+/// view, if it declared links. Returns whether a running view was told.
+pub(crate) fn navigate(state: &AppContext, path: &Path, target: &str) -> bool {
+    let Some(runtime) = state.services() else {
+        return false;
+    };
+    let app = state.get();
+    let Some(file) = app.workspace.file_id_for_path(path) else {
+        return false;
+    };
+    let Some(owner) = app
+        .workspace
+        .documents
+        .get(&file)
+        .and_then(|doc| doc.preview.clone())
+    else {
+        return false;
+    };
+    let declared = runtime
+        .extensions()
+        .and_then(|host| host.file_preview(path, Some(&owner)))
+        .and_then(Result::ok)
+        .is_some_and(|(_, renderer)| renderer.deeplinks);
+    if !declared {
+        return false;
+    }
+    let views: Vec<ViewId> = app
+        .editor
+        .previews
+        .keys()
+        .copied()
+        .filter(|view| app.workspace.view_document(*view) == Some(file))
+        .collect();
+    let mut told = false;
+    for view in views {
+        told |= runtime.previews.send(view, Event::Navigate(target.to_owned()));
+    }
+    told
 }
 
 fn active_status(app: &AppState) -> Option<(ViewId, u64, &Status)> {

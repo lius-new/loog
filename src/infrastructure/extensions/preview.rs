@@ -1,7 +1,7 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
 use super::tasks;
 use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputUpdate};
-use crate::domain::preview::{Event, Frame, Reply, Source, Status, Viewport};
+use crate::domain::preview::{Event, Frame, MAX_LOCATION, Reply, Source, Status, Viewport};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
 use std::collections::VecDeque;
@@ -22,6 +22,8 @@ const MAX_PASTE: u32 = 8192;
 pub(crate) struct Renderer {
     pub tool: tasks::Spec,
     pub protocol: u32,
+    /// The view declared `deeplinks`: it may be told a target and may report a location.
+    pub deeplinks: bool,
 }
 
 /// The file a session shows. A provider's file that exists only in memory is written to a
@@ -113,6 +115,8 @@ impl Session {
         publish: impl Fn(Result<Reply, String>) + Send + 'static,
         // The clipboard's text, for a view that asks for it; the application knows how to read it.
         clipboard: impl Fn() -> String + Send + 'static,
+        // The place a link named in the file, for a view that declared links.
+        target: Option<String>,
     ) -> Result<Self, String> {
         if viewport.byte_len().is_none() {
             return Err("The preview surface exceeds its size limit.".into());
@@ -145,6 +149,7 @@ impl Session {
                         &stopped,
                         &publish,
                         &clipboard,
+                        target.as_deref(),
                     )
                 })();
                 if let Err(error) = result
@@ -214,6 +219,7 @@ fn run(
     stopped: &AtomicBool,
     publish: &impl Fn(Result<Reply, String>),
     clipboard: &impl Fn() -> String,
+    target: Option<&str>,
 ) -> Result<(), String> {
     let mut child = tasks::command(&renderer.tool)
         .stdin(Stdio::piped())
@@ -255,7 +261,15 @@ fn run(
         });
 
         let result = (|| {
-            let mut request = wire::open(viewport, source, renderer.protocol);
+            let mut request = wire::open(
+                viewport,
+                source,
+                renderer.protocol,
+                wire::Links {
+                    declared: renderer.deeplinks,
+                    target,
+                },
+            );
             let mut needs_frame = true;
             let mut wake_at: Option<Instant>;
             let mut paste_wanted: Option<u32>;
@@ -275,6 +289,9 @@ fn run(
                                 .as_ref()
                                 .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
                         {
+                            if !renderer.deeplinks && (reply.location.is_some() || reply.copy_link) {
+                                return Err("The preview extension used links without declaring them.");
+                            }
                             wake_at = reply.wake.map(|wake| Instant::now() + wake);
                             paste_wanted = reply.paste;
                             if reply.text_input.as_ref().is_some_and(|state| {
@@ -288,6 +305,8 @@ fn run(
                                 || reply.status.is_some()
                                 || reply.text_input.is_some()
                                 || reply.cursor.is_some()
+                                || reply.location.is_some()
+                                || reply.copy_link
                             {
                                 publish(Ok(reply));
                             }
@@ -375,6 +394,10 @@ struct ReplyHeader {
     copy: Option<u32>,
     /// Characters of the clipboard's text the view wants, 1 to 8192.
     paste: Option<u32>,
+    /// Where the view is, 0 to 1024 bytes; empty means nowhere in particular.
+    location: Option<String>,
+    /// Copy a link to the current place.
+    copy_link: Option<bool>,
 }
 
 fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str> {
@@ -397,6 +420,8 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             wake: None,
             copy: None,
             paste: None,
+            location: None,
+            copy_link: None,
         }
     } else {
         let length = length as usize;
@@ -428,6 +453,13 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
     {
         return Err("The preview extension asked for an invalid amount of pasted text.");
     }
+    if header
+        .location
+        .as_ref()
+        .is_some_and(|location| location.len() > MAX_LOCATION || location.chars().any(char::is_control))
+    {
+        return Err("The preview extension returned an invalid location.");
+    }
     if header.copy.is_some_and(|copy| copy > MAX_COPY) {
         return Err("The preview extension returned too much text to copy.");
     }
@@ -454,6 +486,8 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
             .map(|wake| Duration::from_millis(u64::from(wake))),
         copy,
         paste: header.paste,
+        location: header.location,
+        copy_link: header.copy_link.unwrap_or(false),
     })
 }
 
@@ -570,6 +604,32 @@ mod tests {
         assert_eq!(ask(Some(128)).unwrap().paste, Some(128));
         assert!(ask(Some(0)).is_err());
         assert!(ask(Some(MAX_PASTE + 1)).is_err());
+    }
+
+    #[test]
+    fn a_reply_may_report_a_location_and_ask_for_a_link_to_it() {
+        let read = |value: serde_json::Value| {
+            let bytes = value.to_string();
+            let packet = [
+                (bytes.len() as u32).to_le_bytes().as_slice(),
+                bytes.as_bytes(),
+            ]
+            .concat();
+            read_reply(&mut packet.as_slice(), 2)
+        };
+        let reply = read(serde_json::json!({
+            "width": 0, "height": 0, "location": "sheet=2;cell=B7", "copy_link": true
+        }))
+        .unwrap();
+        assert_eq!(reply.location.as_deref(), Some("sheet=2;cell=B7"));
+        assert!(reply.copy_link);
+        // An empty location clears it.
+        let cleared = read(serde_json::json!({"width": 0, "height": 0, "location": ""})).unwrap();
+        assert_eq!(cleared.location.as_deref(), Some(""));
+        assert!(!cleared.copy_link);
+        let long = "x".repeat(MAX_LOCATION + 1);
+        assert!(read(serde_json::json!({"width": 0, "height": 0, "location": long})).is_err());
+        assert!(read(serde_json::json!({"width": 0, "height": 0, "location": "a\nb"})).is_err());
     }
 
     #[test]

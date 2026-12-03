@@ -19,6 +19,18 @@ pub struct State {
     locate: Option<(PathBuf, Place)>,
     /// Scroll the caret into view when the editor next knows its size.
     reveal: bool,
+    /// A place a link named inside a file's preview, kept until that file's preview
+    /// session starts. A newer link replaces an older one.
+    preview_target: Option<(PathBuf, String)>,
+}
+
+impl State {
+    /// The place waiting for the preview of `path`, if there is one; taken once.
+    pub(crate) fn take_target(&mut self, path: &Path) -> Option<String> {
+        self.preview_target
+            .take_if(|(waiting, _)| waiting == path)
+            .map(|(_, target)| target)
+    }
 }
 
 /// Start of the process: plain paths open as launch paths always have, with the
@@ -103,8 +115,14 @@ fn open(state: &AppContext, target: OpenTarget) {
         return;
     }
     let want = target.view;
+    // The place inside a preview is the preview's own name for it; it is meaningless
+    // for the text form, and the host never reads it.
+    let preview_place = target.target.filter(|_| want != Some(View::Text));
     let mut opened = false;
     state.update(|app| {
+        app.editor.deeplinks.preview_target = preview_place
+            .clone()
+            .map(|place| (path.clone(), place));
         app.editor.deeplinks.locate = target.place.map(|place| (path.clone(), place));
         let existing = app
             .workspace
@@ -131,6 +149,16 @@ fn open(state: &AppContext, target: OpenTarget) {
     if opened && let Some(want) = want {
         switch_form(state, &path, want);
     }
+    // A preview that is already running is told at once; one that is starting reads the
+    // waiting place when its session opens.
+    if opened
+        && let Some(place) = preview_place
+        && crate::app::file_preview::navigate(state, &path, &place)
+    {
+        state.update(|app| {
+            app.editor.deeplinks.take_target(&path);
+        });
+    }
 }
 
 /// An open file that is shown in the other form than the link asks for is
@@ -155,6 +183,47 @@ fn switch_form(state: &AppContext, path: &Path, want: View) {
     }
     let path = path.to_path_buf();
     state.update(|app| finish_open(app, &path));
+}
+
+/// The link that opens `path`, with nothing else asked of it.
+pub(crate) fn path_link(_app: &AppState, path: &Path) -> String {
+    crate::features::deeplink::open_url(path, &OpenTarget::native(path))
+}
+
+/// The link for what a tab shows: a preview at the place it reports, a text file at the
+/// caret. A tab that is not a local file has none.
+pub(crate) fn link_for(app: &AppState, view: crate::domain::identity::ViewId) -> Option<String> {
+    let path = app.workspace.view_meta(view)?.local_path()?.to_path_buf();
+    if let Some(link) = crate::app::file_preview::link(app, view) {
+        return Some(link);
+    }
+    if app.workspace.page(view).is_some() || app.workspace.is_diff(view) {
+        return None;
+    }
+    let place = (app.workspace.active() == Some(view))
+        .then(|| app.workspace.active_editor().map(|editor| editor.line_col()))
+        .flatten()
+        .filter(|position| *position != (0, 0))
+        .map(|(line, column)| Place {
+            line: line + 1,
+            column: Some(column + 1),
+            ..Place::default()
+        });
+    Some(crate::features::deeplink::open_url(
+        &path,
+        &OpenTarget {
+            place,
+            ..OpenTarget::native(&path)
+        },
+    ))
+}
+
+/// Put a link on the system clipboard and say so.
+pub(crate) fn copy_link(state: &AppContext, link: &str) {
+    match lgui::services::clipboard::write_text(link) {
+        Ok(()) => state.update(|app| app.show_success("Copied Loog link.")),
+        Err(error) => state.update(|app| app.show_error(format!("Clipboard: {error}"))),
+    }
 }
 
 /// A file named by a link is open and shown: put the caret where the link says.
@@ -308,6 +377,38 @@ mod tests {
         assert_eq!(cursor(&app), (0, 0));
         assert!(app.editor.deeplinks.locate.is_some());
         assert!(!app.editor.deeplinks.reveal);
+    }
+
+    #[test]
+    fn a_waiting_preview_place_is_taken_once_by_its_own_file_and_replaced_by_a_newer_one() {
+        let mut state = State::default();
+        state.preview_target = Some((PathBuf::from("a.csv"), "B7".into()));
+        assert_eq!(state.take_target(Path::new("b.csv")), None);
+        state.preview_target = Some((PathBuf::from("a.csv"), "C9".into()));
+        assert_eq!(state.take_target(Path::new("a.csv")).as_deref(), Some("C9"));
+        assert_eq!(state.take_target(Path::new("a.csv")), None);
+    }
+
+    #[test]
+    fn a_text_tab_links_to_its_caret_and_the_link_reads_back_the_same() {
+        let path = std::env::temp_dir().join("link-for.txt");
+        let mut app = app_with(&path, "one\ntwo words\n");
+        let view = app.workspace.active().unwrap();
+        assert_eq!(
+            link_for(&app, view).unwrap(),
+            crate::features::deeplink::open_url(&path, &OpenTarget::native(&path))
+        );
+        app.workspace
+            .active_editor_mut()
+            .unwrap()
+            .set_cursor(4 + 4);
+        let link = link_for(&app, view).unwrap();
+        let batch = crate::features::deeplink::parse_url(&link);
+        let Ok(Request::Open(target)) = batch else {
+            panic!("{link}");
+        };
+        assert_eq!(target.resource, Resource::Native(path));
+        assert_eq!(target.place.map(|place| (place.line, place.column)), Some((2, Some(5))));
     }
 
     #[test]

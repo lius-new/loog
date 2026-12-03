@@ -3,7 +3,20 @@ use crate::domain::extension_ui::TextEdit;
 use crate::domain::preview::{Event, Source, Viewport};
 use serde_json::{Value, json};
 
-pub(crate) fn open(viewport: Viewport, source: &Source, protocol: u32) -> Vec<u8> {
+/// What a view that declared `deeplinks` is told when it opens: that links exist, and the
+/// place the opening link named, if it named one.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Links<'a> {
+    pub declared: bool,
+    pub target: Option<&'a str>,
+}
+
+pub(crate) fn open(
+    viewport: Viewport,
+    source: &Source,
+    protocol: u32,
+    links: Links<'_>,
+) -> Vec<u8> {
     let mut request = json!({
         "kind": "open",
         "viewport": dimensions(viewport),
@@ -24,6 +37,14 @@ pub(crate) fn open(viewport: Viewport, source: &Source, protocol: u32) -> Vec<u8
         request["copy"] = json!(true);
         // Tells the worker that a reply may ask for the clipboard's text.
         request["paste"] = json!(true);
+        // Only a view that asked for links hears of them; `target` is its own name for a
+        // place and the host never reads it.
+        if links.declared {
+            request["deeplinks"] = json!(true);
+            if let Some(target) = links.target {
+                request["target"] = json!(target);
+            }
+        }
     }
     packet(request)
 }
@@ -84,6 +105,7 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
             }),
             TextEdit::Cancel => json!({"kind": "text", "id": id, "event": "cancel"}),
         },
+        Event::Navigate(target) => json!({"kind": "navigate", "target": target}),
         Event::Tick => json!({"kind": "tick"}),
         Event::Paste(text) => json!({"kind": "paste", "text": text}),
     })
@@ -109,6 +131,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_view_that_declared_links_hears_of_them_or_of_a_target() {
+        let viewport = Viewport {
+            width: 8,
+            height: 6,
+        };
+        let source = Source {
+            path: "a.csv".into(),
+            length: 3,
+            modified: None,
+        };
+        let declared = Links {
+            declared: true,
+            target: Some("sheet=2;cell=B7"),
+        };
+        let opened = body(&open(viewport, &source, 2, declared));
+        assert_eq!(opened["deeplinks"], json!(true));
+        assert_eq!(opened["target"], json!("sheet=2;cell=B7"));
+        let undeclared = Links {
+            declared: false,
+            target: Some("x"),
+        };
+        let plain = body(&open(viewport, &source, 2, undeclared));
+        assert!(plain.get("deeplinks").is_none() && plain.get("target").is_none());
+        assert_eq!(
+            body(&event(Event::Navigate("B9".into()))),
+            json!({"kind": "navigate", "target": "B9"})
+        );
+    }
+
+    #[test]
     fn protocol_two_announces_ticks_and_v1_keeps_its_open_packet() {
         let viewport = Viewport {
             width: 8,
@@ -119,18 +171,18 @@ mod tests {
             length: 3,
             modified: Some(1_700_000_000_123_456_789),
         };
-        assert_eq!(body(&open(viewport, &source, 2))["ticks"], json!(true));
-        assert_eq!(body(&open(viewport, &source, 2))["copy"], json!(true));
-        assert!(body(&open(viewport, &source, 1)).get("ticks").is_none());
-        assert_eq!(body(&open(viewport, &source, 2))["paste"], json!(true));
-        assert!(body(&open(viewport, &source, 1)).get("copy").is_none());
-        assert!(body(&open(viewport, &source, 1)).get("paste").is_none());
+        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["ticks"], json!(true));
+        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["copy"], json!(true));
+        assert!(body(&open(viewport, &source, 1, Links::default())).get("ticks").is_none());
+        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["paste"], json!(true));
+        assert!(body(&open(viewport, &source, 1, Links::default())).get("copy").is_none());
+        assert!(body(&open(viewport, &source, 1, Links::default())).get("paste").is_none());
         // The file travels as a path: no bytes follow the message and no length sits beside it.
         assert_eq!(
-            body(&open(viewport, &source, 2))["source"],
+            body(&open(viewport, &source, 2, Links::default()))["source"],
             json!({"path": "a.csv", "length": 3, "modified": "1700000000123456789"})
         );
-        assert!(body(&open(viewport, &source, 2)).get("length").is_none());
+        assert!(body(&open(viewport, &source, 2, Links::default())).get("length").is_none());
         assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
         assert_eq!(
             body(&event(Event::Paste(

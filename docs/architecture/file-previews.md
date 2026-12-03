@@ -23,6 +23,10 @@ program with its existing package permission and runtime rules.
 An entry may also have a `label` of 1 to 32 characters, what the preview is called
 in "Open as …", such as `Table`. Without one Loog says `Preview`.
 
+An entry on protocol 2 may set `deeplinks: true`. Loog then tells the view about `loog://` links
+(see [deeplinks](deeplinks.md)): the place a link names, and a request to copy a link to the
+view's current place. Without it the view never sees these fields. Protocol 1 entries cannot set it.
+
 Protocol 2 allows a preview session to contribute native status bar nodes. The
 session owns their text, icons and behavior. Loog uses its general extension UI
 renderer and mounts the active view's contribution at `statusbar.right`.
@@ -66,6 +70,7 @@ JSON message. The first message is `open`. No bytes follow any request.
 | `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
 | `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
 | `paste` | `text`, the system clipboard's text cut to the length the last reply asked for; sent once, right after a reply with `paste` |
+| `navigate` (`deeplinks` views) | `target`, the place a link named, in the view's own words; sent when a link names a place in a file that is already shown |
 
 `source` names the file. `path` is an absolute path the process can open for reading,
 `length` is the file's size in bytes and `modified` is its modification time in
@@ -82,6 +87,10 @@ Protocol 2 also includes `protocol: 2`, `ticks: true`, `copy: true` and `paste: 
 opening message. A worker that sees `ticks` may ask for a `tick`, one that sees `copy` may ask for
 text to be copied, and one that sees `paste` may ask for the clipboard's text. An older host omits
 them, and the worker must then work without.
+
+An entry that declared `deeplinks` also gets `deeplinks: true` on the opening message, and `target`
+when the opening link named a place (1 to 1024 bytes of UTF-8, never read by Loog). Later links
+for the same file arrive as `navigate` events.
 
 A preview is not an editor. While one is shown, the editor's shortcuts (copy, cut, paste, select
 all, undo and the rest) and the shortcuts that change the editor or terminal font do not apply, so
@@ -135,6 +144,12 @@ A protocol 2 reply header may also carry `paste`, a number of characters from 1 
 reads the system clipboard and sends one `paste` event with its text, cut to that length, as the
 next event; an empty or unreadable clipboard gives an empty text. A worker that handles the `key`
 messages of a paste shortcut asks this way, so the application needs to know no shortcut.
+
+A reply to a `deeplinks` view may carry `location`, a string of up to 1024 bytes without control
+characters that names where the view is, in its own words; the empty string clears it. A reply may
+also carry `copy_link: true`, which asks Loog to copy a link to this file in its preview, at the last
+`location`, to the clipboard. Loog never reads a location. A view that did not declare `deeplinks`
+and sends either field is stopped.
 
 A protocol 2 reply may publish the **focused editable control** with
 `text_input: {state: "active", id, label, caret: {x, y, height}}`. The optional

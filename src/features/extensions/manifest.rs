@@ -181,6 +181,13 @@ pub struct PreviewDecl {
     /// application says `Preview`.
     #[serde(default)]
     pub label: Option<String>,
+    /// The view understands `loog://` links: it is told the place a link names, and it
+    /// can say where it is so a link back to that place can be copied. Needs protocol 2.
+    // COMPAT(preview-deeplink-opt-in): Views that predate links never see the extra
+    // fields, so they keep working unchanged. Remove the opt-in when every published
+    // preview package understands them; no removal is scheduled.
+    #[serde(default)]
+    pub deeplinks: bool,
 }
 
 /// Language providers answered by the package's own component.
@@ -675,6 +682,9 @@ impl Manifest {
                 .any(|cap| cap == "process.execute-tool")
             {
                 return Err(bad("process.execute-tool is required"));
+            }
+            if preview.deeplinks && preview.protocol != 2 {
+                return Err(bad("deeplinks requires preview transport version 2"));
             }
             if preview.label.as_deref().is_some_and(|label| {
                 label.trim().is_empty()
@@ -1269,5 +1279,33 @@ mod tests {
         }
         let long = format!(r#", "label": "{}""#, "x".repeat(33));
         assert!(Manifest::parse(&preview(&long)).is_err());
+    }
+
+    #[test]
+    fn a_preview_opts_in_to_links_only_with_protocol_two() {
+        let preview = |protocol: u32, extra: &str| {
+            Manifest::parse(&format!(
+                r#"{{
+                "schema": 1, "id": "example.table", "version": "0.1.0",
+                "capabilities": ["process.execute-tool"],
+                "contributes": {{ "previews": [{{
+                    "protocol": {protocol}, "extensions": ["csv"],
+                    "program": "${{extension}}/preview"{extra}
+                }}] }}
+            }}"#
+            ))
+        };
+        assert!(
+            preview(2, r#", "deeplinks": true"#)
+                .unwrap()
+                .contributes
+                .previews[0]
+                .deeplinks
+        );
+        assert!(!preview(2, "").unwrap().contributes.previews[0].deeplinks);
+        assert!(matches!(
+            preview(1, r#", "deeplinks": true"#),
+            Err(ManifestError::BadMetadata(_))
+        ));
     }
 }

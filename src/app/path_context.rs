@@ -27,6 +27,7 @@ enum Act {
     },
     CopyPath(PathBuf),
     CopyRelativePath(PathBuf),
+    CopyLoogLink(PathBuf),
     /// Shows it in the system's file manager.
     RevealInSystem(ExplorerContextTarget),
     /// A terminal whose working folder is this one.
@@ -107,6 +108,7 @@ fn rows(app: &AppState, target: &PathTarget) -> Vec<(Item, Act)> {
                     Act::CopyRelativePath(file.clone()),
                     false,
                 ),
+                row("Copy Loog Link", Act::CopyLoogLink(file.clone()), false),
                 reveal_in_system(file, ExplorerTargetKind::File),
             ];
             if let Some(folder) = file.parent() {
@@ -208,6 +210,10 @@ fn choose(state: &AppContext, services: &Services, index: usize, code_rect: UiRe
         }
         Act::CopyPath(path) => copy(state, services, &path, false),
         Act::CopyRelativePath(path) => copy(state, services, &path, true),
+        Act::CopyLoogLink(path) => {
+            let link = crate::app::deeplink::path_link(&state.get(), &path);
+            crate::app::deeplink::copy_link(state, &link);
+        }
         Act::RevealInSystem(target) => crate::app::explorer::reveal_item(state, &target),
         Act::OpenTerminal(folder) => {
             crate::app::explorer_view::open_terminal_at(state, services, folder)
