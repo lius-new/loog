@@ -63,6 +63,9 @@ Rust GUI 库 [lgui](https://github.com/lius-new/lgui) 构建。它希望在保�
 - **界面** — 左侧是文件树及其下的搜索和大纲区域，右侧是源代码管理，底部面板包含终端、
   输出和问题；两侧抽屉默认收起。标题栏显示项目和当前文件的路径，路径的每一段都能展开列表。
   标签页和面板可拖动重排，编辑器、终端和 Markdown 预览可用 Ctrl+滚轮缩放。
+- **链接** — `loog://` 链接和 `loog file.rs:12:5` 可在正在运行的窗口中打开文件并定位、打开页面、
+  搜索、克隆表单或提交，支持 Windows、Linux 和 macOS。标签页、文件树和提交菜单中的“复制 Loog 链接”
+  可生成链接；扩展可以处理自己的路由，来自外部的链接每次都会先请你确认。
 - **自定义** — 提供 Aura、Ember 和高对比度主题，另可通过主题扩展增加；支持 Zed 风格的
   `keymap.json`（上下文与组合键序列）、项目级 `.loog/settings.json`、80% 至 200% 的界面缩放，
   以及 Material 文件图标。编辑器与终端的字体均为有序字体列表，字号、粗细和行高可独立设置。
@@ -154,7 +157,7 @@ sudo apt install build-essential \
 [路线图](docs/extensions-roadmap.md)列出了已可用和未完成的部分。
 
 实现细节参见[语言服务](docs/architecture/language-services.md)、
-[LSP](docs/architecture/lsp.md)、[Markdown](docs/architecture/markdown.md)、
+[LSP](docs/architecture/lsp.md)、[深度链接](docs/architecture/deeplinks.md)、[Markdown](docs/architecture/markdown.md)、
 [资源工作区](docs/architecture/resource-workspaces.md)和
 [共享扩展界面](docs/architecture/shared-extension-ui.md)架构文档，
 以及[语言服务待完成事项](docs/language-services-todo.md)。

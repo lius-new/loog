@@ -419,16 +419,16 @@ URLs" event. Done 2026-12-03: lgui `030bba1` (pushed to `main`) adds the
 `GURL` Apple event handler registered before the event loop runs. Windows and
 Linux deliver nothing into it, since they start a process with the URL as an
 argument. The macOS adapter was type-checked for `aarch64-apple-darwin` and has
-not been run. What remains in Loog is one commit: bump the `lgui` revision in
-`Cargo.toml`, enable `incoming-url`, install a handler that turns each URL into a
-`Launch` with `Origin::Url`, and add `CFBundleURLTypes` to the generated
-Info.plist. It is made together with the macOS part of step 6, because bumping
-the revision rebuilds all of Loog.
+not been run. Loog uses it from `0203fa5`: `Cargo.toml` pins that revision and
+enables `incoming-url`, a handler turns each URL into a launch with `Origin::Url`, and
+the generated Info.plist declares `CFBundleURLTypes`.
 
 **Handover.** The final report lists criteria 9 to 11 as the checklist for the
 user, with exact steps (what to install, what link to click, what to see), and
-states which items were not run here and why. This machine has no Linux or macOS
-Rust target installed, so criterion 10 can only be proven by CI.
+states which items were not run here and why. Loog cannot be built for Linux or macOS on
+this machine (its C dependencies need those toolchains), so criterion 10 is proven by CI.
+The Unix socket module was type-checked, with its tests, for `aarch64-apple-darwin` and
+`x86_64-unknown-linux-gnu` in a separate crate; it has not been run.
 
 Every commit needs a `Release Notes:` section with English user-facing bullets,
 not `N/A`, for steps 1 to 6 as the behavior becomes reachable. Code added only for

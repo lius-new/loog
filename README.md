@@ -79,6 +79,10 @@ window.
   current file's path, and each part opens a list. Tabs and panels can be
   reordered by dragging, and the editor, terminal and Markdown preview zoom
   with Ctrl+wheel.
+- **Links** — `loog://` links and `loog file.rs:12:5` open a file at a position, a page,
+  a search, a clone form or a commit in the running window, on Windows, Linux and macOS.
+  "Copy Loog Link" in tab, file tree and commit menus makes them, and an extension can
+  answer its own routes after Loog asks you to confirm each link from outside.
 - **Customizable** — Aura, Ember and high-contrast themes plus theme
   extensions, a Zed-style `keymap.json` with contexts and key sequences,
   per-project `.loog/settings.json`, interface scaling from 80% to 200% and
@@ -181,7 +185,7 @@ lists what works and what is open.
 
 For implementation details, see the architecture docs for
 [language services](docs/architecture/language-services.md),
-[LSP](docs/architecture/lsp.md), [Markdown](docs/architecture/markdown.md),
+[LSP](docs/architecture/lsp.md), [deep links](docs/architecture/deeplinks.md), [Markdown](docs/architecture/markdown.md),
 [resource workspaces](docs/architecture/resource-workspaces.md) and
 [shared extension UI](docs/architecture/shared-extension-ui.md),
 plus [remaining language-service work](docs/language-services-todo.md).
