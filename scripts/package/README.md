@@ -137,7 +137,8 @@ ready-to-install confirmation page. Silent updates skip these interactive pages.
   `%LOCALAPPDATA%\Programs\Loog`, no elevation. Tasks, all selected by default:
   desktop shortcut, Start menu shortcut, "Open with Loog" for files, "Open with
   Loog" for folders (folder, folder background, drive), and `loog` on the
-  user's PATH (`bin\loog.cmd`). Unchecking a task on upgrade removes what it
+  user's PATH (`bin\loog.cmd`), and the `loog://` link scheme
+  (`HKCU\Software\Classes\loog`, run as `Loog.exe -- "%1"`). Unchecking a task on upgrade removes what it
   created earlier. Silent install: `/VERYSILENT`; custom folder: `/DIR=<path>`;
   skip tasks: `/MERGETASKS="!desktopicon,!addtopath"`. With `/VERYSILENT`,
   `/relaunch=1` starts Loog when Setup finishes; in-app updates use it. Uninstalling removes the
