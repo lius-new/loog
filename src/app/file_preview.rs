@@ -18,7 +18,6 @@ use crate::ui::extension_widgets::text_input::{TextInputBinding, TextInputSessio
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, group};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
@@ -34,8 +33,8 @@ pub(super) fn renderer(state: &AppContext, path: &Path) -> Option<Result<Rendere
 
 pub(super) fn prepare_local(path: &Path, owner: Owner) -> Result<PreparedTextFile, String> {
     let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    if !metadata.is_file() || metadata.len() > preview::INPUT_LIMIT {
-        return Err("The preview requires a regular file of at most 64 MiB.".into());
+    if !metadata.is_file() {
+        return Err("The preview requires a regular file.".into());
     }
     let disk = DiskState {
         modified_time: metadata.modified().ok(),
@@ -46,30 +45,6 @@ pub(super) fn prepare_local(path: &Path, owner: Owner) -> Result<PreparedTextFil
         PreparedTextFile::with_disk_state(path.to_path_buf(), String::new(), disk)
             .with_preview(None, owner),
     )
-}
-
-fn read_local(path: &Path, expected: &DiskState) -> Result<Arc<Vec<u8>>, String> {
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let before = file.metadata().map_err(|error| error.to_string())?;
-    if !before.is_file() || before.len() > preview::INPUT_LIMIT {
-        return Err("The preview requires a regular file of at most 64 MiB.".into());
-    }
-    let changed = || "The file changed while opening. Open it again to preview it.".to_owned();
-    if before.len() != expected.size || before.modified().ok() != expected.modified_time {
-        return Err(changed());
-    }
-    let mut bytes = Vec::new();
-    file.take(preview::INPUT_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    let after = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    if before.len() != bytes.len() as u64
-        || before.len() != after.len()
-        || before.modified().ok() != after.modified().ok()
-    {
-        return Err(changed());
-    }
-    Ok(Arc::new(bytes))
 }
 
 #[derive(Clone)]
@@ -374,9 +349,11 @@ impl Sessions {
             let cached = doc.disk_bytes.clone();
             let local = doc.meta.local_path().map(Path::to_path_buf);
             let disk = doc.disk_state.clone();
+            // A local file is read by the extension itself; only a provider's file, which exists
+            // in memory alone, is written out for it.
             let input = move || match (cached, local) {
-                (Some(bytes), _) => Ok(bytes),
-                (None, Some(path)) => read_local(&path, &disk),
+                (Some(bytes), _) => preview::Input::provided(&bytes),
+                (None, Some(path)) => preview::Input::local(&path, disk.size, disk.modified_time),
                 (None, None) => Err("The preview source is missing.".into()),
             };
             preview::Session::start(

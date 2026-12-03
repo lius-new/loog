@@ -1,9 +1,11 @@
 # File preview surfaces
 
-Loog owns the editor tab, the file snapshot, input routing and the preview
-process. The extension owns file decoding, state, layout and drawing. A
-preview process lives for one editor view and receives the file bytes once.
-Splitting a tab creates an independent session.
+Loog owns the editor tab, the identity of the file, input routing and the preview
+process. The extension owns file reading, decoding, state, layout and drawing. A
+preview process lives for one editor view and is told which file to open. Loog
+never reads the file or sends its bytes, so the size of a file is not limited by
+Loog's memory or by the pipe to the process. Splitting a tab creates an
+independent session.
 
 Installing or enabling a package registers its file associations. Loog opens
 the renderer when its preview is shown, so inactive restored local tabs keep
@@ -51,12 +53,11 @@ extension previews it.
 ## Requests
 
 The host writes a four-byte little-endian JSON byte length followed by the UTF-8
-JSON message. The first message is `open`. Exactly `length` file bytes follow
-it. The remaining messages carry no extra bytes.
+JSON message. The first message is `open`. No bytes follow any request.
 
 | Kind | Fields |
 | --- | --- |
-| `open` | `viewport: {width, height}`, `length` |
+| `open` | `viewport: {width, height}`, `source: {path, length, modified}` |
 | `resize` | `viewport: {width, height}` |
 | `pointer` | `x`, `y`, `phase` (`down`, `up`, `move`), optional `button` (`primary`, `secondary`, `middle`), and `shift`, `ctrl`, `alt` or `meta` set to `true` while that modifier is held |
 | `wheel` | `x` and `y` deltas, and `ctrl` or `meta` set to `true` while that modifier is held |
@@ -65,6 +66,17 @@ it. The remaining messages carry no extra bytes.
 | `ui` (protocol 2) | `id` from the session's published button, `event: "click"` |
 | `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
 | `paste` | `text`, the system clipboard's text cut to the length the last reply asked for; sent once, right after a reply with `paste` |
+
+`source` names the file. `path` is an absolute path the process can open for reading,
+`length` is the file's size in bytes and `modified` is its modification time in
+nanoseconds since the Unix epoch, as a decimal string (absent when the file system
+has none). Loog saw this length and time when the tab opened. An extension reads only
+the ranges it needs, and refuses a file that no longer has them, so a file that changes
+while it is shown is reported and never read as a mix of two versions. A file that
+exists only in memory, such as one a provider returned, is written to a private
+temporary file for the life of the session, and the file is removed when the session
+ends. The shared worker in `loog-extensions` does this check and gives a view
+`source.read(offset, length)`.
 
 Protocol 2 also includes `protocol: 2`, `ticks: true`, `copy: true` and `paste: true` on the
 opening message. A worker that sees `ticks` may ask for a `tick`, one that sees `copy` may ask for
@@ -82,8 +94,11 @@ including outside the preview and the window, as coordinates that are negative
 or beyond the viewport. A drag therefore does not stop at an edge.
 
 Viewport dimensions and pointer coordinates use physical framebuffer pixels.
-The host sends viewport dimensions between 1 and 2048 per edge. A file
-snapshot is at most 64 MiB. The host may coalesce pointer motion.
+The host sends viewport dimensions between 1 and 2048 per edge. A file has no
+size limit: how much of it an extension reads, and when, is the extension's
+decision. The first reply to `open` is due within 20 seconds of the process
+starting, so an extension answers with what it has read first and does not read
+a large file whole before it draws. The host may coalesce pointer motion.
 
 ## Replies
 

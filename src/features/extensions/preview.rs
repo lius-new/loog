@@ -1,10 +1,18 @@
 //! Request envelope for out-of-process preview sessions.
 use crate::domain::extension_ui::TextEdit;
-use crate::domain::preview::{Event, Viewport};
+use crate::domain::preview::{Event, Source, Viewport};
 use serde_json::{Value, json};
 
-pub(crate) fn open(viewport: Viewport, length: usize, protocol: u32) -> Vec<u8> {
-    let mut request = json!({"kind": "open", "viewport": dimensions(viewport), "length": length});
+pub(crate) fn open(viewport: Viewport, source: &Source, protocol: u32) -> Vec<u8> {
+    let mut request = json!({
+        "kind": "open",
+        "viewport": dimensions(viewport),
+        "source": {"path": source.path.to_string_lossy(), "length": source.length},
+    });
+    if let Some(modified) = source.modified {
+        // A decimal string: nanoseconds since the epoch do not fit a JSON number exactly.
+        request["source"]["modified"] = json!(modified.to_string());
+    }
     // COMPAT(preview-protocol-v1): Existing workers receive their original open
     // packet. V2 explicitly announces the UI-capable transport. No v1 removal
     // is scheduled; drop this branch when support for v1 packages ends.
@@ -106,12 +114,23 @@ mod tests {
             width: 8,
             height: 6,
         };
-        assert_eq!(body(&open(viewport, 3, 2))["ticks"], json!(true));
-        assert_eq!(body(&open(viewport, 3, 2))["copy"], json!(true));
-        assert!(body(&open(viewport, 3, 1)).get("ticks").is_none());
-        assert_eq!(body(&open(viewport, 3, 2))["paste"], json!(true));
-        assert!(body(&open(viewport, 3, 1)).get("copy").is_none());
-        assert!(body(&open(viewport, 3, 1)).get("paste").is_none());
+        let source = Source {
+            path: "a.csv".into(),
+            length: 3,
+            modified: Some(1_700_000_000_123_456_789),
+        };
+        assert_eq!(body(&open(viewport, &source, 2))["ticks"], json!(true));
+        assert_eq!(body(&open(viewport, &source, 2))["copy"], json!(true));
+        assert!(body(&open(viewport, &source, 1)).get("ticks").is_none());
+        assert_eq!(body(&open(viewport, &source, 2))["paste"], json!(true));
+        assert!(body(&open(viewport, &source, 1)).get("copy").is_none());
+        assert!(body(&open(viewport, &source, 1)).get("paste").is_none());
+        // The file travels as a path: no bytes follow the message and no length sits beside it.
+        assert_eq!(
+            body(&open(viewport, &source, 2))["source"],
+            json!({"path": "a.csv", "length": 3, "modified": "1700000000123456789"})
+        );
+        assert!(body(&open(viewport, &source, 2)).get("length").is_none());
         assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
         assert_eq!(
             body(&event(Event::Paste(

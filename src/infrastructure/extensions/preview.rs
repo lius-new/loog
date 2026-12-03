@@ -1,17 +1,17 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
 use super::tasks;
 use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputUpdate};
-use crate::domain::preview::{Event, Frame, Reply, Status, Viewport};
+use crate::domain::preview::{Event, Frame, Reply, Source, Status, Viewport};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub(crate) const INPUT_LIMIT: u64 = 64 * 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(40);
 const REPLY_HEADER_LIMIT: usize = 16 * 1024;
@@ -24,6 +24,75 @@ pub(crate) struct Renderer {
     pub protocol: u32,
 }
 
+/// The file a session shows. A provider's file that exists only in memory is written to a
+/// private temporary file for the life of the session, so every extension reads a path.
+pub(crate) struct Input {
+    source: Source,
+    // Held so the temporary file lasts as long as the session.
+    _temporary: Option<Temporary>,
+}
+
+struct Temporary(std::path::PathBuf);
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl Input {
+    /// A local file, which must still be the one the editor saw (same size and time).
+    pub(crate) fn local(
+        path: &Path,
+        size: u64,
+        modified: Option<SystemTime>,
+    ) -> Result<Self, String> {
+        let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+        if !metadata.is_file() {
+            return Err("The preview requires a regular file.".into());
+        }
+        if metadata.len() != size || metadata.modified().ok() != modified {
+            return Err("The file changed while opening. Open it again to preview it.".into());
+        }
+        Self::describe(path, metadata.len(), modified, None)
+    }
+
+    pub(crate) fn provided(bytes: &[u8]) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "loog-preview-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+        let temporary = Temporary(path);
+        let metadata = std::fs::metadata(&temporary.0).map_err(|error| error.to_string())?;
+        let path = temporary.0.clone();
+        Self::describe(&path, bytes.len() as u64, metadata.modified().ok(), Some(temporary))
+    }
+
+    fn describe(
+        path: &Path,
+        length: u64,
+        modified: Option<SystemTime>,
+        temporary: Option<Temporary>,
+    ) -> Result<Self, String> {
+        if path.to_str().is_none() {
+            return Err("The preview requires a file whose path is valid text.".into());
+        }
+        Ok(Self {
+            source: Source {
+                path: path.to_path_buf(),
+                length,
+                modified: modified
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|time| time.as_nanos()),
+            },
+            _temporary: temporary,
+        })
+    }
+}
+
 pub(crate) struct Session {
     events: Arc<Mutex<VecDeque<Event>>>,
     ready: mpsc::SyncSender<()>,
@@ -34,7 +103,7 @@ pub(crate) struct Session {
 impl Session {
     pub(crate) fn start(
         renderer: Renderer,
-        input: impl FnOnce() -> Result<Arc<Vec<u8>>, String> + Send + 'static,
+        input: impl FnOnce() -> Result<Input, String> + Send + 'static,
         viewport: Viewport,
         publish: impl Fn(Result<Reply, String>) + Send + 'static,
         // The clipboard's text, for a view that asks for it; the application knows how to read it.
@@ -57,16 +126,13 @@ impl Session {
                     if stopped.load(Ordering::Relaxed) {
                         return Ok(());
                     }
-                    let bytes = input()?;
+                    let input = input()?;
                     if stopped.load(Ordering::Relaxed) {
                         return Ok(());
                     }
-                    if bytes.len() as u64 > INPUT_LIMIT {
-                        return Err("The file exceeds the 64 MiB preview limit.".into());
-                    }
                     run(
                         &renderer,
-                        bytes,
+                        &input.source,
                         viewport,
                         &pending,
                         receive,
@@ -133,11 +199,9 @@ impl Drop for Session {
     }
 }
 
-type Outbound = (Vec<u8>, Option<Arc<Vec<u8>>>);
-
 fn run(
     renderer: &Renderer,
-    bytes: Arc<Vec<u8>>,
+    source: &Source,
     mut viewport: Viewport,
     events: &Mutex<VecDeque<Event>>,
     ready: mpsc::Receiver<()>,
@@ -156,16 +220,10 @@ fn run(
     let mut errors = child.stderr.take().expect("piped stderr");
     let timeout = "The preview extension did not respond in time.";
     std::thread::scope(|scope| {
-        let (write, packets) = mpsc::sync_channel::<Outbound>(1);
+        let (write, packets) = mpsc::sync_channel::<Vec<u8>>(1);
         scope.spawn(move || {
-            while let Ok((header, bytes)) = packets.recv() {
-                let result = input.write_all(&header).and_then(|_| {
-                    if let Some(bytes) = bytes {
-                        input.write_all(&bytes)?;
-                    }
-                    input.flush()
-                });
-                if result.is_err() {
+            while let Ok(packet) = packets.recv() {
+                if input.write_all(&packet).and_then(|_| input.flush()).is_err() {
                     break;
                 }
             }
@@ -188,10 +246,7 @@ fn run(
         });
 
         let result = (|| {
-            let mut request = (
-                wire::open(viewport, bytes.len(), renderer.protocol),
-                Some(bytes),
-            );
+            let mut request = wire::open(viewport, source, renderer.protocol);
             let mut needs_frame = true;
             let mut wake_at: Option<Instant>;
             let mut paste_wanted: Option<u32>;
@@ -276,7 +331,7 @@ fn run(
                 } else {
                     false
                 };
-                request = (wire::event(event), None);
+                request = wire::event(event);
             }
             Ok(())
         })();
@@ -412,6 +467,29 @@ fn read_pixels(read: &mut impl Read, viewport: Viewport) -> Result<Option<Frame>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_names_a_file_of_any_size_without_reading_it_and_notices_a_change() {
+        let path = std::env::temp_dir().join(format!("loog-preview-input-{}", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let modified = std::fs::metadata(&path).unwrap().modified().ok();
+        let input = Input::local(&path, 3, modified).unwrap();
+        assert_eq!((input.source.path.as_path(), input.source.length), (path.as_path(), 3));
+        assert!(input.source.modified.is_some());
+        std::fs::write(&path, b"abcd").unwrap();
+        assert!(Input::local(&path, 3, modified).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_provided_file_lives_in_a_temporary_file_until_the_session_ends() {
+        let input = Input::provided(b"hello").unwrap();
+        let path = input.source.path.clone();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        assert_eq!(input.source.length, 5);
+        drop(input);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn the_transport_only_reads_raw_pixels_and_rejects_invalid_buffers() {

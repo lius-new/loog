@@ -1,5 +1,6 @@
 //! Immutable state shared between a preview session and its editor view.
 use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputUpdate};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(crate) const MAX_EDGE: u32 = 2048;
@@ -15,6 +16,17 @@ impl Viewport {
         ((1..=MAX_EDGE).contains(&self.width) && (1..=MAX_EDGE).contains(&self.height))
             .then(|| self.width as usize * self.height as usize * 4)
     }
+}
+
+/// The file a preview reads, by path. The host never reads it: the extension opens the
+/// file itself and takes only the parts it needs, so a file of any size can be previewed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Source {
+    pub path: PathBuf,
+    pub length: u64,
+    /// Last modification in nanoseconds since the Unix epoch, when the file system has one.
+    /// The extension refuses a file that no longer has this length and time.
+    pub modified: Option<u128>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
