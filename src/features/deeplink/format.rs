@@ -75,3 +75,31 @@ pub fn commit_url(repo: &Path, sha: &str) -> String {
     push(&mut query, "sha", sha);
     finish("git/commit", query)
 }
+
+/// The link that reaches `route` of the extension `id` with `params`, in order. An
+/// extension asks for it so it never builds the scheme or its escaping itself.
+pub fn extension_url(id: &str, route: &str, params: &[(String, String)]) -> Result<String, String> {
+    if !super::valid_extension_id(id) {
+        return Err("the extension id is not valid".into());
+    }
+    if route.is_empty()
+        || route.len() > 64
+        || route.starts_with('/')
+        || route.ends_with('/')
+        || route.contains("//")
+        || !route
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'/'))
+    {
+        return Err("the route is not valid".into());
+    }
+    let mut query = Vec::new();
+    for (key, value) in params {
+        push(&mut query, key, value);
+    }
+    let url = finish(&format!("ext/{id}/{route}"), query);
+    if url.len() > super::MAX_URL {
+        return Err("the link is longer than 8 KiB".into());
+    }
+    Ok(url)
+}

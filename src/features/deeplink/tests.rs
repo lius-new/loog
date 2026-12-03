@@ -379,3 +379,26 @@ fn arguments_are_links_or_paths_with_an_optional_place() {
         Argument::Link(Err(_))
     ));
 }
+
+#[test]
+fn an_extension_link_round_trips_through_the_formatter() {
+    let params = vec![
+        ("host".to_owned(), "a b&c=d".to_owned()),
+        ("note".to_owned(), "日本語 / ?".to_owned()),
+    ];
+    let unique = params;
+    let url = extension_url("vendor.tool", "connect/now", &unique).unwrap();
+    assert_eq!(
+        parse_url(&url),
+        Ok(Request::Extension {
+            id: "vendor.tool".into(),
+            route: "connect/now".into(),
+            params: unique,
+        })
+    );
+    assert!(extension_url("Vendor", "run", &[]).is_err());
+    assert!(extension_url("vendor.tool", "Run", &[]).is_err());
+    assert!(extension_url("vendor.tool", "/run", &[]).is_err());
+    let huge = vec![("k".to_owned(), "v".repeat(MAX_URL))];
+    assert!(extension_url("vendor.tool", "run", &huge).is_err());
+}

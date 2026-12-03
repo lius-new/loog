@@ -548,6 +548,35 @@ fn run(
 
 impl Guest for Extension {
     fn dispatch(batch: Vec<Inbound>) -> Result<RoundStatus, HostError> {
+        for event in loog::deeplink::links::poll() {
+            let loog::deeplink::links::Event::Received(request) = event;
+            host::log(
+                0,
+                &format!(
+                    "link {} {} {}",
+                    request.id,
+                    request.route,
+                    request.params.len()
+                ),
+            );
+            let outcome = match request.route.as_str() {
+                "fail" => loog::deeplink::links::Outcome::Failed("no such server".into()),
+                "silent" => continue,
+                "format" => {
+                    let made = loog::deeplink::links::format(
+                        "connect",
+                        &[loog::deeplink::links::Param {
+                            key: "host".into(),
+                            value: "a b".into(),
+                        }],
+                    );
+                    host::log(0, &format!("formatted {made:?}"));
+                    loog::deeplink::links::Outcome::Done
+                }
+                _ => loog::deeplink::links::Outcome::Done,
+            };
+            loog::deeplink::links::complete(request.id, &outcome).unwrap();
+        }
         for event in loog::workspace::session::poll() {
             if !memory_workspace::event(&event) {
                 host::log(0, &format!("workspace event {event}"));

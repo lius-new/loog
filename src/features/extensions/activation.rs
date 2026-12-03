@@ -15,6 +15,8 @@ pub enum Trigger {
     Event(String),
     /// A palette row the extension asked the application to keep was chosen.
     PaletteEntry,
+    /// A confirmed `loog://ext/<id>/<route>` link names this route.
+    Deeplink(String),
 }
 
 /// Whether `trigger` is a declared reason to wake `manifest`'s behaviour.
@@ -30,6 +32,7 @@ pub fn matches(manifest: &Manifest, trigger: &Trigger) -> bool {
                 }
                 (Activation::Event { name }, Trigger::Event(fired)) => name == fired,
                 (Activation::PaletteEntry, Trigger::PaletteEntry) => true,
+                (Activation::Deeplink { route }, Trigger::Deeplink(requested)) => route == requested,
                 _ => false,
             })
 }
@@ -162,6 +165,24 @@ mod tests {
         let resource_only =
             Manifest::parse(r#"{ "schema": 1, "id": "acme.night", "version": "1.0.0" }"#).unwrap();
         assert!(!matches(&resource_only, &Trigger::PaletteEntry));
+    }
+
+    #[test]
+    fn a_link_wakes_only_the_route_the_extension_declared_for_it() {
+        let linked = Manifest::parse(
+            r#"{
+                "schema": 1, "id": "example.links", "version": "0.1.0",
+                "api": "loog:extension@0.1.0", "component": "x.wasm",
+                "capabilities": ["deeplink"],
+                "activation": [{ "kind": "deeplink", "route": "connect" }],
+                "contributes": { "deeplinks": [{ "route": "connect", "label": "Connect" }] }
+            }"#,
+        )
+        .unwrap();
+        assert!(matches(&linked, &Trigger::Deeplink("connect".into())));
+        assert!(!matches(&linked, &Trigger::Deeplink("other".into())));
+        assert!(!matches(&manifest(), &Trigger::Deeplink("connect".into())));
+        assert!(!matches(&linked, &Trigger::PaletteEntry));
     }
 
     #[test]

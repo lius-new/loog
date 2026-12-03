@@ -1,0 +1,49 @@
+package loog:deeplink@0.1.0;
+
+/// Links that reach an extension: `loog://ext/<extension-id>/<route>?<params>`.
+///
+/// A link is only a request. Before the extension is started, or given any part of
+/// the link, the application asks the user (unless the link came from the command
+/// line), in a prompt it draws itself. The extension supplies no words for the
+/// prompt except the label its manifest declares for the route.
+///
+/// A link grants nothing: the extension acts only with the permissions it already has.
+/// The manifest must declare the `deeplink` capability, the route in
+/// `contributes.deeplinks` and, to be started by a link, the `deeplink` activation.
+interface links {
+    record param {
+        /// At most 128 bytes.
+        key: string,
+        /// At most 4 KiB.
+        value: string,
+    }
+
+    record request {
+        /// Names this link in `complete`.
+        id: u64,
+        route: string,
+        /// At most 32 parameters and 16 KiB for the whole request. Order is as in the link.
+        params: list<param>,
+    }
+
+    variant outcome {
+        done,
+        /// One line, shown to the user.
+        failed(string),
+    }
+
+    variant event {
+        received(request),
+    }
+
+    /// Called from guest dispatch; the executor schedules a round when links arrive.
+    poll: func() -> list<event>;
+
+    /// Say how a link ended. A link that is not completed within 15 seconds is
+    /// reported as not responding.
+    complete: func(id: u64, outcome: outcome) -> result<_, string>;
+
+    /// The link that reaches this extension's `route` with `params`, so an extension
+    /// never builds the scheme or the percent-encoding itself.
+    format: func(route: string, params: list<param>) -> result<string, string>;
+}

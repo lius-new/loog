@@ -129,6 +129,10 @@ pub enum Activation {
     /// The user chose a command-palette row the extension asked the application to keep
     /// (`loog:palette/retained`) while it was not running.
     PaletteEntry,
+    /// A `loog://ext/<id>/<route>` link reached this route, after the user confirmed it.
+    Deeplink {
+        route: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -164,8 +168,36 @@ pub struct Contributes {
     pub language_service: LanguageService,
     #[serde(default)]
     pub previews: Vec<PreviewDecl>,
+    /// Routes of `loog://ext/<id>/<route>` links the extension answers.
+    #[serde(default)]
+    pub deeplinks: Vec<DeeplinkDecl>,
     #[serde(default)]
     pub settings: Vec<SettingDecl>,
+}
+
+/// A route the extension answers: what a link may ask of it, as the confirmation shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeeplinkDecl {
+    /// 1 to 64 bytes of `a-z`, `0-9`, `-` and `/`.
+    pub route: String,
+    /// 1 to 64 characters; what the approval prompt says the link does.
+    pub label: String,
+}
+
+/// The most routes an extension may declare.
+pub const MAX_DEEPLINK_ROUTES: usize = 16;
+
+/// Whether `route` is a usable route name.
+pub fn valid_deeplink_route(route: &str) -> bool {
+    !route.is_empty()
+        && route.len() <= 64
+        && !route.starts_with('/')
+        && !route.ends_with('/')
+        && !route.contains("//")
+        && route
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'/')
 }
 
 /// A package-owned renderer for a read-only editor surface.
@@ -322,6 +354,8 @@ pub enum ManifestError {
     /// A resource-only package cannot declare behaviour.
     BehaviourWithoutComponent(&'static str),
     UndeclaredCommand(String),
+    /// Activation names a route that `contributes.deeplinks` does not declare.
+    UndeclaredDeeplink(String),
     NotNamespaced {
         item: String,
         owner: String,
@@ -358,6 +392,9 @@ impl std::fmt::Display for ManifestError {
             Self::BehaviourWithoutComponent(what) => write!(f, "{what} needs a component"),
             Self::UndeclaredCommand(id) => {
                 write!(f, "activation refers to undeclared command `{id}`")
+            }
+            Self::UndeclaredDeeplink(route) => {
+                write!(f, "activation refers to undeclared deeplink route `{route}`")
             }
             Self::NotNamespaced { item, owner } => write!(f, "`{item}` must start with `{owner}.`"),
             Self::Duplicate(item) => write!(f, "`{item}` is declared twice"),
@@ -396,6 +433,7 @@ pub const CAPABILITIES: &[&str] = &[
     "tasks",
     "process.execute-local",
     "process.execute-tool",
+    "deeplink",
 ];
 
 pub const EVENTS: &[&str] = &[
@@ -742,6 +780,9 @@ impl Manifest {
             if !c.commands.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("commands"));
             }
+            if !c.deeplinks.is_empty() {
+                return Err(ManifestError::BehaviourWithoutComponent("deeplinks"));
+            }
             if !c.language_service.providers.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent(
                     "language_service.providers",
@@ -749,6 +790,32 @@ impl Manifest {
             }
             if !self.activation.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("activation"));
+            }
+        }
+        if !c.deeplinks.is_empty() {
+            let bad = |message: &str| ManifestError::BadMetadata(format!("contributes.deeplinks: {message}"));
+            if !self.capabilities.iter().any(|cap| cap == "deeplink") {
+                return Err(bad("the deeplink capability is required"));
+            }
+            if c.deeplinks.len() > MAX_DEEPLINK_ROUTES {
+                return Err(bad("at most 16 routes"));
+            }
+            let mut routes = BTreeSet::new();
+            for decl in &c.deeplinks {
+                if !valid_deeplink_route(&decl.route) {
+                    return Err(bad(
+                        "a route is 1 to 64 bytes of a-z, 0-9, - and / that does not start or end with /",
+                    ));
+                }
+                if !routes.insert(&decl.route) {
+                    return Err(bad("a route is declared twice"));
+                }
+                if decl.label.trim().is_empty()
+                    || decl.label.chars().count() > 64
+                    || decl.label.chars().any(char::is_control)
+                {
+                    return Err(bad("a label is 1 to 64 characters without control characters"));
+                }
             }
         }
         let mut seen = BTreeSet::new();
@@ -832,6 +899,11 @@ impl Manifest {
                     }
                 }
                 Activation::PaletteEntry => {}
+                Activation::Deeplink { route } => {
+                    if !self.contributes.deeplinks.iter().any(|decl| &decl.route == route) {
+                        return Err(ManifestError::UndeclaredDeeplink(route.clone()));
+                    }
+                }
             }
         }
         Ok(())
@@ -1279,6 +1351,71 @@ mod tests {
         }
         let long = format!(r#", "label": "{}""#, "x".repeat(33));
         assert!(Manifest::parse(&preview(&long)).is_err());
+    }
+
+    fn deeplink_manifest(capabilities: &str, routes: &str, activation: &str) -> Result<Manifest, ManifestError> {
+        Manifest::parse(&format!(
+            r#"{{
+                "schema": 1, "id": "example.links", "version": "0.1.0",
+                "api": "loog:extension@0.1.0", "component": "x.wasm",
+                "capabilities": [{capabilities}],
+                "activation": [{activation}],
+                "contributes": {{ "deeplinks": [{routes}] }}
+            }}"#
+        ))
+    }
+
+    #[test]
+    fn deeplink_routes_are_declared_with_the_capability_and_activation_names_one() {
+        let route = r#"{"route": "connect/server", "label": "Connect to a server"}"#;
+        let activation = r#"{"kind": "deeplink", "route": "connect/server"}"#;
+        let ok = deeplink_manifest(r#""deeplink""#, route, activation).unwrap();
+        assert_eq!(ok.contributes.deeplinks[0].route, "connect/server");
+        assert_eq!(
+            ok.activation,
+            [Activation::Deeplink {
+                route: "connect/server".into()
+            }]
+        );
+        assert!(matches!(
+            deeplink_manifest("", route, ""),
+            Err(ManifestError::BadMetadata(_))
+        ));
+        assert!(matches!(
+            deeplink_manifest(
+                r#""deeplink""#,
+                route,
+                r#"{"kind": "deeplink", "route": "other"}"#
+            ),
+            Err(ManifestError::UndeclaredDeeplink(_))
+        ));
+        for bad in [
+            r#"{"route": "", "label": "x"}"#,
+            r#"{"route": "Up", "label": "x"}"#,
+            r#"{"route": "/a", "label": "x"}"#,
+            r#"{"route": "a/", "label": "x"}"#,
+            r#"{"route": "a//b", "label": "x"}"#,
+            r#"{"route": "a_b", "label": "x"}"#,
+            r#"{"route": "a", "label": ""}"#,
+            r#"{"route": "a", "label": "line\nbreak"}"#,
+        ] {
+            assert!(
+                matches!(
+                    deeplink_manifest(r#""deeplink""#, bad, ""),
+                    Err(ManifestError::BadMetadata(_))
+                ),
+                "{bad}"
+            );
+        }
+        let long = format!(r#"{{"route": "{}", "label": "x"}}"#, "a".repeat(65));
+        assert!(deeplink_manifest(r#""deeplink""#, &long, "").is_err());
+        let twice = format!("{route}, {route}");
+        assert!(deeplink_manifest(r#""deeplink""#, &twice, "").is_err());
+        let many = (0..=MAX_DEEPLINK_ROUTES)
+            .map(|n| format!(r#"{{"route": "r{n}", "label": "x"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(deeplink_manifest(r#""deeplink""#, &many, "").is_err());
     }
 
     #[test]

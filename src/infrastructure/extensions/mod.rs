@@ -143,6 +143,14 @@ pub enum Job {
         generation: u64,
         event: loog_extension_host::PaletteEvent,
     },
+    /// A link the user confirmed for this extension.
+    Link {
+        id: String,
+        generation: u64,
+        link: u64,
+        route: String,
+        params: Vec<(String, String)>,
+    },
     Load {
         id: String,
         generation: u64,
@@ -273,6 +281,12 @@ pub enum Event {
         id: String,
         generation: u64,
         commands: Vec<loog_extension_host::PaletteCommand>,
+    },
+    /// How links the extension answered ended; `failure` is the line to show the user.
+    LinkCompleted {
+        id: String,
+        generation: u64,
+        completions: Vec<loog_extension_host::LinkCompletion>,
     },
     /// What the extension found in files that are not open.
     Findings {
@@ -619,6 +633,29 @@ impl Worker {
                                 error: ExtensionError::new(ErrorKind::LimitExceeded, message),
                             });
                         }
+                        None => {}
+                    }
+                }
+                Job::Link {
+                    id,
+                    generation,
+                    link,
+                    route,
+                    params,
+                } => {
+                    let result = self
+                        .slot(&id, generation)
+                        .map(|slot| slot.instance.deliver_link(link, route, params));
+                    match result {
+                        Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
+                        Some(Err(message)) => (self.sink)(Event::LinkCompleted {
+                            id,
+                            generation,
+                            completions: vec![loog_extension_host::LinkCompletion {
+                                id: link,
+                                failure: Some(message),
+                            }],
+                        }),
                         None => {}
                     }
                 }
@@ -1089,6 +1126,12 @@ impl Worker {
                 if let Some(dir) = request.storage {
                     instance.set_storage(Box::new(ports::FsStorage::new(dir)));
                 }
+                {
+                    let owner = id.clone();
+                    instance.set_link_formatter(Arc::new(move |route, params| {
+                        crate::features::deeplink::extension_url(&owner, route, params)
+                    }));
+                }
                 if request.files {
                     instance.set_files(Box::new(ports::FsFiles));
                 }
@@ -1140,8 +1183,10 @@ impl Worker {
             let status = slot.instance.dispatch(&batch);
             let accepted = slot.instance.take_accepted();
             let workspace_submissions = slot.instance.take_workspace_submissions();
-            let workspace_pending =
-                slot.instance.has_workspace_events() || slot.instance.has_palette_events();
+            let workspace_pending = slot.instance.has_workspace_events()
+                || slot.instance.has_palette_events()
+                || slot.instance.has_link_events();
+            let link_completions = slot.instance.take_link_completions();
             let palette_commands = slot.instance.take_palette_commands();
             let logs = slot
                 .instance
@@ -1174,6 +1219,13 @@ impl Worker {
             let configurations = slot.instance.take_provider_configurations();
             let published = slot.instance.take_published();
             let operations = slot.instance.take_workspace_operations();
+            if !link_completions.is_empty() {
+                (self.sink)(Event::LinkCompleted {
+                    id: id.to_owned(),
+                    generation,
+                    completions: link_completions,
+                });
+            }
             if !palette_commands.is_empty() {
                 (self.sink)(Event::Palette {
                     id: id.to_owned(),

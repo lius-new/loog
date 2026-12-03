@@ -782,3 +782,72 @@ fn motion_crosses_the_versioned_component_interface_as_data() {
     );
     assert_eq!(nodes[0].motion.resting.len(), 1, "its resting values stay");
 }
+
+fn pairs(values: &[(&str, &str)]) -> Vec<(String, String)> {
+    values
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_confirmed_link_crosses_the_interface_and_its_answer_comes_back() {
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance.set_link_formatter(std::sync::Arc::new(|route, params| {
+        Ok(format!("loog://ext/example.tools/{route}?{}", params.len()))
+    }));
+    assert!(!instance.has_link_events());
+    instance
+        .deliver_link(1, "connect".into(), pairs(&[("host", "a"), ("port", "22")]))
+        .unwrap();
+    instance
+        .deliver_link(2, "fail".into(), Vec::new())
+        .unwrap();
+    instance
+        .deliver_link(3, "format".into(), Vec::new())
+        .unwrap();
+    instance
+        .deliver_link(4, "silent".into(), Vec::new())
+        .unwrap();
+    assert!(instance.has_link_events());
+    instance.dispatch(&[]).unwrap();
+    assert!(!instance.has_link_events(), "the guest read them all");
+
+    let logs: Vec<String> = instance
+        .state()
+        .logs
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert!(logs.contains(&"link 1 connect 2".to_owned()), "{logs:?}");
+    assert!(
+        logs.iter()
+            .any(|text| text == "formatted Ok(\"loog://ext/example.tools/connect?1\")"),
+        "{logs:?}"
+    );
+    let done = instance.take_link_completions();
+    // The silent link has not been answered; the others were, in the order they were read.
+    assert_eq!(
+        done.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(done[1].failure.as_deref(), Some("no such server"));
+    assert!(done[0].failure.is_none() && done[2].failure.is_none());
+}
+
+#[test]
+fn a_guest_that_does_not_read_its_links_cannot_make_the_host_queue_more_than_eight() {
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    for link in 0..8 {
+        instance
+            .deliver_link(link, "connect".into(), Vec::new())
+            .unwrap();
+    }
+    assert!(
+        instance
+            .deliver_link(9, "connect".into(), Vec::new())
+            .is_err()
+    );
+}

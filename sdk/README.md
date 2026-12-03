@@ -41,3 +41,13 @@ entry; consumers then search their own immutable text without transmitting it.
 The portable `loog-text-core` crate supplies identical decoding, regex, glob,
 preview and navigation-fingerprint rules to local consumers and provider tools.
 It contains no IO, transport, environment setup or plugin selection policy.
+
+## Links to an extension
+
+`loog:deeplink/links@0.1.0` lets an extension answer `loog://ext/<id>/<route>` links. Declare
+the route in `contributes.deeplinks`, name it in a `deeplink` activation, and list the
+`deeplink` capability. Each guest dispatch calls `poll` for `received` events and ends each
+with `complete`; `format` builds the link for a route so an extension never writes the scheme
+itself. The application confirms every link that comes from a URL in a prompt it draws,
+before the extension is started or given a parameter. See
+[deep links](../docs/architecture/deeplinks.md) for limits and the prompt.

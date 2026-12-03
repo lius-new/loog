@@ -19,7 +19,7 @@ mod tests;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub use format::{commit_url, open_url, resource_url};
+pub use format::{commit_url, extension_url, open_url, resource_url};
 pub use parse::{Argument, parse_argument, parse_url};
 
 pub const SCHEME: &str = "loog";

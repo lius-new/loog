@@ -1355,6 +1355,50 @@ impl ExtensionHost {
         });
     }
 
+    /// What the confirmation of a link may say, or why the link cannot reach its extension.
+    pub(crate) fn link_target(&self, id: &str, route: &str) -> Result<super::LinkTarget, String> {
+        self.inner.service.lock().unwrap().link_target(id, route)
+    }
+
+    /// Hand a confirmed link to its extension, starting it if needed. One that is not
+    /// answered in time is reported.
+    pub(crate) fn deliver_link(
+        &self,
+        context: &AppContext,
+        id: &str,
+        route: &str,
+        params: Vec<(String, String)>,
+    ) {
+        context.update(|app| {
+            let effects = self
+                .inner
+                .service
+                .lock()
+                .unwrap()
+                .deliver_link(id, route, params);
+            self.inner.apply(app, effects);
+        });
+        let inner = Arc::downgrade(&self.inner);
+        let context = self.inner.context.clone();
+        let application = self.inner.application.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(super::links::ANSWER_WITHIN + std::time::Duration::from_millis(100));
+            application.post(move || {
+                let Some(inner) = inner.upgrade() else {
+                    return;
+                };
+                context.update(|app| {
+                    let effects = inner
+                        .service
+                        .lock()
+                        .unwrap()
+                        .expire_links(std::time::Instant::now());
+                    inner.apply(app, effects);
+                });
+            });
+        });
+    }
+
     /// Read the user and project setting files again and tell running
     /// extensions which values changed. Project values only count in a trusted
     /// folder. Files are read when asked for (start, reload), not watched.

@@ -38,6 +38,8 @@ mod documents;
 mod files;
 pub(crate) mod host;
 mod language;
+mod links;
+pub(crate) use links::Target as LinkTarget;
 mod processes;
 mod resource_documents;
 mod resource_providers;
@@ -589,6 +591,11 @@ pub struct ExtensionService {
     retained: retained::Kept,
     /// Palette rows chosen while an extension was starting, handed over once it has.
     pending_palette_entries: HashMap<String, Vec<String>>,
+    /// Confirmed links waiting for their extension to start, by extension id.
+    pending_links: HashMap<String, Vec<links::Waiting>>,
+    /// Links handed to an extension that has not answered: the extension and the deadline.
+    open_links: HashMap<u64, (String, std::time::Instant)>,
+    next_link: u64,
     workspace_router: loog_workspace_api::Router,
     workspace_roots: Vec<loog_workspace_api::PresentedRoot>,
     /// Only consumers that requested discovery receive grant-change notices.
@@ -855,6 +862,9 @@ impl ExtensionService {
             pending_workspace_restores: HashMap::new(),
             retained: Default::default(),
             pending_palette_entries: HashMap::new(),
+            pending_links: HashMap::new(),
+            open_links: HashMap::new(),
+            next_link: 0,
             workspace_router: Default::default(),
             workspace_roots: Vec::new(),
             workspace_consumers: Default::default(),
@@ -1715,6 +1725,20 @@ impl ExtensionService {
                 }
                 vec![]
             }
+            Event::LinkCompleted {
+                id,
+                generation,
+                completions,
+            } => {
+                if !self
+                    .packages
+                    .get(&id)
+                    .is_some_and(|package| package.lifecycle.accepts(generation))
+                {
+                    return vec![];
+                }
+                self.links_completed(&id, completions)
+            }
             Event::Palette {
                 id,
                 generation,
@@ -1931,6 +1955,7 @@ impl ExtensionService {
                     effects.extend(self.workspace_restore_job(id, generation, bookmark));
                 }
                 effects.extend(self.palette_entries_after_start(id, generation));
+                effects.extend(self.links_after_start(id, generation));
                 // Provider requests that waited for the start keep the deadline they
                 // were given; one that already ran out is answered as too late.
                 let ready: Vec<u64> = self
@@ -2431,6 +2456,7 @@ impl ExtensionService {
     fn clear_sources(&mut self, extension: &str) -> Vec<Effect> {
         self.pending_workspace_restores.remove(extension);
         self.pending_palette_entries.remove(extension);
+        self.forget_links(extension);
         self.retire_workspaces(extension);
         if let Some(package) = self.packages.get_mut(extension) {
             package.document_views.clear();

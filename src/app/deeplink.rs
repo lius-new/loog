@@ -28,6 +28,18 @@ pub struct State {
     preview_target: Option<(PathBuf, String)>,
     /// A commit to show once the history of its repository has loaded.
     commit: Option<(PathBuf, String)>,
+    /// Links for extensions that wait for the user's answer, oldest first.
+    prompts: std::collections::VecDeque<Prompt>,
+    /// When the prompt on screen appeared.
+    shown_at: Option<std::time::Instant>,
+    /// Counts the prompts shown, so the window takes the focus for each.
+    prompt_serial: Option<u64>,
+    /// The focus is on the button that lets the link through.
+    allow_focused: bool,
+    /// All parameters are listed.
+    expanded: bool,
+    /// Changed when the guard ends, to draw the prompt again.
+    tick: u64,
 }
 
 impl State {
@@ -95,7 +107,6 @@ fn apply_request(
     origin: Origin,
     request: Request,
 ) {
-    let _ = origin;
     match request {
         Request::Open(target) => open(state, target),
         Request::Folder(path) => state.update(|app| {
@@ -109,11 +120,228 @@ fn apply_request(
         Request::Search(query) => state.update(|app| show_search(app, query)),
         Request::Clone { url } => state.update(|app| prefill_clone(app, &url)),
         Request::GitCommit { repo, sha } => show_commit(state, git, repo, sha),
-        other => {
-            let _ = other;
-            state.update(|app| app.show_error("This kind of link is not supported yet"));
-        }
+        Request::Extension { id, route, params } => request_extension(state, origin, id, route, params),
     }
+}
+
+/// How long the prompt ignores input after it appears.
+pub(crate) const INPUT_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
+/// Links from the outside that may wait for the user's answer, per extension.
+pub(crate) const MAX_WAITING_PER_EXTENSION: usize = 8;
+
+/// A link to an extension that waits for the user's answer.
+#[derive(Clone, Debug)]
+struct Prompt {
+    id: String,
+    route: String,
+    params: Vec<(String, String)>,
+    extension: String,
+    label: String,
+}
+
+impl State {
+    fn begin_prompt(&mut self) {
+        self.shown_at = Some(std::time::Instant::now());
+        self.allow_focused = false;
+        self.expanded = false;
+    }
+
+    fn ready(&self) -> bool {
+        self.shown_at
+            .is_some_and(|at| at.elapsed() >= INPUT_GUARD)
+    }
+
+    /// Identifies the prompt being shown, so the window takes focus for each in turn.
+    pub(crate) fn prompt_key(&self) -> Option<u64> {
+        self.shown_at.and(self.prompt_serial)
+    }
+}
+
+/// What the prompt for the first waiting link shows, if there is one.
+pub(crate) fn prompt_view(app: &AppState) -> Option<crate::ui::link_prompt::View> {
+    let state = &app.editor.deeplinks;
+    let prompt = state.prompts.front()?;
+    Some(crate::ui::link_prompt::View {
+        extension: prompt.extension.clone(),
+        label: prompt.label.clone(),
+        params: prompt.params.clone(),
+        waiting: state.prompts.len() - 1,
+        expanded: state.expanded,
+        ready: state.ready(),
+        allow_focused: state.allow_focused,
+    })
+}
+
+/// A link for an extension's route. From the command line it goes straight to the
+/// extension; from anywhere else the user is asked first, every time. Nothing is started
+/// and nothing is given to the extension until they say yes.
+fn request_extension(
+    state: &AppContext,
+    origin: Origin,
+    id: String,
+    route: String,
+    params: Vec<(String, String)>,
+) {
+    let Some(host) = state.services().and_then(|runtime| runtime.extensions()) else {
+        state.update(|app| app.show_error("Extensions are not available"));
+        return;
+    };
+    let target = match host.link_target(&id, &route) {
+        Ok(target) => target,
+        Err(error) => {
+            state.update(|app| app.show_error(error));
+            return;
+        }
+    };
+    if origin == Origin::Cli {
+        host.deliver_link(state, &id, &route, params);
+        return;
+    }
+    let mut outcome = None;
+    state.update(|app| {
+        outcome = Some(enqueue(app, id, route, params, target));
+    });
+    match outcome {
+        Some(Enqueued::Full) => {
+            state.update(|app| app.show_error("Too many links are waiting for an answer"))
+        }
+        Some(Enqueued::First) => schedule_guard_end(state),
+        _ => {}
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Enqueued {
+    /// It is the one the user is asked about now.
+    First,
+    /// It waits behind others.
+    Behind,
+    /// The extension already has as many waiting as it may.
+    Full,
+}
+
+/// Put a link that came from outside in line to be asked about. Nothing else happens.
+fn enqueue(
+    app: &mut AppState,
+    id: String,
+    route: String,
+    params: Vec<(String, String)>,
+    target: crate::app::extensions::LinkTarget,
+) -> Enqueued {
+    let waiting = &mut app.editor.deeplinks;
+    if waiting.prompts.iter().filter(|prompt| prompt.id == id).count() >= MAX_WAITING_PER_EXTENSION {
+        return Enqueued::Full;
+    }
+    let first = waiting.prompts.is_empty();
+    waiting.prompts.push_back(Prompt {
+        id,
+        route,
+        params,
+        extension: target.extension,
+        label: target.label,
+    });
+    if first {
+        waiting.prompt_serial = Some(waiting.prompt_serial.unwrap_or(0) + 1);
+        waiting.begin_prompt();
+        Enqueued::First
+    } else {
+        Enqueued::Behind
+    }
+}
+
+/// The window is drawn again when the guard has passed, so the buttons can be used.
+fn schedule_guard_end(state: &AppContext) {
+    let Some(application) = state.services().and_then(|runtime| runtime.application()) else {
+        return;
+    };
+    let state = state.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(INPUT_GUARD + std::time::Duration::from_millis(30));
+        application.post(move || state.update(|app| app.editor.deeplinks.tick += 1));
+    });
+}
+
+/// The user answered the prompt on screen. Before the guard has passed nothing counts.
+pub(crate) fn answer(state: &AppContext, allow: bool) {
+    let (mut taken, mut more) = (None, false);
+    state.update(|app| {
+        let waiting = &mut app.editor.deeplinks;
+        if !waiting.ready() {
+            return;
+        }
+        taken = waiting.prompts.pop_front();
+        if waiting.prompts.is_empty() {
+            waiting.shown_at = None;
+        } else {
+            waiting.prompt_serial = Some(waiting.prompt_serial.unwrap_or(0) + 1);
+            waiting.begin_prompt();
+            more = true;
+        }
+    });
+    if more {
+        schedule_guard_end(state);
+    }
+    let Some(prompt) = taken else {
+        return;
+    };
+    // A "no" ends here: the extension is not started and never hears of the link.
+    if !allow {
+        return;
+    }
+    if let Some(host) = state.services().and_then(|runtime| runtime.extensions()) {
+        host.deliver_link(state, &prompt.id, &prompt.route, prompt.params);
+    }
+}
+
+pub(crate) fn toggle_details(state: &AppContext) {
+    state.update(|app| {
+        let waiting = &mut app.editor.deeplinks;
+        if waiting.ready() {
+            waiting.expanded = !waiting.expanded;
+        }
+    });
+}
+
+pub(crate) fn move_focus(state: &AppContext) {
+    state.update(|app| {
+        let waiting = &mut app.editor.deeplinks;
+        if waiting.ready() {
+            waiting.allow_focused = !waiting.allow_focused;
+        }
+    });
+}
+
+/// The prompt, drawn over the window.
+pub(crate) fn prompt_element(
+    viewport: UiRect,
+    state: &AppContext,
+    dialog_id: lgui::core::UiId,
+    editor_focus: lgui::core::UiFocusHandle,
+) -> Option<lgui::prelude::Element> {
+    let view = prompt_view(&state.get())?;
+    let call = |action: fn(&AppContext)| {
+        let state = state.clone();
+        std::sync::Arc::new(move || action(&state)) as std::sync::Arc<dyn Fn() + Send + Sync>
+    };
+    let (allow, allow_focus) = (state.clone(), editor_focus.clone());
+    let (cancel, cancel_focus) = (state.clone(), editor_focus);
+    Some(crate::ui::link_prompt::render(
+        viewport,
+        &view,
+        crate::ui::link_prompt::Handlers {
+            allow: std::sync::Arc::new(move || {
+                answer(&allow, true);
+                allow_focus.focus();
+            }),
+            cancel: std::sync::Arc::new(move || {
+                answer(&cancel, false);
+                cancel_focus.focus();
+            }),
+            toggle_details: call(toggle_details),
+            move_focus: call(move_focus),
+        },
+        dialog_id,
+    ))
 }
 
 /// Show a page or panel. A closed list: no page runs anything by being shown.
@@ -695,6 +923,91 @@ mod tests {
         let app = state.get();
         assert!(toast(&app).unwrap().contains("not connected"));
         assert!(app.workspace.active().is_none());
+    }
+
+    fn target() -> crate::app::extensions::LinkTarget {
+        crate::app::extensions::LinkTarget {
+            extension: "Example Tools".into(),
+            label: "Connect to a server".into(),
+        }
+    }
+
+    fn enqueue_for(app: &mut AppState, id: &str) -> Enqueued {
+        enqueue(
+            app,
+            id.into(),
+            "connect".into(),
+            vec![("host".into(), "example.com".into())],
+            target(),
+        )
+    }
+
+    #[test]
+    fn links_for_extensions_wait_one_prompt_at_a_time_in_order_with_a_cap_per_extension() {
+        let mut app = AppState::new();
+        assert!(prompt_view(&app).is_none());
+        assert_eq!(enqueue_for(&mut app, "a.one"), Enqueued::First);
+        let view = prompt_view(&app).unwrap();
+        assert_eq!(view.extension, "Example Tools");
+        assert_eq!(view.label, "Connect to a server");
+        assert_eq!(view.params, [("host".to_owned(), "example.com".to_owned())]);
+        assert_eq!(view.waiting, 0);
+        assert!(!view.ready, "the guard has not passed");
+        assert!(!view.allow_focused, "Cancel has the focus");
+        assert_eq!(enqueue_for(&mut app, "b.two"), Enqueued::Behind);
+        assert_eq!(prompt_view(&app).unwrap().waiting, 1);
+        for _ in 1..MAX_WAITING_PER_EXTENSION {
+            assert_eq!(enqueue_for(&mut app, "a.one"), Enqueued::Behind);
+        }
+        assert_eq!(enqueue_for(&mut app, "a.one"), Enqueued::Full);
+        // Another extension is not held back by it.
+        assert_eq!(enqueue_for(&mut app, "c.three"), Enqueued::Behind);
+    }
+
+    #[test]
+    fn the_prompt_ignores_answers_until_the_guard_has_passed_and_a_no_removes_only_that_link() {
+        let mut app = AppState::new();
+        enqueue_for(&mut app, "a.one");
+        enqueue_for(&mut app, "b.two");
+        let state = crate::app::test_support::live(app);
+        // Too early: neither an answer nor a change of the focus counts.
+        answer(&state, true);
+        answer(&state, false);
+        move_focus(&state);
+        toggle_details(&state);
+        let early = prompt_view(&state.get()).unwrap();
+        assert_eq!(early.waiting, 1);
+        assert!(!early.allow_focused && !early.expanded);
+
+        state.update(|app| {
+            app.editor.deeplinks.shown_at =
+                Some(std::time::Instant::now() - INPUT_GUARD - std::time::Duration::from_millis(1));
+        });
+        assert!(prompt_view(&state.get()).unwrap().ready);
+        move_focus(&state);
+        toggle_details(&state);
+        let moved = prompt_view(&state.get()).unwrap();
+        assert!(moved.allow_focused && moved.expanded);
+
+        // A "no" asks about the next link, which starts its own guard on Cancel.
+        answer(&state, false);
+        let next = prompt_view(&state.get()).unwrap();
+        assert_eq!(next.waiting, 0);
+        assert!(!next.ready && !next.allow_focused && !next.expanded);
+        state.update(|app| {
+            app.editor.deeplinks.shown_at =
+                Some(std::time::Instant::now() - INPUT_GUARD - std::time::Duration::from_millis(1));
+        });
+        answer(&state, false);
+        assert!(prompt_view(&state.get()).is_none());
+        assert!(state.get().editor.deeplinks.prompts.is_empty());
+    }
+
+    #[test]
+    fn long_values_are_shown_cut_to_one_line() {
+        assert_eq!(crate::ui::link_prompt::shown("line\nbreak", 20), "line break");
+        let long = "x".repeat(400);
+        assert_eq!(crate::ui::link_prompt::shown(&long, 60).chars().count(), 61);
     }
 
     #[test]

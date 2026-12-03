@@ -37,6 +37,8 @@ pub use bindings::loog::extension::types::{
 };
 pub use watches::WatchControl;
 mod findings;
+mod deeplink;
+pub use deeplink::{Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits};
 mod palette;
 pub use bindings::loog::palette::picker::{
     Accepted as PaletteAccepted, Activity as PaletteActivity, Choice as PaletteChoice,
@@ -304,6 +306,7 @@ pub struct HostState {
     ui: ui::Tree,
     service: service::Reports,
     palette: palette::Palette,
+    links: deeplink::Links,
     findings: findings::Findings,
     documents: Option<documents::Documents>,
     limits: StoreLimits,
@@ -488,6 +491,7 @@ impl HostState {
             ui: Default::default(),
             service: Default::default(),
             palette: Default::default(),
+            links: Default::default(),
             findings: Default::default(),
             documents: None,
             started_tasks: Vec::new(),
@@ -640,6 +644,28 @@ impl bindings::loog::palette::retained::Host for HostState {
         self.unrestricted("keeping palette entries")
             .map_err(|error| error.message)?;
         self.palette.retain_entries(entries)
+    }
+}
+
+impl bindings::loog::deeplink::links::Host for HostState {
+    fn poll(&mut self) -> Vec<bindings::loog::deeplink::links::Event> {
+        self.links.poll()
+    }
+
+    fn complete(
+        &mut self,
+        id: u64,
+        outcome: bindings::loog::deeplink::links::Outcome,
+    ) -> Result<(), String> {
+        self.links.complete(id, outcome)
+    }
+
+    fn format(
+        &mut self,
+        route: String,
+        params: Vec<bindings::loog::deeplink::links::Param>,
+    ) -> Result<String, String> {
+        self.links.format(&route, params)
     }
 }
 
@@ -1274,6 +1300,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:workspace/tools@0.1.0",
     "loog:palette/picker@0.1.0",
     "loog:palette/retained@0.1.0",
+    "loog:deeplink/links@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -1505,6 +1532,26 @@ impl Instance {
     }
     pub fn has_palette_events(&self) -> bool {
         self.store.data().palette.has_events()
+    }
+    /// Give the extension the way to turn a route and parameters into a link to itself.
+    pub fn set_link_formatter(&mut self, formatter: LinkFormatter) {
+        self.store.data_mut().links.set_formatter(formatter);
+    }
+    /// Queue a link the user confirmed for the extension's next round.
+    pub fn deliver_link(
+        &mut self,
+        id: u64,
+        route: String,
+        params: Vec<(String, String)>,
+    ) -> Result<(), String> {
+        self.store.data_mut().links.deliver(id, route, params)
+    }
+    pub fn has_link_events(&self) -> bool {
+        self.store.data().links.has_events()
+    }
+    /// How the links the extension has answered ended.
+    pub fn take_link_completions(&mut self) -> Vec<LinkCompletion> {
+        self.store.data_mut().links.take_completions()
     }
     /// Remove due timers before dispatch so callbacks may schedule replacements.
     pub fn poll_timers(&mut self) -> (Vec<Inbound>, Option<Duration>) {

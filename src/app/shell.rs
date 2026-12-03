@@ -254,6 +254,8 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     let close_dialog_focus = cx.focus_handle(close_dialog_id.clone());
     let trust_dialog_id = cx.use_stable_id();
     let trust_dialog_focus = cx.focus_handle(trust_dialog_id.clone());
+    let link_dialog_id = cx.use_stable_id();
+    let link_dialog_focus = cx.focus_handle(link_dialog_id.clone());
     let highlight_menu_input_id = cx.use_stable_id();
     let highlight_menu_input_focus = cx.focus_handle(highlight_menu_input_id.clone());
     let keymap_search_id = cx.use_stable_id();
@@ -1062,6 +1064,14 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     });
     // The trust question takes keyboard focus the same way, again for each folder
     // it is asked about in turn.
+    // A link for an extension asks the user, with the focus on Cancel, for each in turn.
+    let link_prompt_key = s.editor.deeplinks.prompt_key();
+    let mounted_link_focus = link_dialog_focus.clone();
+    cx.use_effect(link_prompt_key, move || {
+        if link_prompt_key.is_some() {
+            mounted_link_focus.focus();
+        }
+    });
     let asking_about = super::trust_prompt::question(&s);
     let mounted_trust_focus = trust_dialog_focus.clone();
     cx.use_effect(asking_about.clone(), move || {
@@ -2155,6 +2165,9 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             trust_dialog_id,
             editor_focus.clone(),
         ));
+    }
+    if let Some(prompt) = super::deeplink::prompt_element(vp, &state, link_dialog_id, editor_focus.clone()) {
+        root = root.child(prompt);
     }
     if s.highlight_menu.visible {
         root = root.child(crate::ui::highlight_menu::render(
