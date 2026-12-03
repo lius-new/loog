@@ -1,6 +1,6 @@
 use super::shell;
 use crate::app::window as window_geometry;
-use crate::infrastructure::launch;
+use crate::infrastructure::{launch, single_instance};
 use crate::ui;
 use crate::ui::file_icons;
 use lgui::icons::SvgIconRegistry;
@@ -8,8 +8,12 @@ use lgui::prelude::*;
 use lgui::{WinitApplication, WinitWindowIcon, WinitWindowOptions};
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
-    crate::infrastructure::language_packs::initialize();
     launch::init(std::env::args_os().skip(1));
+    // Files for a window that is already running open there, as tabs.
+    if single_instance::start(launch::forwardable_paths()) == single_instance::Startup::Forwarded {
+        return Ok(());
+    }
+    crate::infrastructure::language_packs::initialize();
     let native_window_options = native_window_options()?;
     let settings = crate::infrastructure::settings_filesystem::load();
     let window_options = window_geometry::restore_options(

@@ -35,6 +35,7 @@ pub mod query_watcher;
 pub(crate) mod syntax_worker;
 
 pub mod launch;
+pub(crate) mod single_instance;
 pub(crate) mod update;
 pub mod window_geometry;
 

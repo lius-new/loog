@@ -142,6 +142,9 @@ ready-to-install confirmation page. Silent updates skip these interactive pages.
   skip tasks: `/MERGETASKS="!desktopicon,!addtopath"`. With `/VERYSILENT`,
   `/relaunch=1` starts Loog when Setup finishes; in-app updates use it. Uninstalling removes the
   installed files, shortcuts, menu entries and PATH entry, never user data.
+  While Loog is running, "Open with Loog" on files (and `loog <file>...`) opens them
+  as tabs in that window instead of starting another one. Launches that name a
+  folder, or pass `--trust` or `--new-window`, still get a window of their own.
 - `Loog-<version>-windows-x86_64-portable.zip`: the same application folder.
 - Both carry the Visual C++ runtime DLLs Loog.exe imports (`msvcp140.dll`,
   `vcruntime140.dll`, ...) next to it, so a machine without the Visual C++

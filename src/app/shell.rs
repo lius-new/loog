@@ -203,6 +203,30 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     // focus survives transitions between central surfaces.
     let main_surface_id = cx.use_stable_id();
     let editor_focus = cx.focus_handle(main_surface_id.clone());
+    // Files from later launches ("Open with Loog") open here as tabs.
+    let forwarded_state = state.clone();
+    let forwarded_application = application.as_ref().clone();
+    let forwarded_focus = editor_focus.clone();
+    cx.use_effect((), move || {
+        crate::infrastructure::single_instance::set_notifier(Some(Arc::new(move || {
+            let state = forwarded_state.clone();
+            let focus = forwarded_focus.clone();
+            // Delivered from the pipe thread; the window state belongs to the UI thread.
+            forwarded_application.post(move || {
+                let paths = crate::infrastructure::single_instance::take_files();
+                if paths.is_empty() {
+                    return;
+                }
+                let loader = state.services().and_then(|runtime| runtime.file_loader());
+                state.update(|app| {
+                    super::explorer::open_launch_paths(app, paths, loader.as_ref())
+                });
+                crate::infrastructure::single_instance::activate_window();
+                focus.focus();
+            });
+        })));
+        || crate::infrastructure::single_instance::set_notifier(None)
+    });
     let terminal_id = cx.use_stable_id();
     let terminal_focus = cx.focus_handle(terminal_id.clone());
     let clone_input_id = cx.use_stable_id();
