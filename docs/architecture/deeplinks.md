@@ -334,15 +334,16 @@ The channel from `d886632` is extended, not replaced.
 - Only the first process of a user owns the pipe. When it exits, another window
   cannot receive links. Fix: a window that does not own the pipe tries to claim it
   when it gains focus. `FILE_FLAG_FIRST_PIPE_INSTANCE` keeps that atomic.
-- **Linux.** The same framing over a Unix socket at
-  `$XDG_RUNTIME_DIR/loog/open.sock` (mode `0600`). A stale socket is detected by a
-  refused connection and replaced. The launcher forwards `XDG_ACTIVATION_TOKEN`
-  so Wayland lets the running window take focus.
-- **macOS.** LaunchServices already sends one `loog://` URL (and Finder's opened
-  files) to the running app as Apple Events, so no socket is needed. This depends
-  on lgui exposing "open URLs / open documents" events to the application; today
-  winit does not. That is a change in lgui, made first and pinned in `Cargo.toml`
-  as in [file previews](file-previews.md#local-development-across-repositories).
+- **Linux and macOS (launched from a shell or by a desktop file).** The same framing over a Unix
+  socket at `$XDG_RUNTIME_DIR/loog/open.sock` (mode `0600`, in a `0700` directory the user
+  owns; without `XDG_RUNTIME_DIR`, a per-user directory under the temporary directory). A
+  stale socket is detected by a refused connection and replaced. The launcher does not forward
+  `XDG_ACTIVATION_TOKEN`: lgui has no way to hand a token to the running window, so on
+  Wayland the compositor decides whether the window comes to the front.
+- **macOS.** LaunchServices sends one `loog://` URL to the running app as an Apple Event, so
+  the URL does not use the socket. lgui delivers it through its `incoming-url` service (lgui
+  commit `030bba1`), pinned in `Cargo.toml`; the handler turns it into a launch with
+  `Origin::Url`.
 
 ## Registration
 
@@ -350,7 +351,7 @@ The channel from `d886632` is extended, not replaced.
 | --- | --- | --- |
 | Windows | `HKCU\Software\Classes\loog` with `URL Protocol`, `DefaultIcon` and `shell\open\command` = `"{app}\Loog.exe" -- "%1"`, from `installer.iss`, removed on uninstall | A task, selected by default, like the Explorer entries. The silent update keeps the installed tasks. Portable zip cannot register; a Settings button for the current executable is a later addition. |
 | macOS | `CFBundleURLTypes` with scheme `loog` in the generated Info.plist | Takes effect when the app is first launched or moved to Applications. |
-| Linux | `x-scheme-handler/loog` in `MimeType=`, `Exec=... %U` in the desktop file; `install.sh` runs `xdg-mime default loog.desktop x-scheme-handler/loog`; the `.deb` refreshes the desktop database | The AppImage has no registration unless the user integrates it. |
+| Linux | `x-scheme-handler/loog` in `MimeType=` and `Exec=... %U` in the desktop file; `install.sh` runs `xdg-mime default loog.desktop x-scheme-handler/loog`; the `.deb` installs the desktop file and dpkg's desktop-database trigger refreshes it | `%U` hands files over as `file://` URLs, which an argument reads as the path they name. The AppImage has no registration unless the user integrates it. |
 
 ## Plan
 

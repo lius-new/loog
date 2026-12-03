@@ -8,7 +8,7 @@
 //! `single_instance`).
 
 use crate::features::deeplink::{
-    Argument, Batch, OpenTarget, Origin, Request, Resource, parse_argument,
+    Argument, Batch, OpenTarget, Origin, Request, Resource, parse_argument, parse_url,
 };
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -45,6 +45,20 @@ pub fn init(args: impl IntoIterator<Item = OsString>) {
 /// `None` when this launch needs a window of its own.
 pub fn forwardable() -> Option<Batch> {
     FORWARDABLE.get().cloned().flatten()
+}
+
+/// What a URL that the system handed to the running application asks for. Only a `loog://`
+/// link is read: the text came from outside the process and is never taken for a path.
+pub fn batch_from_url(url: &str) -> Batch {
+    let mut batch = Batch {
+        origin: Some(Origin::Url),
+        ..Batch::default()
+    };
+    match parse_url(url) {
+        Ok(request) => batch.requests.push(request),
+        Err(error) => batch.errors.push(error.to_string()),
+    }
+    batch
 }
 
 /// The paths the user asked to trust with `--trust`; empty without that flag.
@@ -194,6 +208,20 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_url_from_the_system_is_a_link_and_never_a_path() {
+        let batch = batch_from_url("loog://page/settings");
+        assert_eq!(batch.origin, Some(Origin::Url));
+        assert_eq!(batch.requests.len(), 1);
+        assert!(batch.errors.is_empty());
+        for text in ["/etc/passwd", "file:///etc/passwd", "loog://nonsense/x"] {
+            let batch = batch_from_url(text);
+            assert_eq!(batch.origin, Some(Origin::Url));
+            assert!(batch.requests.is_empty(), "{text}");
+            assert_eq!(batch.errors.len(), 1, "{text}");
+        }
     }
 
     #[test]

@@ -182,7 +182,7 @@ export function packageApp({ version }) {
   info(path.relative(ROOT, zipPath(version)));
 }
 
-function infoPlist(version) {
+export function infoPlist(version) {
   const entries = {
     CFBundleDevelopmentRegion: 'en',
     CFBundleDisplayName: 'Loog',
@@ -199,12 +199,28 @@ function infoPlist(version) {
     LSMinimumSystemVersion: MINIMUM_SYSTEM_VERSION,
     NSHighResolutionCapable: true,
     NSSupportsAutomaticGraphicsSwitching: true,
+    // The `loog://` scheme. LaunchServices sends a link to the running app, or starts it
+    // with the link; either way the application receives it as a URL event.
+    CFBundleURLTypes: [{ name: BUNDLE_ID, schemes: ['loog'] }],
   };
   const escape = (value) =>
     value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const urlType = ({ name, schemes }) =>
+    [
+      '		<dict>',
+      '			<key>CFBundleURLName</key>',
+      `			<string>${escape(name)}</string>`,
+      '			<key>CFBundleURLSchemes</key>',
+      '			<array>',
+      ...schemes.map((scheme) => `				<string>${escape(scheme)}</string>`),
+      '			</array>',
+      '		</dict>',
+    ].join('\n');
   const body = Object.entries(entries)
     .map(([key, value]) =>
-      typeof value === 'boolean'
+      Array.isArray(value)
+        ? `\t<key>${key}</key>\n\t<array>\n${value.map(urlType).join('\n')}\n\t</array>`
+        : typeof value === 'boolean'
         ? `\t<key>${key}</key>\n\t<${value}/>`
         : `\t<key>${key}</key>\n\t<string>${escape(value)}</string>`,
     )

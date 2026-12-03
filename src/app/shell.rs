@@ -209,6 +209,9 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     let forwarded_application = application.as_ref().clone();
     let forwarded_focus = editor_focus.clone();
     let forwarded_git = git_store.clone();
+    // Links the system hands to the running application (macOS), which the launch
+    // channel never carries.
+    let incoming_urls = application_context.incoming_urls();
     cx.use_effect((), move || {
         let startup_state = forwarded_state.clone();
         let startup_git = forwarded_git.clone();
@@ -231,7 +234,19 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             });
         })));
         super::deeplink::apply_pending(&startup_state, &startup_git);
-        || crate::infrastructure::single_instance::set_notifier(None)
+        if let Some(urls) = &incoming_urls {
+            urls.set_handler(Some(Arc::new(|url| {
+                crate::infrastructure::single_instance::deliver(
+                    crate::infrastructure::launch::batch_from_url(&url),
+                );
+            })));
+        }
+        move || {
+            if let Some(urls) = &incoming_urls {
+                urls.set_handler(None);
+            }
+            crate::infrastructure::single_instance::set_notifier(None)
+        }
     });
     let terminal_id = cx.use_stable_id();
     let terminal_focus = cx.focus_handle(terminal_id.clone());

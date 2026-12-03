@@ -313,6 +313,29 @@ fn formatted_links_parse_back_to_the_same_request() {
 }
 
 #[test]
+fn a_file_url_argument_is_a_path() {
+    let missing = |_: &Path| false;
+    let read = |text: &str| parse_argument(&OsString::from(text), missing);
+    assert_eq!(
+        read("file:///home/me/my%20notes/a.rs"),
+        Argument::Path("/home/me/my notes/a.rs".into(), None)
+    );
+    assert_eq!(
+        read("file://localhost/tmp/a.txt"),
+        Argument::Path("/tmp/a.txt".into(), None)
+    );
+    assert_eq!(
+        read("file:///C:/work/a.txt"),
+        Argument::Path("C:/work/a.txt".into(), None)
+    );
+    // A file URL naming another machine is left as written, and fails to open as any missing path.
+    assert_eq!(
+        read("file://server/share/a.txt"),
+        Argument::Path("file://server/share/a.txt".into(), None)
+    );
+}
+
+#[test]
 fn arguments_are_links_or_paths_with_an_optional_place() {
     let missing = |_: &Path| false;
     let path = |text: &str| OsString::from(text);

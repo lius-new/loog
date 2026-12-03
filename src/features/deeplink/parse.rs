@@ -19,6 +19,9 @@ pub enum Argument {
 /// so that a name such as `a.txt:12` that exists keeps its meaning and only
 /// otherwise is read as `path:line`.
 pub fn parse_argument(arg: &OsStr, exists: impl Fn(&Path) -> bool) -> Argument {
+    if let Some(path) = arg.to_str().and_then(file_url_path) {
+        return Argument::Path(path, None);
+    }
     if let Some(text) = arg.to_str()
         && starts_with_scheme(text)
     {
@@ -35,6 +38,25 @@ pub fn parse_argument(arg: &OsStr, exists: impl Fn(&Path) -> bool) -> Argument {
         Some((path, place)) => Argument::Path(PathBuf::from(path), Some(place)),
         None => Argument::Path(whole, None),
     }
+}
+
+/// The path of a `file://` URL. A desktop file whose command ends in `%U` receives files in
+/// this form, so they open like the paths of `%F`.
+fn file_url_path(text: &str) -> Option<PathBuf> {
+    let rest = text.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None;
+    }
+    let decoded = super::percent::decode(path)?;
+    // `file:///C:/a` names `C:`, not a folder called `C:`.
+    let bytes = decoded.as_bytes();
+    let path = if bytes.len() > 2 && bytes[2] == b':' && bytes[1].is_ascii_alphabetic() {
+        &decoded[1..]
+    } else {
+        &decoded[..]
+    };
+    Some(PathBuf::from(path))
 }
 
 /// `path:line` or `path:line:column`, with a numeric tail and a path left.

@@ -87,7 +87,7 @@ nohup "$here/../Loog" "$@" >/dev/null 2>&1 &
  * ~/.local/lib/loog and adds the \`loog\` command, menu entry and icons for the
  * current user. \`--uninstall\` removes exactly those, never user data.
  */
-const INSTALL_SCRIPT = `#!/bin/sh
+export const INSTALL_SCRIPT = `#!/bin/sh
 # Install Loog for the current user, or remove it with --uninstall.
 set -eu
 
@@ -98,6 +98,9 @@ desktop_file=$data_home/applications/loog.desktop
 icon_sizes="${ICON_SIZES.join(' ')}"
 
 refresh() {
+  if [ -f "$desktop_file" ] && command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default loog.desktop x-scheme-handler/loog || true
+  fi
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q "$data_home/applications" || true
   fi
@@ -129,7 +132,7 @@ fi
 
 mkdir -p "$(dirname "$bin_link")" "$data_home/applications"
 ln -sf "$app_dir/bin/loog" "$bin_link"
-sed "s|^Exec=.*|Exec=$app_dir/Loog %F|" "$app_dir/share/applications/loog.desktop" > "$desktop_file"
+sed "s|^Exec=.*|Exec=$app_dir/Loog %U|" "$app_dir/share/applications/loog.desktop" > "$desktop_file"
 for size in $icon_sizes; do
   mkdir -p "$data_home/icons/hicolor/\${size}x\${size}/apps"
   cp "$app_dir/share/icons/hicolor/\${size}x\${size}/apps/loog.png" \\
@@ -145,18 +148,18 @@ esac
 `;
 
 /** The menu entry; \`exec\` is the launcher each package installs. */
-function desktopEntry(exec) {
+export function desktopEntry(exec) {
   return [
     '[Desktop Entry]',
     'Type=Application',
     'Name=Loog',
     'GenericName=Text Editor',
     `Comment=${cargoPackageField('description')}`,
-    `Exec=${exec} %F`,
+    `Exec=${exec} %U`,
     'Icon=loog',
     'Terminal=false',
     'Categories=Development;TextEditor;Utility;',
-    'MimeType=text/plain;inode/directory;',
+    'MimeType=text/plain;inode/directory;x-scheme-handler/loog;',
     'Keywords=editor;text;code;',
     'StartupNotify=true',
     'StartupWMClass=Loog',

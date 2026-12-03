@@ -60,9 +60,9 @@ loog-editor-core = { path = "crates/editor-core", features = ["diagnostics"] }
 
 [dependencies.lgui]
 git = "https://github.com/lius-new/lgui.git"
-rev = "3d6b5b2f7d2a44c4c3e9e444b9531bff8df68563"
+rev = "030bba1b768aaf9097620073a6c2b852807756c4"
 default-features = false
-features = ["renderer-skia-software", "widgets", "dialogs", "clipboard"]
+features = ["renderer-skia-software", "widgets", "dialogs", "clipboard", "incoming-url"]
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4"

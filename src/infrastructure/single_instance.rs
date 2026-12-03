@@ -11,10 +11,15 @@
 //! The request is `{"v": 2, "batch": ...}`. An older launcher sends
 //! `{"paths": [...]}`, which is still read.
 //!
-//! Windows only. Elsewhere every launch keeps its own window.
+//! Windows uses a named pipe; Linux and macOS use a Unix socket in a directory only the
+//! user can enter (see `unix`). Elsewhere every launch keeps its own window.
 
 use crate::features::deeplink::Batch;
 use std::sync::{Arc, Mutex};
+
+mod wire;
+#[cfg(unix)]
+mod unix;
 
 type Notifier = Arc<dyn Fn() + Send + Sync>;
 
@@ -51,7 +56,23 @@ pub fn start(batch: Option<Batch>) -> Startup {
             windows::Claim::Unavailable => Startup::Window,
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let path = unix::socket_path();
+        match unix::claim(&path) {
+            unix::Claim::First(listener) => {
+                listener.serve(|batch| accept(batch));
+                OWNER.store(true, std::sync::atomic::Ordering::Release);
+                Startup::Window
+            }
+            unix::Claim::Existing => match batch {
+                Some(batch) if unix::forward(&path, &batch) => Startup::Forwarded,
+                _ => Startup::Window,
+            },
+            unix::Claim::Unavailable => Startup::Window,
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = batch;
         Startup::Window
@@ -67,6 +88,13 @@ pub fn claim_if_free() {
     #[cfg(windows)]
     if !OWNER.load(std::sync::atomic::Ordering::Acquire)
         && let windows::Claim::First(listener) = windows::claim(&windows::pipe_name())
+    {
+        listener.serve(|batch| accept(batch));
+        OWNER.store(true, std::sync::atomic::Ordering::Release);
+    }
+    #[cfg(unix)]
+    if !OWNER.load(std::sync::atomic::Ordering::Acquire)
+        && let unix::Claim::First(listener) = unix::claim(&unix::socket_path())
     {
         listener.serve(|batch| accept(batch));
         OWNER.store(true, std::sync::atomic::Ordering::Release);
@@ -97,7 +125,12 @@ pub fn take_batches() -> Vec<Batch> {
 /// The most launches kept before the window applies them.
 const MAX_PENDING: usize = 16;
 
-#[cfg(windows)]
+/// Queue a launch for the window, from whichever thread learned of it: the channel's thread,
+/// or the platform's URL event on macOS.
+pub fn deliver(batch: Batch) {
+    accept(batch);
+}
+
 fn accept(batch: Batch) {
     {
         let mut pending = PENDING.lock().unwrap_or_else(|error| error.into_inner());
@@ -124,8 +157,10 @@ pub fn activate_window() {
 
 #[cfg(windows)]
 mod windows {
-    use crate::features::deeplink::{Batch, OpenTarget, Origin, Request};
-    use serde::{Deserialize, Serialize};
+    use super::wire::{self, ACKNOWLEDGED};
+    use crate::features::deeplink::Batch;
+    #[cfg(test)]
+    use crate::features::deeplink::{OpenTarget, Origin, Request};
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
@@ -148,31 +183,8 @@ mod windows {
 
     const ERROR_PIPE_BUSY: i32 = 231;
     const ERROR_PIPE_CONNECTED: i32 = 535;
-    /// Requests are a handful of paths; anything larger is not from Loog.
-    const MAX_REQUEST: usize = 1 << 20;
-    const ACKNOWLEDGED: u8 = b'1';
     /// How long a launch waits for the running window's pipe to be free.
     const BUSY_WAIT: Duration = Duration::from_secs(2);
-
-    /// Version 2 of the request: everything a launch parsed.
-    #[derive(Serialize, Deserialize)]
-    struct Envelope {
-        v: u32,
-        batch: Batch,
-    }
-
-    /// COMPAT(single-instance-paths-request):
-    /// Supports: launchers of Loog versions before typed launches, which send
-    /// only the absolute paths of files.
-    /// Reason: during an update, or while two installs run, a launcher and the
-    /// window it talks to can be different versions.
-    /// Replacement: `Envelope`, which the current launcher sends.
-    /// Removal: when no Loog version that sends this body is still supported.
-    /// No removal version has been scheduled.
-    #[derive(Deserialize)]
-    struct LegacyRequest {
-        paths: Vec<String>,
-    }
 
     /// Per user, and separate for debug builds so `cargo run` never hands its
     /// files to an installed Loog.
@@ -238,7 +250,7 @@ mod windows {
                         if !connected {
                             return;
                         }
-                        if let Some(batch) = read_request(pipe) {
+                        if let Some(batch) = wire::read_request(pipe) {
                             accept(batch);
                             let mut pipe = pipe;
                             let _ = pipe.write_all(&[ACKNOWLEDGED]);
@@ -254,41 +266,9 @@ mod windows {
         }
     }
 
-    fn read_request(mut pipe: &File) -> Option<Batch> {
-        let mut length = [0u8; 4];
-        pipe.read_exact(&mut length).ok()?;
-        let length = u32::from_le_bytes(length) as usize;
-        if length > MAX_REQUEST {
-            return None;
-        }
-        let mut body = vec![0u8; length];
-        pipe.read_exact(&mut body).ok()?;
-        decode(&body)
-    }
-
-    pub fn decode(body: &[u8]) -> Option<Batch> {
-        if let Ok(envelope) = serde_json::from_slice::<Envelope>(body) {
-            // A newer launcher's request is not guessed at.
-            return (envelope.v == 2).then_some(envelope.batch);
-        }
-        let legacy: LegacyRequest = serde_json::from_slice(body).ok()?;
-        Some(Batch {
-            origin: Some(Origin::Cli),
-            requests: legacy
-                .paths
-                .into_iter()
-                .map(|path| Request::Open(OpenTarget::native(path)))
-                .collect(),
-            errors: Vec::new(),
-        })
-    }
-
     /// Send `batch` to the running window; true once it has taken it.
     pub fn forward(name: &str, batch: &Batch) -> bool {
-        let Ok(body) = serde_json::to_vec(&Envelope {
-            v: 2,
-            batch: batch.clone(),
-        }) else {
+        let Some(message) = wire::encode(batch) else {
             return false;
         };
         let deadline = Instant::now() + BUSY_WAIT;
@@ -308,8 +288,6 @@ mod windows {
         // This process was just started by the shell and may take the
         // foreground; let the running window use that right.
         unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-        let mut message = (body.len() as u32).to_le_bytes().to_vec();
-        message.extend_from_slice(&body);
         let mut acknowledgement = [0u8; 1];
         pipe.write_all(&message).is_ok()
             && pipe.read_exact(&mut acknowledgement).is_ok()
@@ -406,27 +384,6 @@ mod windows {
             assert!(matches!(claim(&name), Claim::Existing));
             drop(owner);
             assert!(matches!(claim(&name), Claim::First(_)));
-        }
-
-        #[test]
-        fn a_body_from_an_older_launcher_is_read_as_files() {
-            let batch = decode(br#"{"paths":["C:\\a.txt","D:\\b c.rs"]}"#).unwrap();
-            assert_eq!(batch.origin, Some(Origin::Cli));
-            assert_eq!(
-                batch.requests,
-                vec![
-                    Request::Open(OpenTarget::native(r"C:\a.txt")),
-                    Request::Open(OpenTarget::native(r"D:\b c.rs")),
-                ]
-            );
-        }
-
-        #[test]
-        fn a_body_that_is_not_understood_is_refused() {
-            assert!(decode(b"not json").is_none());
-            assert!(decode(br#"{"v":3,"batch":{"requests":[],"errors":[]}}"#).is_none());
-            assert!(decode(br#"{"v":2,"batch":{"requests":[{"nope":1}],"errors":[]}}"#).is_none());
-            assert!(decode(b"{}").is_none());
         }
     }
 }
