@@ -6558,7 +6558,11 @@ fn a_link_only_reaches_an_installed_enabled_extension_that_declared_the_route() 
             .unwrap_err()
             .contains("no link route")
     );
-    f.service.packages.get_mut("example.tools").unwrap().disabled = true;
+    f.service
+        .packages
+        .get_mut("example.tools")
+        .unwrap()
+        .disabled = true;
     assert!(
         f.service
             .link_target("example.tools", "connect")
@@ -6567,7 +6571,11 @@ fn a_link_only_reaches_an_installed_enabled_extension_that_declared_the_route() 
     );
     // A disabled or missing extension is not started or given anything.
     assert_eq!(
-        errors(&f.service.deliver_link("example.tools", "connect", Vec::new())).len(),
+        errors(
+            &f.service
+                .deliver_link("example.tools", "connect", Vec::new())
+        )
+        .len(),
         1
     );
     assert!(f.service.pending_links.is_empty());
@@ -6580,7 +6588,9 @@ fn a_link_only_reaches_an_installed_enabled_extension_that_declared_the_route() 
 fn a_link_starts_a_stopped_extension_once_and_is_handed_over_when_it_has_started() {
     let mut f = link_fixture("link-start", true, true);
     let params = vec![("host".to_owned(), "a b".to_owned())];
-    let first = f.service.deliver_link("example.tools", "connect", params.clone());
+    let first = f
+        .service
+        .deliver_link("example.tools", "connect", params.clone());
     assert!(matches!(&first[..], [Effect::Submit(Job::Load { .. })]));
     // While it starts, more links wait; the extension is asked to start only once.
     for _ in 1..links_max() {
@@ -6591,7 +6601,11 @@ fn a_link_starts_a_stopped_extension_once_and_is_handed_over_when_it_has_started
         );
     }
     assert_eq!(
-        errors(&f.service.deliver_link("example.tools", "connect", params.clone())).len(),
+        errors(
+            &f.service
+                .deliver_link("example.tools", "connect", params.clone())
+        )
+        .len(),
         1,
         "the ninth waits for nothing"
     );
@@ -6602,7 +6616,12 @@ fn a_link_starts_a_stopped_extension_once_and_is_handed_over_when_it_has_started
     let links: Vec<u64> = delivered
         .iter()
         .map(|effect| match effect {
-            Effect::Submit(Job::Link { link, route, params: given, .. }) => {
+            Effect::Submit(Job::Link {
+                link,
+                route,
+                params: given,
+                ..
+            }) => {
                 assert_eq!(route, "connect");
                 assert_eq!(given, &params);
                 *link
@@ -6625,7 +6644,9 @@ fn a_running_extension_gets_the_link_at_once_and_its_answer_or_silence_is_report
     let package = f.service.packages.get_mut("example.tools").unwrap();
     let _ = package.lifecycle.activating();
     let _ = package.lifecycle.active();
-    let effects = f.service.deliver_link("example.tools", "connect", Vec::new());
+    let effects = f
+        .service
+        .deliver_link("example.tools", "connect", Vec::new());
     let [Effect::Submit(Job::Link { link, .. })] = &effects[..] else {
         panic!("{}", effects.len());
     };
@@ -6642,7 +6663,9 @@ fn a_running_extension_gets_the_link_at_once_and_its_answer_or_silence_is_report
     assert!(errors(&failures)[0].contains("no such server"));
     assert!(f.service.open_links.is_empty());
 
-    let effects = f.service.deliver_link("example.tools", "connect", Vec::new());
+    let effects = f
+        .service
+        .deliver_link("example.tools", "connect", Vec::new());
     assert_eq!(effects.len(), 1);
     assert!(f.service.expire_links(std::time::Instant::now()).is_empty());
     let late = std::time::Instant::now() + crate::app::extensions::links::ANSWER_WITHIN;
@@ -6650,7 +6673,8 @@ fn a_running_extension_gets_the_link_at_once_and_its_answer_or_silence_is_report
     assert_eq!(errors(&reported).len(), 1);
     assert!(f.service.expire_links(late).is_empty(), "reported once");
     // Stopping forgets what waited.
-    f.service.deliver_link("example.tools", "connect", Vec::new());
+    f.service
+        .deliver_link("example.tools", "connect", Vec::new());
     f.service.forget_links("example.tools");
     assert!(f.service.open_links.is_empty());
 }

@@ -17,9 +17,9 @@
 use crate::features::deeplink::Batch;
 use std::sync::{Arc, Mutex};
 
-mod wire;
 #[cfg(unix)]
 mod unix;
+mod wire;
 
 type Notifier = Arc<dyn Fn() + Send + Sync>;
 
@@ -43,7 +43,7 @@ pub fn start(batch: Option<Batch>) -> Startup {
     {
         match windows::claim(&windows::pipe_name()) {
             windows::Claim::First(listener) => {
-                listener.serve(|batch| accept(batch));
+                listener.serve(accept);
                 OWNER.store(true, std::sync::atomic::Ordering::Release);
                 Startup::Window
             }
@@ -61,7 +61,7 @@ pub fn start(batch: Option<Batch>) -> Startup {
         let path = unix::socket_path();
         match unix::claim(&path) {
             unix::Claim::First(listener) => {
-                listener.serve(|batch| accept(batch));
+                listener.serve(accept);
                 OWNER.store(true, std::sync::atomic::Ordering::Release);
                 Startup::Window
             }
@@ -89,14 +89,14 @@ pub fn claim_if_free() {
     if !OWNER.load(std::sync::atomic::Ordering::Acquire)
         && let windows::Claim::First(listener) = windows::claim(&windows::pipe_name())
     {
-        listener.serve(|batch| accept(batch));
+        listener.serve(accept);
         OWNER.store(true, std::sync::atomic::Ordering::Release);
     }
     #[cfg(unix)]
     if !OWNER.load(std::sync::atomic::Ordering::Acquire)
         && let unix::Claim::First(listener) = unix::claim(&unix::socket_path())
     {
-        listener.serve(|batch| accept(batch));
+        listener.serve(accept);
         OWNER.store(true, std::sync::atomic::Ordering::Release);
     }
 }
@@ -360,8 +360,14 @@ mod windows {
             // Two launches in a row reuse the one pipe instance.
             assert!(forward(&name, &batch));
             assert!(forward(&name, &first));
-            assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), batch);
-            assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), first);
+            assert_eq!(
+                received.recv_timeout(Duration::from_secs(5)).unwrap(),
+                batch
+            );
+            assert_eq!(
+                received.recv_timeout(Duration::from_secs(5)).unwrap(),
+                first
+            );
         }
 
         #[test]

@@ -55,7 +55,11 @@ impl ExtensionService {
         let Some(declared) = declared else {
             return Err(format!("The extension {name} has no link route {route}"));
         };
-        if !package.manifest.capabilities.iter().any(|cap| cap == "deeplink")
+        if !package
+            .manifest
+            .capabilities
+            .iter()
+            .any(|cap| cap == "deeplink")
             || !wakes(&package.manifest, &Trigger::Deeplink(route.to_owned()))
         {
             return Err(format!("The extension {name} cannot be started by {route}"));
@@ -89,7 +93,10 @@ impl ExtensionService {
         }
         self.next_link += 1;
         let link = self.next_link;
-        let package = self.packages.get_mut(id).expect("a linkable package exists");
+        let package = self
+            .packages
+            .get_mut(id)
+            .expect("a linkable package exists");
         let generation = package.lifecycle.generation();
         let job = |link, route: &str, params| {
             Effect::Submit(Job::Link {
@@ -102,7 +109,11 @@ impl ExtensionService {
         };
         match package.lifecycle.state() {
             State::Active => {
-                if self.open_links.iter().filter(|(_, (owner, _))| owner == id).count()
+                if self
+                    .open_links
+                    .iter()
+                    .filter(|(_, (owner, _))| owner == id)
+                    .count()
                     >= MAX_PENDING
                 {
                     return vec![Effect::Error(format!(
@@ -179,7 +190,13 @@ impl ExtensionService {
         let name = self
             .packages
             .get(id)
-            .map(|package| package.manifest.name.clone().unwrap_or_else(|| id.to_owned()))
+            .map(|package| {
+                package
+                    .manifest
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| id.to_owned())
+            })
             .unwrap_or_else(|| id.to_owned());
         completions
             .into_iter()

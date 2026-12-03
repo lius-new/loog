@@ -152,7 +152,10 @@ mod tests {
         let events = links.poll();
         assert_eq!(events.len(), 2);
         let Event::Received(first) = &events[0];
-        assert_eq!((first.id, first.route.as_str(), first.params.len()), (1, "connect", 2));
+        assert_eq!(
+            (first.id, first.route.as_str(), first.params.len()),
+            (1, "connect", 2)
+        );
         assert!(!links.has_events() && links.poll().is_empty());
 
         links.complete(1, Outcome::Done).unwrap();
@@ -164,7 +167,10 @@ mod tests {
         assert_eq!(
             links.take_completions(),
             [
-                Completion { id: 1, failure: None },
+                Completion {
+                    id: 1,
+                    failure: None
+                },
                 Completion {
                     id: 2,
                     failure: Some("no server".into())
@@ -186,7 +192,9 @@ mod tests {
         let long_value = vec![("k".into(), "v".repeat(MAX_VALUE + 1))];
         assert!(links.deliver(2, "a".into(), long_value).is_err());
         // 5 values of 4 KiB are 20 KiB: over the request budget though each is allowed.
-        let large = (0..5).map(|n| (format!("k{n}"), "v".repeat(MAX_VALUE))).collect();
+        let large = (0..5)
+            .map(|n| (format!("k{n}"), "v".repeat(MAX_VALUE)))
+            .collect();
         assert!(links.deliver(2, "a".into(), large).is_err());
 
         let mut links = Links::default();
@@ -197,9 +205,18 @@ mod tests {
         links.poll();
         assert!(links.deliver(99, "a".into(), Vec::new()).is_ok());
 
-        assert!(links.complete(99, Outcome::Failed("two\nlines".into())).is_err());
-        links.complete(99, Outcome::Failed("x".repeat(1000))).unwrap();
-        assert_eq!(links.take_completions()[0].failure.as_ref().unwrap().len(), MAX_FAILURE);
+        assert!(
+            links
+                .complete(99, Outcome::Failed("two\nlines".into()))
+                .is_err()
+        );
+        links
+            .complete(99, Outcome::Failed("x".repeat(1000)))
+            .unwrap();
+        assert_eq!(
+            links.take_completions()[0].failure.as_ref().unwrap().len(),
+            MAX_FAILURE
+        );
     }
 
     #[test]
@@ -209,7 +226,10 @@ mod tests {
             key: "host".into(),
             value: "a b".into(),
         };
-        assert!(links.format("connect", vec![param()]).is_err(), "no formatter yet");
+        assert!(
+            links.format("connect", vec![param()]).is_err(),
+            "no formatter yet"
+        );
         links.set_formatter(Arc::new(|route, params| {
             Ok(format!("{route}?{}", params.len()))
         }));

@@ -150,8 +150,14 @@ mod tests {
         listener.serve(move |batch| sender.send(batch).unwrap());
         assert!(forward(&path, &batch()));
         assert!(forward(&path, &batch()));
-        assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), batch());
-        assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), batch());
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(5)).unwrap(),
+            batch()
+        );
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(5)).unwrap(),
+            batch()
+        );
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0);
     }

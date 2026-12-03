@@ -32,7 +32,9 @@ pub fn matches(manifest: &Manifest, trigger: &Trigger) -> bool {
                 }
                 (Activation::Event { name }, Trigger::Event(fired)) => name == fired,
                 (Activation::PaletteEntry, Trigger::PaletteEntry) => true,
-                (Activation::Deeplink { route }, Trigger::Deeplink(requested)) => route == requested,
+                (Activation::Deeplink { route }, Trigger::Deeplink(requested)) => {
+                    route == requested
+                }
                 _ => false,
             })
 }

@@ -171,18 +171,43 @@ mod tests {
             length: 3,
             modified: Some(1_700_000_000_123_456_789),
         };
-        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["ticks"], json!(true));
-        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["copy"], json!(true));
-        assert!(body(&open(viewport, &source, 1, Links::default())).get("ticks").is_none());
-        assert_eq!(body(&open(viewport, &source, 2, Links::default()))["paste"], json!(true));
-        assert!(body(&open(viewport, &source, 1, Links::default())).get("copy").is_none());
-        assert!(body(&open(viewport, &source, 1, Links::default())).get("paste").is_none());
+        assert_eq!(
+            body(&open(viewport, &source, 2, Links::default()))["ticks"],
+            json!(true)
+        );
+        assert_eq!(
+            body(&open(viewport, &source, 2, Links::default()))["copy"],
+            json!(true)
+        );
+        assert!(
+            body(&open(viewport, &source, 1, Links::default()))
+                .get("ticks")
+                .is_none()
+        );
+        assert_eq!(
+            body(&open(viewport, &source, 2, Links::default()))["paste"],
+            json!(true)
+        );
+        assert!(
+            body(&open(viewport, &source, 1, Links::default()))
+                .get("copy")
+                .is_none()
+        );
+        assert!(
+            body(&open(viewport, &source, 1, Links::default()))
+                .get("paste")
+                .is_none()
+        );
         // The file travels as a path: no bytes follow the message and no length sits beside it.
         assert_eq!(
             body(&open(viewport, &source, 2, Links::default()))["source"],
             json!({"path": "a.csv", "length": 3, "modified": "1700000000123456789"})
         );
-        assert!(body(&open(viewport, &source, 2, Links::default())).get("length").is_none());
+        assert!(
+            body(&open(viewport, &source, 2, Links::default()))
+                .get("length")
+                .is_none()
+        );
         assert_eq!(body(&event(Event::Tick)), json!({"kind": "tick"}));
         assert_eq!(
             body(&event(Event::Paste(

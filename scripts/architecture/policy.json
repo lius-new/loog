@@ -99,6 +99,10 @@
     "retired_entry_files_retained": true
   },
   "editor_state_ownership": {
+    "deeplinks": {
+      "owner": "app/deeplink: State (the confirmation queue for links to extension routes, its input guard and the pending targets); the grammar lives in features/deeplink",
+      "migrated_in": "deep links"
+    },
     "images": {
       "owner": "app/image_preview: image publications, shared delayed loading feedback, compact menu and pointer state; bounded decoding workers owned by AppRuntime",
       "migrated_in": "image and SVG previews"

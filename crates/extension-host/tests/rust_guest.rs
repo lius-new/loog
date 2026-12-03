@@ -801,9 +801,7 @@ fn a_confirmed_link_crosses_the_interface_and_its_answer_comes_back() {
     instance
         .deliver_link(1, "connect".into(), pairs(&[("host", "a"), ("port", "22")]))
         .unwrap();
-    instance
-        .deliver_link(2, "fail".into(), Vec::new())
-        .unwrap();
+    instance.deliver_link(2, "fail".into(), Vec::new()).unwrap();
     instance
         .deliver_link(3, "format".into(), Vec::new())
         .unwrap();
@@ -828,10 +826,7 @@ fn a_confirmed_link_crosses_the_interface_and_its_answer_comes_back() {
     );
     let done = instance.take_link_completions();
     // The silent link has not been answered; the others were, in the order they were read.
-    assert_eq!(
-        done.iter().map(|c| c.id).collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
+    assert_eq!(done.iter().map(|c| c.id).collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(done[1].failure.as_deref(), Some("no such server"));
     assert!(done[0].failure.is_none() && done[2].failure.is_none());
 }

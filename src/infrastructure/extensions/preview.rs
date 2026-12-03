@@ -289,8 +289,11 @@ fn run(
                                 .as_ref()
                                 .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
                         {
-                            if !renderer.deeplinks && (reply.location.is_some() || reply.copy_link) {
-                                return Err("The preview extension used links without declaring them.");
+                            if !renderer.deeplinks && (reply.location.is_some() || reply.copy_link)
+                            {
+                                return Err(
+                                    "The preview extension used links without declaring them.",
+                                );
                             }
                             wake_at = reply.wake.map(|wake| Instant::now() + wake);
                             paste_wanted = reply.paste;
@@ -453,11 +456,9 @@ fn read_reply(read: &mut impl Read, protocol: u32) -> Result<Reply, &'static str
     {
         return Err("The preview extension asked for an invalid amount of pasted text.");
     }
-    if header
-        .location
-        .as_ref()
-        .is_some_and(|location| location.len() > MAX_LOCATION || location.chars().any(char::is_control))
-    {
+    if header.location.as_ref().is_some_and(|location| {
+        location.len() > MAX_LOCATION || location.chars().any(char::is_control)
+    }) {
         return Err("The preview extension returned an invalid location.");
     }
     if header.copy.is_some_and(|copy| copy > MAX_COPY) {

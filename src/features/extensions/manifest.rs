@@ -394,7 +394,10 @@ impl std::fmt::Display for ManifestError {
                 write!(f, "activation refers to undeclared command `{id}`")
             }
             Self::UndeclaredDeeplink(route) => {
-                write!(f, "activation refers to undeclared deeplink route `{route}`")
+                write!(
+                    f,
+                    "activation refers to undeclared deeplink route `{route}`"
+                )
             }
             Self::NotNamespaced { item, owner } => write!(f, "`{item}` must start with `{owner}.`"),
             Self::Duplicate(item) => write!(f, "`{item}` is declared twice"),
@@ -793,7 +796,9 @@ impl Manifest {
             }
         }
         if !c.deeplinks.is_empty() {
-            let bad = |message: &str| ManifestError::BadMetadata(format!("contributes.deeplinks: {message}"));
+            let bad = |message: &str| {
+                ManifestError::BadMetadata(format!("contributes.deeplinks: {message}"))
+            };
             if !self.capabilities.iter().any(|cap| cap == "deeplink") {
                 return Err(bad("the deeplink capability is required"));
             }
@@ -814,7 +819,9 @@ impl Manifest {
                     || decl.label.chars().count() > 64
                     || decl.label.chars().any(char::is_control)
                 {
-                    return Err(bad("a label is 1 to 64 characters without control characters"));
+                    return Err(bad(
+                        "a label is 1 to 64 characters without control characters",
+                    ));
                 }
             }
         }
@@ -900,7 +907,12 @@ impl Manifest {
                 }
                 Activation::PaletteEntry => {}
                 Activation::Deeplink { route } => {
-                    if !self.contributes.deeplinks.iter().any(|decl| &decl.route == route) {
+                    if !self
+                        .contributes
+                        .deeplinks
+                        .iter()
+                        .any(|decl| &decl.route == route)
+                    {
                         return Err(ManifestError::UndeclaredDeeplink(route.clone()));
                     }
                 }
@@ -1353,7 +1365,11 @@ mod tests {
         assert!(Manifest::parse(&preview(&long)).is_err());
     }
 
-    fn deeplink_manifest(capabilities: &str, routes: &str, activation: &str) -> Result<Manifest, ManifestError> {
+    fn deeplink_manifest(
+        capabilities: &str,
+        routes: &str,
+        activation: &str,
+    ) -> Result<Manifest, ManifestError> {
         Manifest::parse(&format!(
             r#"{{
                 "schema": 1, "id": "example.links", "version": "0.1.0",

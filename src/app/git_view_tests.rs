@@ -4474,7 +4474,12 @@ mod menu_tests {
         };
         assert_eq!(
             labels(&target, &AppState::new()),
-            ["Open Commit Changes", "New Tag…", "Revert Commit"]
+            [
+                "Open Commit Changes",
+                "New Tag…",
+                "Revert Commit",
+                "Copy Loog Link"
+            ]
         );
     }
 

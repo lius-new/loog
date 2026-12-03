@@ -70,11 +70,20 @@ fn open_refuses_what_it_cannot_trust() {
         (open(&path, "&line=x"), "line text"),
         (open(&path, "&line=999999999999"), "huge line"),
         (open(&path, "&view=both"), "view"),
-        (open(&path, &format!("&path={}", encoded(&path))), "repeated"),
+        (
+            open(&path, &format!("&path={}", encoded(&path))),
+            "repeated",
+        ),
         (open(&path, "&target=a%0Ab"), "control in target"),
-        (open(&path, &format!("&target={}", "x".repeat(1025))), "long target"),
+        (
+            open(&path, &format!("&target={}", "x".repeat(1025))),
+            "long target",
+        ),
         (format!("loog://open?path={}%00", encoded(&path)), "nul"),
-        (format!("loog://open?path={}", encoded(&path)) + "#frag", "fragment"),
+        (
+            format!("loog://open?path={}", encoded(&path)) + "#frag",
+            "fragment",
+        ),
         (format!("loog://open?path={} x", encoded(&path)), "space"),
         (format!("loog://open?path={}\"", encoded(&path)), "quote"),
         ("loog://open?path=%ZZ".to_owned(), "bad escape"),
@@ -200,10 +209,7 @@ fn clone_urls_are_allow_listed() {
 #[test]
 fn git_commit_needs_a_repository_and_a_hex_sha() {
     let repo = absolute("repo");
-    let url = format!(
-        "loog://git/commit?repo={}&sha=ABCDEF1234",
-        encoded(&repo)
-    );
+    let url = format!("loog://git/commit?repo={}&sha=ABCDEF1234", encoded(&repo));
     assert_eq!(
         parse_url(&url),
         Ok(Request::GitCommit {
@@ -221,7 +227,8 @@ fn git_commit_needs_a_repository_and_a_hex_sha() {
 
 #[test]
 fn resource_links_carry_three_opaque_values() {
-    let url = "loog://resource?provider=vendor.remote&instance=host%3A22&path=%2Fsrv%2Fa%20b&line=3";
+    let url =
+        "loog://resource?provider=vendor.remote&instance=host%3A22&path=%2Fsrv%2Fa%20b&line=3";
     assert_eq!(
         parse_url(url),
         Ok(Request::Open(OpenTarget {

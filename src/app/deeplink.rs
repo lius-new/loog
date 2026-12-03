@@ -120,7 +120,9 @@ fn apply_request(
         Request::Search(query) => state.update(|app| show_search(app, query)),
         Request::Clone { url } => state.update(|app| prefill_clone(app, &url)),
         Request::GitCommit { repo, sha } => show_commit(state, git, repo, sha),
-        Request::Extension { id, route, params } => request_extension(state, origin, id, route, params),
+        Request::Extension { id, route, params } => {
+            request_extension(state, origin, id, route, params)
+        }
     }
 }
 
@@ -147,8 +149,7 @@ impl State {
     }
 
     fn ready(&self) -> bool {
-        self.shown_at
-            .is_some_and(|at| at.elapsed() >= INPUT_GUARD)
+        self.shown_at.is_some_and(|at| at.elapsed() >= INPUT_GUARD)
     }
 
     /// Identifies the prompt being shown, so the window takes focus for each in turn.
@@ -229,7 +230,13 @@ fn enqueue(
     target: crate::app::extensions::LinkTarget,
 ) -> Enqueued {
     let waiting = &mut app.editor.deeplinks;
-    if waiting.prompts.iter().filter(|prompt| prompt.id == id).count() >= MAX_WAITING_PER_EXTENSION {
+    if waiting
+        .prompts
+        .iter()
+        .filter(|prompt| prompt.id == id)
+        .count()
+        >= MAX_WAITING_PER_EXTENSION
+    {
         return Enqueued::Full;
     }
     let first = waiting.prompts.is_empty();
@@ -385,8 +392,10 @@ fn show_search(app: &mut AppState, query: SearchQuery) {
     ui.regex = query.regex;
     ui.case_sensitive = query.case_sensitive;
     ui.whole_word = query.whole_word;
-    ui.include.set_text(query.include.clone().unwrap_or_default());
-    ui.exclude.set_text(query.exclude.clone().unwrap_or_default());
+    ui.include
+        .set_text(query.include.clone().unwrap_or_default());
+    ui.exclude
+        .set_text(query.exclude.clone().unwrap_or_default());
     ui.filters_open = query.include.is_some() || query.exclude.is_some();
     ui.refresh += 1;
 }
@@ -484,9 +493,8 @@ fn open(state: &AppContext, target: OpenTarget) {
     let preview_place = target.target.filter(|_| want != Some(View::Text));
     let mut opened = false;
     state.update(|app| {
-        app.editor.deeplinks.preview_target = preview_place
-            .clone()
-            .map(|place| (path.clone(), place));
+        app.editor.deeplinks.preview_target =
+            preview_place.clone().map(|place| (path.clone(), place));
         app.editor.deeplinks.locate = target.place.map(|place| (path.clone(), place));
         let existing = app
             .workspace
@@ -536,19 +544,25 @@ fn open_provided(state: &AppContext, target: &OpenTarget) {
     else {
         return;
     };
-    let scope = state.get().explorer.resources.roots.iter().find_map(|root| {
-        match &root.descriptor.resource {
+    let scope = state
+        .get()
+        .explorer
+        .resources
+        .roots
+        .iter()
+        .find_map(|root| match &root.descriptor.resource {
             loog_workspace_api::ResourceRef::Provided { environment, .. }
                 if environment.provider() == provider && environment.instance() == instance =>
             {
                 Some(root.descriptor.scope)
             }
             _ => None,
-        }
-    });
+        });
     let Some(scope) = scope else {
         state.update(|app| {
-            app.show_error("That environment is not connected. Connect it, then open the link again")
+            app.show_error(
+                "That environment is not connected. Connect it, then open the link again",
+            )
         });
         return;
     };
@@ -631,7 +645,11 @@ pub(crate) fn link_for(app: &AppState, view: crate::domain::identity::ViewId) ->
         return None;
     }
     let place = (app.workspace.active() == Some(view))
-        .then(|| app.workspace.active_editor().map(|editor| editor.line_col()))
+        .then(|| {
+            app.workspace
+                .active_editor()
+                .map(|editor| editor.line_col())
+        })
         .flatten()
         .filter(|position| *position != (0, 0))
         .map(|(line, column)| Place {
@@ -651,7 +669,9 @@ pub(crate) fn link_for(app: &AppState, view: crate::domain::identity::ViewId) ->
 /// The link that shows a commit of a repository on this machine.
 pub(crate) fn copy_commit_link(state: &AppContext, root: &Path, oid: &str) {
     if crate::features::git::location::decode(root).is_some() {
-        state.update(|app| app.show_toast("Links to commits of a remote repository are not supported"));
+        state.update(|app| {
+            app.show_toast("Links to commits of a remote repository are not supported")
+        });
         return;
     }
     copy_link(state, &crate::features::deeplink::commit_url(root, oid));
@@ -896,7 +916,12 @@ mod tests {
         assert!(!app.git.model.cloning());
 
         let mut app = AppState::new();
-        for bad in ["ext::sh -c id", "file:///etc", "https://u:p@example.com/a.git", "--upload-pack=x"] {
+        for bad in [
+            "ext::sh -c id",
+            "file:///etc",
+            "https://u:p@example.com/a.git",
+            "--upload-pack=x",
+        ] {
             prefill_clone(&mut app, bad);
             assert!(!app.git.ui.clone_visible, "{bad}");
             assert!(app.git.ui.clone_url.is_empty(), "{bad}");
@@ -1005,15 +1030,20 @@ mod tests {
 
     #[test]
     fn long_values_are_shown_cut_to_one_line() {
-        assert_eq!(crate::ui::link_prompt::shown("line\nbreak", 20), "line break");
+        assert_eq!(
+            crate::ui::link_prompt::shown("line\nbreak", 20),
+            "line break"
+        );
         let long = "x".repeat(400);
         assert_eq!(crate::ui::link_prompt::shown(&long, 60).chars().count(), 61);
     }
 
     #[test]
     fn a_waiting_preview_place_is_taken_once_by_its_own_file_and_replaced_by_a_newer_one() {
-        let mut state = State::default();
-        state.preview_target = Some((PathBuf::from("a.csv"), "B7".into()));
+        let mut state = State {
+            preview_target: Some((PathBuf::from("a.csv"), "B7".into())),
+            ..State::default()
+        };
         assert_eq!(state.take_target(Path::new("b.csv")), None);
         state.preview_target = Some((PathBuf::from("a.csv"), "C9".into()));
         assert_eq!(state.take_target(Path::new("a.csv")).as_deref(), Some("C9"));
@@ -1029,17 +1059,17 @@ mod tests {
             link_for(&app, view).unwrap(),
             crate::features::deeplink::open_url(&path, &OpenTarget::native(&path))
         );
-        app.workspace
-            .active_editor_mut()
-            .unwrap()
-            .set_cursor(4 + 4);
+        app.workspace.active_editor_mut().unwrap().set_cursor(4 + 4);
         let link = link_for(&app, view).unwrap();
         let batch = crate::features::deeplink::parse_url(&link);
         let Ok(Request::Open(target)) = batch else {
             panic!("{link}");
         };
         assert_eq!(target.resource, Resource::Native(path));
-        assert_eq!(target.place.map(|place| (place.line, place.column)), Some((2, Some(5))));
+        assert_eq!(
+            target.place.map(|place| (place.line, place.column)),
+            Some((2, Some(5)))
+        );
     }
 
     #[test]

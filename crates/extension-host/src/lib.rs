@@ -36,9 +36,11 @@ pub use bindings::loog::extension::types::{
     FileChange, FileChangeKind, FileChanged, WatchFailure, WatchRequest,
 };
 pub use watches::WatchControl;
-mod findings;
 mod deeplink;
-pub use deeplink::{Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits};
+mod findings;
+pub use deeplink::{
+    Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits,
+};
 mod palette;
 pub use bindings::loog::palette::picker::{
     Accepted as PaletteAccepted, Activity as PaletteActivity, Choice as PaletteChoice,

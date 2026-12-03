@@ -116,6 +116,11 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/file_drop.rs')return ['infrastructure','domain','lgui','windows_sys'].includes(root);
   if(file==='src/infrastructure/syntax_worker.rs'||file==='src/infrastructure/syntax_worker_tests.rs'||file==='src/infrastructure/syntax_worker_bench.rs'||file==='src/infrastructure/syntax_worker_retained.rs')return ['infrastructure','features','domain','std::thread'].includes(root);
   if(file==='src/infrastructure/language_packs.rs'||file==='src/infrastructure/language_packs_unit_tests.rs'||file==='src/infrastructure/language_queries_tests.rs'||file==='src/infrastructure/language_standard.rs')return ['infrastructure','features','domain','libloading','serde','serde_json','tree_sitter','tree_sitter_language','std::fs'].includes(root)||(file.endsWith('_tests.rs')&&root==='std::process');
+  // Links: the grammar is pure; the launch reader and the single-instance channel hand parsed requests across processes.
+  if(file==='src/features/deeplink/mod.rs'&&['format','parse'].includes(root))return true;
+  if(file.startsWith('src/features/deeplink/'))return ['features','domain','serde'].includes(root);
+  if(file==='src/infrastructure/launch.rs')return ['infrastructure','features','domain','std::fs'].includes(root);
+  if(file==='src/infrastructure/single_instance.rs'||file.startsWith('src/infrastructure/single_instance/'))return ['infrastructure','features','domain','serde','libc','windows_sys','std::fs','std::process','std::thread'].includes(root);
   if(file==='src/infrastructure/keymap_filesystem.rs')return ['infrastructure','features','std::fs'].includes(root);
   if(file.startsWith('src/features/settings/'))return ['features','domain','serde','serde_json'].includes(root);
   if(['src/infrastructure/settings_filesystem.rs','src/infrastructure/project_settings.rs'].includes(file))return ['infrastructure','features','domain','std::fs'].includes(root);

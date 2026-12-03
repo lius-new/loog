@@ -182,25 +182,38 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
     }
 
     let button_top = card.bottom - 46.0;
-    if view.params.len() > FEW || view.params.iter().any(|(_, v)| v.chars().count() > SHORT_VALUE)
+    if view.params.len() > FEW
+        || view
+            .params
+            .iter()
+            .any(|(_, v)| v.chars().count() > SHORT_VALUE)
     {
         let toggle = handlers.toggle_details.clone();
-        let rect = UiRect::new(card.left + 22.0, button_top, card.left + 150.0, button_top + 30.0);
+        let rect = UiRect::new(
+            card.left + 22.0,
+            button_top,
+            card.left + 150.0,
+            button_top + 30.0,
+        );
         root = root.child(
             panel(rect, VisualStyle::default())
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name("Show all parameters"))
-            .on_click(move || {
-                if ready {
-                    toggle()
-                }
-            })
-            .child(text(
-                rect,
-                if view.expanded { "Show less" } else { "Show all" },
-                theme::sans(theme::c().accent, theme::UI_SIZE),
-            )),
+                .event_policy(EventPolicy::INTERACTIVE)
+                .cursor(CursorIcon::Pointer)
+                .semantics(Semantics::new(SemanticRole::Button).name("Show all parameters"))
+                .on_click(move || {
+                    if ready {
+                        toggle()
+                    }
+                })
+                .child(text(
+                    rect,
+                    if view.expanded {
+                        "Show less"
+                    } else {
+                        "Show all"
+                    },
+                    theme::sans(theme::c().accent, theme::UI_SIZE),
+                )),
         );
     }
     if view.waiting > 0 {

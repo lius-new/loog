@@ -790,7 +790,9 @@ pub(crate) fn navigate(state: &AppContext, path: &Path, target: &str) -> bool {
         .collect();
     let mut told = false;
     for view in views {
-        told |= runtime.previews.send(view, Event::Navigate(target.to_owned()));
+        told |= runtime
+            .previews
+            .send(view, Event::Navigate(target.to_owned()));
     }
     told
 }

@@ -2181,7 +2181,9 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             editor_focus.clone(),
         ));
     }
-    if let Some(prompt) = super::deeplink::prompt_element(vp, &state, link_dialog_id, editor_focus.clone()) {
+    if let Some(prompt) =
+        super::deeplink::prompt_element(vp, &state, link_dialog_id, editor_focus.clone())
+    {
         root = root.child(prompt);
     }
     if s.highlight_menu.visible {

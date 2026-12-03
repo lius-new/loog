@@ -134,7 +134,12 @@ pub fn parse_url(url: &str) -> Result<Request, Error> {
         (Some("git"), Some("commit")) if segments.len() == 2 => git_commit(&params),
         (Some("ext"), Some(id)) if segments.len() >= 3 => extension(id, &segments[2..], params),
         (Some(first), _) if !first.is_empty() => Err(Error::UnknownRoute(
-            segments.iter().take(2).cloned().collect::<Vec<_>>().join("/"),
+            segments
+                .iter()
+                .take(2)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("/"),
         )),
         _ => Err(Error::Missing("route")),
     }
@@ -323,11 +328,7 @@ fn git_commit(params: &[(String, String)]) -> Result<Request, Error> {
     })
 }
 
-fn extension(
-    id: &str,
-    route: &[String],
-    params: Vec<(String, String)>,
-) -> Result<Request, Error> {
+fn extension(id: &str, route: &[String], params: Vec<(String, String)>) -> Result<Request, Error> {
     if !valid_extension_id(id) {
         return Err(Error::Invalid("extension id"));
     }
@@ -405,7 +406,11 @@ fn authority_and_path(rest: &str) -> bool {
             || after
                 .strip_prefix(':')
                 .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()));
-        return port_ok && !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.');
+        return port_ok
+            && !inner.is_empty()
+            && inner
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.');
     } else {
         match host_port.split_once(':') {
             Some((host, port)) => {
