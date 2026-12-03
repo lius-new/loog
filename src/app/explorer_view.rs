@@ -484,6 +484,10 @@ fn run_menu(
             &target.path,
             action == MenuAction::CopyRelativePath,
         ),
+        MenuAction::CopyLoogLink => {
+            let link = super::deeplink::path_link(&state.get(), &target.path);
+            super::deeplink::copy_link(state, &link);
+        }
         MenuAction::PreviewMarkdown => {
             let pane = state.get().workspace.active_pane();
             super::markdown_view::open_local(state, pane, target.path, None);

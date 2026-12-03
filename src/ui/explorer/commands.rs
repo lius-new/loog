@@ -22,6 +22,7 @@ pub enum MenuAction {
     RevealInFileExplorer,
     CopyPath,
     CopyRelativePath,
+    CopyLoogLink,
     PreviewMarkdown,
     ToggleSvg,
     ToggleSource,

@@ -208,10 +208,14 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     let forwarded_state = state.clone();
     let forwarded_application = application.as_ref().clone();
     let forwarded_focus = editor_focus.clone();
+    let forwarded_git = git_store.clone();
     cx.use_effect((), move || {
         let startup_state = forwarded_state.clone();
+        let startup_git = forwarded_git.clone();
+        let notifier_git = forwarded_git.clone();
         crate::infrastructure::single_instance::set_notifier(Some(Arc::new(move || {
             let state = forwarded_state.clone();
+            let git = notifier_git.clone();
             let focus = forwarded_focus.clone();
             // Delivered from the pipe thread; the window state belongs to the UI thread.
             forwarded_application.post(move || {
@@ -220,13 +224,13 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
                     return;
                 }
                 for batch in batches {
-                    super::deeplink::apply(&state, batch);
+                    super::deeplink::apply(&state, &git, batch);
                 }
                 crate::infrastructure::single_instance::activate_window();
                 focus.focus();
             });
         })));
-        super::deeplink::apply_pending(&startup_state);
+        super::deeplink::apply_pending(&startup_state, &startup_git);
         || crate::infrastructure::single_instance::set_notifier(None)
     });
     let terminal_id = cx.use_stable_id();

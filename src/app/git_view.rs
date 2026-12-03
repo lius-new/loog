@@ -264,6 +264,10 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             true
         }
         Command::RevertCommit { root, oid } => super::git::revert_commit(state, store, &root, oid),
+        Command::CopyCommitLink { root, oid } => {
+            super::deeplink::copy_commit_link(state, &root, &oid);
+            true
+        }
         Command::UndoLastCommit => super::git::undo_last_commit(state, store),
         Command::StashAll => super::git::stash_all(state, store),
         Command::SelectRepository { root } => {

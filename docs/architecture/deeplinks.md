@@ -286,7 +286,9 @@ only when the environment is currently registered and connected. If it is not,
 the window shows the existing offline state for that environment and does
 nothing else. A link never connects a provider, because connecting is the
 provider's work and may need credentials. A provider that wants to be reachable
-before it is connected declares an extension route.
+before it is connected declares an extension route. The tab shows the last path
+segment as its name; the path itself is never interpreted. A `line` and `column`
+in a resource link are not applied yet: the caret is placed only in local files.
 
 ## Generating links
 
@@ -442,10 +444,10 @@ pipe v1 body above and previews that do not declare `deeplinks`
    each time, with no remembered approval. Revisit only if real use shows the
    repetition to be a problem; do not add a session-wide allow without a separate
    decision.
-3. Does the Extensions page need a new "show this registry entry" state for
-   `install`, or does selecting the entry in its existing list and filtering by
-   `query` suffice? The detail view is already per entry; this needs a look at its
-   selection API before step 4.
+3. Decided 2026-12-03: `install` needs no new state. The Extensions page puts the
+   id in its filter and selects that entry in the list, so the detail view shows the
+   registry entry and installing stays the user's click. A `version` is not used to
+   pick a build; the page offers what the registry offers.
 4. Decided 2026-12-03: no Settings button to register the scheme for a portable
    install. It is outside the definition of done. Windows installs from before
    the change have no `loog` handler until they are updated with the new task

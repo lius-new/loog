@@ -109,6 +109,7 @@ pub(crate) enum MenuAction {
     SelectRepository(usize),
     OpenCommitChanges,
     RevertCommit,
+    CopyLoogLink,
     CreateTag,
     DeleteTag,
     ChooseTagRemote,
@@ -246,6 +247,8 @@ pub(crate) fn entries(
             item("New Tag…", MenuAction::CreateTag),
             Entry::Separator,
             item("Revert Commit", MenuAction::RevertCommit),
+            Entry::Separator,
+            item("Copy Loog Link", MenuAction::CopyLoogLink),
         ],
         GitMenuTarget::Tags { .. } => vec![
             item("Push Tag to Remote…", MenuAction::ChooseTagRemote),
@@ -433,6 +436,7 @@ pub(crate) fn perform(
             | MenuAction::SelectRepository(_)
             | MenuAction::OpenCommitChanges
             | MenuAction::RevertCommit
+            | MenuAction::CopyLoogLink
             | MenuAction::CreateTag
             | MenuAction::ChooseTagRemote
             | MenuAction::PushTag(_)
@@ -535,6 +539,12 @@ pub(crate) fn perform(
             }
             MenuAction::RevertCommit => {
                 state.dispatch(Command::RevertCommit {
+                    root: (repository).to_path_buf(),
+                    oid: oid.clone(),
+                });
+            }
+            MenuAction::CopyLoogLink => {
+                state.dispatch(Command::CopyCommitLink {
                     root: (repository).to_path_buf(),
                     oid: oid.clone(),
                 });

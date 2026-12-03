@@ -90,6 +90,7 @@ const FILE_ENTRIES: &[Entry] = &[
     Entry::Separator,
     item("Copy Path", MenuAction::CopyPath),
     item("Copy Relative Path", MenuAction::CopyRelativePath),
+    item("Copy Loog Link", MenuAction::CopyLoogLink),
     Entry::Separator,
     item("Rename", MenuAction::Rename),
     item("Delete", MenuAction::Delete),

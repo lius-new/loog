@@ -1287,12 +1287,15 @@ fn load_history_page(
                     })
                     .map_err(|error| error.user_message())
             };
+            let repository = request.repository.clone();
             application.post(move || {
-                worker_state.try_update(move |app| {
+                let mut loaded = false;
+                worker_state.try_update(|app| {
                     let error = commits.as_ref().err().cloned();
                     if !app.git.model.finish_history_page(&request, commits) {
                         return false;
                     }
+                    loaded = request.skip == 0;
                     if request.skip > 0
                         && let Some(error) = error
                     {
@@ -1300,6 +1303,9 @@ fn load_history_page(
                     }
                     true
                 });
+                if loaded {
+                    super::deeplink::history_loaded(&worker_state, &repository);
+                }
             });
         });
     if let Err(error) = worker {

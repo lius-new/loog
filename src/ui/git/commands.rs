@@ -208,6 +208,10 @@ pub enum Command {
         root: PathBuf,
         oid: String,
     },
+    CopyCommitLink {
+        root: PathBuf,
+        oid: String,
+    },
     UndoLastCommit,
     StashAll,
     SelectRepository {
