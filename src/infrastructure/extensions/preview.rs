@@ -68,7 +68,12 @@ impl Input {
         let temporary = Temporary(path);
         let metadata = std::fs::metadata(&temporary.0).map_err(|error| error.to_string())?;
         let path = temporary.0.clone();
-        Self::describe(&path, bytes.len() as u64, metadata.modified().ok(), Some(temporary))
+        Self::describe(
+            &path,
+            bytes.len() as u64,
+            metadata.modified().ok(),
+            Some(temporary),
+        )
     }
 
     fn describe(
@@ -223,7 +228,11 @@ fn run(
         let (write, packets) = mpsc::sync_channel::<Vec<u8>>(1);
         scope.spawn(move || {
             while let Ok(packet) = packets.recv() {
-                if input.write_all(&packet).and_then(|_| input.flush()).is_err() {
+                if input
+                    .write_all(&packet)
+                    .and_then(|_| input.flush())
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -474,7 +483,10 @@ mod tests {
         std::fs::write(&path, b"abc").unwrap();
         let modified = std::fs::metadata(&path).unwrap().modified().ok();
         let input = Input::local(&path, 3, modified).unwrap();
-        assert_eq!((input.source.path.as_path(), input.source.length), (path.as_path(), 3));
+        assert_eq!(
+            (input.source.path.as_path(), input.source.length),
+            (path.as_path(), 3)
+        );
         assert!(input.source.modified.is_some());
         std::fs::write(&path, b"abcd").unwrap();
         assert!(Input::local(&path, 3, modified).is_err());
