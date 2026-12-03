@@ -1,34 +1,50 @@
-//! Paths passed on the command line: `Loog.exe [--trust] <path>...`, the `loog` shell
-//! command and the installer's "Open with Loog" Explorer entries.
+//! What the process was started with: `Loog.exe [--trust] [--new-window] <path | loog://link>...`,
+//! the `loog` shell command, the installer's "Open with Loog" Explorer entries and the
+//! `loog://` URL scheme the system hands over.
 //!
 //! `main` records them once; the initial app state consumes them after the
 //! previous session has been restored (see `AppState::restored`). A launch that
-//! only names files is first offered to a running window (see `single_instance`).
+//! needs no window of its own is first offered to a running window (see
+//! `single_instance`).
 
+use crate::features::deeplink::{
+    Argument, Batch, OpenTarget, Origin, Request, Resource, parse_argument,
+};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-static LAUNCH_PATHS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+static LAUNCH: OnceLock<Mutex<Batch>> = OnceLock::new();
 static TRUSTED_PATHS: OnceLock<Vec<PathBuf>> = OnceLock::new();
-static FORWARDABLE_PATHS: OnceLock<Option<Vec<PathBuf>>> = OnceLock::new();
+static FORWARDABLE: OnceLock<Option<Batch>> = OnceLock::new();
 
 /// Record the process arguments (without the program name).
 pub fn init(args: impl IntoIterator<Item = OsString>) {
     let launch = parse(args);
-    let _ = FORWARDABLE_PATHS.set(launch.forwardable_paths());
+    let _ = FORWARDABLE.set(launch.forwardable());
     let _ = TRUSTED_PATHS.set(if launch.trust {
-        launch.paths.clone()
+        launch
+            .batch
+            .requests
+            .iter()
+            .filter_map(|request| match request {
+                Request::Open(OpenTarget {
+                    resource: Resource::Native(path),
+                    ..
+                }) => Some(path.clone()),
+                _ => None,
+            })
+            .collect()
     } else {
         Vec::new()
     });
-    let _ = LAUNCH_PATHS.set(Mutex::new(launch.paths));
+    let _ = LAUNCH.set(Mutex::new(launch.batch));
 }
 
-/// The files to hand to an already running window instead of opening another
-/// one; `None` when this launch needs a window of its own.
-pub fn forwardable_paths() -> Option<Vec<PathBuf>> {
-    FORWARDABLE_PATHS.get().cloned().flatten()
+/// What to hand to an already running window instead of opening another one;
+/// `None` when this launch needs a window of its own.
+pub fn forwardable() -> Option<Batch> {
+    FORWARDABLE.get().cloned().flatten()
 }
 
 /// The paths the user asked to trust with `--trust`; empty without that flag.
@@ -36,54 +52,77 @@ pub fn trusted_paths() -> Vec<PathBuf> {
     TRUSTED_PATHS.get().cloned().unwrap_or_default()
 }
 
-/// The recorded paths, handed out once so a remounted root component never
-/// reopens them.
-pub fn take_paths() -> Vec<PathBuf> {
-    LAUNCH_PATHS
+/// The recorded launch, handed out once so a remounted root component never
+/// repeats it.
+pub fn take() -> Batch {
+    LAUNCH
         .get()
-        .and_then(|paths| {
-            paths
+        .and_then(|batch| {
+            batch
                 .lock()
                 .ok()
-                .map(|mut paths| std::mem::take(&mut *paths))
+                .map(|mut batch| std::mem::take(&mut *batch))
         })
         .unwrap_or_default()
 }
 
 struct Launch {
-    paths: Vec<PathBuf>,
+    batch: Batch,
     /// `--trust`: the folders named on the command line are trusted, as if the
-    /// trust question had been answered yes.
+    /// trust question had been answered yes. Never set by a link.
     trust: bool,
     /// `--new-window`: never reuse a running window.
     new_window: bool,
 }
 
 impl Launch {
-    /// Files an existing window can open as tabs, as absolute paths. A launch
-    /// that names a folder (it would replace that window's workspace), asks
-    /// for trust or a new window, names nothing, or names a path that cannot
-    /// be sent as text opens its own window as before.
-    fn forwardable_paths(&self) -> Option<Vec<PathBuf>> {
-        if self.new_window || self.trust || self.paths.is_empty() {
+    /// What an existing window can apply. A launch that names a folder (it
+    /// would replace that window's workspace), asks for trust or a new window,
+    /// or names nothing opens its own window as before. Paths are made absolute,
+    /// since the window has another working directory.
+    fn forwardable(&self) -> Option<Batch> {
+        if self.new_window || self.trust || self.batch.is_empty() {
             return None;
         }
-        self.paths
-            .iter()
-            .map(|path| {
-                let path = std::path::absolute(path).ok()?;
-                (!path.is_dir() && path.to_str().is_some()).then_some(path)
-            })
-            .collect()
+        let mut requests = Vec::new();
+        for request in &self.batch.requests {
+            requests.push(match request {
+                Request::Open(target) => match &target.resource {
+                    Resource::Native(path) => {
+                        let path = std::path::absolute(path).ok()?;
+                        if path.is_dir() || path.to_str().is_none() {
+                            return None;
+                        }
+                        Request::Open(OpenTarget {
+                            resource: Resource::Native(path),
+                            ..target.clone()
+                        })
+                    }
+                    Resource::Provided { .. } => request.clone(),
+                },
+                Request::Folder(_) => return None,
+                other => other.clone(),
+            });
+        }
+        Some(Batch {
+            origin: self.batch.origin,
+            requests,
+            errors: self.batch.errors.clone(),
+        })
     }
 }
 
-/// Every argument is a path, except `--option` style flags: `--trust` and
-/// `--new-window` are understood, any other is reserved and ignored. A bare
-/// `--` ends flag handling.
+/// Every argument is a path or a `loog://` link, except `--option` style flags:
+/// `--trust` and `--new-window` are understood, `--goto` is accepted because
+/// `path:line:column` is always read, and any other is reserved and ignored. A
+/// bare `--` ends flag handling; the system's URL handler passes it before the
+/// link so that nothing in the link can be read as an option.
 fn parse(args: impl IntoIterator<Item = OsString>) -> Launch {
     let mut launch = Launch {
-        paths: Vec::new(),
+        batch: Batch {
+            origin: Some(Origin::Cli),
+            ..Batch::default()
+        },
         trust: false,
         new_window: false,
     };
@@ -106,9 +145,29 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Launch {
                 continue;
             }
         }
-        if !arg.is_empty() {
-            launch.paths.push(PathBuf::from(arg));
+        if arg.is_empty() {
+            continue;
         }
+        match parse_argument(&arg, |path| path.exists()) {
+            Argument::Link(Ok(request)) => {
+                launch.batch.origin = Some(Origin::Url);
+                launch.batch.requests.push(request);
+            }
+            Argument::Link(Err(error)) => {
+                launch.batch.origin = Some(Origin::Url);
+                launch.batch.errors.push(error.to_string());
+            }
+            Argument::Path(path, place) => {
+                let mut target = OpenTarget::native(path);
+                target.place = place;
+                launch.batch.requests.push(Request::Open(target));
+            }
+        }
+    }
+    // A link may be written by any web page: it never grants trust, even when
+    // `--trust` is on the same command line.
+    if launch.batch.origin == Some(Origin::Url) {
+        launch.trust = false;
     }
     launch
 }
@@ -116,26 +175,44 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Launch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::deeplink::Place;
 
     fn args(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
+    }
+
+    fn paths(launch: &Launch) -> Vec<PathBuf> {
+        launch
+            .batch
+            .requests
+            .iter()
+            .filter_map(|request| match request {
+                Request::Open(OpenTarget {
+                    resource: Resource::Native(path),
+                    ..
+                }) => Some(path.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
     fn arguments_are_paths_and_long_flags_are_ignored() {
         let launch = parse(args(&["src", "--new-window", "README.md", ""]));
         assert_eq!(
-            launch.paths,
+            paths(&launch),
             vec![PathBuf::from("src"), PathBuf::from("README.md")]
         );
         assert!(!launch.trust);
+        assert!(launch.new_window);
+        assert_eq!(launch.batch.origin, Some(Origin::Cli));
     }
 
     #[test]
     fn double_dash_allows_paths_that_look_like_flags() {
         let launch = parse(args(&["--", "--weird-name", "--trust", "file.rs"]));
         assert_eq!(
-            launch.paths,
+            paths(&launch),
             vec![
                 PathBuf::from("--weird-name"),
                 PathBuf::from("--trust"),
@@ -148,12 +225,52 @@ mod tests {
     #[test]
     fn trust_flag_marks_the_launch_and_is_not_a_path() {
         let launch = parse(args(&["--trust", "project"]));
-        assert_eq!(launch.paths, vec![PathBuf::from("project")]);
+        assert_eq!(paths(&launch), vec![PathBuf::from("project")]);
         assert!(launch.trust);
     }
 
     #[test]
-    fn only_plain_file_launches_are_handed_to_a_running_window() {
+    fn a_line_and_column_after_the_path_become_a_place() {
+        let launch = parse(args(&["--goto", "missing-source.rs:12:5"]));
+        assert_eq!(
+            launch.batch.requests,
+            vec![Request::Open(OpenTarget {
+                place: Some(Place {
+                    line: 12,
+                    column: Some(5),
+                    ..Place::default()
+                }),
+                ..OpenTarget::native("missing-source.rs")
+            })]
+        );
+    }
+
+    #[test]
+    fn a_link_never_grants_trust() {
+        let link = if cfg!(windows) {
+            "loog://open?path=C%3A%5Cwork%5Ca.txt"
+        } else {
+            "loog://open?path=%2Fwork%2Fa.txt"
+        };
+        let launch = parse(args(&["--trust", "--", link]));
+        assert_eq!(launch.batch.origin, Some(Origin::Url));
+        assert!(!launch.trust);
+        assert_eq!(launch.batch.requests.len(), 1);
+        assert!(launch.forwardable().is_some());
+    }
+
+    #[test]
+    fn a_refused_link_is_kept_to_be_shown() {
+        let launch = parse(args(&["--", "loog://rm"]));
+        assert!(launch.batch.requests.is_empty());
+        assert_eq!(launch.batch.errors.len(), 1);
+        assert_eq!(launch.batch.origin, Some(Origin::Url));
+        // The running window shows the refusal, not a second one.
+        assert!(launch.forwardable().is_some());
+    }
+
+    #[test]
+    fn only_launches_that_need_no_window_of_their_own_are_handed_over() {
         let directory = std::env::temp_dir().join("loog-launch-forwardable");
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("note.txt");
@@ -161,10 +278,22 @@ mod tests {
         let file_arg = file.to_str().unwrap();
         let directory_arg = directory.to_str().unwrap();
 
-        let forwarded = parse(args(&[file_arg])).forwardable_paths();
-        assert_eq!(forwarded, Some(vec![file.clone()]));
-        // A file that does not exist yet still opens a tab in that window.
-        assert!(parse(args(&["missing-note.txt"])).forwardable_paths().is_some());
+        let forwarded = parse(args(&[file_arg])).forwardable().unwrap();
+        assert_eq!(
+            forwarded.requests,
+            vec![Request::Open(OpenTarget::native(file.clone()))]
+        );
+        // A file that does not exist yet still opens a tab in that window,
+        // named by an absolute path.
+        let missing = parse(args(&["missing-note.txt"])).forwardable().unwrap();
+        let Request::Open(OpenTarget {
+            resource: Resource::Native(path),
+            ..
+        }) = &missing.requests[0]
+        else {
+            panic!("an open request")
+        };
+        assert!(path.is_absolute());
 
         for arguments in [
             vec![],
@@ -172,8 +301,16 @@ mod tests {
             vec!["--trust", file_arg],
             vec![file_arg, directory_arg],
         ] {
-            assert_eq!(parse(args(&arguments)).forwardable_paths(), None);
+            assert_eq!(parse(args(&arguments)).forwardable(), None);
         }
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn requests_that_are_not_files_are_handed_over_unchanged() {
+        let launch = parse(args(&["--", "loog://page/settings", "loog://search?q=a"]));
+        let forwarded = launch.forwardable().unwrap();
+        assert_eq!(forwarded.requests, launch.batch.requests);
+        assert_eq!(forwarded.requests.len(), 2);
     }
 }

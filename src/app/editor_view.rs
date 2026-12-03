@@ -348,6 +348,8 @@ pub(crate) fn binding(
     pane: PaneId,
     rect: UiRect,
 ) -> Binding {
+    // A link that placed the caret scrolls to it once the pane's size is known.
+    super::deeplink::reveal(&state, pane, rect);
     let input_owner = state
         .get()
         .workspace

@@ -1,20 +1,24 @@
-//! Opening files in the window that is already running.
+//! Handing a launch to the window that is already running.
 //!
 //! The first Loog process of a user claims a named pipe. A later launch that
-//! only names files (Explorer's "Open with Loog", `loog file.rs`) sends them
-//! through that pipe, waits for the acknowledgement and exits, so the files
-//! open as tabs in the existing window. Launches that need a window of their
-//! own (folders, `--trust`, `--new-window`, nothing to open) are never sent,
-//! and a launch that cannot reach the running window opens its own.
+//! needs no window of its own (Explorer's "Open with Loog", `loog file.rs`, a
+//! `loog://` link) sends what it parsed through that pipe, waits for the
+//! acknowledgement and exits, so the request is applied by the existing window.
+//! Launches that need a window of their own (folders, `--trust`,
+//! `--new-window`, nothing to do) are never sent, and a launch that cannot reach
+//! the running window opens its own.
+//!
+//! The request is `{"v": 2, "batch": ...}`. An older launcher sends
+//! `{"paths": [...]}`, which is still read.
 //!
 //! Windows only. Elsewhere every launch keeps its own window.
 
-use std::path::PathBuf;
+use crate::features::deeplink::Batch;
 use std::sync::{Arc, Mutex};
 
 type Notifier = Arc<dyn Fn() + Send + Sync>;
 
-static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static PENDING: Mutex<Vec<Batch>> = Mutex::new(Vec::new());
 static NOTIFIER: Mutex<Option<Notifier>> = Mutex::new(None);
 
 /// What this process should do after looking for a running window.
@@ -26,19 +30,20 @@ pub enum Startup {
     Forwarded,
 }
 
-/// Claim the right to receive files for this user, or hand `files` to the
-/// process that holds it. `files` is `None` when this launch needs its own
+/// Claim the right to receive launches for this user, or hand `batch` to the
+/// process that holds it. `batch` is `None` when this launch needs its own
 /// window, in which case nothing is sent.
-pub fn start(files: Option<Vec<PathBuf>>) -> Startup {
+pub fn start(batch: Option<Batch>) -> Startup {
     #[cfg(windows)]
     {
         match windows::claim(&windows::pipe_name()) {
             windows::Claim::First(listener) => {
-                listener.serve(|paths| accept(paths));
+                listener.serve(|batch| accept(batch));
+                OWNER.store(true, std::sync::atomic::Ordering::Release);
                 Startup::Window
             }
-            windows::Claim::Existing => match files {
-                Some(files) if windows::forward(&windows::pipe_name(), &files) => {
+            windows::Claim::Existing => match batch {
+                Some(batch) if windows::forward(&windows::pipe_name(), &batch) => {
                     Startup::Forwarded
                 }
                 _ => Startup::Window,
@@ -48,14 +53,29 @@ pub fn start(files: Option<Vec<PathBuf>>) -> Startup {
     }
     #[cfg(not(windows))]
     {
-        let _ = files;
+        let _ = batch;
         Startup::Window
     }
 }
 
+static OWNER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Only the first process of a user receives launches. When it exits, a window
+/// that does not own the channel takes it over the next time it is focused, so
+/// later links still find a window.
+pub fn claim_if_free() {
+    #[cfg(windows)]
+    if !OWNER.load(std::sync::atomic::Ordering::Acquire)
+        && let windows::Claim::First(listener) = windows::claim(&windows::pipe_name())
+    {
+        listener.serve(|batch| accept(batch));
+        OWNER.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// Install (or with `None` remove) the callback that runs, on any thread,
-/// when files arrive. Files that arrived before it was installed trigger it
-/// right away. The callback collects them with [`take_files`].
+/// when a launch arrives. Launches that arrived before it was installed trigger
+/// it right away. The callback collects them with [`take_batches`].
 pub fn set_notifier(notifier: Option<Notifier>) {
     let notify = notifier.clone();
     *NOTIFIER.lock().unwrap_or_else(|error| error.into_inner()) = notifier;
@@ -69,17 +89,23 @@ pub fn set_notifier(notifier: Option<Notifier>) {
     }
 }
 
-/// The files forwarded by other launches since the last call.
-pub fn take_files() -> Vec<PathBuf> {
+/// What other launches forwarded since the last call.
+pub fn take_batches() -> Vec<Batch> {
     std::mem::take(&mut *PENDING.lock().unwrap_or_else(|error| error.into_inner()))
 }
 
+/// The most launches kept before the window applies them.
+const MAX_PENDING: usize = 16;
+
 #[cfg(windows)]
-fn accept(paths: Vec<PathBuf>) {
-    PENDING
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .extend(paths);
+fn accept(batch: Batch) {
+    {
+        let mut pending = PENDING.lock().unwrap_or_else(|error| error.into_inner());
+        // A source that floods the pipe cannot grow memory without bound.
+        if pending.len() < MAX_PENDING {
+            pending.push(batch);
+        }
+    }
     let notifier = NOTIFIER
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -98,11 +124,11 @@ pub fn activate_window() {
 
 #[cfg(windows)]
 mod windows {
+    use crate::features::deeplink::{Batch, OpenTarget, Origin, Request};
     use serde::{Deserialize, Serialize};
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
-    use std::path::PathBuf;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::{
         Foundation::{HWND, INVALID_HANDLE_VALUE, LPARAM},
@@ -128,8 +154,23 @@ mod windows {
     /// How long a launch waits for the running window's pipe to be free.
     const BUSY_WAIT: Duration = Duration::from_secs(2);
 
+    /// Version 2 of the request: everything a launch parsed.
     #[derive(Serialize, Deserialize)]
-    struct Request {
+    struct Envelope {
+        v: u32,
+        batch: Batch,
+    }
+
+    /// COMPAT(single-instance-paths-request):
+    /// Supports: launchers of Loog versions before typed launches, which send
+    /// only the absolute paths of files.
+    /// Reason: during an update, or while two installs run, a launcher and the
+    /// window it talks to can be different versions.
+    /// Replacement: `Envelope`, which the current launcher sends.
+    /// Removal: when no Loog version that sends this body is still supported.
+    /// No removal version has been scheduled.
+    #[derive(Deserialize)]
+    struct LegacyRequest {
         paths: Vec<String>,
     }
 
@@ -183,7 +224,7 @@ mod windows {
         /// Hand every request to `accept` from a background thread. The one
         /// pipe instance is reused for every client, so the name never
         /// disappears while this process runs.
-        pub fn serve(self, accept: impl Fn(Vec<PathBuf>) + Send + 'static) {
+        pub fn serve(self, accept: impl Fn(Batch) + Send + 'static) {
             let spawned = std::thread::Builder::new()
                 .name("single-instance".into())
                 .spawn(move || {
@@ -197,8 +238,8 @@ mod windows {
                         if !connected {
                             return;
                         }
-                        if let Some(paths) = read_request(pipe) {
-                            accept(paths);
+                        if let Some(batch) = read_request(pipe) {
+                            accept(batch);
                             let mut pipe = pipe;
                             let _ = pipe.write_all(&[ACKNOWLEDGED]);
                             // Disconnecting drops what the client has not read yet.
@@ -213,7 +254,7 @@ mod windows {
         }
     }
 
-    fn read_request(mut pipe: &File) -> Option<Vec<PathBuf>> {
+    fn read_request(mut pipe: &File) -> Option<Batch> {
         let mut length = [0u8; 4];
         pipe.read_exact(&mut length).ok()?;
         let length = u32::from_le_bytes(length) as usize;
@@ -222,20 +263,32 @@ mod windows {
         }
         let mut body = vec![0u8; length];
         pipe.read_exact(&mut body).ok()?;
-        let request: Request = serde_json::from_slice(&body).ok()?;
-        Some(request.paths.into_iter().map(PathBuf::from).collect())
+        decode(&body)
     }
 
-    /// Send `files` to the running window; true once it has taken them.
-    pub fn forward(name: &str, files: &[PathBuf]) -> bool {
-        let Some(paths) = files
-            .iter()
-            .map(|path| path.to_str().map(str::to_owned))
-            .collect::<Option<Vec<_>>>()
-        else {
-            return false;
-        };
-        let Ok(body) = serde_json::to_vec(&Request { paths }) else {
+    pub fn decode(body: &[u8]) -> Option<Batch> {
+        if let Ok(envelope) = serde_json::from_slice::<Envelope>(body) {
+            // A newer launcher's request is not guessed at.
+            return (envelope.v == 2).then_some(envelope.batch);
+        }
+        let legacy: LegacyRequest = serde_json::from_slice(body).ok()?;
+        Some(Batch {
+            origin: Some(Origin::Cli),
+            requests: legacy
+                .paths
+                .into_iter()
+                .map(|path| Request::Open(OpenTarget::native(path)))
+                .collect(),
+            errors: Vec::new(),
+        })
+    }
+
+    /// Send `batch` to the running window; true once it has taken it.
+    pub fn forward(name: &str, batch: &Batch) -> bool {
+        let Ok(body) = serde_json::to_vec(&Envelope {
+            v: 2,
+            batch: batch.clone(),
+        }) else {
             return false;
         };
         let deadline = Instant::now() + BUSY_WAIT;
@@ -298,6 +351,7 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::path::PathBuf;
         use std::sync::mpsc;
 
         #[test]
@@ -309,26 +363,70 @@ mod windows {
             assert!(matches!(claim(&name), Claim::Existing));
 
             let (sender, received) = mpsc::channel();
-            listener.serve(move |paths| sender.send(paths).unwrap());
+            listener.serve(move |batch| sender.send(batch).unwrap());
 
-            let files = vec![
-                PathBuf::from(r"C:\资料\比赛.txt"),
-                PathBuf::from(r"C:\folder with spaces\second.rs"),
-            ];
+            let batch = Batch {
+                origin: Some(Origin::Url),
+                requests: vec![
+                    Request::Open(OpenTarget::native(PathBuf::from(r"C:\资料\比赛.txt"))),
+                    Request::Open(OpenTarget::native(PathBuf::from(
+                        r"C:\folder with spaces\second.rs",
+                    ))),
+                ],
+                errors: vec!["The link is too long".into()],
+            };
+            let first = Batch {
+                requests: batch.requests[..1].to_vec(),
+                ..batch.clone()
+            };
             // Two launches in a row reuse the one pipe instance.
-            assert!(forward(&name, &files));
-            assert!(forward(&name, &files[..1]));
-            assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), files);
-            assert_eq!(
-                received.recv_timeout(Duration::from_secs(5)).unwrap(),
-                files[..1]
-            );
+            assert!(forward(&name, &batch));
+            assert!(forward(&name, &first));
+            assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), batch);
+            assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), first);
         }
 
         #[test]
         fn nothing_is_forwarded_without_a_running_window() {
             let name = format!(r"\\.\pipe\Loog.OpenFiles.none.{}", std::process::id());
-            assert!(!forward(&name, &[PathBuf::from(r"C:\a.txt")]));
+            let batch = Batch {
+                origin: Some(Origin::Cli),
+                requests: vec![Request::Open(OpenTarget::native(r"C:\a.txt"))],
+                errors: Vec::new(),
+            };
+            assert!(!forward(&name, &batch));
+        }
+
+        #[test]
+        fn the_channel_can_be_taken_over_after_its_owner_is_gone() {
+            let name = format!(r"\\.\pipe\Loog.OpenFiles.takeover.{}", std::process::id());
+            let Claim::First(owner) = claim(&name) else {
+                panic!("the first claim owns the pipe");
+            };
+            assert!(matches!(claim(&name), Claim::Existing));
+            drop(owner);
+            assert!(matches!(claim(&name), Claim::First(_)));
+        }
+
+        #[test]
+        fn a_body_from_an_older_launcher_is_read_as_files() {
+            let batch = decode(br#"{"paths":["C:\\a.txt","D:\\b c.rs"]}"#).unwrap();
+            assert_eq!(batch.origin, Some(Origin::Cli));
+            assert_eq!(
+                batch.requests,
+                vec![
+                    Request::Open(OpenTarget::native(r"C:\a.txt")),
+                    Request::Open(OpenTarget::native(r"D:\b c.rs")),
+                ]
+            );
+        }
+
+        #[test]
+        fn a_body_that_is_not_understood_is_refused() {
+            assert!(decode(b"not json").is_none());
+            assert!(decode(br#"{"v":3,"batch":{"requests":[],"errors":[]}}"#).is_none());
+            assert!(decode(br#"{"v":2,"batch":{"requests":[{"nope":1}],"errors":[]}}"#).is_none());
+            assert!(decode(b"{}").is_none());
         }
     }
 }

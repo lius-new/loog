@@ -167,11 +167,7 @@ impl AppState {
         app.refresh_shells();
         crate::app::explorer::hydrate_workspace_folders(&mut app);
         crate::app::workspace_commands::hydrate_editor_layout(&mut app, session.editor_layout);
-        crate::app::explorer::open_launch_paths(
-            &mut app,
-            crate::infrastructure::launch::take_paths(),
-            None,
-        );
+        crate::app::deeplink::start(&mut app, crate::infrastructure::launch::take());
         app
     }
 

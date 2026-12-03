@@ -1,5 +1,6 @@
 //! Private composition root. Only bootstrap and the registered state bridge escape.
 mod bootstrap;
+pub(crate) mod deeplink;
 pub(crate) mod editor;
 #[cfg(test)]
 mod editor_baseline_tests;

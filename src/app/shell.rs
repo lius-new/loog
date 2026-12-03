@@ -203,28 +203,30 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     // focus survives transitions between central surfaces.
     let main_surface_id = cx.use_stable_id();
     let editor_focus = cx.focus_handle(main_surface_id.clone());
-    // Files from later launches ("Open with Loog") open here as tabs.
+    // What later launches ("Open with Loog", a `loog://` link) ask for is applied here, and
+    // so is what this launch asked for beyond plain paths, now that the window is ready.
     let forwarded_state = state.clone();
     let forwarded_application = application.as_ref().clone();
     let forwarded_focus = editor_focus.clone();
     cx.use_effect((), move || {
+        let startup_state = forwarded_state.clone();
         crate::infrastructure::single_instance::set_notifier(Some(Arc::new(move || {
             let state = forwarded_state.clone();
             let focus = forwarded_focus.clone();
             // Delivered from the pipe thread; the window state belongs to the UI thread.
             forwarded_application.post(move || {
-                let paths = crate::infrastructure::single_instance::take_files();
-                if paths.is_empty() {
+                let batches = crate::infrastructure::single_instance::take_batches();
+                if batches.is_empty() {
                     return;
                 }
-                let loader = state.services().and_then(|runtime| runtime.file_loader());
-                state.update(|app| {
-                    super::explorer::open_launch_paths(app, paths, loader.as_ref())
-                });
+                for batch in batches {
+                    super::deeplink::apply(&state, batch);
+                }
                 crate::infrastructure::single_instance::activate_window();
                 focus.focus();
             });
         })));
+        super::deeplink::apply_pending(&startup_state);
         || crate::infrastructure::single_instance::set_notifier(None)
     });
     let terminal_id = cx.use_stable_id();
@@ -274,6 +276,10 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     cx.use_event_once::<WindowFocusChanged>(move |event| {
         if event.window_id.as_str() == "loog" {
             window_geometry::handle_focus_change(event.focused);
+            if event.focused {
+                // The window that owns the launch channel may have closed.
+                crate::infrastructure::single_instance::claim_if_free();
+            }
             // A background window does not poll; regaining focus rescans.
             window_focus_git_poll.set_paused(!event.focused);
             if let Some(images) = window_focus_state

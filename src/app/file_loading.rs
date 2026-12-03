@@ -398,6 +398,8 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
                     .switch_document_form(switch.file, &pending.path, prepared)
                 {
                     app.show_toast("The file could not be opened in the other form.");
+                } else {
+                    crate::app::deeplink::finish_open(app, &pending.path);
                 }
             }
             Err(error) => app.show_error(error),
@@ -454,6 +456,10 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
     app.chrome.workspace_home_hover = None;
     app.editor.drag = None;
     app.editor.ime = None;
+    if succeeded {
+        // A link that named a place in this file puts the caret there.
+        crate::app::deeplink::finish_open(app, &pending.path);
+    }
     if pending.markdown && succeeded {
         crate::app::markdown_view::finish_navigation(app, id, pending.markdown_fragment.clone());
     }

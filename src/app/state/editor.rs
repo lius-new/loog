@@ -26,6 +26,8 @@ pub use crate::ui::chrome::diff_binding::DiffSplit;
 #[derive(Clone, Default)]
 pub struct EditorState {
     pub saving: crate::app::saving::State,
+    /// What a link or launch asked for that waits for the window.
+    pub(crate) deeplinks: crate::app::deeplink::State,
     pub editing: crate::app::editing::State,
     pub images: crate::app::image_preview::State,
     pub(crate) previews: crate::app::file_preview::Views,
