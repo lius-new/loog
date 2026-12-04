@@ -944,6 +944,74 @@ mod tests {
         );
     }
 
+    #[test]
+    fn side_by_side_overview_marks_changed_rows_beside_both_scrollbars() {
+        use crate::features::git::diff::parse_unified;
+        use crate::ui::diff_split::Columns;
+        use lgui::application::AppView;
+        use lgui::core::UiScale;
+        use lgui::session::UiSession;
+        use std::sync::Arc;
+
+        // The hunk heading is shared row 0; the two replaced lines are rows 1 and 2.
+        let document = DiffDocument::from_unified(
+            "repo".into(),
+            "a.txt".into(),
+            DiffTarget::IndexToWorktree,
+            parse_unified(
+                "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -10,3 +12,3 @@\n-old\n-older\n+new\n+newer\n same\n",
+            )
+            .unwrap(),
+        );
+        let viewport = UiRect::new(0.0, 0.0, 600.0, 300.0);
+        let ratio = AppState::new().editor.diff_split.ratio;
+        let view: AppView = Arc::new(move |cx| {
+            let state = AppContext::detached(cx.state_with(|| {
+                let mut app = AppState::new();
+                app.git.ui.split_diff = true;
+                app.workspace.open_diff(document.clone());
+                app
+            }));
+            let store = cx.state_with(GitStoreSnapshot::default);
+            let id = cx.use_stable_id();
+            render(
+                state.get().workspace.active_pane(),
+                viewport,
+                state,
+                store,
+                cx.focus_handle(id),
+            )
+        });
+        let mut session = UiSession::new();
+        session.render_view(&view, viewport, UiScale::ONE);
+        let body = UiRect::new(0.0, TOOLBAR_H, viewport.right, viewport.bottom);
+        let lanes = [
+            Columns::new(body, ratio).old.right - SCROLLBAR_SIZE + 1.0,
+            viewport.right - SCROLLBAR_SIZE + 1.0,
+        ];
+        let mut marks = session
+            .tree()
+            .nodes()
+            .iter()
+            .filter(|node| {
+                lanes.contains(&node.layout_rect.left)
+                    && node.layout_rect.width() == 4.0
+                    && node.style.fill.is_some()
+            })
+            .map(|node| (node.layout_rect, node.style.fill.unwrap()))
+            .collect::<Vec<_>>();
+        marks.sort_by(|a, b| a.0.left.total_cmp(&b.0.left));
+        let (top, bottom) = (TOOLBAR_H + row_h(), TOOLBAR_H + 3.0 * row_h());
+        let color = theme::c().diff.mod_mark;
+        assert_eq!(
+            marks,
+            [
+                (UiRect::new(lanes[0], top, lanes[0] + 4.0, bottom), color),
+                (UiRect::new(lanes[1], top, lanes[1] + 4.0, bottom), color),
+            ]
+        );
+    }
+
     /// The text a view shows for `document`.
     fn texts_of(document: DiffDocument) -> Vec<String> {
         use lgui::application::AppView;

@@ -104,6 +104,32 @@ struct DiffMetrics {
     split_starts: Arc<Vec<usize>>,
     /// Runs in inline display-row coordinates, including deleted rows and hunk headers.
     inline_marks: Arc<Vec<(usize, usize, LineChange)>>,
+    /// Runs in shared split-row coordinates, the range both scrollbars of the side-by-side view
+    /// move through: a row with text on both sides is modified, on one side added or deleted.
+    split_marks: Arc<Vec<(usize, usize, LineChange)>>,
+}
+
+/// The runs of changed rows of a side-by-side diff, each with what the row changes.
+fn split_change_marks(split_rows: &[SplitDiffRow]) -> Vec<(usize, usize, LineChange)> {
+    let mut marks: Vec<(usize, usize, LineChange)> = Vec::new();
+    for (index, row) in split_rows.iter().enumerate() {
+        if !row.changed {
+            continue;
+        }
+        let change = match (row.old_text.is_some(), row.new_text.is_some()) {
+            (true, true) => LineChange::Modified,
+            (false, true) => LineChange::Added,
+            (true, false) => LineChange::Deleted,
+            (false, false) => continue,
+        };
+        match marks.last_mut() {
+            Some((first, lines, previous)) if *previous == change && *first + *lines == index => {
+                *lines += 1;
+            }
+            _ => marks.push((index, 1, change)),
+        }
+    }
+    marks
 }
 
 impl DiffMetrics {
@@ -135,6 +161,7 @@ impl DiffMetrics {
         Self {
             split_projection: super::split_layout::Projection::new(split_rows),
             inline_marks: inline_marks.into(),
+            split_marks: split_change_marks(split_rows).into(),
             additions: rows
                 .iter()
                 .filter(|row| row.kind == DiffRowKind::Addition)
@@ -567,6 +594,10 @@ impl DiffDocument {
         &self.metrics.inline_marks
     }
 
+    pub fn split_change_marks(&self) -> &[(usize, usize, LineChange)] {
+        &self.metrics.split_marks
+    }
+
     pub fn longest_line(&self, split: bool) -> usize {
         if let Some(sections) = &self.sections {
             return sections
@@ -764,6 +795,32 @@ mod tests {
         // Commits and new files offer no block actions.
         let added = DiffDocument::added("r".into(), "f".into(), DiffTarget::IndexToWorktree, "x\n");
         assert!(added.blocks.is_empty());
+    }
+
+    #[test]
+    fn the_side_by_side_ruler_marks_modified_added_and_deleted_rows_in_shared_rows() {
+        // Replace line 2, insert after line 4, delete line 6, and add two lines in a row.
+        let diff = parse_unified(
+            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,6 +1,8 @@\n 1\n-2\n+two\n 3\n 4\n+4b\n 5\n-6\n+7\n+8\n",
+        )
+        .unwrap();
+        let document =
+            DiffDocument::from_unified("r".into(), "f".into(), DiffTarget::IndexToWorktree, diff);
+        let marks = document.split_change_marks();
+        let kinds = marks.iter().map(|mark| mark.2).collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            [LineChange::Modified, LineChange::Added, LineChange::Modified, LineChange::Added]
+        );
+        // Every mark covers rows that change, and together they cover all of them.
+        for &(first, lines, _) in marks {
+            assert!(document.split_rows[first..first + lines].iter().all(|row| row.changed));
+        }
+        let marked: usize = marks.iter().map(|mark| mark.1).sum();
+        assert_eq!(marked, document.split_rows.iter().filter(|row| row.changed).count());
+        // A file that is only added is one run of added rows.
+        let added = DiffDocument::added("r".into(), "f".into(), DiffTarget::IndexToWorktree, "a\nb\nc\n");
+        assert_eq!(added.split_change_marks(), [(0, 3, LineChange::Added)]);
     }
 
     #[test]

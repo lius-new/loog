@@ -370,18 +370,32 @@ pub fn render(
     let show_scrollbars = app.editor.editor_hovered == Some(pane)
         || dragging
         || app.editor.scrollbar_revealed == Some(pane);
-    if !split && document.sections.is_none() {
-        let marks = document.inline_change_marks();
+    if document.sections.is_none() {
+        let marks = if split {
+            document.split_change_marks()
+        } else {
+            document.inline_change_marks()
+        };
         if !marks.is_empty() && marks.len() <= 10_000 {
-            root = root.child(editor_view::overview_ruler(
-                body_rect,
-                metrics,
-                max_x > 0.0,
-                row_h(),
-                marks.iter().map(|&(first, lines, change)| {
-                    (first, lines, editor_view::change_color(change))
-                }),
-            ));
+            // The side-by-side view has a scrollbar beside each column; each gets the marks.
+            let mut lanes = vec![body_rect];
+            if split {
+                lanes.push(super::diff_split::Columns::new(body_rect, app.editor.diff_split.ratio).old);
+            }
+            for (index, lane) in lanes.into_iter().enumerate() {
+                root = root.child(
+                    editor_view::overview_ruler(
+                        lane,
+                        metrics,
+                        max_x > 0.0,
+                        row_h(),
+                        marks.iter().map(|&(first, lines, change)| {
+                            (first, lines, editor_view::change_color(change))
+                        }),
+                    )
+                    .key(format!("diff-ruler-{}-{index}", pane.get())),
+                );
+            }
         }
     }
     if max_y > 0.0 && show_scrollbars {
