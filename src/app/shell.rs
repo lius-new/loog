@@ -432,6 +432,7 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
         .map(|t| (t.id, t.group_id))
         .collect::<Vec<_>>();
     state.try_update(|app| {
+        let visible = super::layout_map::visibility(app);
         let before = app.layout.application_layout.clone();
         let layout = app.layout.application_layout.get_or_insert_with(|| {
             ApplicationLayout::initial(
@@ -442,6 +443,7 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             )
         });
         layout.sync(&session_groups, active_terminal_id);
+        layout.hold_drawer_widths(content_area.into(), visible);
         let changed = before.as_ref() != Some(layout);
         changed
     });

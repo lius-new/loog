@@ -89,6 +89,17 @@ pub struct ApplicationLayout {
     default_terminal: Option<RegionId>,
     default_terminal_fraction: f32,
     next_id: RegionId,
+    /// Width of the area the weights were last laid out in, so a window resize can
+    /// tell how the other regions shared it.
+    viewport_width: f32,
+    /// The width each drawer (files, changes) has when there is room: set at the
+    /// start and by dragging its divider, and not touched by a window resize.
+    drawer_widths: HashMap<RegionId, f32>,
+    /// Per split with drawers: the share of their widths they get while the window
+    /// is too narrow for all of them, and which drawers were shown when it was
+    /// worked out. Showing or hiding a drawer leaves the share alone, so the other
+    /// drawers do not change width; only a window resize works it out again.
+    drawer_squeeze: HashMap<RegionId, (f32, Vec<RegionId>)>,
     /// The region that was maximized, its parent split and the weights that split
     /// had before, so toggling again restores them.
     maximized: Option<(RegionId, RegionId, Vec<f32>)>,
@@ -182,8 +193,42 @@ impl ApplicationLayout {
             default_terminal: Some(4),
             default_terminal_fraction: (terminal_height / rect.height().max(1.0)).clamp(0.1, 0.7),
             next_id: 7,
+            viewport_width: rect.width(),
+            drawer_widths: HashMap::from([(3, files_width), (2, git_width)]),
+            drawer_squeeze: HashMap::new(),
             maximized: None,
         }
+    }
+    /// Lays the weights out for the content area as it is now. The file tree and the
+    /// changes drawer have the width they were given however the window changes,
+    /// and the editor's split takes the difference, until the editor would get
+    /// narrower than [`EDITOR_FLOOR`]: from there the drawers give up width
+    /// together, and take it back as the window grows. Heights and every other
+    /// split keep their proportions. Returns whether any weight changed.
+    pub fn hold_drawer_widths(&mut self, rect: Rect, visible: Visibility) -> bool {
+        let previous = std::mem::replace(&mut self.viewport_width, rect.width());
+        let visible = RegionVisibility {
+            flags: visible,
+            hidden: &self.hidden_regions,
+            default_terminal: self.default_terminal,
+        };
+        let old_width = if previous > 0.0 { previous } else { rect.width() };
+        let old = Rect::new(rect.left, rect.top, rect.left + old_width, rect.bottom);
+        let resized = previous > 0.0 && (previous - rect.width()).abs() >= 0.01;
+        let changed = hold(
+            &self.root,
+            &mut self.sizes,
+            &self.drawer_widths,
+            &mut self.drawer_squeeze,
+            resized,
+            old,
+            rect,
+            visible,
+        );
+        if changed {
+            self.version += 1;
+        }
+        changed || (previous - rect.width()).abs() >= 0.01
     }
     /// A split session shares its target's strip, including in a detached region.
     pub fn attach_split(&mut self, session: u64, target: u64) -> bool {
@@ -799,6 +844,18 @@ impl ApplicationLayout {
             }
         }
         fit(&self.root, &mut self.sizes, rect, visible);
+        // The sizes were set by a move, not by the window: the drawers keep what they got.
+        self.drawer_squeeze.clear();
+        let mut snapshot = Snapshot {
+            regions: vec![],
+            dividers: vec![],
+        };
+        geometry(&self.root, &self.sizes, rect, visible, &mut snapshot);
+        for (id, content, region) in snapshot.regions {
+            if matches!(content, Content::Files | Content::Git) {
+                self.drawer_widths.insert(id, region.width());
+            }
+        }
         true
     }
     pub fn resize(&mut self, divider: &Divider, position: f32, visible: Visibility) -> bool {
@@ -856,6 +913,28 @@ impl ApplicationLayout {
         let weight = first / total * pair;
         weights[divider.before] = weight;
         weights[divider.after] = pair - weight;
+        // Dragging next to a drawer chooses its width. The other drawers of the split
+        // keep the width they have now, squeezed or not.
+        for (index, child) in children.iter().enumerate() {
+            if let Node::Leaf {
+                id,
+                content: Content::Files | Content::Git,
+            } = child
+                && enabled(child, visible)
+            {
+                self.drawer_widths.insert(*id, allocations[index]);
+            }
+        }
+        self.drawer_squeeze.remove(&divider.split);
+        for (index, width) in [(divider.before, first), (divider.after, total - first)] {
+            if let Node::Leaf {
+                id,
+                content: Content::Files | Content::Git,
+            } = &children[index]
+            {
+                self.drawer_widths.insert(*id, width);
+            }
+        }
         self.version += 1;
         true
     }
@@ -972,6 +1051,124 @@ fn child_rects(rect: Rect, axis: Axis, allocations: &[f32]) -> Vec<Rect> {
         })
         .collect()
 }
+/// The editor's split keeps at least this much width before the drawers beside it
+/// start to narrow with the window.
+pub const EDITOR_FLOOR: f32 = 480.0;
+
+/// Moves a split from the area `old` to the area `new`, which differ in width. A
+/// drawer is a file tree or changes leaf directly inside a horizontal split; it
+/// gets the width in `wanted` unless the others would fall below [`EDITOR_FLOOR`].
+/// Returns whether a weight changed.
+fn hold(
+    node: &Node,
+    sizes: &mut HashMap<RegionId, Vec<f32>>,
+    wanted: &HashMap<RegionId, f32>,
+    squeeze: &mut HashMap<RegionId, (f32, Vec<RegionId>)>,
+    resized: bool,
+    old: Rect,
+    new: Rect,
+    v: RegionVisibility<'_>,
+) -> bool {
+    let Node::Split { id, axis, children } = node else {
+        return false;
+    };
+    if !enabled(node, v) {
+        return false;
+    }
+    let mut changed = false;
+    let before = allocations(children, &sizes[id], *axis, old, v);
+    let drawer = |n: &Node| {
+        enabled(n, v)
+            && matches!(
+                n,
+                Node::Leaf {
+                    content: Content::Files | Content::Git,
+                    ..
+                }
+            )
+    };
+    let others = children
+        .iter()
+        .filter(|n| enabled(n, v) && !drawer(n))
+        .count();
+    if *axis == Axis::Horizontal && others > 0 && children.iter().any(|n| drawer(n)) {
+        let drawer_width = |i: usize, n: &Node| wanted.get(&n.id()).copied().unwrap_or(before[i]);
+        let wants: f32 = children
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| drawer(n))
+            .map(|(i, n)| drawer_width(i, n))
+            .sum();
+        let drawer_min: f32 = children
+            .iter()
+            .filter(|n| drawer(n))
+            .map(|n| min_extent(n, *axis, v))
+            .sum();
+        let others_min: f32 = children
+            .iter()
+            .filter(|n| enabled(n, v) && !drawer(n))
+            .map(|n| min_extent(n, *axis, v))
+            .sum();
+        // Room the drawers may take: what the others can spare above their floor.
+        let room = (new.width() - EDITOR_FLOOR.max(others_min)).max(drawer_min);
+        // Only a resize of the window works the share out. Showing or hiding a drawer
+        // keeps it, so the drawers that stay do not change width.
+        let scale = match squeeze.get(id) {
+            Some((scale, _)) if !resized => *scale,
+            _ if wants > room => room / wants,
+            _ => 1.0,
+        };
+        let shown = children
+            .iter()
+            .filter(|n| drawer(n))
+            .map(Node::id)
+            .collect::<Vec<_>>();
+        squeeze.insert(*id, (scale, shown));
+        let drawers_now = wants * scale;
+        let others_before: f32 = children
+            .iter()
+            .zip(&before)
+            .filter(|(n, _)| enabled(n, v) && !drawer(n))
+            .map(|(_, a)| *a)
+            .sum();
+        let others_now = (new.width() - drawers_now).max(0.0);
+        let weights = sizes.get_mut(id).unwrap();
+        let total: f32 = children
+            .iter()
+            .zip(weights.iter())
+            .filter(|(n, _)| enabled(n, v))
+            .map(|(_, w)| *w)
+            .sum();
+        let extent = new.width().max(1.0);
+        for (i, child) in children.iter().enumerate() {
+            if !enabled(child, v) {
+                continue;
+            }
+            let width = if drawer(child) {
+                drawer_width(i, child) * scale
+            } else if others_before > 0.0 {
+                before[i] / others_before * others_now
+            } else {
+                others_now / others as f32
+            };
+            let weight = width / extent * total;
+            // Weights recomputed every frame must not drift by rounding alone.
+            if (weight - weights[i]).abs() * extent > 0.01 {
+                weights[i] = weight;
+                changed = true;
+            }
+        }
+    }
+    let after = allocations(children, &sizes[id], *axis, new, v);
+    let old_rects = child_rects(old, *axis, &before);
+    let new_rects = child_rects(new, *axis, &after);
+    for (child, (old, new)) in children.iter().zip(old_rects.into_iter().zip(new_rects)) {
+        if enabled(child, v) {
+            changed |= hold(child, sizes, wanted, squeeze, resized, old, new, v);
+        }
+    }
+    changed
+}
 fn geometry(
     node: &Node,
     sizes: &HashMap<RegionId, Vec<f32>>,
@@ -1058,6 +1255,93 @@ mod tests {
         assert!(layout.swap_regions(1, 4));
         assert_eq!(layout.root, before.root);
         assert_eq!(layout.sizes, before.sizes);
+    }
+
+    #[test]
+    fn the_drawers_keep_their_width_while_the_window_is_resized() {
+        let rect = Rect::new(0.0, 30.0, 1200.0, 800.0);
+        let mut layout = ApplicationLayout::initial(rect, 300.0, 240.0, 240.0);
+        layout.attach(10);
+        let widths = |layout: &ApplicationLayout, rect: Rect| {
+            let snapshot = layout.snapshot(rect, V);
+            let width = |content: &Content| layout.content_rect(&snapshot, content).unwrap().width();
+            (
+                width(&Content::Files),
+                width(&Content::Editor),
+                width(&Content::Git),
+            )
+        };
+        assert_eq!(widths(&layout, rect), (240.0, 660.0, 300.0));
+        // Wide enough for the editor to keep its floor: the drawers do not move.
+        for width in [1100.0, 1600.0, 1020.0, 1200.0] {
+            let resized = Rect::new(0.0, 30.0, width, 800.0);
+            layout.hold_drawer_widths(resized, V);
+            let (files, editor, git) = widths(&layout, resized);
+            assert!((files - 240.0).abs() < 0.01, "files at {width}: {files}");
+            assert!((git - 300.0).abs() < 0.01, "git at {width}: {git}");
+            assert!((editor - (width - 540.0)).abs() < 0.01, "editor at {width}");
+        }
+        // Narrower, the editor keeps its floor and the drawers narrow together ...
+        let narrow = Rect::new(0.0, 30.0, 800.0, 800.0);
+        layout.hold_drawer_widths(narrow, V);
+        let (files, editor, git) = widths(&layout, narrow);
+        assert!((editor - EDITOR_FLOOR).abs() < 0.01, "editor: {editor}");
+        assert!((files / git - 240.0 / 300.0).abs() < 0.001, "{files} {git}");
+        // ... and give the width back when the window grows again.
+        layout.hold_drawer_widths(rect, V);
+        assert_eq!(widths(&layout, rect), (240.0, 660.0, 300.0));
+        // The same layout again changes nothing, so a frame does not dirty the state.
+        assert!(!layout.hold_drawer_widths(rect, V));
+        // Dragging a divider chooses the width the drawer keeps from then on.
+        let divider = layout
+            .snapshot(rect, V)
+            .dividers
+            .into_iter()
+            .find(|divider| divider.split == 5 && divider.before == 0)
+            .unwrap();
+        assert!(layout.resize(&divider, 300.0, V));
+        let wider = Rect::new(0.0, 30.0, 1500.0, 800.0);
+        layout.hold_drawer_widths(wider, V);
+        assert!((widths(&layout, wider).0 - 300.0).abs() < 0.01);
+        // With the other drawer hidden, the one that shows keeps its width too.
+        let hidden = Visibility { git: false, ..V };
+        for window in [1000.0, 1400.0] {
+            let resized = Rect::new(0.0, 30.0, window, 800.0);
+            layout.hold_drawer_widths(resized, hidden);
+            let snapshot = layout.snapshot(resized, hidden);
+            assert_eq!(layout.content_rect(&snapshot, &Content::Git), None);
+            let files = layout.content_rect(&snapshot, &Content::Files).unwrap();
+            assert!((files.width() - 300.0).abs() < 0.01, "at {window}");
+        }
+    }
+
+    #[test]
+    fn showing_a_drawer_does_not_change_the_width_of_the_one_already_shown() {
+        // Too narrow for both drawers and the editor floor.
+        let rect = Rect::new(0.0, 30.0, 1000.0, 800.0);
+        let mut layout = ApplicationLayout::initial(rect, 288.0, 288.0, 240.0);
+        layout.attach(10);
+        let files_only = Visibility { git: false, ..V };
+        let width = |layout: &ApplicationLayout, visible, content: &Content| {
+            let snapshot = layout.snapshot(rect, visible);
+            layout.content_rect(&snapshot, content).unwrap().width()
+        };
+        layout.hold_drawer_widths(rect, files_only);
+        assert!((width(&layout, files_only, &Content::Files) - 288.0).abs() < 0.01);
+        // The changes drawer opens: it comes in at its width and the editor gives way.
+        layout.hold_drawer_widths(rect, V);
+        assert!((width(&layout, V, &Content::Files) - 288.0).abs() < 0.01);
+        assert!((width(&layout, V, &Content::Git) - 288.0).abs() < 0.01);
+        // And closes again.
+        layout.hold_drawer_widths(rect, files_only);
+        assert!((width(&layout, files_only, &Content::Files) - 288.0).abs() < 0.01);
+        // A resize of the window is what makes the drawers share the shortage.
+        layout.hold_drawer_widths(rect, V);
+        let resized = Rect::new(0.0, 30.0, 1001.0, 800.0);
+        layout.hold_drawer_widths(resized, V);
+        let snapshot = layout.snapshot(resized, V);
+        let editor = layout.content_rect(&snapshot, &Content::Editor).unwrap();
+        assert!((editor.width() - EDITOR_FLOOR).abs() < 0.01);
     }
 
     #[test]
