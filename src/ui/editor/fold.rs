@@ -232,13 +232,13 @@ pub fn button(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_support::TestSurface;
     use lgui::{
         application::{AppView, ApplicationContext},
         core::{CursorIcon, InputEvent, PhysicalRect, Point, PointerData, UiScale},
         renderer::{FrameInfo, FrameReason},
         session::UiSession,
     };
-    use crate::app::test_support::TestSurface;
 
     #[test]
     fn registered_chevrons_show_only_on_hover_without_flicker_or_background_at_fractional_scale() {

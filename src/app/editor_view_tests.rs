@@ -14,7 +14,7 @@ use std::sync::Mutex;
 #[test]
 fn layout_cache_reuses_geometry_across_scroll_and_resize_with_correct_hit_testing() {
     let context = lgui::application::ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     clear_layout_cache();
     let text = "ab\t中e\u{301}😀";
     let a = layout_line_at_column(text, 30.0, 40.0, 800.0, 0).unwrap();
@@ -36,7 +36,7 @@ fn layout_cache_reuses_geometry_across_scroll_and_resize_with_correct_hit_testin
 fn font_weight_changes_refresh_layout_and_keep_carets_and_hits_aligned() {
     use lgui::text::{TextLayoutRequest, layout};
     let context = lgui::application::ApplicationContext::empty(Default::default());
-    let _text = crate::app::test_support::install_text_environment(&context);
+    let _text = crate::ui::test_support::install_text_environment(&context);
     clear_layout_cache();
     let source = "ab\t中e\u{301}😀";
     let mut layouts = Vec::new();
@@ -84,7 +84,7 @@ fn font_weight_changes_refresh_layout_and_keep_carets_and_hits_aligned() {
 #[test]
 fn layout_cache_evicts_individual_cold_entries_without_clearing_hot_geometry() {
     let context = lgui::application::ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     clear_layout_cache();
     let hot = layout_line("hot retained line", 0.0, 0.0, 800.0).unwrap();
     for i in 0..2100 {
@@ -170,7 +170,7 @@ fn real_layout_keeps_scrolled_carets_hits_ime_and_selection_in_agreement() {
     };
     use std::sync::Arc;
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     fonts::set(&fonts::FontSettings::EDITOR, &fonts::FontSettings::TERMINAL);
     for source in [
         "const item={value:123};function get(a){return a.value;}".repeat(65),
@@ -1753,7 +1753,7 @@ impl LanguageHarness {
             session::UiSession,
         };
         let context = ApplicationContext::empty(Default::default());
-        let fonts_handle = crate::app::test_support::install_text_environment(&context);
+        let fonts_handle = crate::ui::test_support::install_text_environment(&context);
         std::mem::forget(fonts_handle);
         fonts::set(&fonts::FontSettings::EDITOR, &fonts::FontSettings::TERMINAL);
         let mut app = AppState::new();
@@ -3187,7 +3187,7 @@ fn async_navigation_does_not_open_a_target_after_the_source_cursor_moves() {
 #[test]
 fn a_hint_moves_what_follows_it_and_clicks_still_find_the_source_character() {
     let context = lgui::application::ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     fonts::set(&fonts::FontSettings::EDITOR, &fonts::FontSettings::TERMINAL);
     let plain = layout_line_at_column("abcd", 0.0, 0.0, 800.0, 0).unwrap();
     let hinted =
@@ -3424,7 +3424,7 @@ fn typed_delimiters_and_ime_commits_take_distinct_paths_through_editor_events() 
 fn document_tab_width_changes_paint_geometry_hits_and_ime_columns_together() {
     use loog_editor_core::text::EditingOptions;
     let context = lgui::application::ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     let rect = UiRect::new(0.0, 0.0, 800.0, 300.0);
     let left = fonts::editor().gutter_w() + theme::CODE_PAD;
     let mut positions = Vec::new();
@@ -3672,7 +3672,7 @@ fn soft_wrap_keeps_paint_hits_navigation_selection_ime_and_resize_in_agreement()
     let layout = bounds.clone();
     let application = ApplicationContext::empty(Default::default());
     let environment = application.clone();
-    let _fonts = crate::app::test_support::install_text_environment(&application);
+    let _fonts = crate::ui::test_support::install_text_environment(&application);
     let source = format!("{}\r\nsecond", "a中😀e\u{301}\t".repeat(30));
     let initial_text = source.clone();
     let view: AppView = Arc::new(move |cx| {
@@ -4133,7 +4133,7 @@ fn multicursor_ui_shortcuts_rectangle_unicode_ime_and_undo_use_one_transaction()
     let rect = UiRect::new(0.0, 0.0, 600.0, 320.0);
     let application = ApplicationContext::empty(Default::default());
     let environment = application.clone();
-    let _fonts = crate::app::test_support::install_text_environment(&application);
+    let _fonts = crate::ui::test_support::install_text_environment(&application);
     let source = "foo foo\r\nfoo bar\r\n中😀 e\u{301}\r\n中😀 tail";
     let view: AppView = Arc::new(move |cx| {
         let mut initial = document(source);
@@ -4873,7 +4873,7 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
     };
     use std::sync::Arc;
     let application = ApplicationContext::empty(Default::default());
-    let _text = crate::app::test_support::install_text_environment(&application);
+    let _text = crate::ui::test_support::install_text_environment(&application);
     let rect = UiRect::new(0.0, 0.0, 640.0, 180.0);
     let source = "first {\n  hidden\n}\nnext {\n  tail\n}\n";
     for (size, expected_left) in [(12, 60.0), (18, 83.0), (24, 106.0)] {
@@ -5133,7 +5133,7 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
                         .provide(lgui::icons::IconRegistration(Arc::new(
                             crate::app::svg_icons(),
                         )));
-                    let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                    let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                     let frame = lgui::renderer::FrameInfo::new(
                         lgui::core::PhysicalRect::new(0, 0, 640, 180),
                         &[],
@@ -5355,7 +5355,7 @@ impl LanguageHarness {
         );
         let dirty = [physical];
         let frame = FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
-        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::ui::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             &self.context,
             lgui::assets::backend::render_resources(),

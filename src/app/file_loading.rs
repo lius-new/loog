@@ -522,13 +522,13 @@ mod tests {
         assert_eq!(app.workspace.active_items().len(), 2);
     }
     use crate::app::test_support::UiTasks;
+    use crate::ui::test_support::TestSurface;
     use lgui::{
         application::AppView,
         core::UiScale,
         prelude::{UiRect, VisualStyle, panel},
         session::UiSession,
     };
-    use crate::app::test_support::TestSurface;
     use std::sync::{Arc, Mutex, mpsc};
 
     #[test]

@@ -2403,7 +2403,7 @@ mod tests {
     fn fractional_history_boundary_stays_opaque() {
         let viewport = UiRect::new(0.0, 0.0, 160.0, 128.0);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for factor in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {
@@ -2431,7 +2431,7 @@ mod tests {
                     session.render_view(&view, viewport, scale);
                     let physical = scale.physical_rect(viewport);
                     let boundary = PhysicalRect::new(0, 38, physical.right, 44);
-                    let mut surface = crate::app::test_support::TestSurface::new(1024 * 1024);
+                    let mut surface = crate::ui::test_support::TestSurface::new(1024 * 1024);
                     // Check a full frame and a repaint of just the shared edge.
                     for full_redraw in [true, false] {
                         let dirty = [boundary];

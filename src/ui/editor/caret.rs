@@ -417,10 +417,10 @@ mod tests {
 
     #[test]
     fn animated_caret_paints_crisp_pixels_and_clears_old_positions_with_partial_damage() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::AppView;
         use lgui::core::{PhysicalRect, clip};
         use lgui::prelude::{State, component, group};
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
@@ -508,10 +508,10 @@ mod tests {
 
     #[test]
     fn insertion_bar_fills_its_pixel_width_and_the_entire_row() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::AppView;
         use lgui::core::clip;
         use lgui::prelude::group;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;
@@ -599,10 +599,10 @@ mod tests {
 
     #[test]
     fn blinking_each_cursor_shape_only_repaints_the_scrolled_caret() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::AppView;
         use lgui::core::clip;
         use lgui::prelude::{Color, component, panel};
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::{

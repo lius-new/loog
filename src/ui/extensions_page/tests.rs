@@ -152,7 +152,7 @@ fn compact_search_keeps_the_complete_text_line_inside_its_clip() {
         session::UiSession,
     };
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     for query in ["", "rust gyp", "\u{4e2d}\u{6587}\u{6269}\u{5c55}"] {
         let view: AppView = Arc::new(move |cx| {
             let ui = cx.state_with(move || {
@@ -192,7 +192,7 @@ fn compact_search_keeps_the_complete_text_line_inside_its_clip() {
                         core::PhysicalRect,
                         renderer::{FrameInfo, FrameReason},
                     };
-                    let mut surface = crate::app::test_support::TestSurface::new_opaque(64 << 20);
+                    let mut surface = crate::ui::test_support::TestSurface::new_opaque(64 << 20);
                     let viewport = PhysicalRect::new(0, 0, 1000, 500);
                     let damage = [viewport];
                     let frame = FrameInfo::new(
@@ -262,7 +262,7 @@ fn search_keeps_focus_and_edits_selection_ime_and_long_queries() {
         render(cx.viewport(), binding, id, focus)
     });
     let application = ApplicationContext::empty(Default::default());
-    let _fonts = crate::app::test_support::install_text_environment(&application);
+    let _fonts = crate::ui::test_support::install_text_environment(&application);
     let viewport = UiRect::new(0.0, 0.0, 1000.0, 500.0);
     let mut session = UiSession::new();
     session.render_view(&view, viewport, UiScale::ONE);
@@ -434,7 +434,7 @@ fn assert_search_caret_is_visible(session: &lgui::session::UiSession) {
             .map(|node| (node.layout_rect, node.style))
             .collect::<Vec<_>>()
     );
-    let mut surface = crate::app::test_support::TestSurface::new_opaque(64 << 20);
+    let mut surface = crate::ui::test_support::TestSurface::new_opaque(64 << 20);
     let viewport = PhysicalRect::new(0, 0, 1000, 500);
     let damage = [viewport];
     let frame = FrameInfo::new(

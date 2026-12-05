@@ -183,7 +183,7 @@ impl Harness {
             FrameReason::SceneChange,
             true,
         );
-        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::ui::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             &self.context,
             lgui::assets::backend::render_resources(),
@@ -227,7 +227,7 @@ fn center(rect: UiRect) -> Point {
 #[test]
 fn regions_float_and_swap_in_an_animated_private_draft_until_drop() {
     let mut h = Harness::new();
-    let _fonts = crate::app::test_support::install_text_environment(&h.context);
+    let _fonts = crate::ui::test_support::install_text_environment(&h.context);
     let original = h.layout();
     let tabs = h
         .tabs

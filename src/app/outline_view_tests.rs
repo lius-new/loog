@@ -299,7 +299,7 @@ fn outline_preview_picture() {
         .provide(lgui::icons::IconRegistration(Arc::new(
             crate::app::svg_icons(),
         )));
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     let view: AppView = Arc::new(move |_cx| {
         crate::ui::outline::view::render(
             rect,
@@ -327,7 +327,7 @@ fn outline_preview_picture() {
     session.render_view(&view, rect, UiScale::ONE);
     let physical = lgui::core::PhysicalRect::new(0, 0, 300, 330);
     let frame = FrameInfo::new(physical, &[], UiScale::ONE, FrameReason::SceneChange, true);
-    let mut surface = crate::app::test_support::TestSurface::new(8 * 1024 * 1024);
+    let mut surface = crate::ui::test_support::TestSurface::new(8 * 1024 * 1024);
     lgui::assets::backend::with_render_resources(
         &context,
         lgui::assets::backend::render_resources(),

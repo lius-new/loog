@@ -680,7 +680,7 @@ mod tests {
             render(rect, binding, focus, id)
         });
         let context = ApplicationContext::empty(Default::default());
-        let fonts = crate::app::test_support::install_text_environment(&context);
+        let fonts = crate::ui::test_support::install_text_environment(&context);
         std::mem::forget(fonts);
         let mut session = UiSession::new();
         session.render_view(&view, rect, UiScale::ONE);

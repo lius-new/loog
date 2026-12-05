@@ -501,7 +501,7 @@ fn oversized_block_is_explicit_and_does_not_hide_following_content_or_full_copy(
     assert_eq!(*reader.clipboard.0.lock().unwrap(), expected);
 }
 
-fn draw(reader: &mut Reader, surface: &mut crate::app::test_support::TestSurface) {
+fn draw(reader: &mut Reader, surface: &mut crate::ui::test_support::TestSurface) {
     let commit = reader
         .session
         .render_view(&reader.view, reader.rect, UiScale::ONE);
@@ -524,7 +524,7 @@ fn draw(reader: &mut Reader, surface: &mut crate::app::test_support::TestSurface
     .unwrap();
 }
 fn save_scene(reader: &mut Reader, path: &std::path::Path) {
-    let mut surface = crate::app::test_support::TestSurface::new(32 * 1024 * 1024);
+    let mut surface = crate::ui::test_support::TestSurface::new(32 * 1024 * 1024);
     draw(reader, &mut surface);
     let (w, h) = surface.size();
     let mut pixels = surface.pixels().to_vec();
@@ -616,7 +616,7 @@ fn production_markdown_evidence() {
         edit.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     let mut frames = Vec::new();
-    let mut surface = crate::app::test_support::TestSurface::new(32 * 1024 * 1024);
+    let mut surface = crate::ui::test_support::TestSurface::new(32 * 1024 * 1024);
     draw(&mut reader, &mut surface);
     for sample in 0..30 {
         let byte = sample * source.len() / 32;

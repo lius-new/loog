@@ -619,7 +619,7 @@ mod tests {
                 )
             });
             let context = ApplicationContext::empty(Default::default());
-            let _text = crate::app::test_support::install_text_environment(&context);
+            let _text = crate::ui::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let state = exposed.lock().unwrap().clone().unwrap();
@@ -735,7 +735,7 @@ mod tests {
                     .resources()
                     .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
                 let scale = UiScale::new(2.0);
-                let mut surface = crate::app::test_support::TestSurface::new(12 * 1024 * 1024);
+                let mut surface = crate::ui::test_support::TestSurface::new(12 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     PhysicalRect::new(0, 0, 1800, 1200),
                     &[],
@@ -1149,7 +1149,7 @@ mod tests {
             )
         });
         let context = ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&context);
+        let _text = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let columns = crate::ui::diff_split::Columns::new(viewport, 0.5);
@@ -1245,7 +1245,7 @@ mod tests {
                 FrameReason::SceneChange,
                 true,
             );
-            let mut surface = crate::app::test_support::TestSurface::new(12 * 1024 * 1024);
+            let mut surface = crate::ui::test_support::TestSurface::new(12 * 1024 * 1024);
             lgui::assets::backend::with_render_resources(
                 &context,
                 lgui::RenderResources::new(),
@@ -1326,7 +1326,7 @@ mod tests {
                 )
             });
             let context = ApplicationContext::empty(Default::default());
-            let _text = crate::app::test_support::install_text_environment(&context);
+            let _text = crate::ui::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let state = exposed.lock().unwrap().clone().unwrap();
@@ -1464,7 +1464,7 @@ mod tests {
                     .provide(lgui::icons::IconRegistration(Arc::new(
                         crate::app::svg_icons(),
                     )));
-                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     UiScale::ONE.physical_rect(viewport),
                     &[],
@@ -2252,7 +2252,7 @@ mod tests {
                 )
             });
             let context = ApplicationContext::empty(Default::default());
-            let _text = crate::app::test_support::install_text_environment(&context);
+            let _text = crate::ui::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let state = exposed.lock().unwrap().clone().unwrap();

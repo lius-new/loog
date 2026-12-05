@@ -34,7 +34,7 @@ mod tests {
     fn only_runs_that_miss_the_grid_are_drawn_cell_by_cell() {
         use lgui::text::{TextLayoutRequest, layout};
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&context);
+        let _text = crate::ui::test_support::install_text_environment(&context);
         let prompt = r"PS D:\Documents\cprojects>";
         let columns = prompt.chars().count() as u16;
         let drifts = |family: &str| {
@@ -104,7 +104,7 @@ mod tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let _metrics = fonts::override_terminal(fonts::Metrics {
             char_w: 7.2,
             line_h: 19.0,
@@ -161,7 +161,7 @@ mod tests {
                     session.render_view(&view, viewport, scale);
                     let physical = scale.physical_rect(viewport);
                     let dirty = [physical];
-                    let mut surface = crate::app::test_support::TestSurface::new(1024 * 1024);
+                    let mut surface = crate::ui::test_support::TestSurface::new(1024 * 1024);
                     for full in [true, false] {
                         let frame =
                             FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, full);
@@ -211,7 +211,7 @@ mod tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {
@@ -250,7 +250,7 @@ mod tests {
                     let bottom = scale.physical_value(top + theme::TABS_H);
                     let border_width = scale.physical_length(1.0);
                     let dirty = [PhysicalRect::new(0, bottom - 6, physical.right, bottom + 6)];
-                    let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                    let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                     for full in [true, false] {
                         let frame =
                             FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, full);
@@ -313,7 +313,7 @@ mod tests {
         use lgui::session::UiSession;
         let previous = theme::current();
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for theme_id in theme::ThemeId::all() {
             theme::set(theme_id);
             for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
@@ -363,7 +363,7 @@ mod tests {
                     let dirty = [physical];
                     let frame =
                         FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
-                    let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                    let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                     lgui::assets::backend::with_render_resources(
                         &context,
                         lgui::RenderResources::new(),

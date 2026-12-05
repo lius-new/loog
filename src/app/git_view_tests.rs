@@ -289,7 +289,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         let (_, store) = {
             session.render_view(&view, viewport, UiScale::ONE);
@@ -382,7 +382,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         for section in ["COMMITS", "TAGS", "STASHES", "WORKTREES"] {
@@ -454,7 +454,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for (tracking, ahead, behind, busy, expected) in [
             (false, 0, 0, false, vec![("Publish branch", "push", None)]),
             (true, 0, 0, false, vec![]),
@@ -653,7 +653,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         // The same path is added in the index and deleted in the working tree.
         let split = FileState {
             index: ChangeKind::Added,
@@ -1167,7 +1167,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         save_drawer_preview(&session, &context, viewport, "git-commit-view");
@@ -1307,7 +1307,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, store) = exposed.lock().unwrap().clone().unwrap();
@@ -1500,7 +1500,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, _) = exposed.lock().unwrap().clone().unwrap();
@@ -1697,7 +1697,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         assert!(named(&session, "History").is_some());
@@ -1754,7 +1754,7 @@ mod panel_virtualization_tests {
                 exposed.clone(),
             );
             let context = ApplicationContext::empty(Default::default());
-            let _fonts = crate::app::test_support::install_text_environment(&context);
+            let _fonts = crate::ui::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let (state, _) = exposed.lock().unwrap().clone().unwrap();
@@ -1929,7 +1929,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, tabs, store) = exposed.lock().unwrap().clone().unwrap();
@@ -2044,7 +2044,7 @@ mod panel_virtualization_tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {
@@ -2120,7 +2120,7 @@ mod panel_virtualization_tests {
                 let rule_width = scale.physical_length(1.0);
                 let underline_width = scale.physical_length(2.0);
                 let dirty = [PhysicalRect::new(0, edge - 5, physical.right, edge + 5)];
-                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                 for full in [true, false] {
                     let frame =
                         FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, full);
@@ -2191,7 +2191,7 @@ mod panel_virtualization_tests {
             FrameReason::SceneChange,
             true,
         );
-        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::ui::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             context,
             lgui::assets::backend::render_resources(),
@@ -2528,7 +2528,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -2778,7 +2778,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -3057,7 +3057,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();
@@ -3873,7 +3873,7 @@ mod branch_picker_tests {
             }
         });
         let context = ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&context);
+        let _text = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();
@@ -3904,7 +3904,7 @@ mod branch_picker_tests {
                 .resources()
                 .provide(IconRegistration(Arc::new(icons)));
             let scale = UiScale::new(2.0);
-            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
             let frame = FrameInfo::new(
                 PhysicalRect::new(0, 0, 920, 840),
                 &[],
@@ -4238,7 +4238,7 @@ mod confirm_tests {
                 }
             });
             let context = ApplicationContext::empty(Default::default());
-            let _text = crate::app::test_support::install_text_environment(&context);
+            let _text = crate::ui::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let find = |name: &str| {
@@ -4273,7 +4273,7 @@ mod confirm_tests {
                     .resources()
                     .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
                 let scale = UiScale::new(2.0);
-                let mut surface = crate::app::test_support::TestSurface::new(8 * 1024 * 1024);
+                let mut surface = crate::ui::test_support::TestSurface::new(8 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     PhysicalRect::new(0, 0, 1280, 840),
                     &[],

@@ -738,7 +738,7 @@ mod tests {
             )
         });
         let application = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&application);
+        let _fonts = crate::ui::test_support::install_text_environment(&application);
         let viewport = UiRect::new(0.0, 0.0, 360.0, 36.0);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
@@ -858,7 +858,7 @@ mod tests {
         });
         let mut session = UiSession::new();
         let application = ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&application);
+        let _text = crate::ui::test_support::install_text_environment(&application);
         for width in [240.0, 55.0, 44.0, 36.0, 0.0, 240.0] {
             session.invalidate_all();
             session.render_view(&view, UiRect::new(0.0, 0.0, width, 38.0), UiScale::ONE);
@@ -910,7 +910,7 @@ mod tests {
         });
         let mut session = UiSession::new();
         let application = ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&application);
+        let _text = crate::ui::test_support::install_text_environment(&application);
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();
 

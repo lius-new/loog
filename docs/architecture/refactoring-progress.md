@@ -40,7 +40,7 @@
 | 1.3 | 判断 lgui::core 暴露 | 完成 | | boundary §3 |
 | 1.4 | 设计收敛方案 | 完成 | | boundary §4（步骤 A–E） |
 | 1.5 | 步骤 A：把 93 处文字环境样板收敛为一个测试助手 | 完成 | 见下方日志 | 编译通过；聚焦测试 46 通过 |
-| 1.6 | 步骤 B：收敛 SkiaSoftwareSurface 的约 38 处使用 | 完成 | 见日志 | 全部改用 `test_support::TestSurface`；编译与 109 个聚焦测试通过 |
+| 1.6 | 步骤 B：收敛 SkiaSoftwareSurface 的约 38 处使用 | 完成 | 见日志 | 全部改用 `ui::test_support::TestSurface`；编译与聚焦测试通过 |
 | 1.7 | 步骤 C：lgui 提供公开的无窗口测试支持接口，loog 同批改用 | 待办 | | 升 lgui 版本，写迁移说明 |
 | 1.8 | 步骤 D：lgui 门面去掉整包 glob 重导出、不再整体暴露 render_skia | 待办 | | 需先给你保留/移除清单（停止条件 2） |
 | 1.9 | 步骤 E：lgui 公开面与依赖方向检查；loog 检查禁用 doc(hidden) 项 | 待办 | | |
@@ -56,4 +56,5 @@
 - 2026-12-04：台账建立，宪法 v1.2。
 - 2026-12-04：完成 0.3–0.6，产出 refactoring-inventory.md；0.1/0.2 因测量口径冲突阻塞。
 - 2026-12-04：测量口径定为“仅 debug、不启动应用”（宪法 v1.3）；0.1/0.2 完成，基线见 refactoring-baseline.md。发现 `scripts/baseline/cases.mjs` 的 `language-service` 条目陈旧（测试已不存在），列入阶段 5。
-- 2026-12-04：阶段 1 步骤 A、B 完成（loog 测试对 lgui 低层接口的依赖收敛到 `app/test_support.rs` 一处）。生产代码里唯一剩下的低层使用是 `ui/markdown/native.rs` 的 `lgui::render_skia::TextRasterization`（2 处），归入步骤 C/D。
+- 2026-12-04：阶段 1 步骤 A、B 完成（loog 测试对 lgui 低层接口的依赖收敛到 `ui/test_support.rs` 一处）。生产代码里唯一剩下的低层使用是 `ui/markdown/native.rs` 的 `lgui::render_skia::TextRasterization`（2 处），归入步骤 C/D。
+- 2026-12-04：步骤 A、B 最初把助手放在 `app::test_support`，导致 ui 测试依赖 app，架构检查失败（我提交前漏跑检查）。已改放 `ui::test_support` 修复；此后每次提交前都先跑 `node scripts/architecture/check.mjs`，失败不提交。

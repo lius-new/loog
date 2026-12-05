@@ -247,10 +247,10 @@ mod tests {
 
     #[test]
     fn scrolled_guides_fill_one_column_without_a_seam_between_rows() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::AppView;
         use lgui::core::{UiScale, clip};
         use lgui::prelude::panel;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;

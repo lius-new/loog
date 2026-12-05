@@ -75,8 +75,8 @@ mod tests {
 
     #[test]
     fn resize_lines_are_crisp_at_fractional_positions_and_display_scales() {
+        use crate::ui::test_support::TestSurface;
         use lgui::core::PhysicalRect;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
 
         let viewport = UiRect::new(0.0, 0.0, 128.0, 128.0);

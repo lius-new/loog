@@ -827,9 +827,9 @@ mod tests {
     #[ignore = "isolated Explorer expansion/collapse memory investigation"]
     fn explorer_memory_profile() {
         use crate::features::explorer::DirEntry;
+        use crate::ui::test_support::TestSurface;
         use lgui::core::PhysicalRect;
         use lgui::icons::IconRegistration;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
 
         fn report(stage: &str, h: &Harness, surface: &TestSurface) {
@@ -1058,7 +1058,7 @@ mod tests {
         app.explorer.ui.hovered = true;
         let mut h = harness(app);
         // Real paragraph shaping catches truncation that a stored text string cannot.
-        let _fonts = crate::app::test_support::install_text_environment(&h.services.application);
+        let _fonts = crate::ui::test_support::install_text_environment(&h.services.application);
         h.render();
         assert!(
             h.session
@@ -1130,7 +1130,7 @@ mod tests {
                     FrameReason::SceneChange,
                     true,
                 );
-                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                 lgui::assets::backend::with_render_resources(
                     &h.services.application,
                     lgui::assets::backend::render_resources(),
@@ -1191,7 +1191,7 @@ mod tests {
                 .set_expanded(&parent.to_string_lossy(), true);
         }
         let mut h = harness(app);
-        let _fonts = crate::app::test_support::install_text_environment(&h.services.application);
+        let _fonts = crate::ui::test_support::install_text_environment(&h.services.application);
         h.render();
         // Alternate rows and depths rather than following their display order.
         for path in [

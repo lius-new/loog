@@ -45,7 +45,7 @@ mod tests {
             ))
         });
         let context = ApplicationContext::empty(Default::default());
-        let _text = crate::app::test_support::install_text_environment(&context);
+        let _text = crate::ui::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();

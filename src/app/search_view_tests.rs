@@ -2,12 +2,12 @@ use super::*;
 use crate::app::context::AppContext;
 use crate::app::search::render;
 use crate::app::state::AppState;
+use crate::ui::test_support::TestSurface;
 use lgui::ApplicationHandle;
 use lgui::application::{AppView, ApplicationContext};
 use lgui::core::{
     InputEvent, PhysicalRect, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
 };
-use crate::app::test_support::TestSurface;
 use lgui::renderer::{FrameInfo, FrameReason};
 use lgui::session::UiSession;
 use loog_workspace_api::ResourceRef;
@@ -196,7 +196,7 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
         .provide(lgui::icons::IconRegistration(Arc::new(
             crate::app::svg_icons(),
         )));
-    let _fonts = crate::app::test_support::install_text_environment(&context);
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
     for (width, height) in [(220.0, 600.0), (340.0, 600.0), (80.0, 80.0)] {
         let viewport = UiRect::new(0.0, 0.0, width, height);
         let exposed = Arc::new(Mutex::new(None::<AppContext>));

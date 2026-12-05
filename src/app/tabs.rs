@@ -619,14 +619,14 @@ mod tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for factor in [0.75, 0.8, 0.85, 0.875, 0.9, 0.96, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, scale);
             let physical = scale.physical_rect(viewport);
             let frame = FrameInfo::new(physical, &[], scale, FrameReason::SceneChange, true);
-            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
             lgui::assets::backend::with_render_resources(
                 &context,
                 lgui::assets::backend::render_resources(),
@@ -1072,7 +1072,7 @@ mod tests {
         let strip = UiRect::new(0.0, 50.3, 900.0, 50.3 + theme::TABS_H);
         let scale = UiScale::new(1.25);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let renders = Arc::new(AtomicUsize::new(0));
         let exposed_state = Arc::new(Mutex::new(None));
         let capture = exposed_state.clone();
@@ -1179,7 +1179,7 @@ mod tests {
         let text_rect = scale.physical_rect_outward(neighbor.layout_rect);
         let physical = scale.physical_rect(viewport);
         let label_pixels = |session: &UiSession| {
-            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
             let dirty = [physical];
             let frame = FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
             lgui::assets::backend::with_render_resources(

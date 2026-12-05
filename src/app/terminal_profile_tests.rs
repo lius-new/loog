@@ -10,9 +10,9 @@ mod tests {
 
     #[test]
     fn profile_editor_renders_at_normal_and_minimized_sizes() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::AppView;
         use lgui::core::{PhysicalRect, UiScale};
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;

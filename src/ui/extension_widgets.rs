@@ -545,7 +545,7 @@ mod tests {
             ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         for (width, height) in [(800.0, 600.0), (600.0, 360.0)] {
             session.render_view(&view, UiRect::new(0.0, 0.0, width, height), UiScale::ONE);
@@ -576,7 +576,7 @@ mod tests {
                 ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         session.render_view(&view, UiRect::new(0.0, 0.0, 600.0, 28.0), UiScale::ONE);
         let bounds = session.tree().public_node(&public).unwrap().bounds;
@@ -654,7 +654,7 @@ mod tests {
             })
         };
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let icon = moving_row(Motion::default()).children[0].children[0]
             .origin
             .public_id();
@@ -724,14 +724,14 @@ mod tests {
     /// What a window shows when it repaints only what changed is what a full repaint shows.
     #[test]
     fn repainting_only_what_changed_shows_what_a_full_repaint_shows() {
+        use crate::ui::test_support::TestSurface;
         use lgui::assets::RenderResources;
         use lgui::core::PhysicalRect;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let (width, height) = (60_u32, 28_u32);
         let rect = UiRect::new(0.0, 0.0, width as f32, height as f32);
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -854,7 +854,7 @@ mod tests {
     fn a_turning_node_keeps_its_clock_when_what_is_around_it_changes() {
         let rect = UiRect::new(0.0, 0.0, 600.0, 28.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let icon = moving_row(Motion::default()).children[0].children[0]
             .origin
             .public_id();
@@ -1077,7 +1077,7 @@ mod tests {
                 ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         let viewport = UiRect::new(0.0, 0.0, 600.0, 28.0);
         session.render_view(&view, viewport, UiScale::ONE);
@@ -1174,7 +1174,7 @@ mod tests {
                 ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let original = session
@@ -1249,7 +1249,7 @@ mod tests {
             ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         let mut original = None;
         for show in [false, true, false, true] {
@@ -1294,15 +1294,15 @@ mod tests {
     }
     #[test]
     fn compact_button_paints_the_whole_centered_label_at_fractional_scales() {
+        use crate::ui::test_support::TestSurface;
         use lgui::application::{AppView, ApplicationContext};
         use lgui::assets::RenderResources;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
 
         let rect = UiRect::new(0.0, 0.0, 200.0, 24.0);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for label in ["85%", "100%", "400%"] {
             let mut button = (*node(Kind::Button)).clone();
             button.properties.text = Some(label.into());
@@ -1371,12 +1371,12 @@ mod tests {
 
     #[test]
     fn auto_text_slack_keeps_a_ten_pixel_gap_without_clipping_words() {
+        use crate::ui::test_support::TestSurface;
         use lgui::assets::RenderResources;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let rect = UiRect::new(0.0, 0.0, 600.0, 28.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for words in ["Status: Ready", "Indexing a workspace", "状态：就绪 😀"] {
             let natural = crate::ui::tabs::measure(words, theme::SMALL, 400);
             let mut body = (*node(Kind::Text)).clone();
@@ -1552,7 +1552,7 @@ mod tests {
                 ))
         });
         let app = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&app);
+        let _fonts = crate::ui::test_support::install_text_environment(&app);
         let mut session = lgui::session::UiSession::new();
         let region = "shared-ui.14:example.shared";
         let container = |session: &lgui::session::UiSession| {
@@ -1626,7 +1626,7 @@ mod tests {
                 ))
         });
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         let mut session = lgui::session::UiSession::new();
         session.render_view(&view, rect, UiScale::ONE);
         let angle = |session: &lgui::session::UiSession| {
@@ -1668,8 +1668,8 @@ mod tests {
     }
     #[test]
     fn inline_paths_remain_visible_while_rotating_without_a_registered_icon() {
+        use crate::ui::test_support::TestSurface;
         use lgui::assets::RenderResources;
-        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let rect = UiRect::new(0.0, 0.0, 60.0, 24.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
@@ -1742,7 +1742,7 @@ mod tests {
     fn small_status_icons_are_centered_in_the_text_row_with_or_without_a_layer() {
         let viewport = UiRect::new(0.0, 0.0, 600.0, 28.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _fonts = crate::app::test_support::install_text_environment(&context);
+        let _fonts = crate::ui::test_support::install_text_environment(&context);
         for revision in [0, 1] {
             let child = |id: &str, handle, kind, width, height, value: Option<&str>| {
                 let mut child = (*node(kind)).clone();
