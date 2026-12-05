@@ -116,7 +116,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
             .or_else(|| document.view_ids.iter().next().copied())?;
         self.document_view_editor_mut(id, view)
     }
-    pub(in crate::domain::workspace) fn document_view_editor_mut(
+    pub(crate) fn document_view_editor_mut(
         &mut self,
         id: FileId,
         view: ViewId,

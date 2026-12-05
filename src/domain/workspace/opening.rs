@@ -226,7 +226,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
     }
 
     /// Where a new preview tab goes: in place of the pane's clean preview.
-    pub(in crate::domain::workspace) fn preview_replacement_index(
+    pub(crate) fn preview_replacement_index(
         &mut self,
         pane: PaneId,
         mode: OpenMode,

@@ -114,7 +114,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         self.cycle(-1);
     }
 
-    pub(in crate::domain::workspace) fn cycle(&mut self, step: isize) {
+    pub(crate) fn cycle(&mut self, step: isize) {
         let pane = self.active_pane_mut();
         if let Some(position) = pane
             .active

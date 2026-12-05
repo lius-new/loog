@@ -111,11 +111,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
     }
 
     /// Insert an empty pane next to `pane` without focusing it.
-    pub(in crate::domain::workspace) fn add_pane(
-        &mut self,
-        pane: PaneId,
-        direction: Direction,
-    ) -> Option<PaneId> {
+    pub(crate) fn add_pane(&mut self, pane: PaneId, direction: Direction) -> Option<PaneId> {
         let new = PaneId::new(self.next_pane_id);
         if !self.panes.contains_key(&pane) || !self.layout.split(pane, new, direction) {
             return None;
@@ -188,7 +184,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         self.remove_pane_if_empty(pane);
     }
 
-    pub(in crate::domain::workspace) fn remove_pane_if_empty(&mut self, pane: PaneId) {
+    pub(crate) fn remove_pane_if_empty(&mut self, pane: PaneId) {
         if self.panes.len() <= 1 || !self.panes.get(&pane).is_some_and(Pane::is_empty) {
             return;
         }
@@ -392,7 +388,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         }
         id
     }
-    pub(in crate::domain::workspace) fn clamp_document_views(&mut self, id: FileId) {
+    pub(crate) fn clamp_document_views(&mut self, id: FileId) {
         if let Some(document) = self.documents.get(&id) {
             for view in self.views.values_mut().filter(|v| v.document() == Some(id)) {
                 if document.image.is_some() && view.presentation != Presentation::Image {
@@ -491,7 +487,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
     }
 
     /// Give `pane`'s preview slot to `id`, closing a clean previous preview.
-    pub(in crate::domain::workspace) fn replace_preview_slot(&mut self, pane: PaneId, id: ViewId) {
+    pub(crate) fn replace_preview_slot(&mut self, pane: PaneId, id: ViewId) {
         if let Some(old) = self.panes[&pane].preview.filter(|old| *old != id) {
             if self.is_view_dirty(old) {
                 self.panes.get_mut(&pane).unwrap().preview = None;
