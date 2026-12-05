@@ -1703,16 +1703,19 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     if source_control_left {
         let (state, git_store, editor_focus) =
             (state.clone(), git_store.clone(), editor_focus.clone());
-        root = root.child(local_space_component(source_control_rect, move |_cx, local| {
-            git_panel::render(
-                local,
-                super::git_view::binding(&state, &git_store),
-                git_store.into(),
-                editor_focus,
-                commit_input_focus,
-                commit_input_id,
-            )
-        }));
+        root = root.child(local_space_component(
+            source_control_rect,
+            move |_cx, local| {
+                git_panel::render(
+                    local,
+                    super::git_view::binding(&state, &git_store),
+                    git_store.into(),
+                    editor_focus,
+                    commit_input_focus,
+                    commit_input_id,
+                )
+            },
+        ));
     }
     let explorer_services = super::explorer_view::Services {
         application: application_context.clone(),

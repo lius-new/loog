@@ -9,7 +9,7 @@
 | 阶段 | 内容 | 状态 | 完成度 | 阶段 G2 |
 |---|---|---|---|---|
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
-| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 进行中 | 7.5/10 | 未跑 |
+| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 待办 | 0/0 | 未跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 待办 | 0/0 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
@@ -42,9 +42,9 @@
 | 1.5 | 步骤 A：把 93 处文字环境样板收敛为一个测试助手 | 完成 | 见下方日志 | 编译通过；聚焦测试 46 通过 |
 | 1.6 | 步骤 B：收敛 SkiaSoftwareSurface 的约 38 处使用 | 完成 | 见日志 | 全部改用 `ui::test_support::TestSurface`；编译与聚焦测试通过 |
 | 1.7 | 步骤 C：lgui 提供公开的无窗口测试支持接口，loog 同批改用 | 部分完成 | lgui `e6aebe3`；loog 见日志 | 已加 `lgui::testing::install_skia_text_environment`，loog 已改用并把 lgui 钉到 `e6aebe3`。`TextRasterization` 的生产使用待决（见阻塞与待决） |
-| 1.8 | 步骤 D：lgui 门面去掉整包 glob 重导出、不再整体暴露 render_skia | 待办 | | 需先给你保留/移除清单（停止条件 2） |
+| 1.8 | 步骤 D：收紧 lgui 公开面 | 并入阶段 2 | | 你选了方案 3（按可见性收紧）：门面不变；阶段 2 重构 lgui-core 时逐项把内部项改为 `pub(crate)` 或 `#[doc(hidden)]`，并让 `UiSession` 提供公开的输入注入方法，取代 `dispatch_runtime_output`（约 150 处测试调用）。见阶段 2 任务 |
 | 1.9 | 步骤 E：lgui 公开面与依赖方向检查；loog 检查禁用 doc(hidden) 项 | loog 侧完成 | 见日志 | 架构检查新增“`lgui::backend` 是隐藏接口”规则，登记 1 个例外（`app/explorer_view.rs` 的 `session_memory_usage`）；检查自测 68 通过。lgui 侧检查待步骤 D 之后设计 |
-| 1.10 | 阶段 1 的 G2 | 待办 | | 开始前先备份 workspace.json |
+| 1.10 | 阶段 1 的 G2 | 完成（含 1 项已登记的已知失败） | 见日志 | loog：全量测试 2617 通过 0 失败，clippy 零告警，fmt 干净，架构检查与脚本自测（111）通过。lgui：400 通过 1 失败，失败项 `portable_skia_contains_no_window_system_adapter_code` 是早就存在的真实问题，已列为阶段 2 首项 |
 
 ## 阻塞与待决
 
@@ -62,3 +62,5 @@
 - 2026-12-04：步骤 A、B 最初把助手放在 `app::test_support`，导致 ui 测试依赖 app，架构检查失败（我提交前漏跑检查）。已改放 `ui::test_support` 修复；此后每次提交前都先跑 `node scripts/architecture/check.mjs`，失败不提交。
 - 2026-12-04：步骤 C（部分）：lgui `e6aebe3` 新增 `lgui::testing`；loog 的测试助手改用它，并把 lgui 钉到该提交。
 - 2026-12-04：步骤 E（loog 侧）：架构检查禁止未登记地使用隐藏的 `lgui::backend`。
+- 2026-12-04：步骤 D 采用方案 3，并入阶段 2。
+- 2026-12-04：阶段 1 G2。loog 测试 2617 通过；顺带修复 3 处早就存在的 clippy 问题和 7 个文件的 fmt 差异（各自单独提交）。lgui 的 `portable_skia_contains_no_window_system_adapter_code` 仍失败：render-skia 里的 `system_rasterization` 直接调用 Win32 的 `SystemParametersInfoW`，属于平台适配代码，应移到平台层并通过注入提供。这是阶段 2 的第一个任务。

@@ -212,7 +212,11 @@ impl ApplicationLayout {
             hidden: &self.hidden_regions,
             default_terminal: self.default_terminal,
         };
-        let old_width = if previous > 0.0 { previous } else { rect.width() };
+        let old_width = if previous > 0.0 {
+            previous
+        } else {
+            rect.width()
+        };
         let old = Rect::new(rect.left, rect.top, rect.left + old_width, rect.bottom);
         let resized = previous > 0.0 && (previous - rect.width()).abs() >= 0.01;
         let changed = hold(
@@ -1264,7 +1268,8 @@ mod tests {
         layout.attach(10);
         let widths = |layout: &ApplicationLayout, rect: Rect| {
             let snapshot = layout.snapshot(rect, V);
-            let width = |content: &Content| layout.content_rect(&snapshot, content).unwrap().width();
+            let width =
+                |content: &Content| layout.content_rect(&snapshot, content).unwrap().width();
             (
                 width(&Content::Files),
                 width(&Content::Editor),

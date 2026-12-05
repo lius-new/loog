@@ -652,7 +652,8 @@ fn branch_row(
                 )
                 .cursor(CursorIcon::Pointer)
                 .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
-                    let at = cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
+                    let at =
+                        cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
                     open_menu(at.x, at.y)
                 })
                 .child(crate::ui::drawer::drawer_icon(

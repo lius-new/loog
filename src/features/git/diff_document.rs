@@ -810,16 +810,33 @@ mod tests {
         let kinds = marks.iter().map(|mark| mark.2).collect::<Vec<_>>();
         assert_eq!(
             kinds,
-            [LineChange::Modified, LineChange::Added, LineChange::Modified, LineChange::Added]
+            [
+                LineChange::Modified,
+                LineChange::Added,
+                LineChange::Modified,
+                LineChange::Added
+            ]
         );
         // Every mark covers rows that change, and together they cover all of them.
         for &(first, lines, _) in marks {
-            assert!(document.split_rows[first..first + lines].iter().all(|row| row.changed));
+            assert!(
+                document.split_rows[first..first + lines]
+                    .iter()
+                    .all(|row| row.changed)
+            );
         }
         let marked: usize = marks.iter().map(|mark| mark.1).sum();
-        assert_eq!(marked, document.split_rows.iter().filter(|row| row.changed).count());
+        assert_eq!(
+            marked,
+            document.split_rows.iter().filter(|row| row.changed).count()
+        );
         // A file that is only added is one run of added rows.
-        let added = DiffDocument::added("r".into(), "f".into(), DiffTarget::IndexToWorktree, "a\nb\nc\n");
+        let added = DiffDocument::added(
+            "r".into(),
+            "f".into(),
+            DiffTarget::IndexToWorktree,
+            "a\nb\nc\n",
+        );
         assert_eq!(added.split_change_marks(), [(0, 3, LineChange::Added)]);
     }
 

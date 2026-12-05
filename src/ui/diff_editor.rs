@@ -380,7 +380,9 @@ pub fn render(
             // The side-by-side view has a scrollbar beside each column; each gets the marks.
             let mut lanes = vec![body_rect];
             if split {
-                lanes.push(super::diff_split::Columns::new(body_rect, app.editor.diff_split.ratio).old);
+                lanes.push(
+                    super::diff_split::Columns::new(body_rect, app.editor.diff_split.ratio).old,
+                );
             }
             for (index, lane) in lanes.into_iter().enumerate() {
                 root = root.child(

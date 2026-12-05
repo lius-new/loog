@@ -76,9 +76,7 @@ fn window() -> Option<windows_sys::Win32::Foundation::HWND> {
 
 #[cfg(windows)]
 fn place(width: i32, height: i32) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
     if let Some(hwnd) = window() {
         unsafe {
             SetWindowPos(
@@ -109,7 +107,12 @@ fn resize_to(width: i32, height: i32) {
     wait_frame(before);
 }
 
-fn run(state: AppContext, application: lgui::ApplicationHandle, repo: std::path::PathBuf, sha: String) {
+fn run(
+    state: AppContext,
+    application: lgui::ApplicationHandle,
+    repo: std::path::PathBuf,
+    sha: String,
+) {
     use crate::ui::terminal::state::PanelTab;
     settle(4000);
     place(1900, 1100);
@@ -118,10 +121,16 @@ fn run(state: AppContext, application: lgui::ApplicationHandle, repo: std::path:
     // The history panel, the commit in it, and the changes of the commit in one tab.
     let link = format!(
         "loog://git/commit?repo={}&sha={}",
-        repo.display().to_string().replace('\\', "/").replace(':', "%3A").replace('/', "%2F"),
+        repo.display()
+            .to_string()
+            .replace('\\', "/")
+            .replace(':', "%3A")
+            .replace('/', "%2F"),
         sha
     );
-    crate::infrastructure::single_instance::deliver(crate::infrastructure::launch::batch_from_url(&link));
+    crate::infrastructure::single_instance::deliver(crate::infrastructure::launch::batch_from_url(
+        &link,
+    ));
     settle(3000);
     {
         let (state, repo, sha) = (state.clone(), repo.clone(), sha.clone());
@@ -156,7 +165,11 @@ fn run(state: AppContext, application: lgui::ApplicationHandle, repo: std::path:
 
     if std::env::var_os("LOOG_BENCH_SMALL").is_some() {
         // Down to a very small window and back up, one step at a time.
-        for width in (200..=1900).rev().step_by(40).chain((200..=1900).step_by(40)) {
+        for width in (200..=1900)
+            .rev()
+            .step_by(40)
+            .chain((200..=1900).step_by(40))
+        {
             resize_to(width, 1100 * width / 1900 + 100);
         }
         // Then sizes all over the place, as a hand dragging an edge back and forth gives.
@@ -178,22 +191,37 @@ fn run(state: AppContext, application: lgui::ApplicationHandle, repo: std::path:
         std::process::exit(0);
     }
     // The pointer moves this many pixels between two frames: a slow, a steady and a fast drag.
-    for (speed, pixels) in [("slow, 2 px per frame", 2), ("steady, 8 px per frame", 8), ("fast, 24 px per frame", 24)] {
+    for (speed, pixels) in [
+        ("slow, 2 px per frame", 2),
+        ("steady, 8 px per frame", 8),
+        ("fast, 24 px per frame", 24),
+    ] {
         let name = format!("window width 1900 -> 1300 -> 1900, {speed}");
         measure(&name, &mut || {
-            for width in (1300..=1900).rev().step_by(pixels).chain((1300..=1900).step_by(pixels)) {
+            for width in (1300..=1900)
+                .rev()
+                .step_by(pixels)
+                .chain((1300..=1900).step_by(pixels))
+            {
                 resize_to(width, 1100);
             }
         });
         let name = format!("window height 1100 -> 700 -> 1100, {speed}");
         measure(&name, &mut || {
-            for height in (700..=1100).rev().step_by(pixels).chain((700..=1100).step_by(pixels)) {
+            for height in (700..=1100)
+                .rev()
+                .step_by(pixels)
+                .chain((700..=1100).step_by(pixels))
+            {
                 resize_to(1900, height);
             }
         });
         let name = format!("window width and height together, {speed}");
         measure(&name, &mut || {
-            for step in (0..=600).step_by(pixels).chain((0..600).rev().step_by(pixels)) {
+            for step in (0..=600)
+                .step_by(pixels)
+                .chain((0..600).rev().step_by(pixels))
+            {
                 resize_to(1900 - step, 1100 - step * 2 / 3);
             }
             resize_to(1900, 1100);
@@ -263,4 +291,3 @@ fn summarize(name: &str) -> String {
     }
     text
 }
-

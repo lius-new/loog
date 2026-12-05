@@ -1,4 +1,6 @@
 //! Private composition root. Only bootstrap and the registered state bridge escape.
+#[cfg(debug_assertions)]
+pub(crate) mod bench;
 mod bootstrap;
 pub(crate) mod deeplink;
 pub(crate) mod editor;
@@ -28,8 +30,6 @@ pub(crate) mod language_services;
 pub(crate) mod language_ui;
 pub(crate) mod log_panel;
 pub(crate) mod palette;
-#[cfg(debug_assertions)]
-pub(crate) mod bench;
 pub(crate) mod perf;
 #[cfg(windows)]
 pub(crate) mod perf_stack;
