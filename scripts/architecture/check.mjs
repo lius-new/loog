@@ -355,10 +355,13 @@ export function violations(sources, policy) {
     }
     if(layer(file)==='ui'&&ts.includes('AppState')&&!policy.root_state_adapters.includes(file))problems.push(`${file}: new root-state adapter`);
     if(/\.\s*runtime\s*\(/.test(ts.join(' '))&&!(policy.framework_runtime_access??policy.runtime_bridges??[]).includes(file))problems.push(`${file}: unregistered runtime bridge`);
+    // lgui::backend is marked #[doc(hidden)]: it is not part of lgui's public API. Lexical, so `lgui::{backend::..}` groups are not seen.
+    if(ts.some((t,i)=>t==='lgui'&&ts[i+1]==='::'&&ts[i+2]==='backend')&&!(policy.lgui_hidden_access??[]).includes(file))problems.push(`${file}: lgui::backend is hidden and not a public API`);
   }
   for(const file of policy.root_state_adapters)if(!sources[file]||!tokens(sources[file]).includes('AppState'))problems.push(`${file}: obsolete root-state adapter entry`);
   for(const file of (policy.framework_runtime_access??policy.runtime_bridges??[]))if(!sources[file]||!/\.\s*runtime\s*\(/.test(tokens(sources[file]).join(' ')))problems.push(`${file}: obsolete runtime bridge entry`);
   for(const file of Object.keys(policy.exceptions))if(!sources[file])problems.push(`${file}: obsolete exception entry`);
+  for(const file of (policy.lgui_hidden_access??[]))if(!sources[file]||!tokens(sources[file]).some((t,i,all)=>t==='lgui'&&all[i+1]==='::'&&all[i+2]==='backend'))problems.push(`${file}: obsolete lgui hidden-access entry`);
   for(const [name,known]of Object.entries(policy.chrome_ownership??{})) {const source=sources['src/app/state/chrome.rs'];if(!source||!tokens(source).includes(name)){problems.push(name+': chrome owner declaration missing');continue;}const actual=structFields(source,name);for(const f of actual)if(!known.includes(f))problems.push(name+'.'+f+': unregistered chrome owner');for(const f of known)if(!actual.includes(f))problems.push(name+'.'+f+': stale chrome owner');}
   const state=sources['src/app/state.rs'];
   if(state) {

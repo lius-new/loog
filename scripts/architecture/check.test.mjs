@@ -468,3 +468,10 @@ test('extensions preview export permissions stay confined to the cfg(test) modul
     assert.equal(allowed('src/ui/extensions_page/detail.rs',dependency),false);
   }
 });
+test('the hidden lgui backend module cannot be used without a registered entry',()=>{
+  const file='src/app/example.rs',source='fn f(c: &C) { lgui::backend::install_text_environment(c, h()); }';
+  assert.ok(violations({[file]:source},policy()).some(e=>e.includes('lgui::backend is hidden')));
+  const p=policy();p.lgui_hidden_access=[file];
+  assert.ok(!violations({[file]:source},p).some(e=>e.includes('lgui::backend is hidden')));
+  assert.ok(violations({[file]:'fn f() {}'},p).some(e=>e.includes('obsolete lgui hidden-access entry')));
+});

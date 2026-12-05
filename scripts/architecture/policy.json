@@ -3,6 +3,9 @@
   "scope": "Lexical root-dependency gate including cfg(test); not a Rust type or macro resolver.",
   "aliases": {},
   "root_state_adapters": [],
+  "lgui_hidden_access": [
+    "src/app/explorer_view.rs"
+  ],
   "state_ownership": {
     "extension_widgets": {
       "owner": "features/extensions/ui: owned description publications",
