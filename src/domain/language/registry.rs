@@ -66,6 +66,165 @@ pub struct Registry {
     plain_text: LanguageId,
 }
 
+type Claim = (LanguageId, usize);
+
+/// Extension, file name and suffix rules, each mapping to a language and its variant.
+struct FileClaims {
+    by_extension: HashMap<Box<str>, Claim>,
+    by_file_name: HashMap<Box<str>, Claim>,
+    by_suffix: HashMap<String, Claim>,
+}
+
+/// Parses and validates every description, sorted by name, rejecting duplicates.
+fn parse_descriptors(sources: &[(&str, &str)]) -> Result<Vec<Descriptor>, RegistryError> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for (stem, json) in sources {
+        let descriptor = Descriptor::parse(json)
+            .and_then(|descriptor| descriptor.validate(stem).map(|()| descriptor))
+            .or_else(|error| fail(format!("language `{stem}`: {error}")))?;
+        parsed.push(descriptor);
+    }
+    parsed.sort_by(|a, b| a.name.cmp(&b.name));
+    if let Some(pair) = parsed.windows(2).find(|pair| pair[0].name == pair[1].name) {
+        return fail(format!("language `{}` is defined twice", pair[0].name));
+    }
+    Ok(parsed)
+}
+
+/// Builds the language definitions and the name and alias table, resolving each variant's grammar.
+fn build_languages(
+    parsed: &[Descriptor],
+    grammar_names: &[Arc<str>],
+) -> Result<(Vec<Arc<LanguageDefinition>>, HashMap<Box<str>, LanguageId>), RegistryError> {
+    let mut languages = Vec::with_capacity(parsed.len());
+    let mut by_name: HashMap<Box<str>, LanguageId> = HashMap::new();
+    for (index, descriptor) in parsed.iter().enumerate() {
+        let id = LanguageId(index as u32);
+        for name in std::iter::once(&descriptor.name).chain(&descriptor.aliases) {
+            if let Some(other) = by_name.insert(name.as_str().into(), id) {
+                return fail(format!(
+                    "name `{name}` is claimed by `{}` and `{}`",
+                    parsed[other.index()].name,
+                    descriptor.name
+                ));
+            }
+        }
+        let mut language_variants = Vec::new();
+        for variant in &descriptor.variants {
+            let grammar = match &variant.grammar {
+                None => None,
+                Some(name) => match grammar_names.binary_search_by(|known| (**known).cmp(name)) {
+                    Ok(index) => Some(grammar_names[index].clone()),
+                    Err(_) => {
+                        return fail(format!(
+                            "language `{}` variant `{}` names unknown grammar `{name}`",
+                            descriptor.name, variant.id
+                        ));
+                    }
+                },
+            };
+            language_variants.push(LanguageVariant {
+                name: variant.id.as_str().into(),
+                grammar,
+            });
+        }
+        languages.push(Arc::new(LanguageDefinition {
+            name: descriptor.name.as_str().into(),
+            display_name: descriptor.display_name.as_str().into(),
+            badge: descriptor.badge.as_str().into(),
+            comments: descriptor.comments.clone(),
+            highlight: descriptor.highlight.clone(),
+            editor: descriptor.editor,
+            variants: language_variants,
+        }));
+    }
+    Ok((languages, by_name))
+}
+
+/// Collects the file rules of every language, rejecting two languages that claim the same key.
+fn collect_file_claims(parsed: &[Descriptor]) -> Result<FileClaims, RegistryError> {
+    let mut by_extension: HashMap<Box<str>, Claim> = HashMap::new();
+    let mut by_file_name: HashMap<Box<str>, Claim> = HashMap::new();
+    let mut by_suffix = HashMap::new();
+    for (index, descriptor) in parsed.iter().enumerate() {
+        let language = LanguageId(index as u32);
+        for rule in &descriptor.files {
+            let position = descriptor
+                .variants
+                .iter()
+                .position(|v| v.id == rule.variant)
+                .expect("validated: the rule's variant exists");
+            for suffix in &rule.suffixes {
+                let key = normalize_suffix(suffix).map_err(RegistryError)?;
+                let claim = (language, position);
+                if by_suffix
+                    .insert(key.clone(), claim)
+                    .is_some_and(|old| old != claim)
+                {
+                    return fail(format!(
+                        "file suffix `{key}` is claimed by multiple languages"
+                    ));
+                }
+            }
+            let claims = rule
+                .extensions
+                .iter()
+                .map(|e| normalize_extension(e).map(|key| (key, true)))
+                .chain(
+                    rule.names
+                        .iter()
+                        .map(|n| normalize_file_name(n).map(|key| (key, false))),
+                );
+            for claim in claims {
+                let (key, is_extension) = claim
+                    .or_else(|error| fail(format!("language `{}`: {error}", descriptor.name)))?;
+                let table = if is_extension {
+                    &mut by_extension
+                } else {
+                    &mut by_file_name
+                };
+                if let Some((other, _)) = table.insert(key.as_str().into(), (language, position)) {
+                    return fail(format!(
+                        "{} `{key}` is claimed by `{}` and `{}`",
+                        if is_extension {
+                            "extension"
+                        } else {
+                            "file name"
+                        },
+                        parsed[other.index()].name,
+                        descriptor.name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(FileClaims {
+        by_extension,
+        by_file_name,
+        by_suffix,
+    })
+}
+
+/// A suffix rule may not shadow a different language's extension or file name rule.
+fn check_suffix_conflicts(
+    by_suffix: &HashMap<String, Claim>,
+    by_extension: &HashMap<Box<str>, Claim>,
+    by_file_name: &HashMap<Box<str>, Claim>,
+) -> Result<(), RegistryError> {
+    for (suffix, claim) in by_suffix {
+        if by_extension
+            .get(suffix.as_str())
+            .or_else(|| by_file_name.get(suffix.as_str()))
+            .is_some_and(|old| old != claim)
+        {
+            return fail(format!(
+                "file suffix `{suffix}` conflicts with an existing file rule"
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Registry {
     /// `sources` are `(file stem, description JSON)` pairs and `grammars` the
     /// names of the available grammar resources. Ids come from sorted names, so
@@ -74,138 +233,21 @@ impl Registry {
         sources: &[(&str, &str)],
         grammars: &[&str],
     ) -> Result<Self, RegistryError> {
-        let mut parsed = Vec::with_capacity(sources.len());
-        for (stem, json) in sources {
-            let descriptor = Descriptor::parse(json)
-                .and_then(|descriptor| descriptor.validate(stem).map(|()| descriptor))
-                .or_else(|error| fail(format!("language `{stem}`: {error}")))?;
-            parsed.push(descriptor);
-        }
-        parsed.sort_by(|a, b| a.name.cmp(&b.name));
-        if let Some(pair) = parsed.windows(2).find(|pair| pair[0].name == pair[1].name) {
-            return fail(format!("language `{}` is defined twice", pair[0].name));
-        }
-
+        let parsed = parse_descriptors(sources)?;
         let mut grammar_names: Vec<Arc<str>> = grammars.iter().map(|name| (*name).into()).collect();
         grammar_names.sort();
         grammar_names.dedup();
-        let mut languages = Vec::with_capacity(parsed.len());
-        let mut by_name: HashMap<Box<str>, LanguageId> = HashMap::new();
-        for (index, descriptor) in parsed.iter().enumerate() {
-            let id = LanguageId(index as u32);
-            for name in std::iter::once(&descriptor.name).chain(&descriptor.aliases) {
-                if let Some(other) = by_name.insert(name.as_str().into(), id) {
-                    return fail(format!(
-                        "name `{name}` is claimed by `{}` and `{}`",
-                        parsed[other.index()].name,
-                        descriptor.name
-                    ));
-                }
-            }
-            let mut language_variants = Vec::new();
-            for variant in &descriptor.variants {
-                let grammar = match &variant.grammar {
-                    None => None,
-                    Some(name) => match grammar_names.binary_search_by(|known| (**known).cmp(name))
-                    {
-                        Ok(index) => Some(grammar_names[index].clone()),
-                        Err(_) => {
-                            return fail(format!(
-                                "language `{}` variant `{}` names unknown grammar `{name}`",
-                                descriptor.name, variant.id
-                            ));
-                        }
-                    },
-                };
-                language_variants.push(LanguageVariant {
-                    name: variant.id.as_str().into(),
-                    grammar,
-                });
-            }
-            languages.push(Arc::new(LanguageDefinition {
-                name: descriptor.name.as_str().into(),
-                display_name: descriptor.display_name.as_str().into(),
-                badge: descriptor.badge.as_str().into(),
-                comments: descriptor.comments.clone(),
-                highlight: descriptor.highlight.clone(),
-                editor: descriptor.editor,
-                variants: language_variants,
-            }));
-        }
+        let (languages, by_name) = build_languages(&parsed, &grammar_names)?;
 
-        let mut by_extension: HashMap<Box<str>, (LanguageId, usize)> = HashMap::new();
-        let mut by_file_name: HashMap<Box<str>, (LanguageId, usize)> = HashMap::new();
-        let mut by_suffix = HashMap::new();
-        for (index, descriptor) in parsed.iter().enumerate() {
-            let language = LanguageId(index as u32);
-            for rule in &descriptor.files {
-                let position = descriptor
-                    .variants
-                    .iter()
-                    .position(|v| v.id == rule.variant)
-                    .expect("validated: the rule's variant exists");
-                for suffix in &rule.suffixes {
-                    let key = normalize_suffix(suffix).map_err(RegistryError)?;
-                    let claim = (language, position);
-                    if by_suffix
-                        .insert(key.clone(), claim)
-                        .is_some_and(|old| old != claim)
-                    {
-                        return fail(format!(
-                            "file suffix `{key}` is claimed by multiple languages"
-                        ));
-                    }
-                }
-                let claims = rule
-                    .extensions
-                    .iter()
-                    .map(|e| normalize_extension(e).map(|key| (key, true)))
-                    .chain(
-                        rule.names
-                            .iter()
-                            .map(|n| normalize_file_name(n).map(|key| (key, false))),
-                    );
-                for claim in claims {
-                    let (key, is_extension) = claim.or_else(|error| {
-                        fail(format!("language `{}`: {error}", descriptor.name))
-                    })?;
-                    let table = if is_extension {
-                        &mut by_extension
-                    } else {
-                        &mut by_file_name
-                    };
-                    if let Some((other, _)) =
-                        table.insert(key.as_str().into(), (language, position))
-                    {
-                        return fail(format!(
-                            "{} `{key}` is claimed by `{}` and `{}`",
-                            if is_extension {
-                                "extension"
-                            } else {
-                                "file name"
-                            },
-                            parsed[other.index()].name,
-                            descriptor.name
-                        ));
-                    }
-                }
-            }
-        }
-
+        let FileClaims {
+            by_extension,
+            by_file_name,
+            by_suffix,
+        } = collect_file_claims(&parsed)?;
         let Some(&plain_text) = by_name.get(PLAIN_TEXT) else {
             return fail(format!("the `{PLAIN_TEXT}` language is required"));
         };
-        for (suffix, claim) in &by_suffix {
-            if by_extension
-                .get(suffix.as_str())
-                .or_else(|| by_file_name.get(suffix.as_str()))
-                .is_some_and(|old| old != claim)
-            {
-                return fail(format!(
-                    "file suffix `{suffix}` conflicts with an existing file rule"
-                ));
-            }
-        }
+        check_suffix_conflicts(&by_suffix, &by_extension, &by_file_name)?;
         let by_suffix = by_suffix
             .into_iter()
             .map(|(key, value)| (key.into_boxed_str(), value))

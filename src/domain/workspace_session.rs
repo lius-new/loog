@@ -408,151 +408,160 @@ impl<'de> Deserialize<'de> for EditorLayout {
 }
 impl EditorLayout {
     pub fn validate(&self) -> Result<(), &'static str> {
-        fn node(
-            n: &SavedPaneNode,
-            depth: usize,
-            panes: &mut usize,
-            views: &mut usize,
-        ) -> Result<(), &'static str> {
-            if depth > 32 {
-                return Err("editor layout exceeds depth limit");
-            }
-            match n {
-                SavedPaneNode::Pane { items, active } => {
-                    *panes += 1;
-                    *views += items.len();
-                    if *panes > 128 || *views > 10000 {
-                        return Err("editor layout exceeds size limit");
-                    }
-                    if active.is_some_and(|i| i >= items.len()) {
-                        return Err("invalid active view index");
-                    }
-                    for item in items {
-                        if let SavedView::Resource {
-                            resource,
-                            root,
-                            name,
-                            source,
-                            ..
-                        } = item
-                        {
-                            if resource.local_path().is_some()
-                                || name.is_empty()
-                                || name.len() > 32 * 1024
-                                || name.contains('\0')
-                                || !source.scroll_x.is_finite()
-                                || source.scroll_x < 0.0
-                                || !source.scroll_y.is_finite()
-                                || source.scroll_y < 0.0
-                            {
-                                return Err("invalid resource view");
-                            }
-                            if root
-                                .as_ref()
-                                .is_some_and(|root| root.environment() != resource.environment())
-                            {
-                                return Err("resource root belongs to a different environment");
-                            }
-                            continue;
-                        }
-                        let SavedView::Text {
-                            path,
-                            source,
-                            reader,
-                            image,
-                            ..
-                        } = item
-                        else {
-                            unreachable!()
-                        };
-                        if path.as_os_str().is_empty() || path.to_string_lossy().contains('\0') {
-                            return Err("invalid document path");
-                        }
-                        if !source.scroll_x.is_finite()
-                            || source.scroll_x < 0.0
-                            || !source.scroll_y.is_finite()
-                            || source.scroll_y < 0.0
-                            || !reader.block_fraction.is_finite()
-                            || !(0.0..=1.0).contains(&reader.block_fraction)
-                            || !image.x.is_finite()
-                            || !image.y.is_finite()
-                            || image
-                                .scale
-                                .is_some_and(|s| !s.is_finite() || !(0.05..=16.0).contains(&s))
-                            || !["", "checkerboard", "light", "dark"]
-                                .contains(&image.background.as_str())
-                        {
-                            return Err("invalid view position");
-                        }
-                    }
-                }
-                SavedPaneNode::Split { children, .. } => {
-                    if children.len() < 2 || children.len() > 128 {
-                        return Err("invalid split child count");
-                    }
-                    let mut total = 0.0;
-                    for child in children {
-                        if !child.size.is_finite() || child.size <= 0.0 {
-                            return Err("invalid split size");
-                        }
-                        total += child.size;
-                        node(&child.node, depth + 1, panes, views)?;
-                    }
-                    if !total.is_finite() {
-                        return Err("invalid split total");
-                    }
-                }
-            }
-            Ok(())
-        }
         let mut panes = 0;
         let mut views = 0;
-        node(&self.root, 0, &mut panes, &mut views)?;
+        validate_node(&self.root, 0, &mut panes, &mut views)?;
         if self.active_pane >= panes {
             return Err("invalid active pane index");
         }
         let mut saved = Vec::new();
-        fn collect<'a>(node: &'a SavedPaneNode, out: &mut Vec<&'a Vec<SavedView>>) {
-            match node {
-                SavedPaneNode::Pane { items, .. } => out.push(items),
-                SavedPaneNode::Split { children, .. } => {
-                    for child in children {
-                        collect(&child.node, out);
-                    }
-                }
-            }
-        }
-        collect(&self.root, &mut saved);
-        for pane in &saved {
-            for view in pane.iter() {
-                if let Some(reference) = view.association() {
-                    let Some(target) = saved
-                        .get(reference.pane)
-                        .and_then(|pane| pane.get(reference.item))
-                    else {
-                        return Err("invalid associated source view");
-                    };
-                    if !matches!(
-                        view,
-                        SavedView::Text {
-                            presentation: SavedPresentation::Markdown | SavedPresentation::Image,
-                            ..
-                        }
-                    ) || !matches!(
-                        target,
-                        SavedView::Text {
-                            presentation: SavedPresentation::Source,
-                            ..
-                        }
-                    ) || view.resource() != target.resource()
-                    {
-                        return Err("incompatible associated source view");
-                    }
-                }
-            }
-        }
-        Ok(())
+        collect_pane_items(&self.root, &mut saved);
+        validate_associations(&saved)
     }
+}
+
+fn validate_node(
+    n: &SavedPaneNode,
+    depth: usize,
+    panes: &mut usize,
+    views: &mut usize,
+) -> Result<(), &'static str> {
+    if depth > 32 {
+        return Err("editor layout exceeds depth limit");
+    }
+    match n {
+        SavedPaneNode::Pane { items, active } => {
+            *panes += 1;
+            *views += items.len();
+            if *panes > 128 || *views > 10000 {
+                return Err("editor layout exceeds size limit");
+            }
+            if active.is_some_and(|i| i >= items.len()) {
+                return Err("invalid active view index");
+            }
+            items.iter().try_for_each(validate_view)
+        }
+        SavedPaneNode::Split { children, .. } => {
+            if children.len() < 2 || children.len() > 128 {
+                return Err("invalid split child count");
+            }
+            let mut total = 0.0;
+            for child in children {
+                if !child.size.is_finite() || child.size <= 0.0 {
+                    return Err("invalid split size");
+                }
+                total += child.size;
+                validate_node(&child.node, depth + 1, panes, views)?;
+            }
+            if !total.is_finite() {
+                return Err("invalid split total");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn validate_view(item: &SavedView) -> Result<(), &'static str> {
+    match item {
+        SavedView::Resource {
+            resource,
+            root,
+            name,
+            source,
+            ..
+        } => {
+            if resource.local_path().is_some()
+                || name.is_empty()
+                || name.len() > 32 * 1024
+                || name.contains('\0')
+                || !source.scroll_x.is_finite()
+                || source.scroll_x < 0.0
+                || !source.scroll_y.is_finite()
+                || source.scroll_y < 0.0
+            {
+                return Err("invalid resource view");
+            }
+            if root
+                .as_ref()
+                .is_some_and(|root| root.environment() != resource.environment())
+            {
+                return Err("resource root belongs to a different environment");
+            }
+            Ok(())
+        }
+        SavedView::Text {
+            path,
+            source,
+            reader,
+            image,
+            ..
+        } => {
+            if path.as_os_str().is_empty() || path.to_string_lossy().contains('\0') {
+                return Err("invalid document path");
+            }
+            if !source.scroll_x.is_finite()
+                || source.scroll_x < 0.0
+                || !source.scroll_y.is_finite()
+                || source.scroll_y < 0.0
+                || !reader.block_fraction.is_finite()
+                || !(0.0..=1.0).contains(&reader.block_fraction)
+                || !image.x.is_finite()
+                || !image.y.is_finite()
+                || image
+                    .scale
+                    .is_some_and(|s| !s.is_finite() || !(0.05..=16.0).contains(&s))
+                || !["", "checkerboard", "light", "dark"].contains(&image.background.as_str())
+            {
+                return Err("invalid view position");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn collect_pane_items<'a>(node: &'a SavedPaneNode, out: &mut Vec<&'a Vec<SavedView>>) {
+    match node {
+        SavedPaneNode::Pane { items, .. } => out.push(items),
+        SavedPaneNode::Split { children, .. } => {
+            for child in children {
+                collect_pane_items(&child.node, out);
+            }
+        }
+    }
+}
+
+/// A preview view must point at an existing source view of the same resource.
+fn validate_associations(saved: &[&Vec<SavedView>]) -> Result<(), &'static str> {
+    for pane in saved {
+        for view in pane.iter() {
+            let Some(reference) = view.association() else {
+                continue;
+            };
+            let Some(target) = saved
+                .get(reference.pane)
+                .and_then(|pane| pane.get(reference.item))
+            else {
+                return Err("invalid associated source view");
+            };
+            if !matches!(
+                view,
+                SavedView::Text {
+                    presentation: SavedPresentation::Markdown | SavedPresentation::Image,
+                    ..
+                }
+            ) || !matches!(
+                target,
+                SavedView::Text {
+                    presentation: SavedPresentation::Source,
+                    ..
+                }
+            ) || view.resource() != target.resource()
+            {
+                return Err("incompatible associated source view");
+            }
+        }
+    }
+    Ok(())
 }
 
 pub struct PendingTab {
@@ -588,126 +597,151 @@ fn save_pane_node<D: Clone, K: Clone + Ord>(
     active_pane: &mut Option<usize>,
 ) -> Option<SavedPaneNode> {
     match node {
-        PaneNode::Leaf(id) => {
-            let pane = workspace.pane(*id)?;
-            let restorable = |view: ViewId| workspace.is_file(view);
-            let saved = |id: ViewId| {
-                let mut saved = SavedView::capture(
-                    workspace.view_meta(id)?,
-                    workspace.view(id)?,
-                    source_reference(workspace, id, pending),
-                );
-                if let Some(document) = workspace
-                    .view_document(id)
-                    .and_then(|id| workspace.documents.get(&id))
-                {
-                    let (SavedView::Text { encoding, .. } | SavedView::Resource { encoding, .. }) =
-                        &mut saved;
-                    let dirty = document.is_dirty();
-                    *encoding = if !document.is_text() {
-                        document.recovery.clone()
-                    } else if dirty
-                        || document.meta.local_path().is_none()
-                        || document.format() != Default::default()
-                        || document.meta.read_override.is_some()
-                        || document.buffer.chosen_line_ending().is_some()
-                    {
-                        Some(SavedEncoding {
-                            line_ending: document
-                                .buffer
-                                .chosen_line_ending()
-                                .map(|e| e.label().to_owned()),
-                            current: document.format(),
-                            saved: document.saved_format,
-                            read_override: document.meta.read_override.map(|_| document.format()),
-                            // A file-backed document has no text to keep: its edits are not recovered.
-                            unsaved_text: (dirty && !document.buffer.is_file_backed())
-                                .then(|| document.buffer.text_snapshot()),
-                            saved_text: (dirty || document.meta.local_path().is_none())
-                                .then(|| document.saved_text.clone()),
-                            source_bytes: dirty.then(|| document.encoding_bytes.clone()).flatten(),
-                        })
-                    } else {
-                        None
-                    };
-                }
-                Some(saved)
-            };
-            let mut items = pane
-                .items()
-                .iter()
-                .copied()
-                .filter(|file| restorable(*file))
-                .filter_map(saved)
-                .collect::<Vec<_>>();
-            let pending = pending.filter(|p| p.pane == *id);
-            if let Some(pending) = pending
-                && !items
-                    .iter()
-                    .any(|item| item.local_path() == Some(pending.path.as_path()))
-            {
-                let index = if let Some(index) = pending.insert_before {
-                    pane.items()
-                        .iter()
-                        .take(index)
-                        .filter(|file| workspace.is_file(**file))
-                        .count()
-                } else {
-                    items.len()
-                };
-                items.insert(index.min(items.len()), pending.path.clone().into());
-            }
-            if items.is_empty() {
-                return None;
-            }
-            if pending.is_some() || (active_pane.is_none() && *id == workspace.active_pane()) {
-                *active_pane = Some(*leaf_index);
-            }
-            *leaf_index += 1;
-            let active = pending
-                .and_then(|p| {
-                    items
-                        .iter()
-                        .position(|v| v.local_path() == Some(p.path.as_path()))
-                })
-                .or_else(|| {
-                    let active = pane.active()?;
-                    pane.items()
-                        .iter()
-                        .filter(|id| restorable(**id))
-                        .position(|id| *id == active)
-                });
-            Some(SavedPaneNode::Pane { items, active })
-        }
+        PaneNode::Leaf(id) => save_leaf(workspace, *id, pending, leaf_index, active_pane),
         PaneNode::Split { axis, children } => {
-            let mut saved = children
+            save_split(workspace, *axis, children, pending, leaf_index, active_pane)
+        }
+    }
+}
+
+/// One restorable view with its source association and, for documents, what is needed to recover
+/// unsaved text and the chosen encoding.
+fn saved_view<D: Clone, K: Clone + Ord>(
+    workspace: &Workspace<D, K>,
+    id: ViewId,
+    pending: Option<&PendingTab>,
+) -> Option<SavedView> {
+    let mut saved = SavedView::capture(
+        workspace.view_meta(id)?,
+        workspace.view(id)?,
+        source_reference(workspace, id, pending),
+    );
+    if let Some(document) = workspace
+        .view_document(id)
+        .and_then(|id| workspace.documents.get(&id))
+    {
+        let (SavedView::Text { encoding, .. } | SavedView::Resource { encoding, .. }) = &mut saved;
+        let dirty = document.is_dirty();
+        *encoding = if !document.is_text() {
+            document.recovery.clone()
+        } else if dirty
+            || document.meta.local_path().is_none()
+            || document.format() != Default::default()
+            || document.meta.read_override.is_some()
+            || document.buffer.chosen_line_ending().is_some()
+        {
+            Some(SavedEncoding {
+                line_ending: document
+                    .buffer
+                    .chosen_line_ending()
+                    .map(|e| e.label().to_owned()),
+                current: document.format(),
+                saved: document.saved_format,
+                read_override: document.meta.read_override.map(|_| document.format()),
+                // A file-backed document has no text to keep: its edits are not recovered.
+                unsaved_text: (dirty && !document.buffer.is_file_backed())
+                    .then(|| document.buffer.text_snapshot()),
+                saved_text: (dirty || document.meta.local_path().is_none())
+                    .then(|| document.saved_text.clone()),
+                source_bytes: dirty.then(|| document.encoding_bytes.clone()).flatten(),
+            })
+        } else {
+            None
+        };
+    }
+    Some(saved)
+}
+
+fn save_leaf<D: Clone, K: Clone + Ord>(
+    workspace: &Workspace<D, K>,
+    id: PaneId,
+    pending: Option<&PendingTab>,
+    leaf_index: &mut usize,
+    active_pane: &mut Option<usize>,
+) -> Option<SavedPaneNode> {
+    let pane = workspace.pane(id)?;
+    let restorable = |view: ViewId| workspace.is_file(view);
+    let mut items = pane
+        .items()
+        .iter()
+        .copied()
+        .filter(|file| restorable(*file))
+        .filter_map(|view| saved_view(workspace, view, pending))
+        .collect::<Vec<_>>();
+    let pending = pending.filter(|p| p.pane == id);
+    if let Some(pending) = pending
+        && !items
+            .iter()
+            .any(|item| item.local_path() == Some(pending.path.as_path()))
+    {
+        let index = if let Some(index) = pending.insert_before {
+            pane.items()
                 .iter()
-                .filter_map(|child| {
-                    save_pane_node(workspace, &child.node, pending, leaf_index, active_pane).map(
-                        |node| SavedChild {
-                            size: child.size,
-                            node,
-                        },
-                    )
-                })
-                .collect::<Vec<_>>();
-            match saved.len() {
-                0 => None,
-                1 => saved.pop().map(|child| child.node),
-                _ => {
-                    let total: f32 = saved.iter().map(|child| child.size).sum();
-                    for child in &mut saved {
-                        child.size /= total.max(f32::EPSILON);
-                    }
-                    Some(SavedPaneNode::Split {
-                        axis: match axis {
-                            Axis::Horizontal => SavedAxis::Horizontal,
-                            Axis::Vertical => SavedAxis::Vertical,
-                        },
-                        children: saved,
-                    })
+                .take(index)
+                .filter(|file| workspace.is_file(**file))
+                .count()
+        } else {
+            items.len()
+        };
+        items.insert(index.min(items.len()), pending.path.clone().into());
+    }
+    if items.is_empty() {
+        return None;
+    }
+    if pending.is_some() || (active_pane.is_none() && id == workspace.active_pane()) {
+        *active_pane = Some(*leaf_index);
+    }
+    *leaf_index += 1;
+    let active = pending
+        .and_then(|p| {
+            items
+                .iter()
+                .position(|v| v.local_path() == Some(p.path.as_path()))
+        })
+        .or_else(|| {
+            let active = pane.active()?;
+            pane.items()
+                .iter()
+                .filter(|id| restorable(**id))
+                .position(|id| *id == active)
+        });
+    Some(SavedPaneNode::Pane { items, active })
+}
+
+fn save_split<D: Clone, K: Clone + Ord>(
+    workspace: &Workspace<D, K>,
+    axis: Axis,
+    children: &[Child],
+    pending: Option<&PendingTab>,
+    leaf_index: &mut usize,
+    active_pane: &mut Option<usize>,
+) -> Option<SavedPaneNode> {
+    let mut saved = children
+        .iter()
+        .filter_map(|child| {
+            save_pane_node(workspace, &child.node, pending, leaf_index, active_pane).map(|node| {
+                SavedChild {
+                    size: child.size,
+                    node,
                 }
+            })
+        })
+        .collect::<Vec<_>>();
+    match saved.len() {
+        0 => None,
+        1 => saved.pop().map(|child| child.node),
+        _ => {
+            let total: f32 = saved.iter().map(|child| child.size).sum();
+            for child in &mut saved {
+                child.size /= total.max(f32::EPSILON);
             }
+            Some(SavedPaneNode::Split {
+                axis: match axis {
+                    Axis::Horizontal => SavedAxis::Horizontal,
+                    Axis::Vertical => SavedAxis::Vertical,
+                },
+                children: saved,
+            })
         }
     }
 }
