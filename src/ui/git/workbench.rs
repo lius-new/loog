@@ -8,6 +8,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
+use crate::features::git::{CommitSummary, RepositorySnapshot};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::history_detail::Subject;
 use crate::ui::git::panel::{
@@ -15,7 +16,7 @@ use crate::ui::git::panel::{
     history_rows_matching, scroll_region, stash_row, tag_row, visible_rows, visible_worktree_rows,
     worktree_row,
 };
-use crate::ui::git::state::HistoryPane;
+use crate::ui::git::state::{GitPanelState, HistoryPane};
 use crate::ui::git::{history_branches, history_detail};
 use crate::ui::theme;
 
@@ -62,6 +63,146 @@ pub(crate) fn split(
     )
 }
 
+/// The header's tab buttons laid out in a strip that scrolls when they overflow.
+struct StripLayout {
+    viewport: UiRect,
+    tabs_left: f32,
+    tabs_right: f32,
+    overflow: bool,
+    tabs: Vec<(u8, String, UiRect)>,
+    max_scroll: f32,
+    scroll: f32,
+}
+
+impl StripLayout {
+    fn new(
+        rect: UiRect,
+        header: UiRect,
+        panel_tab: u8,
+        wide: bool,
+        app: &GitPanelState,
+        git: &crate::features::git::GitStoreSnapshot,
+    ) -> Self {
+        let tabs = [
+            ("History", HISTORY, None),
+            ("Stashes", STASHES, git.active().map(|r| r.stashes.len())),
+            (
+                "Worktrees",
+                WORKTREES,
+                git.active().map(|r| r.worktrees.len()),
+            ),
+            ("Tags", TAGS, git.active().map(|r| r.tags.len())),
+        ]
+        .into_iter()
+        .filter(|(_, tab, _)| !wide || *tab == HISTORY)
+        .map(|(title, tab, count)| {
+            let label = match count {
+                Some(count) if count > 0 => format!("{title} {count}"),
+                _ => title.to_owned(),
+            };
+            let width = crate::ui::tabs::measure(&label, theme::SMALL, 400) + TAB_PAD * 2.0 + 6.0;
+            (tab, label, width)
+        })
+        .collect::<Vec<_>>();
+        // The collapse button owns a fixed slot. Clip both painting and hit testing
+        // before it, leaving room for scroll buttons only when tabs overflow.
+        let tabs_right = (rect.right - 36.0).max(rect.left);
+        let tabs_left = rect.left.min(tabs_right);
+        let available = (tabs_right - tabs_left).max(0.0);
+        let natural_width = tabs
+            .iter()
+            .map(|(_, _, width)| width + TAB_GAP)
+            .sum::<f32>()
+            - TAB_GAP;
+        let overflow = natural_width > available;
+        let arrow_width = if overflow {
+            20.0_f32.min(available / 2.0)
+        } else {
+            0.0
+        };
+        let viewport = UiRect::new(
+            tabs_left + arrow_width,
+            header.top,
+            tabs_right - arrow_width,
+            header.bottom,
+        );
+        let mut x = viewport.left;
+        let tabs = tabs
+            .into_iter()
+            .map(|(tab, label, width)| {
+                let width = width.min(viewport.width());
+                let rect = UiRect::new(x, header.top, x + width, header.bottom);
+                x += width + TAB_GAP;
+                (tab, label, rect)
+            })
+            .collect::<Vec<_>>();
+        let max_scroll = (x - TAB_GAP - viewport.right).max(0.0);
+        let selected_scroll = tabs
+            .iter()
+            .find(|(tab, _, _)| *tab == panel_tab)
+            .map_or(0.0, |(_, _, rect)| {
+                (rect.right - viewport.right).clamp(0.0, max_scroll)
+            });
+        let scroll = app
+            .ui
+            .panel_tab_scroll
+            .unwrap_or(selected_scroll)
+            .clamp(0.0, max_scroll);
+        Self {
+            viewport,
+            tabs_left,
+            tabs_right,
+            overflow,
+            tabs,
+            max_scroll,
+            scroll,
+        }
+    }
+
+    /// The strip's clipped layer; the wheel scrolls it.
+    fn scrolling(&self, layer: Element, state: Binding) -> Element {
+        let (scroll, max_scroll) = (self.scroll, self.max_scroll);
+        panel(self.viewport, VisualStyle::default())
+            .key("git-panel-tabs")
+            .child(layer)
+            .on_wheel(move |cx, delta| {
+                let delta_axis = if delta.x.abs() > delta.y.abs() {
+                    delta.x
+                } else {
+                    delta.y
+                };
+                let step = match delta.unit {
+                    WheelUnit::Lines => delta_axis * 48.0,
+                    WheelUnit::Pixels => delta_axis,
+                };
+                state.update(|app| {
+                    app.ui.panel_tab_scroll = Some((scroll - step).clamp(0.0, max_scroll))
+                });
+                cx.stop_propagation();
+            })
+            .into()
+    }
+
+    /// The buttons at either end that page the strip.
+    fn arrows(&self, root: Element, header: UiRect, state: &Binding) -> Element {
+        let viewport = self.viewport;
+        root.child(tab_scroll_button(
+            UiRect::new(self.tabs_left, header.top, viewport.left, header.bottom),
+            false,
+            self.scroll > 0.0,
+            (self.scroll - viewport.width()).max(0.0),
+            state.clone(),
+        ))
+        .child(tab_scroll_button(
+            UiRect::new(viewport.right, header.top, self.tabs_right, header.bottom),
+            true,
+            self.scroll < self.max_scroll,
+            (self.scroll + viewport.width()).min(self.max_scroll),
+            state.clone(),
+        ))
+    }
+}
+
 pub fn render(
     rect: UiRect,
     state: Binding,
@@ -86,84 +227,12 @@ pub fn render(
     let expanded = app.ui.panel_open && rect.height() > HEADER_H;
     root = root.child(crate::ui::components::divider::top(header));
 
-    let tabs = [
-        ("History", HISTORY, None),
-        (
-            "Stashes",
-            STASHES,
-            git.active().map(|repository| repository.stashes.len()),
-        ),
-        (
-            "Worktrees",
-            WORKTREES,
-            git.active().map(|repository| repository.worktrees.len()),
-        ),
-        (
-            "Tags",
-            TAGS,
-            git.active().map(|repository| repository.tags.len()),
-        ),
-    ]
-    .into_iter()
-    .filter(|(_, tab, _)| !wide || *tab == HISTORY)
-    .map(|(title, tab, count)| {
-        let label = match count {
-            Some(count) if count > 0 => format!("{title} {count}"),
-            _ => title.to_owned(),
-        };
-        let width = crate::ui::tabs::measure(&label, theme::SMALL, 400) + TAB_PAD * 2.0 + 6.0;
-        (tab, label, width)
-    })
-    .collect::<Vec<_>>();
-    // The collapse button owns a fixed slot. Clip both painting and hit testing
-    // before it, leaving room for scroll buttons only when tabs overflow.
-    let tabs_right = (rect.right - 36.0).max(rect.left);
-    let tabs_left = rect.left.min(tabs_right);
-    let available = (tabs_right - tabs_left).max(0.0);
-    let natural_width = tabs
-        .iter()
-        .map(|(_, _, width)| width + TAB_GAP)
-        .sum::<f32>()
-        - TAB_GAP;
-    let overflow = natural_width > available;
-    let arrow_width = if overflow {
-        20.0_f32.min(available / 2.0)
-    } else {
-        0.0
-    };
-    let viewport = UiRect::new(
-        tabs_left + arrow_width,
-        header.top,
-        tabs_right - arrow_width,
-        header.bottom,
-    );
-    let mut x = viewport.left;
-    let tabs = tabs
-        .into_iter()
-        .map(|(tab, label, width)| {
-            let width = width.min(viewport.width());
-            let rect = UiRect::new(x, header.top, x + width, header.bottom);
-            x += width + TAB_GAP;
-            (tab, label, rect)
-        })
-        .collect::<Vec<_>>();
-    let max_scroll = (x - TAB_GAP - viewport.right).max(0.0);
-    let selected_scroll = tabs
-        .iter()
-        .find(|(tab, _, _)| *tab == panel_tab)
-        .map_or(0.0, |(_, _, rect)| {
-            (rect.right - viewport.right).clamp(0.0, max_scroll)
-        });
-    let scroll = app
-        .ui
-        .panel_tab_scroll
-        .unwrap_or(selected_scroll)
-        .clamp(0.0, max_scroll);
-    let mut layer = clip(viewport, -scroll, 0.0);
+    let strip = StripLayout::new(rect, header, panel_tab, wide, &app, &git);
+    let mut layer = clip(strip.viewport, -strip.scroll, 0.0);
     let mut active_tab = None;
-    for (tab, label, tab_rect) in tabs {
+    for (tab, label, tab_rect) in strip.tabs.iter().cloned() {
         if expanded && panel_tab == tab {
-            active_tab = Some((tab, tab_rect.translate(-scroll, 0.0)));
+            active_tab = Some((tab, tab_rect.translate(-strip.scroll, 0.0)));
         }
         layer = layer.child(tab_button(
             tab_rect,
@@ -173,43 +242,9 @@ pub fn render(
             state.clone(),
         ));
     }
-    let wheel_state = state.clone();
-    root = root.child(
-        panel(viewport, VisualStyle::default())
-            .key("git-panel-tabs")
-            .child(layer)
-            .on_wheel(move |cx, delta| {
-                let delta_axis = if delta.x.abs() > delta.y.abs() {
-                    delta.x
-                } else {
-                    delta.y
-                };
-                let step = match delta.unit {
-                    WheelUnit::Lines => delta_axis * 48.0,
-                    WheelUnit::Pixels => delta_axis,
-                };
-                wheel_state.update(|app| {
-                    app.ui.panel_tab_scroll = Some((scroll - step).clamp(0.0, max_scroll))
-                });
-                cx.stop_propagation();
-            }),
-    );
-    if overflow {
-        root = root
-            .child(tab_scroll_button(
-                UiRect::new(tabs_left, header.top, viewport.left, header.bottom),
-                false,
-                scroll > 0.0,
-                (scroll - viewport.width()).max(0.0),
-                state.clone(),
-            ))
-            .child(tab_scroll_button(
-                UiRect::new(viewport.right, header.top, tabs_right, header.bottom),
-                true,
-                scroll < max_scroll,
-                (scroll + viewport.width()).min(max_scroll),
-                state.clone(),
-            ));
+    root = root.child(strip.scrolling(layer, state.clone()));
+    if strip.overflow {
+        root = strip.arrows(root, header, &state);
     }
     root = root.child(collapse_button(
         UiRect::new(
@@ -225,7 +260,7 @@ pub fn render(
         // There is no body to separate. The next region owns the shared edge.
         return root;
     }
-    let header_bottom = header_bottom_rule(header, viewport, active_tab);
+    let header_bottom = header_bottom_rule(header, strip.viewport, active_tab);
 
     root.child(render_body(
         body,
@@ -248,6 +283,334 @@ pub fn render_content(
     render_body(rect, HISTORY, state, store, editor_focus)
 }
 
+/// The widths of the branch navigator and the commit detail pane: the dragged
+/// widths, kept clear of limits that would squeeze the list.
+fn pane_widths(
+    width: f32,
+    show_branches: bool,
+    show_detail: bool,
+    app: &GitPanelState,
+) -> (f32, f32) {
+    let spare = (width - LIST_MIN_W).max(0.0);
+    let detail = if show_detail {
+        app.ui
+            .history_detail_width
+            .unwrap_or(history_detail::WIDTH)
+            .clamp(DETAIL_MIN_PANE_W, DETAIL_MAX_PANE_W)
+    } else {
+        0.0
+    };
+    let branches = if show_branches {
+        app.ui
+            .history_branches_width
+            .unwrap_or(history_branches::WIDTH)
+            .clamp(BRANCHES_MIN_PANE_W, BRANCHES_MAX_PANE_W)
+    } else {
+        0.0
+    };
+    let detail = detail.min((spare - branches).max(0.0));
+    (branches.min((spare - detail).max(0.0)), detail)
+}
+
+/// The scrolling list's area: history sits between its side panes, under the
+/// column header.
+fn list_area(body: UiRect, history_tab: bool, columns: bool, left: f32, right: f32) -> UiRect {
+    if history_tab {
+        UiRect::new(
+            left,
+            body.top + if columns { COLUMNS_H } else { 0.0 },
+            right,
+            body.bottom,
+        )
+    } else {
+        body
+    }
+}
+
+type HoverTargets = Vec<(UiRect, GitHover)>;
+
+/// Everything the list rows of the panel body read.
+struct BodyRows<'a> {
+    rect: UiRect,
+    rows_top: f32,
+    view_top: f32,
+    view_bottom: f32,
+    app: &'a GitPanelState,
+    state: &'a Binding,
+    store: &'a Snapshot,
+    repository: &'a RepositorySnapshot,
+    /// No repository operation is running.
+    idle: bool,
+}
+
+impl BodyRows<'_> {
+    fn hovered(&self, hover: &GitHover) -> bool {
+        self.app.ui.hover.as_ref() == Some(hover)
+    }
+
+    fn row_rect(&self, index: usize, height: f32) -> UiRect {
+        let top = self.rows_top + index as f32 * height;
+        UiRect::new(self.rect.left, top, self.rect.right, top + height)
+    }
+
+    /// The rows of one tab, with the rows the pointer can hover.
+    fn tab(
+        &self,
+        panel_tab: u8,
+        body: UiRect,
+        commit_rows: &[HistoryRow],
+        columns: bool,
+        editor_focus: &UiFocusHandle,
+    ) -> (Vec<Element>, HoverTargets) {
+        let (mut content, mut targets) = (Vec::new(), Vec::new());
+        match panel_tab {
+            STASHES => self.stashes(&mut content, &mut targets),
+            WORKTREES => self.worktrees(&mut content, &mut targets),
+            TAGS => self.tags(&mut content, &mut targets),
+            _ => self.history(
+                body,
+                commit_rows,
+                columns,
+                editor_focus,
+                &mut content,
+                &mut targets,
+            ),
+        }
+        (content, targets)
+    }
+
+    fn stashes(&self, content: &mut Vec<Element>, targets: &mut HoverTargets) {
+        let stashes = &self.repository.stashes;
+        if stashes.is_empty() {
+            content.push(empty_row(self.rows_top, self.rect, "No stashes."));
+        }
+        for index in visible_rows(
+            self.rows_top,
+            self.view_top,
+            self.view_bottom,
+            stashes.len(),
+        ) {
+            let stash = &stashes[index];
+            let row_rect = self.row_rect(index, ROW_H);
+            let hover = GitHover::Stash(stash.oid.clone());
+            let hovered = self.hovered(&hover);
+            targets.push((row_rect, hover));
+            content.push(stash_row(
+                row_rect,
+                stash,
+                hovered,
+                self.state.clone(),
+                self.store.clone(),
+            ));
+        }
+    }
+
+    fn worktrees(&self, content: &mut Vec<Element>, targets: &mut HoverTargets) {
+        let worktrees = &self.repository.worktrees;
+        for index in visible_worktree_rows(
+            self.rows_top,
+            self.view_top,
+            self.view_bottom,
+            worktrees.len(),
+        ) {
+            let worktree = &worktrees[index];
+            let row_rect = self.row_rect(index, ROW_H * 2.0);
+            let hover = GitHover::Worktree(worktree.path.clone());
+            let hovered = self.hovered(&hover);
+            targets.push((row_rect, hover));
+            content.push(worktree_row(
+                row_rect,
+                worktree,
+                self.repository,
+                index == 0,
+                hovered,
+                self.idle,
+                self.state.clone(),
+                self.store.clone(),
+            ));
+        }
+    }
+
+    fn tags(&self, content: &mut Vec<Element>, targets: &mut HoverTargets) {
+        let tags = &self.repository.tags;
+        if tags.is_empty() {
+            content.push(empty_row(self.rows_top, self.rect, "No tags yet."));
+        }
+        for index in visible_rows(self.rows_top, self.view_top, self.view_bottom, tags.len()) {
+            let tag = &tags[index];
+            let row_rect = self.row_rect(index, ROW_H);
+            let hover = GitHover::Tag(tag.name.clone());
+            let hovered = self.hovered(&hover);
+            targets.push((row_rect, hover));
+            content.push(tag_row(
+                row_rect,
+                tag,
+                hovered,
+                &self.repository.worktree_root,
+                self.state,
+            ));
+        }
+    }
+
+    fn history(
+        &self,
+        body: UiRect,
+        commit_rows: &[HistoryRow],
+        columns: bool,
+        editor_focus: &UiFocusHandle,
+        content: &mut Vec<Element>,
+        targets: &mut HoverTargets,
+    ) {
+        let graph = crate::ui::git::history_graph::Graph::new(commit_rows);
+        for index in visible_rows(
+            self.rows_top,
+            self.view_top,
+            self.view_bottom,
+            commit_rows.len(),
+        ) {
+            let top = self.rows_top + index as f32 * ROW_H;
+            let row_rect = UiRect::new(body.left, top, body.right, top + ROW_H);
+            let row = &commit_rows[index];
+            let hover = match row {
+                HistoryRow::Commit(commit, _) => Some(GitHover::Commit(commit.oid.clone())),
+                HistoryRow::File { oid, path, .. } => {
+                    Some(GitHover::CommitFile(oid.clone(), path.clone()))
+                }
+                HistoryRow::Message(_) => None,
+            };
+            let hovered = hover.is_some() && self.app.ui.hover == hover;
+            if let Some(hover) = hover {
+                targets.push((row_rect, hover));
+            }
+            content.push(history_row(
+                row_rect,
+                row,
+                hovered,
+                columns,
+                graph.render(index, row_rect, row, hovered),
+                &self.repository.worktree_root,
+                self.state,
+                editor_focus,
+            ));
+        }
+    }
+}
+
+/// The parts of the body that scroll on their own, for the scrollbar that shows.
+struct BodyRegions {
+    body: UiRect,
+    navigator: Option<UiRect>,
+    files: Option<UiRect>,
+    summary: Option<UiRect>,
+}
+
+impl BodyRegions {
+    fn at(&self, point: lgui::core::Point) -> Option<ScrollRegion> {
+        if self.body.contains(point) {
+            Some(ScrollRegion::Details)
+        } else if self.navigator.is_some_and(|rect| rect.contains(point)) {
+            Some(ScrollRegion::Navigator)
+        } else if self.files.is_some_and(|rect| rect.contains(point)) {
+            Some(ScrollRegion::CommitFiles)
+        } else if self.summary.is_some_and(|rect| rect.contains(point)) {
+            Some(ScrollRegion::CommitSummary)
+        } else {
+            None
+        }
+    }
+}
+
+/// One hit test per move finds the hovered row, as in Source Control.
+fn track_body_hover(
+    root: Element,
+    state: Binding,
+    worktree_root: std::path::PathBuf,
+    regions: BodyRegions,
+    scroll: f32,
+    hover_targets: HoverTargets,
+) -> Element {
+    root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
+        let UiEventPayload::PointerMove { pointer } = payload else {
+            return;
+        };
+        let point = pointer.point;
+        let target = if regions.body.contains(point) {
+            hover_targets.iter().find_map(|(rect, hover)| {
+                let visible = UiRect::new(
+                    rect.left,
+                    rect.top - scroll,
+                    rect.right,
+                    rect.bottom - scroll,
+                );
+                visible.contains(point).then_some((visible, hover))
+            })
+        } else {
+            None
+        };
+        let next = target.as_ref().map(|(_, hover)| (*hover).clone());
+        let region = regions.at(point);
+        let mut entered = false;
+        state.try_update(|app| {
+            let changed = app.ui.hover != next;
+            if changed {
+                entered = true;
+                app.ui.clear_hover_cards();
+            }
+            app.ui.hover = next;
+            let region_changed = app.ui.scroll_hover != region;
+            app.ui.scroll_hover = region;
+            changed || region_changed
+        });
+        if entered && let Some((anchor, hover)) = target {
+            // The card is drawn in the window, not in this panel's space.
+            let anchor = cx.window_rect(anchor);
+            match hover {
+                GitHover::Commit(oid) => {
+                    state.dispatch(Command::HoverCommit {
+                        root: worktree_root.clone(),
+                        oid: oid.clone(),
+                        anchor,
+                    });
+                }
+                GitHover::Tag(name) => {
+                    state.dispatch(Command::HoverTag {
+                        root: worktree_root.clone(),
+                        name: name.clone(),
+                        anchor,
+                    });
+                }
+                _ => {}
+            }
+        }
+    })
+}
+
+/// The body's surface, ending on the same pixel as its separators.
+fn body_surface(rect: UiRect) -> Element {
+    Element::new(move |cx| {
+        let scale = cx.context.scale();
+        let painted = scale.logical_rect(scale.physical_rect(rect));
+        UiElement::panel(cx.id, painted, VisualStyle::filled(theme::c().sidebar))
+            .hit_rect(rect)
+            .children(cx.children)
+    })
+    .key("git-panel-content")
+}
+
+fn no_repository_message(body: UiRect) -> Element {
+    text(
+        UiRect::new(
+            body.left + 14.0,
+            body.top + 10.0,
+            body.right - 14.0,
+            body.top + 10.0 + ROW_H,
+        ),
+        "Open a Git repository to browse its history.",
+        theme::mono(theme::c().text_ghost, theme::SMALL),
+    )
+    .into()
+}
+
 fn render_body(
     rect: UiRect,
     panel_tab: u8,
@@ -258,207 +621,41 @@ fn render_body(
     let app = state.get();
     let git = store.get();
     let body = rect;
-    let mut root = Element::new(move |cx| {
-        let scale = cx.context.scale();
-        let painted = scale.logical_rect(scale.physical_rect(rect));
-        UiElement::panel(cx.id, painted, VisualStyle::filled(theme::c().sidebar))
-            .hit_rect(rect)
-            .children(cx.children)
-    })
-    .key("git-panel-content");
+    let mut root = body_surface(rect);
     let Some(repository) = git.active() else {
-        return root.child(text(
-            UiRect::new(
-                body.left + 14.0,
-                body.top + 10.0,
-                body.right - 14.0,
-                body.top + 10.0 + ROW_H,
-            ),
-            "Open a Git repository to browse its history.",
-            theme::mono(theme::c().text_ghost, theme::SMALL),
-        ));
+        return root.child(no_repository_message(body));
     };
 
-    let history = app
-        .model
-        .history()
-        .filter(|history| history.repository == repository.worktree_root);
     let history_tab = panel_tab == HISTORY;
-    let mut commit_rows = if history_tab {
-        history_rows_matching(
-            history,
-            app.model.history_commit(),
-            app.ui.history_query.text(),
-            app.model.history_path().is_some() || !app.ui.history_query.text().trim().is_empty(),
-        )
-    } else {
-        Vec::new()
-    };
-    // The detail pane lists a selected commit's files, so the list keeps commits only.
     let panel_body = body;
     let show_detail = history_tab && body.width() >= DETAIL_MIN_W;
-    let selected = commit_rows.iter().find_map(|row| match row {
-        HistoryRow::Commit(commit, true) => Some(commit.clone()),
-        _ => None,
-    });
-    if show_detail
-        && commit_rows
-            .iter()
-            .any(|row| matches!(row, HistoryRow::Commit(..)))
-    {
-        commit_rows.retain(|row| matches!(row, HistoryRow::Commit(..)));
-    }
-    let branches = app
-        .ui
-        .history_branches
-        .as_ref()
-        .filter(|(root, _)| *root == repository.worktree_root)
-        .map(|(_, branches)| branches.as_slice())
-        .filter(|branches| !branches.is_empty());
+    let (commit_rows, selected) = history_list_rows(&app, repository, history_tab, show_detail);
+    let branches = known_branches(&app, repository);
     let show_branches = history_tab && body.width() >= BRANCHES_MIN_W && branches.is_some();
-    // The dragged widths, kept clear of limits that would squeeze the list.
-    let spare = (body.width() - LIST_MIN_W).max(0.0);
-    let mut detail_w = if show_detail {
-        app.ui
-            .history_detail_width
-            .unwrap_or(history_detail::WIDTH)
-            .clamp(DETAIL_MIN_PANE_W, DETAIL_MAX_PANE_W)
-    } else {
-        0.0
-    };
-    let mut branches_w = if show_branches {
-        app.ui
-            .history_branches_width
-            .unwrap_or(history_branches::WIDTH)
-            .clamp(BRANCHES_MIN_PANE_W, BRANCHES_MAX_PANE_W)
-    } else {
-        0.0
-    };
-    detail_w = detail_w.min((spare - branches_w).max(0.0));
-    branches_w = branches_w.min((spare - detail_w).max(0.0));
+    let (branches_w, detail_w) = pane_widths(body.width(), show_branches, show_detail, &app);
     let list_left = body.left + branches_w;
     let list_right = body.right - detail_w;
     let columns = history_tab && list_right - list_left >= COLUMNS_MIN_W;
-    let body = if history_tab {
-        UiRect::new(
-            list_left,
-            body.top + if columns { COLUMNS_H } else { 0.0 },
-            list_right,
-            body.bottom,
-        )
-    } else {
-        body
-    };
-    let row_count = match panel_tab {
-        STASHES => repository.stashes.len().max(1),
-        TAGS => repository.tags.len().max(1),
-        WORKTREES => repository.worktrees.len() * 2,
-        _ => commit_rows.len(),
-    };
+    let body = list_area(body, history_tab, columns, list_left, list_right);
     let rows_top = body.top + 4.0;
+    let row_count = tab_row_count(panel_tab, repository, commit_rows.len());
     let content_bottom = rows_top + row_count as f32 * ROW_H + 2.0;
     let max_scroll = (content_bottom - body.bottom).max(0.0);
     let scroll = app.ui.details_scroll.clamp(0.0, max_scroll);
-    let (view_top, view_bottom) = (body.top + scroll, body.bottom + scroll);
 
-    let mut content = Vec::new();
-    let mut hover_targets = Vec::new();
-    match panel_tab {
-        STASHES => {
-            let count = repository.stashes.len();
-            if count == 0 {
-                content.push(empty_row(rows_top, rect, "No stashes."));
-            }
-            for index in visible_rows(rows_top, view_top, view_bottom, count) {
-                let stash = &repository.stashes[index];
-                let top = rows_top + index as f32 * ROW_H;
-                let row_rect = UiRect::new(rect.left, top, rect.right, top + ROW_H);
-                let hover = GitHover::Stash(stash.oid.clone());
-                let hovered = app.ui.hover.as_ref() == Some(&hover);
-                hover_targets.push((row_rect, hover));
-                content.push(stash_row(
-                    row_rect,
-                    stash,
-                    hovered,
-                    state.clone(),
-                    store.clone(),
-                ));
-            }
-        }
-        WORKTREES => {
-            let count = repository.worktrees.len();
-            for index in visible_worktree_rows(rows_top, view_top, view_bottom, count) {
-                let worktree = &repository.worktrees[index];
-                let top = rows_top + index as f32 * ROW_H * 2.0;
-                let row_rect = UiRect::new(rect.left, top, rect.right, top + ROW_H * 2.0);
-                let hover = GitHover::Worktree(worktree.path.clone());
-                let hovered = app.ui.hover.as_ref() == Some(&hover);
-                hover_targets.push((row_rect, hover));
-                content.push(worktree_row(
-                    row_rect,
-                    worktree,
-                    repository,
-                    index == 0,
-                    hovered,
-                    git.operation.is_none(),
-                    state.clone(),
-                    store.clone(),
-                ));
-            }
-        }
-        TAGS => {
-            let count = repository.tags.len();
-            if count == 0 {
-                content.push(empty_row(rows_top, rect, "No tags yet."));
-            }
-            for index in visible_rows(rows_top, view_top, view_bottom, count) {
-                let tag = &repository.tags[index];
-                let top = rows_top + index as f32 * ROW_H;
-                let row_rect = UiRect::new(rect.left, top, rect.right, top + ROW_H);
-                let hover = GitHover::Tag(tag.name.clone());
-                let hovered = app.ui.hover.as_ref() == Some(&hover);
-                hover_targets.push((row_rect, hover));
-                content.push(tag_row(
-                    row_rect,
-                    tag,
-                    hovered,
-                    &repository.worktree_root,
-                    &state,
-                ));
-            }
-        }
-        _ => {
-            let graph = crate::ui::git::history_graph::Graph::new(&commit_rows);
-            for index in visible_rows(rows_top, view_top, view_bottom, commit_rows.len()) {
-                let top = rows_top + index as f32 * ROW_H;
-                let row_rect = UiRect::new(body.left, top, body.right, top + ROW_H);
-                let row = &commit_rows[index];
-                let hover = match row {
-                    HistoryRow::Commit(commit, _) => Some(GitHover::Commit(commit.oid.clone())),
-                    HistoryRow::File { oid, path, .. } => {
-                        Some(GitHover::CommitFile(oid.clone(), path.clone()))
-                    }
-                    HistoryRow::Message(_) => None,
-                };
-                let hovered = hover.is_some() && app.ui.hover == hover;
-                if let Some(hover) = hover {
-                    hover_targets.push((row_rect, hover));
-                }
-                content.push(history_row(
-                    row_rect,
-                    row,
-                    hovered,
-                    columns,
-                    graph.render(index, row_rect, row, hovered),
-                    &repository.worktree_root,
-                    &state,
-                    &editor_focus,
-                ));
-            }
-        }
-    }
+    let rows = BodyRows {
+        rect,
+        rows_top,
+        view_top: body.top + scroll,
+        view_bottom: body.bottom + scroll,
+        app: &app,
+        state: &state,
+        store: &store,
+        repository,
+        idle: git.operation.is_none(),
+    };
+    let (content, hover_targets) = rows.tab(panel_tab, body, &commit_rows, columns, &editor_focus);
 
-    // Only the scrollable region under the pointer shows its scrollbar.
     let stash = app
         .ui
         .history_stash
@@ -468,87 +665,27 @@ fn render_body(
         .map(Subject::Stash)
         .or(selected.as_ref().map(Subject::Commit));
     let detail_details = detail_subject.and_then(|subject| app.model.commit_detail(subject.oid()));
-    let detail_rect = UiRect::new(list_right, panel_body.top, rect.right, rect.bottom);
-    let detail_files = detail_subject
-        .filter(|_| show_detail)
-        .map(|_| history_detail::files_rect(detail_rect, app.ui.history_summary_height));
-    let detail_summary = detail_subject
-        .filter(|_| show_detail)
-        .map(|_| history_detail::summary_rect(detail_rect, app.ui.history_summary_height));
-    let navigator_body = show_branches.then(|| {
-        history_branches::body_rect(UiRect::new(
-            panel_body.left,
-            panel_body.top,
-            list_left,
-            panel_body.bottom,
-        ))
-    });
-    // One hit test per move finds the hovered row, as in Source Control.
-    let hover_state = state.clone();
-    let hover_root = repository.worktree_root.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
-        if let UiEventPayload::PointerMove { pointer } = payload {
-            let point = pointer.point;
-            let target = if body.contains(point) {
-                hover_targets.iter().find_map(|(rect, hover)| {
-                    let visible = UiRect::new(
-                        rect.left,
-                        rect.top - scroll,
-                        rect.right,
-                        rect.bottom - scroll,
-                    );
-                    visible.contains(point).then_some((visible, hover))
-                })
-            } else {
-                None
-            };
-            let next = target.as_ref().map(|(_, hover)| (*hover).clone());
-            let region = if body.contains(point) {
-                Some(ScrollRegion::Details)
-            } else if navigator_body.is_some_and(|rect| rect.contains(point)) {
-                Some(ScrollRegion::Navigator)
-            } else if detail_files.is_some_and(|rect| rect.contains(point)) {
-                Some(ScrollRegion::CommitFiles)
-            } else if detail_summary.is_some_and(|rect| rect.contains(point)) {
-                Some(ScrollRegion::CommitSummary)
-            } else {
-                None
-            };
-            let mut entered = false;
-            hover_state.try_update(|app| {
-                let changed = app.ui.hover != next;
-                if changed {
-                    entered = true;
-                    app.ui.clear_hover_cards();
-                }
-                app.ui.hover = next;
-                let region_changed = app.ui.scroll_hover != region;
-                app.ui.scroll_hover = region;
-                changed || region_changed
-            });
-            if entered && let Some((anchor, hover)) = target {
-                // The card is drawn in the window, not in this panel's space.
-                let anchor = cx.window_rect(anchor);
-                match hover {
-                    GitHover::Commit(oid) => {
-                        hover_state.dispatch(Command::HoverCommit {
-                            root: hover_root.clone(),
-                            oid: oid.clone(),
-                            anchor,
-                        });
-                    }
-                    GitHover::Tag(name) => {
-                        hover_state.dispatch(Command::HoverTag {
-                            root: hover_root.clone(),
-                            name: name.clone(),
-                            anchor,
-                        });
-                    }
-                    _ => {}
-                }
-            }
-        }
-    });
+    let side = SidePanes {
+        panel_body,
+        list_left,
+        list_right,
+        detail_rect: UiRect::new(list_right, panel_body.top, rect.right, rect.bottom),
+        show_branches,
+        show_detail,
+        app: &app,
+        repository,
+        state: &state,
+        store: &store,
+        editor_focus: &editor_focus,
+    };
+    root = track_body_hover(
+        root,
+        state.clone(),
+        repository.worktree_root.clone(),
+        side.scroll_regions(body, detail_subject.is_some()),
+        scroll,
+        hover_targets,
+    );
     if columns {
         root = root.child(columns_header(UiRect::new(
             body.left,
@@ -566,68 +703,173 @@ fn render_body(
         state.clone(),
         ScrollRegion::Details,
     ));
-    if let Some(branches) = branches.filter(|_| show_branches) {
-        let scope = app
-            .ui
-            .history_scope
-            .as_ref()
-            .filter(|(root, _)| *root == repository.worktree_root)
-            .map(|(_, name)| name.as_str());
-        root = root.child(history_branches::render(
-            UiRect::new(
-                panel_body.left,
-                panel_body.top,
-                list_left,
-                panel_body.bottom,
-            ),
-            repository,
-            branches,
-            scope,
-            app.ui.history_stash.as_deref(),
-            selected
+    side.add(
+        root,
+        branches,
+        selected.as_ref(),
+        detail_subject,
+        detail_details,
+    )
+}
+
+/// The branches the navigator lists, when they belong to this repository.
+fn known_branches<'a>(
+    app: &'a GitPanelState,
+    repository: &RepositorySnapshot,
+) -> Option<&'a [crate::features::git::BranchInfo]> {
+    app.ui
+        .history_branches
+        .as_ref()
+        .filter(|(root, _)| *root == repository.worktree_root)
+        .map(|(_, branches)| branches.as_slice())
+        .filter(|branches| !branches.is_empty())
+}
+
+/// How many ROW_H rows a tab's list fills; empty tabs show one message row.
+fn tab_row_count(panel_tab: u8, repository: &RepositorySnapshot, commits: usize) -> usize {
+    match panel_tab {
+        STASHES => repository.stashes.len().max(1),
+        TAGS => repository.tags.len().max(1),
+        WORKTREES => repository.worktrees.len() * 2,
+        _ => commits,
+    }
+}
+
+/// The rows of the history list, and the commit that is open. The detail pane
+/// lists an open commit's files, so beside it the list keeps commits only.
+fn history_list_rows(
+    app: &GitPanelState,
+    repository: &RepositorySnapshot,
+    history_tab: bool,
+    show_detail: bool,
+) -> (Vec<HistoryRow>, Option<CommitSummary>) {
+    let history = app
+        .model
+        .history()
+        .filter(|history| history.repository == repository.worktree_root);
+    let mut rows = if history_tab {
+        history_rows_matching(
+            history,
+            app.model.history_commit(),
+            app.ui.history_query.text(),
+            app.model.history_path().is_some() || !app.ui.history_query.text().trim().is_empty(),
+        )
+    } else {
+        Vec::new()
+    };
+    let selected = rows.iter().find_map(|row| match row {
+        HistoryRow::Commit(commit, true) => Some(commit.clone()),
+        _ => None,
+    });
+    if show_detail && rows.iter().any(|row| matches!(row, HistoryRow::Commit(..))) {
+        rows.retain(|row| matches!(row, HistoryRow::Commit(..)));
+    }
+    (rows, selected)
+}
+
+/// The branch navigator and commit detail beside the history list, with the
+/// handles that resize them.
+struct SidePanes<'a> {
+    panel_body: UiRect,
+    list_left: f32,
+    list_right: f32,
+    detail_rect: UiRect,
+    show_branches: bool,
+    show_detail: bool,
+    app: &'a GitPanelState,
+    repository: &'a RepositorySnapshot,
+    state: &'a Binding,
+    store: &'a Snapshot,
+    editor_focus: &'a UiFocusHandle,
+}
+
+impl SidePanes<'_> {
+    /// The parts of the body that scroll on their own, for the scrollbar that shows.
+    fn scroll_regions(&self, body: UiRect, has_subject: bool) -> BodyRegions {
+        let height = self.app.ui.history_summary_height;
+        let detail = (has_subject && self.show_detail).then_some(self.detail_rect);
+        BodyRegions {
+            body,
+            navigator: self.show_branches.then(|| {
+                history_branches::body_rect(UiRect::new(
+                    self.panel_body.left,
+                    self.panel_body.top,
+                    self.list_left,
+                    self.panel_body.bottom,
+                ))
+            }),
+            files: detail.map(|rect| history_detail::files_rect(rect, height)),
+            summary: detail.map(|rect| history_detail::summary_rect(rect, height)),
+        }
+    }
+
+    fn add(
+        &self,
+        mut root: Element,
+        branches: Option<&[crate::features::git::BranchInfo]>,
+        selected: Option<&CommitSummary>,
+        detail_subject: Option<Subject<'_>>,
+        detail_details: Option<&Result<crate::features::git::CommitDetails, String>>,
+    ) -> Element {
+        let (app, repository) = (self.app, self.repository);
+        if let Some(branches) = branches.filter(|_| self.show_branches) {
+            let scope = app
+                .ui
+                .history_scope
                 .as_ref()
-                .map(|commit| commit.oid.as_str())
-                .or(repository.head_oid.as_deref()),
-            app.ui.history_nav,
-            &app.ui.history_collapsed,
-            app.ui.history_branch_scroll,
-            &state,
-            &store,
-        ));
+                .filter(|(root, _)| *root == repository.worktree_root)
+                .map(|(_, name)| name.as_str());
+            root = root.child(history_branches::render(
+                UiRect::new(
+                    self.panel_body.left,
+                    self.panel_body.top,
+                    self.list_left,
+                    self.panel_body.bottom,
+                ),
+                repository,
+                branches,
+                scope,
+                app.ui.history_stash.as_deref(),
+                selected
+                    .map(|commit| commit.oid.as_str())
+                    .or(repository.head_oid.as_deref()),
+                app.ui.history_nav,
+                &app.ui.history_collapsed,
+                app.ui.history_branch_scroll,
+                self.state,
+                self.store,
+            ));
+        }
+        if self.show_detail {
+            let files = app.model.history_commit().map(|expanded| &expanded.files);
+            let none = None;
+            root = root.child(history_detail::render(
+                self.detail_rect,
+                detail_subject.map(|subject| (subject, files.unwrap_or(&none))),
+                detail_details,
+                &repository.worktree_root,
+                self.state,
+                self.editor_focus,
+                app.ui.history_files_scroll,
+                &app.ui.history_collapsed,
+            ));
+        }
+        for (shown, pane, x) in [
+            (self.show_branches, HistoryPane::Branches, self.list_left),
+            (self.show_detail, HistoryPane::Detail, self.list_right),
+        ] {
+            if shown {
+                root = root.child(pane_handle(
+                    pane,
+                    x,
+                    self.panel_body,
+                    app.ui.history_pane_resize,
+                    self.state.clone(),
+                ));
+            }
+        }
+        root
     }
-    if show_detail {
-        let files = app.model.history_commit().map(|expanded| &expanded.files);
-        let none = None;
-        root = root.child(history_detail::render(
-            detail_rect,
-            detail_subject.map(|subject| (subject, files.unwrap_or(&none))),
-            detail_details,
-            &repository.worktree_root,
-            &state,
-            &editor_focus,
-            app.ui.history_files_scroll,
-            &app.ui.history_collapsed,
-        ));
-    }
-    if show_branches {
-        root = root.child(pane_handle(
-            HistoryPane::Branches,
-            list_left,
-            panel_body,
-            app.ui.history_pane_resize,
-            state.clone(),
-        ));
-    }
-    if show_detail {
-        root = root.child(pane_handle(
-            HistoryPane::Detail,
-            list_right,
-            panel_body,
-            app.ui.history_pane_resize,
-            state.clone(),
-        ));
-    }
-    root
 }
 
 /// A vertical strip on a history pane's edge that drags its width.
@@ -955,11 +1197,7 @@ pub fn history_toolbar(
     store: Snapshot,
     focus: UiFocusHandle,
 ) -> Element {
-    use crate::ui::components::input::{AccessInputOptions, InputBinding, InputStyle};
-    use crate::ui::components::text::SingleLineText;
     use crate::ui::tabs::measure_sans as measure;
-    use lgui::core::UiId;
-    use std::sync::Arc;
 
     let app = state.get();
     let active_file = state.frame().active_file.filter(|path| {
@@ -969,62 +1207,13 @@ pub fn history_toolbar(
             .is_some_and(|repository| path.starts_with(&repository.worktree_root))
     });
     let file_scope = app.ui.history_file_scope && active_file.is_some();
-    let commits = app
-        .model
-        .history()
-        .and_then(|history| history.commits.as_ref().ok());
-    let shown = commits.map_or(0, |commits| {
-        commits
-            .iter()
-            .filter(|commit| {
-                crate::ui::git::panel::commit_matches(commit, app.ui.history_query.text().trim())
-            })
-            .count()
-    });
-    let count = if commits.is_none() {
-        String::new()
-    } else {
-        let more = if app.model.history_can_load_more() {
-            "+"
-        } else {
-            ""
-        };
-        format!(
-            "{shown}{more} {}",
-            if shown == 1 && more.is_empty() {
-                "commit"
-            } else {
-                "commits"
-            }
-        )
-    };
-
+    let count = history_count_label(&app);
     let size = theme::UI_SIZE;
     let height = 22.0;
     let top = rect.top + (rect.height() - height) / 2.0;
-    let file_label = active_file
-        .as_ref()
-        .and_then(|path| path.file_name())
-        .map(|name| {
-            let name = name.to_string_lossy();
-            let clipped = name.chars().take(18).collect::<String>();
-            if clipped.len() < name.len() {
-                format!("File · {clipped}…")
-            } else {
-                format!("File · {name}")
-            }
-        })
-        .unwrap_or_else(|| "File".to_owned());
-    let label_width = |label: &str| {
-        SingleLineText::new(
-            label.to_owned(),
-            UiRect::new(0.0, 0.0, 10_000.0, size),
-            theme::sans(theme::c().text, size),
-        )
-        .width()
-    };
-    let branch_w = label_width("Branch") + 20.0;
-    let file_w = label_width(&file_label) + 20.0;
+    let file_label = scope_file_label(active_file.as_deref());
+    let branch_w = scope_label_width("Branch", size) + 20.0;
+    let file_w = scope_label_width(&file_label, size) + 20.0;
     let track = UiRect::new(
         rect.left,
         top,
@@ -1062,36 +1251,14 @@ pub fn history_toolbar(
     ] {
         let slot = UiRect::new(left, track.top + 2.0, left + width, track.bottom - 2.0);
         left = slot.right + 2.0;
-        let mut semantics = Semantics::new(SemanticRole::Button).name(label.clone());
-        semantics.state.selected = active;
-        semantics.state.disabled = !enabled;
-        let color = if !enabled {
-            theme::c().text_ghost
-        } else if active {
-            theme::c().text
-        } else {
-            theme::c().text_muted
+        let scope = ScopeButton {
+            id,
+            label,
+            active,
+            enabled,
+            to_file,
         };
-        let style = if active {
-            VisualStyle::filled(theme::c().surface).radius(3.0)
-        } else {
-            VisualStyle::default()
-        };
-        let click = state.clone();
-        let mut button = panel(slot, style).key(id).semantics(semantics);
-        if enabled {
-            button = button
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || {
-                    click.update(|app| {
-                        app.ui.history_file_scope = to_file;
-                        app.ui.details_scroll = 0.0;
-                    });
-                });
-        }
-        let label_rect = UiRect::new(slot.left + 10.0, slot.top, slot.right, slot.bottom);
-        root = root.child(button.child(text(label_rect, label, theme::sans(color, size))));
+        root = root.child(scope.render(slot, size, &state));
     }
 
     let count_w = if count.is_empty() {
@@ -1103,68 +1270,9 @@ pub fn history_toolbar(
     let input_right = (input_left + 240.0).min(rect.right - count_w - 8.0);
     if input_right - input_left >= 80.0 {
         let field = UiRect::new(input_left, top, input_right, top + height);
-        let searching = app.ui.history_query.focused;
-        let reset = state.clone();
-        let box_ = theme::bordered(
-            field,
-            theme::c().bg,
-            if searching {
-                theme::c().accent
-            } else {
-                theme::c().border
-            },
-            4.0,
-            1.0,
-        )
-        .child(crate::ui::drawer::drawer_icon(
-            "history-search-icon",
-            "search",
-            UiRect::new(
-                field.left + 6.0,
-                field.top + 4.0,
-                field.left + 20.0,
-                field.bottom - 4.0,
-            ),
-            theme::c().text_ghost,
-        ));
-        root = root
-            .child(box_)
-            .child(crate::ui::components::input::render_access(
-                UiRect::new(
-                    field.left + 20.0,
-                    field.top,
-                    field.right - 2.0,
-                    field.bottom,
-                ),
-                UiId::new(HISTORY_QUERY_ID),
-                focus,
-                InputBinding::new_access(
-                    state.panel.clone(),
-                    |app| &app.ui.history_query,
-                    |app| {
-                        app.ui.details_scroll = 0.0;
-                        &mut app.ui.history_query
-                    },
-                ),
-                AccessInputOptions {
-                    label: "Search commits",
-                    placeholder: "Search commits, authors, hashes…",
-                    style: InputStyle {
-                        text: theme::sans(theme::c().text, 12.0),
-                        placeholder: theme::sans(theme::c().text_ghost, 12.0),
-                        caret: theme::c().text,
-                        selection: theme::c().accent,
-                    },
-                    on_submit: None,
-                    on_cancel: Some(Arc::new(move || {
-                        reset.update(|app| {
-                            app.ui.history_query.clear();
-                            app.ui.details_scroll = 0.0;
-                        })
-                    })),
-                    on_blur: None,
-                },
-            ));
+        for element in history_search_field(field, &app, &state, focus) {
+            root = root.child(element);
+        }
         if count_w > 0.0 {
             root = root.child(text(
                 UiRect::new(field.right + 8.0, rect.top, rect.right, rect.bottom),
@@ -1174,4 +1282,176 @@ pub fn history_toolbar(
         }
     }
     root
+}
+
+fn scope_label_width(label: &str, size: f32) -> f32 {
+    crate::ui::components::text::SingleLineText::new(
+        label.to_owned(),
+        UiRect::new(0.0, 0.0, 10_000.0, size),
+        theme::sans(theme::c().text, size),
+    )
+    .width()
+}
+
+/// "12+ commits": how many commits match, and whether more can load.
+fn history_count_label(app: &GitPanelState) -> String {
+    let Some(commits) = app
+        .model
+        .history()
+        .and_then(|history| history.commits.as_ref().ok())
+    else {
+        return String::new();
+    };
+    let shown = commits
+        .iter()
+        .filter(|commit| {
+            crate::ui::git::panel::commit_matches(commit, app.ui.history_query.text().trim())
+        })
+        .count();
+    let more = if app.model.history_can_load_more() {
+        "+"
+    } else {
+        ""
+    };
+    format!(
+        "{shown}{more} {}",
+        if shown == 1 && more.is_empty() {
+            "commit"
+        } else {
+            "commits"
+        }
+    )
+}
+
+/// The file scope button's label, with a long name clipped.
+fn scope_file_label(active_file: Option<&std::path::Path>) -> String {
+    active_file
+        .and_then(|path| path.file_name())
+        .map(|name| {
+            let name = name.to_string_lossy();
+            let clipped = name.chars().take(18).collect::<String>();
+            if clipped.len() < name.len() {
+                format!("File · {clipped}…")
+            } else {
+                format!("File · {name}")
+            }
+        })
+        .unwrap_or_else(|| "File".to_owned())
+}
+
+/// One half of the Branch / File scope switch.
+struct ScopeButton {
+    id: &'static str,
+    label: String,
+    active: bool,
+    enabled: bool,
+    to_file: bool,
+}
+
+impl ScopeButton {
+    fn render(self, slot: UiRect, size: f32, state: &Binding) -> Element {
+        let mut semantics = Semantics::new(SemanticRole::Button).name(self.label.clone());
+        semantics.state.selected = self.active;
+        semantics.state.disabled = !self.enabled;
+        let color = if !self.enabled {
+            theme::c().text_ghost
+        } else if self.active {
+            theme::c().text
+        } else {
+            theme::c().text_muted
+        };
+        let style = if self.active {
+            VisualStyle::filled(theme::c().surface).radius(3.0)
+        } else {
+            VisualStyle::default()
+        };
+        let click = state.clone();
+        let to_file = self.to_file;
+        let mut button = panel(slot, style).key(self.id).semantics(semantics);
+        if self.enabled {
+            button = button
+                .event_policy(EventPolicy::INTERACTIVE)
+                .cursor(CursorIcon::Pointer)
+                .on_click(move || {
+                    click.update(|app| {
+                        app.ui.history_file_scope = to_file;
+                        app.ui.details_scroll = 0.0;
+                    });
+                });
+        }
+        let label_rect = UiRect::new(slot.left + 10.0, slot.top, slot.right, slot.bottom);
+        button
+            .child(text(label_rect, self.label, theme::sans(color, size)))
+            .into()
+    }
+}
+
+/// The commit search box: icon, input and its reset on Escape.
+fn history_search_field(
+    field: UiRect,
+    app: &GitPanelState,
+    state: &Binding,
+    focus: UiFocusHandle,
+) -> [Element; 2] {
+    use crate::ui::components::input::{AccessInputOptions, InputBinding, InputStyle};
+    use lgui::core::UiId;
+    use std::sync::Arc;
+
+    let reset = state.clone();
+    let border = if app.ui.history_query.focused {
+        theme::c().accent
+    } else {
+        theme::c().border
+    };
+    [
+        theme::bordered(field, theme::c().bg, border, 4.0, 1.0).child(
+            crate::ui::drawer::drawer_icon(
+                "history-search-icon",
+                "search",
+                UiRect::new(
+                    field.left + 6.0,
+                    field.top + 4.0,
+                    field.left + 20.0,
+                    field.bottom - 4.0,
+                ),
+                theme::c().text_ghost,
+            ),
+        ),
+        crate::ui::components::input::render_access(
+            UiRect::new(
+                field.left + 20.0,
+                field.top,
+                field.right - 2.0,
+                field.bottom,
+            ),
+            UiId::new(HISTORY_QUERY_ID),
+            focus,
+            InputBinding::new_access(
+                state.panel.clone(),
+                |app| &app.ui.history_query,
+                |app| {
+                    app.ui.details_scroll = 0.0;
+                    &mut app.ui.history_query
+                },
+            ),
+            AccessInputOptions {
+                label: "Search commits",
+                placeholder: "Search commits, authors, hashes…",
+                style: InputStyle {
+                    text: theme::sans(theme::c().text, 12.0),
+                    placeholder: theme::sans(theme::c().text_ghost, 12.0),
+                    caret: theme::c().text,
+                    selection: theme::c().accent,
+                },
+                on_submit: None,
+                on_cancel: Some(Arc::new(move || {
+                    reset.update(|app| {
+                        app.ui.history_query.clear();
+                        app.ui.details_scroll = 0.0;
+                    })
+                })),
+                on_blur: None,
+            },
+        ),
+    ]
 }
