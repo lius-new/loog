@@ -424,9 +424,19 @@ fn touched(buffer: &TextBuffer, s: Selection) -> (usize, usize) {
         )),
     )
 }
-pub fn lines(editor: &mut EditorMut<'_>, operation: crate::normal::LineOperation) {
-    use crate::normal::LineOperation::*;
-    let states = editor.selections();
+/// One run of touched lines that the selections inside it operate on together.
+#[derive(Clone, Copy)]
+struct Group<'a> {
+    first: usize,
+    last: usize,
+    start: usize,
+    end: usize,
+    owner: usize,
+    indices: &'a [usize],
+}
+
+/// Merges the touched line intervals of all selections into disjoint, adjacent-joined groups.
+fn line_groups(editor: &EditorMut<'_>, states: &[Selection]) -> Vec<(usize, usize)> {
     let mut groups: Vec<(usize, usize)> = Vec::new();
     let mut intervals: Vec<_> = states.iter().map(|&s| touched(editor, s)).collect();
     intervals.sort();
@@ -439,8 +449,145 @@ pub fn lines(editor: &mut EditorMut<'_>, operation: crate::normal::LineOperation
             groups.push((first, last));
         }
     }
+    groups
+}
+
+fn delete_group(editor: &EditorMut<'_>, plans: &mut [Plan], g: &Group<'_>) {
+    let Group {
+        first,
+        last,
+        start,
+        end,
+        owner,
+        indices,
+    } = *g;
+    let from = if last + 1 == editor.line_count() && first > 0 {
+        editor.line_end(first - 1)
+    } else {
+        start
+    };
+    plans[owner].edits.push(Edit::delete(from..end));
+    for &i in indices {
+        plans[i].cursor = Point::inserted(from, 0);
+        plans[i].anchor = None;
+    }
+}
+
+fn copy_group(
+    editor: &EditorMut<'_>,
+    plans: &mut [Plan],
+    states: &[Selection],
+    g: &Group<'_>,
+    down: bool,
+) {
+    let Group {
+        last,
+        start,
+        end,
+        owner,
+        indices,
+        ..
+    } = *g;
+    let eof = last + 1 == editor.line_count();
+    let nl = editor.line_ending();
+    let block = editor.slice(start..end);
+    let value = if eof {
+        if down {
+            format!("{nl}{block}")
+        } else {
+            format!("{block}{nl}")
+        }
+    } else {
+        block.into()
+    };
+    let at = if down { end } else { start };
+    let extra = if down && eof { nl.len() } else { 0 };
+    plans[owner].edits.push(Edit::insert(at, value));
+    for &i in indices {
+        let s = states[i];
+        let point = |p: usize| Point::inserted(at, extra + p.saturating_sub(start));
+        plans[i].cursor = point(s.cursor);
+        plans[i].anchor = s.anchor.map(point);
+    }
+}
+
+fn move_group(
+    editor: &EditorMut<'_>,
+    plans: &mut [Plan],
+    states: &[Selection],
+    g: &Group<'_>,
+    down: bool,
+) {
+    let Group {
+        first,
+        last,
+        end,
+        owner,
+        indices,
+        ..
+    } = *g;
+    if !down && first == 0 || down && last + 1 >= editor.line_count() {
+        return;
+    }
+    let low = if down { first } else { first - 1 };
+    let high = if down { last + 1 } else { last };
+    let from = editor.line_start(low);
+    let to = if high + 1 < editor.line_count() {
+        editor.line_start(high + 1)
+    } else {
+        editor.len()
+    };
+    let contents: Vec<_> = (low..=high).map(|row| editor.line(row)).collect();
+    let endings: Vec<_> = (low..=high)
+        .map(|row| {
+            let next = if row + 1 < editor.line_count() {
+                editor.line_start(row + 1)
+            } else {
+                editor.len()
+            };
+            editor.slice(editor.line_end(row)..next)
+        })
+        .collect();
+    let mut order: Vec<_> = (0..contents.len()).collect();
+    if down {
+        order.rotate_right(1);
+    } else {
+        order.rotate_left(1);
+    }
+    let mut origins = vec![0; contents.len()];
+    let mut value = String::new();
+    let mut boundary = 0;
+    for (position, &original) in order.iter().enumerate() {
+        origins[original] = value.len();
+        value.push_str(contents[original]);
+        value.push_str(&endings[position]);
+        if low + original == last {
+            boundary = value.len();
+        }
+    }
+    for &i in indices {
+        let point = |p: usize| {
+            if p == end && last + 1 < editor.line_count() {
+                return Point::inserted(from, boundary);
+            }
+            let row = editor.line_of(p);
+            let col = p - editor.line_start(row);
+            Point::inserted(
+                from,
+                origins[row - low] + col.min(contents[row - low].len()),
+            )
+        };
+        plans[i].cursor = point(states[i].cursor);
+        plans[i].anchor = states[i].anchor.map(point);
+    }
+    plans[owner].edits.push(Edit::replace(from..to, value));
+}
+
+pub fn lines(editor: &mut EditorMut<'_>, operation: crate::normal::LineOperation) {
+    use crate::normal::LineOperation::*;
+    let states = editor.selections();
     let mut plans: Vec<_> = states.iter().copied().map(Plan::keep).collect();
-    for (first, last) in groups {
+    for (first, last) in line_groups(editor, &states) {
         let indices: Vec<_> = states
             .iter()
             .enumerate()
@@ -450,107 +597,26 @@ pub fn lines(editor: &mut EditorMut<'_>, operation: crate::normal::LineOperation
             })
             .map(|(i, _)| i)
             .collect();
-        let start = editor.line_start(first);
         let end = if last + 1 < editor.line_count() {
             editor.line_start(last + 1)
         } else {
             editor.len()
         };
-        let owner = indices[0];
+        let group = Group {
+            first,
+            last,
+            start: editor.line_start(first),
+            end,
+            owner: indices[0],
+            indices: &indices,
+        };
         match operation {
-            Delete => {
-                let from = if last + 1 == editor.line_count() && first > 0 {
-                    editor.line_end(first - 1)
-                } else {
-                    start
-                };
-                plans[owner].edits.push(Edit::delete(from..end));
-                for &i in &indices {
-                    plans[i].cursor = Point::inserted(from, 0);
-                    plans[i].anchor = None;
-                }
-            }
+            Delete => delete_group(editor, &mut plans, &group),
             CopyUp | CopyDown => {
-                let down = operation == CopyDown;
-                let eof = last + 1 == editor.line_count();
-                let nl = editor.line_ending();
-                let block = editor.slice(start..end);
-                let value = if eof {
-                    if down {
-                        format!("{nl}{block}")
-                    } else {
-                        format!("{block}{nl}")
-                    }
-                } else {
-                    block.into()
-                };
-                let at = if down { end } else { start };
-                let extra = if down && eof { nl.len() } else { 0 };
-                plans[owner].edits.push(Edit::insert(at, value));
-                for &i in &indices {
-                    let s = states[i];
-                    let point = |p: usize| Point::inserted(at, extra + p.saturating_sub(start));
-                    plans[i].cursor = point(s.cursor);
-                    plans[i].anchor = s.anchor.map(point);
-                }
+                copy_group(editor, &mut plans, &states, &group, operation == CopyDown)
             }
             MoveUp | MoveDown => {
-                let down = operation == MoveDown;
-                if !down && first == 0 || down && last + 1 >= editor.line_count() {
-                    continue;
-                }
-                let low = if down { first } else { first - 1 };
-                let high = if down { last + 1 } else { last };
-                let from = editor.line_start(low);
-                let to = if high + 1 < editor.line_count() {
-                    editor.line_start(high + 1)
-                } else {
-                    editor.len()
-                };
-                let contents: Vec<_> = (low..=high).map(|row| editor.line(row)).collect();
-                let endings: Vec<_> = (low..=high)
-                    .map(|row| {
-                        let next = if row + 1 < editor.line_count() {
-                            editor.line_start(row + 1)
-                        } else {
-                            editor.len()
-                        };
-                        editor.slice(editor.line_end(row)..next)
-                    })
-                    .collect();
-                let mut order: Vec<_> = (0..contents.len()).collect();
-                if down {
-                    order.rotate_right(1);
-                } else {
-                    order.rotate_left(1);
-                }
-                let mut origins = vec![0; contents.len()];
-                let mut value = String::new();
-                let mut boundary = 0;
-                for (position, &original) in order.iter().enumerate() {
-                    origins[original] = value.len();
-                    value.push_str(contents[original]);
-                    value.push_str(&endings[position]);
-                    if low + original == last {
-                        boundary = value.len();
-                    }
-                }
-                for &i in &indices {
-                    let point = |p: usize| {
-                        if p == end && last + 1 < editor.line_count() {
-                            return Point::inserted(from, boundary);
-                        }
-                        let row = editor.line_of(p);
-                        let col = p - editor.line_start(row);
-                        Point::inserted(
-                            from,
-                            origins[row - low] + col.min(contents[row - low].len()),
-                        )
-                    };
-                    plans[i].cursor = point(states[i].cursor);
-                    plans[i].anchor = states[i].anchor.map(point);
-                }
-                plans[owner].edits.push(Edit::replace(from..to, value));
+                move_group(editor, &mut plans, &states, &group, operation == MoveDown)
             }
         }
     }
