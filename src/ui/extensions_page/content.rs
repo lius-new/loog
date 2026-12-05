@@ -381,59 +381,7 @@ fn theme_card_elements(ids: &mut Ids, card: UiRect, theme_card: &ThemeCard) -> V
     );
     let name_y = card.top + PREVIEW_H;
     if let Some(reason) = &theme_card.rejected {
-        let fill = blend(c.surface, c.error, 0.05);
-        items.push(panel(preview, VisualStyle::filled(fill).radius(7.0)));
-        items.push(panel(
-            UiRect::new(
-                preview.left,
-                preview.bottom - 8.0,
-                preview.right,
-                preview.bottom,
-            ),
-            VisualStyle::filled(fill),
-        ));
-        let middle = (preview.left + preview.right) / 2.0;
-        items.push(icon(
-            ids.next(),
-            "warning",
-            UiRect::new(
-                middle - 8.0,
-                preview.top + 14.0,
-                middle + 8.0,
-                preview.top + 30.0,
-            ),
-            c.error,
-        ));
-        let style = widgets::aligned(theme::sans(c.error, theme::UI_SIZE), TextAlign::Center);
-        let (lines, _) = paragraph(
-            preview.left + 14.0,
-            preview.top + 36.0,
-            preview.width() - 28.0,
-            reason,
-            style,
-            17.0,
-        );
-        items.extend(lines);
-        items.push(line(
-            UiRect::new(
-                card.left + 14.0,
-                name_y,
-                card.right - 14.0,
-                name_y + THEME_NAME_H,
-            ),
-            theme_card.name.clone(),
-            theme::sans(c.text, theme::UI_SIZE),
-        ));
-        items.push(line(
-            UiRect::new(
-                card.left + 14.0,
-                name_y,
-                card.right - 14.0,
-                name_y + THEME_NAME_H,
-            ),
-            "not loaded".to_owned(),
-            widgets::aligned(theme::sans(c.text_dim, theme::SMALL), TextAlign::Right),
-        ));
+        rejected_theme_elements(ids, card, preview, theme_card, reason, &mut items);
         return items;
     }
 
@@ -509,10 +457,75 @@ fn theme_card_elements(ids: &mut Ids, card: UiRect, theme_card: &ThemeCard) -> V
     items
 }
 
+/// The card of a theme that could not be loaded: why, and its name marked "not loaded".
+fn rejected_theme_elements(
+    ids: &mut Ids,
+    card: UiRect,
+    preview: UiRect,
+    theme_card: &ThemeCard,
+    reason: &str,
+    items: &mut Vec<Element>,
+) {
+    let c = theme::c();
+    let name_y = card.top + PREVIEW_H;
+    let fill = blend(c.surface, c.error, 0.05);
+    items.push(panel(preview, VisualStyle::filled(fill).radius(7.0)));
+    items.push(panel(
+        UiRect::new(
+            preview.left,
+            preview.bottom - 8.0,
+            preview.right,
+            preview.bottom,
+        ),
+        VisualStyle::filled(fill),
+    ));
+    let middle = (preview.left + preview.right) / 2.0;
+    items.push(icon(
+        ids.next(),
+        "warning",
+        UiRect::new(
+            middle - 8.0,
+            preview.top + 14.0,
+            middle + 8.0,
+            preview.top + 30.0,
+        ),
+        c.error,
+    ));
+    let style = widgets::aligned(theme::sans(c.error, theme::UI_SIZE), TextAlign::Center);
+    let (lines, _) = paragraph(
+        preview.left + 14.0,
+        preview.top + 36.0,
+        preview.width() - 28.0,
+        reason,
+        style,
+        17.0,
+    );
+    items.extend(lines);
+    items.push(line(
+        UiRect::new(
+            card.left + 14.0,
+            name_y,
+            card.right - 14.0,
+            name_y + THEME_NAME_H,
+        ),
+        theme_card.name.clone(),
+        theme::sans(c.text, theme::UI_SIZE),
+    ));
+    items.push(line(
+        UiRect::new(
+            card.left + 14.0,
+            name_y,
+            card.right - 14.0,
+            name_y + THEME_NAME_H,
+        ),
+        "not loaded".to_owned(),
+        widgets::aligned(theme::sans(c.text_dim, theme::SMALL), TextAlign::Right),
+    ));
+}
+
 /// The body of the detail pane, scrolling inside `region`.
 pub(super) fn render(region: UiRect, ids: &mut Ids, body: Body<'_>) -> Element {
     let c = theme::c();
-    let entry = body.entry;
     let inner = (region.width() - PAD_X * 2.0).max(120.0);
     let side = inner >= SIDE_MIN_INNER;
     let main_w = if side {
@@ -527,148 +540,94 @@ pub(super) fn render(region: UiRect, ids: &mut Ids, body: Body<'_>) -> Element {
     if matches!(body.tab, DetailTab::Details | DetailTab::Contributions) {
         notices(&mut main, ids, &body);
     }
-    if let Some(document) = body.state.documentation(entry, body.tab) {
-        let top = main.y.min(region.bottom - 1.0);
-        let height = (region.bottom - top - 16.0).max(1.0);
-        let layout = crate::ui::markdown::card::Layout {
-            width: main_w,
-            height,
-            measured: true,
-            document,
-        };
-        let mut root = panel(region, VisualStyle::default())
-            .children(main.items)
-            .child(crate::ui::markdown::card::render(
-                &layout, left, top, height, None,
-            ));
-        if side {
-            let x = left + main_w + SIDE_GAP;
-            let mut aside = Flow::new(x, region.top + PAD_TOP, SIDE_W);
-            facts(&mut aside, entry);
-            root = root.child(super::scroll::view(
-                "ext.aside".to_owned(),
-                entry.id.clone(),
-                UiRect::new(x, region.top, region.right, region.bottom),
-                aside.y + 40.0,
-                aside.items,
-                &body.state.ui.get().aside,
-                &body.state.ui,
-                |ui| &mut ui.aside,
-                ROW_LINE,
-            ));
-        }
+    if let Some(root) = documentation_page(region, &body, &mut main, side, main_w) {
         return root;
     }
     let mut blocks = vec![main.take_block(region.top)];
     let muted = theme::sans(c.text_muted, theme::UI_SIZE);
-    match body.tab {
-        DetailTab::Details => {
-            for block in &entry.readme {
-                let top = main.y;
-                match block {
-                    Block::Heading(value) => main.heading(value),
-                    Block::Paragraph(value) => main.paragraph(value, muted),
-                    Block::Bullets(values) => main.bullets(values),
-                    Block::Code(lines) => main.code(lines),
-                }
-                blocks.push(main.take_block(top));
-            }
-        }
-        DetailTab::Contributions => {
-            if entry.contributions.is_empty() {
-                main.paragraph("This extension adds nothing yet.", muted);
-            }
-            for contribution in &entry.contributions {
-                let top = main.y;
-                match contribution {
-                    Contribution::Table(table) => main.table(ids, table),
-                    Contribution::Themes(themes) => main.themes(ids, themes),
-                }
-                blocks.push(main.take_block(top));
-            }
-        }
-        DetailTab::Changelog => {
-            for release in &entry.changelog {
-                let top = main.y;
-                main.release(&release.version, &release.date, &release.notes);
-                blocks.push(main.take_block(top));
-            }
-        }
-    }
+    tab_blocks(&mut main, ids, &body, muted, &mut blocks);
 
-    let mut navigation = None;
-    if side && body.tab == DetailTab::Contributions {
-        let nodes = entry
-            .contributions
-            .iter()
-            .enumerate()
-            .map(|(index, contribution)| {
-                let id = format!("{}.contribution.{index}", entry.id);
-                match contribution {
-                    Contribution::Table(table) => table.rows.iter().enumerate().fold(
-                        lgui::TreeNode::new(id.clone(), table.title),
-                        |node, (i, row)| {
-                            node.child(lgui::TreeNode::new(format!("{id}.{i}"), row[0].clone()))
-                        },
-                    ),
-                    Contribution::Themes(themes) => themes.iter().enumerate().fold(
-                        lgui::TreeNode::new(id.clone(), "Color themes"),
-                        |node, (i, theme)| {
-                            node.child(lgui::TreeNode::new(format!("{id}.{i}"), theme.name.clone()))
-                        },
-                    ),
-                }
-            })
-            .collect::<Vec<_>>();
-        let read = body.state.ui.clone();
-        let write = body.state.ui.clone();
-        let expanded = lgui::WidgetValue::new(
-            move || read.get().contribution_expanded,
-            move |value| write.update(|ui| ui.contribution_expanded = value),
-        );
-        let read = body.state.ui.clone();
-        let write = body.state.ui.clone();
-        let selected = lgui::WidgetValue::new(
-            move || read.get().contribution_selected,
-            move |value| write.update(|ui| ui.contribution_selected = value),
-        );
-        let read = body.state.ui.clone();
-        let write = body.state.ui.clone();
-        let offset = lgui::WidgetValue::new(
-            move || read.get().contribution_scroll,
-            move |value| write.update(|ui| ui.contribution_scroll = value),
-        );
+    let navigation = (side && body.tab == DetailTab::Contributions).then(|| {
         let x = left + main_w + SIDE_GAP;
-        navigation = Some(lgui::tree_view(
+        contribution_tree(
+            &body,
             UiRect::new(x, region.top + PAD_TOP, region.right - 8.0, region.bottom),
-            nodes.into(),
-            expanded,
-            selected,
-            offset,
-        ));
-    }
+        )
+    });
     if !main.items.is_empty() {
         let top = blocks
             .last()
             .map_or(region.top, |(_, source, _)| source.bottom);
         blocks.push(main.take_block(top));
     }
-    let mut aside_view = None;
-    if side && navigation.is_none() {
-        let mut aside = Flow::new(left + main_w + SIDE_GAP, region.top + PAD_TOP, SIDE_W);
-        facts(&mut aside, entry);
-        aside_view = Some(super::scroll::view(
-            "ext.aside".to_owned(),
-            entry.id.clone(),
-            UiRect::new(aside.x, region.top, region.right, region.bottom),
-            aside.y + 40.0,
-            aside.items,
-            &body.state.ui.get().aside,
-            &body.state.ui,
-            |ui| &mut ui.aside,
-            ROW_LINE,
-        ));
+    let aside_view = (side && navigation.is_none())
+        .then(|| aside_scroll(&body, region, left + main_w + SIDE_GAP));
+    let content = block_list(&body, region, blocks, left, main_w);
+    let mut root = lgui::core::group(region).child(content);
+    if let Some(view) = navigation.or(aside_view) {
+        root = root.child(view);
     }
+    root
+}
+
+/// The page of a tab that shows a document instead of the detail blocks, with
+/// the facts beside it. `None` when the tab has no document.
+fn documentation_page(
+    region: UiRect,
+    body: &Body<'_>,
+    main: &mut Flow,
+    side: bool,
+    main_w: f32,
+) -> Option<Element> {
+    let entry = body.entry;
+    let left = region.left + PAD_X;
+    let document = body.state.documentation(entry, body.tab)?;
+    let top = main.y.min(region.bottom - 1.0);
+    let height = (region.bottom - top - 16.0).max(1.0);
+    let layout = crate::ui::markdown::card::Layout {
+        width: main_w,
+        height,
+        measured: true,
+        document,
+    };
+    let mut root = panel(region, VisualStyle::default())
+        .children(std::mem::take(&mut main.items))
+        .child(crate::ui::markdown::card::render(
+            &layout, left, top, height, None,
+        ));
+    if side {
+        root = root.child(aside_scroll(body, region, left + main_w + SIDE_GAP));
+    }
+    Some(root)
+}
+
+/// The scrolling facts column beside the main column.
+fn aside_scroll(body: &Body<'_>, region: UiRect, x: f32) -> Element {
+    let entry = body.entry;
+    let mut aside = Flow::new(x, region.top + PAD_TOP, SIDE_W);
+    facts(&mut aside, entry);
+    super::scroll::view(
+        "ext.aside".to_owned(),
+        entry.id.clone(),
+        UiRect::new(x, region.top, region.right, region.bottom),
+        aside.y + 40.0,
+        aside.items,
+        &body.state.ui.get().aside,
+        &body.state.ui,
+        |ui| &mut ui.aside,
+        ROW_LINE,
+    )
+}
+
+/// The main column: the blocks as a virtual list scrolled by the shared offset.
+fn block_list(
+    body: &Body<'_>,
+    region: UiRect,
+    blocks: Vec<(f32, UiRect, Vec<Element>)>,
+    left: f32,
+    main_w: f32,
+) -> Element {
+    let entry = body.entry;
     let owner = format!("{}.{:?}", entry.id, body.tab);
     let reader = body.state.ui.clone();
     let writer = body.state.ui.clone();
@@ -703,11 +662,99 @@ pub(super) fn render(region: UiRect, ids: &mut Ids, body: Body<'_>) -> Element {
                 row.top - viewport.top,
             )))
     });
-    let mut root = lgui::core::group(region).child(content);
-    if let Some(view) = navigation.or(aside_view) {
-        root = root.child(view);
+    content
+}
+
+/// The outline of what an extension contributes, shown beside the contributions.
+fn contribution_tree(body: &Body<'_>, rect: UiRect) -> Element {
+    let entry = body.entry;
+    let nodes = entry
+        .contributions
+        .iter()
+        .enumerate()
+        .map(|(index, contribution)| {
+            let id = format!("{}.contribution.{index}", entry.id);
+            match contribution {
+                Contribution::Table(table) => table.rows.iter().enumerate().fold(
+                    lgui::TreeNode::new(id.clone(), table.title),
+                    |node, (i, row)| {
+                        node.child(lgui::TreeNode::new(format!("{id}.{i}"), row[0].clone()))
+                    },
+                ),
+                Contribution::Themes(themes) => themes.iter().enumerate().fold(
+                    lgui::TreeNode::new(id.clone(), "Color themes"),
+                    |node, (i, theme)| {
+                        node.child(lgui::TreeNode::new(format!("{id}.{i}"), theme.name.clone()))
+                    },
+                ),
+            }
+        })
+        .collect::<Vec<_>>();
+    let read = body.state.ui.clone();
+    let write = body.state.ui.clone();
+    let expanded = lgui::WidgetValue::new(
+        move || read.get().contribution_expanded,
+        move |value| write.update(|ui| ui.contribution_expanded = value),
+    );
+    let read = body.state.ui.clone();
+    let write = body.state.ui.clone();
+    let selected = lgui::WidgetValue::new(
+        move || read.get().contribution_selected,
+        move |value| write.update(|ui| ui.contribution_selected = value),
+    );
+    let read = body.state.ui.clone();
+    let write = body.state.ui.clone();
+    let offset = lgui::WidgetValue::new(
+        move || read.get().contribution_scroll,
+        move |value| write.update(|ui| ui.contribution_scroll = value),
+    );
+    lgui::tree_view(rect, nodes.into(), expanded, selected, offset)
+}
+
+/// Lays out the body of the current tab as blocks of rows, one per readme
+/// section, contribution table or release.
+fn tab_blocks(
+    main: &mut Flow,
+    ids: &mut Ids,
+    body: &Body<'_>,
+    muted: TextStyle,
+    blocks: &mut Vec<(f32, UiRect, Vec<Element>)>,
+) {
+    let entry = body.entry;
+    match body.tab {
+        DetailTab::Details => {
+            for block in &entry.readme {
+                let top = main.y;
+                match block {
+                    Block::Heading(value) => main.heading(value),
+                    Block::Paragraph(value) => main.paragraph(value, muted),
+                    Block::Bullets(values) => main.bullets(values),
+                    Block::Code(lines) => main.code(lines),
+                }
+                blocks.push(main.take_block(top));
+            }
+        }
+        DetailTab::Contributions => {
+            if entry.contributions.is_empty() {
+                main.paragraph("This extension adds nothing yet.", muted);
+            }
+            for contribution in &entry.contributions {
+                let top = main.y;
+                match contribution {
+                    Contribution::Table(table) => main.table(ids, table),
+                    Contribution::Themes(themes) => main.themes(ids, themes),
+                }
+                blocks.push(main.take_block(top));
+            }
+        }
+        DetailTab::Changelog => {
+            for release in &entry.changelog {
+                let top = main.y;
+                main.release(&release.version, &release.date, &release.notes);
+                blocks.push(main.take_block(top));
+            }
+        }
     }
-    root
 }
 
 /// How far one wheel notch of lines scrolls the detail, per line.

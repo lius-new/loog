@@ -12,7 +12,7 @@
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
-| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 2/8 | 未跑 |
+| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 3/8 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
@@ -90,7 +90,7 @@
 |---|---|---|---|---|
 | 4.1 | 依赖方向与 COMPAT 审计：app/ui/features/infrastructure 之间的方向，`COMPAT(...)` 标记和无标记的兼容路径 | 完成 | (本提交) | 方向：domain 不依赖上层，features 不依赖 infrastructure/ui/app，ui 不依赖 app/infrastructure，全部符合，由架构门禁强制；删除 `src/model` 兼容层（只剩三行 re-export，52 处引用改为 domain/editor-core 路径）；38 个 `COMPAT(...)` 标记逐个核对，均含保留原因、替代与移除条件；顺带修复阶段 3 遗留的 `RegionVisibility` 可见性警告 |
 | 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的长函数全部拆到 100 行以内；`ui/git/panel.rs`、`app/git.rs`、`infrastructure/git/backend.rs` 按章节拆子模块 | 完成 | | 非测试函数无一超过 100 行（`fnlen` 复测）。`panel.rs` 拆出 commit_changes、history_rows、hover_card；`app/git.rs` 拆出 tags、history、worktrees；`backend.rs` 拆出 diffs、commits、refs、remotes（每个子模块一个 `impl CliGitBackend`）。231 个 git 测试通过，架构门禁通过（678 个文件）。三个文件剩余部分主要是各自的测试模块，留给 4.7 |
-| 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、resource 验收的长函数；`extensions/mod.rs`（4483）、`host.rs`（2284）拆子模块 | 待办 | | 验收测试里的 `run` 大多是顺序脚本，可拆成命名步骤 |
+| 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、`features/extensions`、`extension-host`、`ext-validate` 的长函数；`extensions/mod.rs`、`host.rs` 拆子模块 | 完成 | | 非测试函数无一超过 100 行（`fnprod` 复测；`resource_*_acceptance` 与 `tests/extensions/rust-guest` 是测试代码，不强制）。`extensions/mod.rs`（4794 → 1780）拆出 events、feeds、packages、requests、completion、answers、roots、task_requests；`host.rs`（2383 → 708）拆出 `host/` 下的 effects、lifecycle、preview、publishing、resources、startup。332 个 extensions 测试与 46 个 extension-host 测试通过，架构门禁通过（692 个文件）。`tests.rs`（6680 行）留给 4.7 |
 | 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 待办 | | 风险最高，建议最后拆，你手动验证 |
 | 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 待办 | | |
 | 4.6 | 其他 ui/app 的 64 个长函数（statusbar、palette、components、settings 等） | 待办 | | |

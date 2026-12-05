@@ -26,40 +26,13 @@ struct Sample {
 /// that parses with errors or gets no color fails the run.
 pub fn validate_extension() -> Result<(), String> {
     use features::syntax::Resources;
-    use std::path::PathBuf;
-    let mut folder = None;
-    let mut samples_file = None;
-    let mut args = std::env::args_os().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--samples" {
-            samples_file = Some(PathBuf::from(args.next().ok_or(VALIDATE_USAGE)?));
-        } else if folder.is_none() {
-            folder = Some(PathBuf::from(arg));
-        } else {
-            return Err(VALIDATE_USAGE.into());
-        }
-    }
-    let folder = folder.ok_or(VALIDATE_USAGE)?;
+    let (folder, samples_file) = parse_arguments()?;
     let text = std::fs::read_to_string(folder.join("manifest.json"))
         .map_err(|e| format!("{}: manifest.json: {e}", folder.display()))?;
     let manifest = features::extensions::manifest::Manifest::parse(&text)
         .map_err(|e| format!("{}: manifest.json: {e}", manifest_name(&folder)))?;
 
-    let mut problems = Vec::new();
-    for resource in &manifest.contributes.languages {
-        if let Err(error) =
-            infrastructure::language_packs::check_extension_identity(&folder, &resource.path)
-        {
-            problems.push(format!("{}: {error}", resource.id));
-        }
-    }
-    for resource in &manifest.contributes.highlight {
-        if let Err(error) =
-            infrastructure::language_packs::check_extension_pack(&folder, &resource.path)
-        {
-            problems.push(format!("{}: {error}", resource.id));
-        }
-    }
+    let mut problems = pack_problems(&folder, &manifest);
     let none = Default::default();
     let packs = infrastructure::language_packs::packs_in(vec![folder.clone()], &none);
     let resources = infrastructure::language_packs::Packages::from_directories(packs);
@@ -126,6 +99,47 @@ pub fn validate_extension() -> Result<(), String> {
     } else {
         Err(problems.join("\n"))
     }
+}
+
+/// The folder and the optional samples file named on the command line.
+fn parse_arguments() -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
+    use std::path::PathBuf;
+    let mut folder = None;
+    let mut samples_file = None;
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--samples" {
+            samples_file = Some(PathBuf::from(args.next().ok_or(VALIDATE_USAGE)?));
+        } else if folder.is_none() {
+            folder = Some(PathBuf::from(arg));
+        } else {
+            return Err(VALIDATE_USAGE.into());
+        }
+    }
+    Ok((folder.ok_or(VALIDATE_USAGE)?, samples_file))
+}
+
+/// Problems the language and highlight packs of `manifest` have on their own.
+fn pack_problems(
+    folder: &std::path::Path,
+    manifest: &features::extensions::manifest::Manifest,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for resource in &manifest.contributes.languages {
+        if let Err(error) =
+            infrastructure::language_packs::check_extension_identity(folder, &resource.path)
+        {
+            problems.push(format!("{}: {error}", resource.id));
+        }
+    }
+    for resource in &manifest.contributes.highlight {
+        if let Err(error) =
+            infrastructure::language_packs::check_extension_pack(folder, &resource.path)
+        {
+            problems.push(format!("{}: {error}", resource.id));
+        }
+    }
+    problems
 }
 
 fn manifest_name(folder: &std::path::Path) -> String {

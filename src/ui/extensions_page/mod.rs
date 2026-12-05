@@ -401,24 +401,11 @@ fn row(
         let id = entry.id.clone();
         move || run.run(Command::Select(id.clone()))
     };
-    let mut row = widgets::pad(
-        format!("ext.row.{}", entry.id),
-        rect,
-        Look {
-            fill: selected.then(|| widgets::blend(c.sidebar, c.accent, 0.09)),
-            hover: if selected {
-                widgets::blend(c.sidebar, c.accent, 0.12)
-            } else {
-                c.active_line
-            },
-            border: selected.then(|| widgets::blend(c.border, c.accent, 0.3)),
-            radius: 7.0,
-        },
-    )
-    .semantics(
-        lgui::core::Semantics::new(lgui::core::SemanticRole::Button).name(entry.name.clone()),
-    )
-    .on_click(select);
+    let mut row = widgets::pad(format!("ext.row.{}", entry.id), rect, row_look(selected))
+        .semantics(
+            lgui::core::Semantics::new(lgui::core::SemanticRole::Button).name(entry.name.clone()),
+        )
+        .on_click(select);
 
     let tile = UiRect::new(
         rect.left + 10.0,
@@ -430,49 +417,7 @@ fn row(
 
     // The right edge, from the outside in.
     let mut edge = rect.right - 10.0;
-    let middle = rect.top + rect.height() / 2.0;
-    // Among search results an installed extension is marked with a pill, so it
-    // stands out from the ones that can be installed.
-    if searching && entry.installed.is_some() {
-        let style = theme::sans_semibold(c.accent, theme::SMALL);
-        let width = measure_sans("Installed", theme::SMALL, 600) + 16.0;
-        let pill = UiRect::new(edge - width, rect.top + 9.0, edge, rect.top + 25.0);
-        row = row.child(
-            theme::bordered(
-                pill,
-                widgets::blend(c.sidebar, c.accent, 0.16),
-                c.accent,
-                pill.height() / 2.0,
-                1.0,
-            )
-            .child(line(
-                pill,
-                "Installed",
-                widgets::aligned(style, TextAlign::Center),
-            )),
-        );
-        edge -= width + 8.0;
-    }
-    if let Some(installed) = &entry.installed {
-        if installed.enabled && installed.error.is_some() {
-            row = row.child(icon(
-                ids.next(),
-                "warning",
-                UiRect::new(edge - 15.0, middle - 7.5, edge, middle + 7.5),
-                c.error,
-            ));
-            edge -= 21.0;
-        }
-        if installed.update.is_some() {
-            row = row.child(icon(
-                ids.next(),
-                "update-available",
-                UiRect::new(edge - 15.0, middle - 7.5, edge, middle + 7.5),
-                c.accent,
-            ));
-            edge -= 21.0;
-        }
-    }
+    row = add_status_marks(row, ids, rect, entry, searching, &mut edge);
 
     // The text: name and version, a line about it, and who made it.
     let left = tile.right + 10.0;
@@ -510,18 +455,7 @@ fn row(
         ));
     // The status of the extension, after who made it.
     let meta_rect = UiRect::new(left, top + 32.0, left + width + 6.0, top + 46.0);
-    // Among search results an installed extension says so.
-    let mut notes: Vec<String> = Vec::new();
-    if quiet {
-        notes.push("Disabled".to_owned());
-    }
-    match update {
-        Some(update) => notes.push(format!("Update to {}", update.version)),
-        None if entry.installed.as_ref().is_some_and(|i| i.pinned) => {
-            notes.push("Pinned".to_owned())
-        }
-        None => {}
-    }
+    let notes = row_notes(entry, quiet);
     let ink = if update.is_some() {
         c.accent
     } else {
@@ -536,6 +470,97 @@ fn row(
         ellipsize_sans(&meta, width, theme::SMALL + 1.0, 400),
         theme::sans(ink, theme::SMALL + 1.0),
     ))
+}
+
+/// Marks on the right edge of a row, from the outside in: the "Installed" pill
+/// among search results, then the warning and update icons. Moves `edge` left
+/// past what it adds.
+fn add_status_marks(
+    mut row: Element,
+    ids: &mut Ids,
+    rect: UiRect,
+    entry: &Entry,
+    searching: bool,
+    edge: &mut f32,
+) -> Element {
+    let c = theme::c();
+    let middle = rect.top + rect.height() / 2.0;
+    // Among search results an installed extension is marked with a pill, so it
+    // stands out from the ones that can be installed.
+    if searching && entry.installed.is_some() {
+        let style = theme::sans_semibold(c.accent, theme::SMALL);
+        let width = measure_sans("Installed", theme::SMALL, 600) + 16.0;
+        let pill = UiRect::new(*edge - width, rect.top + 9.0, *edge, rect.top + 25.0);
+        row = row.child(
+            theme::bordered(
+                pill,
+                widgets::blend(c.sidebar, c.accent, 0.16),
+                c.accent,
+                pill.height() / 2.0,
+                1.0,
+            )
+            .child(line(
+                pill,
+                "Installed",
+                widgets::aligned(style, TextAlign::Center),
+            )),
+        );
+        *edge -= width + 8.0;
+    }
+    if let Some(installed) = &entry.installed {
+        if installed.enabled && installed.error.is_some() {
+            row = row.child(icon(
+                ids.next(),
+                "warning",
+                UiRect::new(*edge - 15.0, middle - 7.5, *edge, middle + 7.5),
+                c.error,
+            ));
+            *edge -= 21.0;
+        }
+        if installed.update.is_some() {
+            row = row.child(icon(
+                ids.next(),
+                "update-available",
+                UiRect::new(*edge - 15.0, middle - 7.5, *edge, middle + 7.5),
+                c.accent,
+            ));
+            *edge -= 21.0;
+        }
+    }
+    row
+}
+
+/// What the status line of a row says besides the publisher: disabled, an
+/// update waiting or a pinned version.
+fn row_notes(entry: &Entry, quiet: bool) -> Vec<String> {
+    let update = entry.installed.as_ref().and_then(|i| i.update.as_ref());
+    let mut notes: Vec<String> = Vec::new();
+    if quiet {
+        notes.push("Disabled".to_owned());
+    }
+    match update {
+        Some(update) => notes.push(format!("Update to {}", update.version)),
+        None if entry.installed.as_ref().is_some_and(|i| i.pinned) => {
+            notes.push("Pinned".to_owned())
+        }
+        None => {}
+    }
+    notes
+}
+
+/// How a row looks: filled and outlined with the accent when selected.
+fn row_look(selected: bool) -> Look {
+    let c = theme::c();
+    Look {
+        fill: selected.then(|| widgets::blend(c.sidebar, c.accent, 0.09)),
+        hover: if selected {
+            widgets::blend(c.sidebar, c.accent, 0.12)
+        } else {
+            c.active_line
+        },
+        border: selected.then(|| widgets::blend(c.border, c.accent, 0.3)),
+        radius: 7.0,
+    }
 }
 
 #[cfg(test)]

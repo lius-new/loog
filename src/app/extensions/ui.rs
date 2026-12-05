@@ -118,70 +118,7 @@ impl ExtensionService {
             .collect();
         let nodes: Vec<FlatNode> = nodes
             .into_iter()
-            .map(|node| {
-                let p = node.description;
-                let attachment = match node.placement {
-                    Some(placement) => {
-                        let target = match placement.target {
-                            UiTarget::PublicId(target) => Some(target.into()),
-                            UiTarget::Node(target) => public_ids.get(&target).cloned(),
-                        };
-                        target.map_or(Attachment::Detached, |target| Attachment::Relative {
-                            target,
-                            relation: match placement.relation {
-                                UiRelation::Before => Relation::Before,
-                                UiRelation::After => Relation::After,
-                                UiRelation::Append => Relation::Append,
-                            },
-                            order: placement.order,
-                        })
-                    }
-                    None if matches!(&node.parent, UiParent::Mount(name) if name == "ui.detached") => Attachment::Detached,
-                    // COMPAT(legacy-ui-mount): Old statusbar roots have no placement metadata.
-                    // New roots use Detached/Relative; owned children still take this branch.
-                    // Remove the legacy root fallback when mount support ends, preserving
-                    // owned-child handling. No removal version has been scheduled.
-                    None => Attachment::Legacy,
-                };
-                let attachment = if let Some(shared) = node.shared {
-                    Attachment::Shared {
-                        key: shared.key.into(), contexts: shared.contexts,
-                        priority: shared.priority, placement: Box::new(attachment),
-                    }
-                } else { attachment };
-                FlatNode {
-                    node: node.node,
-                    attachment,
-                    parent: match node.parent {
-                        UiParent::Node(id) => Some(id),
-                        UiParent::Mount(_) => None,
-                    },
-                    properties: Properties {
-                        id: p.id.into(),
-                        kind: match p.kind {
-                            UiKind::Block => Kind::Block,
-                            UiKind::Text => Kind::Text,
-                            UiKind::Icon => Kind::Icon,
-                            UiKind::Button => Kind::Button,
-                            UiKind::Row => Kind::Row,
-                            UiKind::Column => Kind::Column,
-                            UiKind::TextInput => Kind::TextInput,
-                        },
-                        text: p.text,
-                        icon: p.icon.map(Into::into),
-                        foreground: p.foreground,
-                        background: p.background,
-                        width: p.width,
-                        height: p.height,
-                        padding: p.padding,
-                        gap: p.gap,
-                        visible: p.visible,
-                        label: p.label,
-                        cursor: node.cursor.map(cursor_of),
-                    },
-                    motion: motion_of(&node.motion),
-                }
-            })
+            .map(|node| flat_node(node, &public_ids))
             .collect();
         let events = app
             .extension_widgets
@@ -254,5 +191,77 @@ impl ExtensionService {
         } else {
             vec![]
         }
+    }
+}
+
+/// The flat form of one widget node: where it attaches, its properties and motion.
+fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>) -> FlatNode {
+    let p = node.description;
+    let attachment = match node.placement {
+        Some(placement) => {
+            let target = match placement.target {
+                UiTarget::PublicId(target) => Some(target.into()),
+                UiTarget::Node(target) => public_ids.get(&target).cloned(),
+            };
+            target.map_or(Attachment::Detached, |target| Attachment::Relative {
+                target,
+                relation: match placement.relation {
+                    UiRelation::Before => Relation::Before,
+                    UiRelation::After => Relation::After,
+                    UiRelation::Append => Relation::Append,
+                },
+                order: placement.order,
+            })
+        }
+        None if matches!(&node.parent, UiParent::Mount(name) if name == "ui.detached") => {
+            Attachment::Detached
+        }
+        // COMPAT(legacy-ui-mount): Old statusbar roots have no placement metadata.
+        // New roots use Detached/Relative; owned children still take this branch.
+        // Remove the legacy root fallback when mount support ends, preserving
+        // owned-child handling. No removal version has been scheduled.
+        None => Attachment::Legacy,
+    };
+    let attachment = if let Some(shared) = node.shared {
+        Attachment::Shared {
+            key: shared.key.into(),
+            contexts: shared.contexts,
+            priority: shared.priority,
+            placement: Box::new(attachment),
+        }
+    } else {
+        attachment
+    };
+    FlatNode {
+        node: node.node,
+        attachment,
+        parent: match node.parent {
+            UiParent::Node(id) => Some(id),
+            UiParent::Mount(_) => None,
+        },
+        properties: Properties {
+            id: p.id.into(),
+            kind: match p.kind {
+                UiKind::Block => Kind::Block,
+                UiKind::Text => Kind::Text,
+                UiKind::Icon => Kind::Icon,
+                UiKind::Button => Kind::Button,
+                UiKind::Row => Kind::Row,
+                UiKind::Column => Kind::Column,
+                UiKind::TextInput => Kind::TextInput,
+            },
+            text: p.text,
+            icon: p.icon.map(Into::into),
+            foreground: p.foreground,
+            background: p.background,
+            width: p.width,
+            height: p.height,
+            padding: p.padding,
+            gap: p.gap,
+            visible: p.visible,
+            label: p.label,
+            cursor: node.cursor.map(cursor_of),
+        },
+        motion: motion_of(&node.motion),
     }
 }

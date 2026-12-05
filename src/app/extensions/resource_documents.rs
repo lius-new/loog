@@ -143,6 +143,118 @@ impl Documents {
         }
     }
 
+    /// One page of the open documents, valid for one revision of the list.
+    fn document_page(
+        &mut self,
+        owner: &Owner,
+        after: Option<u64>,
+        revision: Option<u64>,
+        limit: u32,
+    ) -> Result<Reply, Failure> {
+        if !(1..=32).contains(&limit) || (after.is_some() && revision.is_none()) {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Document pages require 1..=32 items and a revision after the first page",
+            ));
+        }
+        if revision.is_some_and(|revision| revision != self.revision) {
+            return Err(Failure::new(
+                FailureKind::Conflict,
+                "Open documents changed; restart pagination",
+            ));
+        }
+        let mut documents = Vec::new();
+        let mut bytes = 0;
+        let mut more = false;
+        for (id, entry) in self
+            .entries
+            .iter()
+            .filter(|(id, _)| after.is_none_or(|after| **id > after))
+        {
+            let size = serde_json::to_vec(&entry.descriptor)
+                .map_err(|_| {
+                    Failure::new(
+                        FailureKind::Unsupported,
+                        "Document identity cannot be serialized",
+                    )
+                })?
+                .len();
+            if size > 256 * 1024 {
+                return Err(Failure::new(
+                    FailureKind::LimitExceeded,
+                    "Document identity exceeds the page budget",
+                ));
+            }
+            if documents.len() >= limit as usize || bytes + size > 256 * 1024 {
+                more = true;
+                break;
+            }
+            debug_assert_eq!(*id, entry.descriptor.stamp.document);
+            bytes += size;
+            documents.push(entry.descriptor.clone());
+        }
+        let next = more
+            .then(|| documents.last().map(|doc| doc.stamp.document))
+            .flatten();
+        self.subscribers.insert(owner.clone(), self.revision);
+        Ok(Reply::Documents {
+            documents,
+            revision: self.revision,
+            next,
+        })
+    }
+
+    /// One chunk of a document's text, cut on a character boundary.
+    fn read_document(
+        &self,
+        app: &AppState,
+        stamp: loog_workspace_api::session::DocumentVersion,
+        offset: u64,
+        limit: u32,
+    ) -> Result<Reply, Failure> {
+        if !(4..=64 * 1024).contains(&limit) {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Document chunk size must be 4..=65536 bytes",
+            ));
+        }
+        let entry = self
+            .entries
+            .get(&stamp.document)
+            .filter(|entry| entry.descriptor.stamp == stamp)
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::Conflict,
+                    "Document revision is no longer current",
+                )
+            })?;
+        if !entry.descriptor.synchronized {
+            return Err(Failure::new(
+                FailureKind::LimitExceeded,
+                "Document exceeds the synchronization budget",
+            ));
+        }
+        let text = app.workspace.documents[&entry.file].buffer.text();
+        let start = usize::try_from(offset)
+            .ok()
+            .filter(|start| text.is_char_boundary(*start))
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::InvalidRequest,
+                    "Document offset is not a UTF-8 boundary",
+                )
+            })?;
+        let mut end = start.saturating_add(limit as usize).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Ok(Reply::DocumentChunk {
+            stamp,
+            text: text[start..end].to_owned(),
+            next: (end < text.len()).then_some(end as u64),
+        })
+    }
+
     fn command(
         &mut self,
         app: &AppState,
@@ -155,106 +267,12 @@ impl Documents {
                 after,
                 revision,
                 limit,
-            } => {
-                if !(1..=32).contains(&limit) || (after.is_some() && revision.is_none()) {
-                    return Err(Failure::new(
-                        FailureKind::InvalidRequest,
-                        "Document pages require 1..=32 items and a revision after the first page",
-                    ));
-                }
-                if revision.is_some_and(|revision| revision != self.revision) {
-                    return Err(Failure::new(
-                        FailureKind::Conflict,
-                        "Open documents changed; restart pagination",
-                    ));
-                }
-                let mut documents = Vec::new();
-                let mut bytes = 0;
-                let mut more = false;
-                for (id, entry) in self
-                    .entries
-                    .iter()
-                    .filter(|(id, _)| after.is_none_or(|after| **id > after))
-                {
-                    let size = serde_json::to_vec(&entry.descriptor)
-                        .map_err(|_| {
-                            Failure::new(
-                                FailureKind::Unsupported,
-                                "Document identity cannot be serialized",
-                            )
-                        })?
-                        .len();
-                    if size > 256 * 1024 {
-                        return Err(Failure::new(
-                            FailureKind::LimitExceeded,
-                            "Document identity exceeds the page budget",
-                        ));
-                    }
-                    if documents.len() >= limit as usize || bytes + size > 256 * 1024 {
-                        more = true;
-                        break;
-                    }
-                    debug_assert_eq!(*id, entry.descriptor.stamp.document);
-                    bytes += size;
-                    documents.push(entry.descriptor.clone());
-                }
-                let next = more
-                    .then(|| documents.last().map(|doc| doc.stamp.document))
-                    .flatten();
-                self.subscribers.insert(owner.clone(), self.revision);
-                Ok(Reply::Documents {
-                    documents,
-                    revision: self.revision,
-                    next,
-                })
-            }
+            } => self.document_page(owner, after, revision, limit),
             Command::ReadDocument {
                 stamp,
                 offset,
                 limit,
-            } => {
-                if !(4..=64 * 1024).contains(&limit) {
-                    return Err(Failure::new(
-                        FailureKind::InvalidRequest,
-                        "Document chunk size must be 4..=65536 bytes",
-                    ));
-                }
-                let entry = self
-                    .entries
-                    .get(&stamp.document)
-                    .filter(|entry| entry.descriptor.stamp == stamp)
-                    .ok_or_else(|| {
-                        Failure::new(
-                            FailureKind::Conflict,
-                            "Document revision is no longer current",
-                        )
-                    })?;
-                if !entry.descriptor.synchronized {
-                    return Err(Failure::new(
-                        FailureKind::LimitExceeded,
-                        "Document exceeds the synchronization budget",
-                    ));
-                }
-                let text = app.workspace.documents[&entry.file].buffer.text();
-                let start = usize::try_from(offset)
-                    .ok()
-                    .filter(|start| text.is_char_boundary(*start))
-                    .ok_or_else(|| {
-                        Failure::new(
-                            FailureKind::InvalidRequest,
-                            "Document offset is not a UTF-8 boundary",
-                        )
-                    })?;
-                let mut end = start.saturating_add(limit as usize).min(text.len());
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                Ok(Reply::DocumentChunk {
-                    stamp,
-                    text: text[start..end].to_owned(),
-                    next: (end < text.len()).then_some(end as u64),
-                })
-            }
+            } => self.read_document(app, stamp, offset, limit),
             _ => Err(Failure::new(
                 FailureKind::InvalidRequest,
                 "Expected a document command",
@@ -528,6 +546,57 @@ impl ExtensionService {
         Ok(Reply::Done)
     }
 
+    /// The package of a live provider activation, when it holds every capability in `needed`.
+    fn granted_package(
+        &self,
+        owner: &Owner,
+        needed: &[&str],
+        denied: &'static str,
+    ) -> Result<&Package, Failure> {
+        let package = self
+            .packages
+            .get(&owner.id)
+            .filter(|p| p.lifecycle.accepts(owner.generation))
+            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
+        if needed
+            .iter()
+            .any(|capability| self.authorize(package, capability).is_err())
+        {
+            return Err(Failure::new(FailureKind::PermissionDenied, denied));
+        }
+        Ok(package)
+    }
+
+    /// Ends a provider request with its answer: the request is cancelled in the
+    /// guest and the waiting language request receives `value`.
+    fn answer_language_request(
+        &mut self,
+        owner: &Owner,
+        request: u64,
+        value: serde_json::Value,
+    ) -> Vec<Effect> {
+        let call = self.provider_calls.remove(&request).unwrap();
+        let token = self.language_calls.remove(&request).unwrap();
+        self.queued.retain(|queued| *queued != request);
+        let source = self.source_for(&call.extension, &call.provider);
+        vec![
+            Effect::Submit(Job::CancelProvider {
+                id: owner.id.clone(),
+                generation: owner.generation,
+                request,
+            }),
+            Effect::LanguageAnswer {
+                token,
+                answer: Some(LanguageAnswer {
+                    source,
+                    provider: call.provider,
+                    value,
+                    rank: call.rank,
+                }),
+            },
+        ]
+    }
+
     pub(super) fn provide_resource_locations(
         &mut self,
         app: &AppState,
@@ -537,19 +606,11 @@ impl ExtensionService {
         locations: Vec<loog_workspace_api::session::ResourceLocation>,
     ) -> Result<Vec<Effect>, Failure> {
         use loog_workspace_api::session::ColumnEncoding;
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if self.authorize(package, "documents.read").is_err()
-            || self.authorize(package, "languages").is_err()
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Language document access is not granted",
-            ));
-        }
+        self.granted_package(
+            owner,
+            &["documents.read", "languages"],
+            "Language document access is not granted",
+        )?;
         let call = self
             .provider_calls
             .get(&request)
@@ -614,26 +675,7 @@ impl ExtensionService {
             "range":{"start":location.range.start,"end":location.range.end,
                 "x-loog-column-unit":match location.range.encoding { ColumnEncoding::Utf8 => "utf8", ColumnEncoding::Utf16 => "utf16" }}
         })).collect());
-        let call = self.provider_calls.remove(&request).unwrap();
-        let token = self.language_calls.remove(&request).unwrap();
-        self.queued.retain(|queued| *queued != request);
-        let source = self.source_for(&call.extension, &call.provider);
-        Ok(vec![
-            Effect::Submit(Job::CancelProvider {
-                id: owner.id.clone(),
-                generation: owner.generation,
-                request,
-            }),
-            Effect::LanguageAnswer {
-                token,
-                answer: Some(LanguageAnswer {
-                    source,
-                    provider: call.provider,
-                    value,
-                    rank: call.rank,
-                }),
-            },
-        ])
+        Ok(self.answer_language_request(owner, request, value))
     }
     pub(super) fn provide_resource_edit(
         &mut self,
@@ -643,20 +685,11 @@ impl ExtensionService {
         stamp: DocumentVersion,
         documents: Vec<loog_workspace_api::session::ResourceDocumentEdit>,
     ) -> Result<Vec<Effect>, Failure> {
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if ["documents.read", "languages", "workspace.edit"]
-            .iter()
-            .any(|capability| self.authorize(package, capability).is_err())
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Resource edits are not granted",
-            ));
-        }
+        self.granted_package(
+            owner,
+            &["documents.read", "languages", "workspace.edit"],
+            "Resource edits are not granted",
+        )?;
         self.resource_documents.sync(app);
         let call = self
             .provider_calls
@@ -730,20 +763,11 @@ impl ExtensionService {
         stamp: DocumentVersion,
         error: Option<String>,
     ) -> Result<Vec<Effect>, Failure> {
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if ["documents.read", "languages"]
-            .iter()
-            .any(|c| self.authorize(package, c).is_err())
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Language document access is not granted",
-            ));
-        }
+        self.granted_package(
+            owner,
+            &["documents.read", "languages"],
+            "Language document access is not granted",
+        )?;
         let call = self
             .provider_calls
             .get(&request)
@@ -822,20 +846,11 @@ impl ExtensionService {
         stamp: DocumentVersion,
         actions: Vec<loog_workspace_api::session::ResourceCodeAction>,
     ) -> Result<Vec<Effect>, Failure> {
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if ["documents.read", "languages", "workspace.edit"]
-            .iter()
-            .any(|capability| self.authorize(package, capability).is_err())
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Resource actions are not granted",
-            ));
-        }
+        self.granted_package(
+            owner,
+            &["documents.read", "languages", "workspace.edit"],
+            "Resource actions are not granted",
+        )?;
         self.resource_documents.sync(app);
         let call = self
             .provider_calls
@@ -891,80 +906,25 @@ impl ExtensionService {
                 "Code action result budget exceeded",
             ));
         }
-        let text = |s: &str, max: usize| {
-            !s.is_empty() && s.len() <= max && !s.contains(['\r', '\n', '\0'])
-        };
-        for action in &actions {
-            if !text(&action.title, 1024)
-                || action.kind.as_ref().is_some_and(|s| !text(s, 256))
-                || action.disabled.as_ref().is_some_and(|s| !text(s, 1024))
-                || action.data.as_ref().is_some_and(|s| s.len() > 64 * 1024)
-                || action
-                    .command
-                    .as_ref()
-                    .is_some_and(|c| !text(&c.name, 256) || c.arguments.len() > 64)
-            {
-                return Err(Failure::new(
-                    FailureKind::InvalidRequest,
-                    "Invalid code action metadata",
-                ));
-            }
-            if let Some(documents) = &action.documents {
-                validate_edits(&self.resource_documents, environment, documents)?;
-            }
-        }
-        let mut values = actions.into_iter().map(|action| {
-            let mut value = serde_json::json!({"title":action.title,"kind":action.kind,
-                "isPreferred":action.preferred,"data":action.data});
-            if let Some(reason) = action.disabled { value["disabled"] = serde_json::json!({"reason":reason}); }
-            if let Some(documents) = action.documents { value["edit"] = serde_json::json!({"resourceChanges":documents}); }
-            if let Some(command) = action.command { value["command"] = serde_json::json!({"title":command.name,"command":command.name,"arguments":command.arguments}); }
-            value
-        }).collect::<Vec<_>>();
+        validate_actions(&self.resource_documents, environment, &actions)?;
+        let mut values = action_values(actions);
         let value = if resolving {
             values.pop().unwrap_or(serde_json::Value::Null)
         } else {
             values.into()
         };
-        let call = self.provider_calls.remove(&request).unwrap();
-        let token = self.language_calls.remove(&request).unwrap();
-        self.queued.retain(|queued| *queued != request);
-        let source = self.source_for(&call.extension, &call.provider);
-        Ok(vec![
-            Effect::Submit(Job::CancelProvider {
-                id: owner.id.clone(),
-                generation: owner.generation,
-                request,
-            }),
-            Effect::LanguageAnswer {
-                token,
-                answer: Some(LanguageAnswer {
-                    source,
-                    provider: call.provider,
-                    value,
-                    rank: call.rank,
-                }),
-            },
-        ])
+        Ok(self.answer_language_request(owner, request, value))
     }
     pub(super) fn bind_resource_providers(
         &mut self,
         owner: &Owner,
         providers: Vec<String>,
     ) -> Result<Reply, Failure> {
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if self.authorize(package, "documents.read").is_err()
-            || self.authorize(package, "languages").is_err()
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Language document access is not granted",
-            ));
-        }
+        let package = self.granted_package(
+            owner,
+            &["documents.read", "languages"],
+            "Language document access is not granted",
+        )?;
         if providers.len() > 128
             || providers.iter().any(|id| {
                 !package
@@ -1079,57 +1039,7 @@ impl ExtensionService {
         }
         let document = &app.workspace.documents[&entry.file];
         let text = document.buffer.text_snapshot();
-        let mut reported = Vec::with_capacity(diagnostics.len());
-        let mut bytes = 0usize;
-        for diagnostic in diagnostics {
-            let start = usize::try_from(diagnostic.start).ok();
-            let end = usize::try_from(diagnostic.end).ok();
-            let (Some(start), Some(end)) = (start, end) else {
-                return Err(Failure::new(
-                    FailureKind::InvalidRequest,
-                    "Invalid diagnostic byte range",
-                ));
-            };
-            if start > end
-                || end > text.len()
-                || !text.is_char_boundary(start)
-                || !text.is_char_boundary(end)
-                || !(1..=4).contains(&diagnostic.severity)
-            {
-                return Err(Failure::new(
-                    FailureKind::InvalidRequest,
-                    "Invalid diagnostic range or severity",
-                ));
-            }
-            bytes = bytes
-                .saturating_add(diagnostic.message.len())
-                .saturating_add(diagnostic.source.as_ref().map_or(0, String::len))
-                .saturating_add(diagnostic.code.as_ref().map_or(0, String::len))
-                .saturating_add(diagnostic.documentation_url.as_ref().map_or(0, String::len));
-            if bytes > 512 * 1024
-                || diagnostic.message.len() > 16 * 1024
-                || diagnostic.source.as_ref().is_some_and(|s| s.len() > 1024)
-                || diagnostic.code.as_ref().is_some_and(|s| s.len() > 1024)
-                || diagnostic
-                    .documentation_url
-                    .as_ref()
-                    .is_some_and(|s| s.len() > 4096)
-            {
-                return Err(Failure::new(
-                    FailureKind::LimitExceeded,
-                    "Diagnostic text exceeds the publication budget",
-                ));
-            }
-            reported.push(Reported {
-                start,
-                end,
-                severity: diagnostic.severity,
-                message: diagnostic.message,
-                source: diagnostic.source,
-                code: diagnostic.code,
-                documentation_url: diagnostic.documentation_url,
-            });
-        }
+        let reported = checked_diagnostics(&text, diagnostics)?;
         let converted = providers::convert(&text, &reported, provider);
         let native_stamp = document.stamp(entry.file);
         let resource = document.meta.resource.clone();
@@ -1231,6 +1141,110 @@ impl ExtensionService {
         }
         effects
     }
+}
+
+/// Checks each diagnostic's range, severity and size against `text` and the
+/// publication budget, and converts them to the reported form.
+fn checked_diagnostics(
+    text: &str,
+    diagnostics: Vec<loog_workspace_api::session::ResourceDiagnostic>,
+) -> Result<Vec<Reported>, Failure> {
+    let mut reported = Vec::with_capacity(diagnostics.len());
+    let mut bytes = 0usize;
+    for diagnostic in diagnostics {
+        let start = usize::try_from(diagnostic.start).ok();
+        let end = usize::try_from(diagnostic.end).ok();
+        let (Some(start), Some(end)) = (start, end) else {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Invalid diagnostic byte range",
+            ));
+        };
+        if start > end
+            || end > text.len()
+            || !text.is_char_boundary(start)
+            || !text.is_char_boundary(end)
+            || !(1..=4).contains(&diagnostic.severity)
+        {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Invalid diagnostic range or severity",
+            ));
+        }
+        bytes = bytes
+            .saturating_add(diagnostic.message.len())
+            .saturating_add(diagnostic.source.as_ref().map_or(0, String::len))
+            .saturating_add(diagnostic.code.as_ref().map_or(0, String::len))
+            .saturating_add(diagnostic.documentation_url.as_ref().map_or(0, String::len));
+        if bytes > 512 * 1024
+            || diagnostic.message.len() > 16 * 1024
+            || diagnostic.source.as_ref().is_some_and(|s| s.len() > 1024)
+            || diagnostic.code.as_ref().is_some_and(|s| s.len() > 1024)
+            || diagnostic
+                .documentation_url
+                .as_ref()
+                .is_some_and(|s| s.len() > 4096)
+        {
+            return Err(Failure::new(
+                FailureKind::LimitExceeded,
+                "Diagnostic text exceeds the publication budget",
+            ));
+        }
+        reported.push(Reported {
+            start,
+            end,
+            severity: diagnostic.severity,
+            message: diagnostic.message,
+            source: diagnostic.source,
+            code: diagnostic.code,
+            documentation_url: diagnostic.documentation_url,
+        });
+    }
+    Ok(reported)
+}
+
+/// Checks the metadata of each code action and the edits it carries.
+fn validate_actions(
+    state: &Documents,
+    environment: &loog_workspace_api::EnvironmentKey,
+    actions: &[loog_workspace_api::session::ResourceCodeAction],
+) -> Result<(), Failure> {
+    let text =
+        |s: &str, max: usize| !s.is_empty() && s.len() <= max && !s.contains(['\r', '\n', '\0']);
+    for action in actions {
+        if !text(&action.title, 1024)
+            || action.kind.as_ref().is_some_and(|s| !text(s, 256))
+            || action.disabled.as_ref().is_some_and(|s| !text(s, 1024))
+            || action.data.as_ref().is_some_and(|s| s.len() > 64 * 1024)
+            || action
+                .command
+                .as_ref()
+                .is_some_and(|c| !text(&c.name, 256) || c.arguments.len() > 64)
+        {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Invalid code action metadata",
+            ));
+        }
+        if let Some(documents) = &action.documents {
+            validate_edits(&state, environment, documents)?;
+        }
+    }
+    Ok(())
+}
+
+/// The language-server JSON of each code action.
+fn action_values(
+    actions: Vec<loog_workspace_api::session::ResourceCodeAction>,
+) -> Vec<serde_json::Value> {
+    actions.into_iter().map(|action| {
+            let mut value = serde_json::json!({"title":action.title,"kind":action.kind,
+                "isPreferred":action.preferred,"data":action.data});
+            if let Some(reason) = action.disabled { value["disabled"] = serde_json::json!({"reason":reason}); }
+            if let Some(documents) = action.documents { value["edit"] = serde_json::json!({"resourceChanges":documents}); }
+            if let Some(command) = action.command { value["command"] = serde_json::json!({"title":command.name,"command":command.name,"arguments":command.arguments}); }
+            value
+        }).collect()
 }
 
 #[cfg(test)]

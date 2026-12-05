@@ -229,120 +229,154 @@ pub fn completion_json_indexed(
     items: &[Offered],
     index: &crate::features::providers::position::LineIndex<'_>,
 ) -> (Vec<Value>, usize) {
-    use crate::features::providers::PositionEncoding;
-    let edit_json = |(range, replacement): &(Range<usize>, String)| {
-        let valid = range.start <= range.end
-            && range.end <= text.len()
-            && text.is_char_boundary(range.start)
-            && text.is_char_boundary(range.end);
-        if !valid {
-            return None;
-        }
-        let start = index.position(range.start, PositionEncoding::Utf8);
-        let end = index.position(range.end, PositionEncoding::Utf8);
-        Some(serde_json::json!({"range": {
-            "start": {"line": start.line, "character": start.character},
-            "end": {"line": end.line, "character": end.character}
-        }, "newText": replacement}))
-    };
     let mut out = Vec::new();
     let mut dropped = 0;
     for item in items {
-        if item.label.trim().is_empty() {
-            dropped += 1;
-            continue;
+        match completion_item(extension, provider, text, item, index) {
+            Some(json) => out.push(json),
+            None => dropped += 1,
         }
-        let mut json = serde_json::json!({
-            "label": item.label,
-            "x-loog": { "extension": extension, "provider": provider, "data": item.data,
-                "text-edit": item.text_edit.as_ref().map(|(r, t)| serde_json::json!({"start": r.start, "end": r.end, "text": t})),
-                "additional-text-edits": item.additional_text_edits.iter().map(|(r,t)| serde_json::json!({"start":r.start,"end":r.end,"text":t})).collect::<Vec<_>>() },
-        });
-        let object = json.as_object_mut().expect("an object");
-        for (key, value) in [
-            ("detail", item.detail.as_deref()),
-            ("documentation", item.documentation.as_deref()),
-            ("insertText", item.insert_text.as_deref()),
-            ("sortText", item.sort_text.as_deref()),
-            ("filterText", item.filter_text.as_deref()),
-        ] {
-            if let Some(value) = value {
-                object.insert(key.to_owned(), Value::from(value));
-            }
-        }
-        if let Some(kind) = item.kind {
-            object.insert("kind".to_owned(), Value::from(kind));
-        }
-        if item.label_detail.is_some() || item.label_description.is_some() {
-            object.insert("labelDetails".into(), serde_json::json!({"detail":item.label_detail,"description":item.label_description}));
-        }
-        if let Some(value) = item.deprecated {
-            object.insert("deprecated".into(), value.into());
-        }
-        if let Some(value) = item.preselect {
-            object.insert("preselect".into(), value.into());
-        }
-        if let Some(value) = item.insert_text_mode.filter(|value| matches!(value, 1 | 2)) {
-            object.insert("insertTextMode".into(), value.into());
-        }
-        let primary = item.text_edit.as_ref().map(&edit_json);
-        let additional = item
-            .additional_text_edits
-            .iter()
-            .map(&edit_json)
-            .collect::<Option<Vec<_>>>();
-        let valid_format = matches!(item.insert_text_format, None | Some(1 | 2));
-        let command = item.command.as_ref().map(|(name, args)| {
-            (args.len() <= 64 * 1024 && !name.is_empty()).then(|| serde_json::from_str::<Value>(args).ok()).flatten()
-                .filter(Value::is_array)
-                .map(|args| serde_json::json!({"title": item.label, "command": name, "arguments": args}))
-        });
-        let mut ranges = item
-            .text_edit
-            .iter()
-            .chain(item.additional_text_edits.iter())
-            .map(|(range, _)| range.clone())
-            .collect::<Vec<_>>();
-        ranges.sort_by_key(|range| (range.start, range.end));
-        let overlap = ranges.windows(2).any(|pair| {
-            pair[0].end > pair[1].start
-                || pair[0].is_empty() && pair[1].is_empty() && pair[0].start == pair[1].start
-        });
-        if primary.as_ref().is_some_and(Option::is_none)
-            || additional.is_none()
-            || !valid_format
-            || overlap
-            || command.as_ref().is_some_and(Option::is_none)
-        {
-            dropped += 1;
-            continue;
-        }
-        if let Some(Some(edit)) = primary {
-            object.insert("textEdit".into(), edit);
-        }
-        object.insert(
-            "additionalTextEdits".into(),
-            Value::Array(additional.unwrap()),
-        );
-        if let Some(format) = item.insert_text_format {
-            object.insert("insertTextFormat".into(), format.into());
-        }
-        object.insert(
-            "commitCharacters".into(),
-            Value::Array(
-                item.commit_characters
-                    .iter()
-                    .filter(|s| s.chars().count() == 1)
-                    .map(|s| Value::String(s.clone()))
-                    .collect(),
-            ),
-        );
-        if let Some(Some(command)) = command {
-            object.insert("command".into(), command);
-        }
-        out.push(json);
     }
     (out, dropped)
+}
+
+/// A text edit as LSP JSON, or `None` when its range is not valid UTF-8 offsets
+/// of `text`.
+fn edit_json(
+    text: &str,
+    index: &crate::features::providers::position::LineIndex<'_>,
+    (range, replacement): &(Range<usize>, String),
+) -> Option<Value> {
+    use crate::features::providers::PositionEncoding;
+    let valid = range.start <= range.end
+        && range.end <= text.len()
+        && text.is_char_boundary(range.start)
+        && text.is_char_boundary(range.end);
+    if !valid {
+        return None;
+    }
+    let start = index.position(range.start, PositionEncoding::Utf8);
+    let end = index.position(range.end, PositionEncoding::Utf8);
+    Some(serde_json::json!({"range": {
+        "start": {"line": start.line, "character": start.character},
+        "end": {"line": end.line, "character": end.character}
+    }, "newText": replacement}))
+}
+
+/// The plain fields of an offered item, before its edits are checked.
+fn item_base_json(extension: &str, provider: &str, item: &Offered) -> Value {
+    let mut json = serde_json::json!({
+        "label": item.label,
+        "x-loog": { "extension": extension, "provider": provider, "data": item.data,
+            "text-edit": item.text_edit.as_ref().map(|(r, t)| serde_json::json!({"start": r.start, "end": r.end, "text": t})),
+            "additional-text-edits": item.additional_text_edits.iter().map(|(r,t)| serde_json::json!({"start":r.start,"end":r.end,"text":t})).collect::<Vec<_>>() },
+    });
+    let object = json.as_object_mut().expect("an object");
+    for (key, value) in [
+        ("detail", item.detail.as_deref()),
+        ("documentation", item.documentation.as_deref()),
+        ("insertText", item.insert_text.as_deref()),
+        ("sortText", item.sort_text.as_deref()),
+        ("filterText", item.filter_text.as_deref()),
+    ] {
+        if let Some(value) = value {
+            object.insert(key.to_owned(), Value::from(value));
+        }
+    }
+    if let Some(kind) = item.kind {
+        object.insert("kind".to_owned(), Value::from(kind));
+    }
+    if item.label_detail.is_some() || item.label_description.is_some() {
+        object.insert(
+            "labelDetails".into(),
+            serde_json::json!({"detail":item.label_detail,"description":item.label_description}),
+        );
+    }
+    if let Some(value) = item.deprecated {
+        object.insert("deprecated".into(), value.into());
+    }
+    if let Some(value) = item.preselect {
+        object.insert("preselect".into(), value.into());
+    }
+    if let Some(value) = item.insert_text_mode.filter(|value| matches!(value, 1 | 2)) {
+        object.insert("insertTextMode".into(), value.into());
+    }
+    json
+}
+
+/// One item as completion JSON, or `None` when any part of it is malformed.
+fn completion_item(
+    extension: &str,
+    provider: &str,
+    text: &str,
+    item: &Offered,
+    index: &crate::features::providers::position::LineIndex<'_>,
+) -> Option<Value> {
+    if item.label.trim().is_empty() {
+        return None;
+    }
+    let mut json = item_base_json(extension, provider, item);
+    let object = json.as_object_mut().expect("an object");
+    let edit_json = |edit: &(Range<usize>, String)| edit_json(text, index, edit);
+    let primary = item.text_edit.as_ref().map(&edit_json);
+    let additional = item
+        .additional_text_edits
+        .iter()
+        .map(&edit_json)
+        .collect::<Option<Vec<_>>>();
+    let valid_format = matches!(item.insert_text_format, None | Some(1 | 2));
+    let command = item.command.as_ref().map(|(name, args)| {
+        (args.len() <= 64 * 1024 && !name.is_empty())
+            .then(|| serde_json::from_str::<Value>(args).ok())
+            .flatten()
+            .filter(Value::is_array)
+            .map(
+                |args| serde_json::json!({"title": item.label, "command": name, "arguments": args}),
+            )
+    });
+    let mut ranges = item
+        .text_edit
+        .iter()
+        .chain(item.additional_text_edits.iter())
+        .map(|(range, _)| range.clone())
+        .collect::<Vec<_>>();
+    ranges.sort_by_key(|range| (range.start, range.end));
+    let overlap = ranges.windows(2).any(|pair| {
+        pair[0].end > pair[1].start
+            || pair[0].is_empty() && pair[1].is_empty() && pair[0].start == pair[1].start
+    });
+    if primary.as_ref().is_some_and(Option::is_none)
+        || additional.is_none()
+        || !valid_format
+        || overlap
+        || command.as_ref().is_some_and(Option::is_none)
+    {
+        return None;
+    }
+    if let Some(Some(edit)) = primary {
+        object.insert("textEdit".into(), edit);
+    }
+    object.insert(
+        "additionalTextEdits".into(),
+        Value::Array(additional.unwrap()),
+    );
+    if let Some(format) = item.insert_text_format {
+        object.insert("insertTextFormat".into(), format.into());
+    }
+    object.insert(
+        "commitCharacters".into(),
+        Value::Array(
+            item.commit_characters
+                .iter()
+                .filter(|s| s.chars().count() == 1)
+                .map(|s| Value::String(s.clone()))
+                .collect(),
+        ),
+    );
+    if let Some(Some(command)) = command {
+        object.insert("command".into(), command);
+    }
+    Some(json)
 }
 
 #[cfg(test)]

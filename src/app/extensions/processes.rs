@@ -80,6 +80,137 @@ impl ExtensionService {
         })
     }
 
+    /// Starts a user-installed tool for the extension, or reports why it cannot start.
+    fn launch_tool(
+        &mut self,
+        id: &str,
+        generation: u64,
+        process: u64,
+        program: String,
+        args: Vec<String>,
+    ) -> Effect {
+        match self.plan_user_tool(id, &program, &args) {
+            Ok(task) => {
+                self.next_process += 1;
+                let global = self.next_process;
+                self.processes.insert(
+                    global,
+                    TaskRecord {
+                        extension: id.into(),
+                        generation,
+                        local: process,
+                        root_id: None,
+                        cwd: task.cwd.clone(),
+                    },
+                );
+                Effect::StartProcess {
+                    process: global,
+                    spec: Spec {
+                        task,
+                        framing: Framing::Raw,
+                    },
+                }
+            }
+            Err(error) => process_failed(id, generation, process, &error),
+        }
+    }
+
+    /// Starts a process the extension asked for under the same admission rule as
+    /// tasks, or reports why it cannot start.
+    fn spawn_process(
+        &mut self,
+        id: &str,
+        generation: u64,
+        process: u64,
+        request: loog_extension_host::ProcessRequest,
+    ) -> Effect {
+        // Tasks and persistent processes use exactly the same admission
+        // rule, including the innermost workspace trust decision.
+        let root = request
+            .root
+            .or_else(|| (self.roots.len() == 1).then(|| self.roots[0].0));
+        let result = root
+            .ok_or_else(|| {
+                ExtensionError::new(
+                    ErrorKind::PermissionDenied,
+                    "a target workspace folder is required",
+                )
+            })
+            .and_then(|root| {
+                use crate::features::extensions::{manifest::parse_requirement, resource_paths};
+                let package = &self.packages[id];
+                let runtime = |runtime: &str| {
+                    let required = package
+                        .manifest
+                        .requires
+                        .iter()
+                        .filter_map(|text| parse_requirement(text))
+                        .find(|(name, _)| *name == runtime)?;
+                    let dependency = self.packages.get(runtime)?;
+                    if !crate::features::extensions::range::parse_version(
+                        &dependency.manifest.version,
+                    )
+                    .is_some_and(|version| required.1.matches(version))
+                    {
+                        return None;
+                    }
+                    Some(dependency.dir.clone())
+                };
+                let invalid = |message| ExtensionError::new(ErrorKind::InvalidEdit, message);
+                let program = resource_paths::resolve_command(
+                    &request.program,
+                    &package.dir,
+                    runtime,
+                    cfg!(windows),
+                )
+                .map_err(invalid)?;
+                let args = request
+                    .args
+                    .iter()
+                    .map(|arg| resource_paths::resolve_argument(arg, &package.dir, runtime))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(invalid)?;
+                self.plan_task(
+                    id,
+                    &loog_extension_host::TaskRequest {
+                        call: 0,
+                        root,
+                        program,
+                        args,
+                        cwd: request.cwd,
+                        env: request.env,
+                        timeout_ms: None,
+                    },
+                )
+            });
+        match result {
+            Ok((root_id, task)) => {
+                self.next_process += 1;
+                let global = self.next_process;
+                self.processes.insert(
+                    global,
+                    TaskRecord {
+                        extension: id.into(),
+                        generation,
+                        local: process,
+                        root_id: Some(root_id),
+                        cwd: task.cwd.clone(),
+                    },
+                );
+                let framing = match request.framing {
+                    ProcessFraming::Raw => Framing::Raw,
+                    ProcessFraming::ContentLength => Framing::ContentLength,
+                    ProcessFraming::ContentLengthText => Framing::ContentLengthText,
+                };
+                Effect::StartProcess {
+                    process: global,
+                    spec: Spec { task, framing },
+                }
+            }
+            Err(error) => process_failed(id, generation, process, &error),
+        }
+    }
+
     pub(super) fn process_controls(
         &mut self,
         id: &str,
@@ -95,149 +226,21 @@ impl ExtensionService {
         }
         let mut effects = vec![];
         for control in controls {
-            if let ProcessControl::LaunchTool {
-                process,
-                program,
-                args,
-            } = control
-            {
-                match self.plan_user_tool(id, &program, &args) {
-                    Ok(task) => {
-                        self.next_process += 1;
-                        let global = self.next_process;
-                        self.processes.insert(
-                            global,
-                            TaskRecord {
-                                extension: id.into(),
-                                generation,
-                                local: process,
-                                root_id: None,
-                                cwd: task.cwd.clone(),
-                            },
-                        );
-                        effects.push(Effect::StartProcess {
-                            process: global,
-                            spec: Spec {
-                                task,
-                                framing: Framing::Raw,
-                            },
-                        });
-                    }
-                    Err(error) => effects.push(Effect::Submit(Job::Process {
-                        id: id.into(),
-                        generation,
-                        credit: None,
-                        message: Inbound::ProcessExited(ProcessExit {
-                            process,
-                            code: None,
-                            killed: false,
-                            error: Some(crate::infrastructure::extensions::wire_error(&error)),
-                        }),
-                    })),
+            let control = match control {
+                ProcessControl::LaunchTool {
+                    process,
+                    program,
+                    args,
+                } => {
+                    effects.push(self.launch_tool(id, generation, process, program, args));
+                    continue;
                 }
-                continue;
-            }
-            if let ProcessControl::Spawn { process, request } = control {
-                // Tasks and persistent processes use exactly the same admission
-                // rule, including the innermost workspace trust decision.
-                let root = request
-                    .root
-                    .or_else(|| (self.roots.len() == 1).then(|| self.roots[0].0));
-                let result = root
-                    .ok_or_else(|| {
-                        ExtensionError::new(
-                            ErrorKind::PermissionDenied,
-                            "a target workspace folder is required",
-                        )
-                    })
-                    .and_then(|root| {
-                        use crate::features::extensions::{
-                            manifest::parse_requirement, resource_paths,
-                        };
-                        let package = &self.packages[id];
-                        let runtime = |runtime: &str| {
-                            let required = package
-                                .manifest
-                                .requires
-                                .iter()
-                                .filter_map(|text| parse_requirement(text))
-                                .find(|(name, _)| *name == runtime)?;
-                            let dependency = self.packages.get(runtime)?;
-                            if !crate::features::extensions::range::parse_version(
-                                &dependency.manifest.version,
-                            )
-                            .is_some_and(|version| required.1.matches(version))
-                            {
-                                return None;
-                            }
-                            Some(dependency.dir.clone())
-                        };
-                        let invalid =
-                            |message| ExtensionError::new(ErrorKind::InvalidEdit, message);
-                        let program = resource_paths::resolve_command(
-                            &request.program,
-                            &package.dir,
-                            runtime,
-                            cfg!(windows),
-                        )
-                        .map_err(invalid)?;
-                        let args = request
-                            .args
-                            .iter()
-                            .map(|arg| resource_paths::resolve_argument(arg, &package.dir, runtime))
-                            .collect::<Result<Vec<_>, _>>()
-                            .map_err(invalid)?;
-                        self.plan_task(
-                            id,
-                            &loog_extension_host::TaskRequest {
-                                call: 0,
-                                root,
-                                program,
-                                args,
-                                cwd: request.cwd,
-                                env: request.env,
-                                timeout_ms: None,
-                            },
-                        )
-                    });
-                match result {
-                    Ok((root_id, task)) => {
-                        self.next_process += 1;
-                        let global = self.next_process;
-                        self.processes.insert(
-                            global,
-                            TaskRecord {
-                                extension: id.into(),
-                                generation,
-                                local: process,
-                                root_id: Some(root_id),
-                                cwd: task.cwd.clone(),
-                            },
-                        );
-                        let framing = match request.framing {
-                            ProcessFraming::Raw => Framing::Raw,
-                            ProcessFraming::ContentLength => Framing::ContentLength,
-                            ProcessFraming::ContentLengthText => Framing::ContentLengthText,
-                        };
-                        effects.push(Effect::StartProcess {
-                            process: global,
-                            spec: Spec { task, framing },
-                        });
-                    }
-                    Err(error) => effects.push(Effect::Submit(Job::Process {
-                        id: id.into(),
-                        generation,
-                        credit: None,
-                        message: Inbound::ProcessExited(ProcessExit {
-                            process,
-                            code: None,
-                            killed: false,
-                            error: Some(crate::infrastructure::extensions::wire_error(&error)),
-                        }),
-                    })),
+                ProcessControl::Spawn { process, request } => {
+                    effects.push(self.spawn_process(id, generation, process, request));
+                    continue;
                 }
-                continue;
-            }
+                other => other,
+            };
             let local = match &control {
                 ProcessControl::Write { process, .. }
                 | ProcessControl::Close { process }
@@ -437,6 +440,21 @@ fn record_process_line(extension: &str, level: crate::features::output::Level, t
     let hub = output::hub();
     hub.declare(&channel, &format!("{extension} (process)"), Group::Process);
     hub.append(&channel, level, text);
+}
+
+/// The message that tells the guest its process could not run.
+fn process_failed(id: &str, generation: u64, process: u64, error: &ExtensionError) -> Effect {
+    Effect::Submit(Job::Process {
+        id: id.into(),
+        generation,
+        credit: None,
+        message: Inbound::ProcessExited(ProcessExit {
+            process,
+            code: None,
+            killed: false,
+            error: Some(crate::infrastructure::extensions::wire_error(error)),
+        }),
+    })
 }
 
 #[cfg(test)]

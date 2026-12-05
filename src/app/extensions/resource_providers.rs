@@ -86,35 +86,15 @@ impl ExtensionService {
             None => package.provider_configurations.get(provider),
         }
     }
-    pub(super) fn configure_resource_providers(
-        &mut self,
+    /// Checks the configurations an extension sent: bound providers, bounded
+    /// lists and no resource claimed twice.
+    fn validate_configurations(
+        &self,
         owner: &Owner,
-        configurations: Vec<Wire>,
-    ) -> Result<(Reply, Vec<Effect>), Failure> {
-        let package = self
-            .packages
-            .get(&owner.id)
-            .filter(|p| p.lifecycle.accepts(owner.generation))
-            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
-        if ["documents.read", "languages"]
-            .iter()
-            .any(|c| self.authorize(package, c).is_err())
-        {
-            return Err(Failure::new(
-                FailureKind::PermissionDenied,
-                "Language configuration is not granted",
-            ));
-        }
-        if configurations.len() > 128
-            || serde_json::to_vec(&configurations).map_or(true, |bytes| bytes.len() > 512 * 1024)
-        {
-            return Err(Failure::new(
-                FailureKind::LimitExceeded,
-                "Language configuration budget exceeded",
-            ));
-        }
+        configurations: &[Wire],
+    ) -> Result<(), Failure> {
         let mut seen = HashSet::new();
-        for item in &configurations {
+        for item in configurations {
             if !self.resource_documents.bound(owner, &item.provider)
                 || item.contexts.is_empty()
                 || item.contexts.len() > 128
@@ -142,6 +122,68 @@ impl ExtensionService {
                 ));
             }
         }
+        Ok(())
+    }
+
+    /// The open requests the new configuration makes void: their provider is now
+    /// disabled or configured differently for the document.
+    fn superseded_by_configuration(&self, owner: &Owner, before: Option<&Set>) -> Vec<u64> {
+        self.provider_calls
+            .iter()
+            .filter(|(_, call)| {
+                if call.extension != owner.id
+                    || call.generation != owner.generation
+                    || call.resource.environment().is_none()
+                {
+                    return false;
+                }
+                let next = self
+                    .resource_configurations
+                    .get(owner, &call.provider, &call.resource)
+                    .unwrap();
+                let previous = before
+                    .and_then(|set| {
+                        set.groups.iter().find(|g| {
+                            g.wire.provider == call.provider
+                                && g.wire.contexts.contains(&call.resource)
+                        })
+                    })
+                    .map(|g| &g.configuration);
+                !next.enabled
+                    || previous.is_some_and(|old| !language::same_configuration(old, next))
+            })
+            .map(|(request, _)| *request)
+            .collect()
+    }
+
+    pub(super) fn configure_resource_providers(
+        &mut self,
+        owner: &Owner,
+        configurations: Vec<Wire>,
+    ) -> Result<(Reply, Vec<Effect>), Failure> {
+        let package = self
+            .packages
+            .get(&owner.id)
+            .filter(|p| p.lifecycle.accepts(owner.generation))
+            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "Provider activation ended"))?;
+        if ["documents.read", "languages"]
+            .iter()
+            .any(|c| self.authorize(package, c).is_err())
+        {
+            return Err(Failure::new(
+                FailureKind::PermissionDenied,
+                "Language configuration is not granted",
+            ));
+        }
+        if configurations.len() > 128
+            || serde_json::to_vec(&configurations).map_or(true, |bytes| bytes.len() > 512 * 1024)
+        {
+            return Err(Failure::new(
+                FailureKind::LimitExceeded,
+                "Language configuration budget exceeded",
+            ));
+        }
+        self.validate_configurations(owner, &configurations)?;
         if self
             .resource_configurations
             .owners
@@ -177,34 +219,7 @@ impl ExtensionService {
             },
         );
         self.packages.get_mut(&owner.id).unwrap().provider_revision += 1;
-        let pending = self
-            .provider_calls
-            .iter()
-            .filter(|(_, call)| {
-                if call.extension != owner.id
-                    || call.generation != owner.generation
-                    || call.resource.environment().is_none()
-                {
-                    return false;
-                }
-                let next = self
-                    .resource_configurations
-                    .get(owner, &call.provider, &call.resource)
-                    .unwrap();
-                let previous = before
-                    .as_ref()
-                    .and_then(|set| {
-                        set.groups.iter().find(|g| {
-                            g.wire.provider == call.provider
-                                && g.wire.contexts.contains(&call.resource)
-                        })
-                    })
-                    .map(|g| &g.configuration);
-                !next.enabled
-                    || previous.is_some_and(|old| !language::same_configuration(old, next))
-            })
-            .map(|(request, _)| *request)
-            .collect::<Vec<_>>();
+        let pending = self.superseded_by_configuration(owner, before.as_ref());
         let mut effects = vec![];
         for request in pending {
             self.cancel_provider(request, &mut effects);

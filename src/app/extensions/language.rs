@@ -1,5 +1,8 @@
 //! Typed provider requests and answers at the editor boundary.
 use super::*;
+use crate::features::language_service::providers::{
+    CodeActionOptions, CompletionOptions, OnTypeFormatting, Providers, SignatureOptions,
+};
 use crate::features::language_service::{
     capabilities::PositionEncoding, position::LineIndex, request::Feature, uri,
 };
@@ -256,31 +259,30 @@ impl ExtensionService {
             );
         }
     }
+    /// The language name of a document: of a local path, as opened or by its
+    /// extension, or of a resource document, as its provider reported.
+    fn language_of(&self, resource: &loog_workspace_api::ResourceRef) -> Option<String> {
+        if let Some(path) = resource.local_path() {
+            let registry = crate::domain::language::Registry::builtin();
+            Some(
+                self.document_languages
+                    .get(path)
+                    .cloned()
+                    .unwrap_or_else(|| registry.resolve_path(path).definition().name.to_string()),
+            )
+        } else {
+            self.resource_documents
+                .language(resource)
+                .map(str::to_owned)
+        }
+    }
+
     pub(super) fn capability_sources(
         &mut self,
         resource: Option<&loog_workspace_api::ResourceRef>,
     ) -> Vec<crate::app::language_services::CapabilitySource> {
-        use crate::features::language_service::providers::{
-            CodeActionOptions, CompletionOptions, OnTypeFormatting, Providers, SignatureOptions,
-        };
-        let registry = crate::domain::language::Registry::builtin();
         let provided = resource.is_some_and(|r| r.environment().is_some());
-        let language = resource.and_then(|resource| {
-            if let Some(path) = resource.local_path() {
-                Some(
-                    self.document_languages
-                        .get(path)
-                        .cloned()
-                        .unwrap_or_else(|| {
-                            registry.resolve_path(path).definition().name.to_string()
-                        }),
-                )
-            } else {
-                self.resource_documents
-                    .language(resource)
-                    .map(str::to_owned)
-            }
-        });
+        let language = resource.and_then(|resource| self.language_of(resource));
         let mut declarations = Vec::new();
         for (owner, package) in &self.packages {
             if !package.manifest.has_behaviour()
@@ -308,71 +310,7 @@ impl ExtensionService {
                 if config.is_some_and(|c| !c.enabled) {
                     continue;
                 }
-                let mut capabilities = Providers::default();
-                let resolve = config.is_none_or(|c| c.resolve);
-                let triggers = config.map(|c| c.triggers.clone()).unwrap_or_default();
-                let mode = |mode| {
-                    config
-                        .and_then(|c| c.modes.as_ref())
-                        .is_none_or(|modes| modes.contains(&mode))
-                };
-                match provider.kind {
-                    DeclKind::Completion => {
-                        capabilities.completion = Some(CompletionOptions {
-                            resolve,
-                            trigger_characters: triggers,
-                        })
-                    }
-                    DeclKind::Diagnostics => capabilities.pull_diagnostics = true,
-                    DeclKind::Formatting => {
-                        capabilities.formatting = mode(ProviderMode::Full);
-                        capabilities.range_formatting = mode(ProviderMode::Range);
-                    }
-                    DeclKind::Hover => capabilities.hover = true,
-                    DeclKind::Definition => {
-                        capabilities.definition = mode(ProviderMode::Definition);
-                        capabilities.declaration = mode(ProviderMode::Declaration);
-                        capabilities.type_definition = mode(ProviderMode::TypeDefinition);
-                        capabilities.implementation = mode(ProviderMode::Implementation);
-                    }
-                    DeclKind::DocumentSymbols => capabilities.document_symbol = true,
-                    DeclKind::SignatureHelp => {
-                        capabilities.signature_help = Some(SignatureOptions {
-                            trigger_characters: triggers,
-                            retrigger_characters: config
-                                .map(|c| c.retriggers.clone())
-                                .unwrap_or_default(),
-                        })
-                    }
-                    DeclKind::InlayHints => capabilities.inlay_hint = true,
-                    DeclKind::CodeActions => {
-                        capabilities.code_action = Some(CodeActionOptions { resolve })
-                    }
-                    DeclKind::References => capabilities.references = true,
-                    DeclKind::WorkspaceSymbols => capabilities.workspace_symbol = true,
-                    DeclKind::DocumentHighlights => capabilities.document_highlight = true,
-                    DeclKind::Rename => {
-                        capabilities.rename = Some(config.is_none_or(|c| c.prepare))
-                    }
-                    DeclKind::FoldingRanges => capabilities.folding_range = true,
-                    DeclKind::SelectionRanges => capabilities.selection_range = true,
-                    DeclKind::CallHierarchy => capabilities.call_hierarchy = true,
-                    DeclKind::TypeHierarchy => capabilities.type_hierarchy = true,
-                    DeclKind::CodeLens => capabilities.code_lens = true,
-                    DeclKind::FormatOnType => {
-                        if let Some(first) = triggers.first() {
-                            capabilities.on_type_formatting = Some(OnTypeFormatting {
-                                first: first.clone(),
-                                more: triggers[1..].to_vec(),
-                            });
-                        }
-                    }
-                    DeclKind::ExecuteCommand => {
-                        capabilities.execute_command =
-                            config.map(|c| c.commands.clone()).unwrap_or_default()
-                    }
-                    DeclKind::SaveParticipant | DeclKind::Highlights => {}
-                }
+                let capabilities = provider_capabilities(provider.kind, config);
                 declarations.push((
                     owner.clone(),
                     provider.id.clone(),
@@ -874,4 +812,70 @@ mod tests {
             .collect();
         assert!(answer("abcdef", Answer::Selections(chain), None).is_none());
     }
+}
+
+/// What a provider of `kind` adds to the language capabilities, as configured.
+fn provider_capabilities(
+    kind: DeclKind,
+    config: Option<&loog_extension_host::ProviderConfiguration>,
+) -> Providers {
+    let mut capabilities = Providers::default();
+    let resolve = config.is_none_or(|c| c.resolve);
+    let triggers = config.map(|c| c.triggers.clone()).unwrap_or_default();
+    let mode = |mode| {
+        config
+            .and_then(|c| c.modes.as_ref())
+            .is_none_or(|modes| modes.contains(&mode))
+    };
+    match kind {
+        DeclKind::Completion => {
+            capabilities.completion = Some(CompletionOptions {
+                resolve,
+                trigger_characters: triggers,
+            })
+        }
+        DeclKind::Diagnostics => capabilities.pull_diagnostics = true,
+        DeclKind::Formatting => {
+            capabilities.formatting = mode(ProviderMode::Full);
+            capabilities.range_formatting = mode(ProviderMode::Range);
+        }
+        DeclKind::Hover => capabilities.hover = true,
+        DeclKind::Definition => {
+            capabilities.definition = mode(ProviderMode::Definition);
+            capabilities.declaration = mode(ProviderMode::Declaration);
+            capabilities.type_definition = mode(ProviderMode::TypeDefinition);
+            capabilities.implementation = mode(ProviderMode::Implementation);
+        }
+        DeclKind::DocumentSymbols => capabilities.document_symbol = true,
+        DeclKind::SignatureHelp => {
+            capabilities.signature_help = Some(SignatureOptions {
+                trigger_characters: triggers,
+                retrigger_characters: config.map(|c| c.retriggers.clone()).unwrap_or_default(),
+            })
+        }
+        DeclKind::InlayHints => capabilities.inlay_hint = true,
+        DeclKind::CodeActions => capabilities.code_action = Some(CodeActionOptions { resolve }),
+        DeclKind::References => capabilities.references = true,
+        DeclKind::WorkspaceSymbols => capabilities.workspace_symbol = true,
+        DeclKind::DocumentHighlights => capabilities.document_highlight = true,
+        DeclKind::Rename => capabilities.rename = Some(config.is_none_or(|c| c.prepare)),
+        DeclKind::FoldingRanges => capabilities.folding_range = true,
+        DeclKind::SelectionRanges => capabilities.selection_range = true,
+        DeclKind::CallHierarchy => capabilities.call_hierarchy = true,
+        DeclKind::TypeHierarchy => capabilities.type_hierarchy = true,
+        DeclKind::CodeLens => capabilities.code_lens = true,
+        DeclKind::FormatOnType => {
+            if let Some(first) = triggers.first() {
+                capabilities.on_type_formatting = Some(OnTypeFormatting {
+                    first: first.clone(),
+                    more: triggers[1..].to_vec(),
+                });
+            }
+        }
+        DeclKind::ExecuteCommand => {
+            capabilities.execute_command = config.map(|c| c.commands.clone()).unwrap_or_default()
+        }
+        DeclKind::SaveParticipant | DeclKind::Highlights => {}
+    }
+    capabilities
 }

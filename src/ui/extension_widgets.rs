@@ -196,18 +196,7 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
         // separate slack below, so avoiding line wrapping does not add layout gaps.
         let auto_text = p.kind == Kind::Text && p.width.is_none() && !external.is_empty();
         let compact_button = p.kind == Kind::Button && node.children.is_empty() && p.padding == 0.0;
-        let width = p.width.or(match p.kind {
-            Kind::TextInput => Some(120.0),
-            Kind::Icon => Some(16.0),
-            Kind::Text if !external.is_empty() => {
-                Some(crate::ui::tabs::measure(&external, theme::SMALL, 400))
-            }
-            Kind::Button if compact_button && p.icon.is_some() => Some(22.0),
-            Kind::Button if compact_button && !external.is_empty() => {
-                Some(crate::ui::tabs::measure(&external, theme::SMALL, 400) + 12.0)
-            }
-            _ => None,
-        });
+        let width = node_width(p, &external, compact_button);
         let rect = UiRect::new(0.0, 0.0, width.unwrap_or(0.0), height);
         let color = p.foreground.map(Color).unwrap_or(theme::c().text);
         // Named families: without them the box is measured in one font and painted in
@@ -235,29 +224,7 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
             }
             Kind::Text => text(rect, external.clone(), style),
             Kind::Button if compact_button => {
-                let mut button = Element::new(move |cx| {
-                    let hovered = cx.context.interaction_flags(&cx.id).hovered;
-                    let style = if hovered {
-                        VisualStyle::filled(theme::c().active_line).radius(4.0)
-                    } else {
-                        panel_style
-                    };
-                    UiElement::button(cx.id, rect, style).children(cx.children)
-                });
-                if let Some(icon) = p.icon.clone() {
-                    let size = 12.0_f32.min(rect.width()).min(height);
-                    let left = (rect.width() - size) / 2.0;
-                    let top = (height - size) / 2.0;
-                    let icon_rect = UiRect::new(left, top, left + size, top + size);
-                    let tint = p.foreground.map(Color).unwrap_or(theme::c().text_muted);
-                    button = button.child(Element::new(move |cx| {
-                        UiElement::icon(cx.id, icon_rect, icon.clone())
-                            .icon_style(IconStyle::new(tint))
-                    }));
-                } else if !external.is_empty() {
-                    button = button.child(text(rect, external.clone(), style.centered()));
-                }
-                button
+                compact_button_element(rect, height, panel_style, style, p, &external)
             }
             Kind::Icon => {
                 let icon = p.icon.clone().unwrap_or_else(|| Arc::from(""));
@@ -265,84 +232,16 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                     UiElement::icon(cx.id, rect, icon).icon_style(IconStyle::new(color))
                 })
             }
-            Kind::TextInput => {
-                let read = input.clone();
-                let expected = external.clone();
-                let write = input;
-                let previous = external.clone();
-                let sink = props.sink.clone();
-                let origin = node.origin.clone();
-                let value = lgui::WidgetValue::new(
-                    move || current(&read.get(), &expected),
-                    move |mut model: lgui::TextInputModel| {
-                        let before = current(&write.get(), &previous);
-                        model.text = clipped(model.text);
-                        model.select(
-                            model.anchor.min(model.text.len()),
-                            model.cursor.min(model.text.len()),
-                        );
-                        write.set((previous.clone(), model.clone()));
-                        if before.text != model.text {
-                            sink(origin.clone(), Payload::Input(model.text.clone()));
-                        }
-                        if before.selection() != model.selection() {
-                            sink(origin.clone(), Payload::Selection(model.selection()));
-                        }
-                        if before.focused != model.focused {
-                            sink(origin.clone(), Payload::Focus(model.focused));
-                        }
-                    },
-                );
-                let label = p.label.clone().unwrap_or_default();
-                Element::new(move |cx: ElementRenderCx<'_, '_, '_>| {
-                    let clipboard = cx
-                        .try_use_context::<lgui::application::ApplicationContext>()
-                        .map(|app| app.clipboard());
-                    let read = clipboard.clone();
-                    let clipboard = lgui::TextClipboard {
-                        read: read.map(|port| {
-                            Arc::new(move || port.read_text().ok().flatten().unwrap_or_default())
-                                as Arc<dyn Fn() -> String + Send + Sync>
-                        }),
-                        write: clipboard.map(|port| {
-                            Arc::new(move |text: String| {
-                                let _ = port.write_text(&text);
-                            }) as Arc<dyn Fn(String) + Send + Sync>
-                        }),
-                    };
-                    cx.compile(
-                        lgui::text_input(rect, value)
-                            .label(label)
-                            .clipboard(clipboard)
-                            .style(panel_style, style)
-                            .into(),
-                    )
-                })
-            }
-            _ => {
-                let mut group = panel(rect, panel_style).layout(LayoutSpec::Flex(FlexLayout {
-                    axis: if p.kind == Kind::Column {
-                        Axis::Vertical
-                    } else {
-                        Axis::Horizontal
-                    },
-                    gap: p.gap,
-                    padding: EdgeInsets::all(p.padding),
-                    ..Default::default()
-                }));
-                if !external.is_empty() {
-                    group = group.child(
-                        text(UiRect::new(0.0, 0.0, 0.0, height), external, style).size_constraints(
-                            SizeConstraints::new(Dimension::Content, Dimension::Points(height)),
-                        ),
-                    );
-                }
-                group.children(
-                    node.children
-                        .iter()
-                        .map(|child| render(child.clone(), props.sink.clone())),
-                )
-            }
+            Kind::TextInput => text_input_element(
+                input,
+                &props.sink,
+                &node,
+                &external,
+                rect,
+                panel_style,
+                style,
+            ),
+            _ => container_element(&node, &props.sink, rect, panel_style, style, &external),
         };
         if matches!(p.kind, Kind::Block | Kind::Button) {
             let sink = props.sink.clone();
@@ -361,67 +260,243 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
             element = element.cursor(native_cursor(style));
         }
         if p.kind != Kind::TextInput {
-            let role = match p.kind {
-                Kind::Text => SemanticRole::Text,
-                Kind::Icon => SemanticRole::Image,
-                Kind::Button => SemanticRole::Button,
-                _ => SemanticRole::Group,
-            };
-            let mut semantics = Semantics::new(role);
-            if p.kind == Kind::Button {
-                semantics = semantics.action(SemanticAction::Click);
-            }
-            if let Some(label) = p
-                .label
-                .clone()
-                .or_else(|| (p.kind == Kind::Text).then(|| p.text.clone()).flatten())
-            {
-                semantics = semantics.name(label);
-            }
-            element = element.semantics(semantics);
+            element = element.semantics(node_semantics(p));
         }
-        // A node sized by its content keeps that size: when the bar is short of room
-        // the block that fits its text is not squeezed until the text is cut off.
-        let content_sized = p.width.is_none();
-        let sizing = SizeConstraints::new(
-            width.map(Dimension::Points).unwrap_or(Dimension::Content),
-            Dimension::Points(height),
-        );
-        let flex = FlexItem {
-            // Icons occupy a smaller box than the surrounding status text row.
-            align_self: (p.kind == Kind::Icon).then_some(Align::Center),
-            shrink: if content_sized { 0.0 } else { 1.0 },
-            ..FlexItem::default()
-        };
-        let visibility = if p.visible {
-            Visibility::Visible
+        place_node(element, &node, rect, width, height)
+    })
+    .key(key.as_ref())
+}
+
+/// A button sized by its content: a filled hover highlight with an icon or a label.
+fn compact_button_element(
+    rect: UiRect,
+    height: f32,
+    panel_style: VisualStyle,
+    style: TextStyle,
+    p: &crate::features::extensions::ui::Properties,
+    external: &str,
+) -> Element {
+    let mut button = Element::new(move |cx| {
+        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+        let style = if hovered {
+            VisualStyle::filled(theme::c().active_line).radius(4.0)
         } else {
-            Visibility::Collapsed
+            panel_style
         };
-        if node.motion.revision == 0 {
-            return element
-                .public_id(node.origin.public_id())
-                .size_constraints(sizing)
-                .flex_item(flex)
-                .visibility(visibility)
-                .overflow(Overflow::Clip);
+        UiElement::button(cx.id, rect, style).children(cx.children)
+    });
+    if let Some(icon) = p.icon.clone() {
+        let size = 12.0_f32.min(rect.width()).min(height);
+        let left = (rect.width() - size) / 2.0;
+        let top = (height - size) / 2.0;
+        let icon_rect = UiRect::new(left, top, left + size, top + size);
+        let tint = p.foreground.map(Color).unwrap_or(theme::c().text_muted);
+        button = button.child(Element::new(move |cx| {
+            UiElement::icon(cx.id, icon_rect, icon.clone()).icon_style(IconStyle::new(tint))
+        }));
+    } else if !external.is_empty() {
+        button = button.child(text(rect, external.to_owned(), style.centered()));
+    }
+    button
+}
+
+/// A text input whose text and selection are reported to the extension.
+fn text_input_element(
+    input: lgui::prelude::State<(String, lgui::TextInputModel)>,
+    sink: &Sink,
+    node: &Node,
+    external: &str,
+    rect: UiRect,
+    panel_style: VisualStyle,
+    style: TextStyle,
+) -> Element {
+    let read = input.clone();
+    let expected = external.to_owned();
+    let write = input;
+    let previous = external.to_owned();
+    let sink = sink.clone();
+    let origin = node.origin.clone();
+    let value = lgui::WidgetValue::new(
+        move || current(&read.get(), &expected),
+        move |mut model: lgui::TextInputModel| {
+            let before = current(&write.get(), &previous);
+            model.text = clipped(model.text);
+            model.select(
+                model.anchor.min(model.text.len()),
+                model.cursor.min(model.text.len()),
+            );
+            write.set((previous.clone(), model.clone()));
+            if before.text != model.text {
+                sink(origin.clone(), Payload::Input(model.text.clone()));
+            }
+            if before.selection() != model.selection() {
+                sink(origin.clone(), Payload::Selection(model.selection()));
+            }
+            if before.focused != model.focused {
+                sink(origin.clone(), Payload::Focus(model.focused));
+            }
+        },
+    );
+    let label = node.properties.label.clone().unwrap_or_default();
+    Element::new(move |cx: ElementRenderCx<'_, '_, '_>| {
+        let clipboard = cx
+            .try_use_context::<lgui::application::ApplicationContext>()
+            .map(|app| app.clipboard());
+        let read = clipboard.clone();
+        let clipboard = lgui::TextClipboard {
+            read: read.map(|port| {
+                Arc::new(move || port.read_text().ok().flatten().unwrap_or_default())
+                    as Arc<dyn Fn() -> String + Send + Sync>
+            }),
+            write: clipboard.map(|port| {
+                Arc::new(move |text: String| {
+                    let _ = port.write_text(&text);
+                }) as Arc<dyn Fn(String) + Send + Sync>
+            }),
+        };
+        cx.compile(
+            lgui::text_input(rect, value)
+                .label(label)
+                .clipboard(clipboard)
+                .style(panel_style, style)
+                .into(),
+        )
+    })
+}
+
+/// The accessibility description of a node.
+fn node_semantics(p: &crate::features::extensions::ui::Properties) -> Semantics {
+    let role = match p.kind {
+        Kind::Text => SemanticRole::Text,
+        Kind::Icon => SemanticRole::Image,
+        Kind::Button => SemanticRole::Button,
+        _ => SemanticRole::Group,
+    };
+    let mut semantics = Semantics::new(role);
+    if p.kind == Kind::Button {
+        semantics = semantics.action(SemanticAction::Click);
+    }
+    if let Some(label) = p
+        .label
+        .clone()
+        .or_else(|| (p.kind == Kind::Text).then(|| p.text.clone()).flatten())
+    {
+        semantics = semantics.name(label);
+    }
+    semantics
+}
+
+/// The width a node asks for: its own, or what its text or icon needs.
+fn node_width(
+    p: &crate::features::extensions::ui::Properties,
+    external: &str,
+    compact_button: bool,
+) -> Option<f32> {
+    p.width.or(match p.kind {
+        Kind::TextInput => Some(120.0),
+        Kind::Icon => Some(16.0),
+        Kind::Text if !external.is_empty() => {
+            Some(crate::ui::tabs::measure(external, theme::SMALL, 400))
         }
-        // A node the extension moves, turns, scales or fades is a composited layer: the
-        // host plays what was asked on the retained content, with no frame going back to
-        // the extension and nothing laid out again. The layer takes the node's place in the
-        // layout and the node sits in it unchanged.
-        let motion = node.motion.clone();
-        // Keyed by the node, so the state of the layer, which holds the clock, survives
-        // every rebuild of what is around it.
-        animated_compositing_layer(rect, move |layer: &mut LayerMotion| layer.0.apply(&motion))
-            .key(format!("{}/motion", node.origin.public_id()))
+        Kind::Button if compact_button && p.icon.is_some() => Some(22.0),
+        Kind::Button if compact_button && !external.is_empty() => {
+            Some(crate::ui::tabs::measure(external, theme::SMALL, 400) + 12.0)
+        }
+        _ => None,
+    })
+}
+
+/// Gives `element` its size, flex behavior and visibility, wrapping it in a
+/// composited layer when the extension animates the node.
+fn place_node(
+    element: Element,
+    node: &Node,
+    rect: UiRect,
+    width: Option<f32>,
+    height: f32,
+) -> Element {
+    let p = &node.properties;
+    // A node sized by its content keeps that size: when the bar is short of room
+    // the block that fits its text is not squeezed until the text is cut off.
+    let content_sized = p.width.is_none();
+    let sizing = SizeConstraints::new(
+        width.map(Dimension::Points).unwrap_or(Dimension::Content),
+        Dimension::Points(height),
+    );
+    let flex = FlexItem {
+        // Icons occupy a smaller box than the surrounding status text row.
+        align_self: (p.kind == Kind::Icon).then_some(Align::Center),
+        shrink: if content_sized { 0.0 } else { 1.0 },
+        ..FlexItem::default()
+    };
+    let visibility = if p.visible {
+        Visibility::Visible
+    } else {
+        Visibility::Collapsed
+    };
+    if node.motion.revision == 0 {
+        return element
             .public_id(node.origin.public_id())
             .size_constraints(sizing)
             .flex_item(flex)
             .visibility(visibility)
-            .child(element.size_constraints(sizing).overflow(Overflow::Clip))
-    })
-    .key(key.as_ref())
+            .overflow(Overflow::Clip);
+    }
+    // A node the extension moves, turns, scales or fades is a composited layer: the
+    // host plays what was asked on the retained content, with no frame going back to
+    // the extension and nothing laid out again. The layer takes the node's place in the
+    // layout and the node sits in it unchanged.
+    let motion = node.motion.clone();
+    // Keyed by the node, so the state of the layer, which holds the clock, survives
+    // every rebuild of what is around it.
+    animated_compositing_layer(rect, move |layer: &mut LayerMotion| layer.0.apply(&motion))
+        .key(format!("{}/motion", node.origin.public_id()))
+        .public_id(node.origin.public_id())
+        .size_constraints(sizing)
+        .flex_item(flex)
+        .visibility(visibility)
+        .child(element.size_constraints(sizing).overflow(Overflow::Clip))
+}
+
+/// A block, row or column: a flex container with the node's text and children.
+fn container_element(
+    node: &Node,
+    sink: &Sink,
+    rect: UiRect,
+    panel_style: VisualStyle,
+    style: TextStyle,
+    external: &str,
+) -> Element {
+    let p = &node.properties;
+    let height = p.height.unwrap_or(28.0);
+    let mut group = panel(rect, panel_style).layout(LayoutSpec::Flex(FlexLayout {
+        axis: if p.kind == Kind::Column {
+            Axis::Vertical
+        } else {
+            Axis::Horizontal
+        },
+        gap: p.gap,
+        padding: EdgeInsets::all(p.padding),
+        ..Default::default()
+    }));
+    if !external.is_empty() {
+        group = group.child(
+            text(
+                UiRect::new(0.0, 0.0, 0.0, height),
+                external.to_owned(),
+                style,
+            )
+            .size_constraints(SizeConstraints::new(
+                Dimension::Content,
+                Dimension::Points(height),
+            )),
+        );
+    }
+    group.children(
+        node.children
+            .iter()
+            .map(|child| render(child.clone(), sink.clone())),
+    )
 }
 
 #[cfg(test)]

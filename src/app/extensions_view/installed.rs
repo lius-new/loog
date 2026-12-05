@@ -22,6 +22,52 @@ pub(crate) fn frame(service: &ExtensionService) -> Frame {
 fn entry(package: &Package) -> Entry {
     let m = &package.manifest;
     let c = &m.contributes;
+    let contributions = contributions_of(package);
+    let icon = package.icon.as_ref().map(|icon| icon.image());
+    Entry {
+        id: m.id.clone(),
+        name: m.name.clone().unwrap_or_else(|| m.id.clone()),
+        publisher: m.publisher.clone().unwrap_or_default(),
+        version: m.version.clone(),
+        tagline: m.description.clone().unwrap_or_default(),
+        updated: String::new(),
+        icon: if c.themes.is_empty() {
+            "extension-code"
+        } else {
+            "extension-theme"
+        },
+        tint: 0x38bdf8,
+        icon_image: icon
+            .and_then(|result| result.as_ref().ok())
+            .map(|image| IconImage {
+                identity: image.identity,
+                bytes: image.frames[0].bytes.clone(),
+            }),
+        categories: m.categories.clone(),
+        readme: Vec::new(),
+        readme_document: package
+            .readme
+            .as_ref()
+            .zip(m.readme.as_ref())
+            .map(|(content, path)| Documentation {
+                content: content.clone(),
+                path: package.dir.join(path),
+            }),
+        contributions,
+        changelog: Vec::new(),
+        changelog_document: package.changelog.as_ref().zip(m.changelog.as_ref()).map(
+            |(content, path)| Documentation {
+                content: content.clone(),
+                path: package.dir.join(path),
+            },
+        ),
+        installed: Some(installed_state(package, icon)),
+    }
+}
+
+/// The tables listing what a package contributes.
+fn contributions_of(package: &Package) -> Vec<Contribution> {
+    let c = &package.manifest.contributes;
     let mut contributions = Vec::new();
     let mut table = |title, icon, head, rows: Vec<[String; 3]>| {
         if !rows.is_empty() {
@@ -116,8 +162,15 @@ fn entry(package: &Package) -> Entry {
             })
             .collect(),
     );
+    contributions
+}
+
+/// The install state of a package: whether it runs, where it lives and what went wrong.
+fn installed_state(
+    package: &Package,
+    icon: Option<&Result<std::sync::Arc<crate::domain::media::Image>, String>>,
+) -> Installed {
     let state = package.lifecycle.state();
-    let icon = package.icon.as_ref().map(|icon| icon.image());
     let mut rejected = package
         .resources
         .rejected
@@ -129,62 +182,27 @@ fn entry(package: &Package) -> Entry {
     }
     let warning = (!rejected.is_empty()).then(|| Notice {
         title: "Some resources could not load".to_owned(),
-        body: rejected.join("\n"),
-    });
-    Entry {
-        id: m.id.clone(),
-        name: m.name.clone().unwrap_or_else(|| m.id.clone()),
-        publisher: m.publisher.clone().unwrap_or_default(),
-        version: m.version.clone(),
-        tagline: m.description.clone().unwrap_or_default(),
-        updated: String::new(),
-        icon: if c.themes.is_empty() {
-            "extension-code"
-        } else {
-            "extension-theme"
-        },
-        tint: 0x38bdf8,
-        icon_image: icon
-            .and_then(|result| result.as_ref().ok())
-            .map(|image| IconImage {
-                identity: image.identity,
-                bytes: image.frames[0].bytes.clone(),
-            }),
-        categories: m.categories.clone(),
-        readme: Vec::new(),
-        readme_document: package
-            .readme
-            .as_ref()
-            .zip(m.readme.as_ref())
-            .map(|(content, path)| Documentation {
-                content: content.clone(),
-                path: package.dir.join(path),
-            }),
-        contributions,
-        changelog: Vec::new(),
-        changelog_document: package.changelog.as_ref().zip(m.changelog.as_ref()).map(
-            |(content, path)| Documentation {
-                content: content.clone(),
-                path: package.dir.join(path),
-            },
+        body: rejected.join(
+            "
+",
         ),
-        installed: Some(Installed {
-            enabled: !matches!(state, State::Stopped | State::Stopping),
-            bundled: package.is_bundled(),
-            // The host fills these from what is recorded on disk.
-            pinned: false,
-            previous: None,
-            location: package.dir.display().to_string(),
-            update: None,
-            error: (state == State::Failed).then(|| Notice {
-                title: "Could not start extension".to_owned(),
-                body: package
-                    .last_error
-                    .clone()
-                    .unwrap_or_else(|| format!("Failed at {:?}", package.lifecycle.failure())),
-            }),
-            warning,
+    });
+    Installed {
+        enabled: !matches!(state, State::Stopped | State::Stopping),
+        bundled: package.is_bundled(),
+        // The host fills these from what is recorded on disk.
+        pinned: false,
+        previous: None,
+        location: package.dir.display().to_string(),
+        update: None,
+        error: (state == State::Failed).then(|| Notice {
+            title: "Could not start extension".to_owned(),
+            body: package
+                .last_error
+                .clone()
+                .unwrap_or_else(|| format!("Failed at {:?}", package.lifecycle.failure())),
         }),
+        warning,
     }
 }
 

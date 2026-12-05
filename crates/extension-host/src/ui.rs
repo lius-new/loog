@@ -423,6 +423,37 @@ impl Tree {
                 "UI node does not belong to this instance",
             ));
         }
+        let (parent, root_placement, sibling) = self.resolve_placement(node, &placement)?;
+        // Reparenting an existing subtree must obey the same depth limit as
+        // creation. Validate the proposed graph before changing either map.
+        if self.nodes[&node].shared.is_some() && root_placement.is_none() {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "a shared root must remain placed against a public target",
+            ));
+        }
+        self.check_depth_with(node, &parent)?;
+        match sibling {
+            Some(target) => self.order_siblings(node, target, &placement),
+            None => {
+                self.sibling_orders.remove(&node);
+            }
+        }
+        let current = self.nodes.get_mut(&node).unwrap();
+        current.parent = parent;
+        current.placement = root_placement;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Where `placement` puts `node`: its parent, the placement kept on the
+    /// node (none when it joins another node's parent) and the sibling anchor.
+    #[allow(clippy::type_complexity)]
+    fn resolve_placement(
+        &self,
+        node: u64,
+        placement: &UiPlacement,
+    ) -> Result<(UiParent, Option<UiPlacement>, Option<u64>), HostError> {
         let mut parent = UiParent::Mount("ui.detached".into());
         let mut root_placement = Some(placement.clone());
         let mut sibling = None;
@@ -491,14 +522,12 @@ impl Tree {
                 sibling = Some(*target);
             }
         }
-        // Reparenting an existing subtree must obey the same depth limit as
-        // creation. Validate the proposed graph before changing either map.
-        if self.nodes[&node].shared.is_some() && root_placement.is_none() {
-            return Err(host_error(
-                ErrorKind::InvalidEdit,
-                "a shared root must remain placed against a public target",
-            ));
-        }
+        Ok((parent, root_placement, sibling))
+    }
+
+    /// Reparenting an existing subtree must obey the same depth limit as
+    /// creation. Validates the proposed graph before either map changes.
+    fn check_depth_with(&self, node: u64, parent: &UiParent) -> Result<(), HostError> {
         for candidate in self.nodes.keys() {
             let mut current = Some(*candidate);
             let mut depth = 0;
@@ -511,7 +540,7 @@ impl Tree {
                     ));
                 }
                 let proposed = if id == node {
-                    &parent
+                    parent
                 } else {
                     &self.nodes[&id].parent
                 };
@@ -521,44 +550,41 @@ impl Tree {
                 };
             }
         }
-        if let Some(target) = sibling {
-            self.sibling_orders.remove(&node);
-            self.sequence.retain(|id| *id != node);
-            let side = match placement.relation {
-                UiRelation::Before => 0,
-                UiRelation::After => 1,
-                UiRelation::Append => 2,
-            };
-            self.sibling_orders
-                .insert(node, (target, side, placement.order));
-            let mut group: Vec<_> = self
-                .sibling_orders
-                .iter()
-                .filter(|(_, (anchor, relation, _))| *anchor == target && *relation == side)
-                .map(|(id, (_, _, order))| (*id, *order))
-                .collect();
-            group.sort_by(|(a, ao), (b, bo)| {
-                (ao, self.nodes[a].description.id.as_str())
-                    .cmp(&(bo, self.nodes[b].description.id.as_str()))
-            });
-            self.sequence
-                .retain(|id| !group.iter().any(|(member, _)| member == id));
-            let index = if matches!(placement.relation, UiRelation::Append) {
-                self.sequence.len()
-            } else {
-                self.sequence.iter().position(|id| *id == target).unwrap()
-                    + usize::from(matches!(placement.relation, UiRelation::After))
-            };
-            self.sequence
-                .splice(index..index, group.into_iter().map(|(id, _)| id));
-        } else {
-            self.sibling_orders.remove(&node);
-        }
-        let current = self.nodes.get_mut(&node).unwrap();
-        current.parent = parent;
-        current.placement = root_placement;
-        self.dirty = true;
         Ok(())
+    }
+
+    /// Records `node` among the siblings anchored at `target` and rebuilds
+    /// the draw sequence around them.
+    fn order_siblings(&mut self, node: u64, target: u64, placement: &UiPlacement) {
+        self.sibling_orders.remove(&node);
+        self.sequence.retain(|id| *id != node);
+        let side = match placement.relation {
+            UiRelation::Before => 0,
+            UiRelation::After => 1,
+            UiRelation::Append => 2,
+        };
+        self.sibling_orders
+            .insert(node, (target, side, placement.order));
+        let mut group: Vec<_> = self
+            .sibling_orders
+            .iter()
+            .filter(|(_, (anchor, relation, _))| *anchor == target && *relation == side)
+            .map(|(id, (_, _, order))| (*id, *order))
+            .collect();
+        group.sort_by(|(a, ao), (b, bo)| {
+            (ao, self.nodes[a].description.id.as_str())
+                .cmp(&(bo, self.nodes[b].description.id.as_str()))
+        });
+        self.sequence
+            .retain(|id| !group.iter().any(|(member, _)| member == id));
+        let index = if matches!(placement.relation, UiRelation::Append) {
+            self.sequence.len()
+        } else {
+            self.sequence.iter().position(|id| *id == target).unwrap()
+                + usize::from(matches!(placement.relation, UiRelation::After))
+        };
+        self.sequence
+            .splice(index..index, group.into_iter().map(|(id, _)| id));
     }
 
     pub fn update(&mut self, node: u64, description: UiDescription) -> Result<(), HostError> {

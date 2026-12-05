@@ -548,6 +548,12 @@ impl Manifest {
         {
             return bad("`keywords` allows at most ten words of up to 30 characters".to_owned());
         }
+        self.validate_display_links()
+    }
+
+    /// Links, package files and relations among the display fields.
+    fn validate_display_links(&self) -> Result<(), ManifestError> {
+        let bad = |problem: String| Err(ManifestError::BadMetadata(problem));
         for (field, value) in [
             ("repository", &self.repository),
             ("homepage", &self.homepage),
@@ -707,6 +713,67 @@ impl Manifest {
     }
 
     fn validate_contributions(&self) -> Result<(), ManifestError> {
+        self.validate_previews()?;
+        self.validate_behaviour_gate()?;
+        self.validate_deeplinks()?;
+        let c = &self.contributes;
+        let mut seen = BTreeSet::new();
+        let mut unique = |id: &str| {
+            seen.insert(id.to_owned())
+                .then_some(())
+                .ok_or_else(|| ManifestError::Duplicate(id.to_owned()))
+        };
+        for command in &c.commands {
+            self.namespaced(&command.id)?;
+            unique(&command.id)?;
+        }
+        for provider in &c.language_service.providers {
+            self.namespaced(&provider.id)?;
+            unique(&provider.id)?;
+            if provider.selector.languages.is_empty() {
+                return Err(ManifestError::EmptySelector(provider.id.clone()));
+            }
+        }
+        for resource in c
+            .themes
+            .iter()
+            .chain(&c.highlight)
+            .chain(&c.snippets)
+            .chain(&c.languages)
+        {
+            self.namespaced(&resource.id)?;
+            unique(&resource.id)?;
+            check_package_path(&resource.path)?;
+        }
+        for query in &c.highlight_queries {
+            self.namespaced(&query.id)?;
+            unique(&query.id)?;
+            check_package_path(&query.path)?;
+            let canonical = query
+                .grammar
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_lowercase())
+                && query
+                    .grammar
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !canonical || !["highlights.scm", "injections.scm"].contains(&query.file.as_str()) {
+                return Err(ManifestError::BadQuery(query.id.clone()));
+            }
+        }
+        for setting in &c.settings {
+            self.namespaced(&setting.key)?;
+            unique(&setting.key)?;
+            if !super::settings::matches_kind(&setting.default, setting.kind) {
+                return Err(ManifestError::BadSettingDefault(setting.key.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Preview renderers: transport, capability, labels, extensions and program.
+    fn validate_previews(&self) -> Result<(), ManifestError> {
         let mut suffixes = std::collections::BTreeSet::new();
         for preview in &self.contributes.previews {
             let bad =
@@ -778,6 +845,11 @@ impl Manifest {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Commands, deeplinks, providers and activation need a component to run in.
+    fn validate_behaviour_gate(&self) -> Result<(), ManifestError> {
         let c = &self.contributes;
         if !self.has_behaviour() {
             if !c.commands.is_empty() {
@@ -795,6 +867,12 @@ impl Manifest {
                 return Err(ManifestError::BehaviourWithoutComponent("activation"));
             }
         }
+        Ok(())
+    }
+
+    /// Deeplink routes: capability, count, syntax, uniqueness and labels.
+    fn validate_deeplinks(&self) -> Result<(), ManifestError> {
+        let c = &self.contributes;
         if !c.deeplinks.is_empty() {
             let bad = |message: &str| {
                 ManifestError::BadMetadata(format!("contributes.deeplinks: {message}"))
@@ -823,58 +901,6 @@ impl Manifest {
                         "a label is 1 to 64 characters without control characters",
                     ));
                 }
-            }
-        }
-        let mut seen = BTreeSet::new();
-        let mut unique = |id: &str| {
-            seen.insert(id.to_owned())
-                .then_some(())
-                .ok_or_else(|| ManifestError::Duplicate(id.to_owned()))
-        };
-        for command in &c.commands {
-            self.namespaced(&command.id)?;
-            unique(&command.id)?;
-        }
-        for provider in &c.language_service.providers {
-            self.namespaced(&provider.id)?;
-            unique(&provider.id)?;
-            if provider.selector.languages.is_empty() {
-                return Err(ManifestError::EmptySelector(provider.id.clone()));
-            }
-        }
-        for resource in c
-            .themes
-            .iter()
-            .chain(&c.highlight)
-            .chain(&c.snippets)
-            .chain(&c.languages)
-        {
-            self.namespaced(&resource.id)?;
-            unique(&resource.id)?;
-            check_package_path(&resource.path)?;
-        }
-        for query in &c.highlight_queries {
-            self.namespaced(&query.id)?;
-            unique(&query.id)?;
-            check_package_path(&query.path)?;
-            let canonical = query
-                .grammar
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_lowercase())
-                && query
-                    .grammar
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-            if !canonical || !["highlights.scm", "injections.scm"].contains(&query.file.as_str()) {
-                return Err(ManifestError::BadQuery(query.id.clone()));
-            }
-        }
-        for setting in &c.settings {
-            self.namespaced(&setting.key)?;
-            unique(&setting.key)?;
-            if !super::settings::matches_kind(&setting.default, setting.kind) {
-                return Err(ManifestError::BadSettingDefault(setting.key.clone()));
             }
         }
         Ok(())

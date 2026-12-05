@@ -1,6 +1,6 @@
 use super::*;
 use loog_extension_host::workspace::{Command, Event as WorkspaceEvent, Reply, Submitted};
-use loog_workspace_api::{Capability, Failure, FailureKind, Owner};
+use loog_workspace_api::{Capability, Failure, FailureKind, Owner, ResourceRef, ScopeId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SettingNotice {
@@ -364,6 +364,96 @@ impl ExtensionService {
     pub(super) fn resource_cancel(&mut self, request: loog_workspace_api::RequestId) {
         let _ = self.workspace_router.cancel(&self.native_owner(), request);
     }
+    /// Runs one submitted workspace command. `None` means it was queued as an
+    /// effect and answers later.
+    fn submitted_reply(
+        &mut self,
+        app: &AppState,
+        owner: &Owner,
+        ticket: u64,
+        command: Command,
+        effects: &mut Vec<Effect>,
+    ) -> Option<Result<Reply, Failure>> {
+        Some(match command {
+            Command::ConfigureLanguageProviders { configurations } => self
+                .configure_resource_providers(owner, configurations)
+                .map(|(reply, changed)| {
+                    effects.extend(changed);
+                    reply
+                }),
+            Command::CancelWorkspaceEdit { ticket } => self.cancel_resource_edit(owner, ticket),
+            Command::ApplyWorkspaceEdit {
+                origin,
+                title,
+                documents,
+            } => match self.prepare_resource_edit(app, owner, ticket, origin, title, documents) {
+                Ok(effect) => {
+                    effects.push(effect);
+                    return None;
+                }
+                Err(error) => Err(error),
+            },
+            Command::ReportServices { reports } => self.report_resource_services(owner, reports),
+            Command::BindLanguageProviders { providers } => {
+                self.bind_resource_providers(owner, providers)
+            }
+            Command::ProvideLocations {
+                request,
+                stamp,
+                locations,
+            } => self
+                .provide_resource_locations(app, owner, request, stamp, locations)
+                .map(|replies| {
+                    effects.extend(replies);
+                    Reply::Done
+                }),
+            Command::ProvideWorkspaceEdit {
+                request,
+                stamp,
+                documents,
+            } => self
+                .provide_resource_edit(app, owner, request, stamp, documents)
+                .map(|replies| {
+                    effects.extend(replies);
+                    Reply::Done
+                }),
+            Command::ProvideCodeActions {
+                request,
+                stamp,
+                actions,
+            } => self
+                .provide_resource_actions(app, owner, request, stamp, actions)
+                .map(|replies| {
+                    effects.extend(replies);
+                    Reply::Done
+                }),
+            Command::FinishLanguageRequest {
+                request,
+                stamp,
+                error,
+            } => self
+                .finish_resource_language(app, owner, request, stamp, error)
+                .map(|replies| {
+                    effects.extend(replies);
+                    Reply::Done
+                }),
+            Command::PublishDiagnostics {
+                provider,
+                stamp,
+                diagnostics,
+            } => self
+                .publish_resource_diagnostics(app, owner, &provider, stamp, diagnostics)
+                .map(|publication| {
+                    effects.push(publication);
+                    Reply::Done
+                }),
+            command @ (Command::Documents { .. } | Command::ReadDocument { .. }) => {
+                self.resource_document_command(app, owner, command)
+            }
+            command => self.workspace_command(owner, command),
+        })
+    }
+
     pub(super) fn workspace_submissions(
         &mut self,
         app: &AppState,
@@ -384,96 +474,14 @@ impl ExtensionService {
         };
         let mut effects = Vec::new();
         for submitted in submissions {
-            let result = match submitted.command {
-                Command::ConfigureLanguageProviders { configurations } => self
-                    .configure_resource_providers(&owner, configurations)
-                    .map(|(reply, changed)| {
-                        effects.extend(changed);
-                        reply
-                    }),
-                Command::CancelWorkspaceEdit { ticket } => {
-                    self.cancel_resource_edit(&owner, ticket)
-                }
-                Command::ApplyWorkspaceEdit {
-                    origin,
-                    title,
-                    documents,
-                } => {
-                    match self.prepare_resource_edit(
-                        app,
-                        &owner,
-                        submitted.ticket,
-                        origin,
-                        title,
-                        documents,
-                    ) {
-                        Ok(effect) => {
-                            effects.push(effect);
-                            continue;
-                        }
-                        Err(error) => Err(error),
-                    }
-                }
-                Command::ReportServices { reports } => {
-                    self.report_resource_services(&owner, reports)
-                }
-                Command::BindLanguageProviders { providers } => {
-                    self.bind_resource_providers(&owner, providers)
-                }
-                Command::ProvideLocations {
-                    request,
-                    stamp,
-                    locations,
-                } => self
-                    .provide_resource_locations(app, &owner, request, stamp, locations)
-                    .map(|replies| {
-                        effects.extend(replies);
-                        Reply::Done
-                    }),
-                Command::ProvideWorkspaceEdit {
-                    request,
-                    stamp,
-                    documents,
-                } => self
-                    .provide_resource_edit(app, &owner, request, stamp, documents)
-                    .map(|replies| {
-                        effects.extend(replies);
-                        Reply::Done
-                    }),
-                Command::ProvideCodeActions {
-                    request,
-                    stamp,
-                    actions,
-                } => self
-                    .provide_resource_actions(app, &owner, request, stamp, actions)
-                    .map(|replies| {
-                        effects.extend(replies);
-                        Reply::Done
-                    }),
-                Command::FinishLanguageRequest {
-                    request,
-                    stamp,
-                    error,
-                } => self
-                    .finish_resource_language(app, &owner, request, stamp, error)
-                    .map(|replies| {
-                        effects.extend(replies);
-                        Reply::Done
-                    }),
-                Command::PublishDiagnostics {
-                    provider,
-                    stamp,
-                    diagnostics,
-                } => self
-                    .publish_resource_diagnostics(app, &owner, &provider, stamp, diagnostics)
-                    .map(|publication| {
-                        effects.push(publication);
-                        Reply::Done
-                    }),
-                command @ (Command::Documents { .. } | Command::ReadDocument { .. }) => {
-                    self.resource_document_command(app, &owner, command)
-                }
-                command => self.workspace_command(&owner, command),
+            let Some(result) = self.submitted_reply(
+                app,
+                &owner,
+                submitted.ticket,
+                submitted.command,
+                &mut effects,
+            ) else {
+                continue;
             };
             let event = WorkspaceEvent::Reply {
                 ticket: submitted.ticket,
@@ -501,6 +509,161 @@ impl ExtensionService {
         effects.extend(self.pump_workspaces());
         effects
     }
+    /// One page of the roots this consumer may see.
+    fn workspace_roots_page(
+        &mut self,
+        owner: &Owner,
+        after: Option<ScopeId>,
+        limit: u32,
+    ) -> Result<Reply, Failure> {
+        if !(1..=32).contains(&limit) {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Root page size must be 1..=32",
+            ));
+        }
+        let available = self.consumer_roots(owner);
+        self.workspace_consumers
+            .entry(owner.clone())
+            .or_insert_with(|| {
+                available
+                    .iter()
+                    .map(|root| (root.scope, root.capabilities.clone()))
+                    .collect()
+            });
+        let mut roots = Vec::new();
+        let mut bytes = 0;
+        let mut more = false;
+        for root in available
+            .into_iter()
+            .filter(|root| after.is_none_or(|after| root.scope > after))
+        {
+            let size = serde_json::to_vec(&root).expect("validated root").len();
+            if roots.len() >= limit as usize || bytes + size > 256 * 1024 {
+                more = true;
+                break;
+            }
+            bytes += size;
+            roots.push(root);
+        }
+        let next = more.then(|| roots.last().map(|root| root.scope)).flatten();
+        Ok(Reply::Roots { roots, next })
+    }
+
+    /// Saves a presented root of this provider for the next session.
+    fn remember_root(
+        &mut self,
+        owner: &Owner,
+        scope: ScopeId,
+        state: String,
+    ) -> Result<Reply, Failure> {
+        let root = self
+            .workspace_roots
+            .iter()
+            .find(|root| root.scope == scope)
+            .ok_or_else(|| {
+                Failure::new(FailureKind::Unavailable, "Resource root is not presented")
+            })?;
+        if root
+            .resource
+            .environment()
+            .is_none_or(|key| key.provider() != owner.id)
+        {
+            return Err(Failure::new(
+                FailureKind::PermissionDenied,
+                "Resource belongs to another provider",
+            ));
+        }
+        let bookmark = loog_workspace_api::session::ResourceBookmark {
+            resource: root.resource.clone(),
+            name: root.name.clone(),
+            state,
+        };
+        bookmark
+            .validate()
+            .map_err(|error| Failure::new(FailureKind::InvalidRequest, error))?;
+        if let Some(old) = self
+            .workspace_bookmarks
+            .iter_mut()
+            .find(|old| old.resource == bookmark.resource)
+        {
+            *old = bookmark;
+        } else {
+            if self.workspace_bookmarks.len() >= 128 {
+                return Err(Failure::new(
+                    FailureKind::LimitExceeded,
+                    "Too many saved resource roots",
+                ));
+            }
+            self.workspace_bookmarks.push(bookmark);
+        }
+        self.workspace_bookmarks_dirty = true;
+        Ok(Reply::Done)
+    }
+
+    /// Drops the saved root of a resource this provider owns.
+    fn forget_resource(&mut self, owner: &Owner, resource: &ResourceRef) -> Result<Reply, Failure> {
+        if resource
+            .environment()
+            .is_none_or(|key| key.provider() != owner.id)
+        {
+            return Err(Failure::new(
+                FailureKind::PermissionDenied,
+                "Resource belongs to another provider",
+            ));
+        }
+        self.workspace_bookmarks
+            .retain(|bookmark| bookmark.resource != *resource);
+        self.workspace_bookmarks_dirty = true;
+        Ok(Reply::Done)
+    }
+
+    /// Shows a mounted scope as a root, with the file capabilities only.
+    fn present_scope(&mut self, owner: &Owner, scope: ScopeId) -> Result<Reply, Failure> {
+        let (environment, path) = self
+            .workspace_router
+            .scope(scope)
+            .ok_or_else(|| Failure::new(FailureKind::Unavailable, "scope is unavailable"))?;
+        if self.workspace_router.provider(environment) != Some(owner) {
+            return Err(Failure::new(
+                FailureKind::PermissionDenied,
+                "scope belongs to another provider",
+            ));
+        }
+        let descriptor = self.workspace_router.environment(environment).unwrap();
+        let root = loog_workspace_api::PresentedRoot {
+            scope,
+            resource: loog_workspace_api::ResourceRef::Provided {
+                environment: descriptor.key.clone(),
+                path: path.clone(),
+            },
+            name: descriptor.name.clone(),
+            capabilities: descriptor.capabilities.clone(),
+            badge: descriptor.badge.clone(),
+        };
+        // Presenting files does not authorize executing workspace code.
+        let caps = root
+            .capabilities
+            .iter()
+            .copied()
+            .filter(|cap| {
+                matches!(
+                    cap,
+                    Capability::FilesRead
+                        | Capability::FilesWrite
+                        | Capability::Watch
+                        | Capability::Search
+                )
+            })
+            .collect::<Vec<_>>();
+        self.workspace_router
+            .grant(self.native_owner(), scope, caps)?;
+        if !self.workspace_roots.iter().any(|r| r.scope == scope) {
+            self.workspace_roots.push(root);
+        }
+        Ok(Reply::Done)
+    }
+
     pub(super) fn workspace_command(
         &mut self,
         owner: &Owner,
@@ -516,26 +679,15 @@ impl ExtensionService {
                 "Stale provider generation",
             ));
         }
+        if needs_document_state(&command) {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "Document state is required",
+            ));
+        }
         let capability = match &command {
             Command::ResolveSettings { scope, project } => {
                 return self.resolve_workspace_settings(owner, *scope, project.as_ref());
-            }
-            Command::ReportServices { .. }
-            | Command::ConfigureLanguageProviders { .. }
-            | Command::ApplyWorkspaceEdit { .. }
-            | Command::CancelWorkspaceEdit { .. }
-            | Command::BindLanguageProviders { .. }
-            | Command::ProvideLocations { .. }
-            | Command::ProvideWorkspaceEdit { .. }
-            | Command::ProvideCodeActions { .. }
-            | Command::FinishLanguageRequest { .. }
-            | Command::Documents { .. }
-            | Command::ReadDocument { .. }
-            | Command::PublishDiagnostics { .. } => {
-                return Err(Failure::new(
-                    FailureKind::InvalidRequest,
-                    "Document state is required",
-                ));
             }
             Command::Roots { .. } => "workspace.files.read",
             Command::Register { .. }
@@ -551,6 +703,7 @@ impl ExtensionService {
                 self.workspace_router.cancel(owner, *request)?;
                 return Ok(Reply::Done);
             }
+            _ => unreachable!("document commands were rejected above"),
         };
         if !package
             .manifest
@@ -568,112 +721,9 @@ impl ExtensionService {
             ));
         }
         match command {
-            Command::ResolveSettings { .. } => unreachable!(),
-            Command::ReportServices { .. }
-            | Command::ConfigureLanguageProviders { .. }
-            | Command::ApplyWorkspaceEdit { .. }
-            | Command::CancelWorkspaceEdit { .. }
-            | Command::BindLanguageProviders { .. }
-            | Command::ProvideLocations { .. }
-            | Command::ProvideWorkspaceEdit { .. }
-            | Command::ProvideCodeActions { .. }
-            | Command::FinishLanguageRequest { .. }
-            | Command::Documents { .. }
-            | Command::ReadDocument { .. }
-            | Command::PublishDiagnostics { .. } => unreachable!(),
-            Command::Roots { after, limit } => {
-                if !(1..=32).contains(&limit) {
-                    return Err(Failure::new(
-                        FailureKind::InvalidRequest,
-                        "Root page size must be 1..=32",
-                    ));
-                }
-                let available = self.consumer_roots(owner);
-                self.workspace_consumers
-                    .entry(owner.clone())
-                    .or_insert_with(|| {
-                        available
-                            .iter()
-                            .map(|root| (root.scope, root.capabilities.clone()))
-                            .collect()
-                    });
-                let mut roots = Vec::new();
-                let mut bytes = 0;
-                let mut more = false;
-                for root in available
-                    .into_iter()
-                    .filter(|root| after.is_none_or(|after| root.scope > after))
-                {
-                    let size = serde_json::to_vec(&root).expect("validated root").len();
-                    if roots.len() >= limit as usize || bytes + size > 256 * 1024 {
-                        more = true;
-                        break;
-                    }
-                    bytes += size;
-                    roots.push(root);
-                }
-                let next = more.then(|| roots.last().map(|root| root.scope)).flatten();
-                Ok(Reply::Roots { roots, next })
-            }
-            Command::Remember { scope, state } => {
-                let root = self
-                    .workspace_roots
-                    .iter()
-                    .find(|root| root.scope == scope)
-                    .ok_or_else(|| {
-                        Failure::new(FailureKind::Unavailable, "Resource root is not presented")
-                    })?;
-                if root
-                    .resource
-                    .environment()
-                    .is_none_or(|key| key.provider() != owner.id)
-                {
-                    return Err(Failure::new(
-                        FailureKind::PermissionDenied,
-                        "Resource belongs to another provider",
-                    ));
-                }
-                let bookmark = loog_workspace_api::session::ResourceBookmark {
-                    resource: root.resource.clone(),
-                    name: root.name.clone(),
-                    state,
-                };
-                bookmark
-                    .validate()
-                    .map_err(|error| Failure::new(FailureKind::InvalidRequest, error))?;
-                if let Some(old) = self
-                    .workspace_bookmarks
-                    .iter_mut()
-                    .find(|old| old.resource == bookmark.resource)
-                {
-                    *old = bookmark;
-                } else {
-                    if self.workspace_bookmarks.len() >= 128 {
-                        return Err(Failure::new(
-                            FailureKind::LimitExceeded,
-                            "Too many saved resource roots",
-                        ));
-                    }
-                    self.workspace_bookmarks.push(bookmark);
-                }
-                self.workspace_bookmarks_dirty = true;
-                Ok(Reply::Done)
-            }
-            Command::Forget { resource } => {
-                if resource
-                    .environment()
-                    .is_none_or(|key| key.provider() != owner.id)
-                {
-                    return Err(Failure::new(
-                        FailureKind::PermissionDenied,
-                        "Resource belongs to another provider",
-                    ));
-                }
-                self.workspace_bookmarks
-                    .retain(|bookmark| bookmark.resource != resource);
-                self.workspace_bookmarks_dirty = true;
-                Ok(Reply::Done)
-            }
+            Command::Roots { after, limit } => self.workspace_roots_page(owner, after, limit),
+            Command::Remember { scope, state } => self.remember_root(owner, scope, state),
+            Command::Forget { resource } => self.forget_resource(owner, &resource),
             Command::Register { descriptor } => {
                 let id = self.workspace_router.register(owner.clone(), descriptor)?;
                 Ok(Reply::Environment { id })
@@ -682,49 +732,7 @@ impl ExtensionService {
                 let id = self.workspace_router.mount(owner, environment, root)?;
                 Ok(Reply::Scope { id })
             }
-            Command::Present { scope } => {
-                let (environment, path) = self.workspace_router.scope(scope).ok_or_else(|| {
-                    Failure::new(FailureKind::Unavailable, "scope is unavailable")
-                })?;
-                if self.workspace_router.provider(environment) != Some(owner) {
-                    return Err(Failure::new(
-                        FailureKind::PermissionDenied,
-                        "scope belongs to another provider",
-                    ));
-                }
-                let descriptor = self.workspace_router.environment(environment).unwrap();
-                let root = loog_workspace_api::PresentedRoot {
-                    scope,
-                    resource: loog_workspace_api::ResourceRef::Provided {
-                        environment: descriptor.key.clone(),
-                        path: path.clone(),
-                    },
-                    name: descriptor.name.clone(),
-                    capabilities: descriptor.capabilities.clone(),
-                    badge: descriptor.badge.clone(),
-                };
-                // Presenting files does not authorize executing workspace code.
-                let caps = root
-                    .capabilities
-                    .iter()
-                    .copied()
-                    .filter(|cap| {
-                        matches!(
-                            cap,
-                            Capability::FilesRead
-                                | Capability::FilesWrite
-                                | Capability::Watch
-                                | Capability::Search
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                self.workspace_router
-                    .grant(self.native_owner(), scope, caps)?;
-                if !self.workspace_roots.iter().any(|r| r.scope == scope) {
-                    self.workspace_roots.push(root);
-                }
-                Ok(Reply::Done)
-            }
+            Command::Present { scope } => self.present_scope(owner, scope),
             Command::Unregister { environment } => {
                 self.workspace_router.unregister(owner, environment)?;
                 Ok(Reply::Done)
@@ -751,7 +759,8 @@ impl ExtensionService {
                 self.workspace_router.notify(owner, scope, event)?;
                 Ok(Reply::Done)
             }
-            Command::Cancel { .. } => unreachable!(),
+            // Settings, cancellation and document commands returned above.
+            _ => unreachable!("handled before the capability check"),
         }
     }
     pub(super) fn pump_workspaces(&mut self) -> Vec<Effect> {
@@ -819,4 +828,24 @@ impl ExtensionService {
             self.workspace_router.retire(&owner);
         }
     }
+}
+
+/// Whether `command` belongs to the document-state interface, which the
+/// workspace interface does not serve.
+fn needs_document_state(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::ReportServices { .. }
+            | Command::ConfigureLanguageProviders { .. }
+            | Command::ApplyWorkspaceEdit { .. }
+            | Command::CancelWorkspaceEdit { .. }
+            | Command::BindLanguageProviders { .. }
+            | Command::ProvideLocations { .. }
+            | Command::ProvideWorkspaceEdit { .. }
+            | Command::ProvideCodeActions { .. }
+            | Command::FinishLanguageRequest { .. }
+            | Command::Documents { .. }
+            | Command::ReadDocument { .. }
+            | Command::PublishDiagnostics { .. }
+    )
 }
