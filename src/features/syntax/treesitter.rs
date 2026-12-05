@@ -194,16 +194,8 @@ impl TreeIndex {
         self.stats.trees = self.docs.len();
     }
 
-    /// Spans for each window, or `None` when the work was cancelled or `windows`
-    /// do not fit the text.
-    pub(crate) fn prepare(
-        &mut self,
-        id: FileId,
-        source: Source,
-        language: ResolvedLanguage,
-        windows: &[Window],
-        cancel: &AtomicBool,
-    ) -> Option<Vec<WindowTokens>> {
+    /// Drops everything compiled from the old resources when they were replaced.
+    fn refresh_resources(&mut self) {
         let generation = self.source.generation();
         if generation != self.resource_generation {
             self.parsers.clear();
@@ -218,6 +210,33 @@ impl TreeIndex {
                 .unwrap_or_else(|| self.source.clone());
             self.resource_generation = generation;
         }
+    }
+
+    /// The queries of the embedded languages, in the order of the layers.
+    fn layer_queries(&mut self, id: FileId) -> Vec<Option<Arc<CompiledQuery>>> {
+        let layer_names: Vec<Option<Arc<str>>> = self.docs[&id]
+            .layers
+            .list
+            .iter()
+            .map(|layer| layer.tree.as_ref().map(|_| layer.grammar.clone()))
+            .collect();
+        layer_names
+            .into_iter()
+            .map(|name| name.as_ref().and_then(|name| self.query_by_name(name)))
+            .collect()
+    }
+
+    /// Spans for each window, or `None` when the work was cancelled or `windows`
+    /// do not fit the text.
+    pub(crate) fn prepare(
+        &mut self,
+        id: FileId,
+        source: Source,
+        language: ResolvedLanguage,
+        windows: &[Window],
+        cancel: &AtomicBool,
+    ) -> Option<Vec<WindowTokens>> {
+        self.refresh_resources();
         self.clock += 1;
         if windows
             .iter()
@@ -267,17 +286,7 @@ impl TreeIndex {
             };
             doc.layers.ensure(&mut tools, &reached, &doc.source.text)?;
         }
-        // The queries of the embedded languages, in the order of the layers.
-        let layer_names: Vec<Option<Arc<str>>> = self.docs[&id]
-            .layers
-            .list
-            .iter()
-            .map(|layer| layer.tree.as_ref().map(|_| layer.grammar.clone()))
-            .collect();
-        let layer_queries: Vec<Option<Arc<CompiledQuery>>> = layer_names
-            .into_iter()
-            .map(|name| name.as_ref().and_then(|name| self.query_by_name(name)))
-            .collect();
+        let layer_queries = self.layer_queries(id);
         let doc = self.docs.get_mut(&id).expect("parsed or current");
         doc.used = self.clock;
         let started = Instant::now();

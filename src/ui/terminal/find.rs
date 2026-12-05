@@ -42,27 +42,13 @@ pub(super) fn count_label(bar: &SearchBar) -> String {
     }
 }
 
-pub(super) fn render(
-    body: UiRect,
-    state: Binding,
-    bar: &SearchBar,
-    terminal_focus: lgui::core::UiFocusHandle,
-) -> Element {
-    let card = card(body);
-    let query = bar.input.text().to_owned();
-    // Keys and text typed here belong to the box, never to the shell beneath it.
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
-        .key("terminal-find")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_input(|cx, _| cx.stop_propagation())
-        .on_key_down(|cx, _| cx.stop_propagation());
-
+/// Previous, next and close buttons from the right edge; returns the free edge.
+fn find_buttons(
+    mut surface: Element,
+    card: UiRect,
+    state: &Binding,
+    terminal_focus: &lgui::core::UiFocusHandle,
+) -> (Element, f32) {
     // Buttons from the right: close, next, previous.
     let mut right = card.right - 4.0;
     let mut slot = || {
@@ -110,6 +96,83 @@ pub(super) fn render(
                 close_focus.focus();
             },
         ));
+    (surface, right)
+}
+
+/// The query box: focused on mount, searches again on every change.
+fn find_input(
+    field: UiRect,
+    input_state: Binding,
+    cancel_focus: lgui::core::UiFocusHandle,
+    query: String,
+) -> Element {
+    component(field, move |cx, &rect| {
+        let id = cx.use_stable_id();
+        let focus = cx.focus_handle(id.clone());
+        let mounted = focus.clone();
+        cx.use_effect((), move || mounted.focus());
+        // Every change of the text searches again.
+        let searching = input_state.clone();
+        cx.use_effect(query.clone(), move || {
+            searching.run(Command::Search);
+        });
+        let read: fn(&TerminalUiState) -> &InputState = TerminalUiState::search_input;
+        let write: fn(&mut TerminalUiState) -> &mut InputState = TerminalUiState::search_input_mut;
+        let submit = input_state.clone();
+        let cancel = input_state.clone();
+        let cancel_focus = cancel_focus.clone();
+        input::render_access(
+            rect,
+            id,
+            focus,
+            InputBinding::new_access(input_state.ui.clone(), read, write),
+            AccessInputOptions {
+                label: "Find in terminal output",
+                placeholder: "Find",
+                style: InputStyle {
+                    text: theme::mono(theme::c().text, theme::UI_SIZE),
+                    placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
+                    caret: theme::c().text,
+                    selection: theme::c().selection,
+                },
+                on_submit: Some(Arc::new(move || {
+                    submit.run(Command::SearchStep(1));
+                })),
+                on_cancel: Some(Arc::new(move || {
+                    cancel.run(Command::CloseSearch);
+                    cancel_focus.focus();
+                })),
+                on_blur: None,
+            },
+        )
+    })
+    .key("terminal-find-input")
+    .semantics(Semantics::new(SemanticRole::TextInput).name("Find in terminal output"))
+}
+
+pub(super) fn render(
+    body: UiRect,
+    state: Binding,
+    bar: &SearchBar,
+    terminal_focus: lgui::core::UiFocusHandle,
+) -> Element {
+    let card = card(body);
+    let query = bar.input.text().to_owned();
+    // Keys and text typed here belong to the box, never to the shell beneath it.
+    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
+        .shadow(
+            ShadowStyle::new(Color::BLACK)
+                .alpha(theme::c().shadow_alpha)
+                .offset(0.0, 2.0)
+                .blur(3.0),
+        )
+        .key("terminal-find")
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_input(|cx, _| cx.stop_propagation())
+        .on_key_down(|cx, _| cx.stop_propagation());
+
+    let (surface_with_buttons, right) = find_buttons(surface, card, &state, &terminal_focus);
+    surface = surface_with_buttons;
     let count_right = right + 2.0;
     let count_rect = UiRect::new(
         (count_right - COUNT_W).max(card.left),
@@ -134,53 +197,7 @@ pub(super) fn render(
         (count_rect.left - 4.0).max(card.left + 8.0),
         card.bottom - 3.0,
     );
-    let input_state = state.clone();
-    let cancel_focus = terminal_focus;
-    surface.child(
-        component(field, move |cx, &rect| {
-            let id = cx.use_stable_id();
-            let focus = cx.focus_handle(id.clone());
-            let mounted = focus.clone();
-            cx.use_effect((), move || mounted.focus());
-            // Every change of the text searches again.
-            let searching = input_state.clone();
-            cx.use_effect(query.clone(), move || {
-                searching.run(Command::Search);
-            });
-            let read: fn(&TerminalUiState) -> &InputState = TerminalUiState::search_input;
-            let write: fn(&mut TerminalUiState) -> &mut InputState =
-                TerminalUiState::search_input_mut;
-            let submit = input_state.clone();
-            let cancel = input_state.clone();
-            let cancel_focus = cancel_focus.clone();
-            input::render_access(
-                rect,
-                id,
-                focus,
-                InputBinding::new_access(input_state.ui.clone(), read, write),
-                AccessInputOptions {
-                    label: "Find in terminal output",
-                    placeholder: "Find",
-                    style: InputStyle {
-                        text: theme::mono(theme::c().text, theme::UI_SIZE),
-                        placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                        caret: theme::c().text,
-                        selection: theme::c().selection,
-                    },
-                    on_submit: Some(Arc::new(move || {
-                        submit.run(Command::SearchStep(1));
-                    })),
-                    on_cancel: Some(Arc::new(move || {
-                        cancel.run(Command::CloseSearch);
-                        cancel_focus.focus();
-                    })),
-                    on_blur: None,
-                },
-            )
-        })
-        .key("terminal-find-input")
-        .semantics(Semantics::new(SemanticRole::TextInput).name("Find in terminal output")),
-    )
+    surface.child(find_input(field, state, terminal_focus, query))
 }
 
 #[cfg(test)]

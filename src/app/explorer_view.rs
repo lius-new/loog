@@ -127,24 +127,7 @@ fn run(state: &AppContext, services: &Services, command: Command) {
     use super::explorer;
     match command {
         Command::ResourceRecovery { resource, forget } => {
-            let Some(host) = state.services().and_then(|r| r.extensions()) else {
-                return;
-            };
-            if forget {
-                host.forget_resource(&resource);
-            } else {
-                let bookmark = state
-                    .get()
-                    .explorer
-                    .resources
-                    .bookmarks
-                    .iter()
-                    .find(|bookmark| bookmark.resource == resource)
-                    .cloned();
-                if let Some(bookmark) = bookmark {
-                    host.restore_resource(bookmark);
-                }
-            }
+            resource_recovery(state, resource, forget)
         }
         Command::ResourceMenu { point, target } => state.update(|app| {
             app.editor.tabs.tab_context_menu = None;
@@ -153,39 +136,7 @@ fn run(state: &AppContext, services: &Services, command: Command) {
             app.explorer.ui.resource_menu = Some(target);
         }),
         Command::ResourceAction { action, target } => {
-            if action == MenuAction::OpenTerminal {
-                let root = state
-                    .get()
-                    .explorer
-                    .resources
-                    .root(target.scope)
-                    .map(|root| root.descriptor.clone());
-                if let Some(root) = root {
-                    super::terminal::new_provided(
-                        state,
-                        &services.terminal_tabs,
-                        crate::features::terminal::model::ProvidedTerminal {
-                            root: root.resource,
-                            cwd: if target.kind == loog_workspace_api::FileKind::Directory {
-                                target.path
-                            } else if let Some(parent) = target.parent {
-                                parent
-                            } else {
-                                return;
-                            },
-                            name: root.name,
-                        },
-                        None,
-                    );
-                }
-                return;
-            }
-            super::resource_edit::action(
-                state,
-                action,
-                target,
-                services.application.clipboard().as_ref(),
-            );
+            resource_action(state, services, action, target)
         }
         Command::ResourceDirectory { scope, path, more } => {
             super::resources::directory(state, scope, path, more)
@@ -194,50 +145,11 @@ fn run(state: &AppContext, services: &Services, command: Command) {
             super::resources::open(state, scope, file);
             services.editor_focus.focus();
         }
-        Command::PressResourceFile { scope, file, point } => state.update(|app| {
-            let Some(environment) = app
-                .explorer
-                .resources
-                .root(scope)
-                .and_then(|root| root.descriptor.resource.environment())
-                .cloned()
-            else {
-                return;
-            };
-            let resource = loog_workspace_api::ResourceRef::Provided {
-                environment,
-                path: file.path.clone(),
-            };
-            let clicks = app.editor.tree_click_count(resource, point.0, point.1);
-            app.explorer.ui.pressed_resource = Some(crate::ui::explorer::state::ResourcePress {
-                scope,
-                path: file.path,
-                point,
-                clicks,
-                dragged: false,
-            });
-        }),
+        Command::PressResourceFile { scope, file, point } => {
+            press_resource_file(state, scope, file, point)
+        }
         Command::ReleaseResourceFile { scope, file, point } => {
-            let mut clicks = None;
-            state.update(|app| {
-                clicks = app
-                    .explorer
-                    .ui
-                    .pressed_resource
-                    .take()
-                    .filter(|press| {
-                        press.scope == scope
-                            && press.path == file.path
-                            && !press.dragged
-                            && (press.point.0 - point.0).hypot(press.point.1 - point.1)
-                                < crate::ui::tabs::DRAG_THRESHOLD
-                    })
-                    .map(|press| press.clicks);
-            });
-            if let Some(clicks) = clicks {
-                super::resources::open_in_mode(state, scope, file, explorer::open_mode(clicks));
-                services.editor_focus.focus();
-            }
+            release_resource_file(state, services, scope, file, point)
         }
         Command::SelectDirectory(path) => state.update(move |app| {
             app.explorer.ui.selection.clear();
@@ -252,78 +164,8 @@ fn run(state: &AppContext, services: &Services, command: Command) {
         Command::ToggleDirectory(key) => {
             state.update(move |app| explorer::toggle_directory(app, &key));
         }
-        Command::OpenMenu { point, target } => {
-            // What the menu's "Open as" item says depends on the extensions, which only the
-            // application can ask.
-            let source = target
-                .as_ref()
-                .filter(|target| target.kind == ExplorerTargetKind::File)
-                .and_then(|target| super::file_preview::tree_choice(state, &target.path))
-                .map(|(_, title)| title);
-            state.update(move |app| {
-                app.explorer.ui.resource_menu = None;
-                app.editor.tabs.tab_context_menu = None;
-                // Right-clicking outside the selection starts over; inside it the
-                // menu applies to the whole selection.
-                let keeps = target.as_ref().is_some_and(|target| {
-                    target.kind == ExplorerTargetKind::File
-                        && app.explorer.ui.selection.contains(&target.path)
-                });
-                if !keeps {
-                    app.explorer.ui.selection.clear();
-                    app.explorer.ui.selection_anchor = None;
-                }
-                app.explorer.ui.menu = Some(point);
-                app.explorer.ui.menu_target = target;
-                app.explorer.ui.menu_source = source;
-                app.explorer.ui.menu_hover = None;
-            })
-        }
-        Command::PressFile { path, point } => state.update(move |app| {
-            app.explorer.ui.selected_directory = None;
-            let ctrl = app.editor.modifiers.ctrl() || app.editor.modifiers.meta();
-            let shift = app.editor.modifiers.shift();
-            if ctrl || shift {
-                // Multi-select only changes the selection; it never opens
-                // the file or starts a drag.
-                let ui = &mut app.explorer.ui;
-                if shift {
-                    let files = app.explorer.model.visible_files();
-                    let from = ui
-                        .selection_anchor
-                        .as_ref()
-                        .and_then(|anchor| files.iter().position(|p| p == anchor));
-                    let to = files.iter().position(|p| *p == path);
-                    if let (Some(from), Some(to)) = (from, to) {
-                        let (lo, hi) = (from.min(to), from.max(to));
-                        if !ctrl {
-                            ui.selection.clear();
-                        }
-                        ui.selection.extend(files[lo..=hi].iter().cloned());
-                    } else {
-                        ui.selection.insert(path.clone());
-                        ui.selection_anchor = Some(path);
-                    }
-                } else {
-                    if !ui.selection.remove(&path) {
-                        ui.selection.insert(path.clone());
-                    }
-                    ui.selection_anchor = Some(path);
-                }
-                return;
-            }
-            app.explorer.ui.selection.clear();
-            app.explorer.ui.selection_anchor = Some(path.clone());
-            let clicks = app.editor.tree_click_count(&path, point.0, point.1);
-            app.editor.tabs.file_drag = Some(FileDragState {
-                path,
-                source: FileDragSource::Explorer { clicks },
-                origin: point,
-                point,
-                active: false,
-                drop: None,
-            });
-        }),
+        Command::OpenMenu { point, target } => open_menu(state, point, target),
+        Command::PressFile { path, point } => press_file(state, path, point),
         Command::OpenPinned(path) => {
             let loader = state.services().and_then(|r| r.file_loader());
             state.update(move |app| match app.workspace.file_id_for_path(&path) {
@@ -366,6 +208,210 @@ fn run(state: &AppContext, services: &Services, command: Command) {
         Command::ResizeEnd => state.update(|app| app.drawer.resizing = false),
         Command::Menu { action, target } => run_menu(state, services, action, target),
     }
+}
+
+/// Forgets a resource root, or restores its bookmark.
+fn resource_recovery(state: &AppContext, resource: loog_workspace_api::ResourceRef, forget: bool) {
+    let Some(host) = state.services().and_then(|r| r.extensions()) else {
+        return;
+    };
+    if forget {
+        host.forget_resource(&resource);
+    } else {
+        let bookmark = state
+            .get()
+            .explorer
+            .resources
+            .bookmarks
+            .iter()
+            .find(|bookmark| bookmark.resource == resource)
+            .cloned();
+        if let Some(bookmark) = bookmark {
+            host.restore_resource(bookmark);
+        }
+    }
+}
+
+/// Runs a context-menu action on a provided resource.
+fn resource_action(
+    state: &AppContext,
+    services: &Services,
+    action: MenuAction,
+    target: crate::features::resource_tree::Target,
+) {
+    if action == MenuAction::OpenTerminal {
+        let root = state
+            .get()
+            .explorer
+            .resources
+            .root(target.scope)
+            .map(|root| root.descriptor.clone());
+        if let Some(root) = root {
+            super::terminal::new_provided(
+                state,
+                &services.terminal_tabs,
+                crate::features::terminal::model::ProvidedTerminal {
+                    root: root.resource,
+                    cwd: if target.kind == loog_workspace_api::FileKind::Directory {
+                        target.path
+                    } else if let Some(parent) = target.parent {
+                        parent
+                    } else {
+                        return;
+                    },
+                    name: root.name,
+                },
+                None,
+            );
+        }
+        return;
+    }
+    super::resource_edit::action(
+        state,
+        action,
+        target,
+        services.application.clipboard().as_ref(),
+    );
+}
+
+/// Remembers a press on a provided file so its release can open it.
+fn press_resource_file(
+    state: &AppContext,
+    scope: loog_workspace_api::ScopeId,
+    file: loog_workspace_api::FileInfo,
+    point: (f32, f32),
+) {
+    state.update(move |app| {
+        let Some(environment) = app
+            .explorer
+            .resources
+            .root(scope)
+            .and_then(|root| root.descriptor.resource.environment())
+            .cloned()
+        else {
+            return;
+        };
+        let resource = loog_workspace_api::ResourceRef::Provided {
+            environment,
+            path: file.path.clone(),
+        };
+        let clicks = app.editor.tree_click_count(resource, point.0, point.1);
+        app.explorer.ui.pressed_resource = Some(crate::ui::explorer::state::ResourcePress {
+            scope,
+            path: file.path,
+            point,
+            clicks,
+            dragged: false,
+        });
+    });
+}
+
+/// Opens a provided file when its press ends as a click.
+fn release_resource_file(
+    state: &AppContext,
+    services: &Services,
+    scope: loog_workspace_api::ScopeId,
+    file: loog_workspace_api::FileInfo,
+    point: (f32, f32),
+) {
+    let mut clicks = None;
+    state.update(|app| {
+        clicks = app
+            .explorer
+            .ui
+            .pressed_resource
+            .take()
+            .filter(|press| {
+                press.scope == scope
+                    && press.path == file.path
+                    && !press.dragged
+                    && (press.point.0 - point.0).hypot(press.point.1 - point.1)
+                        < crate::ui::tabs::DRAG_THRESHOLD
+            })
+            .map(|press| press.clicks);
+    });
+    if let Some(clicks) = clicks {
+        super::resources::open_in_mode(state, scope, file, super::explorer::open_mode(clicks));
+        services.editor_focus.focus();
+    }
+}
+
+/// Opens the tree context menu, resetting the selection when needed.
+fn open_menu(state: &AppContext, point: (f32, f32), target: Option<ExplorerContextTarget>) {
+    // What the menu's "Open as" item says depends on the extensions, which only the
+    // application can ask.
+    let source = target
+        .as_ref()
+        .filter(|target| target.kind == ExplorerTargetKind::File)
+        .and_then(|target| super::file_preview::tree_choice(state, &target.path))
+        .map(|(_, title)| title);
+    state.update(move |app| {
+        app.explorer.ui.resource_menu = None;
+        app.editor.tabs.tab_context_menu = None;
+        // Right-clicking outside the selection starts over; inside it the
+        // menu applies to the whole selection.
+        let keeps = target.as_ref().is_some_and(|target| {
+            target.kind == ExplorerTargetKind::File
+                && app.explorer.ui.selection.contains(&target.path)
+        });
+        if !keeps {
+            app.explorer.ui.selection.clear();
+            app.explorer.ui.selection_anchor = None;
+        }
+        app.explorer.ui.menu = Some(point);
+        app.explorer.ui.menu_target = target;
+        app.explorer.ui.menu_source = source;
+        app.explorer.ui.menu_hover = None;
+    })
+}
+
+/// Selects or starts dragging a file row, per the held modifiers.
+fn press_file(state: &AppContext, path: std::path::PathBuf, point: (f32, f32)) {
+    state.update(move |app| {
+        app.explorer.ui.selected_directory = None;
+        let ctrl = app.editor.modifiers.ctrl() || app.editor.modifiers.meta();
+        let shift = app.editor.modifiers.shift();
+        if ctrl || shift {
+            // Multi-select only changes the selection; it never opens
+            // the file or starts a drag.
+            let ui = &mut app.explorer.ui;
+            if shift {
+                let files = app.explorer.model.visible_files();
+                let from = ui
+                    .selection_anchor
+                    .as_ref()
+                    .and_then(|anchor| files.iter().position(|p| p == anchor));
+                let to = files.iter().position(|p| *p == path);
+                if let (Some(from), Some(to)) = (from, to) {
+                    let (lo, hi) = (from.min(to), from.max(to));
+                    if !ctrl {
+                        ui.selection.clear();
+                    }
+                    ui.selection.extend(files[lo..=hi].iter().cloned());
+                } else {
+                    ui.selection.insert(path.clone());
+                    ui.selection_anchor = Some(path);
+                }
+            } else {
+                if !ui.selection.remove(&path) {
+                    ui.selection.insert(path.clone());
+                }
+                ui.selection_anchor = Some(path);
+            }
+            return;
+        }
+        app.explorer.ui.selection.clear();
+        app.explorer.ui.selection_anchor = Some(path.clone());
+        let clicks = app.editor.tree_click_count(&path, point.0, point.1);
+        app.editor.tabs.file_drag = Some(FileDragState {
+            path,
+            source: FileDragSource::Explorer { clicks },
+            origin: point,
+            point,
+            active: false,
+            drop: None,
+        });
+    });
 }
 
 /// The selected files, in tree order, when `target` is one of several.

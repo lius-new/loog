@@ -121,9 +121,10 @@ fn virtual_character(character: char) -> Option<u16> {
     })
 }
 
-fn scan_code(code: PhysicalKey, virtual_key: u16) -> (u16, bool) {
+/// Set 1 scan codes of the main typing block: Escape through the Slash key.
+fn typing_scan(code: PhysicalKey) -> Option<u16> {
     use lgui::core::PhysicalKey::*;
-    let scan = match code {
+    Some(match code {
         Escape => 1,
         Digit1 => 2,
         Digit2 => 3,
@@ -177,6 +178,14 @@ fn scan_code(code: PhysicalKey, virtual_key: u16) -> (u16, bool) {
         Comma => 51,
         Period => 52,
         Slash | NumpadDivide => 53,
+        _ => return None,
+    })
+}
+
+fn scan_code(code: PhysicalKey, virtual_key: u16) -> (u16, bool) {
+    use lgui::core::PhysicalKey::*;
+    let scan = match code {
+        _ if let Some(scan) = typing_scan(code) => scan,
         ShiftRight => 54,
         NumpadMultiply => 55,
         AltLeft | AltRight => 56,

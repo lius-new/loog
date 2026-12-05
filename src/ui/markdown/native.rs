@@ -303,31 +303,7 @@ impl NativeBackend {
                 r.line_height,
             );
         }
-        let mut paragraph = builder.build();
-        paragraph.layout(if r.wrap { r.width } else { 1_000_000.0 });
-        // SkParagraph line indexes and getRectsForRange use UTF-16 units.
-        let index = ParagraphIndex::new(r.text);
-        let lines = paragraph
-            .get_line_metrics()
-            .iter()
-            .map(|line| LineSummary {
-                scalars: index
-                    .scalar_from_utf16(line.start_index)
-                    .unwrap_or(ScalarIndex(0))
-                    ..index
-                        .scalar_from_utf16(line.end_including_newline)
-                        .unwrap_or(ScalarIndex(index.len())),
-                top: (line.baseline - line.ascent) as f32,
-                baseline: line.baseline as f32,
-                height: line.height as f32,
-                width: line.width as f32,
-            })
-            .collect::<Vec<_>>();
-        let summary = ParagraphSummary {
-            width: paragraph.longest_line(),
-            height: paragraph.height(),
-            lines,
-        };
+        let (paragraph, summary) = finish_paragraph(builder, r);
         let bytes = r.text.len() * 32 + summary.lines.len() * 128;
         while self.cache.len() >= 64 || self.bytes + bytes > 12 * 1024 * 1024 {
             let Some(old) = self.cache.pop_front() else {
@@ -394,52 +370,7 @@ impl NativeBackend {
         canvas.translate((-left, -top));
         // Inline code sits on rounded chips drawn under the text, one per line.
         // They are part of this tile, so they scroll and cache with it.
-        let index = ParagraphIndex::new(r.text);
-        let mut chip = sk::Paint::default();
-        chip.set_anti_alias(true);
-        chip.set_color(sk::Color::from(chip_color));
-        for span in r.spans.iter().filter(|span| span.style.chip) {
-            let (Some(a), Some(b)) = (
-                index.scalar(span.bytes.start).and_then(|s| index.utf16(s)),
-                index.scalar(span.bytes.end).and_then(|s| index.utf16(s)),
-            ) else {
-                continue;
-            };
-            let mut line: Option<sk::Rect> = None;
-            let mut boxes = cached
-                .paragraph
-                .get_rects_for_range(a..b, RectHeightStyle::Tight, RectWidthStyle::Tight)
-                .into_iter()
-                .map(|text_box| text_box.rect)
-                .collect::<Vec<_>>();
-            boxes.sort_by(|x, y| x.top.total_cmp(&y.top).then(x.left.total_cmp(&y.left)));
-            let mut lines = Vec::new();
-            for rect in boxes {
-                match &mut line {
-                    Some(current) if (rect.top - current.top).abs() < 1.0 => {
-                        current.right = current.right.max(rect.right);
-                        current.left = current.left.min(rect.left);
-                    }
-                    _ => lines.extend(line.replace(rect)),
-                }
-            }
-            lines.extend(line);
-            for rect in lines {
-                // The tight box already hugs the glyphs; the chip adds a little
-                // room on every side.
-                canvas.draw_round_rect(
-                    sk::Rect::new(
-                        rect.left - 3.0,
-                        rect.top - 1.0,
-                        rect.right,
-                        rect.bottom + 1.0,
-                    ),
-                    4.0,
-                    4.0,
-                    &chip,
-                );
-            }
-        }
+        draw_chips(canvas, r, &cached.paragraph, sk::Color::from(chip_color));
         cached.paragraph.paint(canvas, (0.0, 0.0));
         let data = surface
             .image_snapshot()
@@ -597,6 +528,95 @@ impl ParagraphBackend for NativeBackend {
         }
         Ok(out)
     }
+}
+
+/// Inline code sits on rounded chips drawn under the text, one per line. They
+/// are part of the tile, so they scroll and cache with it.
+fn draw_chips(
+    canvas: &sk::Canvas,
+    r: &ParagraphRequest<'_>,
+    paragraph: &Paragraph,
+    chip_color: sk::Color,
+) {
+    let index = ParagraphIndex::new(r.text);
+    let mut chip = sk::Paint::default();
+    chip.set_anti_alias(true);
+    chip.set_color(chip_color);
+    for span in r.spans.iter().filter(|span| span.style.chip) {
+        let (Some(a), Some(b)) = (
+            index.scalar(span.bytes.start).and_then(|s| index.utf16(s)),
+            index.scalar(span.bytes.end).and_then(|s| index.utf16(s)),
+        ) else {
+            continue;
+        };
+        let mut line: Option<sk::Rect> = None;
+        let mut boxes = paragraph
+            .get_rects_for_range(a..b, RectHeightStyle::Tight, RectWidthStyle::Tight)
+            .into_iter()
+            .map(|text_box| text_box.rect)
+            .collect::<Vec<_>>();
+        boxes.sort_by(|x, y| x.top.total_cmp(&y.top).then(x.left.total_cmp(&y.left)));
+        let mut lines = Vec::new();
+        for rect in boxes {
+            match &mut line {
+                Some(current) if (rect.top - current.top).abs() < 1.0 => {
+                    current.right = current.right.max(rect.right);
+                    current.left = current.left.min(rect.left);
+                }
+                _ => lines.extend(line.replace(rect)),
+            }
+        }
+        lines.extend(line);
+        for rect in lines {
+            // The tight box already hugs the glyphs; the chip adds a little
+            // room on every side.
+            canvas.draw_round_rect(
+                sk::Rect::new(
+                    rect.left - 3.0,
+                    rect.top - 1.0,
+                    rect.right,
+                    rect.bottom + 1.0,
+                ),
+                4.0,
+                4.0,
+                &chip,
+            );
+        }
+    }
+}
+
+/// Lays `builder`'s text out and measures it. SkParagraph line indexes and
+/// getRectsForRange use UTF-16 units.
+fn finish_paragraph(
+    mut builder: ParagraphBuilder,
+    r: &ParagraphRequest<'_>,
+) -> (Paragraph, ParagraphSummary) {
+    let mut paragraph = builder.build();
+    paragraph.layout(if r.wrap { r.width } else { 1_000_000.0 });
+    // SkParagraph line indexes and getRectsForRange use UTF-16 units.
+    let index = ParagraphIndex::new(r.text);
+    let lines = paragraph
+        .get_line_metrics()
+        .iter()
+        .map(|line| LineSummary {
+            scalars: index
+                .scalar_from_utf16(line.start_index)
+                .unwrap_or(ScalarIndex(0))
+                ..index
+                    .scalar_from_utf16(line.end_including_newline)
+                    .unwrap_or(ScalarIndex(index.len())),
+            top: (line.baseline - line.ascent) as f32,
+            baseline: line.baseline as f32,
+            height: line.height as f32,
+            width: line.width as f32,
+        })
+        .collect::<Vec<_>>();
+    let summary = ParagraphSummary {
+        width: paragraph.longest_line(),
+        height: paragraph.height(),
+        lines,
+    };
+    (paragraph, summary)
 }
 
 #[cfg(test)]

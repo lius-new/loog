@@ -825,6 +825,418 @@ pub fn layout_document(
     )
 }
 
+/// Where a block sits: its left edge and its width.
+#[derive(Clone, Copy)]
+struct Column {
+    x: f32,
+    width: f32,
+}
+
+/// What a leaf block's paragraph needs to decorate and box it.
+struct Leaf {
+    id: NodeId,
+    column: Column,
+    y: f32,
+    height: f32,
+    pad: f32,
+    code: bool,
+    well: bool,
+    quote: usize,
+}
+
+/// Horizontal and vertical padding of a leaf block. Vertical is tighter; the
+/// copy button floats over the corner and takes no height.
+fn leaf_padding(style: &LayoutStyle, boxed: bool, well: bool) -> (f32, f32) {
+    if boxed {
+        (style.padding, 10.0)
+    } else if well {
+        (8.0, 6.0)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// The extra air above a heading that follows other content.
+fn heading_air(card: bool, kind: &NodeKind) -> f32 {
+    if card {
+        // A heading in a card sits closer to what it introduces than to what precedes it.
+        return 4.0;
+    }
+    // A page heading opens a section: more air above than below, growing with its rank.
+    match kind {
+        NodeKind::Heading { level: 1 } => 18.0,
+        NodeKind::Heading { level: 2 } => 16.0,
+        NodeKind::Heading { level: 3 } => 10.0,
+        _ => 6.0,
+    }
+}
+
+impl<B: ParagraphBackend> Placer<'_, B> {
+    fn too_large(&self, text: &str) -> bool {
+        text.len() > self.limits.paragraph_bytes
+            || text.chars().count() > self.limits.paragraph_scalars
+    }
+
+    fn is_tight_item(&self, id: NodeId, node: &Node) -> bool {
+        matches!(node.kind, NodeKind::ListItem { .. })
+            && self
+                .out
+                .document
+                .children(id)
+                .all(|child| !self.out.document.nodes[child.0].kind.is_block())
+    }
+
+    /// A single pathological block must not make the remaining document
+    /// disappear or enter unbounded native shaping.
+    fn needs_fallback(&self, id: NodeId, node: &Node) -> bool {
+        let document = &self.out.document;
+        let oversized = self.too_large(document.text(node.display.clone()).unwrap_or(""));
+        let oversized_cell = matches!(node.kind, NodeKind::Table { .. })
+            && document.children(id).any(|row| {
+                document.children(row).any(|cell| {
+                    self.too_large(
+                        document
+                            .text(document.nodes[cell.0].display.clone())
+                            .unwrap_or(""),
+                    )
+                })
+            });
+        oversized_cell
+            || (oversized
+                && (self.is_tight_item(id, node)
+                    || matches!(
+                        node.kind,
+                        NodeKind::Paragraph
+                            | NodeKind::Heading { .. }
+                            | NodeKind::CodeBlock { .. }
+                            | NodeKind::Html { block: true }
+                            | NodeKind::Text
+                    )))
+    }
+
+    /// Keeps the canonical text for logical copy and provides an explicit,
+    /// observable source fallback in place of the block.
+    fn fallback_box(&mut self, id: NodeId, node: &Node, column: Column, y: f32) -> f32 {
+        let style = self.out.style;
+        let Column { x, width } = column;
+        let height = style.line_height * 3.0 + style.padding * 2.0;
+        self.out.decorations.push(Decoration::Fallback {
+            node: id,
+            rect: TextRect {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + height,
+            },
+        });
+        self.out.boxes.push(FlowBox {
+            node: id,
+            source: node.source.clone(),
+            top: y,
+            height,
+            paragraphs: self.out.paragraphs.len()..self.out.paragraphs.len(),
+        });
+        y + height + style.gap
+    }
+
+    fn rule_box(&mut self, id: NodeId, node: &Node, column: Column, y: f32) -> f32 {
+        let style = self.out.style;
+        let Column { x, width } = column;
+        // A card keeps its hairline close: about ten pixels of air either side.
+        let height = if style.card { 3.0 } else { style.line_height };
+        self.out.decorations.push(Decoration::Rule {
+            y: if style.card {
+                y + 2.0
+            } else {
+                y + style.line_height * 0.5
+            },
+            left: x,
+            right: x + width,
+        });
+        self.out.boxes.push(FlowBox {
+            node: id,
+            source: node.source.clone(),
+            top: y,
+            height,
+            paragraphs: self.out.paragraphs.len()..self.out.paragraphs.len(),
+        });
+        y + height
+            + if style.card {
+                style.gap + 2.0
+            } else {
+                style.gap
+            }
+    }
+
+    fn list_marker(&mut self, id: NodeId, node: &Node, x: f32, y: f32) {
+        let style = self.out.style;
+        let first = node
+            .first_child
+            .and_then(|child| self.out.document.node(child))
+            .map_or(node.display.end, |child| child.display.start);
+        self.out.decorations.push(Decoration::ListMarker {
+            node: id,
+            display: node.display.start..first,
+            x: (x - style.indent).max(style.padding),
+            y,
+        });
+    }
+
+    /// The image nodes under `id`, in reading order.
+    fn image_nodes(&self, id: NodeId) -> Vec<NodeId> {
+        let mut image_nodes = Vec::new();
+        let mut visit = vec![id];
+        while let Some(child) = visit.pop() {
+            let item = &self.out.document.nodes[child.0];
+            if matches!(item.kind, NodeKind::Image { .. }) {
+                image_nodes.push(child);
+            } else {
+                visit.extend(self.out.document.children(child));
+            }
+        }
+        image_nodes.sort_by_key(|image| self.out.document.nodes[image.0].display.start);
+        image_nodes
+    }
+
+    /// Images are flow objects. Inline text is split at their canonical alt
+    /// ranges; copy/mapping remains in the unmodified logical document.
+    fn image_flow(
+        &mut self,
+        id: NodeId,
+        range: DisplayRange,
+        column: Column,
+        mut y: f32,
+        image_nodes: Vec<NodeId>,
+    ) -> Result<f32, LayoutFailure> {
+        let Column { x, width } = column;
+        let alignment = self.out.document.alignment(id);
+        let mut cursor = range.start;
+        // Images with only white space between them share a line, like
+        // inline images in a browser, and wrap when the line is full.
+        let mut row: Vec<(NodeId, f32, f32, DisplayRange)> = Vec::new();
+        for image in image_nodes {
+            let image_range = self.out.document.nodes[image.0].display.clone();
+            if cursor < image_range.start
+                && self
+                    .out
+                    .document
+                    .text(cursor..image_range.start)
+                    .is_some_and(|text| !text.trim().is_empty())
+            {
+                y = self.image_row(&mut row, x, y, width, alignment);
+                y = self.text_block(id, cursor..image_range.start, x, y, width, alignment)?;
+            }
+            let size = match self.images.get(&image).copied() {
+                Some(ImageState::Loaded(size)) => size,
+                Some(ImageState::Failed) => ImageSize {
+                    width: width.min(240.0),
+                    height: 64.0,
+                },
+                None => {
+                    // Still loading: no room is made for it. A zero-size
+                    // box at its place in the flow lets the host see
+                    // when it comes into view and start loading it.
+                    let at = self.out.paragraphs.len();
+                    self.out.images.push(ImageBox {
+                        node: image,
+                        rect: TextRect {
+                            left: x,
+                            top: y,
+                            right: x,
+                            bottom: y,
+                        },
+                        display: image_range.clone(),
+                    });
+                    self.out.boxes.push(FlowBox {
+                        node: image,
+                        source: self.out.document.nodes[image.0].source.clone(),
+                        top: y,
+                        height: 0.0,
+                        paragraphs: at..at,
+                    });
+                    cursor = image_range.end;
+                    continue;
+                }
+            };
+            let factor = (width / size.width.max(1.0)).min(1.0);
+            row.push((
+                image,
+                size.width.max(1.0) * factor,
+                size.height.max(1.0) * factor,
+                image_range.clone(),
+            ));
+            cursor = image_range.end;
+        }
+        y = self.image_row(&mut row, x, y, width, alignment);
+        if cursor < range.end
+            && self
+                .out
+                .document
+                .text(cursor..range.end)
+                .is_some_and(|text| !text.trim().is_empty())
+        {
+            y = self.text_block(id, cursor..range.end, x, y, width, alignment)?;
+        }
+        Ok(y)
+    }
+
+    /// The code surface, well and quote bar around a placed leaf block.
+    fn leaf_decorations(&mut self, leaf: &Leaf, index: usize) {
+        let style = self.out.style;
+        let Column { x, width } = leaf.column;
+        let rect = TextRect {
+            left: x,
+            top: leaf.y,
+            right: x + width,
+            bottom: leaf.y + leaf.height,
+        };
+        if leaf.code {
+            let extent = self.out.paragraphs[index].summary.width + leaf.pad * 2.0;
+            self.out.horizontal.push(ScrollBlock {
+                node: leaf.id,
+                rect,
+                extent,
+            });
+            if !style.card {
+                self.out.decorations.push(Decoration::Code {
+                    node: leaf.id,
+                    rect,
+                    extent,
+                });
+            } else if leaf.well {
+                self.out.decorations.push(Decoration::Well { rect });
+            }
+        }
+        if leaf.quote > 0 {
+            self.out.decorations.push(Decoration::Quote {
+                rect: TextRect {
+                    left: x - style.indent * 0.5,
+                    top: leaf.y,
+                    right: x - style.indent * 0.5 + 3.0,
+                    bottom: leaf.y + leaf.height,
+                },
+            });
+        }
+    }
+
+    /// Closes the layout once `y` is below the last block.
+    fn finish(mut self, y: f32) -> DocumentLayout {
+        // The first block also owns the room above it. A reading position inside
+        // that room then maps back to itself, instead of snapping to the block's
+        // text and hiding the margin.
+        if let Some(first) = self
+            .out
+            .boxes
+            .iter_mut()
+            .min_by(|a, b| a.top.total_cmp(&b.top))
+        {
+            first.height += first.top;
+            first.top = 0.0;
+        }
+        self.out.source_boxes = (0..self.out.boxes.len()).collect();
+        self.out.source_boxes.sort_by_key(|index| {
+            (
+                self.out.boxes[*index].source.start,
+                self.out.boxes[*index].source.end,
+            )
+        });
+        self.out.height = y + self.out.style.padding;
+        self.out
+    }
+
+    /// Places a paragraph, heading, code block, tight list item or literal
+    /// root. Returns the y below it.
+    fn leaf_block(
+        &mut self,
+        node: Node,
+        id: NodeId,
+        column: Column,
+        mut y: f32,
+        quote: usize,
+    ) -> Result<f32, LayoutFailure> {
+        let style = self.out.style;
+        let Column { x, width } = column;
+        let tight_item = self.is_tight_item(id, &node);
+        let code = matches!(
+            node.kind,
+            NodeKind::CodeBlock { .. } | NodeKind::Html { block: true }
+        );
+        // A card sets code in a quiet well of its own: tighter than a document's
+        // block and without its copy button.
+        let boxed = code && !style.card;
+        let well = code && style.card && !is_path_block(&self.out.document, id);
+        let (pad, pad_y) = leaf_padding(&style, boxed, well);
+        let heading = matches!(node.kind, NodeKind::Heading { .. });
+        if heading && y > 0.0 {
+            y += heading_air(style.card, &node.kind);
+        }
+        let start = self.out.paragraphs.len();
+        let mut range = node.display.clone();
+        if tight_item {
+            range.start = node
+                .first_child
+                .and_then(|child| self.out.document.node(child))
+                .map_or(range.end, |child| child.display.start);
+        }
+        let image_nodes = self.image_nodes(id);
+        if !code && !image_nodes.is_empty() {
+            return self.image_flow(id, range, column, y, image_nodes);
+        }
+        let alignment = self.out.document.alignment(id);
+        let index = self.paragraph(
+            id,
+            range,
+            x + pad,
+            y + pad_y,
+            (width - pad * 2.0).max(1.0),
+            !code,
+            alignment,
+        )?;
+        let summary = &self.out.paragraphs[index].summary;
+        // A fence's closing newline shapes an empty last line; it is not content.
+        let content = match summary.lines.last() {
+            Some(last) if code && summary.lines.len() > 1 && last.width <= 0.0 => last.top,
+            _ => summary.height,
+        };
+        let mut height = content.max(style.line_height) + pad_y * 2.0;
+        // Level 1 and 2 headings carry a hairline underneath, as on GitHub.
+        if !style.card && matches!(node.kind, NodeKind::Heading { level: 1 | 2 }) {
+            self.out.decorations.push(Decoration::Rule {
+                y: y + height + 3.0,
+                left: x,
+                right: x + width,
+            });
+            height += 8.0;
+        }
+        self.leaf_decorations(
+            &Leaf {
+                id,
+                column,
+                y,
+                height,
+                pad,
+                code,
+                well,
+                quote,
+            },
+            index,
+        );
+        self.out.boxes.push(FlowBox {
+            node: id,
+            source: self.out.paragraphs[index].source.clone(),
+            top: y,
+            height,
+            paragraphs: start..self.out.paragraphs.len(),
+        });
+        Ok(y + height
+            + if style.card && heading {
+                style.gap - 2.0
+            } else {
+                style.gap
+            })
+    }
+}
+
 pub fn layout_with_images(
     document: Arc<MarkdownDocument>,
     style: LayoutStyle,
@@ -872,115 +1284,27 @@ pub fn layout_with_images(
         }
         let node = placer.out.document.nodes[id.0].clone();
         let x = style.padding + (indent + quote) as f32 * style.indent;
-        let width = (style.width - x - style.padding).max(1.0);
-        // A single pathological block must not make the remaining document
-        // disappear or enter unbounded native shaping. Keep its canonical text
-        // for logical copy and provide an explicit, observable source fallback.
-        let block_text = placer.out.document.text(node.display.clone()).unwrap_or("");
-        let oversized = block_text.len() > limits.paragraph_bytes
-            || block_text.chars().count() > limits.paragraph_scalars;
-        let oversized_cell = matches!(node.kind, NodeKind::Table { .. })
-            && placer.out.document.children(id).any(|row| {
-                placer.out.document.children(row).any(|cell| {
-                    let text = placer
-                        .out
-                        .document
-                        .text(placer.out.document.nodes[cell.0].display.clone())
-                        .unwrap_or("");
-                    text.len() > limits.paragraph_bytes
-                        || text.chars().count() > limits.paragraph_scalars
-                })
-            });
-        let tight = matches!(node.kind, NodeKind::ListItem { .. })
-            && placer
-                .out
-                .document
-                .children(id)
-                .all(|child| !placer.out.document.nodes[child.0].kind.is_block());
-        if oversized_cell
-            || (oversized
-                && (tight
-                    || matches!(
-                        node.kind,
-                        NodeKind::Paragraph
-                            | NodeKind::Heading { .. }
-                            | NodeKind::CodeBlock { .. }
-                            | NodeKind::Html { block: true }
-                            | NodeKind::Text
-                    )))
-        {
-            let height = style.line_height * 3.0 + style.padding * 2.0;
-            placer.out.decorations.push(Decoration::Fallback {
-                node: id,
-                rect: TextRect {
-                    left: x,
-                    top: y,
-                    right: x + width,
-                    bottom: y + height,
-                },
-            });
-            placer.out.boxes.push(FlowBox {
-                node: id,
-                source: node.source,
-                top: y,
-                height,
-                paragraphs: placer.out.paragraphs.len()..placer.out.paragraphs.len(),
-            });
-            y += height + style.gap;
+        let column = Column {
+            x,
+            width: (style.width - x - style.padding).max(1.0),
+        };
+        if placer.needs_fallback(id, &node) {
+            y = placer.fallback_box(id, &node, column, y);
             continue;
         }
         match node.kind {
             NodeKind::Table { .. } => {
-                y = placer.table(id, x, y, width)?;
+                y = placer.table(id, x, y, column.width)?;
                 continue;
             }
             NodeKind::ThematicBreak => {
-                // A card keeps its hairline close: about ten pixels of air either side.
-                let height = if style.card { 3.0 } else { style.line_height };
-                placer.out.decorations.push(Decoration::Rule {
-                    y: if style.card {
-                        y + 2.0
-                    } else {
-                        y + style.line_height * 0.5
-                    },
-                    left: x,
-                    right: x + width,
-                });
-                placer.out.boxes.push(FlowBox {
-                    node: id,
-                    source: node.source,
-                    top: y,
-                    height,
-                    paragraphs: placer.out.paragraphs.len()..placer.out.paragraphs.len(),
-                });
-                y += height
-                    + if style.card {
-                        style.gap + 2.0
-                    } else {
-                        style.gap
-                    };
+                y = placer.rule_box(id, &node, column, y);
                 continue;
             }
-            NodeKind::ListItem { .. } => {
-                let first = node
-                    .first_child
-                    .and_then(|child| placer.out.document.node(child))
-                    .map_or(node.display.end, |child| child.display.start);
-                placer.out.decorations.push(Decoration::ListMarker {
-                    node: id,
-                    display: node.display.start..first,
-                    x: (x - style.indent).max(style.padding),
-                    y,
-                });
-            }
+            NodeKind::ListItem { .. } => placer.list_marker(id, &node, x, y),
             _ => {}
         }
-        let tight_item = matches!(node.kind, NodeKind::ListItem { .. })
-            && placer
-                .out
-                .document
-                .children(id)
-                .all(|child| !placer.out.document.nodes[child.0].kind.is_block());
+        let tight_item = placer.is_tight_item(id, &node);
         let literal_root = matches!(node.kind, NodeKind::Text) && node.parent == Some(NodeId(0));
         let leaf_block = matches!(
             node.kind,
@@ -991,223 +1315,7 @@ pub fn layout_with_images(
         ) || tight_item
             || literal_root;
         if leaf_block {
-            let code = matches!(
-                node.kind,
-                NodeKind::CodeBlock { .. } | NodeKind::Html { block: true }
-            );
-            // A card sets code in a quiet well of its own: tighter than a document's
-            // block and without its copy button.
-            let boxed = code && !style.card;
-            let well = code && style.card && !is_path_block(&placer.out.document, id);
-            let pad = if boxed {
-                style.padding
-            } else if well {
-                8.0
-            } else {
-                0.0
-            };
-            // Vertical padding is tighter than horizontal; the copy button floats over the corner and takes no height.
-            let pad_y = if boxed {
-                10.0
-            } else if well {
-                6.0
-            } else {
-                0.0
-            };
-            let heading = matches!(node.kind, NodeKind::Heading { .. });
-            // A heading in a card sits closer to what it introduces than to what precedes it.
-            if style.card && heading && y > 0.0 {
-                y += 4.0;
-            } else if heading && y > 0.0 {
-                // A page heading opens a section: more air above than below,
-                // growing with its rank.
-                y += match node.kind {
-                    NodeKind::Heading { level: 1 } => 18.0,
-                    NodeKind::Heading { level: 2 } => 16.0,
-                    NodeKind::Heading { level: 3 } => 10.0,
-                    _ => 6.0,
-                };
-            }
-            let start = placer.out.paragraphs.len();
-            let mut range = node.display;
-            if tight_item {
-                range.start = node
-                    .first_child
-                    .and_then(|child| placer.out.document.node(child))
-                    .map_or(range.end, |child| child.display.start);
-            }
-            // Images are flow objects. Split inline text at their canonical alt
-            // ranges; copy/mapping remains in the unmodified logical document.
-            let block_alignment = placer.out.document.alignment(id);
-            let mut image_nodes = Vec::new();
-            let mut visit = vec![id];
-            while let Some(child) = visit.pop() {
-                let item = &placer.out.document.nodes[child.0];
-                if matches!(item.kind, NodeKind::Image { .. }) {
-                    image_nodes.push(child);
-                } else {
-                    visit.extend(placer.out.document.children(child));
-                }
-            }
-            image_nodes.sort_by_key(|image| placer.out.document.nodes[image.0].display.start);
-            if !code && !image_nodes.is_empty() {
-                let mut cursor = range.start;
-                // Images with only white space between them share a line, like
-                // inline images in a browser, and wrap when the line is full.
-                let mut row: Vec<(NodeId, f32, f32, DisplayRange)> = Vec::new();
-                for image in image_nodes {
-                    let image_range = placer.out.document.nodes[image.0].display.clone();
-                    if cursor < image_range.start
-                        && placer
-                            .out
-                            .document
-                            .text(cursor..image_range.start)
-                            .is_some_and(|text| !text.trim().is_empty())
-                    {
-                        y = placer.image_row(&mut row, x, y, width, block_alignment);
-                        y = placer.text_block(
-                            id,
-                            cursor..image_range.start,
-                            x,
-                            y,
-                            width,
-                            block_alignment,
-                        )?;
-                    }
-                    let size = match placer.images.get(&image).copied() {
-                        Some(ImageState::Loaded(size)) => size,
-                        Some(ImageState::Failed) => ImageSize {
-                            width: width.min(240.0),
-                            height: 64.0,
-                        },
-                        None => {
-                            // Still loading: no room is made for it. A zero-size
-                            // box at its place in the flow lets the host see
-                            // when it comes into view and start loading it.
-                            let at = placer.out.paragraphs.len();
-                            placer.out.images.push(ImageBox {
-                                node: image,
-                                rect: TextRect {
-                                    left: x,
-                                    top: y,
-                                    right: x,
-                                    bottom: y,
-                                },
-                                display: image_range.clone(),
-                            });
-                            placer.out.boxes.push(FlowBox {
-                                node: image,
-                                source: placer.out.document.nodes[image.0].source.clone(),
-                                top: y,
-                                height: 0.0,
-                                paragraphs: at..at,
-                            });
-                            cursor = image_range.end;
-                            continue;
-                        }
-                    };
-                    let factor = (width / size.width.max(1.0)).min(1.0);
-                    row.push((
-                        image,
-                        size.width.max(1.0) * factor,
-                        size.height.max(1.0) * factor,
-                        image_range.clone(),
-                    ));
-                    cursor = image_range.end;
-                }
-                y = placer.image_row(&mut row, x, y, width, block_alignment);
-                if cursor < range.end
-                    && placer
-                        .out
-                        .document
-                        .text(cursor..range.end)
-                        .is_some_and(|text| !text.trim().is_empty())
-                {
-                    y = placer.text_block(id, cursor..range.end, x, y, width, block_alignment)?;
-                }
-                continue;
-            }
-            let index = placer.paragraph(
-                id,
-                range,
-                x + pad,
-                y + pad_y,
-                (width - pad * 2.0).max(1.0),
-                !code,
-                block_alignment,
-            )?;
-            let summary = &placer.out.paragraphs[index].summary;
-            // A fence's closing newline shapes an empty last line; it is not content.
-            let content = match summary.lines.last() {
-                Some(last) if code && summary.lines.len() > 1 && last.width <= 0.0 => last.top,
-                _ => summary.height,
-            };
-            let mut height = content.max(style.line_height) + pad_y * 2.0;
-            // Level 1 and 2 headings carry a hairline underneath, as on GitHub.
-            if !style.card && matches!(node.kind, NodeKind::Heading { level: 1 | 2 }) {
-                placer.out.decorations.push(Decoration::Rule {
-                    y: y + height + 3.0,
-                    left: x,
-                    right: x + width,
-                });
-                height += 8.0;
-            }
-            if code {
-                placer.out.horizontal.push(ScrollBlock {
-                    node: id,
-                    rect: TextRect {
-                        left: x,
-                        top: y,
-                        right: x + width,
-                        bottom: y + height,
-                    },
-                    extent: placer.out.paragraphs[index].summary.width + pad * 2.0,
-                });
-                if !style.card {
-                    placer.out.decorations.push(Decoration::Code {
-                        node: id,
-                        rect: TextRect {
-                            left: x,
-                            top: y,
-                            right: x + width,
-                            bottom: y + height,
-                        },
-                        extent: placer.out.paragraphs[index].summary.width + pad * 2.0,
-                    });
-                } else if well {
-                    placer.out.decorations.push(Decoration::Well {
-                        rect: TextRect {
-                            left: x,
-                            top: y,
-                            right: x + width,
-                            bottom: y + height,
-                        },
-                    });
-                }
-            }
-            if quote > 0 {
-                placer.out.decorations.push(Decoration::Quote {
-                    rect: TextRect {
-                        left: x - style.indent * 0.5,
-                        top: y,
-                        right: x - style.indent * 0.5 + 3.0,
-                        bottom: y + height,
-                    },
-                });
-            }
-            placer.out.boxes.push(FlowBox {
-                node: id,
-                source: placer.out.paragraphs[index].source.clone(),
-                top: y,
-                height,
-                paragraphs: start..placer.out.paragraphs.len(),
-            });
-            y += height
-                + if style.card && heading {
-                    style.gap - 2.0
-                } else {
-                    style.gap
-                };
+            y = placer.leaf_block(node, id, column, y, quote)?;
         } else {
             let indent = indent + usize::from(matches!(node.kind, NodeKind::List { .. }));
             let quote = quote + usize::from(matches!(node.kind, NodeKind::Quote));
@@ -1216,25 +1324,5 @@ pub fn layout_with_images(
             }
         }
     }
-    // The first block also owns the room above it. A reading position inside
-    // that room then maps back to itself, instead of snapping to the block's
-    // text and hiding the margin.
-    if let Some(first) = placer
-        .out
-        .boxes
-        .iter_mut()
-        .min_by(|a, b| a.top.total_cmp(&b.top))
-    {
-        first.height += first.top;
-        first.top = 0.0;
-    }
-    placer.out.source_boxes = (0..placer.out.boxes.len()).collect();
-    placer.out.source_boxes.sort_by_key(|index| {
-        (
-            placer.out.boxes[*index].source.start,
-            placer.out.boxes[*index].source.end,
-        )
-    });
-    placer.out.height = y + style.padding;
-    Ok(placer.out)
+    Ok(placer.finish(y))
 }

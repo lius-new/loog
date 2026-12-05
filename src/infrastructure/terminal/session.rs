@@ -217,65 +217,51 @@ impl TerminalController {
         }
     }
 
-    pub fn restart(
+    /// Runs a remote transport: its events feed the parser and the status.
+    fn start_remote(
+        &self,
+        transport: &Arc<dyn super::transport::Transport>,
+        lifecycle: MutexGuard<'_, ()>,
+        size: TerminalSize,
+        generation: u64,
+        application: FrameNotifier,
+    ) {
+        let weak = Arc::downgrade(&self.inner);
+        let sink = super::transport::Sink(Arc::new(move |event| {
+            use super::transport::Event;
+            if update_current(&weak, generation, |inner| match event {
+                Event::Started => *lock(&inner.status) = TerminalStatus::Running,
+                Event::Directory(path) => *lock(&inner.reported_directory) = Some(path),
+                Event::Output(bytes) => {
+                    // Shell reports may contain paths from another machine.
+                    // They never become local working directories.
+                    let _ = lock(&inner.reports).process(&bytes);
+                    lock(&inner.parser).process(&bytes);
+                }
+                Event::Exited(code) => {
+                    *lock(&inner.status) = code
+                        .and_then(|code| u32::try_from(code).ok())
+                        .map(TerminalStatus::Exited)
+                        .unwrap_or(TerminalStatus::Stopped)
+                }
+                Event::Failed(error) => *lock(&inner.status) = TerminalStatus::Failed(error),
+            })
+            .is_some()
+            {
+                application.request_frame_for(generation);
+            }
+        }));
+        drop(lifecycle);
+        transport.stop();
+        transport.start(size, sink);
+    }
+
+    /// The shell to launch for the tab's configured shell, falling back to the
+    /// first default when it is unavailable. Records the detected name and notice.
+    fn select_launch(
         &self,
         shell: ShellKind,
-        cwd: Option<&Path>,
-        size: TerminalSize,
-        application: impl Into<FrameNotifier>,
-    ) {
-        let application = application.into();
-        let lifecycle = lock(&self.inner.lifecycle);
-        if self.inner.disposed.load(Ordering::Acquire) {
-            return;
-        }
-        let generation = self.inner.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        self.kill_current();
-        *lock(&self.inner.shell) = shell;
-        *lock(&self.inner.status) = TerminalStatus::Starting;
-        *lock(&self.inner.reports) = CommandReports::default();
-        *lock(&self.inner.parser) = vt100::Parser::new(size.rows, size.cols, SCROLLBACK_ROWS);
-        *lock(&self.inner.selection) = None;
-
-        if let Some(transport) = &self.inner.transport {
-            *lock(&self.inner.cwd) = None;
-            *lock(&self.inner.notice) = None;
-            *lock(&self.inner.reported_directory) = None;
-            *lock(&self.inner.mouse) = crate::features::terminal::mouse::TerminalMouse::default();
-            let weak = Arc::downgrade(&self.inner);
-            let sink = super::transport::Sink(Arc::new(move |event| {
-                use super::transport::Event;
-                if update_current(&weak, generation, |inner| match event {
-                    Event::Started => *lock(&inner.status) = TerminalStatus::Running,
-                    Event::Directory(path) => *lock(&inner.reported_directory) = Some(path),
-                    Event::Output(bytes) => {
-                        // Shell reports may contain paths from another machine.
-                        // They never become local working directories.
-                        let _ = lock(&inner.reports).process(&bytes);
-                        lock(&inner.parser).process(&bytes);
-                    }
-                    Event::Exited(code) => {
-                        *lock(&inner.status) = code
-                            .and_then(|code| u32::try_from(code).ok())
-                            .map(TerminalStatus::Exited)
-                            .unwrap_or(TerminalStatus::Stopped)
-                    }
-                    Event::Failed(error) => *lock(&inner.status) = TerminalStatus::Failed(error),
-                })
-                .is_some()
-                {
-                    application.request_frame_for(generation);
-                }
-            }));
-            drop(lifecycle);
-            transport.stop();
-            transport.start(size, sink);
-            return;
-        }
-
-        let cwd = crate::infrastructure::terminal::integration::starting_directory(cwd, None);
-        *lock(&self.inner.mouse) = crate::features::terminal::mouse::TerminalMouse::default();
-        *lock(&self.inner.cwd) = cwd.clone();
+    ) -> Option<crate::features::terminal::profiles::ShellOption> {
         let selected = if matches!(shell, ShellKind::Custom(_)) {
             lock(&self.inner.profile)
                 .as_ref()
@@ -309,6 +295,42 @@ impl TerminalController {
         } else {
             None
         };
+        launch
+    }
+
+    pub fn restart(
+        &self,
+        shell: ShellKind,
+        cwd: Option<&Path>,
+        size: TerminalSize,
+        application: impl Into<FrameNotifier>,
+    ) {
+        let application = application.into();
+        let lifecycle = lock(&self.inner.lifecycle);
+        if self.inner.disposed.load(Ordering::Acquire) {
+            return;
+        }
+        let generation = self.inner.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.kill_current();
+        *lock(&self.inner.shell) = shell;
+        *lock(&self.inner.status) = TerminalStatus::Starting;
+        *lock(&self.inner.reports) = CommandReports::default();
+        *lock(&self.inner.parser) = vt100::Parser::new(size.rows, size.cols, SCROLLBACK_ROWS);
+        *lock(&self.inner.selection) = None;
+
+        if let Some(transport) = &self.inner.transport {
+            *lock(&self.inner.cwd) = None;
+            *lock(&self.inner.notice) = None;
+            *lock(&self.inner.reported_directory) = None;
+            *lock(&self.inner.mouse) = crate::features::terminal::mouse::TerminalMouse::default();
+            self.start_remote(transport, lifecycle, size, generation, application);
+            return;
+        }
+
+        let cwd = crate::infrastructure::terminal::integration::starting_directory(cwd, None);
+        *lock(&self.inner.mouse) = crate::features::terminal::mouse::TerminalMouse::default();
+        *lock(&self.inner.cwd) = cwd.clone();
+        let launch = self.select_launch(shell);
         // The tab keeps its configured shell, so a restored session or a
         // restart after the profile is repaired launches that shell again.
         let spawned = launch
@@ -316,7 +338,7 @@ impl TerminalController {
             .and_then(|launch| spawn_shell_option(&launch, cwd.as_deref(), size));
         match spawned {
             Ok(spawned) => {
-                let mut reader = spawned.reader;
+                let reader = spawned.reader;
                 #[cfg(not(windows))]
                 let child = spawned.child;
                 *lock(&self.inner.process) = Some(spawned.process);
@@ -324,42 +346,12 @@ impl TerminalController {
                 drop(lifecycle);
                 application.request_frame_for(generation);
 
-                let reader_inner = Arc::downgrade(&self.inner);
-                let reader_application = application.clone();
-                thread::Builder::new()
-                    .name("loog-terminal-output".to_owned())
-                    .spawn(move || {
-                        let mut bytes = [0_u8; 8 * 1024];
-                        loop {
-                            let count = match reader.read(&mut bytes) {
-                                Ok(count) => count,
-                                Err(error) => {
-                                    if update_current(&reader_inner, generation, |inner| {
-                                        *lock(&inner.status) = TerminalStatus::Failed(format!(
-                                            "terminal output stream failed: {error}"
-                                        ));
-                                    })
-                                    .is_some()
-                                    {
-                                        reader_application.request_frame_for(generation);
-                                    }
-                                    break;
-                                }
-                            };
-                            if count == 0 {
-                                break;
-                            }
-                            if update_current(&reader_inner, generation, |inner| {
-                                process_output(inner, &bytes[..count]);
-                            })
-                            .is_none()
-                            {
-                                break;
-                            }
-                            reader_application.request_frame_for(generation);
-                        }
-                    })
-                    .expect("terminal output thread should start");
+                spawn_output_reader(
+                    Arc::downgrade(&self.inner),
+                    reader,
+                    generation,
+                    application.clone(),
+                );
 
                 spawn_waiter(
                     Arc::downgrade(&self.inner),
@@ -805,6 +797,49 @@ fn process_output(inner: &TerminalInner, bytes: &[u8]) {
         *lock(&inner.cwd) = Some(cwd);
     }
     lock(&inner.parser).process(bytes);
+}
+
+/// Reads PTY output on its own thread until the generation ends or the stream does.
+fn spawn_output_reader(
+    reader_inner: Weak<TerminalInner>,
+    mut reader: Box<dyn std::io::Read + Send>,
+    generation: u64,
+    reader_application: FrameNotifier,
+) {
+    thread::Builder::new()
+        .name("loog-terminal-output".to_owned())
+        .spawn(move || {
+            let mut bytes = [0_u8; 8 * 1024];
+            loop {
+                let count = match reader.read(&mut bytes) {
+                    Ok(count) => count,
+                    Err(error) => {
+                        if update_current(&reader_inner, generation, |inner| {
+                            *lock(&inner.status) = TerminalStatus::Failed(format!(
+                                "terminal output stream failed: {error}"
+                            ));
+                        })
+                        .is_some()
+                        {
+                            reader_application.request_frame_for(generation);
+                        }
+                        break;
+                    }
+                };
+                if count == 0 {
+                    break;
+                }
+                if update_current(&reader_inner, generation, |inner| {
+                    process_output(inner, &bytes[..count]);
+                })
+                .is_none()
+                {
+                    break;
+                }
+                reader_application.request_frame_for(generation);
+            }
+        })
+        .expect("terminal output thread should start");
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

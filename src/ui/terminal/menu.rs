@@ -201,6 +201,130 @@ pub fn restore_focus_on_dismiss(
     });
 }
 
+/// The full-window layer under a menu card: it swallows input, dismisses on a
+/// press outside the card or Escape, and optionally clears the hover on move.
+fn menu_overlay(
+    viewport: UiRect,
+    card: UiRect,
+    state: &Binding,
+    key: String,
+    clear_hover: bool,
+) -> Element {
+    let dismiss = state.clone();
+    let escape = state.clone();
+    let mut overlay = Element::new(move |cx| {
+        UiElement::panel(cx.id, viewport, VisualStyle::default())
+            .auto_focus()
+            .children(cx.children)
+    })
+    .key(key);
+    if clear_hover {
+        let state = state.clone();
+        overlay = overlay.on_event(UiEventKind::PointerMove, move |_, _| {
+            set_hover(&state, None)
+        });
+    }
+    overlay
+        .event_policy(EventPolicy::INTERACTIVE)
+        .focus_scope()
+        .on_pointer_down_with_button(move |cx, pointer, _| {
+            if !card.contains(pointer.point) {
+                dismiss
+                    .ui
+                    .update(|app| app.terminal_tab_context_menu = None);
+            }
+            cx.stop_propagation();
+        })
+        .on_input(|cx, _| cx.stop_propagation())
+        .on_key_down(move |cx, event| {
+            if event.key == LogicalKey::Named(NamedKey::Escape) {
+                escape.ui.update(|app| app.terminal_tab_context_menu = None);
+            }
+            cx.prevent_default();
+            cx.stop_propagation();
+        })
+}
+
+/// What the action rows read and call: the target tab and the surrounding state.
+struct ActionEnv<'a> {
+    state: &'a Binding,
+    tabs: &'a Sessions,
+    application: &'a FrameRequest,
+    terminal_focus: &'a lgui::core::UiFocusHandle,
+    editor_focus: &'a lgui::core::UiFocusHandle,
+    snapshot: &'a TerminalTabs,
+    regions: &'a [Vec<u64>],
+    hover: Option<&'a str>,
+    target: u64,
+}
+
+/// The tab menu's action rows, with a separator before the closing group.
+fn action_items(mut surface: Element, card: UiRect, env: &ActionEnv<'_>) -> Element {
+    let ActionEnv {
+        state,
+        tabs,
+        application,
+        terminal_focus,
+        editor_focus,
+        snapshot: tab_snapshot,
+        regions,
+        hover,
+        target,
+    } = *env;
+    let mut y = card.top + PAD;
+    for &(label, action) in ITEMS {
+        if action == Action::Close {
+            surface = surface.child(panel(
+                UiRect::new(card.left + 10.0, y + 2.0, card.right - 10.0, y + 3.0),
+                VisualStyle::filled(theme::c().border),
+            ));
+            y += SEP_H;
+        }
+        let enabled = matches!(action, Action::New | Action::Split)
+            || !close_targets(tab_snapshot, &regions, target, action).is_empty();
+        let row = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
+        let action_state = state.clone();
+        let action_tabs = tabs.clone();
+        let action_application = application.clone();
+        let action_terminal_focus = terminal_focus.clone();
+        let action_editor_focus = editor_focus.clone();
+        let item = menu_row(
+            row,
+            Row {
+                label,
+                key: label.to_owned(),
+                enabled,
+                mark: None,
+                current: false,
+            },
+            state,
+            hover,
+        )
+        .on_click(move || {
+            if !enabled {
+                return;
+            }
+            if !commands::menu_action(
+                &action_state,
+                &action_tabs,
+                target,
+                action,
+                &action_application,
+            ) {
+                return;
+            }
+            if action_tabs.get().is_empty() {
+                action_editor_focus.focus();
+            } else {
+                action_terminal_focus.focus();
+            }
+        });
+        surface = surface.child(item);
+        y += ITEM_H;
+    }
+    surface
+}
+
 pub fn render(
     viewport: UiRect,
     state: Binding,
@@ -244,88 +368,32 @@ pub fn render(
         .1
         .clamp(viewport.top, (viewport.bottom - height).max(viewport.top));
     let card = UiRect::new(left, top, left + width, top + height);
-    let dismiss = state.clone();
-    let escape = state.clone();
-    let mut overlay = Element::new(move |cx| {
-        UiElement::panel(cx.id, viewport, VisualStyle::default())
-            .auto_focus()
-            .children(cx.children)
-    })
-    .key("terminal-tab-menu")
-    .event_policy(EventPolicy::INTERACTIVE)
-    .focus_scope()
-    .on_pointer_down_with_button(move |cx, pointer, _| {
-        if !card.contains(pointer.point) {
-            dismiss
-                .ui
-                .update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.stop_propagation();
-    })
-    .on_input(|cx, _| cx.stop_propagation())
-    .on_key_down(move |cx, event| {
-        if event.key == LogicalKey::Named(NamedKey::Escape) {
-            escape.ui.update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.prevent_default();
-        cx.stop_propagation();
-    });
+    let mut overlay = menu_overlay(
+        viewport,
+        card,
+        &state,
+        "terminal-tab-menu".to_owned(),
+        false,
+    );
     overlay = clear_hover_on_move(overlay, &state);
     let hover = snapshot.ui.terminal_menu_hover.clone();
     let mut surface = self::card(card);
-    let mut y = card.top + PAD;
-    for &(label, action) in ITEMS {
-        if action == Action::Close {
-            surface = surface.child(panel(
-                UiRect::new(card.left + 10.0, y + 2.0, card.right - 10.0, y + 3.0),
-                VisualStyle::filled(theme::c().border),
-            ));
-            y += SEP_H;
-        }
-        let enabled = matches!(action, Action::New | Action::Split)
-            || !close_targets(&tab_snapshot, &snapshot.regions, target, action).is_empty();
-        let row = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
-        let action_state = state.clone();
-        let action_tabs = tabs.clone();
-        let action_application = application.clone();
-        let action_terminal_focus = terminal_focus.clone();
-        let action_editor_focus = editor_focus.clone();
-        let item = menu_row(
-            row,
-            Row {
-                label,
-                key: label.to_owned(),
-                enabled,
-                mark: None,
-                current: false,
-            },
-            &state,
-            hover.as_deref(),
-        )
-        .on_click(move || {
-            if !enabled {
-                return;
-            }
-            if !commands::menu_action(
-                &action_state,
-                &action_tabs,
-                target,
-                action,
-                &action_application,
-            ) {
-                return;
-            }
-            if action_tabs.get().is_empty() {
-                action_editor_focus.focus();
-            } else {
-                action_terminal_focus.focus();
-            }
-        });
-        surface = surface.child(item);
-        y += ITEM_H;
-    }
-    overlay = overlay.child(surface);
-    overlay
+    surface = action_items(
+        surface,
+        card,
+        &ActionEnv {
+            state: &state,
+            tabs: &tabs,
+            application: &application,
+            terminal_focus: &terminal_focus,
+            editor_focus: &editor_focus,
+            snapshot: &tab_snapshot,
+            regions: &snapshot.regions,
+            hover: hover.as_deref(),
+            target,
+        },
+    );
+    overlay.child(surface)
 }
 
 /// Every terminal in a list, for when the strip holds more tabs than fit.
@@ -409,58 +477,14 @@ fn render_sessions(
 
 /// The header's more-actions menu. `menu.position` is the right edge of the
 /// button that opened it and the top of the menu.
-fn render_more(
-    viewport: UiRect,
-    state: Binding,
-    menu: super::state::TerminalTabContextMenuState,
+/// The "Rename Session" row with its trailing purpose button, under one highlight.
+fn rename_and_purpose_row(
+    card: UiRect,
+    rename_row: UiRect,
+    state: &Binding,
+    target: u64,
+    hover: Option<&str>,
 ) -> Element {
-    let target = menu.target;
-    let height = PAD * 2.0 + ITEM_H * 2.0;
-    let width = MENU_W.min(viewport.width().max(0.0));
-    let left =
-        (menu.position.0 - width).clamp(viewport.left, (viewport.right - width).max(viewport.left));
-    let top = menu
-        .position
-        .1
-        .clamp(viewport.top, (viewport.bottom - height).max(viewport.top));
-    let card = UiRect::new(left, top, left + width, top + height);
-    let dismiss = state.clone();
-    let escape = state.clone();
-    let overlay = Element::new(move |cx| {
-        UiElement::panel(cx.id, viewport, VisualStyle::default())
-            .auto_focus()
-            .children(cx.children)
-    })
-    .key("terminal-more-menu")
-    .on_event(UiEventKind::PointerMove, {
-        let state = state.clone();
-        move |_, _| set_hover(&state, None)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .focus_scope()
-    .on_pointer_down_with_button(move |cx, pointer, _| {
-        if !card.contains(pointer.point) {
-            dismiss
-                .ui
-                .update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.stop_propagation();
-    })
-    .on_input(|cx, _| cx.stop_propagation())
-    .on_key_down(move |cx, event| {
-        if event.key == LogicalKey::Named(NamedKey::Escape) {
-            escape.ui.update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.prevent_default();
-        cx.stop_propagation();
-    });
-    let mut surface = self::card(card);
-    let rename_row = UiRect::new(
-        card.left + 1.0,
-        card.top + PAD,
-        card.right - 1.0,
-        card.top + PAD + ITEM_H,
-    );
     // The label renames by hand; the trailing button picks a preset purpose,
     // which replaces double-clicking the tab. One highlight covers the whole
     // row, button included, and the button only tints itself on top of it.
@@ -477,7 +501,6 @@ fn render_more(
         button_rect.left,
         rename_row.bottom,
     );
-    let hover = state.ui.get().terminal_menu_hover;
     let label_id = UiId::owned("terminal-more-rename");
     let highlight = row_highlight(rename_row);
     let rename_state = state.clone();
@@ -503,11 +526,11 @@ fn render_more(
         "Rename Session",
         row_text(true),
     ));
-    let rename_label = track_row(rename_label, &state, MORE_RENAME.to_owned(), true);
+    let rename_label = track_row(rename_label, state, MORE_RENAME.to_owned(), true);
     let purpose_state = state.clone();
     let purpose_anchor = (card.left, card.top);
     // Tinted by the same small hover value as the row, not by an interaction flag.
-    let purpose_hot = hover.as_deref() == Some(MORE_PURPOSE);
+    let purpose_hot = hover == Some(MORE_PURPOSE);
     let purpose_button = Element::new(move |cx| {
         UiElement::panel(
             cx.id,
@@ -537,20 +560,54 @@ fn render_more(
         theme::icon_rect(button_rect),
         theme::c().text_soft,
     ));
-    let purpose_button = track_row(purpose_button, &state, MORE_PURPOSE.to_owned(), true);
+    let purpose_button = track_row(purpose_button, state, MORE_PURPOSE.to_owned(), true);
     // One highlight covers the whole row, button included.
-    let row_hot = matches!(hover.as_deref(), Some(MORE_RENAME | MORE_PURPOSE));
+    let row_hot = matches!(hover, Some(MORE_RENAME | MORE_PURPOSE));
     let rename_row_element = Element::new(move |cx| {
         UiElement::panel(cx.id, highlight, row_style(row_hot, false)).children(cx.children)
     })
     .key("terminal-more-rename-row")
     .child(rename_label)
     .child(purpose_button);
-    surface = surface.child(track_row(
-        rename_row_element,
+    track_row(rename_row_element, state, MORE_RENAME.to_owned(), true)
+}
+
+fn render_more(
+    viewport: UiRect,
+    state: Binding,
+    menu: super::state::TerminalTabContextMenuState,
+) -> Element {
+    let target = menu.target;
+    let height = PAD * 2.0 + ITEM_H * 2.0;
+    let width = MENU_W.min(viewport.width().max(0.0));
+    let left =
+        (menu.position.0 - width).clamp(viewport.left, (viewport.right - width).max(viewport.left));
+    let top = menu
+        .position
+        .1
+        .clamp(viewport.top, (viewport.bottom - height).max(viewport.top));
+    let card = UiRect::new(left, top, left + width, top + height);
+    let overlay = menu_overlay(
+        viewport,
+        card,
         &state,
-        MORE_RENAME.to_owned(),
+        "terminal-more-menu".to_owned(),
         true,
+    );
+    let mut surface = self::card(card);
+    let rename_row = UiRect::new(
+        card.left + 1.0,
+        card.top + PAD,
+        card.right - 1.0,
+        card.top + PAD + ITEM_H,
+    );
+    let hover = state.ui.get().terminal_menu_hover;
+    surface = surface.child(rename_and_purpose_row(
+        card,
+        rename_row,
+        &state,
+        target,
+        hover.as_deref(),
     ));
     let clear_state = state.clone();
     let clear_row = UiRect::new(
@@ -598,36 +655,13 @@ fn render_purpose(
         .1
         .clamp(viewport.top, (viewport.bottom - height).max(viewport.top));
     let card = UiRect::new(left, top, left + width, top + height);
-    let dismiss = state.clone();
-    let escape = state.clone();
-    let overlay = Element::new(move |cx| {
-        UiElement::panel(cx.id, viewport, VisualStyle::default())
-            .auto_focus()
-            .children(cx.children)
-    })
-    .key(format!("terminal-purpose-menu-{target}"))
-    .on_event(UiEventKind::PointerMove, {
-        let state = state.clone();
-        move |_, _| set_hover(&state, None)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .focus_scope()
-    .on_pointer_down_with_button(move |cx, pointer, _| {
-        if !card.contains(pointer.point) {
-            dismiss
-                .ui
-                .update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.stop_propagation();
-    })
-    .on_input(|cx, _| cx.stop_propagation())
-    .on_key_down(move |cx, event| {
-        if event.key == LogicalKey::Named(NamedKey::Escape) {
-            escape.ui.update(|app| app.terminal_tab_context_menu = None);
-        }
-        cx.prevent_default();
-        cx.stop_propagation();
-    });
+    let overlay = menu_overlay(
+        viewport,
+        card,
+        &state,
+        format!("terminal-purpose-menu-{target}"),
+        true,
+    );
     let mut surface = self::card(card);
     let hover = state.ui.get().terminal_menu_hover;
     let mut y = card.top + PAD;

@@ -248,6 +248,19 @@ pub(crate) fn run(
         Command::Search => commands::run_search(state, tabs),
         Command::SearchStep(delta) => commands::search_step(state, tabs, delta),
         Command::CloseSearch => commands::close_search(state, tabs),
+        other => return run_input(state, tabs, other),
+    }
+    result
+}
+
+/// Terminal input, pointer, selection and chrome commands.
+fn run_input(state: &AppContext, tabs: &TerminalStore, command: Command) -> Outcome {
+    use super::terminal as commands;
+    let mut result = Outcome {
+        applied: true,
+        created: None,
+    };
+    match command {
         Command::Write { target, bytes } => result.applied = commands::write(tabs, target, &bytes),
         Command::ProtocolInput { target, bytes } => {
             result.applied = commands::protocol_input(tabs, target, &bytes)
@@ -309,6 +322,25 @@ pub(crate) fn run(
         Command::ClipboardError(error) => {
             state.update(|app| app.show_error(format!("Clipboard: {error}")))
         }
+        Command::SelectPanel(_)
+        | Command::ChooseWorkspace(_)
+        | Command::Select(_)
+        | Command::New { .. }
+        | Command::Split(_)
+        | Command::Close { .. }
+        | Command::Menu { .. }
+        | Command::Purpose { .. }
+        | Command::ShellMenu(_)
+        | Command::BeginRename(_)
+        | Command::CommitRename
+        | Command::CancelRename
+        | Command::ClearOutput(_)
+        | Command::ToggleMaximize
+        | Command::CollapsePanel
+        | Command::ToggleSearch(_)
+        | Command::Search
+        | Command::SearchStep(_)
+        | Command::CloseSearch => unreachable!("handled by run"),
     }
     result
 }

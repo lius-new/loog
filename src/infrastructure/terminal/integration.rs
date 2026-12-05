@@ -48,11 +48,28 @@ impl ShellIntegration {
             .unwrap_or_default()
             .to_string_lossy()
             .to_lowercase();
-        // Explicit commands, scripts, and startup-file options must retain
-        // their own behavior instead of receiving another startup command.
-        let owns_startup = args.iter().any(|arg| {
+        let owns_startup = Self::args_own_startup(&family, args);
+        if owns_startup {
+            return Ok(integration);
+        }
+        match family.as_str() {
+            "pwsh" | "powershell" => integration.configure_powershell(),
+            "cmd" => integration.configure_cmd(),
+            "bash" => integration.configure_bash()?,
+            "zsh" => integration.configure_zsh()?,
+            "fish" => integration.configure_fish(),
+            "sh" | "dash" | "ksh" => integration.configure_sh()?,
+            _ => {}
+        }
+        Ok(integration)
+    }
+
+    /// Explicit commands, scripts, and startup-file options must retain their own
+    /// behavior instead of receiving another startup command.
+    fn args_own_startup(family: &str, args: &[String]) -> bool {
+        args.iter().any(|arg| {
             let lower = arg.to_ascii_lowercase();
-            match family.as_str() {
+            match family {
                 "pwsh" | "powershell" => {
                     lower.len() > 1
                         && ["-command", "-encodedcommand", "-file", "-commandwithargs"]
@@ -83,123 +100,126 @@ impl ShellIntegration {
                 }
                 _ => false,
             }
-        });
-        if owns_startup {
-            return Ok(integration);
-        }
-        match family.as_str() {
-            "pwsh" | "powershell" => {
-                use base64::Engine;
-                let bytes = POWERSHELL
-                    .encode_utf16()
-                    .flat_map(u16::to_le_bytes)
-                    .collect::<Vec<_>>();
-                integration.args = ["-NoLogo", "-NoExit", "-EncodedCommand"]
-                    .map(OsString::from)
-                    .to_vec();
-                integration.args.push(
-                    base64::engine::general_purpose::STANDARD
-                        .encode(bytes)
-                        .into(),
-                );
-            }
-            "cmd" => {
-                let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
-                integration
-                    .env
-                    .push(("PROMPT".into(), format!(r"$E]9;9;$P$E\{prompt}").into()));
-                // CMD starts in the process cwd; no command interpolation is needed.
-            }
-            "bash" => {
-                static NEXT: AtomicU64 = AtomicU64::new(1);
-                let path = std::env::temp_dir().join(format!(
-                    "loog-bash-{}-{}.sh",
-                    std::process::id(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                ));
-                // create_new avoids following an existing path in a shared temp directory.
-                let mut options = std::fs::OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut file = options.open(&path)?;
-                integration.script = Some(path.clone());
-                use std::io::Write;
-                file.write_all(BASH.as_bytes())?;
-                let path = path.to_string_lossy().replace('\\', "/");
-                integration.args = vec!["--rcfile".into(), path.into(), "-i".into()];
-            }
-            "zsh" => {
-                static NEXT: AtomicU64 = AtomicU64::new(1);
-                let dir = std::env::temp_dir().join(format!(
-                    "loog-zsh-{}-{}",
-                    std::process::id(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                ));
-                let mut builder = std::fs::DirBuilder::new();
-                builder.recursive(false);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    builder.mode(0o700);
-                }
-                builder.create(&dir)?;
-                integration.script = Some(dir.clone());
-                std::fs::write(dir.join(".zshenv"), ZSH_ENV)?;
-                std::fs::write(
-                    dir.join(".zprofile"),
-                    "ZDOTDIR=$LOOG_ZDOTDIR\n[[ -r $ZDOTDIR/.zprofile ]] && source $ZDOTDIR/.zprofile\nLOOG_ZDOTDIR=${ZDOTDIR:-$HOME}\nZDOTDIR=$LOOG_INTEGRATION_DIR\n",
-                )?;
-                std::fs::write(dir.join(".zshrc"), ZSH_RC)?;
-                integration.env.push((
-                    "LOOG_ZDOTDIR".into(),
-                    std::env::var_os("ZDOTDIR")
-                        .or_else(|| std::env::var_os("HOME"))
-                        .unwrap_or_default(),
-                ));
-                integration
-                    .env
-                    .push(("LOOG_INTEGRATION_DIR".into(), dir.as_os_str().to_owned()));
-                integration
-                    .env
-                    .push(("ZDOTDIR".into(), dir.into_os_string()));
-                integration.args = vec!["-l".into(), "-i".into()];
-            }
-            "fish" => {
-                integration.args = vec!["-i".into(), "-C".into(), r#"function __loog_report_cwd --on-event fish_prompt; set -l loog_status $status; printf '\e]133;D;%s\a\e]133;A\a\e]9;9;%s\a' $loog_status "$PWD"; return $loog_status; end; function __loog_preexec --on-event fish_preexec; printf '\e]133;C\a'; end"#.into()];
-            }
-            "sh" | "dash" | "ksh" => {
-                static NEXT: AtomicU64 = AtomicU64::new(1);
-                let path = std::env::temp_dir().join(format!(
-                    "loog-sh-{}-{}.sh",
-                    std::process::id(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                ));
-                let mut options = std::fs::OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                use std::io::Write;
-                let mut file = options.open(&path)?;
-                integration.script = Some(path.clone());
-                file.write_all(SH.as_bytes())?;
-                if let Some(original) = std::env::var_os("ENV") {
-                    integration.env.push(("LOOG_ORIGINAL_ENV".into(), original));
-                }
-                integration.env.push(("ENV".into(), path.into_os_string()));
-                integration.args = vec!["-i".into()];
-            }
-            _ => {}
-        }
-        Ok(integration)
+        })
     }
 
+    /// PowerShell starts with an encoded integration command.
+    fn configure_powershell(&mut self) {
+        use base64::Engine;
+        let bytes = POWERSHELL
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        self.args = ["-NoLogo", "-NoExit", "-EncodedCommand"]
+            .map(OsString::from)
+            .to_vec();
+        self.args.push(
+            base64::engine::general_purpose::STANDARD
+                .encode(bytes)
+                .into(),
+        );
+    }
+
+    /// CMD reports its directory through the prompt.
+    fn configure_cmd(&mut self) {
+        let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
+        self.env
+            .push(("PROMPT".into(), format!(r"$E]9;9;$P$E\{prompt}").into()));
+        // CMD starts in the process cwd; no command interpolation is needed.
+    }
+
+    /// Bash starts from a private rcfile in the temp directory.
+    fn configure_bash(&mut self) -> std::io::Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let path = std::env::temp_dir().join(format!(
+            "loog-bash-{}-{}.sh",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // create_new avoids following an existing path in a shared temp directory.
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
+        self.script = Some(path.clone());
+        use std::io::Write;
+        file.write_all(BASH.as_bytes())?;
+        let path = path.to_string_lossy().replace('\\', "/");
+        self.args = vec!["--rcfile".into(), path.into(), "-i".into()];
+        Ok(())
+    }
+
+    /// Zsh starts from a private ZDOTDIR in the temp directory.
+    fn configure_zsh(&mut self) -> std::io::Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let dir = std::env::temp_dir().join(format!(
+            "loog-zsh-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir)?;
+        self.script = Some(dir.clone());
+        std::fs::write(dir.join(".zshenv"), ZSH_ENV)?;
+        std::fs::write(
+            dir.join(".zprofile"),
+            "ZDOTDIR=$LOOG_ZDOTDIR\n[[ -r $ZDOTDIR/.zprofile ]] && source $ZDOTDIR/.zprofile\nLOOG_ZDOTDIR=${ZDOTDIR:-$HOME}\nZDOTDIR=$LOOG_INTEGRATION_DIR\n",
+        )?;
+        std::fs::write(dir.join(".zshrc"), ZSH_RC)?;
+        self.env.push((
+            "LOOG_ZDOTDIR".into(),
+            std::env::var_os("ZDOTDIR")
+                .or_else(|| std::env::var_os("HOME"))
+                .unwrap_or_default(),
+        ));
+        self.env
+            .push(("LOOG_INTEGRATION_DIR".into(), dir.as_os_str().to_owned()));
+        self.env.push(("ZDOTDIR".into(), dir.into_os_string()));
+        self.args = vec!["-l".into(), "-i".into()];
+        Ok(())
+    }
+
+    /// Fish hooks its prompt and preexec events.
+    fn configure_fish(&mut self) {
+        self.args = vec!["-i".into(), "-C".into(), r#"function __loog_report_cwd --on-event fish_prompt; set -l loog_status $status; printf '\e]133;D;%s\a\e]133;A\a\e]9;9;%s\a' $loog_status "$PWD"; return $loog_status; end; function __loog_preexec --on-event fish_preexec; printf '\e]133;C\a'; end"#.into()];
+    }
+
+    /// POSIX shells source a private script through `ENV`.
+    fn configure_sh(&mut self) -> std::io::Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let path = std::env::temp_dir().join(format!(
+            "loog-sh-{}-{}.sh",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        use std::io::Write;
+        let mut file = options.open(&path)?;
+        self.script = Some(path.clone());
+        file.write_all(SH.as_bytes())?;
+        if let Some(original) = std::env::var_os("ENV") {
+            self.env.push(("LOOG_ORIGINAL_ENV".into(), original));
+        }
+        self.env.push(("ENV".into(), path.into_os_string()));
+        self.args = vec!["-i".into()];
+        Ok(())
+    }
     pub fn launch_args(&self, args: &[String]) -> Vec<OsString> {
         // Bash requires long options before short options. Keep its rcfile
         // option ahead of user flags and the interactive flag at the end.

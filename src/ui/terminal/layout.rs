@@ -1,5 +1,5 @@
 //! Layout map painting and framework hover/capture facts.
-use super::layout_binding::{MapBinding, MapCommand, MapSignal};
+use super::layout_binding::{MapBinding, MapCommand, MapScene, MapSignal, TerminalDrag};
 use crate::domain::application_layout::{Content, Placement};
 use crate::domain::pane_layout::{Axis, Direction};
 use crate::ui::theme;
@@ -73,7 +73,7 @@ pub fn render(viewport: UiRect, map: MapBinding, focus: lgui::core::UiFocusHandl
 }
 
 fn render_overlay(viewport: UiRect, map: MapBinding, focus: lgui::core::UiFocusHandle) -> Element {
-    use lgui::core::{EventPolicy, UiElement, UiId};
+    use lgui::core::{UiElement, UiId};
     let release_map = map.clone();
     let mut overlay = Element::new(move |cx| {
         let release = release_map.with(|d| {
@@ -130,8 +130,16 @@ fn render_overlay(viewport: UiRect, map: MapBinding, focus: lgui::core::UiFocusH
     let Some(scene) = &drag.scene else {
         return overlay;
     };
-    // Invisible during the pending click. This lets the very first movement
-    // into the map establish hover before the release/cancel distinction.
+    overlay = drop_zones(overlay, scene);
+    if !drag.active {
+        return overlay;
+    }
+    scene_preview(overlay, &drag, scene)
+}
+
+/// Invisible hit areas for every drop zone of the map.
+fn drop_zones(mut overlay: Element, scene: &MapScene) -> Element {
+    use lgui::core::{EventPolicy, UiElement, UiId};
     for (i, zone) in scene.zones.iter().enumerate() {
         let rect = zone.rect;
         overlay = overlay.child(
@@ -152,9 +160,11 @@ fn render_overlay(viewport: UiRect, map: MapBinding, focus: lgui::core::UiFocusH
             .on_pointer_move(|_, _| {}),
         );
     }
-    if !drag.active {
-        return overlay;
-    }
+    overlay
+}
+
+/// The miniature window with its cells, edge rails and the hovered drop target.
+fn scene_preview(mut overlay: Element, drag: &TerminalDrag, scene: &MapScene) -> Element {
     let c = theme::c();
     // Only the miniature responds while dragging; the real window is left
     // untouched until release.

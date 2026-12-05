@@ -139,6 +139,43 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     root.child(list)
 }
 
+/// A status tag beside the name, only when it says something.
+fn shell_status_tag(
+    option: &crate::features::terminal::profiles::ShellOption,
+    app: &Frame,
+) -> Option<(String, lgui::prelude::Color)> {
+    let available = option.available();
+    let active = option.kind == app.default_shell;
+    if !available && active && app.effective_shell != option.kind {
+        Some((
+            format!(
+                "Unavailable · using {}",
+                app.shell_name(app.effective_shell)
+            ),
+            theme::c().warning,
+        ))
+    } else if !available {
+        Some(("Unavailable".to_owned(), theme::c().warning))
+    } else if active {
+        Some(("Default".to_owned(), theme::c().accent))
+    } else {
+        None
+    }
+}
+
+/// The executable path and arguments, or a hint when the path is missing.
+fn shell_detail(option: &crate::features::terminal::profiles::ShellOption) -> String {
+    let mut detail = option
+        .program
+        .as_ref()
+        .map(|p| crate::ui::display_path(p))
+        .unwrap_or_else(|| "Edit the executable path to use this terminal.".into());
+    if !option.args.is_empty() {
+        detail = format!("{detail}  {}", format_arguments(&option.args));
+    }
+    detail
+}
+
 fn shell_row(
     row: UiRect,
     option: &crate::features::terminal::profiles::ShellOption,
@@ -185,21 +222,7 @@ fn shell_row(
 
     // Name, then a status tag that only appears when it says something.
     let name_w = measure(&option.name, theme::UI_SIZE, 400) + TEXT_MARGIN;
-    let tag = if !available && active && app.effective_shell != option.kind {
-        Some((
-            format!(
-                "Unavailable · using {}",
-                app.shell_name(app.effective_shell)
-            ),
-            theme::c().warning,
-        ))
-    } else if !available {
-        Some(("Unavailable".to_owned(), theme::c().warning))
-    } else if active {
-        Some(("Default".to_owned(), theme::c().accent))
-    } else {
-        None
-    };
+    let tag = shell_status_tag(option, app);
     let name_right = (text_left + name_w).min(text_right);
     item = item.child(text(
         UiRect::new(text_left, row.top + 7.0, name_right, row.top + 25.0),
@@ -227,14 +250,7 @@ fn shell_row(
         ));
     }
 
-    let mut detail = option
-        .program
-        .as_ref()
-        .map(|p| crate::ui::display_path(p))
-        .unwrap_or_else(|| "Edit the executable path to use this terminal.".into());
-    if !option.args.is_empty() {
-        detail = format!("{detail}  {}", format_arguments(&option.args));
-    }
+    let detail = shell_detail(option);
     item = item.child(text(
         UiRect::new(text_left, row.top + 25.0, text_right, row.top + 42.0),
         ellipsize(
@@ -247,24 +263,30 @@ fn shell_row(
     ));
 
     if let Some(id) = custom {
-        let edit_state = state.clone();
-        let top = row.top + (ROW - BUTTON_H) / 2.0;
-        item = item
-            .child(button(
-                UiRect::new(row.right - 136.0, top, row.right - 80.0, top + BUTTON_H),
-                "Edit",
-                &format!("shell-edit-{id}"),
-                false,
-                move || edit_state.run(Command::Edit(Some(id))),
-            ))
-            .child(button(
-                UiRect::new(row.right - 74.0, top, row.right - 12.0, top + BUTTON_H),
-                "Remove",
-                &format!("shell-delete-{id}"),
-                false,
-                move || state.run(Command::Remove(id)),
-            ));
+        item = custom_actions(item, row, id, state);
     }
+    item
+}
+
+/// Edit and Remove buttons of a user-defined terminal.
+fn custom_actions(mut item: Element, row: UiRect, id: u64, state: Binding) -> Element {
+    let edit_state = state.clone();
+    let top = row.top + (ROW - BUTTON_H) / 2.0;
+    item = item
+        .child(button(
+            UiRect::new(row.right - 136.0, top, row.right - 80.0, top + BUTTON_H),
+            "Edit",
+            &format!("shell-edit-{id}"),
+            false,
+            move || edit_state.run(Command::Edit(Some(id))),
+        ))
+        .child(button(
+            UiRect::new(row.right - 74.0, top, row.right - 12.0, top + BUTTON_H),
+            "Remove",
+            &format!("shell-delete-{id}"),
+            false,
+            move || state.run(Command::Remove(id)),
+        ));
     item
 }
 
@@ -324,6 +346,63 @@ fn button(
         .child(text(rect, label, label_style))
 }
 
+type Read = fn(&TerminalUiState) -> &InputState;
+type Write = fn(&mut TerminalUiState) -> &mut InputState;
+
+/// One bordered text field of the terminal editor; the first one takes focus.
+fn profile_input(
+    frame: UiRect,
+    index: usize,
+    placeholder: &'static str,
+    (read, write): (Read, Write),
+    input_state: Binding,
+) -> Element {
+    theme::bordered(frame, theme::c().surface, theme::c().border, 4.0, 1.0).child(
+        component(
+            UiRect::new(
+                frame.left + 4.0,
+                frame.top + 1.0,
+                (frame.right - 4.0).max(frame.left + 4.0),
+                frame.bottom - 1.0,
+            ),
+            move |cx, &rect| {
+                let id = cx.use_stable_id();
+                let focus = cx.focus_handle(id.clone());
+                let focus_state = input_state.clone();
+                if index == 0 {
+                    let mounted = focus.clone();
+                    cx.use_effect((), move || {
+                        mounted.focus();
+                    });
+                }
+                let submit = input_state.clone();
+                let cancel = input_state.clone();
+                input::render_access(
+                    rect,
+                    id,
+                    focus,
+                    InputBinding::new_access(input_state.ui.clone(), read, write),
+                    AccessInputOptions {
+                        label: placeholder,
+                        placeholder,
+                        style: InputStyle {
+                            text: theme::mono(theme::c().text, theme::UI_SIZE),
+                            placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
+                            caret: theme::c().text,
+                            selection: theme::c().selection,
+                        },
+                        on_submit: Some(std::sync::Arc::new(move || submit.run(Command::Save))),
+                        on_cancel: Some(std::sync::Arc::new(move || cancel.run(Command::Close))),
+                        on_blur: None,
+                    },
+                )
+                .on_focus(move |_| focus_state.run(Command::Focus))
+            },
+        )
+        .key(format!("shell-profile-input-{index}")),
+    )
+}
+
 fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element {
     let mut root = panel(rect, VisualStyle::filled(theme::c().bg));
     root = root.child(text(
@@ -340,8 +419,6 @@ fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element 
         },
         theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE),
     ));
-    type Read = fn(&TerminalUiState) -> &InputState;
-    type Write = fn(&mut TerminalUiState) -> &mut InputState;
     let fields: [(&str, &'static str, Read, Write); 3] = [
         (
             "Name",
@@ -373,57 +450,13 @@ fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element 
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ));
         let frame = UiRect::new(input_left, top, input_right, top + FIELD_H);
-        let input_state = state.clone();
-        root = root.child(
-            theme::bordered(frame, theme::c().surface, theme::c().border, 4.0, 1.0).child(
-                component(
-                    UiRect::new(
-                        frame.left + 4.0,
-                        frame.top + 1.0,
-                        (frame.right - 4.0).max(frame.left + 4.0),
-                        frame.bottom - 1.0,
-                    ),
-                    move |cx, &rect| {
-                        let id = cx.use_stable_id();
-                        let focus = cx.focus_handle(id.clone());
-                        let focus_state = input_state.clone();
-                        if index == 0 {
-                            let mounted = focus.clone();
-                            cx.use_effect((), move || {
-                                mounted.focus();
-                            });
-                        }
-                        let submit = input_state.clone();
-                        let cancel = input_state.clone();
-                        input::render_access(
-                            rect,
-                            id,
-                            focus,
-                            InputBinding::new_access(input_state.ui.clone(), read, write),
-                            AccessInputOptions {
-                                label: placeholder,
-                                placeholder,
-                                style: InputStyle {
-                                    text: theme::mono(theme::c().text, theme::UI_SIZE),
-                                    placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                                    caret: theme::c().text,
-                                    selection: theme::c().selection,
-                                },
-                                on_submit: Some(std::sync::Arc::new(move || {
-                                    submit.run(Command::Save)
-                                })),
-                                on_cancel: Some(std::sync::Arc::new(move || {
-                                    cancel.run(Command::Close)
-                                })),
-                                on_blur: None,
-                            },
-                        )
-                        .on_focus(move |_| focus_state.run(Command::Focus))
-                    },
-                )
-                .key(format!("shell-profile-input-{index}")),
-            ),
-        );
+        root = root.child(profile_input(
+            frame,
+            index,
+            placeholder,
+            (read, write),
+            state.clone(),
+        ));
     }
 
     let footer = rect.bottom - 16.0 - BUTTON_H;

@@ -106,21 +106,7 @@ pub(crate) fn key_bytes(
             return Some(with_alt(vec![if ctrl { 8 } else { 127 }], alt));
         }
         if let NamedKey::Function(number @ 1..=12) = named {
-            return Some(if number <= 4 {
-                let final_byte = char::from(b'P' + number - 1);
-                if modifier == 1 {
-                    format!("\x1bO{final_byte}").into_bytes()
-                } else {
-                    format!("\x1b[1;{modifier}{final_byte}").into_bytes()
-                }
-            } else {
-                let code = [15, 17, 18, 19, 20, 21, 23, 24][usize::from(number - 5)];
-                if modifier == 1 {
-                    format!("\x1b[{code}~").into_bytes()
-                } else {
-                    format!("\x1b[{code};{modifier}~").into_bytes()
-                }
-            });
+            return Some(function_key(number, modifier));
         }
     }
 
@@ -148,6 +134,25 @@ pub(crate) fn key_bytes(
         _ => return None,
     };
     Some(with_alt(bytes.to_vec(), alt))
+}
+
+/// xterm sequences for F1-F12; `modifier` is the 1-based xterm modifier parameter.
+fn function_key(number: u8, modifier: u8) -> Vec<u8> {
+    if number <= 4 {
+        let final_byte = char::from(b'P' + number - 1);
+        if modifier == 1 {
+            format!("O{final_byte}").into_bytes()
+        } else {
+            format!("[1;{modifier}{final_byte}").into_bytes()
+        }
+    } else {
+        let code = [15, 17, 18, 19, 20, 21, 23, 24][usize::from(number - 5)];
+        if modifier == 1 {
+            format!("[{code}~").into_bytes()
+        } else {
+            format!("[{code};{modifier}~").into_bytes()
+        }
+    }
 }
 
 fn with_alt(mut bytes: Vec<u8>, alt: bool) -> Vec<u8> {

@@ -318,7 +318,6 @@ pub fn reduce(
     let mut viewport = frame.viewport;
     let mut effects = Effects::default();
     let key = frame.key;
-    let document = &frame.document;
     let before = state.selection;
     if state.revision != key.parse {
         state.selection = None;
@@ -328,6 +327,22 @@ pub fn reduce(
         state.horizontal.clear();
         state.revision = key.parse;
     }
+    let handled = reduce_scrollbars(state, frame, &mut viewport, event)
+        .or_else(|event| reduce_pointer(state, frame, &mut viewport, &mut effects, event));
+    if let Err(event) = handled {
+        reduce_selection(state, frame, &mut viewport, &mut effects, event);
+    }
+    effects.selection_changed = before != state.selection;
+    (viewport, effects)
+}
+/// Scrollbar gestures. An event this does not handle comes back.
+fn reduce_scrollbars(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    event: ReaderEvent,
+) -> Result<(), ReaderEvent> {
+    let key = frame.key;
     match event {
         ReaderEvent::ScrollbarDown {
             key: expected,
@@ -335,11 +350,7 @@ pub fn reduce(
             grab,
             position,
         } if expected == key && grab.is_finite() => {
-            cancel_gesture(state);
-            state.scrollbar = Some(ScrollbarDrag { axis, grab });
-            if let Some(position) = position.filter(|p| p.is_finite()) {
-                scroll_axis(state, &frame.layout, &mut viewport, axis, position);
-            }
+            scrollbar_down(state, frame, viewport, axis, grab, position);
         }
         ReaderEvent::ScrollbarDrag {
             key: expected,
@@ -347,21 +358,25 @@ pub fn reduce(
             position,
             travel,
         } if expected == key && position.is_finite() && travel.is_finite() => {
-            if let Some(gesture) = state.scrollbar.filter(|g| g.axis == axis) {
-                let max = match axis {
-                    ScrollAxis::Vertical => (frame.layout.height - viewport.height).max(0.0),
-                    ScrollAxis::Horizontal(node) => frame.layout.max_scroll(node),
-                };
-                let value = if travel > 0.0 {
-                    ((position - gesture.grab) / travel).clamp(0.0, 1.0) * max
-                } else {
-                    0.0
-                };
-                scroll_axis(state, &frame.layout, &mut viewport, axis, value);
-            }
+            scrollbar_drag(state, frame, viewport, axis, position, travel);
         }
         ReaderEvent::ScrollbarUp { .. } => state.scrollbar = None,
         ReaderEvent::Zoom(_) => {}
+        other => return Err(other),
+    }
+    Ok(())
+}
+
+/// Focus, scrolling and pointer gestures. An event this does not handle comes back.
+fn reduce_pointer(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    effects: &mut Effects,
+    event: ReaderEvent,
+) -> Result<(), ReaderEvent> {
+    let key = frame.key;
+    match event {
         ReaderEvent::Focus(value) => {
             effects.focus = Some(value);
             if !value {
@@ -388,54 +403,14 @@ pub fn reduce(
             hit: Some(hit),
             extend,
         } if expected == key => {
-            state.scrollbar = None;
-            let anchor = if extend {
-                state
-                    .selection
-                    .map_or(hit.display, |selection| selection.anchor)
-            } else {
-                hit.display
-            };
-            state.selection = Some(LogicalSelection {
-                revision: key.parse,
-                anchor,
-                head: hit.display,
-            });
-            state.pressed = Some((key.parse, hit.display, hit.link));
-            state.dragging = false;
-            state.drag_point = None;
+            pointer_down(state, key, hit, extend);
         }
         ReaderEvent::PointerDrag {
             key: expected,
             hit,
             point,
         } if expected == key && state.pressed.is_some() => {
-            state.drag_point = Some(point);
-            if let (Some(hit), Some(selection)) = (hit, state.selection.as_mut()) {
-                selection.head = hit.display;
-                state.dragging |= selection.head != selection.anchor;
-            }
-            let (delta, horizontal) = drag_scroll_delta(&frame.layout, viewport, point);
-            if let Some((node, delta)) = horizontal
-                && !frame.geometry.is_empty()
-            {
-                let offset = state.horizontal.entry(node).or_default();
-                *offset = (*offset + delta).clamp(0.0, frame.layout.max_scroll(node));
-            }
-            if delta != 0.0 || horizontal.is_some() {
-                viewport.scroll_to(&frame.layout, viewport.top + delta);
-                if let Some(hit) = hit_at(
-                    &frame.layout,
-                    &frame.geometry,
-                    &state.horizontal,
-                    viewport,
-                    (point.0, point.1.clamp(0.0, viewport.height)),
-                ) && let Some(selection) = state.selection.as_mut()
-                {
-                    selection.head = hit.display;
-                    state.dragging = true;
-                }
-            }
+            pointer_drag(state, frame, viewport, hit, point);
         }
         ReaderEvent::PointerUp { key: expected, hit } if expected == key => {
             if !state.dragging {
@@ -448,6 +423,22 @@ pub fn reduce(
             cancel_gesture(state);
         }
         ReaderEvent::PointerUp { .. } => cancel_gesture(state),
+        other => return Err(other),
+    }
+    Ok(())
+}
+
+/// Selection, copy and link commands. Events nothing handles are dropped.
+fn reduce_selection(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    effects: &mut Effects,
+    event: ReaderEvent,
+) {
+    let key = frame.key;
+    let document = &frame.document;
+    match event {
         ReaderEvent::Copy { key: expected } if expected == key => {
             effects.copy = state
                 .selection
@@ -470,29 +461,7 @@ pub fn reduce(
             direction,
             extend,
         } if expected == key => {
-            let old = state
-                .selection
-                .map_or(DisplayByte(0), |selection| selection.head);
-            let head = if matches!(direction, Move::Up | Move::Down) {
-                vertical_head(frame, old, direction == Move::Down)
-                    .unwrap_or_else(|| logical_head(document, old, direction))
-            } else {
-                logical_head(document, old, direction)
-            };
-            state.selection = Some(LogicalSelection {
-                revision: key.parse,
-                anchor: if extend {
-                    state.selection.map_or(old, |selection| selection.anchor)
-                } else {
-                    head
-                },
-                head,
-            });
-            match direction {
-                Move::Start => viewport.scroll_to(&frame.layout, 0.0),
-                Move::End => viewport.scroll_to(&frame.layout, frame.layout.height),
-                _ => reveal(&frame.layout, head, &mut viewport),
-            }
+            move_selection(state, frame, viewport, direction, extend);
         }
         ReaderEvent::CopyNode {
             key: expected,
@@ -522,7 +491,7 @@ pub fn reduce(
                     anchor: link.display.start,
                     head: link.display.end,
                 });
-                reveal(&frame.layout, link.display.start, &mut viewport);
+                reveal(&frame.layout, link.display.start, viewport);
             }
         }
         ReaderEvent::OpenLink {
@@ -531,9 +500,138 @@ pub fn reduce(
         } if expected == key => effects.link = Some(node),
         _ => {}
     }
-    effects.selection_changed = before != state.selection;
-    (viewport, effects)
 }
+
+/// Grabs a scrollbar thumb and, when the track was hit, jumps there.
+fn scrollbar_down(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    axis: ScrollAxis,
+    grab: f32,
+    position: Option<f32>,
+) {
+    cancel_gesture(state);
+    state.scrollbar = Some(ScrollbarDrag { axis, grab });
+    if let Some(position) = position.filter(|p| p.is_finite()) {
+        scroll_axis(state, &frame.layout, viewport, axis, position);
+    }
+}
+
+/// Moves the grabbed thumb to `position` along a track of `travel`.
+fn scrollbar_drag(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    axis: ScrollAxis,
+    position: f32,
+    travel: f32,
+) {
+    if let Some(gesture) = state.scrollbar.filter(|g| g.axis == axis) {
+        let max = match axis {
+            ScrollAxis::Vertical => (frame.layout.height - viewport.height).max(0.0),
+            ScrollAxis::Horizontal(node) => frame.layout.max_scroll(node),
+        };
+        let value = if travel > 0.0 {
+            ((position - gesture.grab) / travel).clamp(0.0, 1.0) * max
+        } else {
+            0.0
+        };
+        scroll_axis(state, &frame.layout, viewport, axis, value);
+    }
+}
+
+/// Starts a selection at `hit` (or extends the current one) and arms the press.
+fn pointer_down(state: &mut InteractionState, key: FrameKey, hit: Hit, extend: bool) {
+    state.scrollbar = None;
+    let anchor = if extend {
+        state
+            .selection
+            .map_or(hit.display, |selection| selection.anchor)
+    } else {
+        hit.display
+    };
+    state.selection = Some(LogicalSelection {
+        revision: key.parse,
+        anchor,
+        head: hit.display,
+    });
+    state.pressed = Some((key.parse, hit.display, hit.link));
+    state.dragging = false;
+    state.drag_point = None;
+}
+
+/// Extends the selection to the pointer, scrolling when it is dragged past an edge.
+fn pointer_drag(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    hit: Option<Hit>,
+    point: (f32, f32),
+) {
+    state.drag_point = Some(point);
+    if let (Some(hit), Some(selection)) = (hit, state.selection.as_mut()) {
+        selection.head = hit.display;
+        state.dragging |= selection.head != selection.anchor;
+    }
+    let (delta, horizontal) = drag_scroll_delta(&frame.layout, *viewport, point);
+    if let Some((node, delta)) = horizontal
+        && !frame.geometry.is_empty()
+    {
+        let offset = state.horizontal.entry(node).or_default();
+        *offset = (*offset + delta).clamp(0.0, frame.layout.max_scroll(node));
+    }
+    if delta != 0.0 || horizontal.is_some() {
+        viewport.scroll_to(&frame.layout, viewport.top + delta);
+        if let Some(hit) = hit_at(
+            &frame.layout,
+            &frame.geometry,
+            &state.horizontal,
+            *viewport,
+            (point.0, point.1.clamp(0.0, viewport.height)),
+        ) && let Some(selection) = state.selection.as_mut()
+        {
+            selection.head = hit.display;
+            state.dragging = true;
+        }
+    }
+}
+
+/// Moves the caret head (extending when `extend`) and brings it into view.
+fn move_selection(
+    state: &mut InteractionState,
+    frame: &ReaderFrame,
+    viewport: &mut Viewport,
+    direction: Move,
+    extend: bool,
+) {
+    let key = frame.key;
+    let document = &frame.document;
+    let old = state
+        .selection
+        .map_or(DisplayByte(0), |selection| selection.head);
+    let head = if matches!(direction, Move::Up | Move::Down) {
+        vertical_head(frame, old, direction == Move::Down)
+            .unwrap_or_else(|| logical_head(document, old, direction))
+    } else {
+        logical_head(document, old, direction)
+    };
+    state.selection = Some(LogicalSelection {
+        revision: key.parse,
+        anchor: if extend {
+            state.selection.map_or(old, |selection| selection.anchor)
+        } else {
+            head
+        },
+        head,
+    });
+    match direction {
+        Move::Start => viewport.scroll_to(&frame.layout, 0.0),
+        Move::End => viewport.scroll_to(&frame.layout, frame.layout.height),
+        _ => reveal(&frame.layout, head, viewport),
+    }
+}
+
 pub fn logical_head(document: &MarkdownDocument, old: DisplayByte, direction: Move) -> DisplayByte {
     use unicode_segmentation::UnicodeSegmentation;
     let text = &document.display_text;

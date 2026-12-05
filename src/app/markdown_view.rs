@@ -159,36 +159,14 @@ fn button(rect: UiRect, label: &'static str, action: impl Fn() + Send + Sync + '
             cx.stop_propagation();
         })
 }
-pub fn render(
-    pane: PaneId,
-    rect: UiRect,
-    state: AppContext,
-    id: UiId,
-    focus: UiFocusHandle,
-    clipboard: lgui::services::ClipboardHandle,
-) -> Element {
-    let app = state.get();
-    let Some(view) = app
-        .workspace
-        .pane(pane)
-        .and_then(|pane| pane.active())
-        .and_then(|id| app.workspace.view(id))
-        .cloned()
-    else {
-        return group(rect);
-    };
-    let mut body = rect;
-    let body_area = body;
-    let margin =
-        ((body.width() - app.preferences.values().markdown.max_width as f32) * 0.5).max(0.0);
-    body.left += margin;
-    body.right -= margin;
-    // The centered reading column is narrower than the pane; fill the margins.
-    let mut root = group(rect).child(panel(rect, VisualStyle::filled(theme::c().bg)));
-    let Some(service) = state.services().and_then(|runtime| runtime.markdown()) else {
-        return root;
-    };
-    let status = match service.query(&app, view.id) {
+/// The preview's state for `view`: a render request for a ready parse, or why it cannot show.
+fn reader_status(
+    app: &AppState,
+    service: &super::markdown_service::MarkdownService,
+    view: &crate::domain::view::DocumentView,
+    body: UiRect,
+) -> Status {
+    match service.query(app, view.id) {
         Some(ParseStatus::Ready(publication)) => {
             if let Err(failure) = &publication.outcome {
                 Status::Failed(format!(
@@ -231,7 +209,7 @@ pub fn render(
                             entries.sort_by_key(|(id, _)| id.0);
                             entries
                         },
-                        base: super::markdown_assets::Base::for_view(&app, view.id),
+                        base: super::markdown_assets::Base::for_view(app, view.id),
                         remote: true,
                         page: true,
                     },
@@ -245,33 +223,74 @@ pub fn render(
         )),
         Some(ParseStatus::Stopped) => Status::Failed("Markdown service stopped".into()),
         _ => Status::Pending,
+    }
+}
+
+/// The reader's binding to the rendered result and the application state.
+fn reader_binding(
+    state: &AppContext,
+    pane: PaneId,
+    view: crate::domain::view::DocumentView,
+    result: Arc<Rendered>,
+    clipboard: lgui::services::ClipboardHandle,
+) -> Binding {
+    let read_state = state.clone();
+    let read_result = result.clone();
+    let emit_state = state.clone();
+    let emit_result = result.clone();
+    let paint_result = result.clone();
+    let image_result = result.clone();
+    Binding::new(
+        move || frame_for(&read_state.get(), view.id, &read_result),
+        move |action| {
+            event(
+                &emit_state,
+                pane,
+                view.id,
+                view.input_generation,
+                &emit_result,
+                action,
+                clipboard.clone(),
+            )
+        },
+        move |_, paragraph, bounds, _| paint(&paint_result, paragraph, bounds),
+    )
+    .with_images(move |frame, image, bounds| paint_image(&image_result, frame, image, bounds))
+}
+
+pub fn render(
+    pane: PaneId,
+    rect: UiRect,
+    state: AppContext,
+    id: UiId,
+    focus: UiFocusHandle,
+    clipboard: lgui::services::ClipboardHandle,
+) -> Element {
+    let app = state.get();
+    let Some(view) = app
+        .workspace
+        .pane(pane)
+        .and_then(|pane| pane.active())
+        .and_then(|id| app.workspace.view(id))
+        .cloned()
+    else {
+        return group(rect);
     };
+    let mut body = rect;
+    let body_area = body;
+    let margin =
+        ((body.width() - app.preferences.values().markdown.max_width as f32) * 0.5).max(0.0);
+    body.left += margin;
+    body.right -= margin;
+    // The centered reading column is narrower than the pane; fill the margins.
+    let mut root = group(rect).child(panel(rect, VisualStyle::filled(theme::c().bg)));
+    let Some(service) = state.services().and_then(|runtime| runtime.markdown()) else {
+        return root;
+    };
+    let status = reader_status(&app, &service, &view, body);
     match status {
         Status::Ready(result) => {
-            let read_state = state.clone();
-            let read_result = result.clone();
-            let emit_state = state.clone();
-            let emit_result = result.clone();
-            let paint_result = result.clone();
-            let image_result = result.clone();
-            let binding = Binding::new(
-                move || frame_for(&read_state.get(), view.id, &read_result),
-                move |action| {
-                    event(
-                        &emit_state,
-                        pane,
-                        view.id,
-                        view.input_generation,
-                        &emit_result,
-                        action,
-                        clipboard.clone(),
-                    )
-                },
-                move |_, paragraph, bounds, _| paint(&paint_result, paragraph, bounds),
-            )
-            .with_images(move |frame, image, bounds| {
-                paint_image(&image_result, frame, image, bounds)
-            });
+            let binding = reader_binding(&state, pane, view, result, clipboard);
             root = root.child(reader::render_in(
                 id,
                 UiRect::new(body_area.left, body.top, body_area.right, body.bottom),
@@ -354,6 +373,52 @@ pub(super) fn paint(result: &Rendered, paragraph: usize, bounds: UiRect) -> Elem
     }
     root
 }
+/// Zoom and focus changes need no reduction. `true` when `action` was one of them.
+fn handled_without_reduce(
+    app: &mut AppState,
+    pane: PaneId,
+    view: ViewId,
+    action: &ReaderEvent,
+) -> bool {
+    if let ReaderEvent::Zoom(steps) = *action {
+        app.zoom_markdown_steps(steps);
+        return true;
+    }
+    if let ReaderEvent::Focus(focused) = *action {
+        app.editor.focused = focused;
+        app.editor.ime = None;
+        if focused {
+            app.workspace.activate_pane(pane);
+        } else {
+            crate::features::markdown::reader::cancel_gesture(
+                app.editor.markdown_views.entry(view).or_default(),
+            );
+        }
+        return true;
+    }
+    false
+}
+
+/// Puts `text` on the clipboard; a copied code block shows "Copied" for a moment.
+fn write_clipboard(
+    state: &AppContext,
+    clipboard: &lgui::services::ClipboardHandle,
+    copy: &str,
+    copied_node: Option<NodeId>,
+) {
+    if let Err(error) = clipboard.write_text(copy) {
+        state.update(|app| app.show_error(format!("Clipboard: {error}")));
+    } else if let Some(node) = copied_node {
+        reader::mark_copied(node);
+        // Repaint once the "Copied" label has run out.
+        let refresh = state.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(reader::COPIED_FOR + std::time::Duration::from_millis(50));
+            refresh.try_update(|_| true);
+        });
+    }
+}
+
 pub(super) fn event(
     state: &AppContext,
     pane: PaneId,
@@ -382,20 +447,7 @@ pub(super) fn event(
         {
             return;
         }
-        if let ReaderEvent::Zoom(steps) = action {
-            app.zoom_markdown_steps(steps);
-            return;
-        }
-        if let ReaderEvent::Focus(focused) = action {
-            app.editor.focused = focused;
-            app.editor.ime = None;
-            if focused {
-                app.workspace.activate_pane(pane);
-            } else {
-                crate::features::markdown::reader::cancel_gesture(
-                    app.editor.markdown_views.entry(view).or_default(),
-                );
-            }
+        if handled_without_reduce(app, pane, view, &action) {
             return;
         }
         if activate {
@@ -446,17 +498,7 @@ pub(super) fn event(
         );
     });
     if let Some(copy) = effects.copy {
-        if let Err(error) = clipboard.write_text(&copy) {
-            state.update(|app| app.show_error(format!("Clipboard: {error}")));
-        } else if let Some(node) = copied_node {
-            reader::mark_copied(node);
-            // Repaint once the "Copied" label has run out.
-            let refresh = state.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(reader::COPIED_FOR + std::time::Duration::from_millis(50));
-                refresh.try_update(|_| true);
-            });
-        }
+        write_clipboard(state, &clipboard, &copy, copied_node);
     }
     if let Some(node) = effects.link {
         open_link(state, pane, view, result, node);

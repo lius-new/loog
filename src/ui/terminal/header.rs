@@ -267,9 +267,8 @@ pub(super) fn category(
     )
     .left;
     let show_names = named_right + MIN_STRIP_W <= tools_left;
-    let labelled = |_tab: PanelTab| show_names;
     let slot_w = |tab: PanelTab| {
-        if labelled(tab) {
+        if show_names {
             label_width(tab.label()) + NAME_PAD
         } else {
             ICON_SLOT_W
@@ -302,93 +301,120 @@ pub(super) fn category(
     .cursor(CursorIcon::Pointer);
     let mut left = track.left + 3.0;
     for (tab, width) in PanelTab::ALL.into_iter().zip(widths) {
-        let (label, glyph, id) = (tab.label(), tab.glyph(), tab.node_id());
         let slot = UiRect::new(left, track.top + 2.0, left + width, track.bottom - 2.0);
         left = slot.right + 2.0;
-        let active = tab == selected;
-        let color = if active {
-            theme::c().accent
-        } else {
-            theme::c().text_muted
-        };
-        let mut semantics = Semantics::new(SemanticRole::Button).name(label);
-        semantics.state.selected = active;
-        let click = switch.clone();
-        let node_id = UiId::new(id);
-        let mut button = Element::new(move |cx| {
-            let flags = cx.context.interaction_flags(&node_id);
-            let scale = cx.context.scale();
-            let background_id = UiId::owned(format!("{id}-background"));
-            let button = UiElement::panel(node_id, slot, VisualStyle::default());
-            if active {
-                // The selected segment stands out by its fill alone, without an outline.
-                let painted = scale.logical_rect(scale.physical_rect(slot));
-                return button
-                    .child(UiElement::panel(
-                        background_id,
-                        painted,
-                        VisualStyle::filled(theme::c().surface).radius(3.0),
-                    ))
-                    .children(cx.children);
-            }
-            let style = if flags.hovered {
-                VisualStyle::filled(theme::c().surface)
-                    .alpha(140)
-                    .radius(2.0)
-            } else {
-                VisualStyle::filled(theme::c().active_line).radius(2.0)
-            };
-            let painted = scale.logical_rect(scale.physical_rect(slot));
-            button
-                .child(UiElement::panel(background_id, painted, style))
-                .children(cx.children)
-        })
-        .key(id)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .semantics(semantics)
-        .on_pointer_down_with_button(|_, _, button| {
-            PRIMARY_PRESS.store(button == PointerButton::Left, Ordering::Relaxed);
-        })
-        .on_click(move || {
-            if PRIMARY_PRESS.load(Ordering::Relaxed) {
-                click(tab);
-            }
-        });
-        let shows_label = labelled(tab);
-        let label_w = if shows_label { label_width(label) } else { 0.0 };
-        // A tab shows its name or its icon, never both. Every tab uses one
-        // regular weight, so choosing a tab changes its colour and fill but
-        // never the width of its name.
-        if shows_label {
-            let label_rect = UiRect::new(
-                slot.left + (slot.width() - label_w) / 2.0,
-                slot.top,
-                slot.left + (slot.width() + label_w) / 2.0 + 2.0,
-                slot.bottom,
-            );
-            button = button.child(lgui::prelude::text(
-                label_rect,
-                label,
-                theme::sans(color, size),
-            ));
-        } else {
-            let icon_left = slot.left + (slot.width() - 14.0) / 2.0;
-            button = button.child(super::view::icon(
-                id,
-                glyph,
-                UiRect::new(
-                    icon_left,
-                    slot.top + 2.0,
-                    icon_left + 14.0,
-                    slot.bottom - 2.0,
-                ),
-                color,
-            ));
-        }
-        root = root.child(button);
+        root = root.child(category_button(
+            tab,
+            slot,
+            selected,
+            show_names,
+            size,
+            switch.clone(),
+        ));
     }
     (root, track.right)
+}
+
+/// One segment of the category switch: its name or its icon, never both.
+fn category_button(
+    tab: super::state::PanelTab,
+    slot: UiRect,
+    selected: super::state::PanelTab,
+    shows_label: bool,
+    size: f32,
+    switch: std::sync::Arc<dyn Fn(super::state::PanelTab) + Send + Sync>,
+) -> Element {
+    use crate::ui::components::text::SingleLineText;
+    let (label, glyph, id) = (tab.label(), tab.glyph(), tab.node_id());
+    let label_width = |label| {
+        SingleLineText::new(
+            label,
+            UiRect::new(0.0, 0.0, 10_000.0, size),
+            theme::sans(theme::c().text, size),
+        )
+        .width()
+    };
+    let active = tab == selected;
+    let color = if active {
+        theme::c().accent
+    } else {
+        theme::c().text_muted
+    };
+    let mut semantics = Semantics::new(SemanticRole::Button).name(label);
+    semantics.state.selected = active;
+    let click = switch;
+    let node_id = UiId::new(id);
+    let mut button = Element::new(move |cx| {
+        let flags = cx.context.interaction_flags(&node_id);
+        let scale = cx.context.scale();
+        let background_id = UiId::owned(format!("{id}-background"));
+        let button = UiElement::panel(node_id, slot, VisualStyle::default());
+        if active {
+            // The selected segment stands out by its fill alone, without an outline.
+            let painted = scale.logical_rect(scale.physical_rect(slot));
+            return button
+                .child(UiElement::panel(
+                    background_id,
+                    painted,
+                    VisualStyle::filled(theme::c().surface).radius(3.0),
+                ))
+                .children(cx.children);
+        }
+        let style = if flags.hovered {
+            VisualStyle::filled(theme::c().surface)
+                .alpha(140)
+                .radius(2.0)
+        } else {
+            VisualStyle::filled(theme::c().active_line).radius(2.0)
+        };
+        let painted = scale.logical_rect(scale.physical_rect(slot));
+        button
+            .child(UiElement::panel(background_id, painted, style))
+            .children(cx.children)
+    })
+    .key(id)
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(CursorIcon::Pointer)
+    .semantics(semantics)
+    .on_pointer_down_with_button(|_, _, button| {
+        PRIMARY_PRESS.store(button == PointerButton::Left, Ordering::Relaxed);
+    })
+    .on_click(move || {
+        if PRIMARY_PRESS.load(Ordering::Relaxed) {
+            click(tab);
+        }
+    });
+    let label_w = if shows_label { label_width(label) } else { 0.0 };
+    // A tab shows its name or its icon, never both. Every tab uses one
+    // regular weight, so choosing a tab changes its colour and fill but
+    // never the width of its name.
+    if shows_label {
+        let label_rect = UiRect::new(
+            slot.left + (slot.width() - label_w) / 2.0,
+            slot.top,
+            slot.left + (slot.width() + label_w) / 2.0 + 2.0,
+            slot.bottom,
+        );
+        button = button.child(lgui::prelude::text(
+            label_rect,
+            label,
+            theme::sans(color, size),
+        ));
+    } else {
+        let icon_left = slot.left + (slot.width() - 14.0) / 2.0;
+        button = button.child(super::view::icon(
+            id,
+            glyph,
+            UiRect::new(
+                icon_left,
+                slot.top + 2.0,
+                icon_left + 14.0,
+                slot.bottom - 2.0,
+            ),
+            color,
+        ));
+    }
+    button
 }
 
 /// Keep both edges of the border on physical pixels at fractional scales.

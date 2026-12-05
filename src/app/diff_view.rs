@@ -98,35 +98,7 @@ pub fn run(state: &AppContext, c: Command) -> bool {
             app.workspace.activate_pane(pane);
             navigate_change(app, &starts, next);
         }
-        Command::FocusChange(pane, focus, reveal_y) => {
-            let Some(view) = app.workspace.pane(pane).and_then(|pane| pane.active()) else {
-                return;
-            };
-            if !app.git.ui.split_diff
-                || !app.git.ui.diff_change_highlight
-                || !app
-                    .workspace
-                    .diff_record(view)
-                    .is_some_and(|record| focus.is_current(view, &record.content))
-            {
-                return;
-            }
-            app.workspace.activate_pane(pane);
-            let same_block = app
-                .editor
-                .diff_change_focus
-                .as_ref()
-                .is_some_and(|current| {
-                    current.view == focus.view
-                        && current.document.ptr_eq(&focus.document)
-                        && current.block == focus.block
-                });
-            app.editor.diff_change_focus = (!same_block).then_some(focus);
-            if !same_block && let Some(y) = reveal_y {
-                let (x, _) = app.workspace.scroll(pane);
-                app.workspace.set_scroll(pane, x, y);
-            }
-        }
+        Command::FocusChange(pane, focus, reveal_y) => focus_change(app, pane, focus, reveal_y),
         Command::DismissChangeFocus(view) => {
             if app
                 .editor
@@ -137,130 +109,10 @@ pub fn run(state: &AppContext, c: Command) -> bool {
                 app.editor.diff_change_focus = None;
             }
         }
-        Command::Toggle(pane, request) => {
-            app.editor.diff_selection = None;
-            if app.editor.diff_change_focus.as_ref().is_some_and(|focus| {
-                app.workspace.pane(pane).and_then(|pane| pane.active()) == Some(focus.view)
-                    && focus
-                        .document
-                        .upgrade()
-                        .is_some_and(|doc| doc.request() == request)
-            }) {
-                app.editor.diff_change_focus = None;
-            }
-            app.workspace.activate_pane(pane);
-            app.workspace.toggle_diff_section(pane, request);
-        }
-        Command::ToggleAll(pane) => {
-            app.editor.diff_selection = None;
-            if app.editor.diff_change_focus.as_ref().is_some_and(|focus| {
-                app.workspace.pane(pane).and_then(|pane| pane.active()) == Some(focus.view)
-            }) {
-                app.editor.diff_change_focus = None;
-            }
-            let Some(sections) = app
-                .workspace
-                .diff(pane)
-                .and_then(|doc| doc.sections.as_ref())
-            else {
-                return;
-            };
-            let collapsed = app.workspace.collapsed_diffs(pane);
-            let all_collapsed = sections
-                .iter()
-                .all(|section| collapsed.contains(&section.request()));
-            let requests: Vec<_> = sections
-                .iter()
-                .map(|section| section.request())
-                .filter(|request| collapsed.contains(request) == all_collapsed)
-                .collect();
-            for request in requests {
-                app.workspace.toggle_diff_section(pane, request);
-            }
-            app.workspace.activate_pane(pane);
-            if !all_collapsed {
-                app.workspace.set_scroll(pane, 0.0, 0.0);
-            }
-        }
-        Command::SelectStart(pane, body, point) => {
-            app.workspace.activate_pane(pane);
-            let Some(view) = app.workspace.active() else {
-                return;
-            };
-            let clicks = app.editor.click_count(view, point.0, point.1);
-            let extend = app
-                .editor
-                .modifiers
-                .shift()
-                .then_some(app.editor.diff_selection)
-                .flatten();
-            let split = app.git.ui.split_diff;
-            let Some((geometry, layout)) = selection_geometry(app, pane, body) else {
-                return;
-            };
-            let document = app.workspace.diff(pane).expect("geometry needs a diff");
-            let hit = point_at(document, layout.as_ref(), geometry, None, point);
-            app.editor.diff_selection =
-                hit.filter(|(_, _, inside)| *inside)
-                    .map(|(side, point, _)| {
-                        let unit = match clicks {
-                            3 => SelectionUnit::Line,
-                            2 => SelectionUnit::Word,
-                            _ => SelectionUnit::Character,
-                        };
-                        DiffSelection::start(
-                            document,
-                            split,
-                            pane,
-                            side,
-                            point,
-                            unit,
-                            extend.as_ref(),
-                        )
-                    });
-        }
-        Command::SelectDrag(pane, body, point) => {
-            let Some(mut selection) = app
-                .editor
-                .diff_selection
-                .filter(|selection| selection.dragging && selection.pane == pane)
-            else {
-                return;
-            };
-            // Holding the pointer past an edge scrolls toward it.
-            let (x, y) = app.workspace.scroll(pane);
-            let step = row_h();
-            let toward = |value: f32, low: f32, high: f32| {
-                if value < low {
-                    -step
-                } else if value > high {
-                    step
-                } else {
-                    0.0
-                }
-            };
-            let (max_x, max_y) = scroll_limits(app, pane, body);
-            app.workspace.set_scroll(
-                pane,
-                (x + toward(point.0, body.left, body.right)).clamp(0.0, max_x),
-                (y + toward(point.1, body.top, body.bottom)).clamp(0.0, max_y),
-            );
-            let split = app.git.ui.split_diff;
-            let Some((geometry, layout)) = selection_geometry(app, pane, body) else {
-                return;
-            };
-            let document = app.workspace.diff(pane).expect("geometry needs a diff");
-            if let Some((_, point, _)) = point_at(
-                document,
-                layout.as_ref(),
-                geometry,
-                Some(selection.side),
-                point,
-            ) {
-                selection.drag_to(document, split, point);
-                app.editor.diff_selection = Some(selection);
-            }
-        }
+        Command::Toggle(pane, request) => toggle_section(app, pane, request),
+        Command::ToggleAll(pane) => toggle_all_sections(app, pane),
+        Command::SelectStart(pane, body, point) => select_start(app, pane, body, point),
+        Command::SelectDrag(pane, body, point) => select_drag(app, pane, body, point),
         Command::SelectEnd => {
             if let Some(selection) = &mut app.editor.diff_selection {
                 selection.dragging = false;
@@ -276,6 +128,166 @@ pub fn run(state: &AppContext, c: Command) -> bool {
     });
     true
 }
+/// Moves the linked-change focus to a block, revealing it when it changed.
+fn focus_change(
+    app: &mut AppState,
+    pane: PaneId,
+    focus: crate::ui::chrome::diff_binding::ChangeFocus,
+    reveal_y: Option<f32>,
+) {
+    let Some(view) = app.workspace.pane(pane).and_then(|pane| pane.active()) else {
+        return;
+    };
+    if !app.git.ui.split_diff
+        || !app.git.ui.diff_change_highlight
+        || !app
+            .workspace
+            .diff_record(view)
+            .is_some_and(|record| focus.is_current(view, &record.content))
+    {
+        return;
+    }
+    app.workspace.activate_pane(pane);
+    let same_block = app
+        .editor
+        .diff_change_focus
+        .as_ref()
+        .is_some_and(|current| {
+            current.view == focus.view
+                && current.document.ptr_eq(&focus.document)
+                && current.block == focus.block
+        });
+    app.editor.diff_change_focus = (!same_block).then_some(focus);
+    if !same_block && let Some(y) = reveal_y {
+        let (x, _) = app.workspace.scroll(pane);
+        app.workspace.set_scroll(pane, x, y);
+    }
+}
+
+/// Collapses or expands one file of the all-files view.
+fn toggle_section(app: &mut AppState, pane: PaneId, request: crate::features::git::DiffRequest) {
+    app.editor.diff_selection = None;
+    if app.editor.diff_change_focus.as_ref().is_some_and(|focus| {
+        app.workspace.pane(pane).and_then(|pane| pane.active()) == Some(focus.view)
+            && focus
+                .document
+                .upgrade()
+                .is_some_and(|doc| doc.request() == request)
+    }) {
+        app.editor.diff_change_focus = None;
+    }
+    app.workspace.activate_pane(pane);
+    app.workspace.toggle_diff_section(pane, request);
+}
+
+/// Collapses every file, or expands them all when all are collapsed.
+fn toggle_all_sections(app: &mut AppState, pane: PaneId) {
+    app.editor.diff_selection = None;
+    if app.editor.diff_change_focus.as_ref().is_some_and(|focus| {
+        app.workspace.pane(pane).and_then(|pane| pane.active()) == Some(focus.view)
+    }) {
+        app.editor.diff_change_focus = None;
+    }
+    let Some(sections) = app
+        .workspace
+        .diff(pane)
+        .and_then(|doc| doc.sections.as_ref())
+    else {
+        return;
+    };
+    let collapsed = app.workspace.collapsed_diffs(pane);
+    let all_collapsed = sections
+        .iter()
+        .all(|section| collapsed.contains(&section.request()));
+    let requests: Vec<_> = sections
+        .iter()
+        .map(|section| section.request())
+        .filter(|request| collapsed.contains(request) == all_collapsed)
+        .collect();
+    for request in requests {
+        app.workspace.toggle_diff_section(pane, request);
+    }
+    app.workspace.activate_pane(pane);
+    if !all_collapsed {
+        app.workspace.set_scroll(pane, 0.0, 0.0);
+    }
+}
+
+/// Starts, extends or word/line-selects text where the pointer went down.
+fn select_start(app: &mut AppState, pane: PaneId, body: UiRect, point: (f32, f32)) {
+    app.workspace.activate_pane(pane);
+    let Some(view) = app.workspace.active() else {
+        return;
+    };
+    let clicks = app.editor.click_count(view, point.0, point.1);
+    let extend = app
+        .editor
+        .modifiers
+        .shift()
+        .then_some(app.editor.diff_selection)
+        .flatten();
+    let split = app.git.ui.split_diff;
+    let Some((geometry, layout)) = selection_geometry(app, pane, body) else {
+        return;
+    };
+    let document = app.workspace.diff(pane).expect("geometry needs a diff");
+    let hit = point_at(document, layout.as_ref(), geometry, None, point);
+    app.editor.diff_selection = hit
+        .filter(|(_, _, inside)| *inside)
+        .map(|(side, point, _)| {
+            let unit = match clicks {
+                3 => SelectionUnit::Line,
+                2 => SelectionUnit::Word,
+                _ => SelectionUnit::Character,
+            };
+            DiffSelection::start(document, split, pane, side, point, unit, extend.as_ref())
+        });
+}
+
+/// Extends the selection, scrolling toward an edge the pointer is held past.
+fn select_drag(app: &mut AppState, pane: PaneId, body: UiRect, point: (f32, f32)) {
+    let Some(mut selection) = app
+        .editor
+        .diff_selection
+        .filter(|selection| selection.dragging && selection.pane == pane)
+    else {
+        return;
+    };
+    // Holding the pointer past an edge scrolls toward it.
+    let (x, y) = app.workspace.scroll(pane);
+    let step = row_h();
+    let toward = |value: f32, low: f32, high: f32| {
+        if value < low {
+            -step
+        } else if value > high {
+            step
+        } else {
+            0.0
+        }
+    };
+    let (max_x, max_y) = scroll_limits(app, pane, body);
+    app.workspace.set_scroll(
+        pane,
+        (x + toward(point.0, body.left, body.right)).clamp(0.0, max_x),
+        (y + toward(point.1, body.top, body.bottom)).clamp(0.0, max_y),
+    );
+    let split = app.git.ui.split_diff;
+    let Some((geometry, layout)) = selection_geometry(app, pane, body) else {
+        return;
+    };
+    let document = app.workspace.diff(pane).expect("geometry needs a diff");
+    if let Some((_, point, _)) = point_at(
+        document,
+        layout.as_ref(),
+        geometry,
+        Some(selection.side),
+        point,
+    ) {
+        selection.drag_to(document, split, point);
+        app.editor.diff_selection = Some(selection);
+    }
+}
+
 fn selection_geometry(
     app: &AppState,
     pane: PaneId,

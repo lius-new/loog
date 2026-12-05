@@ -293,6 +293,242 @@ impl Builder {
     }
 }
 
+impl Builder {
+    /// Projects one parser event into the document.
+    fn project(
+        &mut self,
+        event: Event<'_>,
+        span: std::ops::Range<usize>,
+        html_block: &mut Option<HtmlBlock>,
+        source: &str,
+    ) -> Result<(), ParseFailure> {
+        match event {
+            Event::Start(tag) => self.start_tag(tag, span, html_block)?,
+            Event::End(TagEnd::HtmlBlock) => self.end_html_block(span, html_block)?,
+            Event::End(tag) => {
+                let id = self.finish_node()?;
+                if matches!(
+                    tag,
+                    TagEnd::Paragraph
+                        | TagEnd::Heading(_)
+                        | TagEnd::CodeBlock
+                        | TagEnd::HtmlBlock
+                        | TagEnd::Item
+                        | TagEnd::List(_)
+                        | TagEnd::BlockQuote(_)
+                        | TagEnd::TableHead
+                        | TagEnd::TableRow
+                        | TagEnd::Table
+                ) {
+                    self.newline(self.document.nodes[id.0].source.end.0)?;
+                }
+            }
+            Event::Text(text) => self.leaf(NodeKind::Text, &text, span, false)?,
+            Event::Code(text) => self.leaf(NodeKind::Code, &text, span, false)?,
+            Event::Html(text) if html_block.is_some() => {
+                if let Some((_, parts)) = html_block.as_mut() {
+                    parts.push((text.into_string(), span));
+                }
+            }
+            Event::Html(text) | Event::InlineHtml(text) => {
+                self.leaf(NodeKind::Html { block: false }, &text, span, false)?
+            }
+            Event::SoftBreak => self.leaf(NodeKind::SoftBreak, " ", span, false)?,
+            Event::HardBreak => self.leaf(NodeKind::HardBreak, "\n", span, false)?,
+            Event::Rule => {
+                self.newline(span.start)?;
+                self.leaf(NodeKind::ThematicBreak, "", span.clone(), true)?;
+                self.newline(span.end)?;
+            }
+            Event::TaskListMarker(done) => {
+                for frame in self.stack.iter().rev() {
+                    if let NodeKind::ListItem { task, .. } =
+                        &mut self.document.nodes[frame.node.0].kind
+                    {
+                        *task = Some(done);
+                        break;
+                    }
+                }
+                self.push(if done { "[x] " } else { "[ ] " }, span, false)?;
+            }
+            _ => {
+                let text = source.get(span.clone()).unwrap_or("");
+                self.leaf(NodeKind::Unsupported, text, span, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn start_tag(
+        &mut self,
+        tag: Tag<'_>,
+        span: std::ops::Range<usize>,
+        html_block: &mut Option<HtmlBlock>,
+    ) -> Result<(), ParseFailure> {
+        match tag {
+            Tag::Paragraph => self.start(NodeKind::Paragraph, span)?,
+            Tag::Heading { level, .. } => {
+                self.start(NodeKind::Heading { level: level as u8 }, span)?
+            }
+            Tag::BlockQuote(_) => self.start(NodeKind::Quote, span)?,
+            Tag::CodeBlock(kind) => {
+                let (language, fenced) = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        (info.split_whitespace().next().map(str::to_owned), true)
+                    }
+                    CodeBlockKind::Indented => (None, false),
+                };
+                self.start(NodeKind::CodeBlock { language, fenced }, span)?;
+            }
+            // Collected whole: the supported subset becomes real nodes,
+            // anything else stays literal when the block ends.
+            Tag::HtmlBlock => *html_block = Some((span, Vec::new())),
+            Tag::List(start) => {
+                self.newline(span.start)?;
+                self.start(NodeKind::List { start }, span)?;
+            }
+            Tag::Item => self.start_item(span)?,
+            Tag::Table(columns) => self.start_table(columns, span)?,
+            Tag::TableHead => self.start(NodeKind::TableRow { header: true }, span)?,
+            Tag::TableRow => self.start(NodeKind::TableRow { header: false }, span)?,
+            Tag::TableCell => {
+                let previous = self.stack.last().map_or(0, |frame| frame.cells);
+                if previous > 0 {
+                    self.push("\t", span.start..span.start, true)?;
+                }
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.cells += 1;
+                }
+                self.start(NodeKind::TableCell, span)?;
+            }
+            Tag::Emphasis => self.start(NodeKind::Emphasis, span)?,
+            Tag::Strong => self.start(NodeKind::Strong, span)?,
+            Tag::Strikethrough => self.start(NodeKind::Strikethrough, span)?,
+            Tag::Link {
+                dest_url, title, ..
+            } => self.start(
+                NodeKind::Link {
+                    destination: dest_url.into_string(),
+                    title: title.into_string(),
+                },
+                span,
+            )?,
+            Tag::Image {
+                dest_url, title, ..
+            } => self.start(
+                NodeKind::Image {
+                    destination: dest_url.into_string(),
+                    title: title.into_string(),
+                },
+                span,
+            )?,
+            _ => {
+                self.document.diagnostics.push(Diagnostic {
+                    kind: DiagnosticKind::UnsupportedSyntax,
+                    source: SourceByte(span.start)..SourceByte(span.end),
+                });
+                self.start(NodeKind::Unsupported, span)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn start_item(&mut self, span: std::ops::Range<usize>) -> Result<(), ParseFailure> {
+        self.newline(span.start)?;
+        let ordinal = self
+            .stack
+            .iter_mut()
+            .rev()
+            .find(|frame| {
+                matches!(
+                    self.document.nodes[frame.node.0].kind,
+                    NodeKind::List { .. }
+                )
+            })
+            .and_then(|frame| {
+                let n = frame.next_ordinal;
+                frame.next_ordinal = n.map(|v| v.saturating_add(1));
+                n
+            });
+        let depth = self
+            .stack
+            .iter()
+            .filter(|frame| {
+                matches!(
+                    self.document.nodes[frame.node.0].kind,
+                    NodeKind::List { .. }
+                )
+            })
+            .count()
+            .saturating_sub(1);
+        self.start(
+            NodeKind::ListItem {
+                ordinal,
+                task: None,
+            },
+            span.clone(),
+        )?;
+        let marker = format!(
+            "{}{}",
+            "  ".repeat(depth),
+            ordinal.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "))
+        );
+        self.push(&marker, span.start..span.start, true)?;
+        Ok(())
+    }
+
+    fn start_table(
+        &mut self,
+        columns: Vec<Alignment>,
+        span: std::ops::Range<usize>,
+    ) -> Result<(), ParseFailure> {
+        self.newline(span.start)?;
+        let columns = columns
+            .into_iter()
+            .map(|a| match a {
+                Alignment::None => ColumnAlignment::None,
+                Alignment::Left => ColumnAlignment::Left,
+                Alignment::Center => ColumnAlignment::Center,
+                Alignment::Right => ColumnAlignment::Right,
+            })
+            .collect();
+        self.start(NodeKind::Table { columns }, span)?;
+        Ok(())
+    }
+
+    /// The whole HTML block is known: the supported subset becomes real nodes,
+    /// anything else stays literal.
+    fn end_html_block(
+        &mut self,
+        span: std::ops::Range<usize>,
+        html_block: &mut Option<HtmlBlock>,
+    ) -> Result<(), ParseFailure> {
+        let (block, parts) = html_block.take().unwrap_or((span.clone(), Vec::new()));
+        let mut text = String::new();
+        let mut offsets = Vec::with_capacity(parts.len());
+        for (part, range) in &parts {
+            offsets.push((text.len(), range.start, part.len()));
+            text.push_str(part);
+        }
+        match html::plan(&text) {
+            Some(ops) => self.apply_html(ops, &offsets)?,
+            None => {
+                self.document.diagnostics.push(Diagnostic {
+                    kind: DiagnosticKind::LiteralHtml,
+                    source: SourceByte(block.start)..SourceByte(block.end),
+                });
+                self.start(NodeKind::Html { block: true }, block)?;
+                for (part, range) in parts {
+                    self.leaf(NodeKind::Html { block: false }, &part, range, false)?;
+                }
+                let id = self.finish_node()?;
+                self.newline(self.document.nodes[id.0].source.end.0)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn parse_document(
     source: Arc<String>,
     format: ContentFormat,
@@ -337,194 +573,7 @@ pub fn parse_document(
         if out.document.progress.events > limits.events {
             return Err(out.failure(ParseStop::EventBudget));
         }
-        match event {
-            Event::Start(tag) => match tag {
-                Tag::Paragraph => out.start(NodeKind::Paragraph, span)?,
-                Tag::Heading { level, .. } => {
-                    out.start(NodeKind::Heading { level: level as u8 }, span)?
-                }
-                Tag::BlockQuote(_) => out.start(NodeKind::Quote, span)?,
-                Tag::CodeBlock(kind) => {
-                    let (language, fenced) = match kind {
-                        CodeBlockKind::Fenced(info) => {
-                            (info.split_whitespace().next().map(str::to_owned), true)
-                        }
-                        CodeBlockKind::Indented => (None, false),
-                    };
-                    out.start(NodeKind::CodeBlock { language, fenced }, span)?;
-                }
-                // Collected whole: the supported subset becomes real nodes,
-                // anything else stays literal when the block ends.
-                Tag::HtmlBlock => html_block = Some((span, Vec::new())),
-                Tag::List(start) => {
-                    out.newline(span.start)?;
-                    out.start(NodeKind::List { start }, span)?;
-                }
-                Tag::Item => {
-                    out.newline(span.start)?;
-                    let ordinal = out
-                        .stack
-                        .iter_mut()
-                        .rev()
-                        .find(|frame| {
-                            matches!(out.document.nodes[frame.node.0].kind, NodeKind::List { .. })
-                        })
-                        .and_then(|frame| {
-                            let n = frame.next_ordinal;
-                            frame.next_ordinal = n.map(|v| v.saturating_add(1));
-                            n
-                        });
-                    let depth = out
-                        .stack
-                        .iter()
-                        .filter(|frame| {
-                            matches!(out.document.nodes[frame.node.0].kind, NodeKind::List { .. })
-                        })
-                        .count()
-                        .saturating_sub(1);
-                    out.start(
-                        NodeKind::ListItem {
-                            ordinal,
-                            task: None,
-                        },
-                        span.clone(),
-                    )?;
-                    let marker = format!(
-                        "{}{}",
-                        "  ".repeat(depth),
-                        ordinal.map_or_else(|| "• ".to_owned(), |n| format!("{n}. "))
-                    );
-                    out.push(&marker, span.start..span.start, true)?;
-                }
-                Tag::Table(columns) => {
-                    out.newline(span.start)?;
-                    let columns = columns
-                        .into_iter()
-                        .map(|a| match a {
-                            Alignment::None => ColumnAlignment::None,
-                            Alignment::Left => ColumnAlignment::Left,
-                            Alignment::Center => ColumnAlignment::Center,
-                            Alignment::Right => ColumnAlignment::Right,
-                        })
-                        .collect();
-                    out.start(NodeKind::Table { columns }, span)?;
-                }
-                Tag::TableHead => out.start(NodeKind::TableRow { header: true }, span)?,
-                Tag::TableRow => out.start(NodeKind::TableRow { header: false }, span)?,
-                Tag::TableCell => {
-                    let previous = out.stack.last().map_or(0, |frame| frame.cells);
-                    if previous > 0 {
-                        out.push("\t", span.start..span.start, true)?;
-                    }
-                    if let Some(frame) = out.stack.last_mut() {
-                        frame.cells += 1;
-                    }
-                    out.start(NodeKind::TableCell, span)?;
-                }
-                Tag::Emphasis => out.start(NodeKind::Emphasis, span)?,
-                Tag::Strong => out.start(NodeKind::Strong, span)?,
-                Tag::Strikethrough => out.start(NodeKind::Strikethrough, span)?,
-                Tag::Link {
-                    dest_url, title, ..
-                } => out.start(
-                    NodeKind::Link {
-                        destination: dest_url.into_string(),
-                        title: title.into_string(),
-                    },
-                    span,
-                )?,
-                Tag::Image {
-                    dest_url, title, ..
-                } => out.start(
-                    NodeKind::Image {
-                        destination: dest_url.into_string(),
-                        title: title.into_string(),
-                    },
-                    span,
-                )?,
-                _ => {
-                    out.document.diagnostics.push(Diagnostic {
-                        kind: DiagnosticKind::UnsupportedSyntax,
-                        source: SourceByte(span.start)..SourceByte(span.end),
-                    });
-                    out.start(NodeKind::Unsupported, span)?;
-                }
-            },
-            Event::End(TagEnd::HtmlBlock) => {
-                let (block, parts) = html_block.take().unwrap_or((span.clone(), Vec::new()));
-                let mut text = String::new();
-                let mut offsets = Vec::with_capacity(parts.len());
-                for (part, range) in &parts {
-                    offsets.push((text.len(), range.start, part.len()));
-                    text.push_str(part);
-                }
-                match html::plan(&text) {
-                    Some(ops) => out.apply_html(ops, &offsets)?,
-                    None => {
-                        out.document.diagnostics.push(Diagnostic {
-                            kind: DiagnosticKind::LiteralHtml,
-                            source: SourceByte(block.start)..SourceByte(block.end),
-                        });
-                        out.start(NodeKind::Html { block: true }, block)?;
-                        for (part, range) in parts {
-                            out.leaf(NodeKind::Html { block: false }, &part, range, false)?;
-                        }
-                        let id = out.finish_node()?;
-                        out.newline(out.document.nodes[id.0].source.end.0)?;
-                    }
-                }
-            }
-            Event::End(tag) => {
-                let id = out.finish_node()?;
-                if matches!(
-                    tag,
-                    TagEnd::Paragraph
-                        | TagEnd::Heading(_)
-                        | TagEnd::CodeBlock
-                        | TagEnd::HtmlBlock
-                        | TagEnd::Item
-                        | TagEnd::List(_)
-                        | TagEnd::BlockQuote(_)
-                        | TagEnd::TableHead
-                        | TagEnd::TableRow
-                        | TagEnd::Table
-                ) {
-                    out.newline(out.document.nodes[id.0].source.end.0)?;
-                }
-            }
-            Event::Text(text) => out.leaf(NodeKind::Text, &text, span, false)?,
-            Event::Code(text) => out.leaf(NodeKind::Code, &text, span, false)?,
-            Event::Html(text) if html_block.is_some() => {
-                if let Some((_, parts)) = html_block.as_mut() {
-                    parts.push((text.into_string(), span));
-                }
-            }
-            Event::Html(text) | Event::InlineHtml(text) => {
-                out.leaf(NodeKind::Html { block: false }, &text, span, false)?
-            }
-            Event::SoftBreak => out.leaf(NodeKind::SoftBreak, " ", span, false)?,
-            Event::HardBreak => out.leaf(NodeKind::HardBreak, "\n", span, false)?,
-            Event::Rule => {
-                out.newline(span.start)?;
-                out.leaf(NodeKind::ThematicBreak, "", span.clone(), true)?;
-                out.newline(span.end)?;
-            }
-            Event::TaskListMarker(done) => {
-                for frame in out.stack.iter().rev() {
-                    if let NodeKind::ListItem { task, .. } =
-                        &mut out.document.nodes[frame.node.0].kind
-                    {
-                        *task = Some(done);
-                        break;
-                    }
-                }
-                out.push(if done { "[x] " } else { "[ ] " }, span, false)?;
-            }
-            _ => {
-                let text = source.get(span.clone()).unwrap_or("");
-                out.leaf(NodeKind::Unsupported, text, span, false)?;
-            }
-        }
+        out.project(event, span, &mut html_block, source.as_str())?;
         out.budget()?;
     }
     if cancelled() {

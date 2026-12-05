@@ -246,18 +246,66 @@ pub fn render_in(
             cx.stop_propagation();
         });
     }
-    let mut scrollbar_layer = None;
-    let mut horizontal_scrollbars = Vec::new();
     // I-beam only over the reading column, as in the editor; margins and scrollbars keep the arrow.
     // Drawn after the paragraph tiles, which would otherwise cover them.
     let mut overlays: Vec<Element> = Vec::new();
+    let mut horizontal_scrollbars = Vec::new();
     let mut content = clip(rect, 0.0, 0.0)
         .key("markdown-reading-content")
         .cursor(CursorIcon::Text);
+    content = paint_decorations(content, &mut overlays, &frame, rect, &binding);
+    content = paint_selection(content, &frame, rect);
+    content = paint_paragraphs(content, &frame, &binding, rect);
+    for overlay in overlays {
+        content = content.child(overlay);
+    }
+    content = paint_semantics(content, &frame, rect, &semantic_scope);
+    content = paint_horizontal(
+        content,
+        &mut horizontal_scrollbars,
+        &frame,
+        rect,
+        &binding,
+        &focus,
+    );
+    let scrollbar_layer = vertical_scrollbar(&frame, area, &binding, &focus);
+    root = root.child(content);
+    for scrollbar in horizontal_scrollbars {
+        root = root.child(scrollbar);
+    }
+    if let Some(layer) = scrollbar_layer {
+        root = root.child(layer);
+    }
+    if frame.scrollbar_drag.is_some() {
+        // Default cursors inherit from ancestors in lgui. A passive foreground
+        // surface keeps the arrow while dragging across text or links, without
+        // replacing the captured scrollbar's event target.
+        root = root.child(
+            panel(area, VisualStyle::default())
+                .key("markdown-scrollbar-cursor")
+                .cursor(CursorIcon::Default),
+        );
+    }
+    root = reader_pointer(root, rect, &binding, &focus);
+    root = reader_keys(root, &binding);
+    // Reading input and composition are intercepted above, never sent to text edits.
+    let focused = binding.clone();
+    root = root.on_focus(move |_| focused.send(ReaderEvent::Focus(true)));
+    root.on_blur(move |_| binding.send(ReaderEvent::Focus(false)))
+}
+
+/// Images, rules, quotes, code blocks, list markers and table cells under the text.
+fn paint_decorations(
+    mut content: Element,
+    overlays: &mut Vec<Element>,
+    frame: &ReaderFrame,
+    rect: UiRect,
+    binding: &Binding,
+) -> Element {
     for image in &frame.layout.images {
         let bounds = translated(image.rect, rect, frame.viewport.top);
         if bounds.bottom > rect.top && bounds.top < rect.bottom {
-            content = content.child((binding.image)(&frame, image, bounds));
+            content = content.child((binding.image)(frame, image, bounds));
         }
     }
     for decoration in &frame.layout.decorations {
@@ -305,111 +353,8 @@ pub fn render_in(
                     content = content.child(well(bounds, fill, edge));
                 }
             }
-            Decoration::Code {
-                node, rect: bounds, ..
-            } => {
-                let bounds = translated(*bounds, rect, frame.viewport.top);
-                if bounds.bottom > rect.top && bounds.top < rect.bottom {
-                    content = content.child(panel(
-                        bounds,
-                        VisualStyle::filled(theme::c().surface).radius(4.0),
-                    ));
-                    let copy = binding.clone();
-                    let node = *node;
-                    if let crate::features::markdown::model::NodeKind::CodeBlock {
-                        language: Some(language),
-                        ..
-                    } = &frame.document.nodes[node.0].kind
-                        && !language.is_empty()
-                    {
-                        // The language sits left of the copy button.
-                        content = content.child(text(
-                            UiRect::new(
-                                (bounds.right - 36.0 - 120.0).max(bounds.left),
-                                bounds.top + 6.0,
-                                (bounds.right - 36.0).max(bounds.left),
-                                bounds.top + 28.0,
-                            ),
-                            language.clone(),
-                            theme::mono_right(theme::c().text_dim, theme::SMALL),
-                        ));
-                    }
-                    let copied = recently_copied(node);
-                    let button = UiRect::new(
-                        (bounds.right - 30.0).max(bounds.left),
-                        bounds.top + 6.0,
-                        bounds.right - 8.0,
-                        bounds.top + 28.0,
-                    );
-                    let glyph = theme::c().text_soft;
-                    let (mx, my) = (
-                        (button.left + button.right) * 0.5,
-                        (button.top + button.bottom) * 0.5,
-                    );
-                    let mut icon = Vec::new();
-                    if copied {
-                        let point = |dx: f32, dy: f32| Point::new(mx + dx, my + dy);
-                        icon.push(path(
-                            button,
-                            UiPath::new([
-                                UiPathCommand::MoveTo(point(-4.5, 0.0)),
-                                UiPathCommand::LineTo(point(-1.5, 3.5)),
-                                UiPathCommand::LineTo(point(4.5, -3.5)),
-                            ]),
-                            PathStyle {
-                                fill: None,
-                                fill_alpha: 0,
-                                stroke: Some(Stroke::new(glyph, 1.6, 255)),
-                            },
-                        ));
-                    } else {
-                        // Two overlapping outlined squares on whole pixels, centered as one glyph.
-                        let square = |left: f32, top: f32, fill: lgui::prelude::Color| {
-                            panel(
-                                UiRect::new(left, top, left + 8.0, top + 9.0),
-                                VisualStyle::filled(fill)
-                                    .radius(2.0)
-                                    .stroked(Stroke::new(glyph, 1.4, 255)),
-                            )
-                        };
-                        icon.push(square(mx - 2.0, my - 6.0, theme::c().surface));
-                        icon.push(square(mx - 5.0, my - 3.0, theme::c().surface));
-                    }
-                    overlays.push(
-                        Element::new(move |cx| {
-                            let flags = cx.context.interaction_flags(&cx.id);
-                            let fill = if flags.pressed || flags.hovered {
-                                theme::c().active_line
-                            } else {
-                                theme::c().surface
-                            };
-                            UiElement::panel(
-                                cx.id.clone(),
-                                button,
-                                VisualStyle::filled(fill).radius(6.0),
-                            )
-                            .semantics(Semantics::new(SemanticRole::Button).name("Copy code"))
-                            .children(cx.children)
-                        })
-                        .event_policy(EventPolicy {
-                            focus: false,
-                            ..EventPolicy::INTERACTIVE
-                        })
-                        .cursor(CursorIcon::Pointer)
-                        .children(icon)
-                        .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
-                        .on_click(
-                            move |cx: &mut lgui::core::UiEventContext| {
-                                let frame = copy.get();
-                                copy.send(ReaderEvent::CopyNode {
-                                    key: frame.key,
-                                    node,
-                                });
-                                cx.stop_propagation();
-                            },
-                        ),
-                    );
-                }
+            Decoration::Code { .. } => {
+                content = paint_code_block(content, overlays, frame, rect, binding, decoration);
             }
             Decoration::ListMarker {
                 node,
@@ -442,73 +387,205 @@ pub fn render_in(
                     ));
                 }
             }
-            Decoration::TableCell {
-                node,
-                rect: bounds,
-                header,
-                stripe,
-                first_column,
-                ..
-            } => {
-                let mut bounds = translated(*bounds, rect, frame.viewport.top);
-                let offset = frame
-                    .layout
-                    .node_scroll_container(*node)
-                    .and_then(|node| frame.horizontal.get(&node).copied())
-                    .unwrap_or(0.0);
-                bounds.left -= offset;
-                bounds.right -= offset;
-                if bounds.bottom > rect.top && bounds.top < rect.bottom {
-                    if *stripe {
-                        content = content.child(panel(
-                            bounds,
-                            VisualStyle::filled(theme::c().active_line).alpha(80),
-                        ));
-                    }
-                    if *header {
-                        content = content
-                            .child(panel(bounds, VisualStyle::filled(theme::c().active_line)))
-                            // Cells draw their right and bottom edges; the table's
-                            // top edge belongs to the header row.
-                            .child(panel(
-                                UiRect::new(
-                                    bounds.left,
-                                    bounds.top,
-                                    bounds.right,
-                                    bounds.top + 1.0,
-                                ),
-                                VisualStyle::filled(theme::c().border),
-                            ));
-                    }
-                    if *first_column {
-                        content = content.child(panel(
-                            UiRect::new(bounds.left, bounds.top, bounds.left + 1.0, bounds.bottom),
-                            VisualStyle::filled(theme::c().border),
-                        ));
-                    }
-                    content = content
-                        .child(panel(
-                            UiRect::new(
-                                bounds.right - 1.0,
-                                bounds.top,
-                                bounds.right,
-                                bounds.bottom,
-                            ),
-                            VisualStyle::filled(theme::c().border),
-                        ))
-                        .child(panel(
-                            UiRect::new(
-                                bounds.left,
-                                bounds.bottom - 1.0,
-                                bounds.right,
-                                bounds.bottom,
-                            ),
-                            VisualStyle::filled(theme::c().border),
-                        ));
-                }
+            Decoration::TableCell { .. } => {
+                content = paint_table_cell(content, frame, rect, decoration);
             }
         }
     }
+    content
+}
+
+/// A code block's surface, language label and copy button. The button goes to
+/// `overlays`, which are drawn after the paragraph tiles.
+fn paint_code_block(
+    mut content: Element,
+    overlays: &mut Vec<Element>,
+    frame: &ReaderFrame,
+    rect: UiRect,
+    binding: &Binding,
+    decoration: &Decoration,
+) -> Element {
+    let Decoration::Code {
+        node, rect: bounds, ..
+    } = decoration
+    else {
+        return content;
+    };
+    let node: crate::features::markdown::model::NodeId = *node;
+    let bounds = translated(*bounds, rect, frame.viewport.top);
+    if bounds.bottom > rect.top && bounds.top < rect.bottom {
+        content = content.child(panel(
+            bounds,
+            VisualStyle::filled(theme::c().surface).radius(4.0),
+        ));
+        if let crate::features::markdown::model::NodeKind::CodeBlock {
+            language: Some(language),
+            ..
+        } = &frame.document.nodes[node.0].kind
+            && !language.is_empty()
+        {
+            // The language sits left of the copy button.
+            content = content.child(text(
+                UiRect::new(
+                    (bounds.right - 36.0 - 120.0).max(bounds.left),
+                    bounds.top + 6.0,
+                    (bounds.right - 36.0).max(bounds.left),
+                    bounds.top + 28.0,
+                ),
+                language.clone(),
+                theme::mono_right(theme::c().text_dim, theme::SMALL),
+            ));
+        }
+        overlays.push(copy_button(bounds, node, binding));
+    }
+    content
+}
+
+/// The button that copies a code block, drawn above the paragraph tiles.
+fn copy_button(
+    bounds: UiRect,
+    node: crate::features::markdown::model::NodeId,
+    binding: &Binding,
+) -> Element {
+    let copy = binding.clone();
+    let copied = recently_copied(node);
+    let button = UiRect::new(
+        (bounds.right - 30.0).max(bounds.left),
+        bounds.top + 6.0,
+        bounds.right - 8.0,
+        bounds.top + 28.0,
+    );
+    let glyph = theme::c().text_soft;
+    let (mx, my) = (
+        (button.left + button.right) * 0.5,
+        (button.top + button.bottom) * 0.5,
+    );
+    let mut icon = Vec::new();
+    if copied {
+        let point = |dx: f32, dy: f32| Point::new(mx + dx, my + dy);
+        icon.push(path(
+            button,
+            UiPath::new([
+                UiPathCommand::MoveTo(point(-4.5, 0.0)),
+                UiPathCommand::LineTo(point(-1.5, 3.5)),
+                UiPathCommand::LineTo(point(4.5, -3.5)),
+            ]),
+            PathStyle {
+                fill: None,
+                fill_alpha: 0,
+                stroke: Some(Stroke::new(glyph, 1.6, 255)),
+            },
+        ));
+    } else {
+        // Two overlapping outlined squares on whole pixels, centered as one glyph.
+        let square = |left: f32, top: f32, fill: lgui::prelude::Color| {
+            panel(
+                UiRect::new(left, top, left + 8.0, top + 9.0),
+                VisualStyle::filled(fill)
+                    .radius(2.0)
+                    .stroked(Stroke::new(glyph, 1.4, 255)),
+            )
+        };
+        icon.push(square(mx - 2.0, my - 6.0, theme::c().surface));
+        icon.push(square(mx - 5.0, my - 3.0, theme::c().surface));
+    }
+    Element::new(move |cx| {
+        let flags = cx.context.interaction_flags(&cx.id);
+        let fill = if flags.pressed || flags.hovered {
+            theme::c().active_line
+        } else {
+            theme::c().surface
+        };
+        UiElement::panel(cx.id.clone(), button, VisualStyle::filled(fill).radius(6.0))
+            .semantics(Semantics::new(SemanticRole::Button).name("Copy code"))
+            .children(cx.children)
+    })
+    .event_policy(EventPolicy {
+        focus: false,
+        ..EventPolicy::INTERACTIVE
+    })
+    .cursor(CursorIcon::Pointer)
+    .children(icon)
+    .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
+    .on_click(move |cx: &mut lgui::core::UiEventContext| {
+        let frame = copy.get();
+        copy.send(ReaderEvent::CopyNode {
+            key: frame.key,
+            node,
+        });
+        cx.stop_propagation();
+    })
+}
+
+/// One table cell: its stripe, header fill and the borders it draws.
+fn paint_table_cell(
+    mut content: Element,
+    frame: &ReaderFrame,
+    rect: UiRect,
+    decoration: &Decoration,
+) -> Element {
+    let Decoration::TableCell {
+        node,
+        rect: bounds,
+        header,
+        stripe,
+        first_column,
+        ..
+    } = decoration
+    else {
+        return content;
+    };
+    let mut bounds = translated(*bounds, rect, frame.viewport.top);
+    let offset = frame
+        .layout
+        .node_scroll_container(*node)
+        .and_then(|node| frame.horizontal.get(&node).copied())
+        .unwrap_or(0.0);
+    bounds.left -= offset;
+    bounds.right -= offset;
+    if bounds.bottom > rect.top && bounds.top < rect.bottom {
+        if *stripe {
+            content = content.child(panel(
+                bounds,
+                VisualStyle::filled(theme::c().active_line).alpha(80),
+            ));
+        }
+        if *header {
+            content = content
+                .child(panel(bounds, VisualStyle::filled(theme::c().active_line)))
+                // Cells draw their right and bottom edges; the table's
+                // top edge belongs to the header row.
+                .child(panel(
+                    UiRect::new(bounds.left, bounds.top, bounds.right, bounds.top + 1.0),
+                    VisualStyle::filled(theme::c().border),
+                ));
+        }
+        if *first_column {
+            content = content.child(panel(
+                UiRect::new(bounds.left, bounds.top, bounds.left + 1.0, bounds.bottom),
+                VisualStyle::filled(theme::c().border),
+            ));
+        }
+        content = content
+            .child(panel(
+                UiRect::new(bounds.right - 1.0, bounds.top, bounds.right, bounds.bottom),
+                VisualStyle::filled(theme::c().border),
+            ))
+            .child(panel(
+                UiRect::new(
+                    bounds.left,
+                    bounds.bottom - 1.0,
+                    bounds.right,
+                    bounds.bottom,
+                ),
+                VisualStyle::filled(theme::c().border),
+            ));
+    }
+    content
+}
+
+/// The selected span as one translucent block per line.
+fn paint_selection(mut content: Element, frame: &ReaderFrame, rect: UiRect) -> Element {
     if frame.geometry_key == frame.key
         && let Some(selected) = frame
             .selection
@@ -549,6 +626,16 @@ pub fn render_in(
             }
         }
     }
+    content
+}
+
+/// The visible paragraphs, painted by the host.
+fn paint_paragraphs(
+    mut content: Element,
+    frame: &ReaderFrame,
+    binding: &Binding,
+    rect: UiRect,
+) -> Element {
     for index in frame
         .viewport
         .visible(&frame.layout, frame.layout.style.line_height * 2.0)
@@ -572,14 +659,58 @@ pub fn render_in(
                     + value.viewport_width,
                 rect.top + value.y + value.summary.height - frame.viewport.top,
             );
-            content = content.child((binding.paint)(&frame, paragraph, bounds, rect));
+            content = content.child((binding.paint)(frame, paragraph, bounds, rect));
         }
     }
-    for overlay in overlays {
-        content = content.child(overlay);
+    content
+}
+
+/// One box per visual line of the glyphs from `from` up to byte `end`; a run
+/// that wraps would otherwise get a single union box covering everything
+/// between the lines.
+fn run_line_boxes(
+    geometry: &ParagraphGeometry,
+    from: usize,
+    end: usize,
+    bands: &[(f32, f32)],
+    (left, top): (f32, f32),
+) -> Vec<Option<UiRect>> {
+    let mut lines: Vec<Option<UiRect>> = vec![None; bands.len()];
+    for glyph in geometry.glyphs[from..]
+        .iter()
+        .take_while(|glyph| glyph.bytes.start < end)
+    {
+        let Some(band) = band_of(bands, glyph.rect) else {
+            continue;
+        };
+        let b = glyph.rect;
+        let slot = &mut lines[band];
+        *slot = Some(match *slot {
+            Some(old) => UiRect::new(
+                old.left.min(left + b.left),
+                old.top,
+                old.right.max(left + b.right),
+                old.bottom,
+            ),
+            None => UiRect::new(
+                left + b.left,
+                top + bands[band].0,
+                left + b.right,
+                top + bands[band].1,
+            ),
+        });
     }
-    // Semantic text uses the same visible glyph bounds as hit testing. These
-    // transparent nodes do not shape or paint text a second time.
+    lines
+}
+
+/// Semantic text uses the same visible glyph bounds as hit testing. These
+/// transparent nodes do not shape or paint text a second time.
+fn paint_semantics(
+    mut content: Element,
+    frame: &ReaderFrame,
+    rect: UiRect,
+    semantic_scope: &str,
+) -> Element {
     if frame.geometry_key == frame.key {
         for geometry in frame.geometry.iter() {
             let Some(paragraph) = frame.layout.paragraphs.get(geometry.paragraph) else {
@@ -601,9 +732,6 @@ pub fn render_in(
                     let from = geometry
                         .glyphs
                         .partition_point(|glyph| glyph.bytes.end <= start);
-                    // A run that wraps gets one box per visual line; a single
-                    // union box would cover everything between the lines.
-                    let mut lines: Vec<Option<UiRect>> = vec![None; bands.len()];
                     let left = rect.left + paragraph.x
                         - frame
                             .layout
@@ -611,30 +739,7 @@ pub fn render_in(
                             .and_then(|node| frame.horizontal.get(&node).copied())
                             .unwrap_or(0.0);
                     let top = rect.top + paragraph.y - frame.viewport.top;
-                    for glyph in geometry.glyphs[from..]
-                        .iter()
-                        .take_while(|glyph| glyph.bytes.start < end)
-                    {
-                        let Some(band) = band_of(&bands, glyph.rect) else {
-                            continue;
-                        };
-                        let b = glyph.rect;
-                        let slot = &mut lines[band];
-                        *slot = Some(match *slot {
-                            Some(old) => UiRect::new(
-                                old.left.min(left + b.left),
-                                old.top,
-                                old.right.max(left + b.right),
-                                old.bottom,
-                            ),
-                            None => UiRect::new(
-                                left + b.left,
-                                top + bands[band].0,
-                                left + b.right,
-                                top + bands[band].1,
-                            ),
-                        });
-                    }
+                    let lines = run_line_boxes(geometry, from, end, &bands, (left, top));
                     let linked = link
                         .and_then(|node| frame.document.node(node))
                         .and_then(|node| match &node.kind {
@@ -679,6 +784,18 @@ pub fn render_in(
             }
         }
     }
+    content
+}
+
+/// Horizontal scrolling of wide blocks, with their scrollbars pushed to `scrollbars`.
+fn paint_horizontal(
+    mut content: Element,
+    horizontal_scrollbars: &mut Vec<Element>,
+    frame: &ReaderFrame,
+    rect: UiRect,
+    binding: &Binding,
+    focus: &UiFocusHandle,
+) -> Element {
     for block in &frame.layout.horizontal {
         let max = frame.layout.max_scroll(block.node);
         if max <= 0.0 {
@@ -749,6 +866,17 @@ pub fn render_in(
             );
         }
     }
+    content
+}
+
+/// The pane's vertical scrollbar, when the document is taller than the view.
+fn vertical_scrollbar(
+    frame: &ReaderFrame,
+    area: UiRect,
+    binding: &Binding,
+    focus: &UiFocusHandle,
+) -> Option<Element> {
+    let mut scrollbar_layer = None;
     if frame.layout.height > frame.viewport.height {
         let max = (frame.layout.height - frame.viewport.height).max(1.0);
         let track = UiRect::new(
@@ -769,23 +897,16 @@ pub fn render_in(
             focus.clone(),
         ));
     }
-    root = root.child(content);
-    for scrollbar in horizontal_scrollbars {
-        root = root.child(scrollbar);
-    }
-    if let Some(layer) = scrollbar_layer {
-        root = root.child(layer);
-    }
-    if frame.scrollbar_drag.is_some() {
-        // Default cursors inherit from ancestors in lgui. A passive foreground
-        // surface keeps the arrow while dragging across text or links, without
-        // replacing the captured scrollbar's event target.
-        root = root.child(
-            panel(area, VisualStyle::default())
-                .key("markdown-scrollbar-cursor")
-                .cursor(CursorIcon::Default),
-        );
-    }
+    scrollbar_layer
+}
+
+/// Pointer, drag and wheel handling of the reading column.
+fn reader_pointer(
+    mut root: Element,
+    rect: UiRect,
+    binding: &Binding,
+    focus: &UiFocusHandle,
+) -> Element {
     let down = binding.clone();
     let down_focus = focus.clone();
     root = root.on_pointer_down_with_button(move |cx, pointer, button| {
@@ -841,6 +962,11 @@ pub fn render_in(
         });
         cx.stop_propagation();
     });
+    root
+}
+
+/// Keyboard handling: copy, select all, link focus, scrolling and caret moves.
+fn reader_keys(mut root: Element, binding: &Binding) -> Element {
     let keyboard = binding.clone();
     root = root.on_key_down(move |cx, event| {
         if event.state != KeyState::Down {
@@ -912,11 +1038,64 @@ pub fn render_in(
             cx.stop_propagation();
         }
     });
-    // Reading input and composition are intercepted above, never sent to text edits.
-    let focused = binding.clone();
-    root = root.on_focus(move |_| focused.send(ReaderEvent::Focus(true)));
-    root.on_blur(move |_| binding.send(ReaderEvent::Focus(false)))
+    root
 }
+
+/// Where the thumb is drawn: full width on a vertical bar; a slim strip at
+/// the lower edge of a horizontal one, whose track keeps its full height for grabbing.
+fn thumb_rect(vertical: bool, track: UiRect, thumb_start: f32, thumb: f32) -> UiRect {
+    if vertical {
+        UiRect::new(
+            track.left + scrollbar::INSET,
+            thumb_start,
+            track.right - scrollbar::INSET,
+            thumb_start + thumb,
+        )
+    } else {
+        // A code block's bar is slim: the track under it keeps its full height
+        // for grabbing, but only a thin thumb is drawn at its lower edge.
+        UiRect::new(
+            thumb_start,
+            track.bottom - scrollbar::INSET - scrollbar::SLIM_THICKNESS,
+            thumb_start + thumb,
+            track.bottom - scrollbar::INSET,
+        )
+    }
+}
+
+/// Drag and release handling shared by a scrollbar's track and thumb.
+fn scrollbar_gestures(
+    element: Element,
+    axis: crate::features::markdown::reader::ScrollAxis,
+    vertical: bool,
+    start: f32,
+    travel: f32,
+    (drag, up): (Binding, Binding),
+) -> Element {
+    element
+        .on_pointer_drag(move |cx, pointer| {
+            let along = if vertical {
+                pointer.point.y
+            } else {
+                pointer.point.x
+            };
+            drag.send(ReaderEvent::ScrollbarDrag {
+                key: drag.get().key,
+                axis,
+                position: along - start,
+                travel,
+            });
+            cx.stop_propagation();
+        })
+        .on_pointer_up(move |cx, _| {
+            up.send(ReaderEvent::ScrollbarUp {
+                key: up.get().key,
+                axis,
+            });
+            cx.stop_propagation();
+        })
+}
+
 /// Each scrollbar has stable keyed identity and view-owned gesture state.
 /// Raster-window publications may replace every paragraph while it is held.
 #[allow(clippy::too_many_arguments)]
@@ -973,40 +1152,9 @@ fn axis_scrollbar(
                 position: Some(position),
             });
             cx.stop_propagation();
-        })
-        .on_pointer_drag(move |cx, pointer| {
-            drag.send(ReaderEvent::ScrollbarDrag {
-                key: drag.get().key,
-                axis,
-                position: pick(pointer.point.x, pointer.point.y) - start,
-                travel,
-            });
-            cx.stop_propagation();
-        })
-        .on_pointer_up(move |cx, _| {
-            up.send(ReaderEvent::ScrollbarUp {
-                key: up.get().key,
-                axis,
-            });
-            cx.stop_propagation();
         });
-    let rect = if vertical {
-        UiRect::new(
-            track.left + scrollbar::INSET,
-            thumb_start,
-            track.right - scrollbar::INSET,
-            thumb_start + thumb,
-        )
-    } else {
-        // A code block's bar is slim: the track under it keeps its full height
-        // for grabbing, but only a thin thumb is drawn at its lower edge.
-        UiRect::new(
-            thumb_start,
-            track.bottom - scrollbar::INSET - scrollbar::SLIM_THICKNESS,
-            thumb_start + thumb,
-            track.bottom - scrollbar::INSET,
-        )
-    };
+    let track_hit = scrollbar_gestures(track_hit, axis, vertical, start, travel, (drag, up));
+    let rect = thumb_rect(vertical, track, thumb_start, thumb);
     let (down, drag, up) = (binding.clone(), binding.clone(), binding);
     let thumb_element = if vertical {
         scrollbar::thumb(rect)
@@ -1033,23 +1181,8 @@ fn axis_scrollbar(
                 position: None,
             });
             cx.stop_propagation();
-        })
-        .on_pointer_drag(move |cx, pointer| {
-            drag.send(ReaderEvent::ScrollbarDrag {
-                key: drag.get().key,
-                axis,
-                position: pick(pointer.point.x, pointer.point.y) - start,
-                travel,
-            });
-            cx.stop_propagation();
-        })
-        .on_pointer_up(move |cx, _| {
-            up.send(ReaderEvent::ScrollbarUp {
-                key: up.get().key,
-                axis,
-            });
-            cx.stop_propagation();
         });
+    let thumb_hit = scrollbar_gestures(thumb_hit, axis, vertical, start, travel, (drag, up));
     let key = match axis {
         ScrollAxis::Vertical => "markdown-vertical-scrollbar".to_owned(),
         ScrollAxis::Horizontal(node) => format!("markdown-horizontal-scrollbar-{}", node.0),

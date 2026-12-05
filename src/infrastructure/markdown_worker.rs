@@ -292,50 +292,7 @@ impl Worker {
         queue
             .last_started
             .retain(|id, _| live_documents.contains(id));
-        let now = Instant::now();
-        for demand in demands {
-            if demand.source.len() > demand.key.limits.source_bytes {
-                queue
-                    .failures
-                    .insert(demand.key, failed(ParseStop::SourceBudget));
-                continue;
-            }
-            if queue.ready.contains_key(&demand.key)
-                || queue.failures.contains_key(&demand.key)
-                || queue
-                    .running
-                    .as_ref()
-                    .is_some_and(|(key, _)| *key == demand.key)
-                || queue.pending.iter().any(|job| job.key == demand.key)
-            {
-                continue;
-            }
-            if queue.pending.len() >= 64
-                || queue.pending_bytes.saturating_add(demand.source.capacity()) > 8 * 1024 * 1024
-            {
-                queue
-                    .failures
-                    .insert(demand.key, failed(ParseStop::RetainedBudget));
-                continue;
-            }
-            let first = first_waiting
-                .get(&demand.key.family())
-                .copied()
-                .unwrap_or(now);
-            let not_before = if queue.last_started.contains_key(&demand.key.family()) {
-                (now + Duration::from_millis(80)).min(first + Duration::from_millis(250))
-            } else {
-                now
-            };
-            queue.pending_bytes += demand.source.capacity();
-            queue.pending.push_back(Job {
-                key: demand.key,
-                source: demand.source,
-                active: demand.active,
-                first_waiting: first,
-                not_before,
-            });
-        }
+        queue_new_demands(&mut queue, demands, &first_waiting);
         queue
             .pending
             .make_contiguous()
@@ -386,33 +343,132 @@ impl Worker {
     }
 }
 
+/// Queues the demands that are neither ready, failed, running nor pending, within the
+/// pending budget.
+fn queue_new_demands(
+    queue: &mut Queue,
+    demands: Vec<Demand>,
+    first_waiting: &HashMap<SourceFamily, Instant>,
+) {
+    let now = Instant::now();
+    for demand in demands {
+        if demand.source.len() > demand.key.limits.source_bytes {
+            queue
+                .failures
+                .insert(demand.key, failed(ParseStop::SourceBudget));
+            continue;
+        }
+        if queue.ready.contains_key(&demand.key)
+            || queue.failures.contains_key(&demand.key)
+            || queue
+                .running
+                .as_ref()
+                .is_some_and(|(key, _)| *key == demand.key)
+            || queue.pending.iter().any(|job| job.key == demand.key)
+        {
+            continue;
+        }
+        if queue.pending.len() >= 64
+            || queue.pending_bytes.saturating_add(demand.source.capacity()) > 8 * 1024 * 1024
+        {
+            queue
+                .failures
+                .insert(demand.key, failed(ParseStop::RetainedBudget));
+            continue;
+        }
+        let first = first_waiting
+            .get(&demand.key.family())
+            .copied()
+            .unwrap_or(now);
+        let not_before = if queue.last_started.contains_key(&demand.key.family()) {
+            (now + Duration::from_millis(80)).min(first + Duration::from_millis(250))
+        } else {
+            now
+        };
+        queue.pending_bytes += demand.source.capacity();
+        queue.pending.push_back(Job {
+            key: demand.key,
+            source: demand.source,
+            active: demand.active,
+            first_waiting: first,
+            not_before,
+        });
+    }
+}
+
+/// Waits for a job whose time has come and marks it running. `None` once the
+/// worker is shut down.
+fn next_job(shared: &Shared) -> Option<(Job, Arc<AtomicBool>)> {
+    let mut queue = shared.queue.lock().unwrap();
+    loop {
+        if !shared.alive.load(Ordering::Acquire) {
+            return None;
+        }
+        let now = Instant::now();
+        if let Some(index) = queue.pending.iter().position(|job| job.not_before <= now) {
+            let job = queue.pending.remove(index).unwrap();
+            queue.pending_bytes = queue.pending_bytes.saturating_sub(job.source.capacity());
+            let cancel = Arc::new(AtomicBool::new(false));
+            queue.running = Some((job.key, cancel.clone()));
+            queue.last_started.insert(job.key.family(), now);
+            return Some((job, cancel));
+        }
+        queue = if let Some(next) = queue.pending.iter().map(|job| job.not_before).min() {
+            shared
+                .wake
+                .wait_timeout(queue, next.saturating_duration_since(now))
+                .unwrap()
+                .0
+        } else {
+            shared.wake.wait(queue).unwrap()
+        };
+    }
+}
+
+/// Reserves `bytes` for a parse, evicting the least recently used results until it fits.
+/// Cache evictions only free the budget when the last frame releases its
+/// immutable result, so a retained old frame cannot hide memory from the ledger.
+fn reserve_parse_budget(shared: &Shared, bytes: usize) -> Option<BudgetLease> {
+    let mut lease = shared.budget.reserve(CacheKind::Parse, bytes);
+    // Cache evictions only free the budget when the last frame releases its
+    // immutable result. A retained old frame cannot hide memory from the ledger.
+    while lease.is_none() {
+        let retired = {
+            let mut queue = shared.queue.lock().unwrap();
+            let oldest = queue
+                .ready
+                .iter()
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(key, _)| *key);
+            oldest.and_then(|key| {
+                let value = queue.ready.remove(&key);
+                if queue.targets.values().any(|wanted| *wanted == key) {
+                    queue
+                        .failures
+                        .insert(key, failed(ParseStop::RetainedBudget));
+                }
+                value
+            })
+        };
+        if retired.is_none() {
+            break;
+        }
+        if let Some(value) = retired {
+            let key = value.value.key;
+            drop(value);
+            if shared.alive.load(Ordering::Acquire) {
+                (shared.completed)(key);
+            }
+        }
+        lease = shared.budget.reserve(CacheKind::Parse, bytes);
+    }
+    lease
+}
+
 fn run(shared: Arc<Shared>) {
     loop {
-        let (job, cancel) = {
-            let mut queue = shared.queue.lock().unwrap();
-            loop {
-                if !shared.alive.load(Ordering::Acquire) {
-                    return;
-                }
-                let now = Instant::now();
-                if let Some(index) = queue.pending.iter().position(|job| job.not_before <= now) {
-                    let job = queue.pending.remove(index).unwrap();
-                    queue.pending_bytes = queue.pending_bytes.saturating_sub(job.source.capacity());
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    queue.running = Some((job.key, cancel.clone()));
-                    queue.last_started.insert(job.key.family(), now);
-                    break (job, cancel);
-                }
-                queue = if let Some(next) = queue.pending.iter().map(|job| job.not_before).min() {
-                    shared
-                        .wake
-                        .wait_timeout(queue, next.saturating_duration_since(now))
-                        .unwrap()
-                        .0
-                } else {
-                    shared.wake.wait(queue).unwrap()
-                };
-            }
+        let Some((job, cancel)) = next_job(&shared) else {
+            return;
         };
         let parsed = parse_document(
             job.source.clone(),
@@ -430,39 +486,7 @@ fn run(shared: Arc<Shared>) {
             .as_ref()
             .map_or(job.source.capacity(), |document| document.retained_bytes())
             .saturating_add(std::mem::size_of::<Publication>());
-        let mut lease = shared.budget.reserve(CacheKind::Parse, bytes);
-        // Cache evictions only free the budget when the last frame releases its
-        // immutable result. A retained old frame cannot hide memory from the ledger.
-        while lease.is_none() {
-            let retired = {
-                let mut queue = shared.queue.lock().unwrap();
-                let oldest = queue
-                    .ready
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.used)
-                    .map(|(key, _)| *key);
-                oldest.and_then(|key| {
-                    let value = queue.ready.remove(&key);
-                    if queue.targets.values().any(|wanted| *wanted == key) {
-                        queue
-                            .failures
-                            .insert(key, failed(ParseStop::RetainedBudget));
-                    }
-                    value
-                })
-            };
-            if retired.is_none() {
-                break;
-            }
-            if let Some(value) = retired {
-                let key = value.value.key;
-                drop(value);
-                if shared.alive.load(Ordering::Acquire) {
-                    (shared.completed)(key);
-                }
-            }
-            lease = shared.budget.reserve(CacheKind::Parse, bytes);
-        }
+        let lease = reserve_parse_budget(&shared, bytes);
         let mut queue = shared.queue.lock().unwrap();
         queue.running = None;
         let current = shared.alive.load(Ordering::Acquire)

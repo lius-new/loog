@@ -245,27 +245,14 @@ impl MarkdownService {
             Status::Pending => return Ok(None),
             Status::Failed(error) => return Err(error),
         };
-        let mut viewport = result.viewport;
-        viewport.restore(
-            &result.layout,
-            ReadingAnchor {
-                source: SourceByte(position.source_byte),
-                fraction: position.block_fraction,
-            },
-        );
-        let reader = ReaderFrame {
-            scrollbar_drag,
-            key: result.frame,
-            document: result.layout.document.clone(),
-            layout: result.layout.clone(),
-            viewport,
+        let reader = reader_frame(
+            &result,
+            position,
             selection,
-            geometry: super::markdown_render::geometry_for(&result, viewport, &horizontal),
-            geometry_key: result.frame,
-            horizontal,
             focused,
-            extend_selection: false,
-        };
+            horizontal,
+            scrollbar_drag,
+        );
         let paint = result.clone();
         let images = result.clone();
         Ok(Some(Frame {
@@ -279,7 +266,7 @@ impl MarkdownService {
         }))
     }
     fn card_event(&self, owner: u64, identity: &Arc<[u64]>, event: ReaderEvent) -> Effect {
-        let mut effect = Effect::default();
+        let effect = Effect::default();
         let result = self.render.latest(Consumer::Card(owner));
         let app = self.context.get();
         let mut cards = self.cards.lock().unwrap();
@@ -329,31 +316,14 @@ impl MarkdownService {
         let Some(event) = event.on_frame(result.frame) else {
             return effect;
         };
-        let mut viewport = result.viewport;
-        viewport.restore(
-            &result.layout,
-            ReadingAnchor {
-                source: SourceByte(card.position.source_byte),
-                fraction: card.position.block_fraction,
-            },
+        let frame = reader_frame(
+            &result,
+            card.position,
+            card.interaction.selection,
+            card.focused,
+            card.interaction.horizontal.clone(),
+            card.interaction.scrollbar.map(|drag| drag.axis),
         );
-        let frame = ReaderFrame {
-            scrollbar_drag: card.interaction.scrollbar.map(|drag| drag.axis),
-            key: result.frame,
-            document: result.layout.document.clone(),
-            layout: result.layout.clone(),
-            viewport,
-            selection: card.interaction.selection,
-            geometry: super::markdown_render::geometry_for(
-                &result,
-                viewport,
-                &card.interaction.horizontal,
-            ),
-            geometry_key: result.frame,
-            horizontal: card.interaction.horizontal.clone(),
-            focused: card.focused,
-            extend_selection: false,
-        };
         let (viewport, output) =
             crate::features::markdown::reader::reduce(&mut card.interaction, &frame, event);
         if let Some(focused) = output.focus {
@@ -364,35 +334,7 @@ impl MarkdownService {
             source_byte: anchor.source.0,
             block_fraction: anchor.fraction,
         };
-        effect.selection_changed = output.selection_changed;
-        effect.selected = card
-            .interaction
-            .selection
-            .and_then(|selection| selection.copy(&result.layout.document, result.frame.parse))
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        effect.copy = output.copy;
-        effect.link = output
-            .link
-            .and_then(|id| match &result.layout.document.nodes[id.0].kind {
-                NodeKind::Link { destination, .. } => Some(destination.clone()),
-                _ => None,
-            });
-        if card.extension.is_some() {
-            if let Some(fragment) = effect.link.as_ref().and_then(|link| link.strip_prefix('#')) {
-                if let Some((_, node)) =
-                    crate::features::markdown::resources::headings(&result.layout.document)
-                        .iter()
-                        .find(|(slug, _)| slug == fragment)
-                {
-                    card.position = ReaderPosition {
-                        source_byte: result.layout.document.nodes[node.0].source.start.0,
-                        block_fraction: 0.0,
-                    };
-                    effect.link = None;
-                }
-            }
-        }
+        let effect = card_effect(card, &result, output);
         drop(cards);
         self.notify.send(());
         effect
@@ -588,4 +530,76 @@ impl MarkdownService {
             });
         }
     }
+}
+
+/// The reader's view of a rendered card at its reading position.
+fn reader_frame(
+    result: &super::markdown_render::Rendered,
+    position: ReaderPosition,
+    selection: Option<crate::features::markdown::reader::LogicalSelection>,
+    focused: bool,
+    horizontal: std::collections::HashMap<NodeId, f32>,
+    scrollbar_drag: Option<crate::features::markdown::reader::ScrollAxis>,
+) -> ReaderFrame {
+    let mut viewport = result.viewport;
+    viewport.restore(
+        &result.layout,
+        ReadingAnchor {
+            source: SourceByte(position.source_byte),
+            fraction: position.block_fraction,
+        },
+    );
+    ReaderFrame {
+        scrollbar_drag,
+        key: result.frame,
+        document: result.layout.document.clone(),
+        layout: result.layout.clone(),
+        viewport,
+        selection,
+        geometry: super::markdown_render::geometry_for(result, viewport, &horizontal),
+        geometry_key: result.frame,
+        horizontal,
+        focused,
+        extend_selection: false,
+    }
+}
+
+/// What the host should do after `output`: the selection, a copy, or a link. An
+/// extension's own heading links scroll the card instead.
+fn card_effect(
+    card: &mut Card,
+    result: &super::markdown_render::Rendered,
+    output: crate::features::markdown::reader::Effects,
+) -> Effect {
+    let mut effect = Effect::default();
+    effect.selection_changed = output.selection_changed;
+    effect.selected = card
+        .interaction
+        .selection
+        .and_then(|selection| selection.copy(&result.layout.document, result.frame.parse))
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    effect.copy = output.copy;
+    effect.link = output
+        .link
+        .and_then(|id| match &result.layout.document.nodes[id.0].kind {
+            NodeKind::Link { destination, .. } => Some(destination.clone()),
+            _ => None,
+        });
+    if card.extension.is_some() {
+        if let Some(fragment) = effect.link.as_ref().and_then(|link| link.strip_prefix('#')) {
+            if let Some((_, node)) =
+                crate::features::markdown::resources::headings(&result.layout.document)
+                    .iter()
+                    .find(|(slug, _)| slug == fragment)
+            {
+                card.position = ReaderPosition {
+                    source_byte: result.layout.document.nodes[node.0].source.start.0,
+                    block_fraction: 0.0,
+                };
+                effect.link = None;
+            }
+        }
+    }
+    effect
 }

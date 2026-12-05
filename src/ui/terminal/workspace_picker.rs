@@ -27,7 +27,7 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
     let dismiss = state.clone();
     let keys = state.clone();
     let keyboard_focus = focus.clone();
-    let mut overlay = Element::new(move |cx| {
+    let overlay = Element::new(move |cx| {
         UiElement::panel(cx.id, viewport, VisualStyle::default())
             .auto_focus()
             .children(cx.children)
@@ -43,43 +43,7 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
     })
     .on_input(|cx, _| cx.stop_propagation())
     .on_key_down(move |cx, event| {
-        match event.key {
-            LogicalKey::Named(NamedKey::Escape) => {
-                keys.ui.update(|ui| ui.terminal_workspace_picker = None)
-            }
-            LogicalKey::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => {
-                let count = keys.get().workspace_roots.len();
-                keys.ui.update(|ui| {
-                    if let Some(picker) = &mut ui.terminal_workspace_picker {
-                        picker.selected = if event.key == LogicalKey::Named(NamedKey::ArrowUp) {
-                            picker.selected.saturating_sub(1)
-                        } else {
-                            picker
-                                .selected
-                                .saturating_add(1)
-                                .min(count.saturating_sub(1))
-                        };
-                        picker.scroll = picker
-                            .scroll
-                            .min(picker.selected)
-                            .max(picker.selected.saturating_sub(visible - 1));
-                    }
-                });
-            }
-            LogicalKey::Named(NamedKey::Enter) => {
-                let frame = keys.get();
-                if let Some(root) = frame
-                    .ui
-                    .terminal_workspace_picker
-                    .as_ref()
-                    .and_then(|picker| frame.workspace_roots.get(picker.selected))
-                    && keys.run(Command::ChooseWorkspace(root.clone())).applied
-                {
-                    keyboard_focus.focus();
-                }
-            }
-            _ => {}
-        }
+        picker_key(&keys, &event.key, visible, &keyboard_focus);
         cx.prevent_default();
         cx.stop_propagation();
     });
@@ -116,41 +80,91 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
     for (index, root) in roots.iter().enumerate().skip(scroll).take(visible) {
         let row_top = top + HEADER + (index - scroll) as f32 * ROW;
         let row = UiRect::new(left + 8.0, row_top, card.right - 8.0, row_top + ROW);
-        let choose = state.clone();
-        let chosen = root.clone();
-        let row_focus = focus.clone();
-        let label = crate::ui::display_path(root);
         let selected = index == picker.selected;
-        surface = surface.child(
-            Element::new(move |cx| {
-                let hovered = cx.context.interaction_flags(&cx.id).hovered;
-                UiElement::panel(
-                    cx.id,
-                    row,
-                    if hovered || selected {
-                        VisualStyle::filled(theme::c().selection).radius(3.0)
-                    } else {
-                        VisualStyle::default()
-                    },
-                )
-                .children(cx.children)
-            })
-            .key(format!("terminal-workspace-{index}"))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
-            .on_click(move || {
-                if choose.run(Command::ChooseWorkspace(chosen.clone())).applied {
-                    row_focus.focus();
-                }
-            })
-            .child(text(
-                UiRect::new(row.left + 8.0, row.top, row.right - 8.0, row.bottom),
-                ellipsize(&label, (row.width() - 16.0).max(0.0), theme::SMALL, 400),
-                theme::mono(theme::c().text, theme::SMALL),
-            )),
-        );
+        surface = surface.child(workspace_row(row, index, root, selected, &state, &focus));
     }
-    overlay = overlay.child(surface);
-    overlay
+    overlay.child(surface)
+}
+
+/// Escape closes, arrows move the selection, Enter chooses it.
+fn picker_key(keys: &Binding, key: &LogicalKey, visible: usize, keyboard_focus: &UiFocusHandle) {
+    match key {
+        LogicalKey::Named(NamedKey::Escape) => {
+            keys.ui.update(|ui| ui.terminal_workspace_picker = None)
+        }
+        LogicalKey::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => {
+            let count = keys.get().workspace_roots.len();
+            keys.ui.update(|ui| {
+                if let Some(picker) = &mut ui.terminal_workspace_picker {
+                    picker.selected = if *key == LogicalKey::Named(NamedKey::ArrowUp) {
+                        picker.selected.saturating_sub(1)
+                    } else {
+                        picker
+                            .selected
+                            .saturating_add(1)
+                            .min(count.saturating_sub(1))
+                    };
+                    picker.scroll = picker
+                        .scroll
+                        .min(picker.selected)
+                        .max(picker.selected.saturating_sub(visible - 1));
+                }
+            });
+        }
+        LogicalKey::Named(NamedKey::Enter) => {
+            let frame = keys.get();
+            if let Some(root) = frame
+                .ui
+                .terminal_workspace_picker
+                .as_ref()
+                .and_then(|picker| frame.workspace_roots.get(picker.selected))
+                && keys.run(Command::ChooseWorkspace(root.clone())).applied
+            {
+                keyboard_focus.focus();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One workspace root in the picker list.
+fn workspace_row(
+    row: UiRect,
+    index: usize,
+    root: &std::path::PathBuf,
+    selected: bool,
+    state: &Binding,
+    focus: &UiFocusHandle,
+) -> Element {
+    let choose = state.clone();
+    let chosen = root.clone();
+    let row_focus = focus.clone();
+    let label = crate::ui::display_path(root);
+    Element::new(move |cx| {
+        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+        UiElement::panel(
+            cx.id,
+            row,
+            if hovered || selected {
+                VisualStyle::filled(theme::c().selection).radius(3.0)
+            } else {
+                VisualStyle::default()
+            },
+        )
+        .children(cx.children)
+    })
+    .key(format!("terminal-workspace-{index}"))
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(CursorIcon::Pointer)
+    .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
+    .on_click(move || {
+        if choose.run(Command::ChooseWorkspace(chosen.clone())).applied {
+            row_focus.focus();
+        }
+    })
+    .child(text(
+        UiRect::new(row.left + 8.0, row.top, row.right - 8.0, row.bottom),
+        ellipsize(&label, (row.width() - 16.0).max(0.0), theme::SMALL, 400),
+        theme::mono(theme::c().text, theme::SMALL),
+    ))
 }

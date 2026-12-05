@@ -134,6 +134,29 @@ pub(crate) fn render_document(
     )
 }
 
+/// What the painters of one side-by-side view read.
+struct Paint<'a> {
+    rect: UiRect,
+    layout: &'a Layout<'a>,
+    scroll_x: f32,
+    columns: Columns,
+    offsets: [f32; 2],
+    git: Option<&'a GitBinding>,
+    controls: &'a Option<ChangeControls<'a>>,
+    focus_row: f32,
+    locked: Option<usize>,
+}
+
+/// The layers the change pass builds up: ribbons, controls, hit targets and
+/// markers for empty sides, plus the block under the pointer.
+struct Overlays {
+    bridges: Element,
+    actions_layer: Element,
+    targets: Vec<Element>,
+    anchors: Element,
+    preview: Option<usize>,
+}
+
 fn paint(
     rect: UiRect,
     layout: &Layout<'_>,
@@ -151,25 +174,35 @@ fn paint(
     let focus_row = (scroll_y / row_h())
         .clamp(0.0, (layout.shared_rows as f32 - viewport_rows).max(0.0))
         + viewport_rows / 3.0;
-    let mut bridges = clip(columns.bridge, 0.0, 0.0);
-    let bridge = columns.bridge;
-    let mut actions_layer = Element::new(move |cx| {
-        UiElement::clip(cx.id, bridge, 0.0, 0.0)
-            .hit_rect(UiRect::new(0.0, 0.0, 0.0, 0.0))
-            .children(cx.children)
-    });
-    let selection = git
-        .map(|commands| commands.get().ui.commit_selection)
-        .unwrap_or_default();
-    let mut targets = Vec::new();
-    let mut anchors = clip(rect, 0.0, 0.0);
-    let mut preview = None;
     let locked = controls.as_ref().and_then(|controls| {
         let locked = controls.interaction.locked.as_ref()?;
         locked
             .is_in(controls.interaction.view, controls.document)
             .then_some(locked.block)
     });
+    let ctx = Paint {
+        rect,
+        layout,
+        scroll_x,
+        columns,
+        offsets,
+        git,
+        controls: &controls,
+        focus_row,
+        locked,
+    };
+    let bridge = columns.bridge;
+    let mut overlays = Overlays {
+        bridges: clip(bridge, 0.0, 0.0),
+        actions_layer: Element::new(move |cx| {
+            UiElement::clip(cx.id, bridge, 0.0, 0.0)
+                .hit_rect(UiRect::new(0.0, 0.0, 0.0, 0.0))
+                .children(cx.children)
+        }),
+        targets: Vec::new(),
+        anchors: clip(rect, 0.0, 0.0),
+        preview: None,
+    };
     let first = layout
         .sections
         .partition_point(|item| (item.end[0] as f32) < offsets[0])
@@ -187,291 +220,21 @@ fn paint(
         if item.closed {
             continue;
         }
-        let projection = item.document.split_projection();
-        let first_change = projection.changes.partition_point(|change| {
-            [DiffSide::Old, DiffSide::New].into_iter().all(|side| {
-                let index = side_index(side);
-                item.body[index] as f32 + projection.position(side, change.end as f32)
-                    < offsets[index]
-            })
-        });
-        for (block_index, change) in projection.changes.iter().enumerate().skip(first_change) {
-            let ends = [DiffSide::Old, DiffSide::New].map(|side| {
-                let index = side_index(side);
-                let top = rect.top
-                    + (item.body[index] as f32 + projection.position(side, change.start as f32)
-                        - offsets[index])
-                        * row_h();
-                let bottom = rect.top
-                    + (item.body[index] as f32 + projection.position(side, change.end as f32)
-                        - offsets[index])
-                        * row_h();
-                (top, bottom)
-            });
-            if ends[0].0.min(ends[1].0) > rect.bottom {
-                break;
-            }
-            if ends[0].1.max(ends[1].1) < rect.top {
-                continue;
-            }
-            let modified = is_modified(item.document, change);
-            let side = if item.document.split_rows[change.start].new_text.is_some() {
-                DiffSide::New
-            } else {
-                DiffSide::Old
-            };
-            let (background, _, border) = change_colors(modified, side);
-            let focused = locked == Some(block_index);
-            // A hit changes both code columns, not only the small control under the pointer.
-            let paint_bounds = UiRect::new(
-                rect.left,
-                (ends[0].0.min(ends[1].0) - 1.0).max(rect.top),
-                rect.right,
-                (ends[0].1.max(ends[1].1) + 1.0).min(rect.bottom),
-            );
-            let mut hover_targets = Vec::new();
-            if let Some(controls) = &controls {
-                let reveal_y = controls.reveal_y(rect, ends, change.start);
-                for (part, area) in change_areas(columns, ends).into_iter().enumerate() {
-                    if area.height() <= 0.0 || area.bottom <= rect.top || area.top >= rect.bottom {
-                        continue;
-                    }
-                    let id = controls.id(block_index, "hit", part);
-                    hover_targets.push(id.clone());
-                    targets.push(
-                        controls
-                            .target(id, area, block_index, reveal_y, focused)
-                            .paint_bounds(paint_bounds),
-                    );
-                }
-            }
-            if let Some(git) = git
-                && let Some(&block) = item.document.blocks.get(block_index)
-            {
-                // Staging is gone: a box right of the revert arrow chooses the block
-                // for the next commit.
-                let chooses = item.document.target == DiffTarget::HeadToWorktree;
-                let actions: &[(BlockAction, &str, &str)] =
-                    if item.document.target == DiffTarget::HeadToIndex {
-                        &[]
-                    } else {
-                        &[(BlockAction::Discard, "←", "Revert change")]
-                    };
-                let slots = actions.len() + usize::from(chooses);
-                let centre = control_centre(
-                    projection,
-                    change,
-                    focus_row - item.shared_body as f32,
-                    ends,
-                    columns.bridge.width(),
-                    slots,
-                );
-                let top = (centre - 10.0).max(rect.top);
-                for (index, &(action, arrow, label)) in actions.iter().enumerate() {
-                    let left = columns.bridge.left
-                        + (columns.bridge.width() - slots as f32 * 22.0) / 2.0
-                        + index as f32 * 22.0;
-                    let button = UiRect::new(left, top, left + 20.0, top + 20.0);
-                    let bordered =
-                        theme::bordered(button, theme::c().surface, theme::c().border, 3.0, 1.0);
-                    let control = if let Some(controls) = &controls {
-                        let id = controls.id(block_index, "action", index);
-                        hover_targets.push(id.clone());
-                        Element::new(move |cx| {
-                            UiElement::panel(id, button, VisualStyle::default())
-                                .children(cx.children)
-                        })
-                        .animation(HOVER_FRAME)
-                        .paint_bounds(paint_bounds.union(button))
-                        .child(bordered)
-                    } else {
-                        bordered
-                    };
-                    let commands = git.clone();
-                    let root = item.document.repository_root.clone();
-                    let file = item.document.path.clone();
-                    let target = item.document.target;
-                    actions_layer = actions_layer.child(
-                        control
-                            .key(format!("diff-block-{}-{block_index}-{index}", item.index))
-                            .semantics(Semantics::new(SemanticRole::Button).name(label))
-                            .event_policy(EventPolicy::INTERACTIVE)
-                            .cursor(CursorIcon::Pointer)
-                            .on_click(move |cx: &mut lgui::core::UiEventContext| {
-                                if action == BlockAction::Discard {
-                                    commands.dispatch(GitCommand::RequestDiscardBlock {
-                                        root: root.clone(),
-                                        path: file.clone(),
-                                        block,
-                                    });
-                                } else {
-                                    commands.dispatch(GitCommand::ApplyBlock {
-                                        root: root.clone(),
-                                        path: file.clone(),
-                                        target,
-                                        block,
-                                        action,
-                                    });
-                                }
-                                cx.stop_propagation();
-                            })
-                            .child(text(
-                                button,
-                                arrow,
-                                theme::mono(theme::c().text_soft, theme::SMALL).centered(),
-                            )),
-                    );
-                }
-                if chooses {
-                    let left = columns.bridge.left
-                        + (columns.bridge.width() - slots as f32 * 22.0) / 2.0
-                        + actions.len() as f32 * 22.0;
-                    let path = item.document.path.clone();
-                    let blocks = item.document.blocks.clone();
-                    let taken = selection.takes_block(&path, false, &block);
-                    let choose_commands = git.clone();
-                    actions_layer = actions_layer.child(crate::ui::diff_editor::block_check(
-                        UiRect::new(left, top, left + 20.0, top + 20.0),
-                        format!("diff-block-{}-{block_index}-choose", item.index),
-                        taken,
-                        move || {
-                            let (path, blocks) = (path.clone(), blocks.clone());
-                            choose_commands.update(move |app| {
-                                app.ui
-                                    .commit_selection
-                                    .toggle_block(path, false, block, &blocks)
-                            });
-                        },
-                    ));
-                }
-            }
-            let hovered = controls.as_ref().is_some_and(|controls| {
-                let cx = controls.context;
-                hover_targets
-                    .iter()
-                    .any(|id| cx.interaction_flags(id).hovered)
-                    && hover_targets
-                        .iter()
-                        .any(|id| cx.animation_value(id, AnimProperty::Hover) > 0.0)
-            });
-            if hovered {
-                preview = Some(block_index);
-            }
-            if hovered || focused {
-                for (index, (top, bottom)) in ends.into_iter().enumerate() {
-                    if top == bottom && top >= rect.top && top <= rect.bottom {
-                        anchors = empty_side_marker(anchors, columns.numbers[index], top, border);
-                    }
-                }
-            }
-            bridges = bridges.child(
-                connector(
-                    columns.bridge,
-                    ends,
-                    emphasize(background, border, hovered, focused),
-                    border,
-                )
-                .key(format!("diff-curve-{}-{block_index}", item.index)),
-            );
-        }
+        overlays = section_changes(overlays, &ctx, item);
     }
+    let Overlays {
+        bridges,
+        actions_layer,
+        targets,
+        anchors,
+        preview,
+    } = overlays;
     let mut out = clip(rect, 0.0, 0.0).child(panel(
         columns.gutter,
         VisualStyle::filled(theme::c().sidebar),
     ));
     for side in [DiffSide::Old, DiffSide::New] {
-        let index = side_index(side);
-        let code = columns.code(side);
-        let mut lines = clip(code, 0.0, 0.0);
-        let mut numbers = clip(columns.numbers[index], 0.0, 0.0);
-        let first = offsets[index].floor() as usize;
-        let last = (offsets[index] + rect.height() / row_h()).ceil() as usize;
-        let start = layout
-            .sections
-            .partition_point(|item| item.end[index] < first);
-        for item in layout.sections.iter().skip(start) {
-            if item.top[index] > last {
-                break;
-            }
-            if item.closed {
-                continue;
-            }
-            let rows = item.document.split_projection().rows(side);
-            if rows.is_empty() && item.document.split_rows.is_empty() {
-                let top = rect.top + (item.body[index] as f32 - offsets[index]) * row_h();
-                let message = layout_message(item);
-                lines = lines.child(text(
-                    UiRect::new(code.left + 12.0, top, code.right - 12.0, top + row_h()),
-                    message,
-                    theme::mono(theme::c().text_dim, theme::SMALL),
-                ));
-            }
-            let from = first.saturating_sub(item.body[index]);
-            let to = (last + 1).saturating_sub(item.body[index]).min(rows.len());
-            for (compact, &shared) in rows.iter().enumerate().take(to).skip(from) {
-                let row = &item.document.split_rows[shared];
-                let top = rect.top
-                    + (item.body[index] as f32 + compact as f32 - offsets[index]) * row_h();
-                let row_rect = UiRect::new(code.left, top, code.right, top + row_h());
-                if let Some(hunk) = &row.hunk {
-                    lines = lines
-                        .child(row_background(row_rect, theme::c().surface))
-                        .child(code_line(
-                            code,
-                            code.left + theme::CODE_PAD,
-                            top,
-                            hunk,
-                            theme::c().text_dim,
-                        ));
-                    continue;
-                }
-                let (value, number) = match side {
-                    DiffSide::Old => (row.old_text.as_deref(), row.old_line),
-                    DiffSide::New => (row.new_text.as_deref(), row.new_line),
-                };
-                let Some(value) = value else {
-                    continue;
-                };
-                let mut number_color = theme::c().text_faint;
-                let color = if row.changed {
-                    let projection = item.document.split_projection();
-                    let block = projection
-                        .changes
-                        .partition_point(|range| range.end <= shared);
-                    let change = &projection.changes[block];
-                    let modified = is_modified(item.document, change);
-                    let (background, foreground, border) = change_colors(modified, side);
-                    let hovered = preview == Some(block);
-                    let focused = locked == Some(block);
-                    let background = emphasize(background, border, hovered, focused);
-                    lines = lines.child(row_background(row_rect, background));
-                    if hovered || focused {
-                        let gutter = columns.numbers[index];
-                        number_color = theme::c().text_bright;
-                        numbers = numbers.child(row_background(
-                            UiRect::new(gutter.left, top, gutter.right, top + row_h()),
-                            mix(theme::c().sidebar, border),
-                        ));
-                    }
-                    foreground
-                } else {
-                    theme::c().text_soft
-                };
-                lines = lines.child(code_line(
-                    code,
-                    code.left + theme::CODE_PAD - scroll_x,
-                    top,
-                    value,
-                    color,
-                ));
-                numbers = numbers.child(line_number(
-                    columns.numbers[index].left,
-                    top,
-                    number,
-                    number_color,
-                ));
-            }
-        }
+        let (lines, numbers) = side_column(&ctx, side, preview);
         out = out.child(lines).child(numbers);
     }
     out = out.child(bridges).child(anchors);
@@ -487,6 +250,398 @@ fn paint(
         out = out.child(clip(rect, 0.0, 0.0).children(targets));
     }
     out.child(actions_layer)
+}
+
+/// Fill and border colours of a change, by whether it modifies or only adds/removes.
+fn block_colors(document: &DiffDocument, change: &std::ops::Range<usize>) -> (Color, Color) {
+    let side = if document.split_rows[change.start].new_text.is_some() {
+        DiffSide::New
+    } else {
+        DiffSide::Old
+    };
+    let (background, _, border) = change_colors(is_modified(document, change), side);
+    (background, border)
+}
+
+/// The band a change's hit targets may paint in, one pixel beyond its ends.
+fn hit_bounds(rect: UiRect, ends: [(f32, f32); 2]) -> UiRect {
+    UiRect::new(
+        rect.left,
+        (ends[0].0.min(ends[1].0) - 1.0).max(rect.top),
+        rect.right,
+        (ends[0].1.max(ends[1].1) + 1.0).min(rect.bottom),
+    )
+}
+
+/// Left edge of a control slot centred in the bridge.
+fn slot_left(columns: Columns, slots: usize, index: usize) -> f32 {
+    columns.bridge.left + (columns.bridge.width() - slots as f32 * 22.0) / 2.0 + index as f32 * 22.0
+}
+
+/// Ribbons, hit targets and controls for each change block of one file.
+/// Where a change starts and ends on each side, in window coordinates.
+fn change_ends(
+    item: &Section<'_>,
+    projection: &Projection,
+    change: &std::ops::Range<usize>,
+    rect: UiRect,
+    offsets: [f32; 2],
+) -> [(f32, f32); 2] {
+    [DiffSide::Old, DiffSide::New].map(|side| {
+        let index = side_index(side);
+        let top = rect.top
+            + (item.body[index] as f32 + projection.position(side, change.start as f32)
+                - offsets[index])
+                * row_h();
+        let bottom = rect.top
+            + (item.body[index] as f32 + projection.position(side, change.end as f32)
+                - offsets[index])
+                * row_h();
+        (top, bottom)
+    })
+}
+
+/// Whether the pointer is over one of the block's targets and its hover has begun.
+fn block_hovered(controls: &Option<ChangeControls<'_>>, hover_targets: &[UiId]) -> bool {
+    controls.as_ref().is_some_and(|controls| {
+        let cx = controls.context;
+        hover_targets
+            .iter()
+            .any(|id| cx.interaction_flags(id).hovered)
+            && hover_targets
+                .iter()
+                .any(|id| cx.animation_value(id, AnimProperty::Hover) > 0.0)
+    })
+}
+
+fn section_changes(overlays: Overlays, ctx: &Paint<'_>, item: &Section<'_>) -> Overlays {
+    let Paint {
+        rect,
+        columns,
+        offsets,
+        git,
+        controls,
+        locked,
+        ..
+    } = *ctx;
+    let Overlays {
+        mut bridges,
+        mut actions_layer,
+        mut targets,
+        mut anchors,
+        mut preview,
+    } = overlays;
+    let projection = item.document.split_projection();
+    let first_change = projection.changes.partition_point(|change| {
+        [DiffSide::Old, DiffSide::New].into_iter().all(|side| {
+            let index = side_index(side);
+            item.body[index] as f32 + projection.position(side, change.end as f32) < offsets[index]
+        })
+    });
+    for (block_index, change) in projection.changes.iter().enumerate().skip(first_change) {
+        let ends = change_ends(item, projection, change, rect, offsets);
+        if ends[0].0.min(ends[1].0) > rect.bottom {
+            break;
+        }
+        if ends[0].1.max(ends[1].1) < rect.top {
+            continue;
+        }
+        let (background, border) = block_colors(item.document, change);
+        let focused = locked == Some(block_index);
+        // A hit changes both code columns, not only the small control under the pointer.
+        let paint_bounds = hit_bounds(rect, ends);
+        let mut hover_targets = Vec::new();
+        if let Some(controls) = &controls {
+            let reveal_y = controls.reveal_y(rect, ends, change.start);
+            for (part, area) in change_areas(columns, ends).into_iter().enumerate() {
+                if area.height() <= 0.0 || area.bottom <= rect.top || area.top >= rect.bottom {
+                    continue;
+                }
+                let id = controls.id(block_index, "hit", part);
+                hover_targets.push(id.clone());
+                targets.push(
+                    controls
+                        .target(id, area, block_index, reveal_y, focused)
+                        .paint_bounds(paint_bounds),
+                );
+            }
+        }
+        if let Some(git) = git {
+            actions_layer = block_controls(
+                actions_layer,
+                &mut hover_targets,
+                &ctx,
+                git,
+                (item, projection, change),
+                (block_index, ends, paint_bounds),
+            );
+        }
+        let hovered = block_hovered(controls, &hover_targets);
+        if hovered {
+            preview = Some(block_index);
+        }
+        if hovered || focused {
+            for (index, (top, bottom)) in ends.into_iter().enumerate() {
+                if top == bottom && top >= rect.top && top <= rect.bottom {
+                    anchors = empty_side_marker(anchors, columns.numbers[index], top, border);
+                }
+            }
+        }
+        bridges = bridges.child(
+            connector(
+                columns.bridge,
+                ends,
+                emphasize(background, border, hovered, focused),
+                border,
+            )
+            .key(format!("diff-curve-{}-{block_index}", item.index)),
+        );
+    }
+    Overlays {
+        bridges,
+        actions_layer,
+        targets,
+        anchors,
+        preview,
+    }
+}
+
+/// The revert arrow and the commit-selection box beside one change block.
+fn block_controls(
+    mut actions_layer: Element,
+    hover_targets: &mut Vec<UiId>,
+    ctx: &Paint<'_>,
+    git: &GitBinding,
+    (item, projection, change): (&Section<'_>, &Projection, &std::ops::Range<usize>),
+    (block_index, ends, paint_bounds): (usize, [(f32, f32); 2], UiRect),
+) -> Element {
+    let Paint {
+        rect,
+        columns,
+        controls,
+        focus_row,
+        ..
+    } = *ctx;
+    if let Some(&block) = item.document.blocks.get(block_index) {
+        // Staging is gone: a box right of the revert arrow chooses the block
+        // for the next commit.
+        let chooses = item.document.target == DiffTarget::HeadToWorktree;
+        let actions: &[(BlockAction, &str, &str)] =
+            if item.document.target == DiffTarget::HeadToIndex {
+                &[]
+            } else {
+                &[(BlockAction::Discard, "←", "Revert change")]
+            };
+        let slots = actions.len() + usize::from(chooses);
+        let centre = control_centre(
+            projection,
+            change,
+            focus_row - item.shared_body as f32,
+            ends,
+            columns.bridge.width(),
+            slots,
+        );
+        let top = (centre - 10.0).max(rect.top);
+        for (index, &(action, arrow, label)) in actions.iter().enumerate() {
+            let left = slot_left(columns, slots, index);
+            let button = UiRect::new(left, top, left + 20.0, top + 20.0);
+            let bordered = theme::bordered(button, theme::c().surface, theme::c().border, 3.0, 1.0);
+            let control = if let Some(controls) = &controls {
+                let id = controls.id(block_index, "action", index);
+                hover_targets.push(id.clone());
+                Element::new(move |cx| {
+                    UiElement::panel(id, button, VisualStyle::default()).children(cx.children)
+                })
+                .animation(HOVER_FRAME)
+                .paint_bounds(paint_bounds.union(button))
+                .child(bordered)
+            } else {
+                bordered
+            };
+            let commands = git.clone();
+            let root = item.document.repository_root.clone();
+            let file = item.document.path.clone();
+            let target = item.document.target;
+            actions_layer = actions_layer.child(
+                control
+                    .key(format!("diff-block-{}-{block_index}-{index}", item.index))
+                    .semantics(Semantics::new(SemanticRole::Button).name(label))
+                    .event_policy(EventPolicy::INTERACTIVE)
+                    .cursor(CursorIcon::Pointer)
+                    .on_click(move |cx: &mut lgui::core::UiEventContext| {
+                        if action == BlockAction::Discard {
+                            commands.dispatch(GitCommand::RequestDiscardBlock {
+                                root: root.clone(),
+                                path: file.clone(),
+                                block,
+                            });
+                        } else {
+                            commands.dispatch(GitCommand::ApplyBlock {
+                                root: root.clone(),
+                                path: file.clone(),
+                                target,
+                                block,
+                                action,
+                            });
+                        }
+                        cx.stop_propagation();
+                    })
+                    .child(text(
+                        button,
+                        arrow,
+                        theme::mono(theme::c().text_soft, theme::SMALL).centered(),
+                    )),
+            );
+        }
+        if chooses {
+            let left = slot_left(columns, slots, actions.len());
+            actions_layer = actions_layer.child(choose_box(
+                git,
+                item,
+                (block, block_index),
+                UiRect::new(left, top, left + 20.0, top + 20.0),
+            ));
+        }
+    }
+    actions_layer
+}
+
+/// The box right of the revert arrow: whether the block is chosen for the next commit.
+fn choose_box(
+    git: &GitBinding,
+    item: &Section<'_>,
+    (block, block_index): (crate::features::git::diff_document::ChangeBlock, usize),
+    button: UiRect,
+) -> Element {
+    let selection = git.get().ui.commit_selection;
+    let path = item.document.path.clone();
+    let blocks = item.document.blocks.clone();
+    let taken = selection.takes_block(&path, false, &block);
+    let choose_commands = git.clone();
+    crate::ui::diff_editor::block_check(
+        button,
+        format!("diff-block-{}-{block_index}-choose", item.index),
+        taken,
+        move || {
+            let (path, blocks) = (path.clone(), blocks.clone());
+            choose_commands.update(move |app| {
+                app.ui
+                    .commit_selection
+                    .toggle_block(path, false, block, &blocks)
+            });
+        },
+    )
+}
+
+/// A hunk header row: a plain band with the header text.
+fn hunk_line(lines: Element, row_rect: UiRect, code: UiRect, top: f32, hunk: &str) -> Element {
+    lines
+        .child(row_background(row_rect, theme::c().surface))
+        .child(code_line(
+            code,
+            code.left + theme::CODE_PAD,
+            top,
+            hunk,
+            theme::c().text_dim,
+        ))
+}
+
+/// The code lines and line numbers of one column.
+fn side_column(ctx: &Paint<'_>, side: DiffSide, preview: Option<usize>) -> (Element, Element) {
+    let Paint {
+        rect,
+        layout,
+        scroll_x,
+        columns,
+        offsets,
+        locked,
+        ..
+    } = *ctx;
+    let index = side_index(side);
+    let code = columns.code(side);
+    let mut lines = clip(code, 0.0, 0.0);
+    let mut numbers = clip(columns.numbers[index], 0.0, 0.0);
+    let first = offsets[index].floor() as usize;
+    let last = (offsets[index] + rect.height() / row_h()).ceil() as usize;
+    let start = layout
+        .sections
+        .partition_point(|item| item.end[index] < first);
+    for item in layout.sections.iter().skip(start) {
+        if item.top[index] > last {
+            break;
+        }
+        if item.closed {
+            continue;
+        }
+        let rows = item.document.split_projection().rows(side);
+        if rows.is_empty() && item.document.split_rows.is_empty() {
+            let top = rect.top + (item.body[index] as f32 - offsets[index]) * row_h();
+            let message = layout_message(item);
+            lines = lines.child(text(
+                UiRect::new(code.left + 12.0, top, code.right - 12.0, top + row_h()),
+                message,
+                theme::mono(theme::c().text_dim, theme::SMALL),
+            ));
+        }
+        let from = first.saturating_sub(item.body[index]);
+        let to = (last + 1).saturating_sub(item.body[index]).min(rows.len());
+        for (compact, &shared) in rows.iter().enumerate().take(to).skip(from) {
+            let row = &item.document.split_rows[shared];
+            let top =
+                rect.top + (item.body[index] as f32 + compact as f32 - offsets[index]) * row_h();
+            let row_rect = UiRect::new(code.left, top, code.right, top + row_h());
+            if let Some(hunk) = &row.hunk {
+                lines = hunk_line(lines, row_rect, code, top, hunk);
+                continue;
+            }
+            let (value, number) = match side {
+                DiffSide::Old => (row.old_text.as_deref(), row.old_line),
+                DiffSide::New => (row.new_text.as_deref(), row.new_line),
+            };
+            let Some(value) = value else {
+                continue;
+            };
+            let mut number_color = theme::c().text_faint;
+            let color = if row.changed {
+                let projection = item.document.split_projection();
+                let block = projection
+                    .changes
+                    .partition_point(|range| range.end <= shared);
+                let change = &projection.changes[block];
+                let modified = is_modified(item.document, change);
+                let (background, foreground, border) = change_colors(modified, side);
+                let hovered = preview == Some(block);
+                let focused = locked == Some(block);
+                let background = emphasize(background, border, hovered, focused);
+                lines = lines.child(row_background(row_rect, background));
+                if hovered || focused {
+                    let gutter = columns.numbers[index];
+                    number_color = theme::c().text_bright;
+                    numbers = numbers.child(row_background(
+                        UiRect::new(gutter.left, top, gutter.right, top + row_h()),
+                        mix(theme::c().sidebar, border),
+                    ));
+                }
+                foreground
+            } else {
+                theme::c().text_soft
+            };
+            lines = lines.child(code_line(
+                code,
+                code.left + theme::CODE_PAD - scroll_x,
+                top,
+                value,
+                color,
+            ));
+            numbers = numbers.child(line_number(
+                columns.numbers[index].left,
+                top,
+                number,
+                number_color,
+            ));
+        }
+    }
+    (lines, numbers)
 }
 
 /// Inside a compact side's plateau, that side has stopped moving while the

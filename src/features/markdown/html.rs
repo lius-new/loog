@@ -387,6 +387,152 @@ impl Emitter {
     }
 }
 
+impl Emitter {
+    /// An opening tag. `None` when it is outside the supported subset.
+    fn open_tag(
+        &mut self,
+        name: String,
+        attrs: Vec<(String, String)>,
+        self_closing: bool,
+        range: Range<usize>,
+        open_blocks: &mut Vec<String>,
+        skip: &mut Option<String>,
+    ) -> Option<()> {
+        if self.inline.len() + self.containers.len() + open_blocks.len() > MAX_DEPTH {
+            return None;
+        }
+        let class = classify(&name);
+        let align = alignment(attr(&attrs, "align"), self.align());
+        match class {
+            Class::Unsupported => return None,
+            Class::Skip => {
+                if !self_closing {
+                    *skip = Some(name);
+                }
+            }
+            Class::Heading(level) => {
+                self.open_block(NodeKind::Heading { level }, align, range);
+                if !self_closing {
+                    open_blocks.push(name);
+                }
+            }
+            Class::Paragraph => {
+                self.open_block(NodeKind::Paragraph, align, range);
+                if !self_closing {
+                    open_blocks.push(name);
+                }
+            }
+            Class::Container => {
+                self.close_block();
+                let center = name == "center";
+                self.containers.push(if center {
+                    ColumnAlignment::Center
+                } else {
+                    align
+                });
+                if self_closing {
+                    self.containers.pop();
+                } else {
+                    open_blocks.push(name);
+                }
+            }
+            Class::Image => {
+                let Some(src) = attr(&attrs, "src").filter(|src| !src.is_empty()) else {
+                    return Some(());
+                };
+                self.ensure_block(&range);
+                self.flush_code();
+                self.ops.push(Op::Image {
+                    destination: src.to_owned(),
+                    title: attr(&attrs, "title").unwrap_or("").to_owned(),
+                    alt: attr(&attrs, "alt").unwrap_or("").to_owned(),
+                    align: alignment(attr(&attrs, "align"), self.block_align),
+                    range,
+                });
+                self.skip_space = false;
+            }
+            Class::Break => {
+                self.ensure_block(&range);
+                self.flush_code();
+                self.ops.push(Op::HardBreak { range });
+                self.skip_space = true;
+            }
+            Class::Rule => {
+                self.close_block();
+                self.ops.push(Op::Rule { range });
+            }
+            Class::Inline => {
+                if !self_closing {
+                    self.open_inline(name, &attrs, range);
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// An inline tag: a link, emphasis, strikethrough or inline code.
+    fn open_inline(&mut self, name: String, attrs: &[(String, String)], range: Range<usize>) {
+        let kind = match name.as_str() {
+            "a" => attr(attrs, "href").map(|href| NodeKind::Link {
+                destination: href.to_owned(),
+                title: attr(attrs, "title").unwrap_or("").to_owned(),
+            }),
+            "b" | "strong" => Some(NodeKind::Strong),
+            "i" | "em" => Some(NodeKind::Emphasis),
+            "s" | "del" | "strike" => Some(NodeKind::Strikethrough),
+            _ => None,
+        };
+        let mut opened = false;
+        if name == "code" {
+            self.ensure_block(&range);
+            self.code = Some((String::new(), range.end..range.end));
+        } else if let Some(kind) = kind {
+            self.ensure_block(&range);
+            self.flush_code();
+            self.ops.push(Op::Open {
+                kind,
+                align: ColumnAlignment::Left,
+                range,
+            });
+            opened = true;
+        }
+        self.inline.push((name, opened));
+    }
+
+    fn close_tag(&mut self, name: String, open_blocks: &mut Vec<String>) {
+        match classify(&name) {
+            Class::Heading(_) | Class::Paragraph => {
+                if open_blocks.last() == Some(&name) {
+                    open_blocks.pop();
+                    self.close_block();
+                }
+            }
+            Class::Container => {
+                if open_blocks.last() == Some(&name) {
+                    open_blocks.pop();
+                    self.close_block();
+                    self.containers.pop();
+                }
+            }
+            Class::Inline => {
+                if name == "code" {
+                    self.flush_code();
+                }
+                if let Some(index) = self.inline.iter().rposition(|(open, _)| *open == name) {
+                    // Close anything opened inside it first.
+                    while self.inline.len() > index {
+                        let (_, opened) = self.inline.pop().expect("length checked");
+                        if opened {
+                            self.ops.push(Op::Close);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The operations for an HTML block, or `None` when it uses anything outside
 /// the supported subset.
 pub fn plan(html: &str) -> Option<Vec<Op>> {
@@ -416,131 +562,16 @@ pub fn plan(html: &str) -> Option<Vec<Op>> {
                 self_closing,
                 range,
             } => {
-                if e.inline.len() + e.containers.len() + open_blocks.len() > MAX_DEPTH {
-                    return None;
-                }
-                let class = classify(&name);
-                let align = alignment(attr(&attrs, "align"), e.align());
-                match class {
-                    Class::Unsupported => return None,
-                    Class::Skip => {
-                        if !self_closing {
-                            skip = Some(name);
-                        }
-                    }
-                    Class::Heading(level) => {
-                        e.open_block(NodeKind::Heading { level }, align, range);
-                        if !self_closing {
-                            open_blocks.push(name);
-                        }
-                    }
-                    Class::Paragraph => {
-                        e.open_block(NodeKind::Paragraph, align, range);
-                        if !self_closing {
-                            open_blocks.push(name);
-                        }
-                    }
-                    Class::Container => {
-                        e.close_block();
-                        let center = name == "center";
-                        e.containers.push(if center {
-                            ColumnAlignment::Center
-                        } else {
-                            align
-                        });
-                        if self_closing {
-                            e.containers.pop();
-                        } else {
-                            open_blocks.push(name);
-                        }
-                    }
-                    Class::Image => {
-                        let Some(src) = attr(&attrs, "src").filter(|src| !src.is_empty()) else {
-                            continue;
-                        };
-                        e.ensure_block(&range);
-                        e.flush_code();
-                        e.ops.push(Op::Image {
-                            destination: src.to_owned(),
-                            title: attr(&attrs, "title").unwrap_or("").to_owned(),
-                            alt: attr(&attrs, "alt").unwrap_or("").to_owned(),
-                            align: alignment(attr(&attrs, "align"), e.block_align),
-                            range,
-                        });
-                        e.skip_space = false;
-                    }
-                    Class::Break => {
-                        e.ensure_block(&range);
-                        e.flush_code();
-                        e.ops.push(Op::HardBreak { range });
-                        e.skip_space = true;
-                    }
-                    Class::Rule => {
-                        e.close_block();
-                        e.ops.push(Op::Rule { range });
-                    }
-                    Class::Inline => {
-                        if self_closing {
-                            continue;
-                        }
-                        let kind = match name.as_str() {
-                            "a" => attr(&attrs, "href").map(|href| NodeKind::Link {
-                                destination: href.to_owned(),
-                                title: attr(&attrs, "title").unwrap_or("").to_owned(),
-                            }),
-                            "b" | "strong" => Some(NodeKind::Strong),
-                            "i" | "em" => Some(NodeKind::Emphasis),
-                            "s" | "del" | "strike" => Some(NodeKind::Strikethrough),
-                            _ => None,
-                        };
-                        let mut opened = false;
-                        if name == "code" {
-                            e.ensure_block(&range);
-                            e.code = Some((String::new(), range.end..range.end));
-                        } else if let Some(kind) = kind {
-                            e.ensure_block(&range);
-                            e.flush_code();
-                            e.ops.push(Op::Open {
-                                kind,
-                                align: ColumnAlignment::Left,
-                                range,
-                            });
-                            opened = true;
-                        }
-                        e.inline.push((name, opened));
-                    }
-                }
+                e.open_tag(
+                    name,
+                    attrs,
+                    self_closing,
+                    range,
+                    &mut open_blocks,
+                    &mut skip,
+                )?;
             }
-            Token::Close { name, .. } => match classify(&name) {
-                Class::Heading(_) | Class::Paragraph => {
-                    if open_blocks.last() == Some(&name) {
-                        open_blocks.pop();
-                        e.close_block();
-                    }
-                }
-                Class::Container => {
-                    if open_blocks.last() == Some(&name) {
-                        open_blocks.pop();
-                        e.close_block();
-                        e.containers.pop();
-                    }
-                }
-                Class::Inline => {
-                    if name == "code" {
-                        e.flush_code();
-                    }
-                    if let Some(index) = e.inline.iter().rposition(|(open, _)| *open == name) {
-                        // Close anything opened inside it first.
-                        while e.inline.len() > index {
-                            let (_, opened) = e.inline.pop().expect("length checked");
-                            if opened {
-                                e.ops.push(Op::Close);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            },
+            Token::Close { name, .. } => e.close_tag(name, &mut open_blocks),
         }
     }
     e.close_block();

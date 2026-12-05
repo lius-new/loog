@@ -177,99 +177,81 @@ pub struct Section {
     pub splitting: bool,
 }
 
-pub fn render(
+/// What the search panel's rows share.
+struct Frame<'a> {
     rect: UiRect,
-    state: StateAccess<SearchPanelState>,
-    commands: Commands,
+    header: UiRect,
+    state: &'a StateAccess<SearchPanelState>,
+    commands: &'a Commands,
+    search: &'a SearchPanelState,
+    inputs: &'a Inputs,
     has_roots: bool,
-    multiple_roots: bool,
-    inputs: Inputs,
-    section: Section,
-) -> Element {
-    let app = state.get();
-    let search = &app;
-    let header = UiRect::new(rect.left, rect.top, rect.right, rect.top + SECTION_H);
-    let has_buttons = section.open && rect.width() >= 200.0 && !search.query.text().is_empty();
-    let figure = (section.open
-        && !search.query.text().is_empty()
-        && has_roots
-        && search.model.status().error.is_none()
-        && search.model.status().results.matches > 0)
-        .then(|| number(search.model.status().results.matches));
-    let toggle = commands.clone();
-    let mut root = panel(rect, VisualStyle::filled(theme::c().sidebar)).child(section_bar(
-        header,
-        "search",
-        "Search",
-        section.open,
-        figure,
-        if has_buttons { 76.0 } else { 0.0 },
-        Arc::new(move || toggle.dispatch(Command::ToggleOpen)),
-    ));
-    let (down, drag, up) = (commands.clone(), commands.clone(), commands.clone());
-    let divider = section_divider(
-        "search",
-        rect,
-        section.splitting,
-        section.open.then(|| DividerEvents {
-            start: Arc::new(move || down.dispatch(Command::SplitStart)),
-            drag: Arc::new(move |y| drag.dispatch(Command::Split(y))),
-            end: Arc::new(move || up.dispatch(Command::SplitEnd)),
-        }),
-    );
-    if !section.open {
-        return clip(rect, 0.0, 0.0).child(root.child(divider));
-    }
+    left: f32,
+    right: f32,
+}
 
-    // Stop or refresh and clear sit in the section bar, beside its fold target.
-    if has_buttons {
-        if search.model.status().running || (search.model.status().error.is_none() && has_roots) {
-            let action = state.clone();
-            let action_commands = commands.clone();
-            root = root.child(icon_button(
-                UiRect::new(
-                    rect.right - 68.0,
-                    rect.top,
-                    rect.right - 40.0,
-                    header.bottom,
-                ),
-                if search.model.status().running {
-                    "search-stop"
-                } else {
-                    "refresh"
-                },
-                if search.model.status().running {
-                    "Stop search"
-                } else {
-                    "Refresh search"
-                },
-                false,
-                move || {
-                    if action.get().model.status().running {
-                        action_commands.dispatch(Command::Cancel);
-                    } else {
-                        action_commands.dispatch(Command::Refresh);
-                    }
-                },
-            ));
-        }
-        let clear = commands.clone();
-        let query_focus = inputs.focus[0].clone();
+/// Stop or refresh and clear sit in the section bar, beside its fold target.
+fn header_buttons(mut root: Element, f: &Frame<'_>) -> Element {
+    let search = f.search;
+    let has_roots = f.has_roots;
+    let state = f.state;
+    let commands = f.commands;
+    let rect = f.rect;
+    let header = f.header;
+    let inputs = f.inputs;
+    if search.model.status().running || (search.model.status().error.is_none() && has_roots) {
+        let action = state.clone();
+        let action_commands = commands.clone();
         root = root.child(icon_button(
-            UiRect::new(rect.right - 36.0, rect.top, rect.right - 8.0, header.bottom),
-            "search-clear",
-            "Clear search",
+            UiRect::new(
+                rect.right - 68.0,
+                rect.top,
+                rect.right - 40.0,
+                header.bottom,
+            ),
+            if search.model.status().running {
+                "search-stop"
+            } else {
+                "refresh"
+            },
+            if search.model.status().running {
+                "Stop search"
+            } else {
+                "Refresh search"
+            },
             false,
             move || {
-                clear.dispatch(Command::Clear);
-                query_focus.focus();
+                if action.get().model.status().running {
+                    action_commands.dispatch(Command::Cancel);
+                } else {
+                    action_commands.dispatch(Command::Refresh);
+                }
             },
         ));
     }
+    let clear = commands.clone();
+    let query_focus = inputs.focus[0].clone();
+    root = root.child(icon_button(
+        UiRect::new(rect.right - 36.0, rect.top, rect.right - 8.0, header.bottom),
+        "search-clear",
+        "Clear search",
+        false,
+        move || {
+            clear.dispatch(Command::Clear);
+            query_focus.focus();
+        },
+    ));
+    root
+}
 
-    let left = rect.left + 12.0;
-    let right = (rect.right - 12.0).max(left);
-    let mut top = header.bottom + 8.0;
+/// The query box with its case, word and regex toggles.
+fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
+    let search = f.search;
+    let state = f.state;
+    let commands = f.commands;
+    let inputs = f.inputs;
+    let left = f.left;
+    let right = f.right;
     let query = UiRect::new(left, top, right, top + INPUT_H);
     let options = query_option_rects(query);
     let input_right = options
@@ -320,7 +302,18 @@ pub fn render(
             }));
         }
     }
-    top += INPUT_H;
+    root
+}
+
+/// The filters disclosure with its count badge and reset button.
+fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
+    let search = f.search;
+    let state = f.state;
+    let commands = f.commands;
+    let inputs = f.inputs;
+    let left = f.left;
+    let right = f.right;
+    let app = f.search;
     let disclosure = UiRect::new(left, top + 2.0, (left + 84.0).min(right), top + 26.0);
     let filters = state.clone();
     let focus = inputs.focus[0].clone();
@@ -377,77 +370,95 @@ pub fn render(
             move || reset.dispatch(Command::ResetFilters),
         ));
     }
-    top += 28.0;
-    if search.filters_open {
-        for (index, label) in [(1, "Files to include"), (2, "Files to exclude")] {
-            root = root.child(text(
-                UiRect::new(left, top, right, top + 14.0),
-                label,
-                theme::sans(theme::c().text_soft, TEXT_SIZE),
-            ));
-            top += 14.0;
-            let focused = if index == 1 {
-                search.include.focused
-            } else {
-                search.exclude.focused
-            };
-            root = root.child(
-                theme::bordered(
-                    UiRect::new(left, top, right, top + INPUT_H),
-                    theme::c().surface,
-                    if focused {
-                        theme::c().accent
-                    } else {
-                        theme::c().border
-                    },
-                    3.0,
-                    1.0,
-                )
-                .child(search_input(
-                    UiRect::new(
-                        left + 2.0,
-                        top + 1.0,
-                        (right - 2.0).max(left + 2.0),
-                        top + INPUT_H - 1.0,
-                    ),
-                    state.clone(),
-                    commands.clone(),
-                    inputs.ids[index].clone(),
-                    inputs.focus[index].clone(),
-                    index,
-                )),
-            );
-            top += INPUT_H + 8.0;
-        }
-        for (index, label, checked) in [
-            (0, "Search hidden files", search.include_hidden),
-            (1, "Search ignored files", search.include_ignored),
-        ] {
-            let toggle = state.clone();
-            root = root.child(checkbox(
-                UiRect::new(left, top, right, top + 22.0),
-                label,
-                checked,
-                move || {
-                    toggle.update(|app| {
-                        if index == 0 {
-                            app.ui.include_hidden = !app.ui.include_hidden
-                        } else {
-                            app.ui.include_ignored = !app.ui.include_ignored
-                        }
-                    });
-                },
-            ));
-            top += 22.0;
-        }
-        top += 6.0;
-        root = root.child(panel(
-            UiRect::new(left, top, right, top + 1.0),
-            VisualStyle::filled(theme::c().border),
-        ));
-        top += 4.0;
-    }
+    root
+}
 
+/// Include and exclude inputs, the hidden/ignored switches and a rule below.
+fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) {
+    let search = f.search;
+    let state = f.state;
+    let commands = f.commands;
+    let inputs = f.inputs;
+    let left = f.left;
+    let right = f.right;
+    for (index, label) in [(1, "Files to include"), (2, "Files to exclude")] {
+        root = root.child(text(
+            UiRect::new(left, top, right, top + 14.0),
+            label,
+            theme::sans(theme::c().text_soft, TEXT_SIZE),
+        ));
+        top += 14.0;
+        let focused = if index == 1 {
+            search.include.focused
+        } else {
+            search.exclude.focused
+        };
+        root = root.child(
+            theme::bordered(
+                UiRect::new(left, top, right, top + INPUT_H),
+                theme::c().surface,
+                if focused {
+                    theme::c().accent
+                } else {
+                    theme::c().border
+                },
+                3.0,
+                1.0,
+            )
+            .child(search_input(
+                UiRect::new(
+                    left + 2.0,
+                    top + 1.0,
+                    (right - 2.0).max(left + 2.0),
+                    top + INPUT_H - 1.0,
+                ),
+                state.clone(),
+                commands.clone(),
+                inputs.ids[index].clone(),
+                inputs.focus[index].clone(),
+                index,
+            )),
+        );
+        top += INPUT_H + 8.0;
+    }
+    for (index, label, checked) in [
+        (0, "Search hidden files", search.include_hidden),
+        (1, "Search ignored files", search.include_ignored),
+    ] {
+        let toggle = state.clone();
+        root = root.child(checkbox(
+            UiRect::new(left, top, right, top + 22.0),
+            label,
+            checked,
+            move || {
+                toggle.update(|app| {
+                    if index == 0 {
+                        app.ui.include_hidden = !app.ui.include_hidden
+                    } else {
+                        app.ui.include_ignored = !app.ui.include_ignored
+                    }
+                });
+            },
+        ));
+        top += 22.0;
+    }
+    top += 6.0;
+    root = root.child(panel(
+        UiRect::new(left, top, right, top + 1.0),
+        VisualStyle::filled(theme::c().border),
+    ));
+    top += 4.0;
+    (root, top)
+}
+
+/// The error or the result summary, with collapse-all and the limit notice.
+fn status_row(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) {
+    let search = f.search;
+    let has_roots = f.has_roots;
+    let state = f.state;
+    let rect = f.rect;
+    let left = f.left;
+    let right = f.right;
     if let Some(error) = &search.model.status().error {
         let area = UiRect::new(left, top, right, top + 26.0);
         root = root.child(control_panel(area, false).child(fit_text(
@@ -530,17 +541,81 @@ pub fn render(
         }
     }
 
-    let footer_height = if search.model.status().error.is_none()
-        && (search.model.status().results.skipped > 0 || search.model.status().results.errors > 0)
-    {
-        26.0 + if search.details_open {
-            detail_lines(&search.model.status().results).len() as f32 * 18.0 + 6.0
-        } else {
-            0.0
-        }
-    } else {
-        0.0
+    (root, top)
+}
+
+pub fn render(
+    rect: UiRect,
+    state: StateAccess<SearchPanelState>,
+    commands: Commands,
+    has_roots: bool,
+    multiple_roots: bool,
+    inputs: Inputs,
+    section: Section,
+) -> Element {
+    let app = state.get();
+    let search = &app;
+    let header = UiRect::new(rect.left, rect.top, rect.right, rect.top + SECTION_H);
+    let has_buttons = section.open && rect.width() >= 200.0 && !search.query.text().is_empty();
+    let figure = (section.open
+        && !search.query.text().is_empty()
+        && has_roots
+        && search.model.status().error.is_none()
+        && search.model.status().results.matches > 0)
+        .then(|| number(search.model.status().results.matches));
+    let toggle = commands.clone();
+    let mut root = panel(rect, VisualStyle::filled(theme::c().sidebar)).child(section_bar(
+        header,
+        "search",
+        "Search",
+        section.open,
+        figure,
+        if has_buttons { 76.0 } else { 0.0 },
+        Arc::new(move || toggle.dispatch(Command::ToggleOpen)),
+    ));
+    let (down, drag, up) = (commands.clone(), commands.clone(), commands.clone());
+    let divider = section_divider(
+        "search",
+        rect,
+        section.splitting,
+        section.open.then(|| DividerEvents {
+            start: Arc::new(move || down.dispatch(Command::SplitStart)),
+            drag: Arc::new(move |y| drag.dispatch(Command::Split(y))),
+            end: Arc::new(move || up.dispatch(Command::SplitEnd)),
+        }),
+    );
+    if !section.open {
+        return clip(rect, 0.0, 0.0).child(root.child(divider));
+    }
+
+    let left = rect.left + 12.0;
+    let right = (rect.right - 12.0).max(left);
+    let frame = Frame {
+        rect,
+        header,
+        state: &state,
+        commands: &commands,
+        search,
+        inputs: &inputs,
+        has_roots,
+        left,
+        right,
     };
+    if has_buttons {
+        root = header_buttons(root, &frame);
+    }
+
+    let mut top = header.bottom + 8.0;
+    root = query_row(root, &frame, top);
+    top += INPUT_H;
+    root = filters_row(root, &frame, top);
+    top += 28.0;
+    if search.filters_open {
+        (root, top) = filter_inputs(root, &frame, top);
+    }
+    (root, top) = status_row(root, &frame, top);
+
+    let footer_height = footer_height(search);
     // A short window keeps the controls clipped and the results viewport ordered.
     let bottom = (rect.bottom - footer_height).max(top.min(rect.bottom));
     let viewport = UiRect::new(rect.left, (top + 2.0).min(bottom), rect.right, bottom);
@@ -562,6 +637,21 @@ pub fn render(
         ));
     }
     clip(rect, 0.0, 0.0).child(root.child(divider))
+}
+
+/// Room for the skipped/errors footer, plus its detail lines when opened.
+fn footer_height(search: &SearchPanelState) -> f32 {
+    if search.model.status().error.is_none()
+        && (search.model.status().results.skipped > 0 || search.model.status().results.errors > 0)
+    {
+        26.0 + if search.details_open {
+            detail_lines(&search.model.status().results).len() as f32 * 18.0 + 6.0
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    }
 }
 
 fn number(value: usize) -> String {
@@ -756,40 +846,201 @@ fn footer(
 }
 
 /// Index file groups in O(files); allocate nodes only for rows in the viewport.
-fn results(
+/// A file's heading row: chevron, icon, name, directory and match count.
+/// The pill holding a file's match count at the right edge of its heading.
+fn count_badge(area: UiRect, count: &str) -> UiRect {
+    let badge_w = (SingleLineText::new(count, area, theme::mono(theme::c().text_soft, META_SIZE))
+        .width()
+        + 10.0)
+        .max(16.0);
+    UiRect::new(
+        area.right - 12.0 - badge_w,
+        area.top + 4.0,
+        area.right - 12.0,
+        area.top + 20.0,
+    )
+}
+
+fn file_heading(
+    area: UiRect,
+    file: &FileMatches,
+    expanded: bool,
+    multiple_roots: bool,
+    width: f32,
+    state: StateAccess<SearchPanelState>,
+    group_focus: UiFocusHandle,
+) -> Element {
+    let toggle = state;
+    let path = file.path.clone();
+    let (relative, context) = file_labels(file, multiple_roots);
+    let name = file.name();
+    let count = number(file.matches.len());
+    let badge = count_badge(area, &count);
+    let name_left = area.left + 45.0;
+    let available = (badge.left - 8.0 - name_left).max(0.0);
+    let name_w = SingleLineText::new(
+        name.as_ref(),
+        area,
+        theme::mono(theme::c().text_soft, TEXT_SIZE),
+    )
+    .width()
+    .min(available);
+    let name_rect = UiRect::new(name_left, area.top, name_left + name_w, area.bottom);
+    let mut heading = control_panel(area, false)
+        .key(format!("search-file-{}", file.path.context_key()))
+        .semantics({
+            let mut semantics = Semantics::new(SemanticRole::Button).name(relative);
+            semantics.state.expanded = Some(expanded);
+            semantics
+        })
+        .on_click(move || {
+            group_focus.focus();
+            toggle.update(|app| {
+                if !app.ui.collapsed.remove(&path) {
+                    app.ui.collapsed.insert(path.clone());
+                }
+            });
+        })
+        .child(drawer_icon(
+            UiId::owned(format!("search-chevron-{}", file.path.context_key())),
+            if expanded {
+                "chevron-down"
+            } else {
+                "chevron-right"
+            },
+            UiRect::new(
+                area.left + 9.0,
+                area.top + 6.0,
+                area.left + 21.0,
+                area.top + 18.0,
+            ),
+            theme::c().text_muted,
+        ))
+        .child(drawer_icon(
+            UiId::owned(format!("search-file-icon-{}", file.path.context_key())),
+            crate::ui::file_icons::icon_for_file(&name),
+            UiRect::new(
+                area.left + 25.0,
+                area.top + 5.0,
+                area.left + 39.0,
+                area.top + 19.0,
+            ),
+            theme::c().text_soft,
+        ))
+        .child(fit_text(
+            &name,
+            name_rect,
+            theme::mono(theme::c().text_soft, TEXT_SIZE),
+        ))
+        .child(panel(
+            badge,
+            VisualStyle::filled(theme::c().active_line).radius(8.0),
+        ))
+        .child(text(
+            badge,
+            count,
+            theme::mono(theme::c().text_soft, META_SIZE).centered(),
+        ));
+    if width > 260.0 && available - name_w > 20.0 {
+        heading = heading.child(fit_text(
+            &context,
+            UiRect::new(
+                name_rect.right + 8.0,
+                area.top,
+                badge.left - 8.0,
+                area.bottom,
+            ),
+            theme::mono(theme::c().text_muted, META_SIZE),
+        ));
+    }
+    heading
+}
+
+/// What to say in place of results.
+fn empty_results(
+    rect: UiRect,
+    app: &SearchPanelState,
+    has_roots: bool,
+    results: &Results,
+) -> Element {
+    let message = if !has_roots {
+        "Open a folder to search."
+    } else if app.ui.query.text().is_empty() {
+        "Search across your workspace"
+    } else if app.model.status().running {
+        "Searching workspace…"
+    } else if app.model.status().cancelled {
+        "Search stopped."
+    } else if results.complete {
+        "No results found."
+    } else {
+        ""
+    };
+    fit_text(
+        message,
+        UiRect::new(
+            rect.left + 16.0,
+            rect.top + 7.0,
+            (rect.right - 16.0).max(rect.left + 16.0),
+            rect.top + 31.0,
+        ),
+        theme::sans(theme::c().text_soft, TEXT_SIZE),
+    )
+}
+
+/// The draggable scrollbar thumb of the results list.
+fn results_thumb(
     rect: UiRect,
     state: StateAccess<SearchPanelState>,
-    commands: Commands,
-    has_roots: bool,
-    multiple_roots: bool,
-    inputs: Inputs,
-    results: Arc<Results>,
+    (content_h, scroll, max_scroll): (f32, f32, f32),
 ) -> Element {
-    let app = state.get();
-    let mut content_h = 0.0;
-    let groups = results
-        .files
-        .iter()
-        .map(|file| {
-            let top = content_h;
-            let expanded = !app.ui.collapsed.contains(&file.path);
-            content_h += FILE_ROW_H
-                + if expanded {
-                    file.matches.len() as f32 * MATCH_ROW_H
-                } else {
-                    0.0
-                };
-            (top, expanded, file.clone())
-        })
-        .collect::<Vec<_>>();
-    let max_scroll = (content_h - rect.height()).max(0.0);
-    let scroll = app.ui.scroll_y.clamp(0.0, max_scroll);
+    let thumb_h = (rect.height() * rect.height() / content_h)
+        .max(scrollbar::MIN_THUMB_LENGTH)
+        .min(rect.height());
+    let travel = (rect.height() - thumb_h).max(0.0);
+    let top = rect.top + travel * scroll / max_scroll;
+    let down = state.clone();
+    let drag = state.clone();
+    let up = state;
+    scrollbar::thumb(UiRect::new(
+        rect.right - 9.0,
+        top,
+        rect.right - 2.0,
+        top + thumb_h,
+    ))
+    .on_pointer_down(move |cx, p| {
+        down.update(|app| app.ui.scrollbar_drag = Some((p.point.y, scroll)));
+        cx.stop_propagation();
+    })
+    .on_pointer_drag(move |cx, p| {
+        drag.update(|app| {
+            if let Some((origin, start)) = app.ui.scrollbar_drag {
+                app.ui.scroll_y = (start + (p.point.y - origin) * max_scroll / travel.max(1.0))
+                    .clamp(0.0, max_scroll);
+            }
+        });
+        cx.stop_propagation();
+    })
+    .on_pointer_up(move |cx, _| {
+        up.update(|app| app.ui.scrollbar_drag = None);
+        cx.stop_propagation();
+    })
+}
+
+/// The results region: focus, viewport tracking and wheel scrolling.
+fn results_surface(
+    rect: UiRect,
+    state: &StateAccess<SearchPanelState>,
+    results_id: UiId,
+    scroll: f32,
+    max_scroll: f32,
+) -> Element {
     let wheel_state = state.clone();
     let focus_state = state.clone();
     let blur_state = state.clone();
     let viewport_state = state.clone();
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(inputs.results_id, rect, VisualStyle::default()).children(cx.children)
+    Element::new(move |cx| {
+        UiElement::panel(results_id, rect, VisualStyle::default()).children(cx.children)
     })
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics(Semantics::new(SemanticRole::Group).name("Search results"))
@@ -818,7 +1069,38 @@ fn results(
             app.ui.viewport_height = rect.height();
         });
         cx.stop_propagation();
-    });
+    })
+}
+
+fn results(
+    rect: UiRect,
+    state: StateAccess<SearchPanelState>,
+    commands: Commands,
+    has_roots: bool,
+    multiple_roots: bool,
+    inputs: Inputs,
+    results: Arc<Results>,
+) -> Element {
+    let app = state.get();
+    let mut content_h = 0.0;
+    let groups = results
+        .files
+        .iter()
+        .map(|file| {
+            let top = content_h;
+            let expanded = !app.ui.collapsed.contains(&file.path);
+            content_h += FILE_ROW_H
+                + if expanded {
+                    file.matches.len() as f32 * MATCH_ROW_H
+                } else {
+                    0.0
+                };
+            (top, expanded, file.clone())
+        })
+        .collect::<Vec<_>>();
+    let max_scroll = (content_h - rect.height()).max(0.0);
+    let scroll = app.ui.scroll_y.clamp(0.0, max_scroll);
+    let mut root = results_surface(rect, &state, inputs.results_id.clone(), scroll, max_scroll);
     let mut clipped = clip(rect, 0.0, 0.0);
     for (offset, expanded, file) in groups {
         let end = offset
@@ -838,101 +1120,15 @@ fn results(
                 rect.right,
                 rect.top + offset - scroll + FILE_ROW_H,
             );
-            let toggle = state.clone();
-            let group_focus = inputs.results_focus.clone();
-            let path = file.path.clone();
-            let (relative, context) = file_labels(&file, multiple_roots);
-            let name = file.name();
-            let count = number(file.matches.len());
-            let badge_w =
-                (SingleLineText::new(&count, area, theme::mono(theme::c().text_soft, META_SIZE))
-                    .width()
-                    + 10.0)
-                    .max(16.0);
-            let badge = UiRect::new(
-                area.right - 12.0 - badge_w,
-                area.top + 4.0,
-                area.right - 12.0,
-                area.top + 20.0,
-            );
-            let name_left = area.left + 45.0;
-            let available = (badge.left - 8.0 - name_left).max(0.0);
-            let name_w = SingleLineText::new(
-                name.as_ref(),
+            clipped = clipped.child(file_heading(
                 area,
-                theme::mono(theme::c().text_soft, TEXT_SIZE),
-            )
-            .width()
-            .min(available);
-            let name_rect = UiRect::new(name_left, area.top, name_left + name_w, area.bottom);
-            let mut heading = control_panel(area, false)
-                .key(format!("search-file-{}", file.path.context_key()))
-                .semantics({
-                    let mut semantics = Semantics::new(SemanticRole::Button).name(relative);
-                    semantics.state.expanded = Some(expanded);
-                    semantics
-                })
-                .on_click(move || {
-                    group_focus.focus();
-                    toggle.update(|app| {
-                        if !app.ui.collapsed.remove(&path) {
-                            app.ui.collapsed.insert(path.clone());
-                        }
-                    });
-                })
-                .child(drawer_icon(
-                    UiId::owned(format!("search-chevron-{}", file.path.context_key())),
-                    if expanded {
-                        "chevron-down"
-                    } else {
-                        "chevron-right"
-                    },
-                    UiRect::new(
-                        area.left + 9.0,
-                        area.top + 6.0,
-                        area.left + 21.0,
-                        area.top + 18.0,
-                    ),
-                    theme::c().text_muted,
-                ))
-                .child(drawer_icon(
-                    UiId::owned(format!("search-file-icon-{}", file.path.context_key())),
-                    crate::ui::file_icons::icon_for_file(&name),
-                    UiRect::new(
-                        area.left + 25.0,
-                        area.top + 5.0,
-                        area.left + 39.0,
-                        area.top + 19.0,
-                    ),
-                    theme::c().text_soft,
-                ))
-                .child(fit_text(
-                    &name,
-                    name_rect,
-                    theme::mono(theme::c().text_soft, TEXT_SIZE),
-                ))
-                .child(panel(
-                    badge,
-                    VisualStyle::filled(theme::c().active_line).radius(8.0),
-                ))
-                .child(text(
-                    badge,
-                    count,
-                    theme::mono(theme::c().text_soft, META_SIZE).centered(),
-                ));
-            if rect.width() > 260.0 && available - name_w > 20.0 {
-                heading = heading.child(fit_text(
-                    &context,
-                    UiRect::new(
-                        name_rect.right + 8.0,
-                        area.top,
-                        badge.left - 8.0,
-                        area.bottom,
-                    ),
-                    theme::mono(theme::c().text_muted, META_SIZE),
-                ));
-            }
-            clipped = clipped.child(heading);
+                &file,
+                expanded,
+                multiple_roots,
+                rect.width(),
+                state.clone(),
+                inputs.results_focus.clone(),
+            ));
         }
         if expanded {
             let first = ((scroll - offset - FILE_ROW_H) / MATCH_ROW_H)
@@ -955,66 +1151,11 @@ fn results(
         }
     }
     if results.matches == 0 && app.model.status().error.is_none() {
-        let message = if !has_roots {
-            "Open a folder to search."
-        } else if app.ui.query.text().is_empty() {
-            "Search across your workspace"
-        } else if app.model.status().running {
-            "Searching workspace…"
-        } else if app.model.status().cancelled {
-            "Search stopped."
-        } else if results.complete {
-            "No results found."
-        } else {
-            ""
-        };
-        clipped = clipped.child(fit_text(
-            message,
-            UiRect::new(
-                rect.left + 16.0,
-                rect.top + 7.0,
-                (rect.right - 16.0).max(rect.left + 16.0),
-                rect.top + 31.0,
-            ),
-            theme::sans(theme::c().text_soft, TEXT_SIZE),
-        ));
+        clipped = clipped.child(empty_results(rect, &app, has_roots, &results));
     }
     root = root.child(clipped);
     if max_scroll > 0.0 && rect.height() > 0.0 {
-        let thumb_h = (rect.height() * rect.height() / content_h)
-            .max(scrollbar::MIN_THUMB_LENGTH)
-            .min(rect.height());
-        let travel = (rect.height() - thumb_h).max(0.0);
-        let top = rect.top + travel * scroll / max_scroll;
-        let down = state.clone();
-        let drag = state.clone();
-        let up = state;
-        root = root.child(
-            scrollbar::thumb(UiRect::new(
-                rect.right - 9.0,
-                top,
-                rect.right - 2.0,
-                top + thumb_h,
-            ))
-            .on_pointer_down(move |cx, p| {
-                down.update(|app| app.ui.scrollbar_drag = Some((p.point.y, scroll)));
-                cx.stop_propagation();
-            })
-            .on_pointer_drag(move |cx, p| {
-                drag.update(|app| {
-                    if let Some((origin, start)) = app.ui.scrollbar_drag {
-                        app.ui.scroll_y = (start
-                            + (p.point.y - origin) * max_scroll / travel.max(1.0))
-                        .clamp(0.0, max_scroll);
-                    }
-                });
-                cx.stop_propagation();
-            })
-            .on_pointer_up(move |cx, _| {
-                up.update(|app| app.ui.scrollbar_drag = None);
-                cx.stop_propagation();
-            }),
-        );
+        root = root.child(results_thumb(rect, state, (content_h, scroll, max_scroll)));
     }
     root
 }

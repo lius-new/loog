@@ -225,6 +225,103 @@ fn found_without_reading(path: &std::path::Path) -> bool {
         .is_ok_and(|meta| meta.len() > crate::features::search::MAX_FILE_BYTES as u64)
 }
 
+/// What the opened file must still match when the worker's answer lands.
+struct Landing<'a> {
+    path: &'a std::path::Path,
+    before: &'a Option<crate::domain::document_snapshot::DocumentSnapshot>,
+    permanent: bool,
+    focus_editor: bool,
+    rect: UiRect,
+}
+
+fn open_mode(permanent: bool) -> crate::app::workspace::OpenMode {
+    if permanent {
+        crate::app::workspace::OpenMode::Permanent
+    } else {
+        crate::app::workspace::OpenMode::Preview
+    }
+}
+
+/// Opens the match's file and selects it, unless the buffer changed meanwhile.
+/// Returns whether the editor should take focus.
+fn apply_opened(
+    app: &mut AppState,
+    landing: &Landing<'_>,
+    opened: Result<
+        (Arc<String>, std::ops::Range<usize>),
+        crate::features::search::navigation::OpenError,
+    >,
+    in_place: Option<Result<crate::app::workspace::PreparedTextFile, String>>,
+) -> bool {
+    let Landing {
+        path,
+        before: buffer,
+        permanent,
+        focus_editor,
+        rect,
+    } = *landing;
+    let path = path.to_path_buf();
+    let mut focused = false;
+    match opened {
+        Ok((text, range)) => {
+            let current = app
+                .workspace
+                .text_snapshots()
+                .into_iter()
+                .find(|snapshot| snapshot.path == path);
+            let unchanged = match (&buffer, &current) {
+                (Some(before), Some(current)) => {
+                    before.version == current.version && Arc::ptr_eq(&before.text, &current.text)
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if !unchanged {
+                app.search.ui.refresh += 1;
+                return false;
+            }
+            let contents = if current.is_some() {
+                String::new()
+            } else {
+                text.as_ref().clone()
+            };
+            let mode = open_mode(permanent);
+            match in_place {
+                Some(Ok(prepared)) => {
+                    app.workspace.open_prepared_text(prepared, mode);
+                }
+                Some(Err(error)) => {
+                    app.workspace.open_failed(path.clone(), error, mode);
+                }
+                None if permanent => {
+                    app.workspace.open_path(path.clone(), contents);
+                }
+                None => {
+                    app.workspace.preview_path(path.clone(), contents);
+                }
+            }
+            if let Some(mut editor) = app.workspace.active_editor_mut() {
+                editor.select_range(range);
+            }
+            crate::app::editor::reveal_cursor(app, rect);
+            app.editor.drag = None;
+            app.editor.ime = None;
+            focused = focus_editor;
+        }
+        Err(crate::features::search::navigation::OpenError::Read(error)) => {
+            let mode = open_mode(permanent);
+            app.workspace.open_failed(path.clone(), error, mode);
+            app.chrome.toast = None;
+            focused = focus_editor;
+            app.search.ui.refresh += 1;
+        }
+        Err(crate::features::search::navigation::OpenError::Changed(_)) => {
+            app.search.ui.refresh += 1;
+        }
+    }
+    focused
+}
+
 pub fn navigate(
     state: &AppContext,
     application: ApplicationHandle,
@@ -288,72 +385,18 @@ pub fn navigate(
                     {
                         return false;
                     }
-                    match opened {
-                        Ok((text, range)) => {
-                            let current = app
-                                .workspace
-                                .text_snapshots()
-                                .into_iter()
-                                .find(|snapshot| snapshot.path == path);
-                            let unchanged = match (&buffer, &current) {
-                                (Some(before), Some(current)) => {
-                                    before.version == current.version
-                                        && Arc::ptr_eq(&before.text, &current.text)
-                                }
-                                (None, None) => true,
-                                _ => false,
-                            };
-                            if !unchanged {
-                                app.search.ui.refresh += 1;
-                                return true;
-                            }
-                            let contents = if current.is_some() {
-                                String::new()
-                            } else {
-                                text.as_ref().clone()
-                            };
-                            let mode = if permanent {
-                                crate::app::workspace::OpenMode::Permanent
-                            } else {
-                                crate::app::workspace::OpenMode::Preview
-                            };
-                            match in_place {
-                                Some(Ok(prepared)) => {
-                                    app.workspace.open_prepared_text(prepared, mode);
-                                }
-                                Some(Err(error)) => {
-                                    app.workspace.open_failed(path.clone(), error, mode);
-                                }
-                                None if permanent => {
-                                    app.workspace.open_path(path.clone(), contents);
-                                }
-                                None => {
-                                    app.workspace.preview_path(path.clone(), contents);
-                                }
-                            }
-                            if let Some(mut editor) = app.workspace.active_editor_mut() {
-                                editor.select_range(range);
-                            }
-                            crate::app::editor::reveal_cursor(app, rect);
-                            app.editor.drag = None;
-                            app.editor.ime = None;
-                            focused = focus_editor;
-                        }
-                        Err(crate::features::search::navigation::OpenError::Read(error)) => {
-                            let mode = if permanent {
-                                crate::app::workspace::OpenMode::Permanent
-                            } else {
-                                crate::app::workspace::OpenMode::Preview
-                            };
-                            app.workspace.open_failed(path.clone(), error, mode);
-                            app.chrome.toast = None;
-                            focused = focus_editor;
-                            app.search.ui.refresh += 1;
-                        }
-                        Err(crate::features::search::navigation::OpenError::Changed(_)) => {
-                            app.search.ui.refresh += 1;
-                        }
-                    }
+                    focused = apply_opened(
+                        app,
+                        &Landing {
+                            path: &path,
+                            before: &buffer,
+                            permanent,
+                            focus_editor,
+                            rect,
+                        },
+                        opened,
+                        in_place,
+                    );
                     true
                 });
                 if focused {

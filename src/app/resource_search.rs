@@ -115,6 +115,214 @@ fn merge(results: &mut Results, part: Results) {
     results.complete = false;
 }
 
+/// Merges provider pages into the results, with unsaved buffers searched here.
+struct Merge<'a> {
+    root: &'a PresentedRoot,
+    environment: &'a loog_workspace_api::EnvironmentKey,
+    matcher: &'a Matcher,
+    cancel: &'a AtomicBool,
+    buffers: &'a HashMap<ResourceRef, Arc<String>>,
+    prior_matches: usize,
+    indices: HashMap<ResourceRef, usize>,
+    merged_buffers: HashSet<ResourceRef>,
+    searched: usize,
+    binary: usize,
+    large: usize,
+}
+
+/// What to do with the rest of a page after one file.
+enum Merged {
+    Next,
+    Skip,
+    Stop,
+}
+
+impl Merge<'_> {
+    /// Provider counters describe disk work; dirty-buffer counts are added here
+    /// and retained separately from the cumulative disk counters.
+    fn counters(
+        &self,
+        results: &mut Results,
+        previous: &loog_workspace_api::SearchProgress,
+        complete: bool,
+        settings_error: &Option<String>,
+    ) {
+        results.searched = previous.searched + self.searched;
+        results.skipped_binary = previous.skipped_binary + self.binary;
+        results.skipped_encoding = previous.skipped_encoding;
+        results.skipped_large = previous.skipped_large + self.large;
+        results.skipped =
+            previous.skipped_binary + previous.skipped_encoding + previous.skipped_large;
+        results.errors = previous.errors + usize::from(settings_error.is_some());
+        results.first_error = settings_error
+            .clone()
+            .or_else(|| previous.first_error.clone());
+        results.limit_hit |= previous.limit_hit && complete;
+    }
+
+    /// Merges one provider file into `results`.
+    fn file(
+        &mut self,
+        mut file: loog_workspace_api::SearchFile,
+        results: &mut Results,
+        seen: &mut HashSet<ResourceRef>,
+        bytes: &mut usize,
+    ) -> Result<Merged, String> {
+        let identity = ResourceRef::Provided {
+            environment: self.environment.clone(),
+            path: file.path.clone(),
+        };
+        if file.buffer {
+            let text = self
+                .buffers
+                .get(&identity)
+                .ok_or("Provider returned an unknown unsaved buffer")?;
+            if !self.merged_buffers.insert(identity.clone()) {
+                return Err("Provider repeated an unsaved buffer".into());
+            }
+            if text.len() > search::MAX_FILE_BYTES {
+                self.large += 1;
+                results.skipped_large += 1;
+                return Ok(Merged::Skip);
+            }
+            if text.as_bytes().contains(&0) {
+                self.binary += 1;
+                results.skipped_binary += 1;
+                return Ok(Merged::Skip);
+            }
+            file.matches = self.matcher.matches(
+                text,
+                self.cancel,
+                search::MAX_MATCHES.saturating_sub(self.prior_matches + results.matches) + 1,
+            );
+            file.content_hash = search::hash(text);
+            results.searched += 1;
+            self.searched += 1;
+        }
+        if file.matches.is_empty() {
+            return Ok(Merged::Skip);
+        }
+        // Distinct roots in one environment may overlap. A result is
+        // owned by the first root, while chunks from that root merge.
+        if seen.contains(&identity) && !self.indices.contains_key(&identity) {
+            return Ok(Merged::Skip);
+        }
+        let remaining = search::MAX_MATCHES.saturating_sub(self.prior_matches + results.matches);
+        if file.matches.len() > remaining {
+            file.matches.truncate(remaining);
+            results.limit_hit = true;
+        }
+        let size = file
+            .matches
+            .iter()
+            .map(|m| m.preview.len() + 96)
+            .sum::<usize>()
+            + file.path.as_str().len()
+            + file.relative.iter().map(String::len).sum::<usize>();
+        if *bytes + size > 16 * 1024 * 1024
+            || seen.len() >= search::service::MAX_FILES && !self.indices.contains_key(&identity)
+        {
+            results.limit_hit = true;
+            return Ok(Merged::Stop);
+        }
+        *bytes += size;
+        results.matches += file.matches.len();
+        if let Some(index) = self.indices.get(&identity).copied() {
+            let stored: &mut Arc<FileMatches> = &mut results.files[index];
+            if stored.content_hash != file.content_hash {
+                return Err("Search file changed between chunks".into());
+            }
+            Arc::make_mut(stored).matches.extend(file.matches);
+        } else {
+            self.indices.insert(identity.clone(), results.files.len());
+            seen.insert(identity.clone());
+            results.files.push(Arc::new(FileMatches {
+                path: identity,
+                root: self.root.resource.clone(),
+                provider: Some(ProviderLabels {
+                    name: file.name,
+                    relative: file.relative,
+                    root_name: self.root.name.clone(),
+                }),
+                matches: file.matches,
+                content_hash: file.content_hash,
+            }));
+        }
+        Ok(Merged::Next)
+    }
+}
+
+/// Asks the provider to begin the search and returns its handle.
+fn start_search(
+    state: &AppContext,
+    root: &PresentedRoot,
+    path: &loog_workspace_api::ProviderPath,
+    options: SearchOptions,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<u64, String> {
+    super::resource_bytes::background_typed(
+        state,
+        root.scope,
+        &root.resource,
+        &cancelled,
+        |request, _| match request(Operation::Search {
+            path: path.clone(),
+            options,
+        })
+        .map_err(|e| e.message)?
+        {
+            Answer::Started { handle } => Ok(handle),
+            _ => Err("Invalid search start response".into()),
+        },
+    )
+}
+
+/// Pulls the next page of matches from the provider.
+fn next_page(
+    state: &AppContext,
+    root: &PresentedRoot,
+    handle: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<SearchPage, String> {
+    super::resource_bytes::background_typed(
+        state,
+        root.scope,
+        &root.resource,
+        &cancelled,
+        |request, _| match request(Operation::SearchNext {
+            search: handle,
+            limit: 32,
+        })
+        .map_err(|e| e.message)?
+        {
+            Answer::SearchMatches { page } => Ok(page),
+            _ => Err("Invalid search page response".into()),
+        },
+    )
+}
+
+/// The provider's search options: the query, encoding and unsaved buffer paths.
+fn search_options(
+    spec: &SearchSpec,
+    encoding: crate::domain::encoding::EncodingSettings,
+    buffers: &HashMap<ResourceRef, Arc<String>>,
+) -> SearchOptions {
+    SearchOptions {
+        spec: spec.clone(),
+        encoding,
+        buffers: buffers
+            .keys()
+            .filter_map(|key| {
+                if let ResourceRef::Provided { path, .. } = key {
+                    Some(path.clone())
+                } else {
+                    None
+                }
+            })
+            .collect(),
+    }
+}
+
 fn scan(
     state: &AppContext,
     root: &PresentedRoot,
@@ -149,42 +357,23 @@ fn scan(
         &root.resource,
         &cancelled,
     )?;
-    let options = SearchOptions {
-        spec: spec.clone(),
-        encoding,
-        buffers: buffers
-            .keys()
-            .filter_map(|key| {
-                if let ResourceRef::Provided { path, .. } = key {
-                    Some(path.clone())
-                } else {
-                    None
-                }
-            })
-            .collect(),
-    };
-    let handle = super::resource_bytes::background_typed(
-        state,
-        root.scope,
-        &root.resource,
-        &cancelled,
-        |request, _| match request(Operation::Search {
-            path: path.clone(),
-            options,
-        })
-        .map_err(|e| e.message)?
-        {
-            Answer::Started { handle } => Ok(handle),
-            _ => Err("Invalid search start response".into()),
-        },
-    )?;
+    let options = search_options(spec, encoding, &buffers);
+    let handle = start_search(state, root, path, options, &cancelled)?;
     let started = Instant::now();
     let outcome = (|| {
-        let mut indices = HashMap::new();
-        let mut merged_buffers = HashSet::new();
-        let mut buffer_searched = 0;
-        let mut buffer_binary = 0;
-        let mut buffer_large = 0;
+        let mut merge = Merge {
+            root,
+            environment,
+            matcher,
+            cancel,
+            buffers: &buffers,
+            prior_matches,
+            indices: HashMap::new(),
+            merged_buffers: HashSet::new(),
+            searched: 0,
+            binary: 0,
+            large: 0,
+        };
         let mut previous = loog_workspace_api::SearchProgress::default();
         loop {
             if cancelled() {
@@ -193,117 +382,17 @@ fn scan(
             if started.elapsed() > Duration::from_secs(150) {
                 return Err("Search exceeded its time budget".into());
             }
-            let page = super::resource_bytes::background_typed(
-                state,
-                root.scope,
-                &root.resource,
-                &cancelled,
-                |request, _| match request(Operation::SearchNext {
-                    search: handle,
-                    limit: 32,
-                })
-                .map_err(|e| e.message)?
-                {
-                    Answer::SearchMatches { page } => Ok(page),
-                    _ => Err("Invalid search page response".into()),
-                },
-            )?;
+            let page = next_page(state, root, handle, &cancelled)?;
             validate(&page, &previous)?;
             let empty = page.files.is_empty();
             let complete = page.complete;
             previous = page.progress.clone();
-            // Provider counters describe disk work. Dirty-buffer counts are
-            // added below and retained separately from cumulative disk counters.
-            results.searched = previous.searched + buffer_searched;
-            results.skipped_binary = previous.skipped_binary + buffer_binary;
-            results.skipped_encoding = previous.skipped_encoding;
-            results.skipped_large = previous.skipped_large + buffer_large;
-            results.skipped =
-                previous.skipped_binary + previous.skipped_encoding + previous.skipped_large;
-            results.errors = previous.errors + usize::from(settings_error.is_some());
-            results.first_error = settings_error
-                .clone()
-                .or_else(|| previous.first_error.clone());
-            results.limit_hit |= previous.limit_hit && complete;
-            for mut file in page.files {
-                let identity = ResourceRef::Provided {
-                    environment: environment.clone(),
-                    path: file.path.clone(),
-                };
-                if file.buffer {
-                    let text = buffers
-                        .get(&identity)
-                        .ok_or("Provider returned an unknown unsaved buffer")?;
-                    if !merged_buffers.insert(identity.clone()) {
-                        return Err("Provider repeated an unsaved buffer".into());
-                    }
-                    if text.len() > search::MAX_FILE_BYTES {
-                        buffer_large += 1;
-                        results.skipped_large += 1;
-                        continue;
-                    }
-                    if text.as_bytes().contains(&0) {
-                        buffer_binary += 1;
-                        results.skipped_binary += 1;
-                        continue;
-                    }
-                    file.matches = matcher.matches(
-                        text,
-                        cancel,
-                        search::MAX_MATCHES.saturating_sub(prior_matches + results.matches) + 1,
-                    );
-                    file.content_hash = search::hash(text);
-                    results.searched += 1;
-                    buffer_searched += 1;
-                }
-                if file.matches.is_empty() {
-                    continue;
-                }
-                // Distinct roots in one environment may overlap. A result is
-                // owned by the first root, while chunks from that root merge.
-                if seen.contains(&identity) && !indices.contains_key(&identity) {
-                    continue;
-                }
-                let remaining = search::MAX_MATCHES.saturating_sub(prior_matches + results.matches);
-                if file.matches.len() > remaining {
-                    file.matches.truncate(remaining);
-                    results.limit_hit = true;
-                }
-                let size = file
-                    .matches
-                    .iter()
-                    .map(|m| m.preview.len() + 96)
-                    .sum::<usize>()
-                    + file.path.as_str().len()
-                    + file.relative.iter().map(String::len).sum::<usize>();
-                if *bytes + size > 16 * 1024 * 1024
-                    || seen.len() >= search::service::MAX_FILES && !indices.contains_key(&identity)
-                {
-                    results.limit_hit = true;
-                    break;
-                }
-                *bytes += size;
-                results.matches += file.matches.len();
-                if let Some(index) = indices.get(&identity).copied() {
-                    let stored: &mut Arc<FileMatches> = &mut results.files[index];
-                    if stored.content_hash != file.content_hash {
-                        return Err("Search file changed between chunks".into());
-                    }
-                    Arc::make_mut(stored).matches.extend(file.matches);
-                } else {
-                    indices.insert(identity.clone(), results.files.len());
-                    seen.insert(identity.clone());
-                    results.files.push(Arc::new(FileMatches {
-                        path: identity,
-                        root: root.resource.clone(),
-                        provider: Some(ProviderLabels {
-                            name: file.name,
-                            relative: file.relative,
-                            root_name: root.name.clone(),
-                        }),
-                        matches: file.matches,
-                        content_hash: file.content_hash,
-                    }));
+            merge.counters(results, &previous, complete, &settings_error);
+            for file in page.files {
+                match merge.file(file, results, seen, bytes)? {
+                    Merged::Next => {}
+                    Merged::Skip => continue,
+                    Merged::Stop => break,
                 }
             }
             results.skipped =

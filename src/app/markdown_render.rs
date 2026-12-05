@@ -405,6 +405,363 @@ fn start_load(
         shared.queue.lock().unwrap().loading -= 1;
     }
 }
+/// What the layout needs to know of each image: its size, failed, or absent while loading.
+fn image_states(
+    document: &crate::features::markdown::model::MarkdownDocument,
+    assets: &mut super::markdown_assets::Assets,
+    key: &RequestKey,
+) -> HashMap<crate::features::markdown::model::NodeId, ImageState> {
+    document
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| {
+            if let crate::features::markdown::model::NodeKind::Image { destination, .. } =
+                &node.kind
+            {
+                // No cached asset means the image is still loading.
+                let asset = assets.get(key.base.as_ref(), destination, key.remote)?;
+                let state = match &asset.outcome {
+                    Ok(image) => ImageState::Loaded(ImageSize {
+                        width: image.width as f32,
+                        height: image.height as f32,
+                    }),
+                    Err(_) => ImageState::Failed,
+                };
+                Some((crate::features::markdown::model::NodeId(index), state))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The cached layout for `request`, or a fresh one that fits the memory budget.
+fn layout_entry(
+    shared: &Arc<Shared>,
+    request: &Request,
+    backend: &mut NativeBackend,
+    layouts: &mut VecDeque<Arc<LayoutEntry>>,
+    assets: &mut super::markdown_assets::Assets,
+    document: Arc<crate::features::markdown::model::MarkdownDocument>,
+) -> Result<Arc<LayoutEntry>, String> {
+    let key = &request.key;
+    Ok(
+        if let Some(index) = layouts.iter().position(|entry| {
+            entry.publication.key == request.publication.key
+                && entry.publication.revision == key.parse
+                && entry.width == key.width
+                && entry.ink == key.ink
+                && entry.layout.style.scale == key.font_size / 16.0
+                && entry.layout.style.line_height == key.line_height
+                && entry.resources == assets.version
+                && entry.base == key.base
+                && entry.remote == key.remote
+                && entry.page == key.page
+        }) {
+            let entry = layouts.remove(index).unwrap();
+            layouts.push_back(entry.clone());
+            entry
+        } else {
+            // A card is the compact layout of hovers and completion details; a page
+            // is the one of the preview. A card may ask for the page layout.
+            let compact = matches!(request.view, Consumer::Card(_)) && !key.page;
+            let style = LayoutStyle {
+                width: key.width,
+                scale: key.font_size / 16.0,
+                line_height: key.line_height,
+                padding: if compact { 0.0 } else { 12.0 },
+                gap: if compact { 8.0 } else { 12.0 },
+                card: compact,
+                ..Default::default()
+            };
+            let states = image_states(&document, assets, key);
+            let layout = layout_with_images(
+            document,
+            style,
+            LayoutLimits {
+                paragraph_bytes: 16 * 1024,
+                ..Default::default()
+            },
+            backend,
+            || !current(shared, request),
+            &states,
+        )
+        .map_err(|failure| {
+            format!(
+                "Markdown layout unavailable: {:?}. Toggle the preview to read the complete source.",
+                failure.reason
+            )
+        })?;
+            let bytes = layout.retained_bytes();
+            let lease = loop {
+                if let Some(lease) = shared.budget.reserve(CacheKind::Layout, bytes) {
+                    break lease;
+                }
+                if layouts.pop_front().is_none() {
+                    return Err("Markdown layout memory budget exceeded".into());
+                }
+            };
+            let entry = Arc::new(LayoutEntry {
+                publication: request.publication.clone(),
+                width: key.width,
+                ink: key.ink,
+                resources: assets.version,
+                base: key.base.clone(),
+                remote: key.remote,
+                page: key.page,
+                layout: Arc::new(layout),
+                _lease: lease,
+            });
+            if layouts.len() >= 8 {
+                layouts.pop_front();
+            }
+            layouts.push_back(entry.clone());
+            entry
+        },
+    )
+}
+
+/// The viewport at the requested reading position, moved to `fragment` when it names a heading.
+fn restore_viewport(layout: &DocumentLayout, key: &RequestKey) -> Viewport {
+    let mut viewport = Viewport::new(key.height);
+    viewport.restore(
+        layout,
+        ReadingAnchor {
+            source: SourceByte(key.position.source_byte),
+            fraction: key.position.block_fraction,
+        },
+    );
+    if let Some(fragment) = &key.fragment {
+        if let Some((_, node)) = crate::features::markdown::resources::headings(&layout.document)
+            .iter()
+            .find(|(slug, _)| slug == fragment)
+        {
+            viewport.restore(
+                layout,
+                ReadingAnchor {
+                    source: layout.document.nodes[node.0].source.start,
+                    fraction: 0.0,
+                },
+            );
+        }
+    }
+    viewport
+}
+
+/// What painting the visible paragraphs accumulates, under the raster budgets.
+struct Painter<'a> {
+    shared: &'a Arc<Shared>,
+    request: &'a Request,
+    layout: &'a Arc<DocumentLayout>,
+    viewport: Viewport,
+    overscan: f32,
+    bytes: usize,
+    glyph_total: usize,
+    tiles: Vec<Tile>,
+    geometry: Vec<ParagraphGeometry>,
+}
+
+impl Painter<'_> {
+    /// Rasterizes the visible part of one paragraph into tiles and measures its glyphs.
+    fn paragraph(
+        &mut self,
+        backend: &mut NativeBackend,
+        snippets: &mut crate::features::syntax::SnippetHighlighter,
+        paragraph: usize,
+    ) -> Result<(), String> {
+        let Self {
+            shared,
+            request,
+            layout,
+            viewport,
+            overscan,
+            ..
+        } = *self;
+        let key = &request.key;
+        let density = key.density;
+        let placed = &layout.paragraphs[paragraph];
+        let offset = layout
+            .scroll_container(paragraph)
+            .and_then(|node| {
+                key.horizontal
+                    .iter()
+                    .find(|(id, _)| *id == node)
+                    .map(|(_, value)| value.clamp(0.0, layout.max_scroll(node)))
+            })
+            .unwrap_or(0.0);
+        if placed.wrap
+            && (placed.x + placed.viewport_width - offset <= 0.0 || placed.x - offset >= key.width)
+        {
+            return Ok(());
+        }
+        let mut r = placed.request(&layout.document, layout.style);
+        let mut highlighted = Vec::new();
+        let muted = placed.spans.iter().any(|span| span.style.muted);
+        if let crate::features::markdown::model::NodeKind::CodeBlock {
+            language: Some(language),
+            ..
+        } = &layout.document.nodes[placed.node.0].kind
+        {
+            let cancel = AtomicBool::new(!current(shared, request));
+            let tokens = snippets.highlight(language, r.text, &cancel);
+            if !tokens.is_empty() {
+                for token in tokens {
+                    highlighted.push(StyleSpan {
+                        bytes: token.range,
+                        style: InlineStyle {
+                            code: true,
+                            muted,
+                            foreground: token.class.map(|class| key.ink.syntax[class.index()]),
+                            ..Default::default()
+                        },
+                    });
+                }
+            }
+        }
+        if !highlighted.is_empty() {
+            r.spans = &highlighted;
+        }
+        let top = ((viewport.top - overscan - placed.y).max(0.0) * density).floor() / density;
+        let bottom = (viewport.top + viewport.height + overscan - placed.y)
+            .min(placed.summary.height)
+            .ceil();
+        if bottom <= top {
+            return Ok(());
+        }
+        let left = if placed.wrap {
+            (offset - placed.x).max(0.0)
+        } else {
+            offset
+        };
+        let width = if placed.wrap {
+            (placed.viewport_width - left)
+                .min(key.width - (placed.x - offset).max(0.0))
+                .max(1.0)
+        } else {
+            placed.viewport_width.min(key.width - placed.x).max(1.0)
+        };
+        // A chip's padding reaches past the text column; the tile covers it.
+        let (left, width) = if placed.wrap && r.spans.iter().any(|span| span.style.chip) {
+            (left - 4.0, width + 8.0)
+        } else {
+            (left, width)
+        };
+        self.rasterize(backend, &r, paragraph, (left, width), (top, bottom))?;
+        let glyphs = self.measure(backend, &r, paragraph, (left, width), (top, bottom))?;
+        self.bytes = self
+            .bytes
+            .saturating_add(glyphs.capacity() * std::mem::size_of::<GraphemeGeometry>());
+        self.geometry.push(ParagraphGeometry {
+            paragraph,
+            glyphs: glyphs.into(),
+        });
+
+        Ok(())
+    }
+    /// Rasterizes rows `top..bottom` of a paragraph into bounded tiles.
+    fn rasterize(
+        &mut self,
+        backend: &mut NativeBackend,
+        r: &ParagraphRequest<'_>,
+        paragraph: usize,
+        (left, width): (f32, f32),
+        (top, bottom): (f32, f32),
+    ) -> Result<(), String> {
+        let density = self.request.key.density;
+        let mut y = top;
+        while y < bottom {
+            // Keep the native tile allocation bounded even at large device scales.
+            let tile_height = (4_194_304.0 / (width * density).ceil().max(1.0))
+                .floor()
+                .min(256.0 * density)
+                .max(1.0)
+                / density;
+            let height = (bottom - y).min(tile_height);
+            let png = backend
+                .tile(r, left, y, width, height, density)
+                .map_err(|reason| format!("Markdown paint: {reason:?}"))?;
+            self.bytes = self
+                .bytes
+                .saturating_add(png.capacity())
+                .saturating_add((width * height * density * density * 4.0).ceil() as usize);
+            if self.bytes > 24 * 1024 * 1024 {
+                return Err("Markdown visible raster budget exceeded".into());
+            }
+            self.tiles.push(Tile {
+                paragraph,
+                top: y,
+                left,
+                width,
+                height,
+                density,
+                hash: {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    png.hash(&mut hasher);
+                    hasher.finish()
+                },
+                png,
+            });
+            y += height;
+        }
+        Ok(())
+    }
+
+    /// The glyph boxes of the visible lines, within the geometry budget.
+    fn measure(
+        &mut self,
+        backend: &mut NativeBackend,
+        r: &ParagraphRequest<'_>,
+        paragraph: usize,
+        (left, width): (f32, f32),
+        (top, bottom): (f32, f32),
+    ) -> Result<Vec<GraphemeGeometry>, String> {
+        let placed = &self.layout.paragraphs[paragraph];
+        let mut glyphs = Vec::new();
+        for line in &placed.summary.lines {
+            if line.top + line.height < top || line.top > bottom {
+                continue;
+            }
+            let visible = if !placed.wrap {
+                backend
+                    .visible_scalars(r, left, left + width, line.top + line.height * 0.5)
+                    .map_err(|reason| format!("Markdown visible range: {reason:?}"))?
+            } else {
+                line.scalars.clone()
+            };
+            let mut start = visible.start.0.max(line.scalars.start.0);
+            let end = visible.end.0.min(line.scalars.end.0);
+            while start < end {
+                let candidate = (start + 512).min(end);
+                let byte = placed
+                    .index
+                    .byte(ScalarIndex(candidate))
+                    .ok_or("Invalid paragraph coordinate")?;
+                let floor = crate::features::markdown::reader::grapheme_floor(r.text, byte);
+                let next = placed
+                    .index
+                    .scalar(floor)
+                    .ok_or("Invalid grapheme coordinate")?
+                    .0;
+                if next <= start {
+                    return Err("Markdown grapheme exceeds geometry budget".into());
+                }
+                let part = backend
+                    .geometry(r, ScalarIndex(start)..ScalarIndex(next), 512)
+                    .map_err(|reason| format!("Markdown geometry: {reason:?}"))?;
+                self.glyph_total += part.len();
+                if self.glyph_total > 8192 {
+                    return Err("Markdown visible geometry budget exceeded".into());
+                }
+                glyphs.extend(part);
+                start = next;
+            }
+        }
+        Ok(glyphs)
+    }
+}
+
 fn render(
     shared: &Arc<Shared>,
     request: &Request,
@@ -434,123 +791,9 @@ fn render(
         return Err("Markdown viewport exceeds layout budget".into());
     }
     backend.ink = key.ink;
-    let entry = if let Some(index) = layouts.iter().position(|entry| {
-        entry.publication.key == request.publication.key
-            && entry.publication.revision == key.parse
-            && entry.width == key.width
-            && entry.ink == key.ink
-            && entry.layout.style.scale == key.font_size / 16.0
-            && entry.layout.style.line_height == key.line_height
-            && entry.resources == assets.version
-            && entry.base == key.base
-            && entry.remote == key.remote
-            && entry.page == key.page
-    }) {
-        let entry = layouts.remove(index).unwrap();
-        layouts.push_back(entry.clone());
-        entry
-    } else {
-        // A card is the compact layout of hovers and completion details; a page
-        // is the one of the preview. A card may ask for the page layout.
-        let compact = matches!(request.view, Consumer::Card(_)) && !key.page;
-        let style = LayoutStyle {
-            width: key.width,
-            scale: key.font_size / 16.0,
-            line_height: key.line_height,
-            padding: if compact { 0.0 } else { 12.0 },
-            gap: if compact { 8.0 } else { 12.0 },
-            card: compact,
-            ..Default::default()
-        };
-        let states = document
-            .nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, node)| {
-                if let crate::features::markdown::model::NodeKind::Image { destination, .. } =
-                    &node.kind
-                {
-                    // No cached asset means the image is still loading.
-                    let asset = assets.get(key.base.as_ref(), destination, key.remote)?;
-                    let state = match &asset.outcome {
-                        Ok(image) => ImageState::Loaded(ImageSize {
-                            width: image.width as f32,
-                            height: image.height as f32,
-                        }),
-                        Err(_) => ImageState::Failed,
-                    };
-                    Some((crate::features::markdown::model::NodeId(index), state))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let layout = layout_with_images(
-            document,
-            style,
-            LayoutLimits {
-                paragraph_bytes: 16 * 1024,
-                ..Default::default()
-            },
-            backend,
-            || !current(shared, request),
-            &states,
-        )
-        .map_err(|failure| {
-            format!(
-                "Markdown layout unavailable: {:?}. Toggle the preview to read the complete source.",
-                failure.reason
-            )
-        })?;
-        let bytes = layout.retained_bytes();
-        let lease = loop {
-            if let Some(lease) = shared.budget.reserve(CacheKind::Layout, bytes) {
-                break lease;
-            }
-            if layouts.pop_front().is_none() {
-                return Err("Markdown layout memory budget exceeded".into());
-            }
-        };
-        let entry = Arc::new(LayoutEntry {
-            publication: request.publication.clone(),
-            width: key.width,
-            ink: key.ink,
-            resources: assets.version,
-            base: key.base.clone(),
-            remote: key.remote,
-            page: key.page,
-            layout: Arc::new(layout),
-            _lease: lease,
-        });
-        if layouts.len() >= 8 {
-            layouts.pop_front();
-        }
-        layouts.push_back(entry.clone());
-        entry
-    };
+    let entry = layout_entry(shared, request, backend, layouts, assets, document)?;
     let layout = &entry.layout;
-    let mut viewport = Viewport::new(key.height);
-    viewport.restore(
-        layout,
-        ReadingAnchor {
-            source: SourceByte(key.position.source_byte),
-            fraction: key.position.block_fraction,
-        },
-    );
-    if let Some(fragment) = &key.fragment {
-        if let Some((_, node)) = crate::features::markdown::resources::headings(&layout.document)
-            .iter()
-            .find(|(slug, _)| slug == fragment)
-        {
-            viewport.restore(
-                layout,
-                ReadingAnchor {
-                    source: layout.document.nodes[node.0].source.start,
-                    fraction: 0.0,
-                },
-            );
-        }
-    }
+    let viewport = restore_viewport(layout, key);
     let mut images = HashMap::new();
     for image in &layout.images {
         if image.rect.bottom < viewport.top || image.rect.top > viewport.top + viewport.height {
@@ -570,166 +813,31 @@ fn render(
             }
         }
     }
-    let mut geometry = Vec::new();
-    let mut tiles = Vec::new();
-    let mut bytes = 0usize;
-    let mut glyph_total = 0usize;
+    let mut painter = Painter {
+        shared,
+        request,
+        layout,
+        viewport,
+        overscan,
+        bytes: 0,
+        glyph_total: 0,
+        tiles: Vec::new(),
+        geometry: Vec::new(),
+    };
     for box_index in viewport.visible(layout, 256.0) {
         for paragraph in layout.boxes[box_index].paragraphs.clone() {
             if !current(shared, request) {
                 return Err("Cancelled".into());
             }
-            let placed = &layout.paragraphs[paragraph];
-            let offset = layout
-                .scroll_container(paragraph)
-                .and_then(|node| {
-                    key.horizontal
-                        .iter()
-                        .find(|(id, _)| *id == node)
-                        .map(|(_, value)| value.clamp(0.0, layout.max_scroll(node)))
-                })
-                .unwrap_or(0.0);
-            if placed.wrap
-                && (placed.x + placed.viewport_width - offset <= 0.0
-                    || placed.x - offset >= key.width)
-            {
-                continue;
-            }
-            let mut r = placed.request(&layout.document, layout.style);
-            let mut highlighted = Vec::new();
-            let muted = placed.spans.iter().any(|span| span.style.muted);
-            if let crate::features::markdown::model::NodeKind::CodeBlock {
-                language: Some(language),
-                ..
-            } = &layout.document.nodes[placed.node.0].kind
-            {
-                let cancel = AtomicBool::new(!current(shared, request));
-                let tokens = snippets.highlight(language, r.text, &cancel);
-                if !tokens.is_empty() {
-                    for token in tokens {
-                        highlighted.push(StyleSpan {
-                            bytes: token.range,
-                            style: InlineStyle {
-                                code: true,
-                                muted,
-                                foreground: token.class.map(|class| key.ink.syntax[class.index()]),
-                                ..Default::default()
-                            },
-                        });
-                    }
-                }
-            }
-            if !highlighted.is_empty() {
-                r.spans = &highlighted;
-            }
-            let top = ((viewport.top - overscan - placed.y).max(0.0) * density).floor() / density;
-            let bottom = (viewport.top + viewport.height + overscan - placed.y)
-                .min(placed.summary.height)
-                .ceil();
-            if bottom <= top {
-                continue;
-            }
-            let left = if placed.wrap {
-                (offset - placed.x).max(0.0)
-            } else {
-                offset
-            };
-            let width = if placed.wrap {
-                (placed.viewport_width - left)
-                    .min(key.width - (placed.x - offset).max(0.0))
-                    .max(1.0)
-            } else {
-                placed.viewport_width.min(key.width - placed.x).max(1.0)
-            };
-            // A chip's padding reaches past the text column; the tile covers it.
-            let (left, width) = if placed.wrap && r.spans.iter().any(|span| span.style.chip) {
-                (left - 4.0, width + 8.0)
-            } else {
-                (left, width)
-            };
-            let mut y = top;
-            while y < bottom {
-                // Keep the native tile allocation bounded even at large device scales.
-                let tile_height = (4_194_304.0 / (width * density).ceil().max(1.0))
-                    .floor()
-                    .min(256.0 * density)
-                    .max(1.0)
-                    / density;
-                let height = (bottom - y).min(tile_height);
-                let png = backend
-                    .tile(&r, left, y, width, height, density)
-                    .map_err(|reason| format!("Markdown paint: {reason:?}"))?;
-                bytes = bytes
-                    .saturating_add(png.capacity())
-                    .saturating_add((width * height * density * density * 4.0).ceil() as usize);
-                if bytes > 24 * 1024 * 1024 {
-                    return Err("Markdown visible raster budget exceeded".into());
-                }
-                tiles.push(Tile {
-                    paragraph,
-                    top: y,
-                    left,
-                    width,
-                    height,
-                    density,
-                    hash: {
-                        use std::hash::{Hash, Hasher};
-                        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                        png.hash(&mut hasher);
-                        hasher.finish()
-                    },
-                    png,
-                });
-                y += height;
-            }
-            let mut glyphs = Vec::new();
-            for line in &placed.summary.lines {
-                if line.top + line.height < top || line.top > bottom {
-                    continue;
-                }
-                let visible = if !placed.wrap {
-                    backend
-                        .visible_scalars(&r, left, left + width, line.top + line.height * 0.5)
-                        .map_err(|reason| format!("Markdown visible range: {reason:?}"))?
-                } else {
-                    line.scalars.clone()
-                };
-                let mut start = visible.start.0.max(line.scalars.start.0);
-                let end = visible.end.0.min(line.scalars.end.0);
-                while start < end {
-                    let candidate = (start + 512).min(end);
-                    let byte = placed
-                        .index
-                        .byte(ScalarIndex(candidate))
-                        .ok_or("Invalid paragraph coordinate")?;
-                    let floor = crate::features::markdown::reader::grapheme_floor(r.text, byte);
-                    let next = placed
-                        .index
-                        .scalar(floor)
-                        .ok_or("Invalid grapheme coordinate")?
-                        .0;
-                    if next <= start {
-                        return Err("Markdown grapheme exceeds geometry budget".into());
-                    }
-                    let part = backend
-                        .geometry(&r, ScalarIndex(start)..ScalarIndex(next), 512)
-                        .map_err(|reason| format!("Markdown geometry: {reason:?}"))?;
-                    glyph_total += part.len();
-                    if glyph_total > 8192 {
-                        return Err("Markdown visible geometry budget exceeded".into());
-                    }
-                    glyphs.extend(part);
-                    start = next;
-                }
-            }
-            bytes =
-                bytes.saturating_add(glyphs.capacity() * std::mem::size_of::<GraphemeGeometry>());
-            geometry.push(ParagraphGeometry {
-                paragraph,
-                glyphs: glyphs.into(),
-            });
+            painter.paragraph(backend, snippets, paragraph)?;
         }
     }
+    let Painter {
+        bytes,
+        tiles,
+        geometry,
+        ..
+    } = painter;
     let lease = shared
         .budget
         .reserve(CacheKind::Image, bytes)

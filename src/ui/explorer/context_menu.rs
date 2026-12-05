@@ -201,39 +201,27 @@ fn menu_content_width() -> f32 {
     .fold(0.0, f32::max)
 }
 
-/// Renders the right-click menu anchored at `pos` (screen coords), flipped and
-/// clamped so it stays inside `rect` (the viewport).
-pub fn render(
-    rect: UiRect,
-    pos: (f32, f32),
-    state: StateAccess<ExplorerPanelState>,
-    active_path: Option<&Path>,
-    commands: Commands,
-) -> Element {
-    let s = state.get();
-    let resource_target = s.ui.resource_menu.clone();
-    let target = context_target(&s, active_path);
-    let has_item_target = s.ui.menu_target.is_some();
-    let batch = s.ui.selection.len() > 1
-        && target.as_ref().is_some_and(|target| {
-            target.kind == ExplorerTargetKind::File && s.ui.selection.contains(&target.path)
-        });
-    let candidates: Vec<&'static Entry> = if let Some(target) = &resource_target {
-        if target.kind == loog_workspace_api::FileKind::Directory {
-            DIRECTORY_ENTRIES.iter().collect()
-        } else {
-            FILE_ENTRIES.iter().collect()
-        }
-    } else if batch {
-        BATCH_ENTRIES.iter().collect()
-    } else {
-        entries_for(target.as_ref(), s.ui.menu_source.is_some())
-    };
+/// What each menu row reads: the panel, the targets and the callbacks.
+struct MenuEnv<'a> {
+    s: &'a ExplorerPanelState,
+    resource_target: &'a Option<crate::features::resource_tree::Target>,
+    target: &'a Option<ExplorerContextTarget>,
+    has_item_target: bool,
+    can_remove: bool,
+    state: &'a StateAccess<ExplorerPanelState>,
+    commands: &'a Commands,
+}
+
+/// The visible entries: unsupported actions dropped, separators only between items.
+fn visible_entries(
+    candidates: Vec<&'static Entry>,
+    resource_target: Option<&crate::features::resource_tree::Target>,
+) -> Vec<&'static Entry> {
     let mut entries = Vec::new();
     for entry in candidates {
         match entry {
             Entry::Item { action, .. }
-                if super::source::supports_action(resource_target.as_ref(), *action) =>
+                if super::source::supports_action(resource_target, *action) =>
             {
                 entries.push(entry)
             }
@@ -253,22 +241,11 @@ pub fn render(
     {
         entries.pop();
     }
-    let can_remove = target.as_ref().is_some_and(|target| {
-        target.kind == ExplorerTargetKind::Directory && s.model.is_root(&target.path)
-    });
+    entries
+}
 
-    let menu_w = menu_content_width() + ITEM_PAD_X * 2.0 + TEXT_MARGIN;
-
-    let menu_h = MENU_PAD * 2.0
-        + entries
-            .iter()
-            .map(|e| match e {
-                Entry::Item { .. } => ITEM_H,
-                Entry::Separator => SEP_H,
-            })
-            .sum::<f32>();
-
-    // Anchor at the cursor, flipping when it would overflow the window.
+/// The menu rectangle anchored at the cursor, flipped and clamped inside `rect`.
+fn anchored_card(rect: UiRect, pos: (f32, f32), (menu_w, menu_h): (f32, f32)) -> UiRect {
     let x = if pos.0 + menu_w <= rect.right {
         pos.0
     } else {
@@ -281,23 +258,123 @@ pub fn render(
     };
     let x = x.clamp(rect.left, (rect.right - menu_w).max(rect.left));
     let y = y.clamp(rect.top, (rect.bottom - menu_h).max(rect.top));
-    let card = UiRect::new(x, y, x + menu_w, y + menu_h);
+    UiRect::new(x, y, x + menu_w, y + menu_h)
+}
 
-    // Invisible backdrop: a press outside the menu closes it. Presses inside
-    // the menu are left to the items (so a click can both act and close).
-    let st_close = state.clone();
-    let overlay = panel(rect, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, p, _button| {
-            if !card.contains(p.point) {
-                st_close.update(|panel| panel.ui.dismiss_menu());
-            }
+/// A row's shortcut, right-aligned and dimmed.
+fn shortcut_text(item_rect: UiRect, sc: &'static str) -> impl Into<lgui::prelude::Element> {
+    let sc_w = measure(sc);
+    let sc_rect = UiRect::new(
+        item_rect.right - ITEM_PAD_X - sc_w - TEXT_MARGIN,
+        item_rect.top,
+        item_rect.right - ITEM_PAD_X,
+        item_rect.bottom,
+    );
+    text(
+        sc_rect,
+        sc,
+        theme::mono_right(theme::c().text_dim, theme::UI_SIZE),
+    )
+}
+
+/// One selectable row: label, optional shortcut, hover and click.
+fn menu_item(
+    env: &MenuEnv<'_>,
+    (label, shortcut, action): (&str, Option<&'static str>, MenuAction),
+    item_rect: UiRect,
+    index: usize,
+) -> Element {
+    let MenuEnv {
+        s,
+        resource_target,
+        target,
+        has_item_target,
+        can_remove,
+        state,
+        commands,
+    } = *env;
+    let enabled = super::source::action_enabled(s, resource_target.as_ref(), action)
+        .unwrap_or_else(|| action_enabled(action, target.is_some(), has_item_target, can_remove));
+    let hovered = enabled && s.ui.menu_hover == Some(index);
+    let idx = index;
+    let label: String = match (&s.ui.menu_source, action) {
+        (Some(title), MenuAction::ToggleSource) => title.clone(),
+        _ => label.to_owned(),
+    };
+
+    let st_hover = state.clone();
+    let st_click = state.clone();
+    let click_commands = commands.clone();
+    let action_target = target.clone();
+    let resource_action_target = resource_target.clone();
+    let mut item = panel(
+        item_rect,
+        if hovered {
+            VisualStyle::filled(theme::c().selection)
+        } else {
+            VisualStyle::default()
+        },
+    )
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(if enabled {
+        CursorIcon::Pointer
+    } else {
+        CursorIcon::Default
+    })
+    .on_event(UiEventKind::PointerMove, move |_cx, _p| {
+        st_hover.try_update(move |panel| {
+            let changed = if enabled {
+                panel.ui.menu_hover != Some(idx)
+            } else {
+                panel.ui.menu_hover.is_some()
+            };
+            panel.ui.menu_hover = enabled.then_some(idx);
+            changed
         });
+    })
+    .on_click(move || {
+        if !enabled {
+            return;
+        }
+        st_click.update(|panel| panel.ui.dismiss_menu());
+        click_commands.dispatch(super::source::menu_action(
+            action,
+            resource_action_target.as_ref(),
+            action_target.as_ref(),
+        ));
+    });
 
-    // Menu surface. A capture-phase move clears the hover highlight whenever
-    // the pointer is over the surface but not on an item (padding, separators).
+    // Label (left-aligned).
+    let label_rect = UiRect::new(
+        item_rect.left + ITEM_PAD_X,
+        item_rect.top,
+        item_rect.right - ITEM_PAD_X,
+        item_rect.bottom,
+    );
+    let label_color = if hovered {
+        theme::c().text_bright
+    } else if !enabled {
+        theme::c().text_dim
+    } else {
+        theme::c().text_soft
+    };
+    item = item.child(text(
+        label_rect,
+        label,
+        theme::mono(label_color, theme::UI_SIZE),
+    ));
+
+    if let Some(sc) = shortcut {
+        item = item.child(shortcut_text(item_rect, sc));
+    }
+
+    item
+}
+
+/// The bordered, shadowed card; moving over its padding clears the row highlight.
+fn menu_surface(card: UiRect, state: &StateAccess<ExplorerPanelState>) -> Element {
     let st_clear = state.clone();
-    let mut surface = theme::bordered(
+    theme::bordered(
         card,
         theme::c().surface,
         theme::c().border,
@@ -319,8 +396,87 @@ pub fn render(
             }
             changed
         });
+    })
+}
+
+/// The entries that fit what was clicked, before unsupported ones are dropped.
+fn candidate_entries(
+    s: &ExplorerPanelState,
+    resource_target: Option<&crate::features::resource_tree::Target>,
+    target: Option<&ExplorerContextTarget>,
+    batch: bool,
+) -> Vec<&'static Entry> {
+    if let Some(target) = resource_target {
+        if target.kind == loog_workspace_api::FileKind::Directory {
+            DIRECTORY_ENTRIES.iter().collect()
+        } else {
+            FILE_ENTRIES.iter().collect()
+        }
+    } else if batch {
+        BATCH_ENTRIES.iter().collect()
+    } else {
+        entries_for(target, s.ui.menu_source.is_some())
+    }
+}
+
+/// Renders the right-click menu anchored at `pos` (screen coords), flipped and
+/// clamped so it stays inside `rect` (the viewport).
+pub fn render(
+    rect: UiRect,
+    pos: (f32, f32),
+    state: StateAccess<ExplorerPanelState>,
+    active_path: Option<&Path>,
+    commands: Commands,
+) -> Element {
+    let s = state.get();
+    let resource_target = s.ui.resource_menu.clone();
+    let target = context_target(&s, active_path);
+    let has_item_target = s.ui.menu_target.is_some();
+    let batch = s.ui.selection.len() > 1
+        && target.as_ref().is_some_and(|target| {
+            target.kind == ExplorerTargetKind::File && s.ui.selection.contains(&target.path)
+        });
+    let candidates = candidate_entries(&s, resource_target.as_ref(), target.as_ref(), batch);
+    let entries = visible_entries(candidates, resource_target.as_ref());
+    let can_remove = target.as_ref().is_some_and(|target| {
+        target.kind == ExplorerTargetKind::Directory && s.model.is_root(&target.path)
     });
 
+    let menu_w = menu_content_width() + ITEM_PAD_X * 2.0 + TEXT_MARGIN;
+
+    let menu_h = MENU_PAD * 2.0
+        + entries
+            .iter()
+            .map(|e| match e {
+                Entry::Item { .. } => ITEM_H,
+                Entry::Separator => SEP_H,
+            })
+            .sum::<f32>();
+
+    let card = anchored_card(rect, pos, (menu_w, menu_h));
+
+    // Invisible backdrop: a press outside the menu closes it. Presses inside
+    // the menu are left to the items (so a click can both act and close).
+    let st_close = state.clone();
+    let overlay = panel(rect, VisualStyle::default())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |_cx, p, _button| {
+            if !card.contains(p.point) {
+                st_close.update(|panel| panel.ui.dismiss_menu());
+            }
+        });
+
+    let mut surface = menu_surface(card, &state);
+
+    let env = MenuEnv {
+        s: &s,
+        resource_target: &resource_target,
+        target: &target,
+        has_item_target,
+        can_remove,
+        state: &state,
+        commands: &commands,
+    };
     // Rows.
     let mut y = card.top + MENU_PAD;
     let mut index = 0usize;
@@ -344,103 +500,18 @@ pub fn render(
                 shortcut,
                 action,
             } => {
-                let enabled = super::source::action_enabled(&s, resource_target.as_ref(), *action)
-                    .unwrap_or_else(|| {
-                        action_enabled(*action, target.is_some(), has_item_target, can_remove)
-                    });
                 let item_rect = UiRect::new(
                     card.left + MENU_BORDER,
                     y,
                     card.right - MENU_BORDER,
                     y + ITEM_H,
                 );
-                let hovered = enabled && s.ui.menu_hover == Some(index);
-                let idx = index;
-                let action = *action;
-                let label: String = match (&s.ui.menu_source, action) {
-                    (Some(title), MenuAction::ToggleSource) => title.clone(),
-                    _ => (*label).to_owned(),
-                };
-
-                let st_hover = state.clone();
-                let st_click = state.clone();
-                let click_commands = commands.clone();
-                let action_target = target.clone();
-                let resource_action_target = resource_target.clone();
-                let mut item = panel(
+                surface = surface.child(menu_item(
+                    &env,
+                    (label, *shortcut, *action),
                     item_rect,
-                    if hovered {
-                        VisualStyle::filled(theme::c().selection)
-                    } else {
-                        VisualStyle::default()
-                    },
-                )
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(if enabled {
-                    CursorIcon::Pointer
-                } else {
-                    CursorIcon::Default
-                })
-                .on_event(UiEventKind::PointerMove, move |_cx, _p| {
-                    st_hover.try_update(move |panel| {
-                        let changed = if enabled {
-                            panel.ui.menu_hover != Some(idx)
-                        } else {
-                            panel.ui.menu_hover.is_some()
-                        };
-                        panel.ui.menu_hover = enabled.then_some(idx);
-                        changed
-                    });
-                })
-                .on_click(move || {
-                    if !enabled {
-                        return;
-                    }
-                    st_click.update(|panel| panel.ui.dismiss_menu());
-                    click_commands.dispatch(super::source::menu_action(
-                        action,
-                        resource_action_target.as_ref(),
-                        action_target.as_ref(),
-                    ));
-                });
-
-                // Label (left-aligned).
-                let label_rect = UiRect::new(
-                    item_rect.left + ITEM_PAD_X,
-                    item_rect.top,
-                    item_rect.right - ITEM_PAD_X,
-                    item_rect.bottom,
-                );
-                let label_color = if hovered {
-                    theme::c().text_bright
-                } else if !enabled {
-                    theme::c().text_dim
-                } else {
-                    theme::c().text_soft
-                };
-                item = item.child(text(
-                    label_rect,
-                    label,
-                    theme::mono(label_color, theme::UI_SIZE),
+                    index,
                 ));
-
-                // Shortcut (right-aligned, dimmed).
-                if let Some(sc) = *shortcut {
-                    let sc_w = measure(sc);
-                    let sc_rect = UiRect::new(
-                        item_rect.right - ITEM_PAD_X - sc_w - TEXT_MARGIN,
-                        item_rect.top,
-                        item_rect.right - ITEM_PAD_X,
-                        item_rect.bottom,
-                    );
-                    item = item.child(text(
-                        sc_rect,
-                        sc,
-                        theme::mono_right(theme::c().text_dim, theme::UI_SIZE),
-                    ));
-                }
-
-                surface = surface.child(item);
                 y += ITEM_H;
                 index += 1;
             }
