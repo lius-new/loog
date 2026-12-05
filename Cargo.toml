@@ -11,7 +11,7 @@ readme = "README.md"
 [workspace]
 members = ["crates/editor-core", "crates/extension-api", "crates/extension-host", "crates/workspace-api", "crates/workspace-tests", "crates/markdown-tests", "crates/text-core"]
 default-members = [".", "crates/editor-core"]
-exclude = ["vendor/vt100", "vendor/tree-sitter", ".tmp/lgui"]
+exclude = ["vendor/vt100", "vendor/tree-sitter"]
 resolver = "3"
 
 [patch.crates-io]
