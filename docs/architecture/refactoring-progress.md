@@ -13,7 +13,7 @@
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 完成 | 8/8 | 通过（待手动验证） |
-| 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
+| 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 进行中（清单待你确认） | 0/7 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
 后续阶段的任务在其前一阶段结束、清单经你确认后展开，避免凭空列出过期的任务。
@@ -102,6 +102,27 @@
 2. 测试代码只按主题拆大文件，长测试函数不强制拆。
 3. 顺序按上表，shell/editor（4.4）最后。
 
+## 阶段 5 任务（清单待你确认）
+
+现状（2026-12-05 实测）：
+- 源码里没有探针残留：`memprobe`、计数分配器、`HeapAlloc` 钩子在 loog 与 lgui 的源码和 Cargo 配置里都搜不到，两个仓库工作区干净。记忆里“探针仍在树里”的说法已过期。仅剩的 “probe” 是测试夹具（`startup-probe.rs`、`launch-probe.rs`）和 `LOOG_TYPING_PROBE` 这个有文档的性能测试开关，保留。
+- `docs/prototypes/` 有 11 个原型，每个都是单个 `index.html`，全部已入库；只有 `git-client`、`welcome` 被别处引用。
+- `.tmp/`（已被 `.gitignore` 忽略）约 3.1 GB，其中 `lgui-work` 1.7 GB、`host-without-language-sources-*` 666 MB，两份 `Loom-titlebar-*` 的 exe/pdb 共 380 MB，另有 `appdata-loog-backup-20261119`（58 MB，你的数据备份）。
+- 38 个 `COMPAT(...)` 标记。阶段 4.1 已核对每个都有保留原因、替代与移除条件。
+- 参数过多（8/7）的函数 16 个，需要一次 clippy 才能精确列出（见 5.2）。
+
+| # | 任务 | 状态 | 提交 | 备注 |
+|---|---|---|---|---|
+| 5.1 | COMPAT 复核：逐组评估能否移除。扩展 ABI 组（`legacy-ui-mount`、`base-extension-world`、`preview-protocol-v1`）受 C3 约束，要同步 `loog-extensions`；本地存盘格式组（`local-*`、`unversioned-layout`）受 C2 约束，要确认没有用户持有旧格式。只出评估表，删除逐组等你同意 | 待办 | | 不新增 COMPAT；删除时同步更新仅为兼容存在的测试、文档、标记 |
+| 5.2 | 参数过多的 16 个函数：跑一次只开 `too_many_arguments` 的 clippy 列出清单，把参数收成上下文结构体（只搬代码、不改行为） | 待办 | | 需要你同意跑这一次 clippy |
+| 5.3 | 脚本冗余：`scripts/baseline/cases.mjs` 的 `language-service` 陈旧条目（测试已不存在）及 `report.test.mjs` 里对应断言；再扫 `scripts/` 下无人引用的脚本 | 待办 | | 先列清单，再改 |
+| 5.4 | 仓库临时物：`Cargo.toml` 的 `exclude` 里的 `.tmp/lgui`；`.cargo/config.toml.off`；git stash `local lgui patch Cargo.lock`；4 个旧分支（`backup-before-author-fix` 领先 main 22 个提交，其余各 1–2 个）；vendored 的 `vendor/tree-sitter/Cargo.toml.orig`（上游文件，倾向保留） | 待办 | | 删除前给你具体清单 |
+| 5.5 | `.tmp/` 清理（3.1 GB，不入库）：只删你确认的条目；`appdata-loog-backup-20261119` 默认保留 | 待办 | | 先给逐项清单与大小 |
+| 5.6 | 原型：11 个 `docs/prototypes/*/index.html` 与 lgui 根目录的 `BLUR_DESIGN_DRAFT.md`（202 行）、`MEMORY_GOVERNANCE_PLAN.md`（852 行，均 2026-09-19 后未改）逐个决定保留、移到 `docs/archive/` 或删除 | 待办 | | 我不替你判断哪些还要；你选，我执行 |
+| 5.7 | 阶段 5 的 G2 | 待办 | | |
+
+不在阶段 5 范围：sticky seam 文本泄漏（`project_sticky_seam_text_leak`）是行为缺陷，不是清债，修复要改 lgui 的投影或绘制，违反“只搬代码”。建议作为阶段 6 的专项或单独任务，由你决定。
+
 ## 阻塞与待决
 
 - **长函数拆分的前置条件（宪法 C6）：** 2.5–2.8 要拆的函数里，有些几乎没有测试覆盖，比如 `lgui-widgets` 的 `text_input.rs::from`（473 行，输入、选择、组合输入、滚轮、焦点全在里面，仅 `capabilities_test.rs` 间接覆盖）。必须先补特征测试再拆，否则无法保证行为不变。lgui-core 的场景和运行时函数测试较全，先从它们开始。
@@ -129,3 +150,4 @@
 - 2026-12-04：2.6 完成。clippy 在已拆文件里仍报一些嵌套 if 等提示（部分是搬移前就有的），留给 2.9 统一处理。lgui 本机提交共 14 个，仍未推送。
 - 2026-12-04：2.7 部分完成、2.8 完成。lgui 本机提交共 17 个，仍未推送；loog 仍钉在 lgui `1718006`。
 - 2026-12-04：2.7、2.8a 完成：lgui 所有非测试函数不超过 100 行。lgui 本机提交共 28 个（相对 `1718006`），仍未推送；loog 仍钉在 lgui `1718006`。下一步 2.9（阶段 2 G2）。
+- 2026-12-05：阶段 5 清单写入台账（盘点：源码无探针残留，.tmp 3.1 GB，11 个原型，38 个 COMPAT 标记），等你确认后逐项做。
