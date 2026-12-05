@@ -18,7 +18,9 @@ const HIT: f32 = 4.0;
 
 pub fn split_position(left: f32, right: f32, position: f32) -> f32 {
     let minimum = PANE_MIN.width.min((right - left).max(0.0) / 2.0);
-    position.clamp(left + minimum, right - minimum)
+    // Not `clamp`: at a tiny width `left + minimum` can pass `right - minimum` by rounding,
+    // and `clamp` panics when its bounds cross.
+    position.min(right - minimum).max(left + minimum)
 }
 
 /// Shared pointer capture and feedback for horizontal content splits.
