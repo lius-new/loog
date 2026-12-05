@@ -1091,7 +1091,7 @@ fn hold(
         .iter()
         .filter(|n| enabled(n, v) && !drawer(n))
         .count();
-    if *axis == Axis::Horizontal && others > 0 && children.iter().any(|n| drawer(n)) {
+    if *axis == Axis::Horizontal && others > 0 && children.iter().any(&drawer) {
         let drawer_width = |i: usize, n: &Node| wanted.get(&n.id()).copied().unwrap_or(before[i]);
         let wants: f32 = children
             .iter()

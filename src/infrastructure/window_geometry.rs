@@ -222,6 +222,12 @@ fn saved_position_is_visible(_x: i32, _y: i32) -> bool {
     false
 }
 
+/// The main window, for the debug resize benchmark.
+#[cfg(all(debug_assertions, target_os = "windows"))]
+pub(crate) fn bench_window() -> Option<windows_sys::Win32::Foundation::HWND> {
+    main_window()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,10 +239,4 @@ mod tests {
         assert!(!valid_size(900.0, f32::NAN));
         assert!(!valid_size(MAX_DIMENSION + 1.0, 600.0));
     }
-}
-
-/// The main window, for the debug resize benchmark.
-#[cfg(all(debug_assertions, target_os = "windows"))]
-pub(crate) fn bench_window() -> Option<windows_sys::Win32::Foundation::HWND> {
-    main_window()
 }

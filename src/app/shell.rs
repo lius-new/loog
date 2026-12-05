@@ -2377,6 +2377,13 @@ pub(super) fn window_root(rect: UiRect) -> Element {
         ))
 }
 
+fn lap(name: &'static str) {
+    #[cfg(debug_assertions)]
+    super::bench::lap(name);
+    #[cfg(not(debug_assertions))]
+    let _ = name;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2467,11 +2474,4 @@ mod tests {
             }
         }
     }
-}
-
-fn lap(name: &'static str) {
-    #[cfg(debug_assertions)]
-    super::bench::lap(name);
-    #[cfg(not(debug_assertions))]
-    let _ = name;
 }
