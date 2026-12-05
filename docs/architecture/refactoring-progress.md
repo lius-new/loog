@@ -56,7 +56,7 @@
 | 2.2 | 给 `UiSession` 增加 `dispatch_input`/`dispatch_output`，loog 测试改用 | 完成 | lgui `1718006`，loog `37076a1` | 82 处调用改写，2 处观察上下文的保留；loog 主程序测试 2216 通过 |
 | 2.3 | 公开面审计：lgui-core 136 项、其余 crate 见文档 | 完成 | 见 audit 文档 | 你同意按 A/B/C 处置 |
 | 2.4 | 按 A/B/C 处置收紧 lgui-core 可见性 | 完成 | lgui `c27bcdd` | A 类 60 项标 `#[doc(hidden)]`（运行时内部结构），ARCHITECTURE.md 写明支持/不支持的面；B、C 类保持公开。不是破坏性变更；lgui 403 测试通过，loog 编译通过。降为 `pub(crate)` 留到之后逐个评估 |
-| 2.5 | 拆 lgui-core 最长函数：`project_command`（315）已拆；其余 `commit_projection`（312）、`command_signature_part`（265）、`translate_command_with_policy`（256）、`handle_input`（234）、`update_projection`（205）、`reconcile_scene`（200） | 进行中（1/7） | lgui `82c30ea` | 纯分发表（每个枚举变体一个分支）的函数允许超 100 行，但每个分支要短，并在此登记为例外 |
+| 2.5 | 拆 lgui-core 最长函数：`project_command`、`commit_projection`、`handle_input`、`update_projection`、`reconcile_scene` 已拆；`command_signature_part`（265）和 `translate_command_with_policy`（256）是按 `ScenePrimitive` 变体一臂一分支的分发表，登记为例外（源码里有注释） | 完成 | lgui `82c30ea`、`e010b45`、`8ece336`、`a7e2867`、`4f48f23` | lgui-core 230+19 个测试通过；`diagnostics-timing` 特性下也能编译 |
 | 2.6 | 拆 render-skia、platform-winit 的长函数：`draw_command`（212）、`create_window`（210）、`handle_event`（241）、`render`（209）、`draw_and_present`（155）；检查 `unsafe` 范围 | 待办 | | |
 | 2.7 | 拆 widgets 长函数：`text_input.rs` 的 `from`（473）、`select/render.rs` 两个渲染函数 | 进行中（1/2） | lgui `a7cad2c`、`2287793` | text_input：先补 19 个特征测试，再把按键处理、语义、选区矩形提成函数；`Element::new` 里的绘制闭包仍长，待继续拆；select 还没动 |
 | 2.8 | services、router、store、assets 的长函数与可见性 | 待办 | | |
@@ -85,3 +85,4 @@
 - 2026-12-04：阶段 2 前三项完成；2.5 拆了 `project_command`。lgui 提交 `e6aebe3`、`001cb64`、`1718006`、`82c30ea` 都只在本机；loog 当前钉在 lgui `1718006`。
 - 2026-12-04：2.4 完成：lgui `c27bcdd`，60 项运行时内部类型标 `#[doc(hidden)]`。
 - 2026-12-04：2.7 text_input 先补了特征测试（lgui `a7cad2c`），再拆出 `apply_key`、`input_semantics`、`selection_areas`（lgui `2287793`）。lgui 本机提交共 7 个，尚未推送。
+- 2026-12-04：2.5 完成。lgui 本机提交共 11 个，仍未推送；loog 仍钉在 lgui `1718006`。
