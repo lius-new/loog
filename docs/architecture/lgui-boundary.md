@@ -62,7 +62,7 @@ loog 对 lgui 顶层的引用主要是：`UiSession`（160）、`WindowId`（86�
 |---|---|---|---|
 | A | loog 增加 `ui::test_support::install_text_environment`，把 93 处样板收敛为一个函数 | 仅 loog 测试代码，行为不变 | **已完成** |
 | B | 对 `SkiaSoftwareSurface` 的 38 处使用同样收敛为一个测试别名 `ui::test_support::TestSurface` | 仅 loog 测试代码 | **已完成** |
-| C | lgui 增加公开、有文档的“无窗口测试支持”接口（文字环境安装、软件表面、输入注入），不再要求使用 `#[doc(hidden)]` 项 | lgui 新增 API，需升 minor 版本；loog 同批改用 | 待办（破坏性/新增，需 lgui 版本说明） |
+| C | lgui 增加公开、有文档的“无窗口测试支持”接口，不再要求使用 `#[doc(hidden)]` 项 | lgui 纯新增 API；loog 同批改用 | **文字环境部分已完成**（lgui `e6aebe3` 的 `lgui::testing::install_skia_text_environment`）。输入注入（`dispatch_runtime_output`，约 150 处测试调用）尚未处理 |
 | D | lgui 门面去掉整包 glob 重导出，改为显式清单；`render_skia` 不再整体暴露 | lgui 破坏性变更，升 minor 版本并写迁移说明；loog 同批适配 | 待办 |
 | E | 为 lgui 增加依赖方向与公开面检查（对照 loog 的 `scripts/architecture/check.mjs`），并把 loog 的同类检查扩展到“禁止使用 `#[doc(hidden)]` 项” | CI | 待办 |
 

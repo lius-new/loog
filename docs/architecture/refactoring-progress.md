@@ -9,7 +9,7 @@
 | 阶段 | 内容 | 状态 | 完成度 | 阶段 G2 |
 |---|---|---|---|---|
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
-| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 进行中 | 6/10 | 未跑 |
+| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 进行中 | 6.5/10 | 未跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 待办 | 0/0 | 未跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 待办 | 0/0 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
@@ -41,14 +41,16 @@
 | 1.4 | 设计收敛方案 | 完成 | | boundary §4（步骤 A–E） |
 | 1.5 | 步骤 A：把 93 处文字环境样板收敛为一个测试助手 | 完成 | 见下方日志 | 编译通过；聚焦测试 46 通过 |
 | 1.6 | 步骤 B：收敛 SkiaSoftwareSurface 的约 38 处使用 | 完成 | 见日志 | 全部改用 `ui::test_support::TestSurface`；编译与聚焦测试通过 |
-| 1.7 | 步骤 C：lgui 提供公开的无窗口测试支持接口，loog 同批改用 | 待办 | | 升 lgui 版本，写迁移说明 |
+| 1.7 | 步骤 C：lgui 提供公开的无窗口测试支持接口，loog 同批改用 | 部分完成 | lgui `e6aebe3`；loog 见日志 | 已加 `lgui::testing::install_skia_text_environment`，loog 已改用并把 lgui 钉到 `e6aebe3`。`TextRasterization` 的生产使用待决（见阻塞与待决） |
 | 1.8 | 步骤 D：lgui 门面去掉整包 glob 重导出、不再整体暴露 render_skia | 待办 | | 需先给你保留/移除清单（停止条件 2） |
 | 1.9 | 步骤 E：lgui 公开面与依赖方向检查；loog 检查禁用 doc(hidden) 项 | 待办 | | |
 | 1.10 | 阶段 1 的 G2 | 待办 | | 开始前先备份 workspace.json |
 
 ## 阻塞与待决
 
-（无）
+- **推送顺序：** loog 的 `Cargo.toml` 现在钉着 lgui `e6aebe3`，该提交只在本机。要让别人和 CI 能构建 loog，必须先推送 lgui，再推送 loog。推送需要你同意。
+- **`TextRasterization`（生产越界）：** loog 的 `ui/markdown/native.rs` 直接用 `lgui::render_skia::TextRasterization`。loog 本身也直接依赖 skia-safe，所以 `render_skia` 可能本来就是有意公开的集成点，不一定要隐藏。这影响步骤 D 的取舍，见下。
+- **步骤 D（去掉整包 glob 重导出）需要你选方案**，见最终汇报。
 
 
 ## 日志
@@ -58,3 +60,4 @@
 - 2026-12-04：测量口径定为“仅 debug、不启动应用”（宪法 v1.3）；0.1/0.2 完成，基线见 refactoring-baseline.md。发现 `scripts/baseline/cases.mjs` 的 `language-service` 条目陈旧（测试已不存在），列入阶段 5。
 - 2026-12-04：阶段 1 步骤 A、B 完成（loog 测试对 lgui 低层接口的依赖收敛到 `ui/test_support.rs` 一处）。生产代码里唯一剩下的低层使用是 `ui/markdown/native.rs` 的 `lgui::render_skia::TextRasterization`（2 处），归入步骤 C/D。
 - 2026-12-04：步骤 A、B 最初把助手放在 `app::test_support`，导致 ui 测试依赖 app，架构检查失败（我提交前漏跑检查）。已改放 `ui::test_support` 修复；此后每次提交前都先跑 `node scripts/architecture/check.mjs`，失败不提交。
+- 2026-12-04：步骤 C（部分）：lgui `e6aebe3` 新增 `lgui::testing`；loog 的测试助手改用它，并把 lgui 钉到该提交。

@@ -12,5 +12,5 @@ pub(crate) use lgui::render_skia::SkiaSoftwareSurface as TestSurface;
 pub(crate) fn install_text_environment(
     context: &lgui::application::ApplicationContext,
 ) -> impl Sized + use<> {
-    lgui::backend::install_text_environment(context, lgui::render_skia::skia_text_system_handle())
+    lgui::testing::install_skia_text_environment(context)
 }
