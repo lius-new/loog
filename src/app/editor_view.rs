@@ -73,6 +73,232 @@ pub(crate) fn menu(
     )
 }
 
+fn view_document(app: &AppState, pane: PaneId, rect: UiRect) -> Option<ViewDocument> {
+    let id = app.workspace.pane(pane)?.active()?;
+    let document = app.workspace.view_document(id)?;
+    let meta = app.workspace.meta(document)?;
+    let value = app.workspace.editor(pane)?;
+    Some(ViewDocument {
+        folds: Arc::from([]),
+        id,
+        stamp: app.workspace.documents.get(&document)?.stamp(document),
+        meta: DocumentMeta {
+            resource: meta.resource.clone(),
+            lang: meta.lang.clone(),
+        },
+        projection: super::editing::projection(app, id, rect),
+        buffer: value.buffer().clone(),
+        selection: value.selection_state(),
+        secondary: value.secondary().to_vec(),
+        scroll: app.workspace.scroll(pane),
+    })
+}
+
+/// The source lines on screen, as a range.
+fn visible_source_lines(rect: UiRect, doc: &ViewDocument) -> std::ops::Range<usize> {
+    let left = rect.left
+        + crate::ui::fonts::editor().gutter_w_for_lines(doc.buffer.line_count())
+        + crate::ui::theme::CODE_PAD;
+    let metrics = crate::ui::editor::projection::metrics(rect, left, &doc.buffer, &doc.projection);
+    let rows = crate::ui::editor::view::visible_line_range(
+        doc.scroll.1.clamp(0.0, metrics.max_y),
+        rect.height(),
+        doc.projection.len(),
+    );
+    if rows.is_empty() {
+        0..0
+    } else {
+        doc.projection.source_line(rows.start)..doc.projection.source_line(rows.end - 1) + 1
+    }
+}
+
+/// The text whose other occurrences are tinted: the one selection or, with
+/// none, the word the caret is in or just after, as VS Code does. The flag is
+/// whether it is the caret's word.
+fn occurrence_target(
+    doc: &ViewDocument,
+    selections: &[std::ops::Range<usize>],
+) -> Option<(std::ops::Range<usize>, bool)> {
+    match selections.len() {
+        1 => Some((selections[0].clone(), false)),
+        0 => {
+            let buffer = &doc.buffer;
+            let caret = doc.editor().cursor();
+            let is_word = |range: &std::ops::Range<usize>| {
+                !range.is_empty()
+                    && buffer
+                        .slice(range.clone())
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || c == '_')
+            };
+            let here = buffer.word_range(caret);
+            let word = if is_word(&here) {
+                here
+            } else {
+                let before = buffer.word_range(buffer.prev_grapheme(caret));
+                if before.end == caret && is_word(&before) {
+                    before
+                } else {
+                    return None;
+                }
+            };
+            Some((word, true))
+        }
+        _ => None,
+    }
+}
+
+fn in_vim_view(app: &AppState, pane: PaneId, doc: &ViewDocument) -> bool {
+    app.editor.vim.is_enabled()
+        && app.editor.vim.view()
+            == Some(loog_editor_core::vim::ViewKey {
+                pane,
+                document: doc.stamp.document,
+                view: doc.id,
+                input_generation: app.workspace.view(doc.id).map_or(0, |v| v.input_generation),
+            })
+}
+
+fn in_repository(git: &GitStoreSnapshot, doc: &ViewDocument) -> bool {
+    crate::features::git::location::git_path(&doc.meta.resource).is_some_and(|path| {
+        git.repository_for_path(&path)
+            .is_some_and(|value| value.relative_path(&path).is_some())
+    })
+}
+
+fn selection_ranges(
+    state: &super::state::editor::EditorState,
+    doc: &ViewDocument,
+    vim_view: bool,
+) -> Vec<std::ops::Range<usize>> {
+    vim_view
+        .then(|| state.vim.highlights(&doc.buffer, doc.selection))
+        .flatten()
+        .unwrap_or_else(|| {
+            doc.editor()
+                .selections()
+                .into_iter()
+                .filter_map(|s| s.range())
+                .collect()
+        })
+}
+
+fn search_matches(
+    state: &super::state::editor::EditorState,
+    doc: &ViewDocument,
+    visible_lines: &std::ops::Range<usize>,
+) -> Vec<std::ops::Range<usize>> {
+    if state.vim.is_enabled()
+        && doc.buffer.len() <= 4 * 1024 * 1024
+        && doc.buffer.max_line_display_width() <= 4096
+    {
+        state.vim.search_matches(&doc.buffer, visible_lines.clone())
+    } else {
+        Vec::new()
+    }
+}
+
+/// Where the target appears in the whole document (the overview ruler shows
+/// them all, and a lone word is not tinted; found once per caret move or
+/// edit), and the other places it appears on screen, tinted as the symbol
+/// under the caret is. A caret's own word is tinted too, once there is another.
+fn occurrences(
+    doc: &ViewDocument,
+    pane: PaneId,
+    (target, caret_word): &(std::ops::Range<usize>, bool),
+    visible_lines: &std::ops::Range<usize>,
+) -> (Arc<[usize]>, Arc<[std::ops::Range<usize>]>) {
+    let lines: Arc<[usize]> = occurrence_lines(&doc.buffer, pane, target, *caret_word);
+    let mut found = doc
+        .buffer
+        .other_occurrences(target.clone(), visible_lines.clone());
+    if *caret_word && !lines.is_empty() {
+        found.push(target.clone());
+        found.sort_by_key(|range| range.start);
+    }
+    (lines, found.into())
+}
+
+type Changes = (
+    std::collections::BTreeMap<usize, crate::domain::line_change::LineChange>,
+    Vec<crate::ui::editor_binding::OverviewMark>,
+);
+
+fn change_marks(
+    doc: &ViewDocument,
+    git: &GitStoreSnapshot,
+    visible_lines: &std::ops::Range<usize>,
+) -> Option<Changes> {
+    let changes = git
+        .line_changes
+        .get(&crate::features::git::location::git_path(
+            &doc.meta.resource,
+        )?)?;
+    let line_changes = changes
+        .range(visible_lines.start + 1..visible_lines.end + 1)
+        .map(|(line, change)| (*line, *change))
+        .collect();
+    let marks = if changes.len() <= 10_000 {
+        crate::ui::editor::view::change_marks(changes, doc.buffer.line_count())
+    } else {
+        Default::default()
+    };
+    Some((line_changes, marks))
+}
+
+fn conflicts_in_place(
+    app: &AppState,
+    git: &GitStoreSnapshot,
+    doc: &ViewDocument,
+) -> Option<Arc<[crate::features::git::conflict::ConflictRegion]>> {
+    let regions = git
+        .conflicts
+        .get(&crate::features::git::location::git_path(
+            &doc.meta.resource,
+        )?)?;
+    let saved = app.workspace.documents.get(&doc.stamp.document)?;
+    let found = if saved.is_dirty() {
+        crate::features::git::conflict::shifted(
+            regions,
+            &saved.saved_text,
+            &doc.buffer.text_snapshot(),
+        )
+    } else {
+        regions.to_vec()
+    };
+    let lines = doc.buffer.line_count();
+    Some(
+        found
+            .into_iter()
+            .filter(|region| {
+                crate::features::git::conflict::markers_in_place(region, |n| {
+                    ((1..=lines).contains(&n) && !doc.buffer.is_file_backed())
+                        .then(|| doc.buffer.line(n - 1))
+                })
+            })
+            .collect::<Vec<_>>()
+            .into(),
+    )
+}
+
+fn preedit_of(app: &AppState, pane: PaneId) -> Option<Preedit> {
+    app.editor
+        .ime
+        .clone()
+        .filter(|value| {
+            app.workspace.pane_of(value.document) == Some(pane)
+                && app.workspace.view(value.document).is_some_and(|v| {
+                    v.accepts_text() && v.input_generation == value.input_generation
+                })
+        })
+        .map(|value| Preedit {
+            pane,
+            document: value.document,
+            text: value.text,
+            cursor: value.cursor,
+        })
+}
+
 pub(crate) fn snapshot(
     app: AppState,
     git: GitStoreSnapshot,
@@ -80,204 +306,46 @@ pub(crate) fn snapshot(
     rect: UiRect,
 ) -> ViewState {
     let focused_pane = app.workspace.active_pane() == pane;
-    let mut document = app
-        .workspace
-        .pane(pane)
-        .and_then(|value| value.active())
-        .and_then(|id| {
-            let document = app.workspace.view_document(id)?;
-            let meta = app.workspace.meta(document)?;
-            let value = app.workspace.editor(pane)?;
-            Some(ViewDocument {
-                folds: Arc::from([]),
-                id,
-                stamp: app.workspace.documents.get(&document)?.stamp(document),
-                meta: DocumentMeta {
-                    resource: meta.resource.clone(),
-                    lang: meta.lang.clone(),
-                },
-                projection: super::editing::projection(&app, id, rect),
-                buffer: value.buffer().clone(),
-                selection: value.selection_state(),
-                secondary: value.secondary().to_vec(),
-                scroll: app.workspace.scroll(pane),
-            })
-        });
-    let has_repository = document.as_ref().is_some_and(|doc| {
-        crate::features::git::location::git_path(&doc.meta.resource).is_some_and(|path| {
-            git.repository_for_path(&path)
-                .is_some_and(|value| value.relative_path(&path).is_some())
-        })
-    });
+    let mut document = view_document(&app, pane, rect);
+    let has_repository = document
+        .as_ref()
+        .is_some_and(|doc| in_repository(&git, doc));
     let visible_lines = document
         .as_ref()
-        .map(|doc| {
-            let left = rect.left
-                + crate::ui::fonts::editor().gutter_w_for_lines(doc.buffer.line_count())
-                + crate::ui::theme::CODE_PAD;
-            let metrics =
-                crate::ui::editor::projection::metrics(rect, left, &doc.buffer, &doc.projection);
-            let rows = crate::ui::editor::view::visible_line_range(
-                doc.scroll.1.clamp(0.0, metrics.max_y),
-                rect.height(),
-                doc.projection.len(),
-            );
-            if rows.is_empty() {
-                0..0
-            } else {
-                doc.projection.source_line(rows.start)..doc.projection.source_line(rows.end - 1) + 1
-            }
-        })
+        .map(|doc| visible_source_lines(rect, doc))
         .unwrap_or(0..0);
     if let Some(doc) = document.as_mut() {
         doc.folds = super::folding::markers(&app, doc.id, &visible_lines);
     }
-    let state = app.editor;
-    let vim_view = state.vim.is_enabled()
-        && document.as_ref().is_some_and(|doc| {
-            state.vim.view()
-                == Some(loog_editor_core::vim::ViewKey {
-                    pane,
-                    document: doc.stamp.document,
-                    view: doc.id,
-                    input_generation: app.workspace.view(doc.id).map_or(0, |v| v.input_generation),
-                })
-        });
+    let state = &app.editor;
+    let vim_view = document
+        .as_ref()
+        .is_some_and(|doc| in_vim_view(&app, pane, doc));
     let selections = document
         .as_ref()
-        .map(|doc| {
-            vim_view
-                .then(|| state.vim.highlights(&doc.buffer, doc.selection))
-                .flatten()
-                .unwrap_or_else(|| {
-                    doc.editor()
-                        .selections()
-                        .into_iter()
-                        .filter_map(|s| s.range())
-                        .collect()
-                })
-        })
+        .map(|doc| selection_ranges(state, doc, vim_view))
         .unwrap_or_default();
     let search_matches = document
         .as_ref()
-        .filter(|doc| {
-            state.vim.is_enabled()
-                && doc.buffer.len() <= 4 * 1024 * 1024
-                && doc.buffer.max_line_display_width() <= 4096
-        })
-        .map(|doc| state.vim.search_matches(&doc.buffer, visible_lines.clone()))
+        .map(|doc| search_matches(state, doc, &visible_lines))
         .unwrap_or_default();
-    // The text whose other occurrences are tinted: the one selection or, with
-    // none, the word the caret is in or just after, as VS Code does.
-    let occurrence_target: Option<(std::ops::Range<usize>, bool)> =
-        document.as_ref().and_then(|doc| match selections.len() {
-            1 => Some((selections[0].clone(), false)),
-            0 => {
-                let buffer = &doc.buffer;
-                let caret = doc.editor().cursor();
-                let is_word = |range: &std::ops::Range<usize>| {
-                    !range.is_empty()
-                        && buffer
-                            .slice(range.clone())
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || c == '_')
-                };
-                let here = buffer.word_range(caret);
-                let word = if is_word(&here) {
-                    here
-                } else {
-                    let before = buffer.word_range(buffer.prev_grapheme(caret));
-                    if before.end == caret && is_word(&before) {
-                        before
-                    } else {
-                        return None;
-                    }
-                };
-                Some((word, true))
-            }
-            _ => None,
-        });
-    // Where else it appears in the whole document: the overview ruler shows
-    // them all, and a lone word is not tinted. Found once per caret move or edit.
-    let occurrence_lines: Arc<[usize]> = document
+    let (occurrence_lines, selection_occurrences) = document
         .as_ref()
-        .zip(occurrence_target.as_ref())
-        .map(|(doc, (target, caret_word))| occurrence_lines(&doc.buffer, pane, target, *caret_word))
-        .unwrap_or_default();
-    // Other places the target appears on screen, tinted as the symbol under the
-    // caret is. A caret's own word is tinted too, once there is another.
-    let selection_occurrences: Arc<[std::ops::Range<usize>]> = document
-        .as_ref()
-        .zip(occurrence_target.as_ref())
-        .map(|(doc, (target, caret_word))| {
-            let mut found = doc
-                .buffer
-                .other_occurrences(target.clone(), visible_lines.clone());
-            if *caret_word && !occurrence_lines.is_empty() {
-                found.push(target.clone());
-                found.sort_by_key(|range| range.start);
-            }
-            found
-        })
-        .unwrap_or_default()
-        .into();
-    let changes = document.as_ref().and_then(|doc| {
-        git.line_changes
-            .get(&crate::features::git::location::git_path(
-                &doc.meta.resource,
-            )?)
-    });
-    let line_changes = changes
-        .map(|changes| {
-            changes
-                .range(visible_lines.start + 1..visible_lines.end + 1)
-                .map(|(line, change)| (*line, *change))
-                .collect()
+        .and_then(|doc| {
+            let target = occurrence_target(doc, &selections)?;
+            Some(occurrences(doc, pane, &target, &visible_lines))
         })
         .unwrap_or_default();
-    let overview_marks = document
+    let (line_changes, overview_marks) = document
         .as_ref()
-        .zip(changes)
-        .filter(|(_, changes)| changes.len() <= 10_000)
-        .map(|(doc, changes)| {
-            crate::ui::editor::view::change_marks(changes, doc.buffer.line_count())
-        })
+        .and_then(|doc| change_marks(doc, &git, &visible_lines))
         .unwrap_or_default();
     // Git read the saved file, so unsaved edits move the conflicts it found. A
     // saved edit changes the file before Git has read it again, so keep only
     // the conflicts whose markers are still where Git said.
     let conflicts = document
         .as_ref()
-        .and_then(|doc| {
-            let regions = git
-                .conflicts
-                .get(&crate::features::git::location::git_path(
-                    &doc.meta.resource,
-                )?)?;
-            let saved = app.workspace.documents.get(&doc.stamp.document)?;
-            let found = if saved.is_dirty() {
-                crate::features::git::conflict::shifted(
-                    regions,
-                    &saved.saved_text,
-                    &doc.buffer.text_snapshot(),
-                )
-            } else {
-                regions.to_vec()
-            };
-            let lines = doc.buffer.line_count();
-            Some(
-                found
-                    .into_iter()
-                    .filter(|region| {
-                        crate::features::git::conflict::markers_in_place(region, |n| {
-                            ((1..=lines).contains(&n) && !doc.buffer.is_file_backed())
-                                .then(|| doc.buffer.line(n - 1))
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .into(),
-            )
-        })
+        .and_then(|doc| conflicts_in_place(&app, &git, doc))
         .unwrap_or_default();
     let peek_visible = state.editor_hunk_peek.as_ref().is_some_and(|peek| {
         document.as_ref().is_some_and(|doc| {
@@ -303,20 +371,7 @@ pub(crate) fn snapshot(
         smooth_caret: app.preferences.values().smooth_caret,
         dragging: state.drag.is_some(),
         caret_dragging: state.caret_dragging,
-        preedit: state
-            .ime
-            .filter(|value| {
-                app.workspace.pane_of(value.document) == Some(pane)
-                    && app.workspace.view(value.document).is_some_and(|v| {
-                        v.accepts_text() && v.input_generation == value.input_generation
-                    })
-            })
-            .map(|value| Preedit {
-                pane,
-                document: value.document,
-                text: value.text,
-                cursor: value.cursor,
-            }),
+        preedit: preedit_of(&app, pane),
         editor_gutter_hover: state.editor_gutter_hover,
         editor_diagnostic_hover: state.editor_diagnostic_hover.clone(),
         editor_hovered: state.editor_hovered,
@@ -340,6 +395,108 @@ pub(crate) fn snapshot(
         link: None,
         inlay_hints: Arc::from(Vec::new()),
     }
+}
+
+/// The pane's state with the language overlays (hover, popups, hints,
+/// diagnostics) laid over the editor snapshot.
+fn view(
+    reader: &AppContext,
+    git: &State<GitStoreSnapshot>,
+    pane: PaneId,
+    rect: UiRect,
+) -> ViewState {
+    let mut view = super::perf::stage("view.snapshot", || {
+        snapshot(reader.get(), git.get(), pane, rect)
+    });
+    if let Some(document) = &view.document {
+        view.hover = reader
+            .get()
+            .editor
+            .language
+            .hover
+            .card_for(pane, &document.stamp)
+            .map(|card| crate::ui::editor_binding::HoverView {
+                anchor: card.anchor.clone(),
+                name: card.name.clone(),
+                kind: card.kind,
+                server: card.server.clone(),
+                docs: card.documentation.clone().into(),
+            });
+        view.link = super::language_ui::link::word_for(&reader.get(), pane, &document.stamp);
+    }
+    if view.document.is_some() {
+        language_overlays(&mut view, reader, pane);
+    }
+    if let Some(document) = &view.document
+        && let Some(services) = reader.services().and_then(|r| r.language_services())
+        && let Some(found) = super::perf::stage("view.diagnostics", || {
+            services
+                .results(&document.meta.resource, &document.stamp)
+                .diagnostics
+        })
+    {
+        view.diagnostics = found;
+    }
+    bind_cards(&mut view, reader);
+    view
+}
+
+fn language_overlays(view: &mut ViewState, reader: &AppContext, pane: PaneId) {
+    let Some(document) = &view.document else {
+        return;
+    };
+    let app = reader.get();
+    view.popup = super::perf::stage("view.popup", || {
+        super::language_ui::popup_view(&app, pane, &document.stamp)
+    });
+    view.snippet_choices = super::language_ui::snippet_session::choice_view(&app, pane);
+    view.signature = super::language_ui::signature_view(&app, pane);
+    view.lightbulb = super::language_ui::lightbulb::for_view(reader, &app, pane);
+    view.quickfix = super::language_ui::quickfix::view(reader, &app, pane);
+    view.language_peek = super::language_ui::peek::view(&app, pane);
+    view.inlay_hints = app
+        .editor
+        .language
+        .inlay
+        .for_view(pane, &document.stamp)
+        .unwrap_or_else(|| Arc::from(Vec::new()));
+    // The servers' tint only exists with no selection; a selection keeps its
+    // own occurrences.
+    if let Some(found) = app
+        .editor
+        .language
+        .highlights
+        .for_view(pane, &document.stamp)
+    {
+        view.symbol_highlights = found;
+    }
+}
+
+/// Hands the cards' markdown to the service, which keeps it rendered.
+fn bind_cards(view: &mut ViewState, reader: &AppContext) {
+    let Some(document) = &view.document else {
+        return;
+    };
+    let Some(service) = reader.services().and_then(|runtime| runtime.markdown()) else {
+        return;
+    };
+    let generation = reader
+        .get()
+        .workspace
+        .view(document.id)
+        .map_or(0, |view| view.input_generation);
+    let mut slots = std::collections::HashSet::new();
+    if let Some(hover) = view.hover.as_mut() {
+        slots.insert(1);
+        hover.docs = service.bind_card(document.id, generation, 1, hover.docs.clone());
+    }
+    if let Some((_, signature)) = view.signature.as_mut() {
+        if let Some(docs) = signature.docs.take() {
+            slots.insert(3);
+            signature.docs = Some(service.bind_card(document.id, generation, 3, docs));
+        }
+    }
+    service.retain_cards(document.id, &slots);
 }
 
 pub(crate) fn binding(
@@ -368,347 +525,9 @@ pub(crate) fn binding(
     let overlay_git = git.clone();
     let syntax_state = state.clone();
     Binding::new(
-        move || {
-            let mut view = super::perf::stage("view.snapshot", || {
-                snapshot(reader.get(), read_git.get(), pane, rect)
-            });
-            if let Some(document) = &view.document {
-                view.hover = reader
-                    .get()
-                    .editor
-                    .language
-                    .hover
-                    .card_for(pane, &document.stamp)
-                    .map(|card| crate::ui::editor_binding::HoverView {
-                        anchor: card.anchor.clone(),
-                        name: card.name.clone(),
-                        kind: card.kind,
-                        server: card.server.clone(),
-                        docs: card.documentation.clone().into(),
-                    });
-            }
-            if let Some(document) = &view.document {
-                view.link =
-                    super::language_ui::link::word_for(&reader.get(), pane, &document.stamp);
-            }
-            if let Some(document) = &view.document {
-                let app = reader.get();
-                view.popup = super::perf::stage("view.popup", || {
-                    super::language_ui::popup_view(&app, pane, &document.stamp)
-                });
-                view.snippet_choices = super::language_ui::snippet_session::choice_view(&app, pane);
-                view.signature = super::language_ui::signature_view(&app, pane);
-                view.lightbulb = super::language_ui::lightbulb::for_view(&reader, &app, pane);
-                view.quickfix = super::language_ui::quickfix::view(&reader, &app, pane);
-                view.language_peek = super::language_ui::peek::view(&app, pane);
-                view.inlay_hints = app
-                    .editor
-                    .language
-                    .inlay
-                    .for_view(pane, &document.stamp)
-                    .unwrap_or_else(|| Arc::from(Vec::new()));
-                // The servers' tint only exists with no selection; a selection
-                // keeps its own occurrences.
-                if let Some(found) = app
-                    .editor
-                    .language
-                    .highlights
-                    .for_view(pane, &document.stamp)
-                {
-                    view.symbol_highlights = found;
-                }
-            }
-            if let Some(document) = &view.document
-                && let Some(services) = reader.services().and_then(|r| r.language_services())
-                && let Some(found) = super::perf::stage("view.diagnostics", || {
-                    services
-                        .results(&document.meta.resource, &document.stamp)
-                        .diagnostics
-                })
-            {
-                view.diagnostics = found;
-            }
-            if let Some(document) = &view.document {
-                if let Some(service) = reader.services().and_then(|runtime| runtime.markdown()) {
-                    let generation = reader
-                        .get()
-                        .workspace
-                        .view(document.id)
-                        .map_or(0, |view| view.input_generation);
-                    let mut slots = std::collections::HashSet::new();
-                    if let Some(hover) = view.hover.as_mut() {
-                        slots.insert(1);
-                        hover.docs =
-                            service.bind_card(document.id, generation, 1, hover.docs.clone());
-                    }
-                    if let Some((_, signature)) = view.signature.as_mut() {
-                        if let Some(docs) = signature.docs.take() {
-                            slots.insert(3);
-                            signature.docs =
-                                Some(service.bind_card(document.id, generation, 3, docs));
-                        }
-                    }
-                    service.retain_cards(document.id, &slots);
-                }
-            }
-            view
-        },
-        move |event| {
-            let current = dispatcher
-                .get()
-                .workspace
-                .pane(pane)
-                .and_then(|p| p.active())
-                .and_then(|id| {
-                    dispatcher
-                        .get()
-                        .workspace
-                        .view(id)
-                        .filter(|v| v.presentation == crate::domain::view::Presentation::Source)
-                        .map(|v| (id, v.input_generation))
-                });
-            if current != input_owner || current.is_none() {
-                return;
-            }
-            if let Event::Peek { line } = event {
-                let app = dispatcher.get();
-                if let Some(meta) = app
-                    .workspace
-                    .pane(pane)
-                    .and_then(|value| value.active())
-                    .and_then(|id| app.workspace.view_meta(id))
-                {
-                    let store = git.get();
-                    if let Some(path) = crate::features::git::location::git_path(&meta.resource)
-                        && let Some(repo) = store.repository_for_path(&path)
-                        && let Some(relative) = repo.relative_path(&path)
-                    {
-                        super::git_peek::toggle(
-                            &dispatcher,
-                            pane,
-                            path.clone(),
-                            repo.worktree_root.clone(),
-                            relative,
-                            line,
-                        );
-                    }
-                }
-                return;
-            }
-            // A click on the word shown as a link goes to where it is defined.
-            if let Event::PointerDown {
-                point,
-                button: lgui::core::PointerButton::Left,
-                code_left,
-                metrics,
-                ..
-            } = &event
-            {
-                let app = dispatcher.get();
-                if let Some(offset) = hover_offset(&app, pane, rect, *code_left, *metrics, *point)
-                    && let Some(goal) = super::language_ui::link::click_target(&app, offset)
-                {
-                    drop(app);
-                    super::language_ui::link::follow(&dispatcher, goal, offset, rect);
-                    return;
-                }
-            }
-            if let Event::HoverMove {
-                point,
-                code_left,
-                metrics,
-            } = event
-            {
-                // Selecting in the card: moving off it must not take it away.
-                if dispatcher.get().editor.language.hover.pressing {
-                    return;
-                }
-                let mut armed = None;
-                dispatcher.try_update(|app| {
-                    let offset = hover_offset(app, pane, rect, code_left, metrics, point);
-                    let had = !app.editor.language.hover.is_idle();
-                    armed = super::language_ui::hover::pointer_over(app, pane, offset);
-                    had != !app.editor.language.hover.is_idle() || armed.is_some()
-                });
-                if let Some(rest) = armed {
-                    super::language_ui::hover::arm(&dispatcher, rest);
-                }
-                return;
-            }
-            if let Event::Popup(popup_event) = event {
-                super::language_ui::popup_event(&dispatcher, popup_event, rect);
-                return;
-            }
-            if let Event::SnippetChoice { revision, event } = event {
-                dispatcher.try_update(|app| {
-                    super::language_ui::snippet_session::choice_event(app, revision, event)
-                });
-                return;
-            }
-            if let Event::ResolveConflict { region, resolution } = event {
-                super::git_conflict::resolve(&dispatcher, pane, rect, &region, resolution);
-                return;
-            }
-            if let Event::CodeActions { revision } = event {
-                dispatcher.try_update(|app| {
-                    super::language_ui::lightbulb::open(&dispatcher, app, pane, revision)
-                });
-                return;
-            }
-            if let Event::QuickFix { revision, index } = event {
-                super::language_ui::quickfix::choose(&dispatcher, pane, revision, index, rect);
-                return;
-            }
-            if let Event::PeekOpen { revision } = event {
-                super::language_ui::peek::jump(&dispatcher, revision, rect);
-                return;
-            }
-            if let Event::DiagnosticLink(url) = event {
-                let app = dispatcher.get();
-                let valid = super::language_ui::target(&app, pane)
-                    .and_then(|t| {
-                        super::language_ui::services(&dispatcher)
-                            .and_then(|s| s.results(&t.resource, &t.stamp).diagnostics)
-                    })
-                    .is_some_and(|ds| {
-                        ds.iter()
-                            .any(|d| d.documentation_url.as_deref() == Some(url.as_str()))
-                    });
-                if valid
-                    && (url.starts_with("https://") || url.starts_with("http://"))
-                    && !url.contains('\0')
-                {
-                    if let Err(error) = crate::infrastructure::update::open_page(&url) {
-                        dispatcher.update(|app| {
-                            app.show_error(format!(
-                                "Could not open diagnostic documentation: {error}"
-                            ))
-                        });
-                    }
-                }
-                return;
-            }
-            if let Event::HoverPress(pressing) = event {
-                dispatcher.try_update(|app| {
-                    let hover = &mut app.editor.language.hover;
-                    let changed = hover.pressing != pressing;
-                    hover.pressing = pressing;
-                    changed
-                });
-                return;
-            }
-            if let Event::HoverSelect(text) = event {
-                dispatcher.try_update(|app| {
-                    let hover = &mut app.editor.language.hover;
-                    let changed = hover.selection != text;
-                    hover.selection = text;
-                    changed
-                });
-                return;
-            }
-            if let Event::SignatureSelect { revision, text } = event {
-                dispatcher.try_update(|app| {
-                    let next = text.map(|text| (revision, text));
-                    let changed = app.editor.language.signature_selection != next;
-                    app.editor.language.signature_selection = next;
-                    changed
-                });
-                return;
-            }
-            if let Event::HoverCopy(clipboard) = event {
-                let text = dispatcher
-                    .get()
-                    .editor
-                    .language
-                    .hover
-                    .card
-                    .as_ref()
-                    .and_then(|card| {
-                        super::language_ui::hover::signature(&card.documentation.text)
-                    });
-                copy_signature(&dispatcher, &clipboard, text);
-                return;
-            }
-            if let Event::HoverAction(action) = event {
-                super::language_ui::hover::run(&dispatcher, action, rect);
-                return;
-            }
-            if let Event::SignatureCopy(clipboard) = event {
-                let text = super::language_ui::signature::active_label(&dispatcher.get(), pane);
-                copy_signature(&dispatcher, &clipboard, text);
-                return;
-            }
-            if let Event::SignatureAction(action) = event {
-                super::language_ui::signature::run(&dispatcher, action, rect);
-                return;
-            }
-            if let Event::OpenLink(url) = event {
-                super::language_ui::open_link(&dispatcher, url);
-                return;
-            }
-            if let Event::PeekClose { revision } = event {
-                dispatcher.update(|app| {
-                    if super::language_ui::peek::view(app, pane)
-                        .is_some_and(|v| v.revision == revision)
-                    {
-                        super::language_ui::peek::close(app);
-                    }
-                });
-                return;
-            }
-            if let Event::Text(text) = &event
-                && super::language_ui::keys::takes_text(&dispatcher.get())
-            {
-                super::language_ui::keys::type_text(&dispatcher, text, rect);
-                return;
-            }
-            if matches!(event, Event::HoverLeave) {
-                if dispatcher.get().editor.language.hover.pressing {
-                    return;
-                }
-                dispatcher.try_update(super::language_ui::hover::clear);
-                return;
-            }
-            dispatcher.try_update(|app| dispatch(app, pane, rect, event));
-        },
-        {
-            let git = overlay_git;
-            // Git loading and navigation stay in application composition.
-            move |placement| {
-                let app = state.get();
-                let meta = app
-                    .workspace
-                    .pane(pane)
-                    .and_then(|value| value.active())
-                    .and_then(|id| app.workspace.view_meta(id))?;
-                let path = &crate::features::git::location::git_path(&meta.resource)?;
-                let peek = app
-                    .editor
-                    .editor_hunk_peek
-                    .as_ref()
-                    .filter(|peek| peek.pane == pane && peek.path == *path)?;
-                let store = git.get();
-                let repo = store.repository_for_path(path)?;
-                let relative = repo.relative_path(path)?;
-                Some(crate::ui::git::hunk_peek::render(
-                    peek,
-                    crate::ui::git::hunk_peek::PeekContext {
-                        pane,
-                        rect: placement.rect,
-                        code_left: placement.code_left,
-                        code_right: placement.rect.right - crate::ui::editor::view::SCROLLBAR_SIZE,
-                        scroll_y: placement.scroll_y,
-                        max_y: placement.metrics.max_y,
-                        viewport_h: placement.metrics.viewport_h,
-                        path,
-                        root: &repo.worktree_root,
-                        relative: &relative,
-                        changes: store.line_changes.get(path),
-                    },
-                    &super::git_view::binding(&state, &git),
-                ))
-            }
-        },
+        move || view(&reader, &read_git, pane, rect),
+        move |event| on_event(&dispatcher, &git, input_owner, pane, rect, event),
+        move |placement| hunk_peek_overlay(&state, &overlay_git, pane, placement),
     )
     .with_highlights(move |document, windows| {
         syntax_state
@@ -730,39 +549,305 @@ pub(crate) fn binding(
                         )
                     })
                 };
-                // The server's semantic tokens, when they describe exactly this text,
-                // are drawn over the syntax tree's classes.
-                if syntax_state
-                    .get()
-                    .preferences
-                    .values()
-                    .language_features
-                    .semantic_highlighting
-                    == "combined"
-                    && let Some(semantic) = syntax_state
-                        .services()
-                        .and_then(|runtime| runtime.language_services())
-                        .and_then(|services| {
-                            services.semantic_colours(
-                                &document.meta.resource,
-                                &document.stamp,
-                                &crate::features::syntax::Source::new(&document.buffer),
-                            )
-                        })
-                        .filter(|spans| !spans.is_empty())
-                {
-                    for window in &mut tokens {
-                        let composed = crate::features::language_service::semantic::compose(
-                            &window.spans,
-                            &semantic,
-                            window.range.clone(),
-                        );
-                        window.spans = composed.into();
-                    }
-                }
+                overlay_semantic(&syntax_state, document, &mut tokens);
                 tokens
             })
     })
+}
+
+/// The server's semantic tokens, when they describe exactly this text, are
+/// drawn over the syntax tree's classes.
+fn overlay_semantic(
+    state: &AppContext,
+    document: &ViewDocument,
+    tokens: &mut [crate::features::syntax::WindowTokens],
+) {
+    if state
+        .get()
+        .preferences
+        .values()
+        .language_features
+        .semantic_highlighting
+        == "combined"
+        && let Some(semantic) = state
+            .services()
+            .and_then(|runtime| runtime.language_services())
+            .and_then(|services| {
+                services.semantic_colours(
+                    &document.meta.resource,
+                    &document.stamp,
+                    &crate::features::syntax::Source::new(&document.buffer),
+                )
+            })
+            .filter(|spans| !spans.is_empty())
+    {
+        for window in tokens {
+            let composed = crate::features::language_service::semantic::compose(
+                &window.spans,
+                &semantic,
+                window.range.clone(),
+            );
+            window.spans = composed.into();
+        }
+    }
+}
+
+/// Git loading and navigation stay in application composition.
+fn hunk_peek_overlay(
+    state: &AppContext,
+    git: &State<GitStoreSnapshot>,
+    pane: PaneId,
+    placement: crate::ui::editor_binding::PeekPlacement,
+) -> Option<lgui::prelude::Element> {
+    let app = state.get();
+    let meta = app
+        .workspace
+        .pane(pane)
+        .and_then(|value| value.active())
+        .and_then(|id| app.workspace.view_meta(id))?;
+    let path = &crate::features::git::location::git_path(&meta.resource)?;
+    let peek = app
+        .editor
+        .editor_hunk_peek
+        .as_ref()
+        .filter(|peek| peek.pane == pane && peek.path == *path)?;
+    let store = git.get();
+    let repo = store.repository_for_path(path)?;
+    let relative = repo.relative_path(path)?;
+    Some(crate::ui::git::hunk_peek::render(
+        peek,
+        crate::ui::git::hunk_peek::PeekContext {
+            pane,
+            rect: placement.rect,
+            code_left: placement.code_left,
+            code_right: placement.rect.right - crate::ui::editor::view::SCROLLBAR_SIZE,
+            scroll_y: placement.scroll_y,
+            max_y: placement.metrics.max_y,
+            viewport_h: placement.metrics.viewport_h,
+            path,
+            root: &repo.worktree_root,
+            relative: &relative,
+            changes: store.line_changes.get(path),
+        },
+        &super::git_view::binding(state, git),
+    ))
+}
+
+fn on_event(
+    dispatcher: &AppContext,
+    git: &State<GitStoreSnapshot>,
+    input_owner: Option<(crate::domain::identity::ViewId, u64)>,
+    pane: PaneId,
+    rect: UiRect,
+    event: Event,
+) {
+    let current = dispatcher
+        .get()
+        .workspace
+        .pane(pane)
+        .and_then(|p| p.active())
+        .and_then(|id| {
+            dispatcher
+                .get()
+                .workspace
+                .view(id)
+                .filter(|v| v.presentation == crate::domain::view::Presentation::Source)
+                .map(|v| (id, v.input_generation))
+        });
+    if current != input_owner || current.is_none() {
+        return;
+    }
+    if let Event::Peek { line } = event {
+        toggle_hunk_peek(dispatcher, git, pane, line);
+        return;
+    }
+    // A click on the word shown as a link goes to where it is defined.
+    if let Event::PointerDown {
+        point,
+        button: lgui::core::PointerButton::Left,
+        code_left,
+        metrics,
+        ..
+    } = &event
+    {
+        let app = dispatcher.get();
+        if let Some(offset) = hover_offset(&app, pane, rect, *code_left, *metrics, *point)
+            && let Some(goal) = super::language_ui::link::click_target(&app, offset)
+        {
+            drop(app);
+            super::language_ui::link::follow(dispatcher, goal, offset, rect);
+            return;
+        }
+    }
+    language_event(dispatcher, pane, rect, event);
+}
+
+fn toggle_hunk_peek(
+    dispatcher: &AppContext,
+    git: &State<GitStoreSnapshot>,
+    pane: PaneId,
+    line: usize,
+) {
+    let app = dispatcher.get();
+    let Some(meta) = app
+        .workspace
+        .pane(pane)
+        .and_then(|value| value.active())
+        .and_then(|id| app.workspace.view_meta(id))
+    else {
+        return;
+    };
+    let store = git.get();
+    if let Some(path) = crate::features::git::location::git_path(&meta.resource)
+        && let Some(repo) = store.repository_for_path(&path)
+        && let Some(relative) = repo.relative_path(&path)
+    {
+        super::git_peek::toggle(
+            dispatcher,
+            pane,
+            path.clone(),
+            repo.worktree_root.clone(),
+            relative,
+            line,
+        );
+    }
+}
+
+fn hover_move(
+    dispatcher: &AppContext,
+    pane: PaneId,
+    rect: UiRect,
+    code_left: f32,
+    metrics: crate::ui::editor::view::ScrollMetrics,
+    point: (f32, f32),
+) {
+    // Selecting in the card: moving off it must not take it away.
+    if dispatcher.get().editor.language.hover.pressing {
+        return;
+    }
+    let mut armed = None;
+    dispatcher.try_update(|app| {
+        let offset = hover_offset(app, pane, rect, code_left, metrics, point);
+        let had = !app.editor.language.hover.is_idle();
+        armed = super::language_ui::hover::pointer_over(app, pane, offset);
+        had != !app.editor.language.hover.is_idle() || armed.is_some()
+    });
+    if let Some(rest) = armed {
+        super::language_ui::hover::arm(dispatcher, rest);
+    }
+}
+
+fn open_diagnostic_link(dispatcher: &AppContext, pane: PaneId, url: String) {
+    let app = dispatcher.get();
+    let valid = super::language_ui::target(&app, pane)
+        .and_then(|t| {
+            super::language_ui::services(dispatcher)
+                .and_then(|s| s.results(&t.resource, &t.stamp).diagnostics)
+        })
+        .is_some_and(|ds| {
+            ds.iter()
+                .any(|d| d.documentation_url.as_deref() == Some(url.as_str()))
+        });
+    if valid && (url.starts_with("https://") || url.starts_with("http://")) && !url.contains('\0') {
+        if let Err(error) = crate::infrastructure::update::open_page(&url) {
+            dispatcher.update(|app| {
+                app.show_error(format!("Could not open diagnostic documentation: {error}"))
+            });
+        }
+    }
+}
+
+/// The events the language overlays answer; the rest go to [`dispatch`].
+fn language_event(dispatcher: &AppContext, pane: PaneId, rect: UiRect, event: Event) {
+    match event {
+        Event::HoverMove {
+            point,
+            code_left,
+            metrics,
+        } => hover_move(dispatcher, pane, rect, code_left, metrics, point),
+        Event::Popup(popup_event) => super::language_ui::popup_event(dispatcher, popup_event, rect),
+        Event::SnippetChoice { revision, event } => {
+            dispatcher.try_update(|app| {
+                super::language_ui::snippet_session::choice_event(app, revision, event)
+            });
+        }
+        Event::ResolveConflict { region, resolution } => {
+            super::git_conflict::resolve(dispatcher, pane, rect, &region, resolution)
+        }
+        Event::CodeActions { revision } => {
+            dispatcher.try_update(|app| {
+                super::language_ui::lightbulb::open(dispatcher, app, pane, revision)
+            });
+        }
+        Event::QuickFix { revision, index } => {
+            super::language_ui::quickfix::choose(dispatcher, pane, revision, index, rect)
+        }
+        Event::PeekOpen { revision } => super::language_ui::peek::jump(dispatcher, revision, rect),
+        Event::DiagnosticLink(url) => open_diagnostic_link(dispatcher, pane, url),
+        Event::HoverPress(pressing) => {
+            dispatcher.try_update(|app| {
+                let hover = &mut app.editor.language.hover;
+                let changed = hover.pressing != pressing;
+                hover.pressing = pressing;
+                changed
+            });
+        }
+        Event::HoverSelect(text) => {
+            dispatcher.try_update(|app| {
+                let hover = &mut app.editor.language.hover;
+                let changed = hover.selection != text;
+                hover.selection = text;
+                changed
+            });
+        }
+        Event::SignatureSelect { revision, text } => {
+            dispatcher.try_update(|app| {
+                let next = text.map(|text| (revision, text));
+                let changed = app.editor.language.signature_selection != next;
+                app.editor.language.signature_selection = next;
+                changed
+            });
+        }
+        Event::HoverCopy(clipboard) => {
+            let text = dispatcher
+                .get()
+                .editor
+                .language
+                .hover
+                .card
+                .as_ref()
+                .and_then(|card| super::language_ui::hover::signature(&card.documentation.text));
+            copy_signature(dispatcher, &clipboard, text);
+        }
+        Event::HoverAction(action) => super::language_ui::hover::run(dispatcher, action, rect),
+        Event::SignatureCopy(clipboard) => {
+            let text = super::language_ui::signature::active_label(&dispatcher.get(), pane);
+            copy_signature(dispatcher, &clipboard, text);
+        }
+        Event::SignatureAction(action) => {
+            super::language_ui::signature::run(dispatcher, action, rect)
+        }
+        Event::OpenLink(url) => super::language_ui::open_link(dispatcher, url),
+        Event::PeekClose { revision } => {
+            dispatcher.update(|app| {
+                if super::language_ui::peek::view(app, pane).is_some_and(|v| v.revision == revision)
+                {
+                    super::language_ui::peek::close(app);
+                }
+            });
+        }
+        Event::Text(text) if super::language_ui::keys::takes_text(&dispatcher.get()) => {
+            super::language_ui::keys::type_text(dispatcher, &text, rect);
+        }
+        Event::HoverLeave => {
+            if !dispatcher.get().editor.language.hover.pressing {
+                dispatcher.try_update(super::language_ui::hover::clear);
+            }
+        }
+        event => {
+            dispatcher.try_update(|app| dispatch(app, pane, rect, event));
+        }
+    }
 }
 
 pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Event) -> bool {
@@ -803,22 +888,7 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
             editor::update_drag_selection(app, rect);
         }
         Event::PointerUp => app.editor.drag = None,
-        Event::Wheel { x, y, metrics } => {
-            // The card belongs to where the pointer was; scrolling moves the text.
-            app.editor.editor_diagnostic_hover = None;
-            super::language_ui::hover::clear(app);
-            let (x, y) = if app.editor.modifiers.shift() {
-                (x + y, 0.0)
-            } else {
-                (x, y)
-            };
-            let (sx, sy) = app.workspace.scroll(pane);
-            app.workspace.set_scroll(
-                pane,
-                (sx - x).clamp(0.0, metrics.max_x),
-                (sy - y).clamp(0.0, metrics.max_y),
-            );
-        }
+        Event::Wheel { x, y, metrics } => wheel(app, pane, (x, y), metrics),
         Event::Zoom(steps) => app.zoom_editor_steps(steps),
         Event::GutterHover(hovered) => {
             let changed = app.editor.editor_gutter_hover != hovered;
@@ -853,6 +923,58 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
                 value.break_undo_group();
             }
         }
+        event @ (Event::ScrollbarDown { .. }
+        | Event::ScrollbarDrag { .. }
+        | Event::ScrollbarUp { .. }) => scrollbar(app, pane, event),
+        Event::Peek { .. }
+        | Event::HoverMove { .. }
+        | Event::HoverLeave
+        | Event::Popup(_)
+        | Event::SnippetChoice { .. }
+        | Event::CodeActions { .. }
+        | Event::ResolveConflict { .. }
+        | Event::QuickFix { .. }
+        | Event::PeekOpen { .. }
+        | Event::PeekClose { .. }
+        | Event::DiagnosticLink(_)
+        | Event::OpenLink(_)
+        | Event::HoverAction(_)
+        | Event::HoverCopy(_)
+        | Event::SignatureAction(_)
+        | Event::SignatureCopy(_)
+        | Event::HoverSelect(_)
+        | Event::SignatureSelect { .. }
+        | Event::HoverPress(_) => {
+            return false;
+        }
+    }
+    true
+}
+
+fn wheel(
+    app: &mut AppState,
+    pane: PaneId,
+    (x, y): (f32, f32),
+    metrics: crate::ui::editor::view::ScrollMetrics,
+) {
+    // The card belongs to where the pointer was; scrolling moves the text.
+    app.editor.editor_diagnostic_hover = None;
+    super::language_ui::hover::clear(app);
+    let (x, y) = if app.editor.modifiers.shift() {
+        (x + y, 0.0)
+    } else {
+        (x, y)
+    };
+    let (sx, sy) = app.workspace.scroll(pane);
+    app.workspace.set_scroll(
+        pane,
+        (sx - x).clamp(0.0, metrics.max_x),
+        (sy - y).clamp(0.0, metrics.max_y),
+    );
+}
+
+fn scrollbar(app: &mut AppState, pane: PaneId, event: Event) {
+    match event {
         Event::ScrollbarDown {
             vertical,
             offset,
@@ -906,29 +1028,8 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
                 app.editor.editor_horizontal_scrollbar_dragging = false;
             }
         }
-        Event::Peek { .. }
-        | Event::HoverMove { .. }
-        | Event::HoverLeave
-        | Event::Popup(_)
-        | Event::SnippetChoice { .. }
-        | Event::CodeActions { .. }
-        | Event::ResolveConflict { .. }
-        | Event::QuickFix { .. }
-        | Event::PeekOpen { .. }
-        | Event::PeekClose { .. }
-        | Event::DiagnosticLink(_)
-        | Event::OpenLink(_)
-        | Event::HoverAction(_)
-        | Event::HoverCopy(_)
-        | Event::SignatureAction(_)
-        | Event::SignatureCopy(_)
-        | Event::HoverSelect(_)
-        | Event::SignatureSelect { .. }
-        | Event::HoverPress(_) => {
-            return false;
-        }
+        _ => {}
     }
-    true
 }
 
 /// Puts a card's signature on the clipboard. The card's button then reads
