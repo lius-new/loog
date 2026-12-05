@@ -14,7 +14,7 @@
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 完成 | 8/8 | 通过（待手动验证） |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 基本完成（5.5 卡在权限，5.6 按你的优先级保持原样） | 5/7 | 通过（待手动验证） |
-| 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
+| 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 清单待你确认 | 0/9 | 未跑（G3） |
 
 后续阶段的任务在其前一阶段结束、清单经你确认后展开，避免凭空列出过期的任务。
 
@@ -123,6 +123,34 @@
 
 不在阶段 5 范围：sticky seam 文本泄漏（`project_sticky_seam_text_leak`）是行为缺陷，不是清债，修复要改 lgui 的投影或绘制，违反“只搬代码”。建议作为阶段 6 的专项或单独任务，由你决定。
 
+## 阶段 6 任务（清单待你确认）
+
+现状（2026-12-05 实测）：
+- 超过 1500 行的源文件 17 个（不含 vendored 的 `vendor/tree-sitter`）：`ui/git/panel.rs` 2755、`app/terminal_view_tests.rs` 2742、`app/diff_view.rs` 2309、`app/log_panel.rs` 2297、`app/language_ui/completion.rs` 2254、`app/git.rs` 2232、`extensions/host/resource_acceptance.rs` 1997、`ui/extension_widgets.rs` 1882、`ui/statusbar.rs` 1873、`extension-host/src/lib.rs` 1838、`app/layout_map.rs` 1832、`infrastructure/git/backend.rs` 1820、`app/explorer_view.rs` 1813、`app/extensions/mod.rs` 1785、`app/palette.rs` 1731、`app/terminal_session_tests.rs` 1574、`app/tabs.rs` 1514。lgui 为 0。其中 3 个主要是测试代码。
+- 非测试函数超 100 行：loog、lgui 都已归零。圈复杂度没有工具，尚未度量。
+- 全工作区 clippy 从未达到零告警（阶段 2、3 记录为“只有已有警告”），这是 G2 的要求，一直欠着。
+- lgui 比 loog 钉的 `1718006` 超前 29 个提交，loog 超前 `origin/main` 80 个提交，都未推送；loog 的 `Cargo.toml` 要在推送前改钉到 lgui 的最终提交。
+- 性能目标值（baseline §4）一直没有经你确认，所以不生效。
+
+| # | 任务 | 状态 | 提交 | 备注 |
+|---|---|---|---|---|
+| 6.1 | 全工作区 clippy 清零：两个仓库各跑一次，按告警类型分批处理，只改写法不改行为 | 待办 | | 补齐 G2 欠账；需要你同意跑全量 clippy |
+| 6.2 | 超 1500 行文件收口：生产代码文件按主题拆成子模块，测试文件和夹具写明书面例外 | 待办 | | 17 个文件；拆哪些、例外哪些见下方待决 |
+| 6.3 | 圈复杂度：选一个可用的度量方式，列出超 15 的函数，拆开或写例外 | 待办 | | 工具待你选，见下方待决 |
+| 6.4 | 确认性能目标值并写入宪法 §5.1 | 待办 | | 需要你确认 baseline §4 的目标 |
+| 6.5 | 性能复测：同口径（debug，3 样本）跑全部性能组，与基线对照，超过 max(5%，该项极差) 的回退要解释或修复 | 待办 | | `node scripts/baseline/run.mjs --debug --offline --performance all --samples 3` |
+| 6.6 | 专项优化：超长单行视口与编辑（先查根因）、10 MiB 全选缩进、32 会话终端快照；每项一个提交，正文写明基线、结果、条件 | 待办 | | 范围取决于 6.4；不以牺牲正确性为代价，做不到两全先停下来问你 |
+| 6.7 | 文档一致：两个仓库的 ARCHITECTURE/API/架构文档里的文件路径与模块名对照新结构；盘点文档里过期的描述 | 待办 | | 包括 inventory 里已过期的数字 |
+| 6.8 | 钉版与推送准备：lgui 定最终提交，loog 的 `Cargo.toml`/`Cargo.lock` 改钉；两边提交信息核对 `Release Notes:` | 待办 | | 推送先问你；顺序先 lgui 再 loog |
+| 6.9 | 发布演练：两个仓库各做一次完整构建与打包演练 | 待办 | | 与“仅 debug、不测 release”的口径冲突，见下方待决 |
+| 6.10 | 阶段 6 与整个重构的 G3 汇总，列出需要你手动验收的窗口类项目 | 待办 | | 空窗口内存、冷启动、缩放撕裂、悬停内存、2 GB csv、以及各阶段待验证的界面 |
+
+待你决定：
+1. **6.2**：生产代码大文件（`git/panel.rs`、`diff_view.rs`、`log_panel.rs`、`completion.rs`、`git.rs` 等）全部按主题拆，还是只拆最大的几个、其余写例外？建议：全拆生产文件，三个测试文件与 `resource_acceptance.rs` 写例外。
+2. **6.3**：圈复杂度没有现成工具。可用 clippy 的 `cognitive_complexity`（认知复杂度，不是圈复杂度，阈值需你定）作为替代口径，或不度量只写“以函数长度为准”。
+3. **6.4**：baseline §4 的目标（单行场景降 ≥20%、10 MiB 缩进降 ≥20%、32 会话快照降 ≥20%，其余不退步）是否确认？
+4. **6.9**：发布演练要打 release 包，违背“不测 release”。建议只做 debug 构建加打包脚本的干跑，真正的 release 打包留给你发布时做；或你明确允许一次 release 构建。
+
 ## 阻塞与待决
 
 - **长函数拆分的前置条件（宪法 C6）：** 2.5–2.8 要拆的函数里，有些几乎没有测试覆盖，比如 `lgui-widgets` 的 `text_input.rs::from`（473 行，输入、选择、组合输入、滚轮、焦点全在里面，仅 `capabilities_test.rs` 间接覆盖）。必须先补特征测试再拆，否则无法保证行为不变。lgui-core 的场景和运行时函数测试较全，先从它们开始。
@@ -157,3 +185,4 @@
 - 2026-12-05：5.2 完成：38 处参数过多全部收成结构体；清理 8 处过期的 allow，另有 29 处 allow 仍压着同类问题。
 - 2026-12-05：5.2 补完：29 处被 allow 压住的参数过多函数也已收成结构体，allow 全部删除；clippy 单开 `too_many_arguments` 零告警。
 - 2026-12-05：5.7 G2 通过。阶段 5 剩 5.5（`.tmp` 清理，等你执行或放行）和 5.6（原型与草稿，保持原样）。
+- 2026-12-05：阶段 6 清单写入台账，4 项待你决定。
