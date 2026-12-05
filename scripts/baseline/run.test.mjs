@@ -24,6 +24,12 @@ test('named performance groups and independent check modes replace historical ph
   assert.throws(() => optionsFromArgs(['--performance', 'none']), /No work/);
 });
 
+test('--debug keeps the performance tests on the debug profile', () => {
+  const plan = buildPlan(optionsFromArgs(['--performance', 'ui', '--samples', '1', '--debug']));
+  assert.ok(plan.length > 0);
+  assert.ok(plan.every(check => check.args.includes('--exact') && !check.args.includes('--release')));
+});
+
 test('child execution streams both outputs and preserves failure status without modifying parent environment', async t => {
   const directory = temporary(t);
   fs.mkdirSync(path.join(directory, 'logs'));

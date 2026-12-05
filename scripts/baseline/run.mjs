@@ -24,6 +24,7 @@ export function optionsFromArgs(args) {
     help: {type: 'boolean'}, 'output-directory': {type: 'string'}, samples: {type: 'string', default: '5'},
     performance: {type: 'string', default: 'all'}, checks: {type: 'boolean'}, isolated: {type: 'boolean'},
     'native-smoke': {type: 'boolean'}, offline: {type: 'boolean'}, 'skia-archive': {type: 'string'},
+    debug: {type: 'boolean'},
   }});
   if (values.help) return {help: true};
   const samples = Number(values.samples);
@@ -32,7 +33,7 @@ export function optionsFromArgs(args) {
   if (!benchmarks.length && !values.checks && !values.isolated && !values['native-smoke']) throw Error('No work selected; use --checks, --isolated or --native-smoke with --performance none');
   if (values['native-smoke'] && process.platform !== 'win32') throw Error('--native-smoke requires Windows');
   return {samples, benchmarks, performance: values.performance, checks: Boolean(values.checks), isolated: Boolean(values.isolated),
-    nativeSmoke: Boolean(values['native-smoke']), offline: Boolean(values.offline),
+    nativeSmoke: Boolean(values['native-smoke']), offline: Boolean(values.offline), debug: Boolean(values.debug),
     skiaArchive: values['skia-archive'] ? path.resolve(values['skia-archive']) : undefined,
     output: values['output-directory'] ? path.resolve(values['output-directory']) : path.join(ROOT, 'target/baseline', new Date().toISOString().replace(/[:.]/g, '-'))};
 }
@@ -54,7 +55,8 @@ export function buildPlan(options) {
     add('release-app-build', 'cargo', ['build', '--release', ...locked, '--bin', 'Loog']);
   }
   if (options.isolated) add('tests-isolated', 'cargo', ['test', ...locked, '--workspace', '--', '--nocapture'], {isolated: true});
-  const exact = filter => ['test', '--release', ...locked, '-p', 'loog', '--bin', 'Loog', filter,
+  // `--debug` keeps the headless performance tests on the debug profile (no release build).
+  const exact = filter => ['test', ...(options.debug ? [] : ['--release']), ...locked, '-p', 'loog', '--bin', 'Loog', filter,
     '--', '--exact', '--ignored', '--nocapture', '--test-threads=1'];
   if (options.nativeSmoke) for (const smoke of NATIVE_SMOKES) add(smoke.id, 'cargo', exact(smoke.filter), {isolated: true, exact_filter: smoke.filter});
   for (const benchmark of options.benchmarks) for (let sample = 0; sample <= options.samples; sample++) {
@@ -169,7 +171,7 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   process.once('SIGTERM', abort);
   try {
     const options = optionsFromArgs(process.argv.slice(2));
-    if (options.help) console.log('Usage: node scripts/baseline/run.mjs [--performance all|none|editor,ui,file,search,terminal] [--samples 1..20]\n  [--checks] [--isolated] [--native-smoke] [--offline] [--skia-archive <path>] [--output-directory <fresh-directory>]\nDefault: performance sampling only. Checks, isolated workspace tests and Windows native smoke are opt-in.');
+    if (options.help) console.log('Usage: node scripts/baseline/run.mjs [--performance all|none|editor,ui,file,search,terminal] [--samples 1..20]\n  [--checks] [--isolated] [--native-smoke] [--debug] [--offline] [--skia-archive <path>] [--output-directory <fresh-directory>]\nDefault: performance sampling only. Checks, isolated workspace tests and Windows native smoke are opt-in.');
     else process.exitCode = await runBaseline(options, {signal: controller.signal});
   } catch (error) {console.error(error.message); process.exitCode = 1;}
   finally {process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort);}
