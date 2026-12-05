@@ -230,14 +230,14 @@ impl LineTree {
     }
     /// `count` blocks made one at a time and packed at once, so a large text never holds its
     /// per-line data all at the same time. `block(i)` gives the lines of block `i`.
-    pub fn from_packed_blocks(count: usize, mut block: impl FnMut(usize) -> Vec<Line>) -> Self {
+    pub(crate) fn from_packed_blocks(count: usize, mut block: impl FnMut(usize) -> Vec<Line>) -> Self {
         let leaves: Vec<_> = (0..count).map(|i| pack(&leaf(block(i)))).collect();
         Self {
             root: build(&leaves),
         }
     }
     /// Pack the leaves that touch `rows`, after edits left them with their lines in memory.
-    pub fn pack_range(&mut self, rows: Range<usize>) {
+    pub(crate) fn pack_range(&mut self, rows: Range<usize>) {
         fn visit(node: &mut Arc<Node>, base: usize, rows: &Range<usize>) {
             if base + node.rows <= rows.start || base >= rows.end {
                 return;
@@ -291,7 +291,7 @@ impl LineTree {
         visit(self.root.as_mut().unwrap(), row, leaf(lines));
     }
     /// The leaf holding `row`.
-    pub fn locate_row(&self, mut row: usize) -> Located<'_> {
+    pub(crate) fn locate_row(&self, mut row: usize) -> Located<'_> {
         let (mut base_row, mut base_byte) = (0, 0);
         let mut node = self.root.as_deref().unwrap();
         loop {
@@ -311,7 +311,7 @@ impl LineTree {
         }
     }
     /// The leaf holding byte `offset`; the end of the text belongs to the last leaf.
-    pub fn locate_byte(&self, mut offset: usize) -> Located<'_> {
+    pub(crate) fn locate_byte(&self, mut offset: usize) -> Located<'_> {
         let (mut base_row, mut base_byte) = (0, 0);
         let mut node = self.root.as_deref().unwrap();
         loop {
@@ -431,7 +431,7 @@ impl LineTree {
     }
     /// Leaves holding their lines in memory (the rest keep only their totals).
     #[cfg(test)]
-    pub fn unpacked_leaves(&self) -> usize {
+    pub(crate) fn unpacked_leaves(&self) -> usize {
         fn count(node: &Node) -> usize {
             match &node.kind {
                 Kind::Leaf { .. } => 1,

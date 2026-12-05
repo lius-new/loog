@@ -11,7 +11,7 @@
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
-| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 清单待确认 | 0/6 | 未跑 |
+| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 进行中 | 2/6 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
@@ -69,11 +69,11 @@
 
 | # | 任务 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|
-| 3.1 | 依赖方向与可见性审计：domain 不依赖 ui/app/infrastructure；四个目标的公开项里没人用的收紧为 `pub(crate)`；2 处 COMPAT 复核 | 待办 | | 先出审计清单，A/B/C 分类沿用 lgui 的做法 |
+| 3.1 | 依赖方向与可见性审计：domain 不依赖 ui/app/infrastructure；四个目标的公开项里没人用的收紧；2 处 COMPAT 复核 | 完成 | loog 本次提交 | domain 没有任何 `crate::ui/app/infrastructure/features` 引用，方向正确。text-core（17 项/14 方法）、workspace-api（48/42）的公开项都有外部使用者，无需收紧；editor-core 122 项顶层公开项都有外部使用，10 个方法（`line_tree` 5 个、`pieces` 3 个含常量 `MAX_REMOVED`、`buffer` 3 个）无外部使用，已收紧为 `pub(crate)`，仅测试使用的 `grapheme_text` 加 `#[cfg(test)]`。domain 在二进制 crate 内，`pub` 不构成外部面，不处理。COMPAT：`local-document-context`、`local-layout-v2` 合规；发现无标记的未版本化布局 DTO（`LegacyLayout`），补上 `COMPAT(unversioned-layout)`，说明保留原因和移除条件，不设移除版本。editor-core 114+10 个测试、domain 100 个测试、架构门禁通过 |
 | 3.2 | editor-core 长函数拆到 100 行：`eval_motion`（310）、`simple`（159）、`scan_changed`（152）、`multiple::lines`（133）、`normal::lines`（129）、`search::compile`（123）、`brackets::index`（103） | 待办 | | 先补特征测试再拆（C6）；vim 部分已有 697 行测试，`scan_changed` 要先补 |
 | 3.3 | domain 长函数拆到 100 行：`from_sources`（150）、`validate`（146）、`save_pane_node`（131）、`plan`（123）、`hold`（110） | 待办 | | 先补特征测试再拆 |
 | 3.4 | 拆大文件：`domain/workspace.rs`（2622）、`application_layout.rs`（1969）按职责分子模块；`vim/exec.rs`（2100）、`text/buffer.rs`（1524）同理 | 待办 | | 只搬代码不改行为，编译和该 crate 测试验证 |
-| 3.5 | workspace-api 与 text-core：只做 3.1 的收紧，不拆分（没有超限函数） | 待办 | | 并入 3.1 |
+| 3.5 | workspace-api 与 text-core：只做 3.1 的收紧，不拆分（没有超限函数） | 完成 | 同 3.1 | 审计结果是无需收紧 |
 | 3.6 | 阶段 3 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
 
 确认前我不会动代码。可调整的是范围（比如是否做 3.4 的大文件拆分）和顺序。

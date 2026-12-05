@@ -667,7 +667,8 @@ impl TextBuffer {
     }
 
     /// The grapheme starting at `offset`, if any, read from the file for a file-backed buffer.
-    pub fn grapheme_text(&self, offset: usize) -> Option<std::borrow::Cow<'_, str>> {
+    #[cfg(test)]
+    pub(crate) fn grapheme_text(&self, offset: usize) -> Option<std::borrow::Cow<'_, str>> {
         let start = self.grapheme_floor(offset);
         (start < self.len()).then(|| self.slice(start..self.next_grapheme(start)))
     }
@@ -757,14 +758,14 @@ impl TextBuffer {
     }
 
     /// The character that ends before `offset`, if any.
-    pub fn char_before(&self, offset: usize) -> Option<char> {
+    pub(crate) fn char_before(&self, offset: usize) -> Option<char> {
         let offset = self.char_floor(offset);
         let bytes = self.slice(offset.saturating_sub(4)..offset);
         bytes.chars().next_back()
     }
 
     /// The character that starts at `offset`, if any.
-    pub fn char_after(&self, offset: usize) -> Option<char> {
+    pub(crate) fn char_after(&self, offset: usize) -> Option<char> {
         let offset = self.char_floor(offset);
         self.slice(offset..(offset + 4).min(self.len()))
             .chars()

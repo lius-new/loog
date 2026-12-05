@@ -315,7 +315,10 @@ fn contains_resources(node: &SavedPaneNode) -> bool {
         }
     }
 }
-// Frozen legacy DTO: the unversioned format identified tabs by path.
+// COMPAT(unversioned-layout): Frozen DTO for sessions saved before layouts
+// carried a schema; they identified tabs by local path only. Kept so those
+// sessions still open, and migrated to the current layout on read. Remove with
+// an explicit session migration; no removal version is scheduled.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LegacyLayout {

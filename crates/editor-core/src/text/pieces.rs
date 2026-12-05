@@ -105,7 +105,7 @@ pub struct PieceText {
 }
 
 /// An edit that removes more than this much text cannot be undone, as undo keeps what it removed.
-pub const MAX_REMOVED: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_REMOVED: usize = 64 * 1024 * 1024;
 
 impl PieceText {
     pub fn new(original: SharedSource) -> Self {
@@ -144,7 +144,7 @@ impl PieceText {
 
     /// Whether the text is the file as it was opened. Undoing every edit gives the same text
     /// again, though made of new pieces, so it is checked by content, once per state.
-    pub fn is_unchanged(&self) -> bool {
+    pub(crate) fn is_unchanged(&self) -> bool {
         *self.unchanged.get_or_init(|| {
             if self.len != self.original.len() {
                 return false;
@@ -349,7 +349,7 @@ impl PieceText {
 
     /// Replace several ranges at once, in one pass over the pieces however many there are. The
     /// ranges are in the current text, in order and not overlapping.
-    pub fn replace_many(&mut self, edits: &[(Range<usize>, &str)]) {
+    pub(crate) fn replace_many(&mut self, edits: &[(Range<usize>, &str)]) {
         if edits.is_empty() {
             return;
         }
