@@ -123,14 +123,7 @@ impl Runner {
                     let stdin = child.stdin.take().unwrap();
                     let stdout = child.stdout.take().unwrap();
                     let stderr = child.stderr.take().unwrap();
-                    let fail = {
-                        let failure = failure.clone();
-                        let cancel = cancel.clone();
-                        Arc::new(move |error: String| {
-                            *failure.lock().unwrap() = Some(error);
-                            cancel.store(true, Ordering::Release);
-                        })
-                    };
+                    let fail = failure_recorder(&failure, &cancel);
                     let output = Arc::new(AtomicUsize::new(0));
                     let reader = |channel, pipe: Box<dyn Read + Send>, framing| {
                         let sink = sink.clone();
@@ -151,58 +144,20 @@ impl Runner {
                         let sink = sink.clone();
                         let fail = fail.clone();
                         std::thread::spawn(move || {
-                            let mut stdin = stdin;
-                            while let Ok(input) = writes.recv() {
-                                let Input::Write(bytes) = input else {
-                                    break;
-                                };
-                                let length = bytes.len();
-                                let bytes = match spec.framing {
-                                    Framing::Raw => bytes,
-                                    Framing::ContentLength | Framing::ContentLengthText => {
-                                        process_framing::encode(&bytes)
-                                    }
-                                };
-                                let result = stdin.write_all(&bytes).and_then(|_| stdin.flush());
-                                queued.fetch_sub(length, Ordering::AcqRel);
-                                if let Err(error) = result {
-                                    fail(format!("stdin: {error}"));
-                                    break;
-                                }
-                                sink(ProcessEvent::Writable {
-                                    process,
-                                    bytes: length,
-                                });
-                            }
+                            pump_input(
+                                process,
+                                spec.framing,
+                                stdin,
+                                writes,
+                                queued,
+                                sink,
+                                move |error| fail(error),
+                            )
                         })
                     };
-                    let status = loop {
-                        if cancel.load(Ordering::Acquire) {
-                            let _ = child.kill();
-                            break child.wait();
-                        }
-                        match child.try_wait() {
-                            Ok(Some(status)) => break Ok(status),
-                            Ok(None) => std::thread::sleep(POLL),
-                            Err(error) => {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                break Err(error);
-                            }
-                        }
-                    };
-                    // Helpers can retain pipe handles even after the direct child exits.
-                    drop(job);
-                    if let Some(process) = running.lock().unwrap().get_mut(&process) {
-                        process.input.take();
-                    }
-                    let _ = writer.join();
-                    let _ = out.join();
-                    let _ = err.join();
-                    if let Some(error) = failure.lock().unwrap().take() {
-                        return Err(error);
-                    }
-                    status.map(|s| s.code()).map_err(|e| e.to_string())
+                    let status = wait_for_child(&mut child, &cancel);
+                    let helpers = [writer, out, err];
+                    finish_process(process, job, &running, helpers, &failure, status)
                 };
                 let result = run();
                 running.lock().unwrap().remove(&process);
@@ -290,6 +245,98 @@ impl Runner {
 impl Drop for Runner {
     fn drop(&mut self) {
         self.cancel_all();
+    }
+}
+
+/// Records the first failure of a process and cancels it.
+fn failure_recorder(
+    failure: &Arc<Mutex<Option<String>>>,
+    cancel: &Arc<AtomicBool>,
+) -> Arc<impl Fn(String) + Send + Sync + 'static> {
+    let failure = failure.clone();
+    let cancel = cancel.clone();
+    Arc::new(move |error: String| {
+        *failure.lock().unwrap() = Some(error);
+        cancel.store(true, Ordering::Release);
+    })
+}
+
+/// Ends a process run: releases the process tree, closes its input, waits for
+/// the helper threads and reports a recorded failure before the exit status.
+fn finish_process(
+    process: u64,
+    job: Job,
+    running: &Mutex<HashMap<u64, Running>>,
+    helpers: [std::thread::JoinHandle<()>; 3],
+    failure: &Mutex<Option<String>>,
+    status: std::io::Result<std::process::ExitStatus>,
+) -> Result<Option<i32>, String> {
+    // Helpers can retain pipe handles even after the direct child exits.
+    drop(job);
+    if let Some(process) = running.lock().unwrap().get_mut(&process) {
+        process.input.take();
+    }
+    for helper in helpers {
+        let _ = helper.join();
+    }
+    if let Some(error) = failure.lock().unwrap().take() {
+        return Err(error);
+    }
+    status.map(|s| s.code()).map_err(|e| e.to_string())
+}
+
+/// Writes queued messages to the child's stdin, framed as `framing` says,
+/// until the queue closes or a write fails.
+fn pump_input(
+    process: u64,
+    framing: Framing,
+    mut stdin: std::process::ChildStdin,
+    writes: mpsc::Receiver<Input>,
+    queued: Arc<AtomicUsize>,
+    sink: Arc<dyn Fn(ProcessEvent) + Send + Sync>,
+    fail: impl Fn(String),
+) {
+    while let Ok(input) = writes.recv() {
+        let Input::Write(bytes) = input else {
+            break;
+        };
+        let length = bytes.len();
+        let bytes = match framing {
+            Framing::Raw => bytes,
+            Framing::ContentLength | Framing::ContentLengthText => process_framing::encode(&bytes),
+        };
+        let result = stdin.write_all(&bytes).and_then(|_| stdin.flush());
+        queued.fetch_sub(length, Ordering::AcqRel);
+        if let Err(error) = result {
+            fail(format!("stdin: {error}"));
+            break;
+        }
+        sink(ProcessEvent::Writable {
+            process,
+            bytes: length,
+        });
+    }
+}
+
+/// Waits for the child to exit, killing it as soon as `cancel` is set.
+fn wait_for_child(
+    child: &mut std::process::Child,
+    cancel: &AtomicBool,
+) -> std::io::Result<std::process::ExitStatus> {
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            return child.wait();
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => std::thread::sleep(POLL),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
     }
 }
 

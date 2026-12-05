@@ -226,33 +226,14 @@ fn run(
         .spawn()
         .map_err(|error| format!("Could not launch the preview extension: {error}"))?;
     let tree = Job::adopt(&child);
-    let mut input = child.stdin.take().expect("piped stdin");
-    let mut output = child.stdout.take().expect("piped stdout");
+    let input = child.stdin.take().expect("piped stdin");
+    let output = child.stdout.take().expect("piped stdout");
     let mut errors = child.stderr.take().expect("piped stderr");
-    let timeout = "The preview extension did not respond in time.";
     std::thread::scope(|scope| {
         let (write, packets) = mpsc::sync_channel::<Vec<u8>>(1);
-        scope.spawn(move || {
-            while let Ok(packet) = packets.recv() {
-                if input
-                    .write_all(&packet)
-                    .and_then(|_| input.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
+        scope.spawn(move || pump_packets(input, packets));
         let (frames, read) = mpsc::sync_channel(1);
-        scope.spawn(move || {
-            loop {
-                let frame = read_reply(&mut output, renderer.protocol);
-                let failed = frame.is_err();
-                if frames.send(frame).is_err() || failed {
-                    break;
-                }
-            }
-        });
+        scope.spawn(move || pump_frames(output, renderer.protocol, frames));
         let diagnostics = scope.spawn(move || {
             let mut output = Vec::new();
             let _ = errors.by_ref().take(4096).read_to_end(&mut output);
@@ -260,7 +241,7 @@ fn run(
             output
         });
 
-        let result = (|| {
+        let result = (|| -> Result<(), &'static str> {
             let mut request = wire::open(
                 viewport,
                 source,
@@ -277,84 +258,27 @@ fn run(
                 write
                     .try_send(request)
                     .map_err(|_| "The preview extension stopped reading requests.")?;
-                let deadline = Instant::now() + DEADLINE;
-                loop {
-                    if stopped.load(Ordering::Relaxed) {
-                        return Ok(());
-                    }
-                    match read.recv_timeout(POLL) {
-                        Ok(Ok(reply))
-                            if reply
-                                .frame
-                                .as_ref()
-                                .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
-                        {
-                            if !renderer.deeplinks && (reply.location.is_some() || reply.copy_link)
-                            {
-                                return Err(
-                                    "The preview extension used links without declaring them.",
-                                );
-                            }
-                            wake_at = reply.wake.map(|wake| Instant::now() + wake);
-                            paste_wanted = reply.paste;
-                            if reply.text_input.as_ref().is_some_and(|state| {
-                                !state.valid_in(viewport.width as f32, viewport.height as f32)
-                            }) {
-                                return Err(
-                                    "The preview extension returned an invalid text input target.",
-                                );
-                            }
-                            if reply.frame.is_some()
-                                || reply.status.is_some()
-                                || reply.text_input.is_some()
-                                || reply.cursor.is_some()
-                                || reply.location.is_some()
-                                || reply.copy_link
-                            {
-                                publish(Ok(reply));
-                            }
-                            break;
-                        }
-                        Ok(Ok(_)) => {
-                            return Err("The preview extension returned the wrong frame size.");
-                        }
-                        Ok(Err(error)) => return Err(error),
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            return Err("The preview extension stopped.");
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
-                            return Err(timeout);
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    }
-                }
-                let event = loop {
-                    if stopped.load(Ordering::Relaxed) {
-                        return Ok(());
-                    }
-                    // The view asked for the clipboard; whatever it holds, the answer is the next event.
-                    if let Some(limit) = paste_wanted.take() {
-                        let text = clipboard();
-                        break Event::Paste(text.chars().take(limit as usize).collect());
-                    }
-                    if let Some(event) = events.lock().unwrap().pop_front() {
-                        break event;
-                    }
-                    if let Some(event) = motion.lock().unwrap().take() {
-                        break event;
-                    }
-                    if wake_at.is_some_and(|at| Instant::now() >= at) {
-                        break Event::Tick;
-                    }
-                    match ready.recv_timeout(POLL) {
-                        Ok(()) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if child.try_wait().ok().flatten().is_some() {
-                                return Err("The preview extension stopped.");
-                            }
-                        }
-                    }
+                let Some(wait) =
+                    await_reply(&read, renderer, viewport, needs_frame, stopped, publish)?
+                else {
+                    return Ok(());
+                };
+                wake_at = wait.wake_at;
+                paste_wanted = wait.paste;
+                let Some(event) = next_event(
+                    &Inputs {
+                        events,
+                        motion,
+                        stopped,
+                        ready: &ready,
+                    },
+                    clipboard,
+                    &mut child,
+                    &mut paste_wanted,
+                    wake_at,
+                )?
+                else {
+                    return Ok(());
                 };
                 needs_frame = if let Event::Resize(value) = event {
                     viewport = value;
@@ -372,15 +296,157 @@ fn run(
         drop(tree);
         let _ = child.wait();
         let report = diagnostics.join().unwrap_or_default();
-        result.map_err(|error| {
-            let report = String::from_utf8_lossy(&report);
-            let last = report.lines().rev().find(|line| !line.trim().is_empty());
-            last.map_or_else(
-                || error.to_owned(),
-                |message| message.chars().take(400).collect(),
-            )
-        })
+        result.map_err(|error| failure_message(error, &report))
     })
+}
+
+/// Writes request packets to the extension until it stops reading.
+fn pump_packets(mut input: impl Write, packets: mpsc::Receiver<Vec<u8>>) {
+    while let Ok(packet) = packets.recv() {
+        if input
+            .write_all(&packet)
+            .and_then(|_| input.flush())
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+
+/// Reads reply frames from the extension until the stream fails or nobody listens.
+fn pump_frames(
+    mut output: impl Read,
+    protocol: u32,
+    frames: mpsc::SyncSender<Result<Reply, &'static str>>,
+) {
+    loop {
+        let frame = read_reply(&mut output, protocol);
+        let failed = frame.is_err();
+        if frames.send(frame).is_err() || failed {
+            break;
+        }
+    }
+}
+
+/// The failure to show: the last line the extension wrote to stderr, if any.
+fn failure_message(error: &str, report: &[u8]) -> String {
+    let report = String::from_utf8_lossy(report);
+    let last = report.lines().rev().find(|line| !line.trim().is_empty());
+    last.map_or_else(
+        || error.to_owned(),
+        |message| message.chars().take(400).collect(),
+    )
+}
+
+/// When the view wants to wake itself and whether it asked for the clipboard.
+struct Wait {
+    wake_at: Option<Instant>,
+    paste: Option<u32>,
+}
+
+/// Waits for the reply to the last request. `None` means the preview was stopped.
+fn await_reply(
+    read: &mpsc::Receiver<Result<Reply, &'static str>>,
+    renderer: &Renderer,
+    viewport: Viewport,
+    needs_frame: bool,
+    stopped: &AtomicBool,
+    publish: &impl Fn(Result<Reply, String>),
+) -> Result<Option<Wait>, &'static str> {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        if stopped.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        match read.recv_timeout(POLL) {
+            Ok(Ok(reply))
+                if reply
+                    .frame
+                    .as_ref()
+                    .map_or(!needs_frame, |frame| frame.viewport == viewport) =>
+            {
+                if !renderer.deeplinks && (reply.location.is_some() || reply.copy_link) {
+                    return Err("The preview extension used links without declaring them.");
+                }
+                let wait = Wait {
+                    wake_at: reply.wake.map(|wake| Instant::now() + wake),
+                    paste: reply.paste,
+                };
+                if reply.text_input.as_ref().is_some_and(|state| {
+                    !state.valid_in(viewport.width as f32, viewport.height as f32)
+                }) {
+                    return Err("The preview extension returned an invalid text input target.");
+                }
+                if reply.frame.is_some()
+                    || reply.status.is_some()
+                    || reply.text_input.is_some()
+                    || reply.cursor.is_some()
+                    || reply.location.is_some()
+                    || reply.copy_link
+                {
+                    publish(Ok(reply));
+                }
+                return Ok(Some(wait));
+            }
+            Ok(Ok(_)) => return Err("The preview extension returned the wrong frame size."),
+            Ok(Err(error)) => return Err(error),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The preview extension stopped.");
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
+                return Err("The preview extension did not respond in time.");
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// Where the next event for the preview comes from.
+struct Inputs<'a> {
+    events: &'a Mutex<VecDeque<Event>>,
+    motion: &'a Mutex<Option<Event>>,
+    stopped: &'a AtomicBool,
+    ready: &'a mpsc::Receiver<()>,
+}
+
+/// Waits for the next event to send. `None` means the preview was stopped.
+fn next_event(
+    inputs: &Inputs,
+    clipboard: &impl Fn() -> String,
+    child: &mut std::process::Child,
+    paste_wanted: &mut Option<u32>,
+    wake_at: Option<Instant>,
+) -> Result<Option<Event>, &'static str> {
+    loop {
+        if inputs.stopped.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        // The view asked for the clipboard; whatever it holds, the answer is the next event.
+        if let Some(limit) = paste_wanted.take() {
+            let text = clipboard();
+            return Ok(Some(Event::Paste(
+                text.chars().take(limit as usize).collect(),
+            )));
+        }
+        if let Some(event) = inputs.events.lock().unwrap().pop_front() {
+            return Ok(Some(event));
+        }
+        if let Some(event) = inputs.motion.lock().unwrap().take() {
+            return Ok(Some(event));
+        }
+        if wake_at.is_some_and(|at| Instant::now() >= at) {
+            return Ok(Some(Event::Tick));
+        }
+        match inputs.ready.recv_timeout(POLL) {
+            Ok(()) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if child.try_wait().ok().flatten().is_some() {
+                    return Err("The preview extension stopped.");
+                }
+            }
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]

@@ -105,6 +105,58 @@ pub fn patterns(values: &[String]) -> Result<GlobSet, String> {
     }
     set.build().map_err(|e| e.to_string())
 }
+/// Folds one watcher event into `changes`, or asks for a full rescan when the
+/// event cannot be trusted or the change set grows too large.
+fn record_event(
+    event: notify::Result<Event>,
+    root: &std::path::Path,
+    patterns: &GlobSet,
+    changes: &mut BTreeMap<String, FileChangeKind>,
+    rescan: &mut bool,
+) {
+    let Ok(event) = event else {
+        *rescan = true;
+        return;
+    };
+    if event.need_rescan() || matches!(event.kind, EventKind::Any | EventKind::Other) {
+        *rescan = true;
+    }
+    if matches!(event.kind, EventKind::Access(_)) {
+        return;
+    }
+    for path in event.paths.into_iter().take(4097) {
+        let Ok(relative) = path.strip_prefix(&root) else {
+            return;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if relative.is_empty() {
+            *rescan = true;
+            return;
+        }
+        if !patterns.is_match(&relative) {
+            return;
+        }
+        if relative.len() > 4096 || changes.len() >= 4096 {
+            *rescan = true;
+            changes.clear();
+            break;
+        }
+        let kind = match event.kind {
+            EventKind::Create(_) => FileChangeKind::Create,
+            EventKind::Remove(_) => FileChangeKind::Delete,
+            EventKind::Modify(notify::event::ModifyKind::Name(_)) => {
+                if path.exists() {
+                    FileChangeKind::Create
+                } else {
+                    FileChangeKind::Delete
+                }
+            }
+            EventKind::Modify(_) => FileChangeKind::Change,
+            _ => continue,
+        };
+        changes.insert(relative, kind);
+    }
+}
 fn run(watch: u64, spec: Spec, stop: Arc<AtomicBool>, sink: &Sink) -> Result<(), String> {
     let root = spec.root.canonicalize().map_err(|e| e.to_string())?;
     let patterns = patterns(&spec.patterns)?;
@@ -145,48 +197,7 @@ fn run(watch: u64, spec: Spec, stop: Arc<AtomicBool>, sink: &Sink) -> Result<(),
         events.extend(rx.try_iter().take(255));
         rescan |= overflow.swap(false, Ordering::AcqRel);
         for event in events {
-            let Ok(event) = event else {
-                rescan = true;
-                continue;
-            };
-            if event.need_rescan() || matches!(event.kind, EventKind::Any | EventKind::Other) {
-                rescan = true;
-            }
-            if matches!(event.kind, EventKind::Access(_)) {
-                continue;
-            }
-            for path in event.paths.into_iter().take(4097) {
-                let Ok(relative) = path.strip_prefix(&root) else {
-                    continue;
-                };
-                let relative = relative.to_string_lossy().replace('\\', "/");
-                if relative.is_empty() {
-                    rescan = true;
-                    continue;
-                }
-                if !patterns.is_match(&relative) {
-                    continue;
-                }
-                if relative.len() > 4096 || changes.len() >= 4096 {
-                    rescan = true;
-                    changes.clear();
-                    break;
-                }
-                let kind = match event.kind {
-                    EventKind::Create(_) => FileChangeKind::Create,
-                    EventKind::Remove(_) => FileChangeKind::Delete,
-                    EventKind::Modify(notify::event::ModifyKind::Name(_)) => {
-                        if path.exists() {
-                            FileChangeKind::Create
-                        } else {
-                            FileChangeKind::Delete
-                        }
-                    }
-                    EventKind::Modify(_) => FileChangeKind::Change,
-                    _ => continue,
-                };
-                changes.insert(relative, kind);
-            }
+            record_event(event, &root, &patterns, &mut changes, &mut rescan);
         }
         if (rescan || !changes.is_empty()) && !pending.swap(true, Ordering::AcqRel) {
             let mut batch = std::mem::take(&mut changes)

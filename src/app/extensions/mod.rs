@@ -675,6 +675,32 @@ struct SettingSources {
     trusted: bool,
 }
 
+/// What loading a package needs from the service: the compiled-component cache,
+/// the guest limits, the grants and the storage root.
+struct LoadEnv<'a> {
+    cache: &'a Path,
+    limits: Limits,
+    grants: &'a Grants,
+    storage_dir: &'a Path,
+}
+
+/// The job that loads `package` as `generation` of `id`.
+fn load_job(id: String, generation: u64, package: &Package, env: &LoadEnv) -> Job {
+    Job::Load {
+        id,
+        generation,
+        component: package.read_component(),
+        package_dir: package.dir.clone(),
+        version: package.manifest.version.clone(),
+        cache: env.cache.to_path_buf(),
+        limits: env.limits,
+        storage: storage_of(env.grants, package)
+            .then(|| env.storage_dir.join(&package.manifest.id)),
+        files: files_of(env.grants, package),
+        domains: domains_of(env.grants, package),
+    }
+}
+
 /// Whether a package may keep stored values / read files in folders. Both are
 /// plain package grants: declared in the manifest and approved by the user.
 fn storage_of(grants: &Grants, package: &Package) -> bool {
@@ -1457,6 +1483,20 @@ impl ExtensionService {
             selections,
             selection_precondition: None,
         };
+        self.start_command(owner, generation, call, command, run)
+    }
+
+    /// Runs a command now when its extension is active, otherwise queues it
+    /// behind the activation.
+    fn start_command(
+        &mut self,
+        owner: String,
+        generation: u64,
+        call: u64,
+        command: &str,
+        run: Run,
+    ) -> Vec<Effect> {
+        let package = self.packages.get_mut(&owner).expect("owner exists");
         match package.lifecycle.state() {
             State::Active => vec![Effect::Submit(Job::Run {
                 id: owner,
@@ -1479,19 +1519,17 @@ impl ExtensionService {
                 let package = self.packages.get_mut(&owner).expect("owner exists");
                 let generation = package.lifecycle.generation();
                 let _ = package.lifecycle.activating();
-                vec![Effect::Submit(Job::Load {
-                    id: owner,
+                vec![Effect::Submit(load_job(
+                    owner,
                     generation,
-                    component: package.read_component(),
-                    package_dir: package.dir.clone(),
-                    version: package.manifest.version.clone(),
-                    cache: self.cache.clone(),
-                    limits: self.guest_limits,
-                    storage: storage_of(&self.grants, package)
-                        .then(|| self.storage_dir.join(&package.manifest.id)),
-                    files: files_of(&self.grants, package),
-                    domains: domains_of(&self.grants, package),
-                })]
+                    package,
+                    &LoadEnv {
+                        cache: &self.cache,
+                        limits: self.guest_limits,
+                        grants: &self.grants,
+                        storage_dir: &self.storage_dir,
+                    },
+                ))]
             }
             State::Activating => {
                 let queued = package.pending.push_command(PendingCommand {
@@ -1584,7 +1622,36 @@ impl ExtensionService {
     }
 
     pub fn handle_event(&mut self, app: &mut AppState, event: Event) -> Vec<Effect> {
-        match event {
+        let event = match self.on_workspace_event(app, event) {
+            Ok(done) => return done,
+            Err(other) => other,
+        };
+        let event = match self.on_providers_configured(app, event) {
+            Ok(done) => return done,
+            Err(other) => other,
+        };
+        let event = match self.on_ui_event(app, event) {
+            Ok(done) => return done,
+            Err(other) => other,
+        };
+        let event = match self.on_findings_event(app, event) {
+            Ok(done) => return done,
+            Err(other) => other,
+        };
+        // Add a new event to exactly one of the handler groups above.
+        match self.on_guest_event(app, event) {
+            Ok(done) => done,
+            Err(_) => unreachable!("every extension event belongs to a handler group"),
+        }
+    }
+
+    /// Workspace submissions, wake-ups and operations, and expired providers.
+    fn on_workspace_event(
+        &mut self,
+        app: &mut AppState,
+        event: Event,
+    ) -> Result<Vec<Effect>, Event> {
+        Ok(match event {
             Event::WorkspaceSubmissions {
                 id,
                 generation,
@@ -1616,6 +1683,17 @@ impl ExtensionService {
                 }
                 effects
             }
+            other => return Err(other),
+        })
+    }
+
+    /// A package configured its language providers.
+    fn on_providers_configured(
+        &mut self,
+        app: &mut AppState,
+        event: Event,
+    ) -> Result<Vec<Effect>, Event> {
+        Ok(match event {
             Event::ProvidersConfigured {
                 id,
                 generation,
@@ -1700,6 +1778,13 @@ impl ExtensionService {
                 effects.extend(self.observe(app));
                 effects
             }
+            other => return Err(other),
+        })
+    }
+
+    /// UI changes, service status, links and the palette.
+    fn on_ui_event(&mut self, app: &mut AppState, event: Event) -> Result<Vec<Effect>, Event> {
+        Ok(match event {
             Event::UiChanged {
                 id,
                 generation,
@@ -1735,7 +1820,7 @@ impl ExtensionService {
                     .get(&id)
                     .is_some_and(|package| package.lifecycle.accepts(generation))
                 {
-                    return vec![];
+                    return Ok(vec![]);
                 }
                 self.links_completed(&id, completions)
             }
@@ -1749,7 +1834,7 @@ impl ExtensionService {
                     .get(&id)
                     .is_some_and(|package| package.lifecycle.accepts(generation))
                 {
-                    return vec![];
+                    return Ok(vec![]);
                 }
                 // Rows to keep are stored here, where the package's version is known; the
                 // palette only ever sees the rest. The last request of a round is the one kept.
@@ -1772,6 +1857,17 @@ impl ExtensionService {
                     }]
                 }
             }
+            other => return Err(other),
+        })
+    }
+
+    /// Findings, watch and process controls, and a package finishing loading.
+    fn on_findings_event(
+        &mut self,
+        app: &mut AppState,
+        event: Event,
+    ) -> Result<Vec<Effect>, Event> {
+        Ok(match event {
             Event::Findings {
                 id,
                 generation,
@@ -1782,7 +1878,7 @@ impl ExtensionService {
                     .get(&id)
                     .is_some_and(|package| package.lifecycle.accepts(generation))
                 {
-                    return vec![];
+                    return Ok(vec![]);
                 }
                 let mut effects = Vec::new();
                 for key in changes.withdrawn {
@@ -1844,6 +1940,13 @@ impl ExtensionService {
                 setup.extend(work);
                 setup
             }
+            other => return Err(other),
+        })
+    }
+
+    /// Requests and reports from a running guest.
+    fn on_guest_event(&mut self, app: &mut AppState, event: Event) -> Result<Vec<Effect>, Event> {
+        Ok(match event {
             Event::FileOpsRequested {
                 id,
                 generation,
@@ -1901,7 +2004,8 @@ impl ExtensionService {
                 }
                 vec![]
             }
-        }
+            other => return Err(other),
+        })
     }
 
     fn loaded(
@@ -2054,24 +2158,7 @@ impl ExtensionService {
             Ok(Begin::Fresh) => {}
             Ok(Begin::Duplicate(state)) => {
                 // Same sequence and input: report the existing outcome, never run it twice.
-                use loog_extension_api::ledger::OperationState as S;
-                let outcome = match state {
-                    S::Committed {
-                        transaction,
-                        version,
-                    }
-                    | S::Settled {
-                        transaction: Some(transaction),
-                        version,
-                    } => Outcome::Committed {
-                        transaction,
-                        version,
-                    },
-                    other => Outcome::Failed(ExtensionError::new(
-                        ErrorKind::Conflict,
-                        format!("the request is still {other:?}"),
-                    )),
-                };
+                let outcome = duplicate_outcome(state);
                 return vec![complete(outcome)];
             }
             Err(error) => return vec![complete(Outcome::Failed(error))],
@@ -2095,25 +2182,13 @@ impl ExtensionService {
             return vec![complete(Outcome::Failed(error))];
         }
 
-        let mut documents = Vec::new();
-        for document in &edit.documents {
-            let Some((file, stamp)) = call.snapshots.get(&document.snapshot).copied() else {
+        let documents = match edit_documents(call, &edit) {
+            Ok(documents) => documents,
+            Err(error) => {
                 let _ = package.ledger.reject(edit.sequence);
-                return vec![complete(Outcome::Failed(ExtensionError::new(
-                    ErrorKind::ExpiredHandle,
-                    "the snapshot does not belong to this call",
-                )))];
-            };
-            documents.push(DocumentChange {
-                file,
-                stamp,
-                edits: document
-                    .edits
-                    .iter()
-                    .map(|e| (e.range.start as usize..e.range.end as usize, e.text.clone()))
-                    .collect(),
-            });
-        }
+                return vec![complete(Outcome::Failed(error))];
+            }
+        };
         let transaction = TextTransaction {
             title: call.title.clone(),
             documents,
@@ -2198,19 +2273,17 @@ impl ExtensionService {
             };
             let generation = package.lifecycle.generation();
             let _ = package.lifecycle.activating();
-            effects.push(Effect::Submit(Job::Load {
+            effects.push(Effect::Submit(load_job(
                 id,
                 generation,
-                component: package.read_component(),
-                package_dir: package.dir.clone(),
-                version: package.manifest.version.clone(),
-                cache: self.cache.clone(),
-                limits: self.guest_limits,
-                storage: storage_of(&self.grants, package)
-                    .then(|| self.storage_dir.join(&package.manifest.id)),
-                files: files_of(&self.grants, package),
-                domains: domains_of(&self.grants, package),
-            }));
+                package,
+                &LoadEnv {
+                    cache: &self.cache,
+                    limits: self.guest_limits,
+                    grants: &self.grants,
+                    storage_dir: &self.storage_dir,
+                },
+            )));
         }
         effects
     }
@@ -2254,8 +2327,25 @@ impl ExtensionService {
             .iter()
             .map(|(_, path, language, _)| (PathBuf::from(path), language.clone()))
             .collect();
+        let ids = self.feed_documents(app, &current);
+        self.close_feeds(&current, &ids);
+        let mut effects = self.drain_feeds(&ids);
+        if has_providers {
+            self.request_diagnostics(app, &current, &mut effects);
+        }
+        effects
+    }
+
+    /// Registers every open document with the packages that hear about it and
+    /// returns their ids. A package sees a document of a language it serves.
+    fn feed_documents(
+        &mut self,
+        app: &AppState,
+        current: &[(FileId, String, String, u64)],
+    ) -> Vec<u64> {
+        let grants = &self.grants;
         let mut ids = Vec::new();
-        for (file, path, language, version) in &current {
+        for (file, path, language, version) in current {
             let id = match self.seen.get(file) {
                 Some(id) => *id,
                 None => {
@@ -2314,6 +2404,11 @@ impl ExtensionService {
                 feed.language.clone_from(language);
             }
         }
+        ids
+    }
+
+    /// Closes the feeds of documents that are no longer open.
+    fn close_feeds(&mut self, current: &[(FileId, String, String, u64)], ids: &[u64]) {
         let open_files: Vec<FileId> = current.iter().map(|(file, ..)| *file).collect();
         let closed: Vec<u64> = self
             .seen
@@ -2331,7 +2426,12 @@ impl ExtensionService {
                 }
             }
         }
+    }
 
+    /// Turns what each feed gathered into messages for active packages and wakes
+    /// dormant ones that declared an interest.
+    fn drain_feeds(&mut self, ids: &[u64]) -> Vec<Effect> {
+        let grants = &self.grants;
         let mut effects = Vec::new();
         for (name, package) in self
             .packages
@@ -2349,56 +2449,7 @@ impl ExtensionService {
             match package.lifecycle.state() {
                 State::Active => {
                     let generation = package.lifecycle.generation();
-                    let mut messages = Vec::new();
-                    let mut references = Vec::new();
-                    let mut finished = Vec::new();
-                    let mut keys: Vec<u64> = package.feeds.keys().copied().collect();
-                    keys.sort_unstable();
-                    for key in keys {
-                        let feed = package.feeds.get_mut(&key).expect("key exists");
-                        let drained = feed.stream.drain();
-                        let closed = drained.iter().any(|d| matches!(d, Delivery::Closed { .. }));
-                        for delivery in drained.into_iter().filter(|d| relevant(d)) {
-                            let reference = |lifecycle: u64, version: u64| DocumentRef {
-                                document: key,
-                                lifecycle,
-                                path: feed.path.clone(),
-                                language: feed.language.clone(),
-                                variant: feed.variant.clone(),
-                                version,
-                            };
-                            references.push(reference(feed.stream.lifecycle(), feed.version));
-                            messages.push(match delivery {
-                                Delivery::Opened { lifecycle, version } => {
-                                    Inbound::DocumentOpened(reference(lifecycle, version))
-                                }
-                                Delivery::Changed {
-                                    lifecycle,
-                                    from,
-                                    to,
-                                    edits,
-                                } => Inbound::DocumentChanged(WireChange {
-                                    document: key,
-                                    lifecycle,
-                                    from_version: from,
-                                    to_version: to,
-                                    edits: edits as u32,
-                                }),
-                                Delivery::ResyncRequired { lifecycle, version } => {
-                                    Inbound::DocumentResync(reference(lifecycle, version))
-                                }
-                                Delivery::Closed { lifecycle } => {
-                                    Inbound::DocumentClosed(reference(lifecycle, feed.version))
-                                }
-                            });
-                        }
-                        if closed && !ids.contains(&key) {
-                            finished.push(key);
-                        }
-                    }
-                    for key in finished {
-                        package.feeds.remove(&key);
-                    }
+                    let (messages, references) = drain_active_feeds(package, ids, &relevant);
                     if !messages.is_empty() {
                         effects.push(Effect::Submit(Job::DocumentEvents {
                             id: name.clone(),
@@ -2417,26 +2468,21 @@ impl ExtensionService {
                     if due {
                         let generation = package.lifecycle.generation();
                         let _ = package.lifecycle.activating();
-                        effects.push(Effect::Submit(Job::Load {
-                            id: name.clone(),
+                        effects.push(Effect::Submit(load_job(
+                            name.clone(),
                             generation,
-                            component: package.read_component(),
-                            package_dir: package.dir.clone(),
-                            version: package.manifest.version.clone(),
-                            cache: self.cache.clone(),
-                            limits: self.guest_limits,
-                            storage: storage_of(&self.grants, package)
-                                .then(|| self.storage_dir.join(&package.manifest.id)),
-                            files: files_of(&self.grants, package),
-                            domains: domains_of(&self.grants, package),
-                        }));
+                            package,
+                            &LoadEnv {
+                                cache: &self.cache,
+                                limits: self.guest_limits,
+                                grants: &self.grants,
+                                storage_dir: &self.storage_dir,
+                            },
+                        )));
                     }
                 }
                 _ => {}
             }
-        }
-        if has_providers {
-            self.request_diagnostics(app, &current, &mut effects);
         }
         effects
     }
@@ -2623,6 +2669,28 @@ impl ExtensionService {
         providers
     }
 
+    /// The id extensions know a document by: a resource document's own, or a
+    /// local one's, assigned on first sight.
+    fn language_document_id(
+        &mut self,
+        app: &AppState,
+        file: FileId,
+        resource: &loog_workspace_api::ResourceRef,
+    ) -> Option<u64> {
+        if resource.environment().is_some() {
+            let descriptor = self.describe_resource_document(app, file)?;
+            return Some(descriptor.stamp.document);
+        }
+        Some(match self.seen.get(&file) {
+            Some(id) => *id,
+            None => {
+                self.next_document += 1;
+                self.seen.insert(file, self.next_document);
+                self.next_document
+            }
+        })
+    }
+
     /// Ask the providers for a language feature of one state of a document.
     /// Returns how many were asked; each of those ends in an
     /// [`Effect::LanguageAnswer`] with `token`, also when it fails or is cut off.
@@ -2658,37 +2726,11 @@ impl ExtensionService {
             return 0;
         }
         let language = document.meta.lang.definition().name.to_string();
-        let resource_document = ask
-            .resource
-            .environment()
-            .is_some()
-            .then(|| self.describe_resource_document(app, file))
-            .flatten();
-        let doc_id = if ask.resource.environment().is_some() {
-            let Some(descriptor) = resource_document else {
-                return 0;
-            };
-            descriptor.stamp.document
-        } else {
-            match self.seen.get(&file) {
-                Some(id) => *id,
-                None => {
-                    self.next_document += 1;
-                    self.seen.insert(file, self.next_document);
-                    self.next_document
-                }
-            }
+        let Some(doc_id) = self.language_document_id(app, file, &ask.resource) else {
+            return 0;
         };
         let text = document.buffer.text_snapshot();
-        let range = match ask.feature {
-            crate::features::language_service::request::Feature::InlayHint
-            | crate::features::language_service::request::Feature::CodeAction
-            | crate::features::language_service::request::Feature::RangeFormatting => {
-                let (start, end) = (ask.start.min(text.len()), ask.end.min(text.len()));
-                Some(start.min(end)..start.max(end))
-            }
-            _ => None,
-        };
+        let range = language_range(ask, text.len());
         let mut asked = 0;
         for (rank, (owner, provider)) in self
             .matching_language_providers_for(
@@ -2735,12 +2777,7 @@ impl ExtensionService {
                 kind,
                 target,
                 Some(language::context(ask, &text)),
-                Some(
-                    ask.timeout
-                        .unwrap_or(crate::features::providers::DEFAULT_TIMEOUT)
-                        .as_millis()
-                        .min(u64::MAX as u128) as u64,
-                ),
+                Some(ask_timeout_ms(ask)),
                 effects,
             );
             if self.provider_calls.contains_key(&request) {
@@ -2762,26 +2799,7 @@ impl ExtensionService {
         answer: Provided,
     ) -> Option<LanguageAnswer> {
         use providers::language as lang;
-        let current = app
-            .workspace
-            .documents
-            .get(&call.file)
-            .filter(|document| document.meta.resource == call.resource)
-            .map(|d| d.stamp(call.file));
-        let completion = matches!(
-            call.job.kind,
-            WireKind::Completion | WireKind::CompletionResolve
-        );
-        let compatible = if matches!(call.job.kind, WireKind::ExecuteCommand) {
-            current.is_some_and(|stamp| {
-                stamp.incarnation == call.stamp.incarnation
-                    && stamp.language_generation == call.stamp.language_generation
-            })
-        } else if completion {
-            current.is_some_and(|stamp| stamp.incarnation == call.stamp.incarnation)
-        } else {
-            current == Some(call.stamp)
-        };
+        let compatible = call_fits_document(app, call);
         if (self.clock)() > call.deadline || !compatible {
             return None;
         }
@@ -2854,98 +2872,7 @@ impl ExtensionService {
                 )?,
                 0,
             ),
-            Provided::Locations { items, .. } => {
-                let places: Vec<lang::Place> = items
-                    .into_iter()
-                    .map(|l| lang::Place {
-                        path: l.path,
-                        line: l.line,
-                        column: l.column,
-                    })
-                    .collect();
-                // COMPAT(native-location-answers): Base location strings are local
-                // paths. Resource locations need the resource answer interface;
-                // retain this guard while the base ABI exists. No removal is scheduled.
-                let base = call
-                    .resource
-                    .local_path()?
-                    .parent()
-                    .map(PathBuf::from)
-                    .unwrap_or_default();
-                lang::locations(&base, &places)
-            }
-            Provided::Symbols { items, .. } => {
-                let deprecated = items
-                    .iter()
-                    .map(|item| item.deprecated.unwrap_or(false))
-                    .collect::<Vec<_>>();
-                let symbols: Vec<lang::Symbol> = items
-                    .into_iter()
-                    .map(|s| lang::Symbol {
-                        name: s.name,
-                        detail: s.detail,
-                        kind: s.kind,
-                        range: (s.range.start as usize, s.range.end as usize),
-                        selection: (s.selection.start as usize, s.selection.end as usize),
-                        parent: s.parent.map(|p| p as usize),
-                    })
-                    .collect();
-                lang::symbols_with_deprecated(text, &symbols, &deprecated)
-            }
-            Provided::Signature { answer, .. } => {
-                let answer = answer?;
-                (
-                    lang::signature(&lang::Signature {
-                        label: answer.label,
-                        documentation: answer.documentation,
-                        parameters: answer
-                            .parameters
-                            .into_iter()
-                            .map(|p| (p.label, p.documentation))
-                            .collect(),
-                        active: answer.active_parameter,
-                    })?,
-                    0,
-                )
-            }
-            Provided::InlayHints { items, .. } => {
-                let hints: Vec<lang::Hint> = items
-                    .into_iter()
-                    .filter(|h| {
-                        call.range.as_ref().is_none_or(|range| {
-                            range.contains(&(h.offset as usize)) || range.end == h.offset as usize
-                        })
-                    })
-                    .map(|h| lang::Hint {
-                        offset: h.offset as usize,
-                        label: h.label,
-                        kind: h.kind,
-                        padding_left: h.padding_left,
-                        padding_right: h.padding_right,
-                        tooltip: h.tooltip,
-                    })
-                    .collect();
-                lang::hints(text, &hints)
-            }
-            Provided::CodeActions { items, .. } => {
-                let actions: Vec<lang::Action> = items
-                    .into_iter()
-                    .map(|a| lang::Action {
-                        title: a.title,
-                        kind: a.kind,
-                        preferred: a.preferred,
-                        edits: a
-                            .edits
-                            .into_iter()
-                            .map(|e| (e.range.start as usize, e.range.end as usize, e.text))
-                            .collect(),
-                    })
-                    .collect();
-                let uri =
-                    crate::features::language_service::uri::file_uri(call.resource.local_path()?)?;
-                lang::code_actions(text, &uri, &actions)
-            }
-            _ => return None,
+            other => language_list_value(call, other)?,
         };
         if dropped > 0
             && let Some(package) = self.packages.get_mut(id)
@@ -2978,21 +2905,18 @@ impl ExtensionService {
         self.issue_context(owner, provider, kind, target, None, None, effects);
     }
 
-    fn issue_context(
+    /// Cancels the open requests this one replaces: the same kind of question
+    /// to the same provider about the same document.
+    fn supersede_calls(
         &mut self,
         owner: &str,
         provider: &str,
-        kind: WireKind,
-        target: Target,
-        context: Option<loog_extension_host::ProviderContext>,
-        timeout_ms: Option<u64>,
+        kind: &WireKind,
+        file: FileId,
         effects: &mut Vec<Effect>,
     ) {
-        self.next_request += 1;
-        self.next_token += 1;
-        let (request, token) = (self.next_request, self.next_token);
         let replaces = matches!(
-            kind,
+            *kind,
             WireKind::Diagnostics
                 | WireKind::Highlights
                 | WireKind::Completion
@@ -3013,8 +2937,8 @@ impl ExtensionService {
                 replaces
                     && call.extension == owner
                     && call.provider == provider
-                    && call.file == target.file
-                    && std::mem::discriminant(&call.job.kind) == std::mem::discriminant(&kind)
+                    && call.file == file
+                    && std::mem::discriminant(&call.job.kind) == std::mem::discriminant(kind)
             })
             .map(|(request, _)| *request)
             .collect::<Vec<_>>();
@@ -3023,6 +2947,11 @@ impl ExtensionService {
         }
         self.queued
             .retain(|queued| self.provider_calls.contains_key(queued));
+    }
+
+    /// Whether `owner` already has too many requests open, in which case the
+    /// provider is not asked and the reason is logged.
+    fn refuse_when_busy(&mut self, owner: &str, provider: &str) -> bool {
         // One extension never has more than this many requests open at once; the
         // newest is refused, as if it had no answer, rather than queued without end.
         let open = self
@@ -3040,19 +2969,30 @@ impl ExtensionService {
                 );
                 package.logs.push((1, note));
             }
+            return true;
+        }
+        false
+    }
+
+    fn issue_context(
+        &mut self,
+        owner: &str,
+        provider: &str,
+        kind: WireKind,
+        target: Target,
+        context: Option<loog_extension_host::ProviderContext>,
+        timeout_ms: Option<u64>,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.next_request += 1;
+        self.next_token += 1;
+        let (request, token) = (self.next_request, self.next_token);
+        self.supersede_calls(owner, provider, &kind, target.file, effects);
+        if self.refuse_when_busy(owner, provider) {
             return;
         }
         let now = (self.clock)();
-        let limit = timeout_ms.unwrap_or(
-            if matches!(
-                kind,
-                WireKind::Formatting | WireKind::Save | WireKind::Highlights
-            ) {
-                FORMAT_DEADLINE_MS
-            } else {
-                PROVIDER_DEADLINE_MS
-            },
-        );
+        let limit = timeout_ms.unwrap_or_else(|| default_deadline_ms(&kind));
         let Some(package) = self.packages.get_mut(owner) else {
             return;
         };
@@ -3066,39 +3006,22 @@ impl ExtensionService {
         }
         let generation = package.lifecycle.generation();
         let resource = if target.resource.environment().is_some() {
-            let Some(descriptor) = self.resource_documents.request(target.file, target.stamp)
-            else {
+            let Some(descriptor) = bound_resource(
+                &mut self.resource_documents,
+                owner,
+                provider,
+                generation,
+                &target,
+            ) else {
                 return;
             };
-            if !self.resource_documents.bound(
-                &loog_workspace_api::Owner {
-                    id: owner.into(),
-                    generation,
-                },
-                provider,
-            ) {
-                return;
-            }
             Some(descriptor)
         } else {
             None
         };
-        let job = ProviderJob {
-            request,
-            provider: provider.to_owned(),
-            kind,
-            token,
-            text: target.text.clone(),
-            document: target.doc_id,
-            resource,
-            version: target.version,
-            range: target.range.clone(),
-            cursor: target.cursor,
-            trigger: target.trigger.clone(),
-            item: target.item.clone(),
-            context,
-            timeout_ms: limit,
-        };
+        let job = provider_job(
+            request, token, provider, kind, &target, resource, context, limit,
+        );
         let mut load = None;
         match package.lifecycle.state() {
             State::Active => effects.push(Effect::Submit(Job::Provide {
@@ -3108,19 +3031,17 @@ impl ExtensionService {
             })),
             State::Dormant => {
                 let _ = package.lifecycle.activating();
-                load = Some(Job::Load {
-                    id: owner.to_owned(),
+                load = Some(load_job(
+                    owner.to_owned(),
                     generation,
-                    component: package.read_component(),
-                    package_dir: package.dir.clone(),
-                    version: package.manifest.version.clone(),
-                    cache: self.cache.clone(),
-                    limits: self.guest_limits,
-                    storage: storage_of(&self.grants, package)
-                        .then(|| self.storage_dir.join(&package.manifest.id)),
-                    files: files_of(&self.grants, package),
-                    domains: domains_of(&self.grants, package),
-                });
+                    package,
+                    &LoadEnv {
+                        cache: &self.cache,
+                        limits: self.guest_limits,
+                        grants: &self.grants,
+                        storage_dir: &self.storage_dir,
+                    },
+                ));
                 self.queued.push(request);
             }
             State::Activating => self.queued.push(request),
@@ -3563,91 +3484,7 @@ impl ExtensionService {
             WireKind::Completion | WireKind::CompletionResolve
         );
         if completion {
-            // Typing continues while a provider works, so the text may have moved on;
-            // the answer still serves the session while the word being completed is
-            // the same. A document that was closed and reopened is a different one.
-            let same_life = app
-                .workspace
-                .documents
-                .get(&call.file)
-                .is_some_and(|d| d.stamp(call.file).incarnation == call.stamp.incarnation);
-            let source = self.source_for(&call.extension, &call.provider);
-            let offer = |items| Effect::OfferCompletion {
-                file: call.file,
-                incarnation: call.stamp.incarnation,
-                word_start: call.word_start,
-                source,
-                rank: COMPLETION_RANK,
-                items,
-            };
-            let on_time = (self.clock)() <= call.deadline && same_life;
-            return match answer {
-                Provided::Completions {
-                    items, incomplete, ..
-                } => {
-                    let offered: Vec<providers::Offered> = items
-                        .into_iter()
-                        .map(|i| providers::Offered {
-                            label: i.label,
-                            label_detail: i.label_detail,
-                            label_description: i.label_description,
-                            deprecated: i.deprecated,
-                            preselect: i.preselect,
-                            insert_text_mode: i.insert_text_mode,
-                            detail: i.detail,
-                            documentation: i.documentation,
-                            kind: i.kind,
-                            insert_text: i.insert_text,
-                            text_edit: i.text_edit.map(|edit| {
-                                (
-                                    edit.range.start as usize..edit.range.end as usize,
-                                    edit.text,
-                                )
-                            }),
-                            additional_text_edits: i
-                                .additional_text_edits
-                                .into_iter()
-                                .map(|edit| {
-                                    (
-                                        edit.range.start as usize..edit.range.end as usize,
-                                        edit.text,
-                                    )
-                                })
-                                .collect(),
-                            insert_text_format: i.insert_text_format,
-                            commit_characters: i.commit_characters,
-                            command: i.command.map(|command| (command.name, command.arguments)),
-                            sort_text: i.sort_text,
-                            filter_text: i.filter_text,
-                            data: i.data,
-                        })
-                        .collect();
-                    let (json, dropped) = providers::completion_json(
-                        &call.extension,
-                        &call.provider,
-                        &call.text,
-                        &offered,
-                    );
-                    if dropped > 0
-                        && let Some(package) = self.packages.get_mut(id)
-                    {
-                        package
-                            .logs
-                            .push((1, format!("{dropped} completion item(s) were dropped")));
-                    }
-                    match (call.job.kind, call.item_raw.clone()) {
-                        (WireKind::CompletionResolve, Some(raw)) if on_time => json
-                            .into_iter()
-                            .next()
-                            .map(|item| vec![Effect::ResolvedCompletion { source, raw, item }])
-                            .unwrap_or_default(),
-                        (WireKind::CompletionResolve, _) => Vec::new(),
-                        _ if on_time => vec![offer(Some((json, incomplete)))],
-                        _ => vec![offer(None)],
-                    }
-                }
-                _ => vec![offer(None)],
-            };
+            return self.completion_answered(app, id, call, answer);
         }
         // An answer that came too late, or describes a state that is gone, is
         // never shown. For diagnostics the current state is asked about again, so
@@ -3660,49 +3497,165 @@ impl ExtensionService {
             .filter(|document| document.meta.resource == call.resource)
             .map(|d| d.stamp(call.file));
         if too_late || current != Some(call.stamp) {
-            self.provider_seen.remove(&(
-                call.extension.clone(),
-                call.provider.clone(),
-                call.doc_id,
-            ));
-            if formatting {
-                return vec![Effect::Error(if too_late {
-                    "Format: the provider answered too late".into()
-                } else {
-                    "Format: the document changed while the provider worked".into()
-                })];
-            }
-            let mut effects = Vec::new();
-            if let Some(document) = app.workspace.documents.get(&call.file) {
-                let version = document.buffer.version();
-                self.provider_seen.insert(
-                    (call.extension.clone(), call.provider.clone(), call.doc_id),
-                    document.stamp(call.file),
-                );
-                let target = Target {
-                    file: call.file,
-                    stamp: document.stamp(call.file),
-                    resource: call.resource.clone(),
-                    text: document.buffer.text_snapshot(),
-                    doc_id: call.doc_id,
-                    version,
-                    range: None,
-                    word_start: 0,
-                    cursor: None,
-                    trigger: None,
-                    item: None,
-                    item_raw: None,
-                };
-                self.issue(
+            return self.stale_answer(app, call, too_late, formatting);
+        }
+        self.current_answer(app, id, call, answer, formatting)
+    }
+
+    /// A completion answer: offered while it still serves the word being completed.
+    fn completion_answered(
+        &mut self,
+        app: &AppState,
+        id: &str,
+        call: ProviderCall,
+        answer: Provided,
+    ) -> Vec<Effect> {
+        // Typing continues while a provider works, so the text may have moved on;
+        // the answer still serves the session while the word being completed is
+        // the same. A document that was closed and reopened is a different one.
+        let same_life = app
+            .workspace
+            .documents
+            .get(&call.file)
+            .is_some_and(|d| d.stamp(call.file).incarnation == call.stamp.incarnation);
+        let source = self.source_for(&call.extension, &call.provider);
+        let offer = |items| Effect::OfferCompletion {
+            file: call.file,
+            incarnation: call.stamp.incarnation,
+            word_start: call.word_start,
+            source,
+            rank: COMPLETION_RANK,
+            items,
+        };
+        let on_time = (self.clock)() <= call.deadline && same_life;
+        match answer {
+            Provided::Completions {
+                items, incomplete, ..
+            } => {
+                let offered: Vec<providers::Offered> = items
+                    .into_iter()
+                    .map(|i| providers::Offered {
+                        label: i.label,
+                        label_detail: i.label_detail,
+                        label_description: i.label_description,
+                        deprecated: i.deprecated,
+                        preselect: i.preselect,
+                        insert_text_mode: i.insert_text_mode,
+                        detail: i.detail,
+                        documentation: i.documentation,
+                        kind: i.kind,
+                        insert_text: i.insert_text,
+                        text_edit: i.text_edit.map(|edit| {
+                            (
+                                edit.range.start as usize..edit.range.end as usize,
+                                edit.text,
+                            )
+                        }),
+                        additional_text_edits: i
+                            .additional_text_edits
+                            .into_iter()
+                            .map(|edit| {
+                                (
+                                    edit.range.start as usize..edit.range.end as usize,
+                                    edit.text,
+                                )
+                            })
+                            .collect(),
+                        insert_text_format: i.insert_text_format,
+                        commit_characters: i.commit_characters,
+                        command: i.command.map(|command| (command.name, command.arguments)),
+                        sort_text: i.sort_text,
+                        filter_text: i.filter_text,
+                        data: i.data,
+                    })
+                    .collect();
+                let (json, dropped) = providers::completion_json(
                     &call.extension,
                     &call.provider,
-                    call.job.kind,
-                    target,
-                    &mut effects,
+                    &call.text,
+                    &offered,
                 );
+                if dropped > 0
+                    && let Some(package) = self.packages.get_mut(id)
+                {
+                    package
+                        .logs
+                        .push((1, format!("{dropped} completion item(s) were dropped")));
+                }
+                match (call.job.kind, call.item_raw.clone()) {
+                    (WireKind::CompletionResolve, Some(raw)) if on_time => json
+                        .into_iter()
+                        .next()
+                        .map(|item| vec![Effect::ResolvedCompletion { source, raw, item }])
+                        .unwrap_or_default(),
+                    (WireKind::CompletionResolve, _) => Vec::new(),
+                    _ if on_time => vec![offer(Some((json, incomplete)))],
+                    _ => vec![offer(None)],
+                }
             }
-            return effects;
+            _ => vec![offer(None)],
         }
+    }
+
+    /// An answer that came too late or describes a state that is gone. It is
+    /// never shown; diagnostics ask again about what is on screen now.
+    fn stale_answer(
+        &mut self,
+        app: &AppState,
+        call: ProviderCall,
+        too_late: bool,
+        formatting: bool,
+    ) -> Vec<Effect> {
+        self.provider_seen
+            .remove(&(call.extension.clone(), call.provider.clone(), call.doc_id));
+        if formatting {
+            return vec![Effect::Error(if too_late {
+                "Format: the provider answered too late".into()
+            } else {
+                "Format: the document changed while the provider worked".into()
+            })];
+        }
+        let mut effects = Vec::new();
+        if let Some(document) = app.workspace.documents.get(&call.file) {
+            let version = document.buffer.version();
+            self.provider_seen.insert(
+                (call.extension.clone(), call.provider.clone(), call.doc_id),
+                document.stamp(call.file),
+            );
+            let target = Target {
+                file: call.file,
+                stamp: document.stamp(call.file),
+                resource: call.resource.clone(),
+                text: document.buffer.text_snapshot(),
+                doc_id: call.doc_id,
+                version,
+                range: None,
+                word_start: 0,
+                cursor: None,
+                trigger: None,
+                item: None,
+                item_raw: None,
+            };
+            self.issue(
+                &call.extension,
+                &call.provider,
+                call.job.kind,
+                target,
+                &mut effects,
+            );
+        }
+        return effects;
+    }
+
+    /// An answer for the current document: highlights, diagnostics or format edits.
+    fn current_answer(
+        &mut self,
+        app: &mut AppState,
+        id: &str,
+        call: ProviderCall,
+        answer: Provided,
+        formatting: bool,
+    ) -> Vec<Effect> {
         match answer {
             Provided::Language {
                 answer: loog_extension_host::WireLanguageAnswer::Highlights(items),
@@ -3745,43 +3698,7 @@ impl ExtensionService {
                 }]
             }
             Provided::Diagnostics { items, .. } if !formatting => {
-                let reported: Vec<Reported> = items
-                    .into_iter()
-                    .map(|d| Reported {
-                        start: d.range.start as usize,
-                        end: d.range.end as usize,
-                        severity: d.severity,
-                        message: d.message,
-                        source: d.source,
-                        code: d.code,
-                        documentation_url: d.documentation_url,
-                    })
-                    .collect();
-                let converted = providers::convert(&call.text, &reported, &call.provider);
-                let source = self.source_for(&call.extension, &call.provider);
-                let mut effects = vec![Effect::PublishDiagnostics {
-                    source,
-                    resource: call.resource.clone(),
-                    stamp: call.stamp,
-                    text: call.text.clone(),
-                    items: converted.diagnostics,
-                }];
-                if converted.dropped > 0
-                    && let Some(package) = self.packages.get_mut(id)
-                {
-                    let note = format!(
-                        "{} diagnostic(s) could not be placed and were dropped",
-                        converted.dropped
-                    );
-                    crate::features::output::extension_log(
-                        id,
-                        crate::features::output::Level::Warn,
-                        &note,
-                    );
-                    package.logs.push((1, note));
-                }
-                effects.shrink_to_fit();
-                effects
+                self.diagnostics_answered(id, call, items)
             }
             Provided::Edits { edits, .. } if formatting => {
                 let mut changes: Vec<(Range<usize>, String)> = edits
@@ -3813,6 +3730,48 @@ impl ExtensionService {
         }
     }
 
+    /// Diagnostics for the current document, converted to byte ranges.
+    fn diagnostics_answered(
+        &mut self,
+        id: &str,
+        call: ProviderCall,
+        items: Vec<loog_extension_host::WireDiagnostic>,
+    ) -> Vec<Effect> {
+        let reported: Vec<Reported> = items
+            .into_iter()
+            .map(|d| Reported {
+                start: d.range.start as usize,
+                end: d.range.end as usize,
+                severity: d.severity,
+                message: d.message,
+                source: d.source,
+                code: d.code,
+                documentation_url: d.documentation_url,
+            })
+            .collect();
+        let converted = providers::convert(&call.text, &reported, &call.provider);
+        let source = self.source_for(&call.extension, &call.provider);
+        let mut effects = vec![Effect::PublishDiagnostics {
+            source,
+            resource: call.resource.clone(),
+            stamp: call.stamp,
+            text: call.text.clone(),
+            items: converted.diagnostics,
+        }];
+        if converted.dropped > 0
+            && let Some(package) = self.packages.get_mut(id)
+        {
+            let note = format!(
+                "{} diagnostic(s) could not be placed and were dropped",
+                converted.dropped
+            );
+            crate::features::output::extension_log(id, crate::features::output::Level::Warn, &note);
+            package.logs.push((1, note));
+        }
+        effects.shrink_to_fit();
+        effects
+    }
+
     /// Ask diagnostics providers about documents whose state they have not seen.
     fn request_diagnostics(
         &mut self,
@@ -3820,39 +3779,7 @@ impl ExtensionService {
         current: &[(FileId, String, String, u64)],
         effects: &mut Vec<Effect>,
     ) {
-        let owners: Vec<(String, String, Vec<String>, DeclKind)> = self
-            .packages
-            .iter()
-            .filter(|(_, p)| {
-                !matches!(
-                    p.lifecycle.state(),
-                    State::Stopped | State::Failed | State::Stopping
-                ) && ["documents.read", "languages"]
-                    .iter()
-                    .all(|c| self.authorize(p, c).is_ok())
-            })
-            .flat_map(|(owner, p)| {
-                p.manifest
-                    .contributes
-                    .language_service
-                    .providers
-                    .iter()
-                    .filter(|d| {
-                        matches!(d.kind, DeclKind::Diagnostics | DeclKind::Highlights)
-                            && p.provider_configurations
-                                .get(&d.id)
-                                .is_none_or(|c| c.enabled)
-                    })
-                    .map(move |d| {
-                        (
-                            owner.clone(),
-                            d.id.clone(),
-                            d.selector.languages.clone(),
-                            d.kind,
-                        )
-                    })
-            })
-            .collect();
+        let owners = self.background_providers();
         for (file, path, language, version) in current {
             if !app.workspace.documents[file].within_language_limit(
                 app.preferences
@@ -3869,25 +3796,7 @@ impl ExtensionService {
                 if !languages.contains(language) {
                     continue;
                 }
-                if self
-                    .provider_calls
-                    .values()
-                    .filter(|call| &call.extension == owner)
-                    .count()
-                    >= MAX_PROVIDER_CALLS
-                    || self
-                        .provider_calls
-                        .values()
-                        .filter(|call| {
-                            &call.extension == owner
-                                && matches!(
-                                    call.job.kind,
-                                    WireKind::Diagnostics | WireKind::Highlights
-                                )
-                        })
-                        .count()
-                        >= MAX_BACKGROUND_CALLS
-                {
+                if self.background_calls_full(owner) {
                     continue;
                 }
                 let key = (owner.clone(), provider.clone(), doc_id);
@@ -3926,6 +3835,61 @@ impl ExtensionService {
                 }
             }
         }
+    }
+
+    /// The diagnostics and highlights providers that may be asked in the
+    /// background: (extension, provider, languages, kind).
+    fn background_providers(&self) -> Vec<(String, String, Vec<String>, DeclKind)> {
+        self.packages
+            .iter()
+            .filter(|(_, p)| {
+                !matches!(
+                    p.lifecycle.state(),
+                    State::Stopped | State::Failed | State::Stopping
+                ) && ["documents.read", "languages"]
+                    .iter()
+                    .all(|c| self.authorize(p, c).is_ok())
+            })
+            .flat_map(|(owner, p)| {
+                p.manifest
+                    .contributes
+                    .language_service
+                    .providers
+                    .iter()
+                    .filter(|d| {
+                        matches!(d.kind, DeclKind::Diagnostics | DeclKind::Highlights)
+                            && p.provider_configurations
+                                .get(&d.id)
+                                .is_none_or(|c| c.enabled)
+                    })
+                    .map(move |d| {
+                        (
+                            owner.clone(),
+                            d.id.clone(),
+                            d.selector.languages.clone(),
+                            d.kind,
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// Whether `owner` has too many requests open, in total or in the background.
+    fn background_calls_full(&self, owner: &str) -> bool {
+        let open = |only_background: bool| {
+            self.provider_calls
+                .values()
+                .filter(|call| {
+                    call.extension == owner
+                        && (!only_background
+                            || matches!(
+                                call.job.kind,
+                                WireKind::Diagnostics | WireKind::Highlights
+                            ))
+                })
+                .count()
+        };
+        open(false) >= MAX_PROVIDER_CALLS || open(true) >= MAX_BACKGROUND_CALLS
     }
 
     pub fn set_trust(
@@ -4172,6 +4136,57 @@ impl ExtensionService {
 
     /// Check a task request against everything that has to allow it and turn
     /// it into a run. Nothing here starts a process.
+    /// The working directory of a task: inside `root`, resolved through links,
+    /// and in a trusted folder.
+    fn task_cwd(
+        &self,
+        root: &Path,
+        request: &loog_extension_host::TaskRequest,
+    ) -> Result<PathBuf, ExtensionError> {
+        let base = root.canonicalize().map_err(|_| {
+            ExtensionError::new(ErrorKind::ExpiredHandle, "the folder cannot be read")
+        })?;
+        let cwd = match request.cwd.as_deref().filter(|c| !c.is_empty()) {
+            None => base.clone(),
+            Some(relative) => {
+                if crate::features::extensions::manifest::check_package_path(relative).is_err() {
+                    return denied(
+                        ErrorKind::PermissionDenied,
+                        "the working directory must stay inside the folder",
+                    );
+                }
+                let joined = base.join(relative).canonicalize().map_err(|_| {
+                    ExtensionError::new(
+                        ErrorKind::InvalidEdit,
+                        "the working directory does not exist",
+                    )
+                })?;
+                if !joined.starts_with(&base) {
+                    return denied(
+                        ErrorKind::PermissionDenied,
+                        "the working directory must stay inside the folder",
+                    );
+                }
+                joined
+            }
+        };
+        // Preserve the workspace's spelling after resolving links. On Windows
+        // canonicalize adds a verbatim prefix, which is not necessarily how the
+        // same root is stored by the workspace/trust service.
+        let cwd = root.join(cwd.strip_prefix(&base).expect("cwd was confined to root"));
+        if !self
+            .trust
+            .as_ref()
+            .is_some_and(|trust| trust.is_trusted(&cwd))
+        {
+            return denied(
+                ErrorKind::PermissionDenied,
+                "the working directory is in an untrusted folder",
+            );
+        }
+        Ok(cwd)
+    }
+
     fn plan_task(
         &self,
         extension: &str,
@@ -4217,63 +4232,9 @@ impl ExtensionService {
                 ExtensionError::new(ErrorKind::PermissionDenied, execution_denial(denial))
             })?;
 
+        validate_task_request(request)?;
         let program = request.program.trim();
-        let bad_text = |text: &str| text.contains('\0');
-        if program.is_empty() || program.len() > 1024 || bad_text(program) {
-            return deny(ErrorKind::InvalidEdit, "the program name is not valid");
-        }
-        if request.args.len() > 128 || request.args.iter().any(|a| a.len() > 8192 || bad_text(a)) {
-            return deny(ErrorKind::LimitExceeded, "too many or too long arguments");
-        }
-        for (name, value) in &request.env {
-            if !tasks::SETTABLE.contains(&name.as_str()) || value.len() > 1024 || bad_text(value) {
-                return deny(
-                    ErrorKind::PermissionDenied,
-                    "that environment variable is not allowed",
-                );
-            }
-        }
-        let base = root.canonicalize().map_err(|_| {
-            ExtensionError::new(ErrorKind::ExpiredHandle, "the folder cannot be read")
-        })?;
-        let cwd = match request.cwd.as_deref().filter(|c| !c.is_empty()) {
-            None => base.clone(),
-            Some(relative) => {
-                if crate::features::extensions::manifest::check_package_path(relative).is_err() {
-                    return deny(
-                        ErrorKind::PermissionDenied,
-                        "the working directory must stay inside the folder",
-                    );
-                }
-                let joined = base.join(relative).canonicalize().map_err(|_| {
-                    ExtensionError::new(
-                        ErrorKind::InvalidEdit,
-                        "the working directory does not exist",
-                    )
-                })?;
-                if !joined.starts_with(&base) {
-                    return deny(
-                        ErrorKind::PermissionDenied,
-                        "the working directory must stay inside the folder",
-                    );
-                }
-                joined
-            }
-        };
-        // Preserve the workspace's spelling after resolving links. On Windows
-        // canonicalize adds a verbatim prefix, which is not necessarily how the
-        // same root is stored by the workspace/trust service.
-        let cwd = root.join(cwd.strip_prefix(&base).expect("cwd was confined to root"));
-        if !self
-            .trust
-            .as_ref()
-            .is_some_and(|trust| trust.is_trusted(&cwd))
-        {
-            return deny(
-                ErrorKind::PermissionDenied,
-                "the working directory is in an untrusted folder",
-            );
-        }
+        let cwd = self.task_cwd(root, request)?;
         // A relative path with a separator means "from the working directory";
         // a bare name is looked up on PATH by the operating system.
         let program = if program.contains(['/', '\\']) && Path::new(program).is_relative() {
@@ -4477,7 +4438,357 @@ impl ExtensionService {
     }
 }
 
+fn denied<T>(kind: ErrorKind, message: &str) -> Result<T, ExtensionError> {
+    Err(ExtensionError::new(kind, message))
+}
+
+/// Rejects a task whose program, arguments or environment are malformed or not allowed.
+fn validate_task_request(request: &loog_extension_host::TaskRequest) -> Result<(), ExtensionError> {
+    let program = request.program.trim();
+    let bad_text = |text: &str| text.contains('\0');
+    if program.is_empty() || program.len() > 1024 || bad_text(program) {
+        return denied(ErrorKind::InvalidEdit, "the program name is not valid");
+    }
+    if request.args.len() > 128 || request.args.iter().any(|a| a.len() > 8192 || bad_text(a)) {
+        return denied(ErrorKind::LimitExceeded, "too many or too long arguments");
+    }
+    for (name, value) in &request.env {
+        if !tasks::SETTABLE.contains(&name.as_str()) || value.len() > 1024 || bad_text(value) {
+            return denied(
+                ErrorKind::PermissionDenied,
+                "that environment variable is not allowed",
+            );
+        }
+    }
+    Ok(())
+}
+
+/// What to report for an edit whose sequence number was already seen: the
+/// recorded outcome, never a second run.
+fn duplicate_outcome(state: loog_extension_api::ledger::OperationState) -> Outcome {
+    use loog_extension_api::ledger::OperationState as S;
+    match state {
+        S::Committed {
+            transaction,
+            version,
+        }
+        | S::Settled {
+            transaction: Some(transaction),
+            version,
+        } => Outcome::Committed {
+            transaction,
+            version,
+        },
+        other => Outcome::Failed(ExtensionError::new(
+            ErrorKind::Conflict,
+            format!("the request is still {other:?}"),
+        )),
+    }
+}
+
+/// The document changes of `edit`, each against a snapshot this call was given.
+fn edit_documents(call: &Call, edit: &AcceptedEdit) -> Result<Vec<DocumentChange>, ExtensionError> {
+    let mut documents = Vec::new();
+    for document in &edit.documents {
+        let Some((file, stamp)) = call.snapshots.get(&document.snapshot).copied() else {
+            return Err(ExtensionError::new(
+                ErrorKind::ExpiredHandle,
+                "the snapshot does not belong to this call",
+            ));
+        };
+        documents.push(DocumentChange {
+            file,
+            stamp,
+            edits: document
+                .edits
+                .iter()
+                .map(|e| (e.range.start as usize..e.range.end as usize, e.text.clone()))
+                .collect(),
+        });
+    }
+    Ok(documents)
+}
+
+/// Drains the feeds of an active package into messages and the references they
+/// concern, keeping only the deliveries the package subscribed to. Feeds of
+/// closed documents are dropped.
+fn drain_active_feeds(
+    package: &mut Package,
+    ids: &[u64],
+    relevant: &impl Fn(&Delivery) -> bool,
+) -> (Vec<Inbound>, Vec<DocumentRef>) {
+    let mut messages = Vec::new();
+    let mut references = Vec::new();
+    let mut finished = Vec::new();
+    let mut keys: Vec<u64> = package.feeds.keys().copied().collect();
+    keys.sort_unstable();
+    for key in keys {
+        let feed = package.feeds.get_mut(&key).expect("key exists");
+        let drained = feed.stream.drain();
+        let closed = drained.iter().any(|d| matches!(d, Delivery::Closed { .. }));
+        for delivery in drained.into_iter().filter(|d| relevant(d)) {
+            let reference = |lifecycle: u64, version: u64| DocumentRef {
+                document: key,
+                lifecycle,
+                path: feed.path.clone(),
+                language: feed.language.clone(),
+                variant: feed.variant.clone(),
+                version,
+            };
+            references.push(reference(feed.stream.lifecycle(), feed.version));
+            messages.push(match delivery {
+                Delivery::Opened { lifecycle, version } => {
+                    Inbound::DocumentOpened(reference(lifecycle, version))
+                }
+                Delivery::Changed {
+                    lifecycle,
+                    from,
+                    to,
+                    edits,
+                } => Inbound::DocumentChanged(WireChange {
+                    document: key,
+                    lifecycle,
+                    from_version: from,
+                    to_version: to,
+                    edits: edits as u32,
+                }),
+                Delivery::ResyncRequired { lifecycle, version } => {
+                    Inbound::DocumentResync(reference(lifecycle, version))
+                }
+                Delivery::Closed { lifecycle } => {
+                    Inbound::DocumentClosed(reference(lifecycle, feed.version))
+                }
+            });
+        }
+        if closed && !ids.contains(&key) {
+            finished.push(key);
+        }
+    }
+    for key in finished {
+        package.feeds.remove(&key);
+    }
+    (messages, references)
+}
+
+/// Whether the document still matches what `call` asked about: the same text
+/// state, or for completions and commands only the same life of the document.
+fn call_fits_document(app: &AppState, call: &ProviderCall) -> bool {
+    let current = app
+        .workspace
+        .documents
+        .get(&call.file)
+        .filter(|document| document.meta.resource == call.resource)
+        .map(|d| d.stamp(call.file));
+    let completion = matches!(
+        call.job.kind,
+        WireKind::Completion | WireKind::CompletionResolve
+    );
+    if matches!(call.job.kind, WireKind::ExecuteCommand) {
+        current.is_some_and(|stamp| {
+            stamp.incarnation == call.stamp.incarnation
+                && stamp.language_generation == call.stamp.language_generation
+        })
+    } else if completion {
+        current.is_some_and(|stamp| stamp.incarnation == call.stamp.incarnation)
+    } else {
+        current == Some(call.stamp)
+    }
+}
+
+/// The request sent to a provider for `target`.
+#[allow(clippy::too_many_arguments)]
+fn provider_job(
+    request: u64,
+    token: u64,
+    provider: &str,
+    kind: WireKind,
+    target: &Target,
+    resource: Option<loog_workspace_api::session::DocumentResource>,
+    context: Option<loog_extension_host::ProviderContext>,
+    timeout_ms: u64,
+) -> ProviderJob {
+    ProviderJob {
+        request,
+        provider: provider.to_owned(),
+        kind,
+        token,
+        text: target.text.clone(),
+        document: target.doc_id,
+        resource,
+        version: target.version,
+        range: target.range.clone(),
+        cursor: target.cursor,
+        trigger: target.trigger.clone(),
+        item: target.item.clone(),
+        context,
+        timeout_ms,
+    }
+}
+
+/// The resource descriptor of a target in an environment, when the document
+/// is known and the provider is bound to this extension.
+fn bound_resource(
+    documents: &mut resource_documents::Documents,
+    owner: &str,
+    provider: &str,
+    generation: u64,
+    target: &Target,
+) -> Option<loog_workspace_api::session::DocumentResource> {
+    let descriptor = documents.request(target.file, target.stamp)?;
+    documents
+        .bound(
+            &loog_workspace_api::Owner {
+                id: owner.into(),
+                generation,
+            },
+            provider,
+        )
+        .then_some(descriptor)
+}
+
+/// How long a provider may take for `kind` when the caller set no limit.
+fn default_deadline_ms(kind: &WireKind) -> u64 {
+    if matches!(
+        kind,
+        WireKind::Formatting | WireKind::Save | WireKind::Highlights
+    ) {
+        FORMAT_DEADLINE_MS
+    } else {
+        PROVIDER_DEADLINE_MS
+    }
+}
+
+/// The places a provider reported, in the shape the language formatters take.
+fn location_places(
+    items: Vec<loog_extension_host::WireLocation>,
+) -> Vec<providers::language::Place> {
+    items
+        .into_iter()
+        .map(|l| providers::language::Place {
+            path: l.path,
+            line: l.line,
+            column: l.column,
+        })
+        .collect()
+}
+
+/// The byte range a range-shaped language request covers, clamped to the text.
+fn language_range(ask: &LanguageAsk, length: usize) -> Option<Range<usize>> {
+    use crate::features::language_service::request::Feature;
+    match ask.feature {
+        Feature::InlayHint | Feature::CodeAction | Feature::RangeFormatting => {
+            let (start, end) = (ask.start.min(length), ask.end.min(length));
+            Some(start.min(end)..start.max(end))
+        }
+        _ => None,
+    }
+}
+
+/// How long a provider may take to answer `ask`, in milliseconds.
+fn ask_timeout_ms(ask: &LanguageAsk) -> u64 {
+    ask.timeout
+        .unwrap_or(crate::features::providers::DEFAULT_TIMEOUT)
+        .as_millis()
+        .min(u64::MAX as u128) as u64
+}
+
 #[cfg(test)]
 mod package_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+/// The JSON value of a list-shaped provider answer (locations, symbols, signature,
+/// inlay hints, code actions) and how many entries were dropped; `None` for any other answer.
+fn language_list_value(
+    call: &ProviderCall,
+    answer: Provided,
+) -> Option<(serde_json::Value, usize)> {
+    use providers::language as lang;
+    let text = call.text.as_str();
+    Some(match answer {
+        Provided::Locations { items, .. } => {
+            let places = location_places(items);
+            // COMPAT(native-location-answers): Base location strings are local
+            // paths. Resource locations need the resource answer interface;
+            // retain this guard while the base ABI exists. No removal is scheduled.
+            let base = call
+                .resource
+                .local_path()?
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            lang::locations(&base, &places)
+        }
+        Provided::Symbols { items, .. } => {
+            let deprecated = items
+                .iter()
+                .map(|item| item.deprecated.unwrap_or(false))
+                .collect::<Vec<_>>();
+            let symbols: Vec<lang::Symbol> = items
+                .into_iter()
+                .map(|s| lang::Symbol {
+                    name: s.name,
+                    detail: s.detail,
+                    kind: s.kind,
+                    range: (s.range.start as usize, s.range.end as usize),
+                    selection: (s.selection.start as usize, s.selection.end as usize),
+                    parent: s.parent.map(|p| p as usize),
+                })
+                .collect();
+            lang::symbols_with_deprecated(text, &symbols, &deprecated)
+        }
+        Provided::Signature { answer, .. } => {
+            let answer = answer?;
+            (
+                lang::signature(&lang::Signature {
+                    label: answer.label,
+                    documentation: answer.documentation,
+                    parameters: answer
+                        .parameters
+                        .into_iter()
+                        .map(|p| (p.label, p.documentation))
+                        .collect(),
+                    active: answer.active_parameter,
+                })?,
+                0,
+            )
+        }
+        Provided::InlayHints { items, .. } => {
+            let hints: Vec<lang::Hint> = items
+                .into_iter()
+                .filter(|h| {
+                    call.range.as_ref().is_none_or(|range| {
+                        range.contains(&(h.offset as usize)) || range.end == h.offset as usize
+                    })
+                })
+                .map(|h| lang::Hint {
+                    offset: h.offset as usize,
+                    label: h.label,
+                    kind: h.kind,
+                    padding_left: h.padding_left,
+                    padding_right: h.padding_right,
+                    tooltip: h.tooltip,
+                })
+                .collect();
+            lang::hints(text, &hints)
+        }
+        Provided::CodeActions { items, .. } => {
+            let actions: Vec<lang::Action> = items
+                .into_iter()
+                .map(|a| lang::Action {
+                    title: a.title,
+                    kind: a.kind,
+                    preferred: a.preferred,
+                    edits: a
+                        .edits
+                        .into_iter()
+                        .map(|e| (e.range.start as usize, e.range.end as usize, e.text))
+                        .collect(),
+                })
+                .collect();
+            let uri =
+                crate::features::language_service::uri::file_uri(call.resource.local_path()?)?;
+            lang::code_actions(text, &uri, &actions)
+        }
+        _ => return None,
+    })
+}

@@ -559,381 +559,438 @@ impl Worker {
                     Err(_) => break,
                 }
             };
-            match job {
-                Job::ComponentLoaded(completed) => self.loaded(*completed),
-                Job::CancelProvider {
-                    id,
-                    generation,
-                    request,
-                } => {
-                    if let Some(slot) = self.slot(&id, generation)
-                        && let Some((token, _)) = slot.requests.remove(&request)
-                    {
-                        slot.instance.end_provider(request, token);
-                    }
-                    self.deliver(&id, generation, vec![Inbound::ProviderCancelled(request)]);
-                }
-                Job::Documents { .. }
-                | Job::DocumentEvents { .. }
-                | Job::DocumentSaved { .. }
-                | Job::WorkspaceFiles { .. } => unreachable!("document jobs must pass the outbox"),
-                Job::DocumentBatch {
-                    id,
-                    generation,
-                    queue,
-                } => {
-                    let batch = queue.lock().unwrap().drain();
-                    if batch.port
-                        && let Some(slot) = self.slot(&id, generation)
-                    {
-                        slot.instance.put_documents(batch.views, &batch.closed);
-                    }
-                    let mut messages = batch.events;
-                    if !batch.files.is_empty() {
-                        messages.push(Inbound::WorkspaceFilesChanged(batch.files));
-                    }
-                    if let Some(slot) = self.slot(&id, generation) {
-                        for (reference, text) in batch.saved {
-                            match slot.instance.saved_snapshot(reference, text) {
-                                Ok(snapshot) => messages.push(Inbound::DocumentSaved(snapshot)),
-                                Err(error) => {
-                                    slot.instance.state_mut().logs.push((1, error.message))
-                                }
-                            }
-                        }
-                    }
-                    self.deliver(&id, generation, messages);
-                }
-                Job::UiEvents {
-                    id,
-                    generation,
-                    events,
-                } => {
-                    let messages = std::mem::take(&mut *events.lock().unwrap())
-                        .into_iter()
-                        .map(Inbound::UiEvent)
-                        .collect();
-                    self.deliver(&id, generation, messages);
-                }
-                Job::PaletteEvent {
-                    id,
-                    generation,
-                    event,
-                } => {
-                    let result = self
-                        .slot(&id, generation)
-                        .map(|slot| slot.instance.deliver_palette(event));
-                    match result {
-                        Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
-                        Some(Err(message)) => {
-                            self.instances.remove(&id);
-                            (self.sink)(Event::Failed {
-                                id,
-                                generation,
-                                error: ExtensionError::new(ErrorKind::LimitExceeded, message),
-                            });
-                        }
-                        None => {}
-                    }
-                }
-                Job::Link {
-                    id,
-                    generation,
-                    link,
-                    route,
-                    params,
-                } => {
-                    let result = self
-                        .slot(&id, generation)
-                        .map(|slot| slot.instance.deliver_link(link, route, params));
-                    match result {
-                        Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
-                        Some(Err(message)) => (self.sink)(Event::LinkCompleted {
-                            id,
-                            generation,
-                            completions: vec![loog_extension_host::LinkCompletion {
-                                id: link,
-                                failure: Some(message),
-                            }],
-                        }),
-                        None => {}
-                    }
-                }
-                Job::WorkspaceWakeAfter { milliseconds } => {
-                    let deadline = std::time::Instant::now()
-                        + std::time::Duration::from_millis(milliseconds.min(60_000));
-                    self.workspace_wake = Some(
-                        self.workspace_wake
-                            .map_or(deadline, |old| old.min(deadline)),
-                    );
-                }
-                Job::WorkspaceEvent {
-                    id,
-                    generation,
-                    event,
-                    ..
-                } => {
-                    let result = self
-                        .slot(&id, generation)
-                        .map(|slot| slot.instance.deliver_workspace(&event));
-                    match result {
-                        Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
-                        Some(Err(message)) => {
-                            self.instances.remove(&id);
-                            (self.sink)(Event::Failed {
-                                id,
-                                generation,
-                                error: ExtensionError::new(ErrorKind::LimitExceeded, message),
-                            });
-                        }
-                        None => {}
-                    }
-                }
-                Job::Shutdown => break,
-                Job::Load {
-                    id,
-                    generation,
-                    component,
-                    package_dir,
-                    version,
-                    cache,
-                    limits,
-                    storage,
-                    files,
-                    domains,
-                } => self.load(component_loader::Request {
-                    id,
-                    generation,
-                    component,
-                    package_dir,
-                    version,
-                    cache,
-                    limits,
-                    storage,
-                    files,
-                    domains,
-                    cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                }),
-                Job::Run {
-                    id,
-                    generation,
-                    run,
-                } => {
-                    let message = Inbound::RunCommand(CommandContext {
-                        call: run.call,
-                        command: run.command,
-                        snapshot: run.snapshot.as_ref().map(|(token, _)| *token),
-                        selections: run
-                            .selections
-                            .iter()
-                            .map(|(range, reversed)| Selection {
-                                range: ByteRange {
-                                    start: range.start as u64,
-                                    end: range.end as u64,
-                                },
-                                reversed: *reversed,
-                            })
-                            .collect(),
-                        selection_precondition: run.selection_precondition,
-                    });
-                    if let (Some(slot), Some((token, text))) =
-                        (self.slot(&id, generation), run.snapshot)
-                    {
-                        slot.instance.put_snapshot(token, text);
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                }
-                Job::Complete {
-                    id,
-                    generation,
-                    operation,
-                    outcome,
-                } => {
-                    let completion = match outcome {
-                        Outcome::Committed {
-                            transaction,
-                            version,
-                        } => Completion::Committed(CommittedReceipt {
-                            transaction,
-                            version,
-                        }),
-                        Outcome::Failed(error) => Completion::Failed(wit_error(&error)),
-                    };
-                    if let Some(slot) = self.slot(&id, generation) {
-                        slot.instance.operation_settled();
-                    }
-                    self.deliver(
-                        &id,
-                        generation,
-                        vec![Inbound::OperationComplete((operation, completion))],
-                    );
-                }
-                Job::Cancel {
-                    id,
-                    generation,
-                    call,
-                } => {
-                    self.deliver(&id, generation, vec![Inbound::Cancel(call)]);
-                }
-                Job::Provide {
-                    id,
-                    generation,
-                    job,
-                } => {
-                    let job = *job;
-                    if job.timeout_ms == 0 {
-                        (self.sink)(Event::ProviderExpired {
-                            id,
-                            generation,
-                            request: job.request,
-                        });
-                        continue;
-                    }
-                    let message = Inbound::ProviderRequest(ProviderRequest {
-                        request: job.request,
-                        provider: job.provider,
-                        kind: job.kind,
-                        snapshot: job.token,
-                        document: job.document,
-                        version: job.version,
-                        length: job.text.len() as u64,
-                        range: job.range.map(|range| ByteRange {
-                            start: range.start as u64,
-                            end: range.end as u64,
-                        }),
-                        cursor: job.cursor.map(|cursor| cursor as u64),
-                        trigger: job.trigger,
-                        item: job.item,
-                        context: job.context,
-                    });
-                    if let Some(slot) = self.slot(&id, generation) {
-                        if let Some(document) = job.resource {
-                            let event = loog_workspace_api::session::Event::ProviderDocument {
-                                request: job.request,
-                                document,
-                            };
-                            if let Err(message) = slot.instance.deliver_workspace(&event) {
-                                self.instances.remove(&id);
-                                (self.sink)(Event::Failed {
-                                    id,
-                                    generation,
-                                    error: ExtensionError::new(ErrorKind::LimitExceeded, message),
-                                });
-                                continue;
-                            }
-                        }
-                        slot.requests.insert(
-                            job.request,
-                            (
-                                job.token,
-                                std::time::Instant::now()
-                                    + std::time::Duration::from_millis(job.timeout_ms),
-                            ),
-                        );
-                        slot.instance.put_snapshot(job.token, job.text);
-                        if matches!(job.kind, ProviderKind::Save) {
-                            slot.instance.begin_save(job.request);
-                        }
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                }
-                Job::EndSave {
-                    id,
-                    generation,
-                    request,
-                } => {
-                    if let Some(slot) = self.slot(&id, generation) {
-                        if let Some((token, _)) = slot.requests.remove(&request) {
-                            slot.instance.end_provider(request, token);
-                        } else {
-                            slot.instance.end_save(request);
-                        }
-                    }
-                    self.deliver(&id, generation, vec![Inbound::ProviderCancelled(request)]);
-                }
-                Job::Roots {
-                    id,
-                    generation,
-                    roots,
-                    workspace_key,
-                } => {
-                    let message = Inbound::RootsChanged(
-                        roots.iter().map(|(root, _, _)| root.clone()).collect(),
-                    );
-                    if let Some(slot) = self.slot(&id, generation) {
-                        slot.instance.put_root_details(roots, workspace_key);
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                }
-                Job::Watch {
-                    id,
-                    generation,
-                    message,
-                    credit,
-                } => {
-                    if let Inbound::WatchFailed(failure) = &message
-                        && let Some(slot) = self.slot(&id, generation)
-                    {
-                        slot.instance.watch_ended(failure.watch);
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                    drop(credit);
-                }
-                Job::Process {
-                    id,
-                    generation,
-                    message,
-                    credit,
-                } => {
-                    if let Some(slot) = self.slot(&id, generation) {
-                        match &message {
-                            Inbound::ProcessExited(exit) => {
-                                slot.instance.process_ended(exit.process)
-                            }
-                            Inbound::ProcessWritable(writable) => slot
-                                .instance
-                                .process_writable(writable.process, writable.bytes as usize),
-                            _ => {}
-                        }
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                    drop(credit);
-                }
-                Job::Task {
-                    id,
-                    generation,
-                    message,
-                    ended,
-                } => {
-                    if ended && let Some(slot) = self.slot(&id, generation) {
-                        slot.instance.task_ended();
-                    }
-                    self.deliver(&id, generation, vec![message]);
-                }
-                Job::Settings {
-                    id,
-                    generation,
-                    values,
-                    changed,
-                } => {
-                    if let Some(slot) = self.slot(&id, generation) {
-                        slot.instance.put_settings(values);
-                    }
-                    if !changed.is_empty() {
-                        self.deliver(&id, generation, vec![Inbound::SettingsChanged(changed)]);
-                    }
-                }
-                Job::Deliver {
-                    id,
-                    generation,
-                    messages,
-                } => self.deliver(&id, generation, messages),
-                Job::Stop { id } => {
-                    self.cancel_load(&id);
-                    self.instances.remove(&id);
-                }
+            if !self.handle(job) {
+                break;
             }
         }
+    }
+
+    /// Handles one job. `false` ends the worker.
+    fn handle(&mut self, job: Job) -> bool {
+        if matches!(job, Job::Shutdown) {
+            return false;
+        }
+        let Some(job) = self.handle_documents(job) else {
+            return true;
+        };
+        let Some(job) = self.handle_workspace(job) else {
+            return true;
+        };
+        let Some(job) = self.handle_run(job) else {
+            return true;
+        };
+        let Some(job) = self.handle_provide(job) else {
+            return true;
+        };
+        let _ = self.handle_host(job);
+        true
+    }
+
+    /// Component loading and the document, UI and palette jobs.
+    fn handle_documents(&mut self, job: Job) -> Option<Job> {
+        match job {
+            Job::ComponentLoaded(completed) => self.loaded(*completed),
+            Job::CancelProvider {
+                id,
+                generation,
+                request,
+            } => {
+                if let Some(slot) = self.slot(&id, generation)
+                    && let Some((token, _)) = slot.requests.remove(&request)
+                {
+                    slot.instance.end_provider(request, token);
+                }
+                self.deliver(&id, generation, vec![Inbound::ProviderCancelled(request)]);
+            }
+            Job::Documents { .. }
+            | Job::DocumentEvents { .. }
+            | Job::DocumentSaved { .. }
+            | Job::WorkspaceFiles { .. } => unreachable!("document jobs must pass the outbox"),
+            Job::DocumentBatch {
+                id,
+                generation,
+                queue,
+            } => {
+                let batch = queue.lock().unwrap().drain();
+                if batch.port
+                    && let Some(slot) = self.slot(&id, generation)
+                {
+                    slot.instance.put_documents(batch.views, &batch.closed);
+                }
+                let mut messages = batch.events;
+                if !batch.files.is_empty() {
+                    messages.push(Inbound::WorkspaceFilesChanged(batch.files));
+                }
+                if let Some(slot) = self.slot(&id, generation) {
+                    for (reference, text) in batch.saved {
+                        match slot.instance.saved_snapshot(reference, text) {
+                            Ok(snapshot) => messages.push(Inbound::DocumentSaved(snapshot)),
+                            Err(error) => slot.instance.state_mut().logs.push((1, error.message)),
+                        }
+                    }
+                }
+                self.deliver(&id, generation, messages);
+            }
+            Job::UiEvents {
+                id,
+                generation,
+                events,
+            } => {
+                let messages = std::mem::take(&mut *events.lock().unwrap())
+                    .into_iter()
+                    .map(Inbound::UiEvent)
+                    .collect();
+                self.deliver(&id, generation, messages);
+            }
+            Job::PaletteEvent {
+                id,
+                generation,
+                event,
+            } => {
+                let result = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_palette(event));
+                match result {
+                    Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
+                    Some(Err(message)) => {
+                        self.instances.remove(&id);
+                        (self.sink)(Event::Failed {
+                            id,
+                            generation,
+                            error: ExtensionError::new(ErrorKind::LimitExceeded, message),
+                        });
+                    }
+                    None => {}
+                }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Workspace wake-ups and events, and loading.
+    fn handle_workspace(&mut self, job: Job) -> Option<Job> {
+        match job {
+            Job::Link {
+                id,
+                generation,
+                link,
+                route,
+                params,
+            } => {
+                let result = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_link(link, route, params));
+                match result {
+                    Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
+                    Some(Err(message)) => (self.sink)(Event::LinkCompleted {
+                        id,
+                        generation,
+                        completions: vec![loog_extension_host::LinkCompletion {
+                            id: link,
+                            failure: Some(message),
+                        }],
+                    }),
+                    None => {}
+                }
+            }
+            Job::WorkspaceWakeAfter { milliseconds } => {
+                let deadline = std::time::Instant::now()
+                    + std::time::Duration::from_millis(milliseconds.min(60_000));
+                self.workspace_wake = Some(
+                    self.workspace_wake
+                        .map_or(deadline, |old| old.min(deadline)),
+                );
+            }
+            Job::WorkspaceEvent {
+                id,
+                generation,
+                event,
+                ..
+            } => {
+                let result = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_workspace(&event));
+                match result {
+                    Some(Ok(())) => self.deliver(&id, generation, Vec::new()),
+                    Some(Err(message)) => {
+                        self.instances.remove(&id);
+                        (self.sink)(Event::Failed {
+                            id,
+                            generation,
+                            error: ExtensionError::new(ErrorKind::LimitExceeded, message),
+                        });
+                    }
+                    None => {}
+                }
+            }
+            Job::Load {
+                id,
+                generation,
+                component,
+                package_dir,
+                version,
+                cache,
+                limits,
+                storage,
+                files,
+                domains,
+            } => self.load(component_loader::Request {
+                id,
+                generation,
+                component,
+                package_dir,
+                version,
+                cache,
+                limits,
+                storage,
+                files,
+                domains,
+                cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            }),
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Running, completing and cancelling.
+    fn handle_run(&mut self, job: Job) -> Option<Job> {
+        match job {
+            Job::Run {
+                id,
+                generation,
+                run,
+            } => {
+                let message = Inbound::RunCommand(CommandContext {
+                    call: run.call,
+                    command: run.command,
+                    snapshot: run.snapshot.as_ref().map(|(token, _)| *token),
+                    selections: run
+                        .selections
+                        .iter()
+                        .map(|(range, reversed)| Selection {
+                            range: ByteRange {
+                                start: range.start as u64,
+                                end: range.end as u64,
+                            },
+                            reversed: *reversed,
+                        })
+                        .collect(),
+                    selection_precondition: run.selection_precondition,
+                });
+                if let (Some(slot), Some((token, text))) =
+                    (self.slot(&id, generation), run.snapshot)
+                {
+                    slot.instance.put_snapshot(token, text);
+                }
+                self.deliver(&id, generation, vec![message]);
+            }
+            Job::Complete {
+                id,
+                generation,
+                operation,
+                outcome,
+            } => {
+                let completion = match outcome {
+                    Outcome::Committed {
+                        transaction,
+                        version,
+                    } => Completion::Committed(CommittedReceipt {
+                        transaction,
+                        version,
+                    }),
+                    Outcome::Failed(error) => Completion::Failed(wit_error(&error)),
+                };
+                if let Some(slot) = self.slot(&id, generation) {
+                    slot.instance.operation_settled();
+                }
+                self.deliver(
+                    &id,
+                    generation,
+                    vec![Inbound::OperationComplete((operation, completion))],
+                );
+            }
+            Job::Cancel {
+                id,
+                generation,
+                call,
+            } => {
+                self.deliver(&id, generation, vec![Inbound::Cancel(call)]);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Provider requests.
+    fn handle_provide(&mut self, job: Job) -> Option<Job> {
+        match job {
+            Job::Provide {
+                id,
+                generation,
+                job,
+            } => {
+                let job = *job;
+                if job.timeout_ms == 0 {
+                    (self.sink)(Event::ProviderExpired {
+                        id,
+                        generation,
+                        request: job.request,
+                    });
+                    return None;
+                }
+                let message = Inbound::ProviderRequest(ProviderRequest {
+                    request: job.request,
+                    provider: job.provider,
+                    kind: job.kind,
+                    snapshot: job.token,
+                    document: job.document,
+                    version: job.version,
+                    length: job.text.len() as u64,
+                    range: job.range.map(|range| ByteRange {
+                        start: range.start as u64,
+                        end: range.end as u64,
+                    }),
+                    cursor: job.cursor.map(|cursor| cursor as u64),
+                    trigger: job.trigger,
+                    item: job.item,
+                    context: job.context,
+                });
+                if let Some(slot) = self.slot(&id, generation) {
+                    if let Some(document) = job.resource {
+                        let event = loog_workspace_api::session::Event::ProviderDocument {
+                            request: job.request,
+                            document,
+                        };
+                        if let Err(message) = slot.instance.deliver_workspace(&event) {
+                            self.instances.remove(&id);
+                            (self.sink)(Event::Failed {
+                                id,
+                                generation,
+                                error: ExtensionError::new(ErrorKind::LimitExceeded, message),
+                            });
+                            return None;
+                        }
+                    }
+                    slot.requests.insert(
+                        job.request,
+                        (
+                            job.token,
+                            std::time::Instant::now()
+                                + std::time::Duration::from_millis(job.timeout_ms),
+                        ),
+                    );
+                    slot.instance.put_snapshot(job.token, job.text);
+                    if matches!(job.kind, ProviderKind::Save) {
+                        slot.instance.begin_save(job.request);
+                    }
+                }
+                self.deliver(&id, generation, vec![message]);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Saves, roots, watches, processes, tasks and settings.
+    fn handle_host(&mut self, job: Job) -> Option<Job> {
+        match job {
+            Job::EndSave {
+                id,
+                generation,
+                request,
+            } => {
+                if let Some(slot) = self.slot(&id, generation) {
+                    if let Some((token, _)) = slot.requests.remove(&request) {
+                        slot.instance.end_provider(request, token);
+                    } else {
+                        slot.instance.end_save(request);
+                    }
+                }
+                self.deliver(&id, generation, vec![Inbound::ProviderCancelled(request)]);
+            }
+            Job::Roots {
+                id,
+                generation,
+                roots,
+                workspace_key,
+            } => {
+                let message =
+                    Inbound::RootsChanged(roots.iter().map(|(root, _, _)| root.clone()).collect());
+                if let Some(slot) = self.slot(&id, generation) {
+                    slot.instance.put_root_details(roots, workspace_key);
+                }
+                self.deliver(&id, generation, vec![message]);
+            }
+            Job::Watch {
+                id,
+                generation,
+                message,
+                credit,
+            } => {
+                if let Inbound::WatchFailed(failure) = &message
+                    && let Some(slot) = self.slot(&id, generation)
+                {
+                    slot.instance.watch_ended(failure.watch);
+                }
+                self.deliver(&id, generation, vec![message]);
+                drop(credit);
+            }
+            Job::Process {
+                id,
+                generation,
+                message,
+                credit,
+            } => {
+                if let Some(slot) = self.slot(&id, generation) {
+                    match &message {
+                        Inbound::ProcessExited(exit) => slot.instance.process_ended(exit.process),
+                        Inbound::ProcessWritable(writable) => slot
+                            .instance
+                            .process_writable(writable.process, writable.bytes as usize),
+                        _ => {}
+                    }
+                }
+                self.deliver(&id, generation, vec![message]);
+                drop(credit);
+            }
+            Job::Task {
+                id,
+                generation,
+                message,
+                ended,
+            } => {
+                if ended && let Some(slot) = self.slot(&id, generation) {
+                    slot.instance.task_ended();
+                }
+                self.deliver(&id, generation, vec![message]);
+            }
+            Job::Settings {
+                id,
+                generation,
+                values,
+                changed,
+            } => {
+                if let Some(slot) = self.slot(&id, generation) {
+                    slot.instance.put_settings(values);
+                }
+                if !changed.is_empty() {
+                    self.deliver(&id, generation, vec![Inbound::SettingsChanged(changed)]);
+                }
+            }
+            Job::Deliver {
+                id,
+                generation,
+                messages,
+            } => self.deliver(&id, generation, messages),
+            Job::Stop { id } => {
+                self.cancel_load(&id);
+                self.instances.remove(&id);
+            }
+            // Add a new job to exactly one handler group above.
+            _ => unreachable!("every job belongs to a handler group"),
+        }
+        None
     }
 
     fn slot(&mut self, id: &str, generation: u64) -> Option<&mut Slot> {
@@ -1180,144 +1237,9 @@ impl Worker {
             let Some(slot) = self.slot(id, generation) else {
                 return;
             };
-            let status = slot.instance.dispatch(&batch);
-            let accepted = slot.instance.take_accepted();
-            let workspace_submissions = slot.instance.take_workspace_submissions();
-            let workspace_pending = slot.instance.has_workspace_events()
-                || slot.instance.has_palette_events()
-                || slot.instance.has_link_events();
-            let link_completions = slot.instance.take_link_completions();
-            let palette_commands = slot.instance.take_palette_commands();
-            let logs = slot
-                .instance
-                .take_logs()
-                .into_iter()
-                .filter_map(|(level, text)| {
-                    slot.logs
-                        .reserve(text.len())
-                        .map(|credit| (level, text, credit))
-                })
-                .collect::<Vec<_>>();
-            let provided = slot
-                .instance
-                .take_provided()
-                .into_iter()
-                .filter(|answer| {
-                    if let Some((token, _)) = slot.requests.remove(&answer.request()) {
-                        slot.instance.end_provider(answer.request(), token);
-                        true
-                    } else {
-                        false
-                    }
-                })
-                .collect::<Vec<_>>();
-            let started = slot.instance.take_started_tasks();
-            let controls = slot.instance.take_process_controls();
-            let watches = slot.instance.take_watch_controls();
-            let file_ops = slot.instance.take_started_file_ops();
-            let cancelled = slot.instance.take_cancelled_tasks();
-            let configurations = slot.instance.take_provider_configurations();
-            let published = slot.instance.take_published();
-            let operations = slot.instance.take_workspace_operations();
-            if !link_completions.is_empty() {
-                (self.sink)(Event::LinkCompleted {
-                    id: id.to_owned(),
-                    generation,
-                    completions: link_completions,
-                });
-            }
-            if !palette_commands.is_empty() {
-                (self.sink)(Event::Palette {
-                    id: id.to_owned(),
-                    generation,
-                    commands: palette_commands,
-                });
-            }
-            if !workspace_submissions.is_empty() {
-                (self.sink)(Event::WorkspaceSubmissions {
-                    id: id.to_owned(),
-                    generation,
-                    submissions: workspace_submissions,
-                });
-            }
-            for (operation, request) in operations {
-                (self.sink)(Event::WorkspaceOperation {
-                    id: id.to_owned(),
-                    generation,
-                    operation,
-                    request,
-                });
-            }
-            if !configurations.is_empty() {
-                (self.sink)(Event::ProvidersConfigured {
-                    id: id.to_owned(),
-                    generation,
-                    configurations,
-                });
-            }
-            if !watches.is_empty() {
-                (self.sink)(Event::WatchControls {
-                    id: id.to_owned(),
-                    generation,
-                    controls: watches,
-                });
-            }
-            if !controls.is_empty() {
-                (self.sink)(Event::ProcessControls {
-                    id: id.to_owned(),
-                    generation,
-                    controls,
-                });
-            }
-            for (level, text, credit) in logs {
-                (self.sink)(Event::Log {
-                    id: id.to_owned(),
-                    level,
-                    text,
-                    _credit: credit,
-                });
-            }
-            for started in file_ops {
-                (self.sink)(Event::FileOpsRequested {
-                    id: id.to_owned(),
-                    generation,
-                    started,
-                });
-            }
-            for task in started {
-                (self.sink)(Event::TaskRequested {
-                    id: id.to_owned(),
-                    generation,
-                    task,
-                });
-            }
-            if !cancelled.is_empty() {
-                (self.sink)(Event::TasksCancelled {
-                    id: id.to_owned(),
-                    generation,
-                    tasks: cancelled,
-                });
-            }
-            for published in published {
-                (self.sink)(Event::DiagnosticsPublished {
-                    id: id.to_owned(),
-                    generation,
-                    published,
-                });
-            }
-            for answer in provided {
-                (self.sink)(Event::Provided {
-                    id: id.to_owned(),
-                    generation,
-                    provided: answer,
-                });
-            }
-            for edit in accepted {
-                (self.sink)(Event::EditRequested {
-                    id: id.to_owned(),
-                    generation,
-                    edit,
-                });
+            let (events, status, workspace_pending) = round_events(slot, id, generation, &batch);
+            for event in events {
+                (self.sink)(event);
             }
             match status {
                 Ok(RoundStatus::Runnable) => batch = Vec::new(),
@@ -1336,5 +1258,167 @@ impl Worker {
                 }
             }
         }
+    }
+}
+
+/// Runs one round of `slot` on `batch` and collects what the guest produced as
+/// events, in the order they are reported, with the round's status and whether
+/// the guest still has workspace, palette or link events waiting.
+fn round_events(
+    slot: &mut Slot,
+    id: &str,
+    generation: u64,
+    batch: &[Inbound],
+) -> (Vec<Event>, loog_extension_host::RoundResult, bool) {
+    let status = slot.instance.dispatch(batch);
+    let workspace_pending = slot.instance.has_workspace_events()
+        || slot.instance.has_palette_events()
+        || slot.instance.has_link_events();
+    let mut events = Vec::new();
+    workspace_events(slot, id, generation, &mut events);
+    output_events(slot, id, generation, &mut events);
+    (events, status, workspace_pending)
+}
+
+/// Link, palette and workspace requests of a round, and the process and watch controls.
+fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec<Event>) {
+    let workspace_submissions = slot.instance.take_workspace_submissions();
+    let link_completions = slot.instance.take_link_completions();
+    let palette_commands = slot.instance.take_palette_commands();
+    let controls = slot.instance.take_process_controls();
+    let watches = slot.instance.take_watch_controls();
+    let configurations = slot.instance.take_provider_configurations();
+    let operations = slot.instance.take_workspace_operations();
+    if !link_completions.is_empty() {
+        events.push(Event::LinkCompleted {
+            id: id.to_owned(),
+            generation,
+            completions: link_completions,
+        });
+    }
+    if !palette_commands.is_empty() {
+        events.push(Event::Palette {
+            id: id.to_owned(),
+            generation,
+            commands: palette_commands,
+        });
+    }
+    if !workspace_submissions.is_empty() {
+        events.push(Event::WorkspaceSubmissions {
+            id: id.to_owned(),
+            generation,
+            submissions: workspace_submissions,
+        });
+    }
+    for (operation, request) in operations {
+        events.push(Event::WorkspaceOperation {
+            id: id.to_owned(),
+            generation,
+            operation,
+            request,
+        });
+    }
+    if !configurations.is_empty() {
+        events.push(Event::ProvidersConfigured {
+            id: id.to_owned(),
+            generation,
+            configurations,
+        });
+    }
+    if !watches.is_empty() {
+        events.push(Event::WatchControls {
+            id: id.to_owned(),
+            generation,
+            controls: watches,
+        });
+    }
+    if !controls.is_empty() {
+        events.push(Event::ProcessControls {
+            id: id.to_owned(),
+            generation,
+            controls,
+        });
+    }
+}
+
+/// Logs, file operations, tasks, diagnostics, answers and edits of a round.
+fn output_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec<Event>) {
+    let accepted = slot.instance.take_accepted();
+    let logs = slot
+        .instance
+        .take_logs()
+        .into_iter()
+        .filter_map(|(level, text)| {
+            slot.logs
+                .reserve(text.len())
+                .map(|credit| (level, text, credit))
+        })
+        .collect::<Vec<_>>();
+    let provided = slot
+        .instance
+        .take_provided()
+        .into_iter()
+        .filter(|answer| {
+            if let Some((token, _)) = slot.requests.remove(&answer.request()) {
+                slot.instance.end_provider(answer.request(), token);
+                true
+            } else {
+                false
+            }
+        })
+        .collect::<Vec<_>>();
+    let started = slot.instance.take_started_tasks();
+    let file_ops = slot.instance.take_started_file_ops();
+    let cancelled = slot.instance.take_cancelled_tasks();
+    let published = slot.instance.take_published();
+    for (level, text, credit) in logs {
+        events.push(Event::Log {
+            id: id.to_owned(),
+            level,
+            text,
+            _credit: credit,
+        });
+    }
+    for started in file_ops {
+        events.push(Event::FileOpsRequested {
+            id: id.to_owned(),
+            generation,
+            started,
+        });
+    }
+    for task in started {
+        events.push(Event::TaskRequested {
+            id: id.to_owned(),
+            generation,
+            task,
+        });
+    }
+    if !cancelled.is_empty() {
+        events.push(Event::TasksCancelled {
+            id: id.to_owned(),
+            generation,
+            tasks: cancelled,
+        });
+    }
+    for published in published {
+        events.push(Event::DiagnosticsPublished {
+            id: id.to_owned(),
+            generation,
+            published,
+        });
+    }
+    for answer in provided {
+        events.push(Event::Provided {
+            id: id.to_owned(),
+            generation,
+            provided: answer,
+        });
+    }
+    for edit in accepted {
+        events.push(Event::EditRequested {
+            id: id.to_owned(),
+            generation,
+            edit,
+        });
     }
 }
