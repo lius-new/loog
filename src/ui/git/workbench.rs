@@ -486,7 +486,7 @@ fn render_body(
     // One hit test per move finds the hovered row, as in Source Control.
     let hover_state = state.clone();
     let hover_root = repository.worktree_root.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
             let point = pointer.point;
             let target = if body.contains(point) {
@@ -527,6 +527,8 @@ fn render_body(
                 changed || region_changed
             });
             if entered && let Some((anchor, hover)) = target {
+                // The card is drawn in the window, not in this panel's space.
+                let anchor = cx.window_rect(anchor);
                 match hover {
                     GitHover::Commit(oid) => {
                         hover_state.dispatch(Command::HoverCommit {

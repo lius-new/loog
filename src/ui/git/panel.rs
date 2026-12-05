@@ -617,7 +617,7 @@ fn render_local(
     // state of their own and the pointer never leaves a stale highlight.
     let hover_state = state.clone();
     let hover_root = repository.worktree_root.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
             let point = pointer.point;
             let target = hover_regions
@@ -651,6 +651,8 @@ fn render_local(
                 changed || region_changed
             });
             if entered && let Some((anchor, hover)) = target {
+                // The card is drawn in the window, not in this panel's space.
+                let anchor = cx.window_rect(anchor);
                 match hover {
                     GitHover::Commit(oid) => {
                         hover_state.dispatch(Command::HoverCommit {
@@ -1910,15 +1912,16 @@ pub(crate) fn history_row(
                         };
                     }
                 })
-                .on_pointer_down_with_button(move |_cx, pointer, button| {
+                .on_pointer_down_with_button(move |cx, pointer, button| {
                     if button == PointerButton::Right {
                         let target = GitMenuTarget::HistoryCommit {
                             repository: menu_root.clone(),
                             oid: menu_oid.clone(),
                         };
+                        let at = cx.window_point(pointer.point);
                         menu_state.update(move |app| {
                             app.ui.menu = Some(GitMenu {
-                                pos: (pointer.point.x, pointer.point.y),
+                                pos: (at.x, at.y),
                                 target,
                                 hover: None,
                             });
@@ -2085,10 +2088,11 @@ pub(crate) fn tag_context_menu(
         .event_policy(EventPolicy::INTERACTIVE)
         .on_pointer_down_with_button(move |cx, pointer, button| {
             if button == PointerButton::Right {
+                let at = cx.window_point(pointer.point);
                 state.update(|app| {
                     app.ui.clear_hover_cards();
                     app.ui.menu = Some(GitMenu {
-                        pos: (pointer.point.x, pointer.point.y),
+                        pos: (at.x, at.y),
                         target: GitMenuTarget::Tags {
                             repository: repository.clone(),
                             name: name.clone(),
@@ -2698,7 +2702,8 @@ pub(crate) fn file_row(
                     path: menu_path.clone(),
                     target,
                 };
-                let point = (pointer.point.x, pointer.point.y);
+                let at = cx.window_point(pointer.point);
+                let point = (at.x, at.y);
                 menu_state.dispatch(Command::PressChange {
                     request,
                     untracked: section == UNTRACKED,
@@ -2714,6 +2719,7 @@ pub(crate) fn file_row(
                     section,
                 };
                 let selection_key = (section, menu_path.clone());
+                let at = cx.window_point(pointer.point);
                 menu_state.update(move |app| {
                     // Right-clicking outside the selection starts over.
                     if !app.ui.selection.contains(&selection_key) {
@@ -2721,7 +2727,7 @@ pub(crate) fn file_row(
                         app.ui.selection_anchor = None;
                     }
                     app.ui.menu = Some(GitMenu {
-                        pos: (pointer.point.x, pointer.point.y),
+                        pos: (at.x, at.y),
                         target,
                         hover: None,
                     });

@@ -627,7 +627,8 @@ fn branch_row(
     )
     .on_pointer_down_with_button(move |cx, pointer, button| {
         if button == PointerButton::Right {
-            open_menu(pointer.point.x, pointer.point.y);
+            let at = cx.window_point(pointer.point);
+            open_menu(at.x, at.y);
             cx.stop_propagation();
         }
     })
@@ -650,7 +651,10 @@ fn branch_row(
                         .name(format!("Worktree of {}", branch.name)),
                 )
                 .cursor(CursorIcon::Pointer)
-                .on_click(move || open_menu(icon_rect.left, icon_rect.bottom))
+                .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
+                    let at = cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
+                    open_menu(at.x, at.y)
+                })
                 .child(crate::ui::drawer::drawer_icon(
                     UiId::owned(format!("git-history-worktree-icon-{}", branch.name)),
                     "folder",

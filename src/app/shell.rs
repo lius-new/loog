@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use lgui::ApplicationHandle;
 use lgui::core::{UiElement, UiEventKind, UiEventPayload, UiId};
-use lgui::prelude::{Element, RenderCx, UiRect, VisualStyle, component, group};
+use lgui::prelude::{
+    Element, RenderCx, UiRect, VisualStyle, component, group, local_space_component,
+};
 use lgui::services::ServicesContextExt;
 use lgui::window::{WindowFocusChanged, WindowPointerLeft};
 
@@ -39,6 +41,7 @@ pub fn app(cx: &mut RenderCx<'_, '_>) -> Element {
 }
 
 fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
+    lap("start");
     let runtime = cx
         .state_with(|| std::sync::Arc::new(super::runtime::AppRuntime::default()))
         .get();
@@ -75,6 +78,14 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     let loading_runtime = runtime.clone();
     let loading_clipboard = application_context.clipboard();
     let cache_hooks = application_context.memory().cache_hooks();
+    #[cfg(debug_assertions)]
+    {
+        let (bench_state, bench_application) = (state.clone(), application.as_ref().clone());
+        cx.use_effect((), move || {
+            super::bench::start(bench_state, bench_application);
+            || {}
+        });
+    }
     cx.use_effect((), move || {
         cache_hooks.set_observer(Some(std::sync::Arc::new(
             crate::infrastructure::render_cache_policy::RenderCachePolicy,
@@ -443,8 +454,11 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             )
         });
         layout.sync(&session_groups, active_terminal_id);
-        layout.hold_drawer_widths(content_area.into(), visible);
         let changed = before.as_ref() != Some(layout);
+        // Holding the drawer widths follows the window size and is read below, in this
+        // same pass. Reporting it as a change would mark the application dirty and run
+        // every component a second time for each step of a window resize.
+        layout.hold_drawer_widths(content_area.into(), visible);
         changed
     });
     let s = state.get();
@@ -1658,29 +1672,47 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
                 editor_area,
             ));
         } else {
-            root = root.child(terminal::render_commits(
-                rect,
+            let (state, terminal_tabs, git_store, application) = (
                 state.clone(),
                 terminal_tabs.clone(),
                 git_store.clone(),
+                application.clone(),
+            );
+            let (editor_focus, terminal_focus, history_query_focus) = (
                 editor_focus.clone(),
                 terminal_focus.clone(),
-                application.clone(),
-                None,
-                editor_region.height(),
                 history_query_focus.clone(),
-            ));
+            );
+            let max_height = editor_region.height();
+            root = root.child(local_space_component(rect, move |_cx, local| {
+                terminal::render_commits(
+                    local,
+                    state,
+                    terminal_tabs,
+                    git_store,
+                    editor_focus,
+                    terminal_focus,
+                    application,
+                    None,
+                    max_height,
+                    history_query_focus,
+                )
+            }));
         }
     }
     if source_control_left {
-        root = root.child(git_panel::render(
-            source_control_rect,
-            super::git_view::binding(&state, &git_store),
-            git_store.clone().into(),
-            editor_focus.clone(),
-            commit_input_focus,
-            commit_input_id,
-        ));
+        let (state, git_store, editor_focus) =
+            (state.clone(), git_store.clone(), editor_focus.clone());
+        root = root.child(local_space_component(source_control_rect, move |_cx, local| {
+            git_panel::render(
+                local,
+                super::git_view::binding(&state, &git_store),
+                git_store.into(),
+                editor_focus,
+                commit_input_focus,
+                commit_input_id,
+            )
+        }));
     }
     let explorer_services = super::explorer_view::Services {
         application: application_context.clone(),
@@ -1758,18 +1790,32 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
             continue;
         }
         if s.git_panel_visible() && Some(*region) == default_terminal_region {
-            root = root.child(terminal::render_commits(
-                (*rect).into(),
+            let (state, terminal_tabs, git_store, application) = (
                 state.clone(),
                 terminal_tabs.clone(),
                 git_store.clone(),
+                application.clone(),
+            );
+            let (editor_focus, terminal_focus, history_query_focus) = (
                 editor_focus.clone(),
                 terminal_focus.clone(),
-                application.clone(),
-                Some(*region),
-                editor_region.height(),
                 history_query_focus.clone(),
-            ));
+            );
+            let (region, max_height) = (*region, editor_region.height());
+            root = root.child(local_space_component((*rect).into(), move |_cx, local| {
+                terminal::render_commits(
+                    local,
+                    state,
+                    terminal_tabs,
+                    git_store,
+                    editor_focus,
+                    terminal_focus,
+                    application,
+                    Some(region),
+                    max_height,
+                    history_query_focus,
+                )
+            }));
             continue;
         }
         root = root.child(terminal::render_region(
@@ -2424,4 +2470,11 @@ mod tests {
             }
         }
     }
+}
+
+fn lap(name: &'static str) {
+    #[cfg(debug_assertions)]
+    super::bench::lap(name);
+    #[cfg(not(debug_assertions))]
+    let _ = name;
 }
