@@ -551,7 +551,7 @@ mod tests {
         app.workspace
             .active_editor_mut()
             .unwrap()
-            .replace_selection("x", crate::model::text::EditKind::Other)
+            .replace_selection("x", loog_editor_core::text::EditKind::Other)
             .unwrap();
         assert!(key(&app) != before);
         app.search.ui.query.preedit = "中".into();
@@ -565,7 +565,7 @@ mod tests {
         app.workspace
             .active_editor_mut()
             .unwrap()
-            .replace_selection("y", crate::model::text::EditKind::Other)
+            .replace_selection("y", loog_editor_core::text::EditKind::Other)
             .unwrap();
         assert!(
             key(&app) != hidden,
@@ -577,7 +577,7 @@ mod tests {
         app.workspace
             .active_editor_mut()
             .unwrap()
-            .replace_selection("z", crate::model::text::EditKind::Other)
+            .replace_selection("z", loog_editor_core::text::EditKind::Other)
             .unwrap();
         assert!(
             key(&app) == edited,
@@ -708,7 +708,7 @@ mod tests {
                 app.workspace
                     .active_editor_mut()
                     .unwrap()
-                    .replace_selection("new 中文\r\n", crate::model::text::EditKind::Other)
+                    .replace_selection("new 中文\r\n", loog_editor_core::text::EditKind::Other)
                     .unwrap();
                 app.search.ui.query.set_text("old");
                 app

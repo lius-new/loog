@@ -414,7 +414,7 @@ fn update_pointer(
             >= crate::ui::tabs::DRAG_THRESHOLD;
         // Once the map is open, return to the reorder preview when the
         // pointer enters the tab strip itself. Before that, retain the
-        // legacy drop tolerance around the strip.
+        // drop tolerance around the strip.
         if let Some(strip) = drag
             .strip
             .as_ref()

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::app::state::{AppState, TabDrop};
 use crate::app::workspace::{OpenMode, PreparedTextFile};
 use crate::domain::identity::{FileId, ViewId};
-use crate::model::pane_layout::PaneId;
+use crate::domain::pane_layout::PaneId;
 use lgui::ApplicationHandle;
 
 pub const INDICATOR_DELAY: Duration = Duration::from_millis(300);
@@ -704,7 +704,7 @@ mod tests {
                 .unwrap();
             target = app
                 .workspace
-                .split_empty(original, crate::model::pane_layout::Direction::Right)
+                .split_empty(original, crate::domain::pane_layout::Direction::Right)
                 .unwrap();
             request_files(
                 app,
@@ -1028,7 +1028,7 @@ mod tests {
                         let pane = app.workspace.active_pane();
                         let new = app
                             .workspace
-                            .split_empty(pane, crate::model::pane_layout::Direction::Right)
+                            .split_empty(pane, crate::domain::pane_layout::Direction::Right)
                             .unwrap();
                         app.workspace.activate_pane(new);
                     }

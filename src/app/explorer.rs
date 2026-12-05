@@ -16,7 +16,7 @@ use crate::features::explorer::ports::FileOpsPort;
 use crate::features::explorer::{ExplorerContextTarget, ExplorerCreateKind, ExplorerTargetKind};
 use crate::features::explorer::{edit, roots};
 use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;
-use crate::model::document::FileId;
+use crate::domain::document::FileId;
 use crate::ui::explorer::state::{ExplorerReveal, SelectedDirectory};
 
 /// Shared Explorer click policy for local and provided files.

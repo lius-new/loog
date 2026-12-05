@@ -121,7 +121,7 @@ fn with_vim<R>(
     app: &mut AppState,
     rect: UiRect,
     clipboard: &dyn SystemClipboard,
-    f: impl FnOnce(&mut vim::Vim, &mut crate::model::text::EditorMut<'_>, &mut AppHost<'_>) -> R,
+    f: impl FnOnce(&mut vim::Vim, &mut loog_editor_core::text::EditorMut<'_>, &mut AppHost<'_>) -> R,
 ) -> Option<(R, Vec<Request>)> {
     if let Some(view) = app.workspace.active() {
         super::editing::configure(app, view);
@@ -476,7 +476,7 @@ fn quit(state: &AppContext, force: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::pane_layout::Direction;
+    use crate::domain::pane_layout::Direction;
     use lgui::services::ClipboardError;
 
     #[test]

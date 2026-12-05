@@ -15,7 +15,7 @@ use lgui::session::UiSession;
 
 use crate::app::state::AppState;
 use crate::features::git::GitStoreSnapshot;
-use crate::model::pane_layout::PaneId;
+use crate::domain::pane_layout::PaneId;
 use crate::ui::theme;
 use loog_editor_core::vim::Mode;
 

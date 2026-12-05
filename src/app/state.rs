@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::app::workspace::{AppPage, Workspace};
 use crate::features::keymap::action::Action;
 use crate::features::terminal::ShellKind;
-use crate::model::pane_layout::{Direction, PaneId};
+use crate::domain::pane_layout::{Direction, PaneId};
 use crate::ui::theme::ThemeId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

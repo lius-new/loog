@@ -12,7 +12,7 @@
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
-| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待开始（清单已确认） | 0/8 | 未跑 |
+| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 1/8 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
@@ -88,7 +88,7 @@
 
 | # | 任务 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|
-| 4.1 | 依赖方向与 COMPAT 审计：app/ui/features/infrastructure 之间的方向，`COMPAT(...)` 标记和无标记的兼容路径 | 待办 | | loog 是二进制 crate，`pub` 不构成外部面，只查方向和兼容代码 |
+| 4.1 | 依赖方向与 COMPAT 审计：app/ui/features/infrastructure 之间的方向，`COMPAT(...)` 标记和无标记的兼容路径 | 完成 | (本提交) | 方向：domain 不依赖上层，features 不依赖 infrastructure/ui/app，ui 不依赖 app/infrastructure，全部符合，由架构门禁强制；删除 `src/model` 兼容层（只剩三行 re-export，52 处引用改为 domain/editor-core 路径）；38 个 `COMPAT(...)` 标记逐个核对，均含保留原因、替代与移除条件；顺带修复阶段 3 遗留的 `RegionVisibility` 可见性警告 |
 | 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的 44 个长函数；`ui/git/panel.rs`（3433）、`app/git.rs`（3173）、`infrastructure/git/backend.rs`（3164）按章节拆子模块 | 待办 | | 先看哪些有测试 |
 | 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、resource 验收的长函数；`extensions/mod.rs`（4483）、`host.rs`（2284）拆子模块 | 待办 | | 验收测试里的 `run` 大多是顺序脚本，可拆成命名步骤 |
 | 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 待办 | | 风险最高，建议最后拆，你手动验证 |

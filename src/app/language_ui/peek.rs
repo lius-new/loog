@@ -142,7 +142,7 @@ fn install(
     {
         return;
     }
-    let buffer = crate::model::text::TextBuffer::new(text.as_ref().clone());
+    let buffer = loog_editor_core::text::TextBuffer::new(text.as_ref().clone());
     let line = buffer.line_of(range.start);
     let start = line.saturating_sub(4);
     let end = (line + 9).min(buffer.line_count());

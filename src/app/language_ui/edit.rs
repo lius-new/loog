@@ -10,7 +10,7 @@ use crate::domain::document::DocumentStamp;
 use crate::domain::identity::FileId;
 use crate::features::language_service::reply::{Change, DocumentEdit, WorkspaceEdit};
 use crate::features::language_service::uri;
-use crate::model::text::{Edit, EditKind, Selection, TextBuffer};
+use loog_editor_core::text::{Edit, EditKind, Selection, TextBuffer};
 use lgui::prelude::UiRect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -549,7 +549,7 @@ fn plan(
                     .collect();
                 let mut preview = TextBuffer::new(text.as_ref().clone());
                 let mut selection = Selection::default();
-                crate::model::text::EditorMut::new(&mut preview, &mut selection, Vec::new())
+                loog_editor_core::text::EditorMut::new(&mut preview, &mut selection, Vec::new())
                     .edit(EditKind::Other, edits.clone(), |_, _| Selection::default())
                     .map_err(|e| format!("the edits do not fit the file: {e}"))?;
                 virtual_docs.insert(path.clone(), (preview.text_snapshot(), origin));

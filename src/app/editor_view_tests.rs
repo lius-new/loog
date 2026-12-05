@@ -2,7 +2,7 @@ use super::*;
 use crate::app::context::AppContext;
 use crate::domain::identity::PaneId;
 use crate::features::git::{GitStoreSnapshot, LineChange};
-use crate::model::text::TextBuffer;
+use loog_editor_core::text::TextBuffer;
 use lgui::core::{CursorIcon, KeyState, PointerButton, UiId};
 use lgui::core::{KeyModifiers, KeyboardEvent, LogicalKey};
 use lgui::prelude::State;
@@ -447,7 +447,7 @@ fn large_file_interaction_baseline() {
                 let end = editor.len();
                 editor.set_cursor(end);
                 editor
-                    .replace_selection("x", crate::model::text::EditKind::Other)
+                    .replace_selection("x", loog_editor_core::text::EditKind::Other)
                     .unwrap();
             });
             session.render_view(&view, rect, UiScale::ONE);
@@ -1379,7 +1379,7 @@ fn an_emptied_composition_moves_to_the_view_that_starts_the_next_one() {
     update_composition(&mut app, "", None);
     let right = app
         .workspace
-        .split(left, crate::model::pane_layout::Direction::Right)
+        .split(left, crate::domain::pane_layout::Direction::Right)
         .unwrap();
     let copied = app.workspace.active().unwrap();
     assert_ne!(copied, first);
@@ -1396,7 +1396,7 @@ fn p1_late_ime_commit_targets_its_source_view_even_after_a_pane_move() {
     update_composition(&mut app, "ni", None);
     let right = app
         .workspace
-        .split(left, crate::model::pane_layout::Direction::Right)
+        .split(left, crate::domain::pane_layout::Direction::Right)
         .unwrap();
     let copied = app.workspace.active().unwrap();
     app.workspace.editor_mut(right).unwrap().set_cursor(3);

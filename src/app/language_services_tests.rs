@@ -228,7 +228,7 @@ fn provider_diagnostics_follow_edit_metadata_and_results_expire_with_language_or
     app.workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection("x", crate::model::text::EditKind::Typing)
+        .replace_selection("x", loog_editor_core::text::EditKind::Typing)
         .unwrap();
     services.sync(&app);
     let current = app.workspace.documents[&file].stamp(file);
@@ -337,7 +337,7 @@ fn opening_editing_saving_and_closing_reach_the_extension_without_host_servers()
         app.workspace
             .active_editor_mut()
             .unwrap()
-            .replace_selection("x", crate::model::text::EditKind::Typing)
+            .replace_selection("x", loog_editor_core::text::EditKind::Typing)
             .unwrap();
     });
     until(&|| {
@@ -406,7 +406,7 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
     app.workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection("x", crate::model::text::EditKind::Typing)
+        .replace_selection("x", loog_editor_core::text::EditKind::Typing)
         .unwrap();
     services.sync(&app);
     let current = app.workspace.documents[&file].stamp(file);
@@ -417,7 +417,7 @@ fn semantic_colours_are_carried_across_edits_until_the_server_answers_again() {
     app.workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection("y", crate::model::text::EditKind::Typing)
+        .replace_selection("y", loog_editor_core::text::EditKind::Typing)
         .unwrap();
     services.sync(&app);
     assert_eq!(colours(&app), one(6..8));

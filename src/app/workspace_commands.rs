@@ -22,7 +22,7 @@ pub(crate) use crate::app::workspace_session::{
 use crate::domain::identity::{PaneId, ViewId};
 #[cfg(test)]
 use crate::domain::workspace_session::{EditorLayout, SavedAxis, SavedChild, SavedPaneNode};
-use crate::model::document::FileId;
+use crate::domain::document::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabCloseScope {
@@ -213,7 +213,7 @@ pub(crate) fn dirty_test_file(
     app.workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection(change, crate::model::text::EditKind::Typing)
+        .replace_selection(change, loog_editor_core::text::EditKind::Typing)
         .unwrap();
     id
 }
@@ -266,7 +266,7 @@ mod tests {
         }
     }
 
-    use crate::model::text::EditKind;
+    use loog_editor_core::text::EditKind;
 
     #[test]
     fn text_file_size_boundary_is_inclusive() {
@@ -335,7 +335,7 @@ mod tests {
             .test_open_view(PathBuf::from("workspace/shared.rs"), String::new());
         let right = app
             .workspace
-            .split(left, crate::model::pane_layout::Direction::Right)
+            .split(left, crate::domain::pane_layout::Direction::Right)
             .unwrap();
         app.workspace
             .active_editor_mut()
@@ -784,13 +784,13 @@ mod tests {
             .test_open_view(PathBuf::from("b.rs"), "b".into());
         let right = app
             .workspace
-            .split(left, crate::model::pane_layout::Direction::Right)
+            .split(left, crate::domain::pane_layout::Direction::Right)
             .unwrap();
         app.workspace
             .test_preview_view(PathBuf::from("preview.rs"), String::new());
         app.workspace.open_settings();
         app.workspace
-            .split(right, crate::model::pane_layout::Direction::Down)
+            .split(right, crate::domain::pane_layout::Direction::Down)
             .unwrap();
         app.workspace
             .test_open_view(PathBuf::from("c.rs"), "c".into());

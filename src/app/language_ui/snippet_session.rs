@@ -3,7 +3,7 @@
 use super::AppState;
 use crate::domain::identity::{FileId, PaneId, ViewId};
 use crate::features::language_service::snippet::Snippet;
-use crate::model::text::{Assoc, Edit, EditKind, Selection};
+use loog_editor_core::text::{Assoc, Edit, EditKind, Selection};
 use std::ops::Range;
 
 #[derive(Clone)]

@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn moved_shared_tab_is_filled_in_place_without_changing_focus() {
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         let mut app = AppState::new();
         crate::app::workspace_commands::hydrate_editor_layout(&mut app, Some(layout()));
         let id = app.workspace.active_document().unwrap();

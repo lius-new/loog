@@ -1049,10 +1049,10 @@ fn fixture_package(
     app.workspace.open_path(path.clone(), text.into());
     {
         let mut editor = app.workspace.active_editor_mut().unwrap();
-        editor.set_selection(crate::model::text::Selection {
+        editor.set_selection(loog_editor_core::text::Selection {
             anchor: Some(select.start),
             cursor: select.end,
-            ..crate::model::text::Selection::caret(select.end)
+            ..loog_editor_core::text::Selection::caret(select.end)
         });
     }
     let (task_sender, task_events) = channel();
@@ -2119,10 +2119,10 @@ fn range_formatting_leaves_the_rest_of_the_document_alone() {
     let mut f = Fixture::provider_fixture("range", "a  \nb  \nc  \n");
     {
         let mut editor = f.app.workspace.active_editor_mut().unwrap();
-        editor.set_selection(crate::model::text::Selection {
+        editor.set_selection(loog_editor_core::text::Selection {
             anchor: Some(4),
             cursor: 8,
-            ..crate::model::text::Selection::caret(8)
+            ..loog_editor_core::text::Selection::caret(8)
         });
     }
     let effects = f.service.request_format(&f.app, true).unwrap();
@@ -5480,7 +5480,7 @@ fn a_guest_captures_current_document_text_without_a_provider_request() {
         .workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection("中😀", crate::model::text::EditKind::Typing)
+        .replace_selection("中😀", loog_editor_core::text::EditKind::Typing)
         .unwrap();
     let captured = f.op(serde_json::json!({"op":"capture"}));
     assert!(
@@ -5520,7 +5520,7 @@ fn a_saved_event_wakes_the_guest_with_the_saved_version_even_after_more_typing()
         .workspace
         .active_editor_mut()
         .unwrap()
-        .replace_selection("new", crate::model::text::EditKind::Typing)
+        .replace_selection("new", loog_editor_core::text::EditKind::Typing)
         .unwrap();
     let effects = f.service.document_saved(&f.app, saved);
     f.apply(effects);

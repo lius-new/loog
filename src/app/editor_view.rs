@@ -1042,7 +1042,7 @@ fn occurrence_lines(
 mod tests {
     use super::*;
     use crate::domain::line_change::LineChange;
-    use crate::model::pane_layout::Direction;
+    use crate::domain::pane_layout::Direction;
     use lgui::core::PointerButton;
     use std::collections::BTreeMap;
 

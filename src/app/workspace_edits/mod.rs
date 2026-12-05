@@ -7,7 +7,7 @@
 use super::state::AppState;
 use crate::domain::document::DocumentStamp;
 use crate::domain::identity::FileId;
-use crate::model::text::{Assoc, Edit, EditKind, Selection};
+use loog_editor_core::text::{Assoc, Edit, EditKind, Selection};
 use loog_extension_api::admission::{self, DocumentLoad, EditLimits};
 use loog_extension_api::edit::{ByteRange, TextEdit};
 use loog_extension_api::{ErrorKind, ExtensionError};

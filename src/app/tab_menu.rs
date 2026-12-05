@@ -288,7 +288,7 @@ pub fn render(rect: UiRect, state: AppContext) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::text::EditKind;
+    use loog_editor_core::text::EditKind;
     use std::path::PathBuf;
     #[test]
     fn svg_toggle_is_enabled_for_svg_source_and_preview_only() {

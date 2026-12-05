@@ -4,7 +4,7 @@
 //!   app      — root component, layout & composition
 //!   app/state — legacy reactive model; field ownership is registered
 //!   theme    — design tokens (colors, metrics, text styles)
-//!   domain/  — framework-free types; model/ remains a tracked legacy layer
+//!   domain/  — framework-free types
 //!   editor/  — code surface (syntax, gutter, viewport)
 //!   ui/      — chrome components (titlebar, sidebar, tabs, …)
 //!   features/keymap — raw events → semantic actions (input alias during migration)
@@ -24,7 +24,6 @@ mod app;
 mod domain;
 mod features;
 mod infrastructure;
-mod model;
 #[cfg(all(windows, feature = "pool-alloc"))]
 mod pool_alloc;
 mod ui;

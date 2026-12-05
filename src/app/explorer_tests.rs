@@ -253,7 +253,7 @@ fn dropping_a_file_near_a_pane_edge_opens_it_in_a_new_split() {
         1,
         Some(TabDrop::Pane {
             pane,
-            split: Some(crate::model::pane_layout::Direction::Down),
+            split: Some(crate::domain::pane_layout::Direction::Down),
         }),
     );
 
@@ -274,7 +274,7 @@ fn dropping_a_file_on_another_pane_keeps_failures_in_that_pane() {
         .test_open_view(PathBuf::from("first.rs"), String::new());
     let right = app
         .workspace
-        .split(left, crate::model::pane_layout::Direction::Right)
+        .split(left, crate::domain::pane_layout::Direction::Right)
         .unwrap();
     app.workspace.activate_pane(left);
     let drop = Some(TabDrop::Pane {

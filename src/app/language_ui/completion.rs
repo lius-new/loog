@@ -11,7 +11,7 @@ use crate::features::language_service::reply;
 use crate::features::language_service::request::Feature;
 use crate::features::language_service::snippet;
 use crate::features::providers::{RequestHandle, RequestSpec};
-use crate::model::text::{Assoc, Edit, EditKind, Selection};
+use loog_editor_core::text::{Assoc, Edit, EditKind, Selection};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;

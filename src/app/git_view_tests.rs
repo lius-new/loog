@@ -3391,7 +3391,7 @@ mod panel_action_tests {
     fn change_rows_drag_to_editor_splits_and_buttons_do_not_arm_file_drags() {
         use crate::app::state::{FileDragSource, TabDrop};
         use crate::app::tabs;
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         use crate::ui::tabs::PaneRegion;
         use lgui::application::{AppView, ApplicationContext};
         use lgui::core::{InputEvent, Point, PointerData, UiScale};

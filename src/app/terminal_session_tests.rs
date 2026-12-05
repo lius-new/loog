@@ -778,7 +778,7 @@ mod tests {
     #[test]
     fn moving_a_group_leader_preserves_controller_cwd_scrollback_and_selection() {
         use crate::domain::application_layout::{ApplicationLayout, Placement, Visibility};
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         use lgui::prelude::UiRect;
         let mut tabs = TerminalTabs::restored(vec![], None);
         let cwd = PathBuf::from("existing-workspace");

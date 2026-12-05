@@ -1,7 +1,7 @@
 //! Transient pointer and IME state; selections and history live in each buffer.
 use super::CloseRequest;
 use crate::domain::identity::ViewId;
-use crate::model::pane_layout::PaneId;
+use crate::domain::pane_layout::PaneId;
 use lgui::core::KeyModifiers;
 #[cfg(test)]
 use std::path::Path;
@@ -73,7 +73,7 @@ pub struct EditorState {
     pub focused: bool,
     pub pending_file: Option<crate::app::file_loading::PendingFile>,
     /// The pane divider being dragged.
-    pub sash_drag: Option<crate::model::pane_layout::Sash>,
+    pub sash_drag: Option<crate::domain::pane_layout::Sash>,
 
     /// Vim editing behaviour, when enabled in Settings.
     pub vim: loog_editor_core::vim::Vim,

@@ -2398,7 +2398,7 @@ mod tests {
 
     #[test]
     fn diff_drop_moves_the_unique_view_in_each_split_direction() {
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         for direction in [
             Direction::Left,
             Direction::Right,
@@ -2436,7 +2436,7 @@ mod tests {
 
     #[test]
     fn diff_drop_inserts_and_reuses_the_unique_matching_view() {
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         let mut app = AppState::new();
         let keep = app
             .workspace
@@ -2492,7 +2492,7 @@ mod tests {
 
     #[test]
     fn diff_drop_to_a_closed_pane_leaves_the_current_layout_intact() {
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         let mut app = AppState::new();
         let current = app
             .workspace
@@ -2516,7 +2516,7 @@ mod tests {
     fn diff_drop_async_reads_preserve_comparison_and_ignore_failed_or_stale_destinations() {
         use crate::features::git::diff_document::DiffRowKind;
         use crate::features::git::{DiffRequest, DiffTarget};
-        use crate::model::pane_layout::Direction;
+        use crate::domain::pane_layout::Direction;
         use lgui::application::{AppView, ApplicationHandle};
         use lgui::core::UiScale;
         use lgui::prelude::{UiRect, VisualStyle, panel};

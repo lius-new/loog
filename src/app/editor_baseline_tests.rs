@@ -11,7 +11,7 @@ use lgui::services::{Clipboard, ClipboardError};
 
 use crate::app::editor::{apply_command, insert_text};
 use crate::app::state::AppState;
-use crate::model::pane_layout::Direction;
+use crate::domain::pane_layout::Direction;
 use loog_editor_core::commands::Command;
 use loog_editor_core::normal::Movement;
 

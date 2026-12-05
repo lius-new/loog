@@ -72,7 +72,7 @@ pub struct Visibility {
     pub terminal: bool,
 }
 #[derive(Clone, Copy)]
-struct RegionVisibility<'a> {
+pub(crate) struct RegionVisibility<'a> {
     flags: Visibility,
     hidden: &'a HashSet<RegionId>,
     default_terminal: Option<RegionId>,
