@@ -726,7 +726,7 @@ mod tests {
     fn repainting_only_what_changed_shows_what_a_full_repaint_shows() {
         use lgui::assets::RenderResources;
         use lgui::core::PhysicalRect;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let (width, height) = (60_u32, 28_u32);
         let rect = UiRect::new(0.0, 0.0, width as f32, height as f32);
@@ -765,8 +765,8 @@ mod tests {
         });
         let mut session = lgui::session::UiSession::new();
         let first = session.render_view(&view, rect, UiScale::ONE);
-        let mut surface = SkiaSoftwareSurface::new_opaque(64 << 20);
-        let mut full = SkiaSoftwareSurface::new_opaque(64 << 20);
+        let mut surface = TestSurface::new_opaque(64 << 20);
+        let mut full = TestSurface::new_opaque(64 << 20);
         let viewport = PhysicalRect::new(0, 0, width as i32, height as i32);
         let mut counts = Vec::new();
         let mut damage = vec![viewport];
@@ -1296,7 +1296,7 @@ mod tests {
     fn compact_button_paints_the_whole_centered_label_at_fractional_scales() {
         use lgui::application::{AppView, ApplicationContext};
         use lgui::assets::RenderResources;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
 
@@ -1341,8 +1341,8 @@ mod tests {
                 );
                 let mut expected_session = UiSession::new();
                 let expected = expected_session.render_view(&reference, rect, scale);
-                let mut actual_pixels = SkiaSoftwareSurface::new_opaque(1 << 20);
-                let mut expected_pixels = SkiaSoftwareSurface::new_opaque(1 << 20);
+                let mut actual_pixels = TestSurface::new_opaque(1 << 20);
+                let mut expected_pixels = TestSurface::new_opaque(1 << 20);
                 lgui::assets::backend::with_render_resources(
                     &context,
                     RenderResources::new(),
@@ -1372,7 +1372,7 @@ mod tests {
     #[test]
     fn auto_text_slack_keeps_a_ten_pixel_gap_without_clipping_words() {
         use lgui::assets::RenderResources;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let rect = UiRect::new(0.0, 0.0, 600.0, 28.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
@@ -1455,8 +1455,8 @@ mod tests {
                 let damage = [viewport];
                 let frame =
                     FrameInfo::new(viewport, &damage, scale, FrameReason::SceneChange, true);
-                let mut actual_pixels = SkiaSoftwareSurface::new_opaque(4 << 20);
-                let mut expected_pixels = SkiaSoftwareSurface::new_opaque(4 << 20);
+                let mut actual_pixels = TestSurface::new_opaque(4 << 20);
+                let mut expected_pixels = TestSurface::new_opaque(4 << 20);
                 lgui::assets::backend::with_render_resources(
                     &context,
                     RenderResources::new(),
@@ -1669,7 +1669,7 @@ mod tests {
     #[test]
     fn inline_paths_remain_visible_while_rotating_without_a_registered_icon() {
         use lgui::assets::RenderResources;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         let rect = UiRect::new(0.0, 0.0, 60.0, 24.0);
         let context = lgui::application::ApplicationContext::empty(Default::default());
@@ -1695,7 +1695,7 @@ mod tests {
             let scale = UiScale::new(factor);
             let mut session = lgui::session::UiSession::new();
             let viewport = PhysicalRect::new(0, 0, (60.0 * factor) as i32, (24.0 * factor) as i32);
-            let mut surface = SkiaSoftwareSurface::new_opaque(4 << 20);
+            let mut surface = TestSurface::new_opaque(4 << 20);
             let mut previous = Vec::new();
             let mut changed = false;
             for index in 0..60 {

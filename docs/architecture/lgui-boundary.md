@@ -35,7 +35,7 @@
 |---|---|---|
 | `lgui::backend::install_text_environment` + `lgui::render_skia::skia_text_system_handle` | 各 93 | **全部在测试代码里**，每次是同一段 4 行样板 |
 | `lgui::render_skia::SkiaSoftwareSurface` | 约 38 | 测试里做无窗口渲染 |
-| `lgui::render_skia::TextRasterization` | 2 | 测试 |
+| `lgui::render_skia::TextRasterization` | 2 | **生产代码**（`ui/markdown/native.rs`，为透明瓦片选择灰度栅格化策略）；是目前唯一的生产越界，需要 lgui 提供公开的文字栅格化策略接口（步骤 C） |
 | `lgui::backend::session_memory_usage` | 1 | 测试（`app/explorer_view.rs`） |
 
 要点：
@@ -61,7 +61,7 @@ loog 对 lgui 顶层的引用主要是：`UiSession`（160）、`WindowId`（86�
 | 步骤 | 内容 | 影响 | 状态 |
 |---|---|---|---|
 | A | loog 增加 `app::test_support::install_text_environment`，把 93 处样板收敛为一个函数 | 仅 loog 测试代码，行为不变 | **已完成** |
-| B | 对 `SkiaSoftwareSurface` 的 38 处使用同样收敛为一个测试助手 | 仅 loog 测试代码 | 待办 |
+| B | 对 `SkiaSoftwareSurface` 的 38 处使用同样收敛为一个测试别名 `TestSurface` | 仅 loog 测试代码 | **已完成** |
 | C | lgui 增加公开、有文档的“无窗口测试支持”接口（文字环境安装、软件表面、输入注入），不再要求使用 `#[doc(hidden)]` 项 | lgui 新增 API，需升 minor 版本；loog 同批改用 | 待办（破坏性/新增，需 lgui 版本说明） |
 | D | lgui 门面去掉整包 glob 重导出，改为显式清单；`render_skia` 不再整体暴露 | lgui 破坏性变更，升 minor 版本并写迁移说明；loog 同批适配 | 待办 |
 | E | 为 lgui 增加依赖方向与公开面检查（对照 loog 的 `scripts/architecture/check.mjs`），并把 loog 的同类检查扩展到“禁止使用 `#[doc(hidden)]` 项” | CI | 待办 |

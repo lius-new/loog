@@ -7,7 +7,7 @@ use lgui::application::{AppView, ApplicationContext};
 use lgui::core::{
     InputEvent, PhysicalRect, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
 };
-use lgui::render_skia::SkiaSoftwareSurface;
+use crate::app::test_support::TestSurface;
 use lgui::renderer::{FrameInfo, FrameReason};
 use lgui::session::UiSession;
 use loog_workspace_api::ResourceRef;
@@ -148,7 +148,7 @@ fn render_pixels(
         FrameReason::SceneChange,
         true,
     );
-    let mut surface = SkiaSoftwareSurface::new(16 * 1024 * 1024);
+    let mut surface = TestSurface::new(16 * 1024 * 1024);
     lgui::assets::backend::with_render_resources(
         context,
         lgui::assets::backend::render_resources(),
@@ -334,7 +334,7 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
             FrameReason::SceneChange,
             true,
         );
-        let mut surface = SkiaSoftwareSurface::new(16 * 1024 * 1024);
+        let mut surface = TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             &context,
             lgui::assets::backend::render_resources(),

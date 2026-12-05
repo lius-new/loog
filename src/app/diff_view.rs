@@ -735,7 +735,7 @@ mod tests {
                     .resources()
                     .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
                 let scale = UiScale::new(2.0);
-                let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(12 * 1024 * 1024);
+                let mut surface = crate::app::test_support::TestSurface::new(12 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     PhysicalRect::new(0, 0, 1800, 1200),
                     &[],
@@ -1245,7 +1245,7 @@ mod tests {
                 FrameReason::SceneChange,
                 true,
             );
-            let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(12 * 1024 * 1024);
+            let mut surface = crate::app::test_support::TestSurface::new(12 * 1024 * 1024);
             lgui::assets::backend::with_render_resources(
                 &context,
                 lgui::RenderResources::new(),
@@ -1464,7 +1464,7 @@ mod tests {
                     .provide(lgui::icons::IconRegistration(Arc::new(
                         crate::app::svg_icons(),
                     )));
-                let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     UiScale::ONE.physical_rect(viewport),
                     &[],

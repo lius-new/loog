@@ -6,6 +6,12 @@ use std::time::Duration;
 
 pub(crate) mod language;
 
+/// The software surface that headless render tests draw into.
+///
+/// Tests name this alias instead of lgui's Skia crate, so a change to how lgui
+/// offers a headless surface is made here once.
+pub(crate) use lgui::render_skia::SkiaSoftwareSurface as TestSurface;
+
 /// Installs the Skia text system for a headless test.
 ///
 /// Every test that lays out or renders text goes through this one function, so the

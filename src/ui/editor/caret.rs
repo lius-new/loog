@@ -420,7 +420,7 @@ mod tests {
         use lgui::application::AppView;
         use lgui::core::{PhysicalRect, clip};
         use lgui::prelude::{State, component, group};
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
@@ -443,7 +443,7 @@ mod tests {
                 })
             });
             let mut session = UiSession::new();
-            let mut surface = SkiaSoftwareSurface::new(1024 * 1024);
+            let mut surface = TestSurface::new(1024 * 1024);
             let mut commit = session.render_view(&view, viewport, scale);
             let target = exposed.lock().unwrap().clone().unwrap();
             let size = (
@@ -511,7 +511,7 @@ mod tests {
         use lgui::application::AppView;
         use lgui::core::clip;
         use lgui::prelude::group;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;
@@ -529,7 +529,7 @@ mod tests {
             context.scroll = (sx, sy);
             let physical = scale.physical_rect(viewport);
             let mut session = UiSession::new();
-            let mut surface = SkiaSoftwareSurface::new(1024 * 1024);
+            let mut surface = TestSurface::new(1024 * 1024);
             for x in [24.37, 34.27, 43.75] {
                 let cell = [x + sx, 16.91 + sy];
                 let view: AppView = Arc::new(move |_| {
@@ -602,7 +602,7 @@ mod tests {
         use lgui::application::AppView;
         use lgui::core::clip;
         use lgui::prelude::{Color, component, panel};
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::{
@@ -652,7 +652,7 @@ mod tests {
                 })
             });
             let mut session = UiSession::new();
-            let mut surface = SkiaSoftwareSurface::new_opaque(1024 * 1024);
+            let mut surface = TestSurface::new_opaque(1024 * 1024);
             let first = session.render_view(&view, viewport, scale);
             let frame = FrameInfo::new(physical, &[], scale, FrameReason::SceneChange, true);
             surface

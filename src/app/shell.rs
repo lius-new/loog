@@ -2431,7 +2431,7 @@ mod tests {
                     session.render_view(&view, viewport, scale);
                     let physical = scale.physical_rect(viewport);
                     let boundary = PhysicalRect::new(0, 38, physical.right, 44);
-                    let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(1024 * 1024);
+                    let mut surface = crate::app::test_support::TestSurface::new(1024 * 1024);
                     // Check a full frame and a repaint of just the shared edge.
                     for full_redraw in [true, false] {
                         let dirty = [boundary];

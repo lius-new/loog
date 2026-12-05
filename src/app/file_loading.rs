@@ -528,6 +528,7 @@ mod tests {
         prelude::{UiRect, VisualStyle, panel},
         session::UiSession,
     };
+    use crate::app::test_support::TestSurface;
     use std::sync::{Arc, Mutex, mpsc};
 
     #[test]
@@ -1014,7 +1015,6 @@ mod tests {
             core::{PhysicalRect, UiId},
             icons::IconRegistration,
             prelude::group,
-            render_skia::SkiaSoftwareSurface,
             renderer::{FrameInfo, FrameReason},
         };
         let rect = UiRect::new(0.0, 0.0, 300.0, 108.0);
@@ -1078,7 +1078,7 @@ mod tests {
         context
             .resources()
             .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
-        let mut surface = SkiaSoftwareSurface::new(1024 * 1024);
+        let mut surface = TestSurface::new(1024 * 1024);
         let scale = UiScale::new(2.0);
         let frame = FrameInfo::new(
             PhysicalRect::new(0, 0, 600, 216),

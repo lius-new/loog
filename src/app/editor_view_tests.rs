@@ -5133,7 +5133,7 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
                         .provide(lgui::icons::IconRegistration(Arc::new(
                             crate::app::svg_icons(),
                         )));
-                    let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+                    let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
                     let frame = lgui::renderer::FrameInfo::new(
                         lgui::core::PhysicalRect::new(0, 0, 640, 180),
                         &[],
@@ -5355,7 +5355,7 @@ impl LanguageHarness {
         );
         let dirty = [physical];
         let frame = FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
-        let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             &self.context,
             lgui::assets::backend::render_resources(),

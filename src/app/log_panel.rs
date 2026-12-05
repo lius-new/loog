@@ -1855,7 +1855,7 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {name}"))
             .layout_rect;
         let physical = scale.physical_rect(viewport);
-        let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+        let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
         let dirty = [PhysicalRect::new(0, 0, physical.right, physical.bottom)];
         let frame = FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
         lgui::assets::backend::with_render_resources(

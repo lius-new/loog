@@ -626,7 +626,7 @@ mod tests {
             session.render_view(&view, viewport, scale);
             let physical = scale.physical_rect(viewport);
             let frame = FrameInfo::new(physical, &[], scale, FrameReason::SceneChange, true);
-            let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
             lgui::assets::backend::with_render_resources(
                 &context,
                 lgui::assets::backend::render_resources(),
@@ -1179,7 +1179,7 @@ mod tests {
         let text_rect = scale.physical_rect_outward(neighbor.layout_rect);
         let physical = scale.physical_rect(viewport);
         let label_pixels = |session: &UiSession| {
-            let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
             let dirty = [physical];
             let frame = FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, true);
             lgui::assets::backend::with_render_resources(

@@ -250,7 +250,7 @@ mod tests {
         use lgui::application::AppView;
         use lgui::core::{UiScale, clip};
         use lgui::prelude::panel;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;
@@ -288,7 +288,7 @@ mod tests {
                     .render_view(&view, canvas, scale)
                     .scene
                     .project_to_physical(scale);
-                let mut surface = SkiaSoftwareSurface::new_opaque(1024 * 1024);
+                let mut surface = TestSurface::new_opaque(1024 * 1024);
                 surface
                     .draw(
                         &scene,

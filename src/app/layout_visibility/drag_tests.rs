@@ -183,7 +183,7 @@ impl Harness {
             FrameReason::SceneChange,
             true,
         );
-        let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             &self.context,
             lgui::assets::backend::render_resources(),

@@ -421,7 +421,7 @@ mod tests {
         use lgui::assets::RenderResources;
         use lgui::assets::icons::IconRegistration;
         use lgui::core::PhysicalRect;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
 
         let Ok(dir) = std::env::var("LOOG_PREVIEW_DIR") else {
@@ -520,7 +520,7 @@ mod tests {
                 }
             }
             let scene = session.tree().scene();
-            let mut surface = SkiaSoftwareSurface::new_opaque(64 << 20);
+            let mut surface = TestSurface::new_opaque(64 << 20);
             let viewport = PhysicalRect::new(0, 0, width as i32, height as i32);
             let damage = [viewport];
             let frame = FrameInfo::new(

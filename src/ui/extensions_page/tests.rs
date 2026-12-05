@@ -192,7 +192,7 @@ fn compact_search_keeps_the_complete_text_line_inside_its_clip() {
                         core::PhysicalRect,
                         renderer::{FrameInfo, FrameReason},
                     };
-                    let mut surface = lgui::render_skia::SkiaSoftwareSurface::new_opaque(64 << 20);
+                    let mut surface = crate::app::test_support::TestSurface::new_opaque(64 << 20);
                     let viewport = PhysicalRect::new(0, 0, 1000, 500);
                     let damage = [viewport];
                     let frame = FrameInfo::new(
@@ -434,7 +434,7 @@ fn assert_search_caret_is_visible(session: &lgui::session::UiSession) {
             .map(|node| (node.layout_rect, node.style))
             .collect::<Vec<_>>()
     );
-    let mut surface = lgui::render_skia::SkiaSoftwareSurface::new_opaque(64 << 20);
+    let mut surface = crate::app::test_support::TestSurface::new_opaque(64 << 20);
     let viewport = PhysicalRect::new(0, 0, 1000, 500);
     let damage = [viewport];
     let frame = FrameInfo::new(

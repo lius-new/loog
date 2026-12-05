@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn resize_lines_are_crisp_at_fractional_positions_and_display_scales() {
         use lgui::core::PhysicalRect;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
 
         let viewport = UiRect::new(0.0, 0.0, 128.0, 128.0);
@@ -108,7 +108,7 @@ mod tests {
                             FrameReason::SceneChange,
                             true,
                         );
-                        let mut surface = SkiaSoftwareSurface::new(1024 * 1024);
+                        let mut surface = TestSurface::new(1024 * 1024);
                         surface
                             .draw(&session.tree().scene().project_to_physical(scale), &frame)
                             .unwrap();

@@ -2120,7 +2120,7 @@ mod panel_virtualization_tests {
                 let rule_width = scale.physical_length(1.0);
                 let underline_width = scale.physical_length(2.0);
                 let dirty = [PhysicalRect::new(0, edge - 5, physical.right, edge + 5)];
-                let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
                 for full in [true, false] {
                     let frame =
                         FrameInfo::new(physical, &dirty, scale, FrameReason::SceneChange, full);
@@ -2191,7 +2191,7 @@ mod panel_virtualization_tests {
             FrameReason::SceneChange,
             true,
         );
-        let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(16 * 1024 * 1024);
+        let mut surface = crate::app::test_support::TestSurface::new(16 * 1024 * 1024);
         lgui::assets::backend::with_render_resources(
             context,
             lgui::assets::backend::render_resources(),
@@ -3904,7 +3904,7 @@ mod branch_picker_tests {
                 .resources()
                 .provide(IconRegistration(Arc::new(icons)));
             let scale = UiScale::new(2.0);
-            let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+            let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
             let frame = FrameInfo::new(
                 PhysicalRect::new(0, 0, 920, 840),
                 &[],
@@ -4273,7 +4273,7 @@ mod confirm_tests {
                     .resources()
                     .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
                 let scale = UiScale::new(2.0);
-                let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(8 * 1024 * 1024);
+                let mut surface = crate::app::test_support::TestSurface::new(8 * 1024 * 1024);
                 let frame = FrameInfo::new(
                     PhysicalRect::new(0, 0, 1280, 840),
                     &[],

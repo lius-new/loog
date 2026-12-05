@@ -12,7 +12,7 @@ mod tests {
     fn profile_editor_renders_at_normal_and_minimized_sizes() {
         use lgui::application::AppView;
         use lgui::core::{PhysicalRect, UiScale};
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         use std::sync::Arc;
@@ -56,7 +56,7 @@ mod tests {
                 FrameReason::SceneChange,
                 true,
             );
-            let mut surface = SkiaSoftwareSurface::new(16 * 1024 * 1024);
+            let mut surface = TestSurface::new(16 * 1024 * 1024);
             surface
                 .draw(
                     &session.tree().scene().project_to_physical(UiScale::ONE),

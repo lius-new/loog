@@ -1338,7 +1338,7 @@ mod tests {
         };
         use lgui::assets::RenderResources;
         use lgui::core::PhysicalRect;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
         use std::sync::Mutex;
         let build = |id: &'static str,
@@ -1506,8 +1506,8 @@ mod tests {
             let mut session = UiSession::new();
             let mut commit = session.render_view(&view, rect, scale);
             let viewport = PhysicalRect::new(0, 0, pw as i32, ph as i32);
-            let mut incremental = SkiaSoftwareSurface::new_opaque(64 << 20);
-            let mut whole = SkiaSoftwareSurface::new_opaque(64 << 20);
+            let mut incremental = TestSurface::new_opaque(64 << 20);
+            let mut whole = TestSurface::new_opaque(64 << 20);
             let mut damage = vec![viewport];
             let (mut differing, mut shown) = (Vec::new(), Vec::new());
             let mut angles = Vec::new();

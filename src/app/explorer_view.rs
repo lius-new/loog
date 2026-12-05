@@ -829,10 +829,10 @@ mod tests {
         use crate::features::explorer::DirEntry;
         use lgui::core::PhysicalRect;
         use lgui::icons::IconRegistration;
-        use lgui::render_skia::SkiaSoftwareSurface;
+        use crate::app::test_support::TestSurface;
         use lgui::renderer::{FrameInfo, FrameReason};
 
-        fn report(stage: &str, h: &Harness, surface: &SkiaSoftwareSurface) {
+        fn report(stage: &str, h: &Harness, surface: &TestSurface) {
             let (working, private, heap_allocated, heap_committed) = process_memory();
             let (components, host) = lgui::backend::session_memory_usage(&h.session);
             let app = h.state.get();
@@ -850,7 +850,7 @@ mod tests {
                 })
             );
         }
-        fn draw(h: &Harness, surface: &mut SkiaSoftwareSurface) {
+        fn draw(h: &Harness, surface: &mut TestSurface) {
             let frame = FrameInfo::new(
                 PhysicalRect::new(0, 0, 800, 600),
                 &[],
@@ -894,7 +894,7 @@ mod tests {
             .resources()
             .provide(IconRegistration(Arc::new(crate::app::svg_icons())));
         // Preserve the production's unbounded rendering policy during diagnosis.
-        let mut surface = SkiaSoftwareSurface::new(usize::MAX);
+        let mut surface = TestSurface::new(usize::MAX);
         draw(&h, &mut surface);
         report("initial", &h, &surface);
         for directory in 0..100 {
@@ -1130,7 +1130,7 @@ mod tests {
                     FrameReason::SceneChange,
                     true,
                 );
-                let mut surface = lgui::render_skia::SkiaSoftwareSurface::new(4 * 1024 * 1024);
+                let mut surface = crate::app::test_support::TestSurface::new(4 * 1024 * 1024);
                 lgui::assets::backend::with_render_resources(
                     &h.services.application,
                     lgui::assets::backend::render_resources(),

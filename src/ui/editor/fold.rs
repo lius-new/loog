@@ -235,10 +235,10 @@ mod tests {
     use lgui::{
         application::{AppView, ApplicationContext},
         core::{CursorIcon, InputEvent, PhysicalRect, Point, PointerData, UiScale},
-        render_skia::SkiaSoftwareSurface,
         renderer::{FrameInfo, FrameReason},
         session::UiSession,
     };
+    use crate::app::test_support::TestSurface;
 
     #[test]
     fn registered_chevrons_show_only_on_hover_without_flicker_or_background_at_fractional_scale() {
@@ -272,8 +272,8 @@ mod tests {
                     FrameReason::SceneChange,
                     true,
                 );
-                let mut surface = SkiaSoftwareSurface::new(1024 * 1024);
-                let draw = |surface: &mut SkiaSoftwareSurface, session: &UiSession| {
+                let mut surface = TestSurface::new(1024 * 1024);
+                let draw = |surface: &mut TestSurface, session: &UiSession| {
                     lgui::assets::backend::with_render_resources(
                         &context,
                         lgui::RenderResources::new(),
