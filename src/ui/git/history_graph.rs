@@ -76,6 +76,81 @@ fn vacant(pending: &mut Vec<Option<Pending<'_>>>) -> usize {
     }
 }
 
+/// The lane a commit sits in: the one a child reserved for it, else a vacant one.
+fn claim_lane<'a>(
+    pending: &mut Vec<Option<Pending<'a>>>,
+    next_color: &mut usize,
+    commit: &'a crate::features::git::CommitSummary,
+) -> (usize, Track) {
+    let lane = pending
+        .iter()
+        .position(|target| {
+            target
+                .as_ref()
+                .is_some_and(|target| target.oid == commit.oid)
+        })
+        .unwrap_or_else(|| {
+            let lane = vacant(pending);
+            pending[lane] = Some(Pending {
+                oid: &commit.oid,
+                color: *next_color,
+            });
+            *next_color += 1;
+            lane
+        });
+    let node = Track {
+        lane,
+        color: pending[lane].take().unwrap().color,
+    };
+    (lane, node)
+}
+
+/// Reserves a lane for each distinct parent and draws the edge to it.
+fn link_parents<'a>(
+    pending: &mut Vec<Option<Pending<'a>>>,
+    next_color: &mut usize,
+    commit: &'a crate::features::git::CommitSummary,
+    lane: usize,
+    node: Track,
+    edges: &mut Vec<Edge>,
+) {
+    for (index, parent) in commit.parents.iter().enumerate() {
+        if commit.parents[..index].contains(parent) {
+            continue;
+        }
+        let parent_lane = if let Some(existing) = pending
+            .iter()
+            .position(|target| target.as_ref().is_some_and(|target| target.oid == parent))
+        {
+            existing
+        } else {
+            let target_lane = if index == 0 && pending[lane].is_none() {
+                lane
+            } else {
+                vacant(pending)
+            };
+            let color = if index == 0 {
+                node.color
+            } else {
+                let color = *next_color;
+                *next_color += 1;
+                color
+            };
+            pending[target_lane] = Some(Pending { oid: parent, color });
+            target_lane
+        };
+        edges.push(Edge {
+            from: lane,
+            to: parent_lane,
+            color: if index == 0 {
+                node.color
+            } else {
+                pending[parent_lane].as_ref().unwrap().color
+            },
+        });
+    }
+}
+
 impl Graph {
     pub(crate) fn new(history: &[HistoryRow]) -> Self {
         let mut pending: Vec<Option<Pending<'_>>> = Vec::new();
@@ -100,26 +175,7 @@ impl Graph {
                 });
                 continue;
             };
-            let lane = pending
-                .iter()
-                .position(|target| {
-                    target
-                        .as_ref()
-                        .is_some_and(|target| target.oid == commit.oid)
-                })
-                .unwrap_or_else(|| {
-                    let lane = vacant(&mut pending);
-                    pending[lane] = Some(Pending {
-                        oid: &commit.oid,
-                        color: next_color,
-                    });
-                    next_color += 1;
-                    lane
-                });
-            let node = Track {
-                lane,
-                color: pending[lane].take().unwrap().color,
-            };
+            let (lane, node) = claim_lane(&mut pending, &mut next_color, commit);
             let mut edges = above
                 .iter()
                 .filter(|track| track.lane != lane)
@@ -129,41 +185,14 @@ impl Graph {
                     color: track.color,
                 })
                 .collect::<Vec<_>>();
-            for (index, parent) in commit.parents.iter().enumerate() {
-                if commit.parents[..index].contains(parent) {
-                    continue;
-                }
-                let parent_lane = if let Some(existing) = pending
-                    .iter()
-                    .position(|target| target.as_ref().is_some_and(|target| target.oid == parent))
-                {
-                    existing
-                } else {
-                    let target_lane = if index == 0 && pending[lane].is_none() {
-                        lane
-                    } else {
-                        vacant(&mut pending)
-                    };
-                    let color = if index == 0 {
-                        node.color
-                    } else {
-                        let color = next_color;
-                        next_color += 1;
-                        color
-                    };
-                    pending[target_lane] = Some(Pending { oid: parent, color });
-                    target_lane
-                };
-                edges.push(Edge {
-                    from: lane,
-                    to: parent_lane,
-                    color: if index == 0 {
-                        node.color
-                    } else {
-                        pending[parent_lane].as_ref().unwrap().color
-                    },
-                });
-            }
+            link_parents(
+                &mut pending,
+                &mut next_color,
+                commit,
+                lane,
+                node,
+                &mut edges,
+            );
             lanes = lanes.max(pending.len()).max(lane + 1);
             rows.push(Row {
                 node: Some(node),
@@ -229,28 +258,7 @@ impl Graph {
             );
         }
         for (edge_index, edge) in row.edges.iter().enumerate() {
-            let (from, to) = (x(edge.from), x(edge.to));
-            // A lane that changes turns where the commit sits, then runs down.
-            let commands = if (from - to).abs() < 0.5 {
-                vec![
-                    UiPathCommand::MoveTo(Point::new(from, middle)),
-                    UiPathCommand::LineTo(Point::new(to, rect.bottom)),
-                ]
-            } else {
-                let direction = if to > from { 1.0 } else { -1.0 };
-                let radius = ELBOW
-                    .min((to - from).abs() / 2.0)
-                    .min((rect.bottom - middle) / 2.0);
-                vec![
-                    UiPathCommand::MoveTo(Point::new(from, middle)),
-                    UiPathCommand::LineTo(Point::new(to - direction * radius, middle)),
-                    UiPathCommand::QuadraticTo {
-                        control: Point::new(to, middle),
-                        to: Point::new(to, middle + radius),
-                    },
-                    UiPathCommand::LineTo(Point::new(to, rect.bottom)),
-                ]
-            };
+            let commands = edge_commands(x(edge.from), x(edge.to), middle, rect.bottom);
             graph = graph.child(
                 path(
                     gutter,
@@ -305,6 +313,29 @@ impl Graph {
             width,
         }
     }
+}
+
+/// A lane that changes turns where the commit sits, then runs down.
+fn edge_commands(from: f32, to: f32, middle: f32, bottom: f32) -> Vec<UiPathCommand> {
+    if (from - to).abs() < 0.5 {
+        return vec![
+            UiPathCommand::MoveTo(Point::new(from, middle)),
+            UiPathCommand::LineTo(Point::new(to, bottom)),
+        ];
+    }
+    let direction = if to > from { 1.0 } else { -1.0 };
+    let radius = ELBOW
+        .min((to - from).abs() / 2.0)
+        .min((bottom - middle) / 2.0);
+    vec![
+        UiPathCommand::MoveTo(Point::new(from, middle)),
+        UiPathCommand::LineTo(Point::new(to - direction * radius, middle)),
+        UiPathCommand::QuadraticTo {
+            control: Point::new(to, middle),
+            to: Point::new(to, middle + radius),
+        },
+        UiPathCommand::LineTo(Point::new(to, bottom)),
+    ]
 }
 
 /// The main lane takes the accent; branches cycle through the other hues.

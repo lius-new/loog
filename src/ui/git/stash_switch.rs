@@ -127,48 +127,46 @@ pub fn render(
             theme::sans(theme::c().text_dim, theme::SMALL),
         ));
 
+    let [cancel, carry, keep] = dialog_buttons(card, &state);
+    root.child(cancel).child(carry).child(keep)
+}
+
+/// Cancel, bring the changes along, or stash them and switch.
+fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
     let button_top = card.bottom - 46.0;
     let button = |left: f32, right: f32| UiRect::new(left, button_top, right, button_top + 30.0);
     let cancel_rect = button(card.left + 22.0, card.left + 100.0);
     let carry_rect = button(card.right - 274.0, card.right - 148.0);
     let keep_rect = button(card.right - 140.0, card.right - 22.0);
-
-    let cancel_state = state.clone();
-    root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
+    let plain = |rect: UiRect, label: &'static str, mode: Option<StashMode>| {
+        let state = state.clone();
+        theme::bordered(rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
             .event_policy(EventPolicy::INTERACTIVE)
             .cursor(CursorIcon::Pointer)
-            .on_click(move || resolve(&cancel_state, None))
+            .on_click(move || resolve(&state, mode))
             .child(text(
-                cancel_rect,
-                "Cancel",
+                rect,
+                label,
                 centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
-    );
-    let carry_state = state.clone();
-    root = root.child(
-        theme::bordered(carry_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || resolve(&carry_state, Some(StashMode::Carry)))
-            .child(text(
-                carry_rect,
-                "Bring Changes",
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
-    );
-    root.child(
+            ))
+            .into()
+    };
+    let keep_state = state.clone();
+    [
+        plain(cancel_rect, "Cancel", None),
+        plain(carry_rect, "Bring Changes", Some(StashMode::Carry)),
         panel(
             keep_rect,
             VisualStyle::filled(theme::c().accent).radius(4.0),
         )
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
-        .on_click(move || resolve(&state, Some(StashMode::Keep)))
+        .on_click(move || resolve(&keep_state, Some(StashMode::Keep)))
         .child(text(
             keep_rect,
             "Stash and Switch",
             centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        )),
-    )
+        ))
+        .into(),
+    ]
 }
