@@ -1,0 +1,183 @@
+//! The small host imports: tools, session, status, palette, links, findings and UI.
+
+use super::*;
+
+impl types::Host for HostState {}
+
+impl bindings::loog::workspace::tools::Host for HostState {
+    fn launch(&mut self, program: String, args: Vec<String>) -> Result<u64, String> {
+        self.unrestricted("starting a user tool")
+            .map_err(|error| error.message)?;
+        validate_launch(&program, &args, None, &[]).map_err(|error| error.message)?;
+        self.processes
+            .launch_tool(program, args, self.task_limit)
+            .map_err(|error| error.message)
+    }
+}
+
+impl bindings::loog::workspace::session::Host for HostState {
+    fn submit(&mut self, command: String) -> Result<u64, String> {
+        self.workspace
+            .submit_with_policy(command, !self.save_requests.is_empty())
+    }
+    fn poll(&mut self) -> Vec<String> {
+        self.workspace.poll()
+    }
+}
+
+impl bindings::loog::service::status::Host for HostState {
+    fn publish(&mut self, report: ServiceReport) -> Result<(), String> {
+        self.unrestricted("reporting service status")
+            .map_err(|error| error.message)?;
+        self.service.publish(report)
+    }
+
+    fn withdraw(&mut self, key: String) -> Result<(), String> {
+        self.unrestricted("reporting service status")
+            .map_err(|error| error.message)?;
+        self.service.withdraw(&key)
+    }
+}
+
+impl bindings::loog::palette::picker::Host for HostState {
+    fn open(&mut self, view: PaletteView) -> Result<u64, String> {
+        self.unrestricted("showing the command palette")
+            .map_err(|error| error.message)?;
+        self.palette.open(view)
+    }
+
+    fn update(&mut self, session: u64, view: PaletteView) -> Result<(), String> {
+        self.unrestricted("showing the command palette")
+            .map_err(|error| error.message)?;
+        self.palette.update(session, view)
+    }
+
+    fn close(&mut self, session: u64) -> Result<(), String> {
+        self.palette.close(session)
+    }
+
+    fn publish_entries(&mut self, entries: Vec<PaletteEntry>) -> Result<(), String> {
+        self.unrestricted("publishing palette entries")
+            .map_err(|error| error.message)?;
+        self.palette.publish_entries(entries)
+    }
+
+    fn pick_file(&mut self, title: String) -> Result<u64, String> {
+        self.unrestricted("asking for a file")
+            .map_err(|error| error.message)?;
+        self.palette.pick_file(title)
+    }
+
+    fn poll(&mut self) -> Vec<PaletteEvent> {
+        self.palette.poll()
+    }
+}
+
+impl bindings::loog::palette::retained::Host for HostState {
+    fn retain(&mut self, entries: Vec<PaletteEntry>) -> Result<(), String> {
+        self.unrestricted("keeping palette entries")
+            .map_err(|error| error.message)?;
+        self.palette.retain_entries(entries)
+    }
+}
+
+impl bindings::loog::deeplink::links::Host for HostState {
+    fn poll(&mut self) -> Vec<bindings::loog::deeplink::links::Event> {
+        self.links.poll()
+    }
+
+    fn complete(
+        &mut self,
+        id: u64,
+        outcome: bindings::loog::deeplink::links::Outcome,
+    ) -> Result<(), String> {
+        self.links.complete(id, outcome)
+    }
+
+    fn format(
+        &mut self,
+        route: String,
+        params: Vec<bindings::loog::deeplink::links::Param>,
+    ) -> Result<String, String> {
+        self.links.format(&route, params)
+    }
+}
+
+impl bindings::loog::service::findings::Host for HostState {
+    fn publish(
+        &mut self,
+        key: String,
+        path: String,
+        encoding: FindingEncoding,
+        items: Vec<Finding>,
+    ) -> Result<(), String> {
+        self.unrestricted("reporting findings")
+            .map_err(|error| error.message)?;
+        self.findings.publish(&key, &path, encoding, items)
+    }
+
+    fn withdraw(&mut self, key: String) -> Result<(), String> {
+        self.unrestricted("reporting findings")
+            .map_err(|error| error.message)?;
+        self.findings.withdraw(&key)
+    }
+}
+
+impl bindings::loog::ui::shared::Host for HostState {
+    fn publish(&mut self, node: u64, contribution: UiContribution) -> Result<(), String> {
+        self.unrestricted("publishing shared UI")
+            .map_err(|error| error.message)?;
+        self.ui
+            .publish_shared(node, contribution)
+            .map_err(|error| error.message)
+    }
+}
+
+impl bindings::loog::ui::tree::Host for HostState {
+    fn place(&mut self, node: u64, placement: UiPlacement) -> Result<(), String> {
+        self.unrestricted("placing UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui
+            .place(node, placement)
+            .map_err(|error| error.message)
+    }
+}
+
+impl bindings::loog::ui::cursor::Host for HostState {
+    fn set(&mut self, node: u64, value: Option<UiCursor>) -> Result<(), String> {
+        self.unrestricted("setting a UI node cursor")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_cursor(node, value)
+            .map_err(|error| error.message)
+    }
+}
+
+impl bindings::loog::ui::motion::Host for HostState {
+    fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
+        self.unrestricted("animating UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui
+            .animate(node, animation)
+            .map_err(|error| error.message)
+    }
+    fn stop(&mut self, node: u64) -> Result<(), String> {
+        self.unrestricted("animating UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui.stop_motion(node).map_err(|error| error.message)
+    }
+    fn set(&mut self, node: u64, property: MotionProperty, value: f32) -> Result<(), String> {
+        self.unrestricted("animating UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_resting(node, property, value)
+            .map_err(|error| error.message)
+    }
+    fn smooth(&mut self, node: u64, smoothing: MotionSmoothing) -> Result<(), String> {
+        self.unrestricted("animating UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui
+            .smooth(node, smoothing)
+            .map_err(|error| error.message)
+    }
+}

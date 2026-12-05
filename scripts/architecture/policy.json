@@ -4,7 +4,7 @@
   "aliases": {},
   "root_state_adapters": [],
   "lgui_hidden_access": [
-    "src/app/explorer_view.rs"
+    "src/app/explorer_view/tests.rs"
   ],
   "state_ownership": {
     "extension_widgets": {
@@ -1231,9 +1231,13 @@
     "src/app/layout_visibility/drag_tests.rs",
     "src/app/search.rs",
     "src/ui/components/loading_indicator.rs",
-    "src/ui/extension_widgets.rs",
+    "src/ui/extension_widgets/tests/input_relative.rs",
+    "src/ui/extension_widgets/tests/motion.rs",
     "src/ui/editor/caret.rs",
-    "src/app/terminal_view_tests.rs",
+    "src/app/terminal_view_tests/tests/cursor_and_more.rs",
+    "src/app/terminal_view_tests/tests/search.rs",
+    "src/app/terminal_view_tests/tests/tab_menu.rs",
+    "src/app/terminal_view_tests/tests/tab_strip.rs",
     "src/app/terminal_profile_tests.rs"
   ],
   "chrome_ownership": {
