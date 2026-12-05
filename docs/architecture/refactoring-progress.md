@@ -12,7 +12,7 @@
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
-| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
+| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 清单待确认 | 0/8 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
@@ -77,6 +77,30 @@
 | 3.6 | 阶段 3 的 G2 | 完成 | loog 本次提交 | loog 全 workspace 测试通过（主程序 2216），fmt 检查通过，架构门禁通过（672 个文件）；clippy 无错误，只有警告，其中“参数过多(8/7)”从 14 个增到 16 个，来自拆分时新增的 `hold_drawers` 等函数，留给阶段 5 统一处理。workspace.json、settings.json 已备份并还原，`rust-guest/Cargo.lock` 已还原 |
 
 确认前我不会动代码。可调整的是范围（比如是否做 3.4 的大文件拆分）和顺序。
+
+## 阶段 4 任务（清单待你确认）
+
+现状（2026-12-04 实测，`fnlen` 脚本）：loog 共 10209 个函数，超 100 行的 342 个，其中非测试 274 个（含 4 个在 `tests/`、`examples/` 的夹具）。按区域：git 相关 44 个（最长 429）、extensions 73 个（最长 1076，多是验收测试里的 `run`）、shell/editor/tabs 31 个（`render_app` 2313 行，`editor/view.rs::render` 1132 行）、diff/terminal/markdown/search/explorer 58 个（最长 699）、其他 ui/app 64 个（最长 318）。1500 行以上的源文件 25 个，最大的三个测试文件是 `app/extensions/tests.rs`（6680）、`editor_view_tests.rs`（5645）、`git_view_tests.rs`（4456）。
+
+和阶段 2、3 不同的两点：
+- **UI 渲染函数几乎没有单元测试**，而你要求不启动应用做界面检查。拆分只能靠编译、现有的 2216 个测试（含 `layout_map` 等布局测试）和你最后的手动验证。渲染函数的拆分是“只搬代码、不改行为”，我会逐个核对拆出的子函数，改动较大的区域留给你手动验证。
+- **范围大**：274 个函数是阶段 2 的 8 倍，阶段 2 用了很多轮。建议按区域分批，每批过自己的聚焦测试，阶段末再跑 G2。
+
+| # | 任务 | 状态 | 提交 | 备注 |
+|---|---|---|---|---|
+| 4.1 | 依赖方向与 COMPAT 审计：app/ui/features/infrastructure 之间的方向，`COMPAT(...)` 标记和无标记的兼容路径 | 待办 | | loog 是二进制 crate，`pub` 不构成外部面，只查方向和兼容代码 |
+| 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的 44 个长函数；`ui/git/panel.rs`（3433）、`app/git.rs`（3173）、`infrastructure/git/backend.rs`（3164）按章节拆子模块 | 待办 | | 先看哪些有测试 |
+| 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、resource 验收的长函数；`extensions/mod.rs`（4483）、`host.rs`（2284）拆子模块 | 待办 | | 验收测试里的 `run` 大多是顺序脚本，可拆成命名步骤 |
+| 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 待办 | | 风险最高，建议最后拆，你手动验证 |
+| 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 待办 | | |
+| 4.6 | 其他 ui/app 的 64 个长函数（statusbar、palette、components、settings 等） | 待办 | | |
+| 4.7 | 测试文件：三个 4000 行以上的测试文件按主题拆；长测试函数不强制拆 | 待办 | | 宪法 100 行规则是否适用测试代码，请你定 |
+| 4.8 | 阶段 4 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
+
+需要你决定：
+1. 是否对全部 274 个都执行“拆到 100 行”，还是只做每个区域里最长的前若干个（比如超过 200 行的 95 个里的非测试部分）。
+2. 4.7 的测试代码是否也受 100 行限制。
+3. 顺序是否按上表，还是先做你最关心的区域。
 
 ## 阻塞与待决
 
