@@ -407,67 +407,12 @@ pub(crate) fn icon(id: impl Into<UiId>, key: &'static str, rect: UiRect, color: 
     precompiled(UiElement::icon(id.into(), rect, key).icon_style(IconStyle::new(color)))
 }
 
-/// The picker card, dropped down below an edge at `edge`, or lifted above it when `above`: the
-/// status bar's branch opens it above the bar.
-#[allow(clippy::too_many_arguments)]
-pub fn render(
-    viewport: UiRect,
-    edge: f32,
-    above: bool,
-    picker: &BranchPicker,
-    query: &str,
-    state: Binding,
-    store: Snapshot,
-    input_focus: UiFocusHandle,
-    input_id: UiId,
-) -> Element {
-    let branches = picker.listing.branches();
-    let rows = picker_rows(picker, query);
-    let items = selectable(&rows);
-    let list = layout(&rows);
-    let (selected, scroll) = picker.view(query);
-    let selected_row = items.get(selected).copied();
-    let scroll = scroll.clamp(0.0, list.max_scroll());
-    let message = match &picker.listing {
-        BranchListing::Loading => Some("Loading branches…".to_owned()),
-        BranchListing::Failed(error) => Some(error.clone()),
-        BranchListing::Ready { .. } if rows.is_empty() => Some("No branches match.".to_owned()),
-        BranchListing::Ready { .. } => None,
-    };
-    let list_h = if message.is_some() {
-        ROW_H
-    } else {
-        list.view_h
-    };
-    let card_h = PAD + TITLE_H + INPUT_H + PAD + list_h + PAD;
-    let card_w = CARD_W.min(viewport.width() - 16.0).max(0.0);
-    let left = picker.anchor_x.clamp(
-        viewport.left + 8.0,
-        (viewport.right - 8.0 - card_w).max(viewport.left + 8.0),
-    );
-    let top = if above {
-        (edge - 4.0 - card_h).max(viewport.top + 4.0)
-    } else {
-        edge + 4.0
-    };
-    let card = UiRect::new(left, top, left + card_w, top + card_h);
-
-    // Invisible backdrop: a press outside the card closes the picker.
-    let close_state = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, pointer, _button| {
-            if !card.contains(pointer.point) {
-                close_state.update(|app| app.ui.branch_picker = None);
-            }
-        });
-
+/// The card's surface: it eats non-primary presses and scrolls on the wheel.
+fn picker_surface(card: UiRect, sequence: u64, max_scroll: f32, state: &Binding) -> Element {
     let press_state = state.clone();
     let click_state = state.clone();
-    let sequence = picker.sequence;
     let wheel_state = state.clone();
-    let max_scroll = list.max_scroll();
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
+    theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
         .shadow(
             ShadowStyle::new(Color::BLACK)
                 .alpha(theme::c().shadow_alpha)
@@ -525,22 +470,27 @@ pub fn render(
                     }
                 });
             }
-        });
+        })
+}
 
-    // Title: what the picker does, the repository it acts on, and fetch.
-    let title = UiRect::new(
-        card.left + PAD + 4.0,
-        card.top + PAD,
-        card.right - PAD,
-        card.top + PAD + TITLE_H,
-    );
+/// Title: what the picker does, the repository it acts on, and fetch.
+fn title_bar(
+    title: UiRect,
+    repository_name: &str,
+    state: &Binding,
+    store: &Snapshot,
+) -> Vec<Element> {
+    let mut out = Vec::new();
     let title_label = "Switch Branch";
     let title_w = measure(title_label, theme::UI_SIZE, 600) + TEXT_MARGIN;
-    surface = surface.child(text(
-        UiRect::new(title.left, title.top, title.left + title_w, title.bottom),
-        title_label,
-        theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE),
-    ));
+    out.push(
+        text(
+            UiRect::new(title.left, title.top, title.left + title_w, title.bottom),
+            title_label,
+            theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE),
+        )
+        .into(),
+    );
     let operation = store.get().operation;
     let fetching = operation
         .as_ref()
@@ -554,103 +504,269 @@ pub fn render(
     let repository_right = if fetching {
         let label = "Fetching…";
         let width = measure(label, theme::SMALL, 400) + TEXT_MARGIN;
-        surface = surface.child(text(
-            UiRect::new(title.right - width, title.top, title.right, title.bottom),
-            label,
-            theme::mono_right(theme::c().text_dim, theme::SMALL),
-        ));
+        out.push(
+            text(
+                UiRect::new(title.right - width, title.top, title.right, title.bottom),
+                label,
+                theme::mono_right(theme::c().text_dim, theme::SMALL),
+            )
+            .into(),
+        );
         title.right - width - 8.0
     } else {
-        let enabled = operation.is_none();
-        let fetch_state = state.clone();
-        surface = surface.child(
-            panel(fetch_rect, VisualStyle::default().radius(4.0))
-                .event_policy(EventPolicy::INTERACTIVE)
-                .semantics(Semantics::new(SemanticRole::Button).name("Fetch from remotes"))
-                .cursor(if enabled {
-                    CursorIcon::Pointer
-                } else {
-                    CursorIcon::NotAllowed
-                })
-                .on_click(move || {
-                    if enabled {
-                        fetch_state.dispatch(Command::FetchBranches);
-                    }
-                })
-                .child(icon(
-                    "branch-picker.fetch",
-                    "refresh",
-                    theme::icon_rect(fetch_rect),
-                    if enabled {
-                        theme::c().text_muted
-                    } else {
-                        theme::c().text_ghost
-                    },
-                )),
-        );
+        out.push(fetch_button(fetch_rect, operation.is_none(), state));
         fetch_rect.left - 6.0
     };
-    surface = surface.child(text(
-        UiRect::new(
-            title.left + title_w + 8.0,
-            title.top,
-            repository_right,
-            title.bottom,
-        ),
-        picker.repository_name.clone(),
-        theme::mono_right(theme::c().text_dim, theme::SMALL),
-    ));
-
-    // Filter.
-    let field = UiRect::new(
-        card.left + PAD,
-        title.bottom,
-        card.right - PAD,
-        title.bottom + INPUT_H,
+    out.push(
+        text(
+            UiRect::new(
+                title.left + title_w + 8.0,
+                title.top,
+                repository_right,
+                title.bottom,
+            ),
+            repository_name.to_owned(),
+            theme::mono_right(theme::c().text_dim, theme::SMALL),
+        )
+        .into(),
     );
-    surface = surface.child(theme::bordered(
-        field,
-        theme::c().bg,
-        theme::c().accent,
-        4.0,
-        1.0,
-    ));
+    out
+}
+
+fn fetch_button(fetch_rect: UiRect, enabled: bool, state: &Binding) -> Element {
+    let fetch_state = state.clone();
+    panel(fetch_rect, VisualStyle::default().radius(4.0))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name("Fetch from remotes"))
+        .cursor(if enabled {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::NotAllowed
+        })
+        .on_click(move || {
+            if enabled {
+                fetch_state.dispatch(Command::FetchBranches);
+            }
+        })
+        .child(icon(
+            "branch-picker.fetch",
+            "refresh",
+            theme::icon_rect(fetch_rect),
+            if enabled {
+                theme::c().text_muted
+            } else {
+                theme::c().text_ghost
+            },
+        ))
+        .into()
+}
+
+/// The filter box with its icon and input.
+fn filter_field(
+    field: UiRect,
+    state: &Binding,
+    input_focus: UiFocusHandle,
+    input_id: UiId,
+) -> [Element; 3] {
     let search_icon = UiRect::new(
         field.left + 7.0,
         field.top + (INPUT_H - 12.0) / 2.0,
         field.left + 19.0,
         field.top + (INPUT_H + 12.0) / 2.0,
     );
-    surface = surface.child(icon(
-        "branch-picker.search",
-        "search",
-        search_icon,
-        theme::c().text_dim,
-    ));
-    surface = surface.child(input::render_access(
-        UiRect::new(
-            field.left + 22.0,
-            field.top + 1.0,
-            field.right - 4.0,
-            field.bottom - 1.0,
+    [
+        theme::bordered(field, theme::c().bg, theme::c().accent, 4.0, 1.0),
+        icon(
+            "branch-picker.search",
+            "search",
+            search_icon,
+            theme::c().text_dim,
         ),
-        input_id,
-        input_focus,
-        InputBinding::new_access(state.panel.clone(), filter_state, filter_state_mut),
-        AccessInputOptions {
-            label: "Branch name",
-            placeholder: "Filter branches, or type a name to create one",
-            style: InputStyle {
-                text: theme::mono(theme::c().text, theme::UI_SIZE),
-                placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                caret: theme::c().text,
-                selection: theme::c().selection,
+        input::render_access(
+            UiRect::new(
+                field.left + 22.0,
+                field.top + 1.0,
+                field.right - 4.0,
+                field.bottom - 1.0,
+            ),
+            input_id,
+            input_focus,
+            InputBinding::new_access(state.panel.clone(), filter_state, filter_state_mut),
+            AccessInputOptions {
+                label: "Branch name",
+                placeholder: "Filter branches, or type a name to create one",
+                style: InputStyle {
+                    text: theme::mono(theme::c().text, theme::UI_SIZE),
+                    placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
+                    caret: theme::c().text,
+                    selection: theme::c().selection,
+                },
+                on_submit: None,
+                on_cancel: None,
+                on_blur: None,
             },
-            on_submit: None,
-            on_cancel: None,
-            on_blur: None,
-        },
-    ));
+        ),
+    ]
+}
+
+/// The scrolling list of the picker: headers and the rows in sight.
+struct PickerList<'a> {
+    picker: &'a BranchPicker,
+    rows: &'a [Row],
+    list: &'a ListLayout,
+    list_rect: UiRect,
+    scroll: f32,
+    selected_row: Option<usize>,
+    /// No repository operation is running.
+    idle: bool,
+    state: &'a Binding,
+    store: &'a Snapshot,
+}
+
+impl PickerList<'_> {
+    fn render(&self) -> Element {
+        let picker = self.picker;
+        let branches = picker.listing.branches();
+        let worktrees = picker.listing.worktrees();
+        let (list_rect, scroll) = (self.list_rect, self.scroll);
+        let head_label = branches
+            .iter()
+            .find(|branch| branch.current)
+            .map_or("HEAD", |branch| branch.name.as_str())
+            .to_owned();
+        let mut viewport_list = clip(list_rect, 0.0, -scroll);
+        let mut item_index = 0usize;
+        for (index, row) in self.rows.iter().enumerate() {
+            let top = list_rect.top + self.list.tops[index];
+            let row_rect = UiRect::new(list_rect.left, top, list_rect.right, top + row_height(row));
+            let visible = row_rect.bottom >= list_rect.top + scroll
+                && row_rect.top <= list_rect.bottom + scroll;
+            let Row::Header(label) = row else {
+                if visible {
+                    let attached = match row {
+                        Row::Branch(branch) => branch_worktrees(branch, branches, worktrees).len(),
+                        _ => 0,
+                    };
+                    let expanded = match row {
+                        Row::Branch(branch) => !picker.collapsed_worktrees.contains(&branch.name),
+                        _ => false,
+                    };
+                    let checkout = worktree_checkout_for(row, branches)
+                        .filter(|_| self.idle && (attached == 0 || !matches!(row, Row::Branch(_))));
+                    viewport_list = viewport_list.child(item_row(
+                        row_rect,
+                        row,
+                        item_index,
+                        self.selected_row == Some(index),
+                        &head_label,
+                        &picker.repository,
+                        attached,
+                        expanded,
+                        worktrees.first().map(|worktree| worktree.path.as_path()),
+                        checkout,
+                        self.state.clone(),
+                        self.store.clone(),
+                    ));
+                }
+                item_index += 1;
+                continue;
+            };
+            if visible {
+                viewport_list = viewport_list.child(text(
+                    UiRect::new(
+                        row_rect.left + 10.0,
+                        row_rect.top + 2.0,
+                        row_rect.right - 10.0,
+                        row_rect.bottom,
+                    ),
+                    *label,
+                    theme::mono_bold(theme::c().text_dim, theme::SMALL).tracking(0.8),
+                ));
+            }
+        }
+        viewport_list.into()
+    }
+}
+
+fn picker_card(viewport: UiRect, edge: f32, above: bool, anchor_x: f32, list_h: f32) -> UiRect {
+    let card_h = PAD + TITLE_H + INPUT_H + PAD + list_h + PAD;
+    let card_w = CARD_W.min(viewport.width() - 16.0).max(0.0);
+    let left = anchor_x.clamp(
+        viewport.left + 8.0,
+        (viewport.right - 8.0 - card_w).max(viewport.left + 8.0),
+    );
+    let top = if above {
+        (edge - 4.0 - card_h).max(viewport.top + 4.0)
+    } else {
+        edge + 4.0
+    };
+    UiRect::new(left, top, left + card_w, top + card_h)
+}
+
+/// The picker card, dropped down below an edge at `edge`, or lifted above it when `above`: the
+/// status bar's branch opens it above the bar.
+#[allow(clippy::too_many_arguments)]
+pub fn render(
+    viewport: UiRect,
+    edge: f32,
+    above: bool,
+    picker: &BranchPicker,
+    query: &str,
+    state: Binding,
+    store: Snapshot,
+    input_focus: UiFocusHandle,
+    input_id: UiId,
+) -> Element {
+    let rows = picker_rows(picker, query);
+    let items = selectable(&rows);
+    let list = layout(&rows);
+    let (selected, scroll) = picker.view(query);
+    let selected_row = items.get(selected).copied();
+    let scroll = scroll.clamp(0.0, list.max_scroll());
+    let message = match &picker.listing {
+        BranchListing::Loading => Some("Loading branches…".to_owned()),
+        BranchListing::Failed(error) => Some(error.clone()),
+        BranchListing::Ready { .. } if rows.is_empty() => Some("No branches match.".to_owned()),
+        BranchListing::Ready { .. } => None,
+    };
+    let list_h = if message.is_some() {
+        ROW_H
+    } else {
+        list.view_h
+    };
+    let card = picker_card(viewport, edge, above, picker.anchor_x, list_h);
+
+    // Invisible backdrop: a press outside the card closes the picker.
+    let close_state = state.clone();
+    let overlay = panel(viewport, VisualStyle::default())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |_cx, pointer, _button| {
+            if !card.contains(pointer.point) {
+                close_state.update(|app| app.ui.branch_picker = None);
+            }
+        });
+
+    let mut surface = picker_surface(card, picker.sequence, list.max_scroll(), &state);
+
+    let title = UiRect::new(
+        card.left + PAD + 4.0,
+        card.top + PAD,
+        card.right - PAD,
+        card.top + PAD + TITLE_H,
+    );
+    for element in title_bar(title, &picker.repository_name, &state, &store) {
+        surface = surface.child(element);
+    }
+
+    let field = UiRect::new(
+        card.left + PAD,
+        title.bottom,
+        card.right - PAD,
+        title.bottom + INPUT_H,
+    );
+    for element in filter_field(field, &state, input_focus, input_id) {
+        surface = surface.child(element);
+    }
 
     let list_rect = UiRect::new(
         card.left + 1.0,
@@ -672,104 +788,29 @@ pub fn render(
         return overlay.child(surface);
     }
 
-    let head_label = branches
-        .iter()
-        .find(|branch| branch.current)
-        .map_or("HEAD", |branch| branch.name.as_str())
-        .to_owned();
-    let mut viewport_list = clip(list_rect, 0.0, -scroll);
-    let mut item_index = 0usize;
-    for (index, row) in rows.iter().enumerate() {
-        let top = list_rect.top + list.tops[index];
-        let row_rect = UiRect::new(list_rect.left, top, list_rect.right, top + row_height(row));
-        if row_rect.bottom < list_rect.top + scroll || row_rect.top > list_rect.bottom + scroll {
-            if !matches!(row, Row::Header(_)) {
-                item_index += 1;
-            }
-            continue;
-        }
-        let Row::Header(label) = row else {
-            viewport_list = viewport_list.child(item_row(
-                row_rect,
-                row,
-                item_index,
-                selected_row == Some(index),
-                &head_label,
-                &picker.repository,
-                if let Row::Branch(branch) = row {
-                    branch_worktrees(branch, branches, picker.listing.worktrees()).len()
-                } else {
-                    0
-                },
-                if let Row::Branch(branch) = row {
-                    !picker.collapsed_worktrees.contains(&branch.name)
-                } else {
-                    false
-                },
-                picker
-                    .listing
-                    .worktrees()
-                    .first()
-                    .map(|worktree| worktree.path.as_path()),
-                worktree_checkout_for(row, branches).filter(|_| {
-                    operation.is_none()
-                        && match row {
-                            Row::Branch(branch) => {
-                                branch_worktrees(branch, branches, picker.listing.worktrees())
-                                    .is_empty()
-                            }
-                            _ => true,
-                        }
-                }),
-                state.clone(),
-                store.clone(),
-            ));
-            item_index += 1;
-            continue;
-        };
-        viewport_list = viewport_list.child(text(
-            UiRect::new(
-                row_rect.left + 10.0,
-                row_rect.top + 2.0,
-                row_rect.right - 10.0,
-                row_rect.bottom,
-            ),
-            *label,
-            theme::mono_bold(theme::c().text_dim, theme::SMALL).tracking(0.8),
-        ));
-    }
+    let view = PickerList {
+        picker,
+        rows: &rows,
+        list: &list,
+        list_rect,
+        scroll,
+        selected_row,
+        idle: store.get().operation.is_none(),
+        state: &state,
+        store: &store,
+    };
+    let viewport_list = view.render();
     surface = surface.child(viewport_list);
     overlay.child(surface)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn item_row(
-    rect: UiRect,
+/// The icon, label, secondary text and current-ness of a create or branch row.
+fn branch_item_parts(
     row: &Row,
-    index: usize,
-    selected: bool,
     head: &str,
-    repository: &std::path::Path,
     worktree_count: usize,
-    expanded: bool,
-    main_worktree: Option<&std::path::Path>,
-    worktree_checkout: Option<Checkout>,
-    state: Binding,
-    store: Snapshot,
-) -> Element {
-    if let Row::Worktree(worktree) = row {
-        return worktree_item(
-            rect,
-            worktree,
-            index,
-            selected,
-            repository,
-            main_worktree,
-            state,
-            store,
-        );
-    }
-    let (key, label, meta, current) = match row {
+) -> (&'static str, String, String, bool) {
+    match row {
         Row::Create(name) => (
             "plus",
             format!("Create branch {name}"),
@@ -807,11 +848,225 @@ pub(crate) fn item_row(
             branch.current,
         ),
         Row::Header(_) | Row::Worktree(_) => unreachable!("not branch items"),
+    }
+}
+
+/// The right end of a branch row: its actions, metadata and what is left for the label.
+struct ItemTrailing {
+    action_rect: UiRect,
+    tag_rect: UiRect,
+    meta: String,
+    meta_w: f32,
+    label_right: f32,
+    label: String,
+}
+
+impl ItemTrailing {
+    fn new(rect: UiRect, meta: String, label: String, has_action: bool, has_tag: bool) -> Self {
+        let action_w = super::action_button::width("New Worktree");
+        let trailing_right = rect.right - 10.0;
+        let action_rect = UiRect::new(
+            trailing_right - action_w,
+            rect.top + 2.0,
+            trailing_right,
+            rect.bottom - 2.0,
+        );
+        let tag_right = if has_action {
+            action_rect.left - 6.0
+        } else {
+            trailing_right
+        };
+        let tag_rect = UiRect::new(
+            tag_right - super::action_button::width("New Tag"),
+            rect.top + 2.0,
+            tag_right,
+            rect.bottom - 2.0,
+        );
+        let meta = if has_action || has_tag {
+            String::new()
+        } else {
+            meta
+        };
+        let meta_w = if meta.is_empty() {
+            0.0
+        } else {
+            (measure(&meta, theme::SMALL, 400) + TEXT_MARGIN).min(rect.width() * 0.58)
+        };
+        let meta =
+            crate::ui::tabs::ellipsize(&meta, (meta_w - TEXT_MARGIN).max(0.0), theme::SMALL, 400);
+        let label_right = if has_tag {
+            tag_rect.left - 8.0
+        } else if has_action {
+            action_rect.left - 8.0
+        } else {
+            trailing_right - meta_w - 8.0
+        }
+        .max(rect.left + 50.0);
+        let label = crate::ui::tabs::ellipsize(
+            &label,
+            (label_right - rect.left - 50.0 - TEXT_MARGIN).max(0.0),
+            theme::UI_SIZE,
+            400,
+        );
+        Self {
+            action_rect,
+            tag_rect,
+            meta,
+            meta_w,
+            label_right,
+            label,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn item_row(
+    rect: UiRect,
+    row: &Row,
+    index: usize,
+    selected: bool,
+    head: &str,
+    repository: &std::path::Path,
+    worktree_count: usize,
+    expanded: bool,
+    main_worktree: Option<&std::path::Path>,
+    worktree_checkout: Option<Checkout>,
+    state: Binding,
+    store: Snapshot,
+) -> Element {
+    if let Row::Worktree(worktree) = row {
+        return worktree_item(
+            rect,
+            worktree,
+            index,
+            selected,
+            repository,
+            main_worktree,
+            state,
+            store,
+        );
+    }
+    let (key, label, meta, current) = branch_item_parts(row, head, worktree_count);
+    let mut item = branch_item_panel(rect, &label, selected, index, &state, &store);
+    for element in branch_item_icons(
+        rect,
+        index,
+        key,
+        current,
+        selected,
+        worktree_count,
+        expanded,
+    ) {
+        item = item.child(element);
+    }
+    // Secondary actions live on the selected branch row, in the same
+    // trailing slot as its metadata. They never add another list item.
+    let action = worktree_checkout.filter(|_| selected);
+    let tag_action = match row {
+        Row::Branch(branch)
+            if selected && !branch.oid.is_empty() && store.get().operation.is_none() =>
+        {
+            Some(branch.clone())
+        }
+        _ => None,
     };
+    let trailing = ItemTrailing::new(rect, meta, label, action.is_some(), tag_action.is_some());
+    item = item.child(text(
+        UiRect::new(
+            rect.left + 50.0,
+            rect.top,
+            trailing.label_right,
+            rect.bottom,
+        ),
+        trailing.label.clone(),
+        theme::mono(
+            if selected {
+                theme::c().text_bright
+            } else {
+                theme::c().text
+            },
+            theme::UI_SIZE,
+        ),
+    ));
+    if !trailing.meta.is_empty() {
+        item = item.child(text(
+            UiRect::new(
+                rect.right - 10.0 - trailing.meta_w,
+                rect.top,
+                rect.right - 10.0,
+                rect.bottom,
+            ),
+            trailing.meta.clone(),
+            theme::mono_right(theme::c().text_dim, theme::SMALL),
+        ));
+    }
+    for element in branch_row_actions(index, repository, &trailing, action, tag_action, &state) {
+        item = item.child(element);
+    }
+    item
+}
+
+/// The New Worktree and New Tag buttons of the selected branch row.
+fn branch_row_actions(
+    index: usize,
+    repository: &std::path::Path,
+    trailing: &ItemTrailing,
+    action: Option<Checkout>,
+    tag_action: Option<BranchInfo>,
+    state: &Binding,
+) -> Vec<Element> {
+    let mut out = Vec::new();
+    if let Some(checkout) = action {
+        let repository = repository.to_path_buf();
+        let name = format!("Check out {} in a new worktree", checkout.target());
+        let state = state.clone();
+        out.push(super::action_button::render(
+            trailing.action_rect,
+            format!("branch-picker.worktree-{index}"),
+            "New Worktree",
+            name,
+            move || {
+                state.dispatch(Command::RequestCreateWorktree {
+                    repository: repository.clone(),
+                    checkout: checkout.clone(),
+                });
+            },
+        ));
+    }
+    if let Some(branch) = tag_action {
+        let repository = repository.to_path_buf();
+        let name = format!("Create tag from {}", branch.name);
+        let state = state.clone();
+        out.push(super::action_button::render(
+            trailing.tag_rect,
+            format!("branch-picker.tag-{index}"),
+            "New Tag",
+            name,
+            move || {
+                state.dispatch(Command::RequestCreateTag {
+                    root: repository.clone(),
+                    branch: Some(branch.name.clone()),
+                    target: branch.oid.clone(),
+                });
+            },
+        ));
+    }
+    out
+}
+
+/// The row's panel: it selects on hover and chooses on click.
+fn branch_item_panel(
+    rect: UiRect,
+    label: &str,
+    selected: bool,
+    index: usize,
+    state: &Binding,
+    store: &Snapshot,
+) -> Element {
     let hover_state = state.clone();
     let click_state = state.clone();
     let click_store = store.clone();
-    let mut item = panel(
+    panel(
         rect,
         if selected {
             VisualStyle::filled(theme::c().selection)
@@ -820,15 +1075,27 @@ pub(crate) fn item_row(
         },
     )
     .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
+    .semantics(Semantics::new(SemanticRole::Button).name(label.to_owned()))
     .cursor(CursorIcon::Pointer)
     .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
         select_hovered(&hover_state, index);
     })
     .on_click(move || {
         choose(&click_state, &click_store, Some(index));
-    });
+    })
+    .into()
+}
 
+/// The branch icon and, with worktrees below it, the fold chevron.
+fn branch_item_icons(
+    rect: UiRect,
+    index: usize,
+    key: &'static str,
+    current: bool,
+    selected: bool,
+    worktree_count: usize,
+    expanded: bool,
+) -> Vec<Element> {
     let icon_color = if current {
         theme::c().accent
     } else if selected {
@@ -836,7 +1103,7 @@ pub(crate) fn item_row(
     } else {
         theme::c().text_muted
     };
-    item = item.child(icon(
+    let mut icons = vec![icon(
         UiId::owned(format!("branch-picker.row-icon-{index}")),
         key,
         UiRect::new(
@@ -846,9 +1113,9 @@ pub(crate) fn item_row(
             rect.top + (rect.height() + 14.0) / 2.0,
         ),
         icon_color,
-    ));
+    )];
     if worktree_count > 0 {
-        item = item.child(icon(
+        icons.push(icon(
             UiId::owned(format!("branch-picker.chevron-{index}")),
             if expanded {
                 "chevron-down"
@@ -864,121 +1131,7 @@ pub(crate) fn item_row(
             theme::c().text_dim,
         ));
     }
-    // Secondary actions live on the selected branch row, in the same
-    // trailing slot as its metadata. They never add another list item.
-    let action = worktree_checkout.filter(|_| selected);
-    let tag_action = match row {
-        Row::Branch(branch)
-            if selected && !branch.oid.is_empty() && store.get().operation.is_none() =>
-        {
-            Some(branch.clone())
-        }
-        _ => None,
-    };
-    let action_w = super::action_button::width("New Worktree");
-    let trailing_right = rect.right - 10.0;
-    let action_rect = UiRect::new(
-        trailing_right - action_w,
-        rect.top + 2.0,
-        trailing_right,
-        rect.bottom - 2.0,
-    );
-    let tag_right = if action.is_some() {
-        action_rect.left - 6.0
-    } else {
-        trailing_right
-    };
-    let tag_rect = UiRect::new(
-        tag_right - super::action_button::width("New Tag"),
-        rect.top + 2.0,
-        tag_right,
-        rect.bottom - 2.0,
-    );
-    let meta = if action.is_some() || tag_action.is_some() {
-        String::new()
-    } else {
-        meta
-    };
-    let meta_w = if meta.is_empty() {
-        0.0
-    } else {
-        (measure(&meta, theme::SMALL, 400) + TEXT_MARGIN).min(rect.width() * 0.58)
-    };
-    let meta =
-        crate::ui::tabs::ellipsize(&meta, (meta_w - TEXT_MARGIN).max(0.0), theme::SMALL, 400);
-    let label_right = if tag_action.is_some() {
-        tag_rect.left - 8.0
-    } else if action.is_some() {
-        action_rect.left - 8.0
-    } else {
-        trailing_right - meta_w - 8.0
-    }
-    .max(rect.left + 50.0);
-    let label = crate::ui::tabs::ellipsize(
-        &label,
-        (label_right - rect.left - 50.0 - TEXT_MARGIN).max(0.0),
-        theme::UI_SIZE,
-        400,
-    );
-    item = item.child(text(
-        UiRect::new(rect.left + 50.0, rect.top, label_right, rect.bottom),
-        label,
-        theme::mono(
-            if selected {
-                theme::c().text_bright
-            } else {
-                theme::c().text
-            },
-            theme::UI_SIZE,
-        ),
-    ));
-    if !meta.is_empty() {
-        item = item.child(text(
-            UiRect::new(
-                rect.right - 10.0 - meta_w,
-                rect.top,
-                rect.right - 10.0,
-                rect.bottom,
-            ),
-            meta,
-            theme::mono_right(theme::c().text_dim, theme::SMALL),
-        ));
-    }
-    if let Some(checkout) = action {
-        let repository = repository.to_path_buf();
-        let name = format!("Check out {} in a new worktree", checkout.target());
-        let state = state.clone();
-        item = item.child(super::action_button::render(
-            action_rect,
-            format!("branch-picker.worktree-{index}"),
-            "New Worktree",
-            name,
-            move || {
-                state.dispatch(Command::RequestCreateWorktree {
-                    repository: repository.clone(),
-                    checkout: checkout.clone(),
-                });
-            },
-        ));
-    }
-    if let Some(branch) = tag_action {
-        let repository = repository.to_path_buf();
-        let name = format!("Create tag from {}", branch.name);
-        item = item.child(super::action_button::render(
-            tag_rect,
-            format!("branch-picker.tag-{index}"),
-            "New Tag",
-            name,
-            move || {
-                state.dispatch(Command::RequestCreateTag {
-                    root: repository.clone(),
-                    branch: Some(branch.name.clone()),
-                    target: branch.oid.clone(),
-                });
-            },
-        ));
-    }
-    item
+    icons
 }
 
 pub(crate) fn select_hovered(state: &Binding, index: usize) {
@@ -1005,55 +1158,35 @@ pub(crate) enum WorktreeAction {
     Delete,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn worktree_item(
-    rect: UiRect,
-    worktree: &WorktreeInfo,
-    index: usize,
+/// The actions a worktree row offers while it is selected.
+fn worktree_actions(
     selected: bool,
-    repository: &std::path::Path,
-    main_worktree: Option<&std::path::Path>,
-    state: Binding,
-    store: Snapshot,
-) -> Element {
-    let current = worktree.path == repository;
-    let locked = worktree.locked.is_some();
+    deletable: bool,
+) -> Vec<(WorktreeAction, &'static str, &'static str)> {
     let mut actions = Vec::new();
     if selected {
         actions.push((WorktreeAction::Open, "worktree-open", "Open Worktree"));
         actions.push((WorktreeAction::Add, "plus", "Add Worktree to Workspace"));
-        if !current
-            && main_worktree != Some(worktree.path.as_path())
-            && !locked
-            && store.get().operation.is_none()
-        {
+        if deletable {
             actions.push((WorktreeAction::Delete, "trash", "Delete Worktree"));
         }
     }
-    let status = match (current, locked) {
-        (true, true) => "Current / Locked",
-        (true, false) => "Current",
-        (false, true) => "Locked",
-        (false, false) => "",
-    };
-    let buttons_right = rect.right - 10.0;
-    let buttons_left = buttons_right - actions.len() as f32 * 20.0;
-    let status_w = if status.is_empty() {
-        0.0
-    } else {
-        measure(status, theme::SMALL, 400) + 10.0
-    };
-    let label_right = (buttons_left - status_w - 8.0).max(rect.left + 54.0);
-    let path_label = crate::ui::tabs::ellipsize(
-        &worktree_label(&worktree.path, repository),
-        (label_right - rect.left - 54.0).max(0.0),
-        theme::SMALL,
-        400,
-    );
+    actions
+}
+
+/// A worktree row's panel with the tree guide lines that tie it to its branch.
+fn worktree_item_panel(
+    rect: UiRect,
+    worktree: &WorktreeInfo,
+    index: usize,
+    selected: bool,
+    state: &Binding,
+    store: &Snapshot,
+) -> Element {
     let hover_state = state.clone();
     let click_state = state.clone();
     let click_store = store.clone();
-    let mut item = panel(
+    panel(
         rect,
         if selected {
             VisualStyle::filled(theme::c().active_line)
@@ -1087,18 +1220,59 @@ pub(crate) fn worktree_item(
         ),
         VisualStyle::filled(theme::c().border),
     ))
-    .child(text(
-        UiRect::new(rect.left + 54.0, rect.top, label_right, rect.bottom),
-        path_label,
-        theme::mono(
-            if selected {
-                theme::c().text
-            } else {
-                theme::c().text_muted
-            },
-            theme::SMALL,
-        ),
-    ));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn worktree_item(
+    rect: UiRect,
+    worktree: &WorktreeInfo,
+    index: usize,
+    selected: bool,
+    repository: &std::path::Path,
+    main_worktree: Option<&std::path::Path>,
+    state: Binding,
+    store: Snapshot,
+) -> Element {
+    let current = worktree.path == repository;
+    let locked = worktree.locked.is_some();
+    let deletable = !current
+        && main_worktree != Some(worktree.path.as_path())
+        && !locked
+        && store.get().operation.is_none();
+    let actions = worktree_actions(selected, deletable);
+    let status = match (current, locked) {
+        (true, true) => "Current / Locked",
+        (true, false) => "Current",
+        (false, true) => "Locked",
+        (false, false) => "",
+    };
+    let buttons_right = rect.right - 10.0;
+    let buttons_left = buttons_right - actions.len() as f32 * 20.0;
+    let status_w = if status.is_empty() {
+        0.0
+    } else {
+        measure(status, theme::SMALL, 400) + 10.0
+    };
+    let label_right = (buttons_left - status_w - 8.0).max(rect.left + 54.0);
+    let path_label = crate::ui::tabs::ellipsize(
+        &worktree_label(&worktree.path, repository),
+        (label_right - rect.left - 54.0).max(0.0),
+        theme::SMALL,
+        400,
+    );
+    let mut item =
+        worktree_item_panel(rect, worktree, index, selected, &state, &store).child(text(
+            UiRect::new(rect.left + 54.0, rect.top, label_right, rect.bottom),
+            path_label,
+            theme::mono(
+                if selected {
+                    theme::c().text
+                } else {
+                    theme::c().text_muted
+                },
+                theme::SMALL,
+            ),
+        ));
     if !status.is_empty() {
         item = item.child(text(
             UiRect::new(
@@ -1118,6 +1292,31 @@ pub(crate) fn worktree_item(
             ),
         ));
     }
+    for element in worktree_buttons(
+        rect,
+        buttons_left,
+        actions,
+        index,
+        worktree,
+        repository,
+        &state,
+    ) {
+        item = item.child(element);
+    }
+    item
+}
+
+/// The hover actions of a selected worktree row, from `buttons_left` rightward.
+fn worktree_buttons(
+    rect: UiRect,
+    buttons_left: f32,
+    actions: Vec<(WorktreeAction, &'static str, &'static str)>,
+    index: usize,
+    worktree: &WorktreeInfo,
+    repository: &std::path::Path,
+    state: &Binding,
+) -> Vec<Element> {
+    let mut out = Vec::new();
     for (slot, (action, key, label)) in actions.into_iter().enumerate() {
         let left = buttons_left + slot as f32 * 20.0;
         let action_rect = UiRect::new(left, rect.top + 2.0, left + 20.0, rect.bottom - 2.0);
@@ -1125,7 +1324,7 @@ pub(crate) fn worktree_item(
 
         let source = repository.to_path_buf();
         let path = worktree.path.clone();
-        item = item.child(
+        out.push(
             Element::new(move |cx| {
                 let style = if cx.context.interaction_flags(&cx.id).hovered {
                     VisualStyle::filled(theme::c().surface).radius(3.0)
@@ -1165,7 +1364,7 @@ pub(crate) fn worktree_item(
             )),
         );
     }
-    item
+    out
 }
 
 pub(crate) fn worktree_label(path: &std::path::Path, repository: &std::path::Path) -> String {
