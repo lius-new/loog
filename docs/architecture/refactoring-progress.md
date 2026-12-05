@@ -11,7 +11,7 @@
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
-| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 进行中 | 4/6 | 未跑 |
+| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 进行中 | 5/6 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
@@ -72,7 +72,7 @@
 | 3.1 | 依赖方向与可见性审计：domain 不依赖 ui/app/infrastructure；四个目标的公开项里没人用的收紧；2 处 COMPAT 复核 | 完成 | loog 本次提交 | domain 没有任何 `crate::ui/app/infrastructure/features` 引用，方向正确。text-core（17 项/14 方法）、workspace-api（48/42）的公开项都有外部使用者，无需收紧；editor-core 122 项顶层公开项都有外部使用，10 个方法（`line_tree` 5 个、`pieces` 3 个含常量 `MAX_REMOVED`、`buffer` 3 个）无外部使用，已收紧为 `pub(crate)`，仅测试使用的 `grapheme_text` 加 `#[cfg(test)]`。domain 在二进制 crate 内，`pub` 不构成外部面，不处理。COMPAT：`local-document-context`、`local-layout-v2` 合规；发现无标记的未版本化布局 DTO（`LegacyLayout`），补上 `COMPAT(unversioned-layout)`，说明保留原因和移除条件，不设移除版本。editor-core 114+10 个测试、domain 100 个测试、架构门禁通过 |
 | 3.2 | editor-core 长函数拆到 100 行：`eval_motion`、`simple`、`scan_changed`、`multiple::lines`、`normal::lines`、`search::compile`、`brackets::index` | 完成 | loog 本次五个提交 | 现有 114 个单元测试加集成测试（含增量行索引对完整重建的随机比对、vim 行为、行命令）已覆盖这些函数，未新增测试；`eval_motion` 按动作族拆成 8 个函数，`scan_changed` 拆出锚点、制表位偏移、后缀复用和逐字素扫描，行命令按操作拆开。editor-core 非测试函数无超 100 行；剩下的 `source.rs` 的 119 行是测试函数 |
 | 3.3 | domain 长函数拆到 100 行：`Registry::from_sources`、`EditorLayout::validate`、`save_pane_node`、`plan`、`hold` | 完成 | loog 本次提交 | 现有 domain 100 个测试加 layout 相关测试已覆盖这些函数（语言注册表冲突、布局校验、会话保存、拖放计划、抽屉宽度），未新增测试；domain 非测试函数无超 100 行 |
-| 3.4 | 拆大文件：`domain/workspace.rs`（2622）、`application_layout.rs`（1969）按职责分子模块；`vim/exec.rs`（2100）、`text/buffer.rs`（1524）同理 | 待办 | | 只搬代码不改行为，编译和该 crate 测试验证 |
+| 3.4 | 拆大文件：`domain/workspace.rs`、`application_layout.rs`、`vim/exec.rs`、`text/buffer.rs` | 完成 | loog `824d9b1`、`3296cc1` 及之后两个提交 | 按原有章节拆成子模块，只搬代码：workspace 拆出 panes/tabs/editor/documents/opening/disk（2622→824 行）；application_layout 拆出 regions/sessions/drop/measure/geometry 并把内联测试移到 tests.rs（1969→247 行）；Vim 执行拆出 motions/operators/commands/changes/marks（2100→428 行）；TextBuffer 拆出 characters/lines/columns/words 并移出测试（1524→551 行）。注意：domain 要同时被 `workspace-tests` 以另一路径挂载，子模块里不能用 `pub(in crate::domain::…)` 或 `super`（架构门禁也禁），统一用 `pub(crate)` 和 `crate::domain::…::*`。editor-core 114 个测试、domain 100 个测试、workspace-tests、架构门禁通过 |
 | 3.5 | workspace-api 与 text-core：只做 3.1 的收紧，不拆分（没有超限函数） | 完成 | 同 3.1 | 审计结果是无需收紧 |
 | 3.6 | 阶段 3 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
 
