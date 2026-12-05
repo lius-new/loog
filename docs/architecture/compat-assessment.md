@@ -44,3 +44,8 @@
 2. **可用仓库内证据验证的两项**：`manifest-engine-ranges`（grep recipes 里的精确版本）、`shared-ansi-theme-palette`（grep 内置主题）。你同意的话我去查，结果合适就移除。
 3. **应改记为永久功能的**：`legacy-vt-keys`、`local-only-*` 里 `serde(default)` 这几处，它们更像“默认值”而不是兼容层。把标记改写成普通注释会更诚实，但这会改变 `COMPAT` 的盘点口径，需要你决定。
 4. **其余全部保留**，登记为“等待外部事实”，不在本轮重构里处理；这些事实需要你或 `loog-extensions` 的发布记录提供。
+
+## 仓库内证据查证结果（2026-12-05）
+
+- **`manifest-engine-ranges`：没有可删的代码。** `pack.mjs` 的 `validEngineRange` 和宿主的 `features/extensions/range.rs` 用的是同一套区间语法，裸版本 `1.4.0` 是这套语法里的一种比较子写法（`range.rs` 文档明确列出），不存在单独的“精确版本”分支。仓库内所有清单（5 个）都已用区间 `>=0.1.8 <0.3`。若要“删除”，等于让文档化的语法拒绝裸版本，是行为变更，而且收益为零。这个标记描述的并不是一个兼容分支，更准确的处理是把它改成普通注释；是否改，等你回答上面第 3 点的口径问题。
+- **`shared-ansi-theme-palette`：不可删。** 那行 `palette.ansi_backgrounds = [None; 16]` 是语义而非遗留：内置主题自带背景色，不重置的话，所有没写 `ansi_backgrounds` 的外部主题会继承内置主题的背景。仓库内只有 3 个夹具主题写了该字段，不能代表外部主题。

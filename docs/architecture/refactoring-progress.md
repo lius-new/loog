@@ -113,7 +113,7 @@
 
 | # | 任务 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|
-| 5.1 | COMPAT 复核：逐组评估能否移除。扩展 ABI 组（`legacy-ui-mount`、`base-extension-world`、`preview-protocol-v1`）受 C3 约束，要同步 `loog-extensions`；本地存盘格式组（`local-*`、`unversioned-layout`）受 C2 约束，要确认没有用户持有旧格式。只出评估表，删除逐组等你同意 | 评估完成，等你回答 | | 评估表见 [compat-assessment.md](compat-assessment.md)：没有一项能仅凭代码证据删除，都取决于已发布扩展、用户旧文件或旧版本启动器；4 个 `native-*` 是未迁移的功能而非清债。可用仓库内证据查的只有 `manifest-engine-ranges`、`shared-ansi-theme-palette` |
+| 5.1 | COMPAT 复核：逐组评估能否移除。扩展 ABI 组（`legacy-ui-mount`、`base-extension-world`、`preview-protocol-v1`）受 C3 约束，要同步 `loog-extensions`；本地存盘格式组（`local-*`、`unversioned-layout`）受 C2 约束，要确认没有用户持有旧格式。只出评估表，删除逐组等你同意 | 评估完成，等你回答 | | 评估表见 [compat-assessment.md](compat-assessment.md)：没有一项能仅凭代码证据删除，都取决于已发布扩展、用户旧文件或旧版本启动器；4 个 `native-*` 是未迁移的功能而非清债。已用仓库内证据查证：`manifest-engine-ranges` 没有独立分支（只是区间语法的一种写法），`shared-ansi-theme-palette` 是必要语义，两者都不删，结果见文档末节 |
 | 5.2 | 参数过多的 16 个函数：跑一次只开 `too_many_arguments` 的 clippy 列出清单，把参数收成上下文结构体（只搬代码、不改行为） | 待办 | | 需要你同意跑这一次 clippy |
 | 5.3 | 脚本冗余：`scripts/baseline/cases.mjs` 的 `language-service` 陈旧条目（测试已不存在）及 `report.test.mjs` 里对应断言；再扫 `scripts/` 下无人引用的脚本 | 待办 | | 删除陈旧的 `language-service` 基准条目、对应测试断言与 README 两处；`scripts/` 下没有无人引用的脚本。baseline 脚本测试 33 个通过 |
 | 5.4 | 仓库临时物：`Cargo.toml` 的 `exclude` 里的 `.tmp/lgui`；`.cargo/config.toml.off`；git stash `local lgui patch Cargo.lock`；4 个旧分支（`backup-before-author-fix` 领先 main 22 个提交，其余各 1–2 个）；vendored 的 `vendor/tree-sitter/Cargo.toml.orig`（上游文件，倾向保留） | 待办 | | 删除前给你具体清单 |
