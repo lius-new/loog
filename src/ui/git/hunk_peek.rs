@@ -114,27 +114,11 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
         Some(Ok(Some(hunk))) => Some(hunk),
         _ => None,
     };
-    let message = match &peek.content {
-        None => Some("Loading change…".to_owned()),
-        Some(Err(error)) => Some(error.clone()),
-        Some(Ok(None)) => Some("This change is no longer in the file.".to_owned()),
-        Some(Ok(Some(_))) => None,
-    };
     let shown_rows = hunk.map_or(0, |hunk| hunk.rows.len().min(MAX_ROWS));
     let more = hunk.map_or(0, |hunk| hunk.rows.len().saturating_sub(MAX_ROWS));
     let body_rows = shown_rows.max(1) + usize::from(more > 0);
     let height = HEADER_H + body_rows as f32 * fonts::editor().line_h + 6.0;
-
-    let lines = hunk.map_or(peek.line..=peek.line, |hunk| hunk.lines.clone());
-    let line_top =
-        |line: usize| cx.rect.top + (line - 1) as f32 * fonts::editor().line_h - cx.scroll_y;
-    let below = line_top(*lines.end() + 1) + 2.0;
-    let top = if below + height <= cx.rect.bottom {
-        below
-    } else {
-        (line_top(*lines.start()) - height - 2.0).max(cx.rect.top + 2.0)
-    };
-    let card = UiRect::new(cx.code_left - 4.0, top, cx.code_right - 4.0, top + height);
+    let card = card_rect(peek, hunk, &cx, height);
 
     let mut root = theme::bordered(card, theme::c().surface, theme::c().border, 4.0, 1.0)
         .key(format!("hunk-peek-{}", pane.get()))
@@ -160,11 +144,62 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
         title,
         theme::mono(theme::c().text_dim, theme::SMALL),
     ));
-    let mut right = card.right - 6.0;
-    let button_top = card.top + (HEADER_H - BUTTON_H) / 2.0;
-    let mut icon_button = |icon: &'static str, name: &'static str| {
-        let rect = UiRect::new(right - BUTTON_H, button_top, right, button_top + BUTTON_H);
-        right = rect.left - 2.0;
+    let mut header = HeaderButtons {
+        pane,
+        right: card.right - 6.0,
+        top: card.top + (HEADER_H - BUTTON_H) / 2.0,
+    };
+    for button in header.navigation(&cx, &runs, run_index, state) {
+        root = root.child(button);
+    }
+    if let Some(hunk) = hunk {
+        for button in header.discard(hunk, state) {
+            root = root.child(button);
+        }
+    }
+    root = root.child(panel(
+        UiRect::new(
+            card.left,
+            card.top + HEADER_H - 1.0,
+            card.right,
+            card.top + HEADER_H,
+        ),
+        VisualStyle::filled(theme::c().border),
+    ));
+    root.child(peek_body(card, &peek.content, hunk, shown_rows, more))
+}
+
+/// Below the changed lines when it fits, else above them.
+fn card_rect(peek: &HunkPeek, hunk: Option<&Hunk>, cx: &PeekContext<'_>, height: f32) -> UiRect {
+    let lines = hunk.map_or(peek.line..=peek.line, |hunk| hunk.lines.clone());
+    let line_top =
+        |line: usize| cx.rect.top + (line - 1) as f32 * fonts::editor().line_h - cx.scroll_y;
+    let below = line_top(*lines.end() + 1) + 2.0;
+    let top = if below + height <= cx.rect.bottom {
+        below
+    } else {
+        (line_top(*lines.start()) - height - 2.0).max(cx.rect.top + 2.0)
+    };
+    UiRect::new(cx.code_left - 4.0, top, cx.code_right - 4.0, top + height)
+}
+
+/// The header's buttons, laid out from the right edge inward.
+struct HeaderButtons {
+    pane: PaneId,
+    right: f32,
+    top: f32,
+}
+
+impl HeaderButtons {
+    fn icon_button(&mut self, icon: &'static str, name: &'static str) -> Element {
+        let pane = self.pane;
+        let rect = UiRect::new(
+            self.right - BUTTON_H,
+            self.top,
+            self.right,
+            self.top + BUTTON_H,
+        );
+        self.right = rect.left - 2.0;
         panel(rect, VisualStyle::default().radius(3.0))
             .key(format!("hunk-peek-{}-{name}", pane.get()))
             .event_policy(EventPolicy::INTERACTIVE)
@@ -183,66 +218,81 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
                 )
                 .icon_style(IconStyle::new(theme::c().text_dim)),
             ))
-    };
-
-    let close_state = state.clone();
-    let close = icon_button("close", "Close").on_click(move || {
-        close_state.dispatch(Command::ClosePeek);
-    });
-    let mut header_buttons = vec![close];
-    for (icon, name, step) in [
-        ("arrow-down", "Next Change", 1isize),
-        ("arrow-up", "Previous Change", -1),
-    ] {
-        let nav_state = state.clone();
-        let target = run_index
-            .map(|index| (index as isize + step).rem_euclid(runs.len() as isize) as usize)
-            .and_then(|index| runs.get(index))
-            .map(|run| *run.start());
-        let path = cx.path.to_path_buf();
-        let root_path = cx.root.to_path_buf();
-        let relative = cx.relative.to_path_buf();
-        let (max_y, viewport_h) = (cx.max_y, cx.viewport_h);
-        header_buttons.push(icon_button(icon, name).on_click(move || {
-            let Some(line) = target else { return };
-            let y =
-                ((line - 1) as f32 * fonts::editor().line_h - viewport_h / 3.0).clamp(0.0, max_y);
-            nav_state.dispatch(Command::NavigatePeek {
-                pane,
-                path: path.clone(),
-                root: root_path.clone(),
-                relative: relative.clone(),
-                line,
-                y,
-            });
-        }));
-    }
-    for button in header_buttons {
-        root = root.child(button);
+            .into()
     }
 
-    if let Some(hunk) = hunk {
-        // Nothing stages from here; the commit takes what is ticked in the Changes
-        // list and in the full diff.
+    /// Close, then next and previous change.
+    fn navigation(
+        &mut self,
+        cx: &PeekContext<'_>,
+        runs: &[RangeInclusive<usize>],
+        run_index: Option<usize>,
+        state: &Binding,
+    ) -> Vec<Element> {
+        let pane = self.pane;
+        let close_state = state.clone();
+        let close = self.icon_button("close", "Close").on_click(move || {
+            close_state.dispatch(Command::ClosePeek);
+        });
+        let mut buttons = vec![close];
+        for (icon, name, step) in [
+            ("arrow-down", "Next Change", 1isize),
+            ("arrow-up", "Previous Change", -1),
+        ] {
+            let nav_state = state.clone();
+            let target = run_index
+                .map(|index| (index as isize + step).rem_euclid(runs.len() as isize) as usize)
+                .and_then(|index| runs.get(index))
+                .map(|run| *run.start());
+            let path = cx.path.to_path_buf();
+            let root_path = cx.root.to_path_buf();
+            let relative = cx.relative.to_path_buf();
+            let (max_y, viewport_h) = (cx.max_y, cx.viewport_h);
+            buttons.push(self.icon_button(icon, name).on_click(move || {
+                let Some(line) = target else { return };
+                let y = ((line - 1) as f32 * fonts::editor().line_h - viewport_h / 3.0)
+                    .clamp(0.0, max_y);
+                nav_state.dispatch(Command::NavigatePeek {
+                    pane,
+                    path: path.clone(),
+                    root: root_path.clone(),
+                    relative: relative.clone(),
+                    line,
+                    y,
+                });
+            }));
+        }
+        buttons
+    }
+
+    /// Nothing stages from here; the commit takes what is ticked in the Changes
+    /// list and in the full diff.
+    fn discard(&mut self, hunk: &Hunk, state: &Binding) -> Vec<Element> {
         let actions: &[(BlockAction, &'static str)] = if hunk.target == DiffTarget::HeadToIndex {
             &[]
         } else {
             &[(BlockAction::Discard, "Discard")]
         };
+        let mut buttons = Vec::new();
         for &(action, label) in actions.iter().rev() {
             let width = crate::ui::tabs::measure(label, theme::SMALL, 400) + 16.0;
-            let rect = UiRect::new(right - width, button_top, right, button_top + BUTTON_H);
-            right = rect.left - 4.0;
+            let rect = UiRect::new(
+                self.right - width,
+                self.top,
+                self.right,
+                self.top + BUTTON_H,
+            );
+            self.right = rect.left - 4.0;
             let mut style = theme::mono(theme::c().text, theme::SMALL);
             style.align = TextAlign::Center;
             let action_state = state.clone();
             let hunk = hunk.clone();
-            root = root.child(
+            buttons.push(
                 panel(
                     rect,
                     VisualStyle::filled(theme::c().active_line).radius(3.0),
                 )
-                .key(format!("hunk-peek-{}-{label}", pane.get()))
+                .key(format!("hunk-peek-{}-{label}", self.pane.get()))
                 .event_policy(EventPolicy::INTERACTIVE)
                 .cursor(CursorIcon::Pointer)
                 .semantics(Semantics::new(SemanticRole::Button).name(label))
@@ -264,21 +314,28 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
                             action,
                         });
                     }
-                }),
+                })
+                .into(),
             );
         }
+        buttons
     }
-    root = root.child(panel(
-        UiRect::new(
-            card.left,
-            card.top + HEADER_H - 1.0,
-            card.right,
-            card.top + HEADER_H,
-        ),
-        VisualStyle::filled(theme::c().border),
-    ));
+}
 
-    // Body: the removed and added lines.
+/// Body: the removed and added lines, or why there are none.
+fn peek_body(
+    card: UiRect,
+    content: &Option<Result<Option<Hunk>, String>>,
+    hunk: Option<&Hunk>,
+    shown_rows: usize,
+    more: usize,
+) -> Element {
+    let message = match content {
+        None => Some("Loading change…".to_owned()),
+        Some(Err(error)) => Some(error.clone()),
+        Some(Ok(None)) => Some("This change is no longer in the file.".to_owned()),
+        Some(Ok(Some(_))) => None,
+    };
     let body = UiRect::new(
         card.left + 1.0,
         card.top + HEADER_H,
@@ -332,7 +389,7 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
             ));
         }
     }
-    root.child(rows)
+    rows.into()
 }
 
 #[cfg(test)]

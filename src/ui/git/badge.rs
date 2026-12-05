@@ -186,13 +186,52 @@ pub fn status_leading(
     diff_loading: bool,
 ) -> Element {
     let git = store.get();
-    let palette = theme::c();
     let top = origin.1 + (height - CONTROL_H) / 2.0;
-    let mut x = origin.0;
     let mut children: Vec<Element> = Vec::new();
 
-    // Manage: Settings, Extensions, Keyboard Shortcuts, Command Palette.
-    let manage_rect = UiRect::new(x, top, x + MANAGE_W, top + CONTROL_H);
+    let manage_rect = UiRect::new(origin.0, top, origin.0 + MANAGE_W, top + CONTROL_H);
+    children.push(manage_control(manage_rect, manage));
+    let mut x = manage_rect.right + 4.0;
+
+    // The branch, dirty marked with `*`, and an operation in progress.
+    let picker_open = state.get().ui.branch_picker.is_some();
+    let branch_parts = branch_parts(&git);
+    let branch_width = parts_width(&branch_parts) + TEXT_MARGIN + 6.0;
+    let branch_rect = UiRect::new(x, top, x + branch_width, top + CONTROL_H);
+    let anchor_x = left + (branch_rect.left - origin.0);
+    let (picker_state, picker_store) = (state.clone(), store.clone());
+    children.push(control(
+        "statusbar.git.button",
+        branch_rect,
+        "Switch branch",
+        picker_open,
+        true,
+        branch_parts,
+        move || super::branch_picker::open(&picker_state, &picker_store, anchor_x),
+    ));
+    x = branch_rect.right;
+    x = sync_controls(&git, &state, x, top, &mut children);
+
+    // A Git operation in progress, else a diff being read. Reading blocks nothing, so it is
+    // shown without disabling the controls above.
+    let busy = match &git.operation {
+        Some(operation) => Some(operation.message.as_str()),
+        None => diff_loading.then_some("Loading diff…"),
+    };
+    if let Some(message) = busy {
+        x = busy_indicator(message, origin, height, x, &mut children);
+    }
+
+    let mut leading = group(UiRect::new(origin.0, origin.1, x, origin.1 + height));
+    for child in children {
+        leading = leading.child(child);
+    }
+    leading
+}
+
+/// Manage: Settings, Extensions, Keyboard Shortcuts, Command Palette.
+fn manage_control(manage_rect: UiRect, manage: Manage) -> Element {
+    let palette = theme::c();
     let mut manage_parts = vec![(
         (MANAGE_W - ICON) / 2.0,
         Part::Icon {
@@ -210,7 +249,7 @@ pub fn status_leading(
         ));
     }
     let press = manage.press.clone();
-    children.push(control(
+    control(
         "statusbar.manage.button",
         manage_rect,
         "Manage",
@@ -218,11 +257,12 @@ pub fn status_leading(
         true,
         manage_parts,
         move || press(),
-    ));
-    x = manage_rect.right + 4.0;
+    )
+}
 
-    // The branch, dirty marked with `*`, and an operation in progress.
-    let picker_open = state.get().ui.branch_picker.is_some();
+/// The branch button's icon and label, and the operation in progress.
+fn branch_parts(git: &crate::features::git::GitStoreSnapshot) -> Vec<(f32, Part)> {
+    let palette = theme::c();
     let mut branch_parts: Vec<(f32, Part)> = Vec::new();
     match git.active() {
         None => {
@@ -286,24 +326,20 @@ pub fn status_leading(
             }
         }
     }
-    let branch_width = parts_width(&branch_parts) + TEXT_MARGIN + 6.0;
-    let branch_rect = UiRect::new(x, top, x + branch_width, top + CONTROL_H);
-    let anchor_x = left + (branch_rect.left - origin.0);
-    let (picker_state, picker_store) = (state.clone(), store.clone());
-    children.push(control(
-        "statusbar.git.button",
-        branch_rect,
-        "Switch branch",
-        picker_open,
-        true,
-        branch_parts,
-        move || super::branch_picker::open(&picker_state, &picker_store, anchor_x),
-    ));
-    x = branch_rect.right;
+    branch_parts
+}
 
-    // Remote actions, only when there is something to move: pull and push carry their
-    // counts, publish stands in for both while the branch has no upstream. Fetch stays in
-    // Source Control.
+/// Remote actions, only when there is something to move: pull and push carry their
+/// counts, publish stands in for both while the branch has no upstream. Fetch stays in
+/// Source Control. Returns where the next control starts.
+fn sync_controls(
+    git: &crate::features::git::GitStoreSnapshot,
+    state: &Binding,
+    mut x: f32,
+    top: f32,
+    children: &mut Vec<Element>,
+) -> f32 {
+    let palette = theme::c();
     if let Some(repository) = git.active()
         && let Some(plan) = crate::features::git::actions::sync_plan(repository)
     {
@@ -374,43 +410,39 @@ pub fn status_leading(
             }));
         }
     }
+    x
+}
 
-    // A Git operation in progress, else a diff being read. Reading blocks nothing, so it is
-    // shown without disabling the controls above.
-    let busy = match &git.operation {
-        Some(operation) => Some(operation.message.as_str()),
-        None => diff_loading.then_some("Loading diff…"),
-    };
-    if let Some(message) = busy {
-        let style = theme::mono(palette.text_dim, theme::SMALL);
-        let middle = origin.1 + height / 2.0;
-        let spinner = UiRect::new(
-            x + 8.0,
-            middle - ICON / 2.0,
-            x + 8.0 + ICON,
-            middle + ICON / 2.0,
-        );
-        children.push(crate::ui::components::loading_indicator::render(
-            spinner,
-            palette.accent,
-            "statusbar-git-busy".into(),
-        ));
-        let text_left = spinner.right + ICON_GAP;
-        let width = measure(message, &style) + TEXT_MARGIN;
-        children.push(
-            lgui::prelude::text(
-                UiRect::new(text_left, origin.1, text_left + width, origin.1 + height),
-                message.to_owned(),
-                style,
-            )
-            .into(),
-        );
-        x = text_left + width;
-    }
-
-    let mut leading = group(UiRect::new(origin.0, origin.1, x, origin.1 + height));
-    for child in children {
-        leading = leading.child(child);
-    }
-    leading
+fn busy_indicator(
+    message: &str,
+    origin: (f32, f32),
+    height: f32,
+    x: f32,
+    children: &mut Vec<Element>,
+) -> f32 {
+    let palette = theme::c();
+    let style = theme::mono(palette.text_dim, theme::SMALL);
+    let middle = origin.1 + height / 2.0;
+    let spinner = UiRect::new(
+        x + 8.0,
+        middle - ICON / 2.0,
+        x + 8.0 + ICON,
+        middle + ICON / 2.0,
+    );
+    children.push(crate::ui::components::loading_indicator::render(
+        spinner,
+        palette.accent,
+        "statusbar-git-busy".into(),
+    ));
+    let text_left = spinner.right + ICON_GAP;
+    let width = measure(message, &style) + TEXT_MARGIN;
+    children.push(
+        lgui::prelude::text(
+            UiRect::new(text_left, origin.1, text_left + width, origin.1 + height),
+            message.to_owned(),
+            style,
+        )
+        .into(),
+    );
+    text_left + width
 }
