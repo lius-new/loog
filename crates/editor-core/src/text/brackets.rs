@@ -57,20 +57,7 @@ pub(super) fn index(text: &str, language: &str) -> Vec<(usize, usize)> {
             continue;
         }
         if c == b'\'' && language == "rust" {
-            let start = i + 1;
-            let end = if n == b'\\' {
-                bytes[start + 1..]
-                    .iter()
-                    .take(12)
-                    .position(|&b| b == b'\'')
-                    .map(|p| start + 1 + p)
-            } else {
-                text.get(start..)
-                    .and_then(|s| s.chars().next())
-                    .map(|c| start + c.len_utf8())
-                    .filter(|&end| bytes.get(end) == Some(&b'\''))
-            };
-            if let Some(end) = end {
+            if let Some(end) = rust_char_literal_end(text, i, n) {
                 i = end + 1;
                 continue;
             }
@@ -101,6 +88,25 @@ pub(super) fn index(text: &str, language: &str) -> Vec<(usize, usize)> {
     }
     pairs.sort_unstable();
     pairs
+}
+
+/// The closing quote of a Rust character literal opening at `quote`, so `'('` is not a bracket.
+/// `next` is the byte after the opening quote. Lifetimes (`'a`) have no closing quote.
+fn rust_char_literal_end(text: &str, quote: usize, next: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let start = quote + 1;
+    if next == b'\\' {
+        bytes[start + 1..]
+            .iter()
+            .take(12)
+            .position(|&b| b == b'\'')
+            .map(|p| start + 1 + p)
+    } else {
+        text.get(start..)
+            .and_then(|s| s.chars().next())
+            .map(|c| start + c.len_utf8())
+            .filter(|&end| bytes.get(end) == Some(&b'\''))
+    }
 }
 
 #[cfg(test)]

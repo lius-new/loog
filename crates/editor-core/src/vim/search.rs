@@ -15,109 +15,11 @@ pub fn compile(pattern: &str, ignore_case: bool, smart_case: bool) -> Result<Reg
     while let Some(c) = chars.next() {
         match c {
             '\\' => {
-                let Some(next) = chars.next() else {
-                    out.push_str("\\\\");
+                if !translate_escape(&mut chars, &mut out, &mut case)? {
                     break;
-                };
-                match next {
-                    '<' | '>' => out.push_str("\\b"),
-                    '(' => out.push('('),
-                    ')' => out.push(')'),
-                    '|' => out.push('|'),
-                    '+' => out.push('+'),
-                    '?' | '=' => out.push('?'),
-                    '{' => {
-                        let lazy = chars.peek() == Some(&'-');
-                        if lazy {
-                            chars.next();
-                        }
-                        let mut bounds = String::new();
-                        for c in chars.by_ref() {
-                            if c == '}' {
-                                break;
-                            }
-                            if c != '\\' {
-                                bounds.push(c);
-                            }
-                        }
-                        if bounds.is_empty() {
-                            out.push('*');
-                        } else {
-                            if bounds.starts_with(',') {
-                                bounds.insert(0, '0');
-                            }
-                            out.push('{');
-                            out.push_str(&bounds);
-                            out.push('}');
-                        }
-                        if lazy {
-                            out.push('?');
-                        }
-                    }
-                    'c' => case = Some(true),
-                    'C' => case = Some(false),
-                    'n' => out.push_str("\\n"),
-                    't' => out.push_str("\\t"),
-                    'r' => out.push_str("\\r"),
-                    'e' => out.push_str("\\x1b"),
-                    's' | 'S' | 'd' | 'D' | 'w' | 'W' => {
-                        out.push('\\');
-                        out.push(next);
-                    }
-                    'a' => out.push_str("[A-Za-z]"),
-                    'A' => out.push_str("[^A-Za-z]"),
-                    'l' => out.push_str("[a-z]"),
-                    'L' => out.push_str("[^a-z]"),
-                    'u' => out.push_str("[A-Z]"),
-                    'U' => out.push_str("[^A-Z]"),
-                    'x' => out.push_str("[0-9A-Fa-f]"),
-                    'X' => out.push_str("[^0-9A-Fa-f]"),
-                    'h' => out.push_str("[A-Za-z_]"),
-                    'H' => out.push_str("[^A-Za-z_]"),
-                    '1'..='9' => {
-                        return Err(format!("E486: Back references are not supported: \\{next}"));
-                    }
-                    other => out.push_str(&regex::escape(&other.to_string())),
                 }
             }
-            '[' => {
-                // Copy a collection through its closing bracket.
-                let mut class = String::from("[");
-                let mut closed = false;
-                if chars.peek() == Some(&'^') {
-                    class.push(chars.next().unwrap());
-                }
-                if chars.peek() == Some(&']') {
-                    chars.next();
-                    class.push_str("\\]");
-                }
-                while let Some(c) = chars.next() {
-                    match c {
-                        ']' => {
-                            closed = true;
-                            break;
-                        }
-                        '\\' => {
-                            if let Some(escaped) = chars.next() {
-                                match escaped {
-                                    'n' => class.push_str("\\n"),
-                                    't' => class.push_str("\\t"),
-                                    other => class.push_str(&regex::escape(&other.to_string())),
-                                }
-                            }
-                        }
-                        '[' => class.push_str("\\["),
-                        other => class.push(other),
-                    }
-                }
-                if closed {
-                    class.push(']');
-                    out.push_str(&class);
-                } else {
-                    out.push_str("\\[");
-                    out.push_str(&regex::escape(&class[1..]));
-                }
-            }
+            '[' => copy_collection(&mut chars, &mut out),
             '.' | '*' | '^' | '$' => out.push(c),
             '~' => out.push('~'),
             other => out.push_str(&regex::escape(&other.to_string())),
@@ -130,6 +32,121 @@ pub fn compile(pattern: &str, ignore_case: bool, smart_case: bool) -> Result<Reg
         .multi_line(true)
         .build()
         .map_err(|error| format!("E383: Invalid search pattern: {pattern} ({error})"))
+}
+
+type Pattern<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// Translates the escape after a backslash. Returns `false` when the pattern ends there.
+fn translate_escape(
+    chars: &mut Pattern<'_>,
+    out: &mut String,
+    case: &mut Option<bool>,
+) -> Result<bool, String> {
+    let Some(next) = chars.next() else {
+        out.push_str("\\\\");
+        return Ok(false);
+    };
+    match next {
+        '<' | '>' => out.push_str("\\b"),
+        '(' => out.push('('),
+        ')' => out.push(')'),
+        '|' => out.push('|'),
+        '+' => out.push('+'),
+        '?' | '=' => out.push('?'),
+        '{' => {
+            let lazy = chars.peek() == Some(&'-');
+            if lazy {
+                chars.next();
+            }
+            let mut bounds = String::new();
+            for c in chars.by_ref() {
+                if c == '}' {
+                    break;
+                }
+                if c != '\\' {
+                    bounds.push(c);
+                }
+            }
+            if bounds.is_empty() {
+                out.push('*');
+            } else {
+                if bounds.starts_with(',') {
+                    bounds.insert(0, '0');
+                }
+                out.push('{');
+                out.push_str(&bounds);
+                out.push('}');
+            }
+            if lazy {
+                out.push('?');
+            }
+        }
+        'c' => *case = Some(true),
+        'C' => *case = Some(false),
+        'n' => out.push_str("\\n"),
+        't' => out.push_str("\\t"),
+        'r' => out.push_str("\\r"),
+        'e' => out.push_str("\\x1b"),
+        's' | 'S' | 'd' | 'D' | 'w' | 'W' => {
+            out.push('\\');
+            out.push(next);
+        }
+        'a' => out.push_str("[A-Za-z]"),
+        'A' => out.push_str("[^A-Za-z]"),
+        'l' => out.push_str("[a-z]"),
+        'L' => out.push_str("[^a-z]"),
+        'u' => out.push_str("[A-Z]"),
+        'U' => out.push_str("[^A-Z]"),
+        'x' => out.push_str("[0-9A-Fa-f]"),
+        'X' => out.push_str("[^0-9A-Fa-f]"),
+        'h' => out.push_str("[A-Za-z_]"),
+        'H' => out.push_str("[^A-Za-z_]"),
+        '1'..='9' => {
+            return Err(format!("E486: Back references are not supported: \\{next}"));
+        }
+        other => out.push_str(&regex::escape(&other.to_string())),
+    }
+    Ok(true)
+}
+
+/// Copies a `[...]` collection through its closing bracket, or escapes the bracket when unclosed.
+fn copy_collection(chars: &mut Pattern<'_>, out: &mut String) {
+    // Copy a collection through its closing bracket.
+    let mut class = String::from("[");
+    let mut closed = false;
+    if chars.peek() == Some(&'^') {
+        class.push(chars.next().unwrap());
+    }
+    if chars.peek() == Some(&']') {
+        chars.next();
+        class.push_str("\\]");
+    }
+    while let Some(c) = chars.next() {
+        match c {
+            ']' => {
+                closed = true;
+                break;
+            }
+            '\\' => {
+                if let Some(escaped) = chars.next() {
+                    match escaped {
+                        'n' => class.push_str("\\n"),
+                        't' => class.push_str("\\t"),
+                        other => class.push_str(&regex::escape(&other.to_string())),
+                    }
+                }
+            }
+            '[' => class.push_str("\\["),
+            other => class.push(other),
+        }
+    }
+    if closed {
+        class.push(']');
+        out.push_str(&class);
+    } else {
+        out.push_str("\\[");
+        out.push_str(&regex::escape(&class[1..]));
+    }
 }
 
 /// A match found by `find`, and whether the search wrapped around.
