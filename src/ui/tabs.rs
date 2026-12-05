@@ -15,7 +15,7 @@ use crate::domain::identity::ViewId;
 use crate::domain::pane_layout::{Direction, PaneId};
 use crate::domain::workspace::AppPage;
 use crate::ui::chrome::tab_state::TabDrop;
-use crate::ui::chrome::tabs_binding::{Binding, Command, Frame};
+use crate::ui::chrome::tabs_binding::{Binding, Command, Frame, Pending};
 use crate::ui::components::{tab_motion, tab_tooltip};
 use crate::ui::tab_layout::{self, TabLayoutInput, TabLayoutResult};
 use crate::ui::theme;
@@ -767,117 +767,54 @@ pub(crate) fn render_dragged_tab(app: &Frame<'_>, pointer_x: Signal<f32>) -> Opt
     )
 }
 
-pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusHandle) -> Element {
-    let snapshot = state.snapshot();
-    let s = snapshot.frame();
-    let active = pane_active(&s, pane);
-    let labels = s.workspace.tab_labels(pane);
+/// What every tab of one strip needs to be drawn, so each tab is built alone.
+struct Strip<'a, 'f> {
+    s: &'a Frame<'f>,
+    pane: PaneId,
+    rect: UiRect,
+    state: &'a Binding,
+    editor_focus: &'a UiFocusHandle,
+    layout: &'a TabLayoutResult,
+    active: Option<ViewId>,
+    /// The tab of this strip being dragged out of it, drawn on the window overlay.
+    floating_source: bool,
+    source_index: Option<usize>,
+    tab_cursor: CursorIcon,
+}
 
-    let mut bar = panel(rect, VisualStyle::filled(theme::c().sidebar))
-        .key(format!("tab-strip-{}", pane.get()));
-    let layout = tab_layout(rect, &s, pane, false);
-    let tab_viewport = UiRect::new(
-        rect.left,
-        rect.top,
-        rect.left + layout.viewport_width,
-        rect.bottom,
-    );
-    let mut tab_layer = clip(tab_viewport, -layout.scroll_x, 0.0);
+/// The tabs the drag moves aside, with how far each moves.
+type Shift = Option<(std::ops::Range<usize>, f32)>;
 
-    if layout.max_scroll_x > 0.0 {
-        let wheel_state = state.clone();
-        let max_scroll_x = layout.max_scroll_x;
-        bar = bar.on_wheel(move |cx, delta| {
-            let primary_delta = if delta.x.abs() > delta.y.abs() {
-                delta.x
-            } else {
-                delta.y
-            };
-            let step = match delta.unit {
-                WheelUnit::Lines => primary_delta * 48.0,
-                WheelUnit::Pixels => primary_delta,
-            };
-            wheel_state.run(Command::Wheel(pane, step, max_scroll_x));
-            cx.stop_propagation();
-        });
-    }
-
-    let mut active_rect = None;
-    // A pane with nothing open shows the welcome page alone, with no tab of its own.
-    // Tabs fill the strip vertically and meet without gaps or outer padding.
-    // Only tabs near the viewport become elements. The drag source is kept
-    // even when edge auto-scroll moves it away so its keyed element survives
-    // until the gesture ends.
-    let open_files = pane_items(&s, pane);
-    let drag = s.editor.tabs.tab_drag.as_ref();
-    let active_drag = drag.filter(|drag| drag.active);
-    let floating_source = active_drag.filter(|drag| drag.floating && drag.pane == pane);
-    let tab_cursor = if active_drag.is_some_and(|drag| !drag.floating) {
-        CursorIcon::Move
-    } else {
-        CursorIcon::Pointer
-    };
-    let source_index = drag
-        .filter(|drag| drag.pane == pane)
-        .and_then(|drag| open_files.iter().position(|id| *id == drag.source));
-    let shift = floating_source.zip(source_index).and_then(|(drag, index)| {
-        let width = layout.items.get(index)?.width + TAB_GAP;
-        let target = drag.target_index.min(open_files.len().saturating_sub(1));
-        if target < index {
-            Some((target..index, width))
-        } else {
-            Some((index + 1..target + 1, -width))
-        }
-    });
-    let visible = tab_layout::visible_range(
-        &layout.items,
-        layout.scroll_x,
-        layout.viewport_width,
-        RENDER_OVERSCAN,
-    );
-    let shifted_into_view = shift.iter().flat_map(|(indices, offset)| {
-        let visible = visible.clone();
-        tab_layout::visible_range(
-            &layout.items,
-            layout.scroll_x - offset,
-            layout.viewport_width,
-            RENDER_OVERSCAN,
-        )
-        .filter(move |index| indices.contains(index) && !visible.contains(index))
-    });
-    let pressed_outside_view = source_index.filter(|index| !visible.contains(index));
-    let scroll_x = layout.scroll_x;
-    for index in visible
-        .clone()
-        .chain(shifted_into_view)
-        .chain(pressed_outside_view)
-    {
-        let Some(&id) = open_files.get(index) else {
-            continue;
-        };
-        let Some(m) = s.workspace.view_meta(id) else {
-            continue;
-        };
-        let Some(layout_item) = layout.items.get(index) else {
-            continue;
-        };
-        let tab_w = layout_item.width;
+impl Strip<'_, '_> {
+    /// One tab as a layer child, and its pill when it is the active tab.
+    fn tab(
+        &self,
+        index: usize,
+        id: ViewId,
+        labels: &HashMap<ViewId, String>,
+        shift: &Shift,
+    ) -> Option<(Element, Option<UiRect>)> {
+        let (s, pane, rect, state, editor_focus) =
+            (self.s, self.pane, self.rect, self.state, self.editor_focus);
+        let m = s.workspace.view_meta(id)?;
+        let layout_item = self.layout.items.get(index)?;
+        let scroll_x = self.layout.scroll_x;
         let x = rect.left + layout_item.left;
-
         let pill = UiRect::new(
             x,
             rect.top + PILL_INSET,
-            x + tab_w,
+            x + layout_item.width,
             rect.bottom - PILL_INSET,
         );
         let st = state.clone();
         let focus = editor_focus.clone();
         // The active tab uses a neutral background and an accent bottom edge.
-        let lifted = source_index == Some(index) && floating_source.is_some();
+        let lifted = self.source_index == Some(index) && self.floating_source;
+        let mut active_pill = None;
         let style = if lifted {
             VisualStyle::default()
-        } else if Some(id) == active {
-            active_rect = Some(pill);
+        } else if Some(id) == self.active {
+            active_pill = Some(pill);
             active_tab_style()
         } else {
             VisualStyle::default().radius(2.0)
@@ -889,7 +826,7 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
                 focus: false,
                 ..EventPolicy::INTERACTIVE
             })
-            .cursor(tab_cursor)
+            .cursor(self.tab_cursor)
             .on_pointer_down_with_button(move |cx, pointer, button| {
                 match button {
                     PointerButton::Left => {
@@ -919,148 +856,158 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
             // visuals have moved to the window overlay or it scrolls out.
             // Pointer drag events invalidate its paint bounds, so keep them empty.
             let no_paint = UiRect::new(pill.left, pill.top, pill.left, pill.top);
-            tab_layer = tab_layer.child(
-                tab_motion::slide(pill, scroll_x, None)
-                    .key(motion_key)
-                    .child(tab_el.paint_bounds(no_paint)),
-            );
-            continue;
+            let slide = tab_motion::slide(pill, scroll_x, None)
+                .key(motion_key)
+                .child(tab_el.paint_bounds(no_paint));
+            return Some((slide, None));
         }
 
         let visual_key = format!("{}-{id:?}", pane.get());
-        let face = TabFace::new(&s, pane, id, m, labels.get(&id), Some(id) == active);
+        let face = TabFace::new(s, pane, id, m, labels.get(&id), Some(id) == self.active);
         tab_el = face.render(tab_el, pill, &visual_key);
 
         // The close slot is always reserved by the layout, but the control is
         // only painted and hit-testable for the active or hovered tab.
-        if Some(id) == active || s.editor.tabs.tab_hovered == Some((pane, id)) {
-            let st = state.clone();
-            let focus = editor_focus.clone();
-            tab_el = tab_el.child(
-                tab_panel(
-                    tab_close_id(pane, id),
-                    tab_close_bounds(pill),
-                    VisualStyle::default(),
-                )
-                .event_policy(EventPolicy::INTERACTIVE)
-                .on_pointer_down_with_button(move |cx, _pointer, button| {
-                    if button == PointerButton::Left {
-                        cx.stop_propagation();
-                    }
-                })
-                .on_click(move || {
-                    st.run(Command::Close(pane, id));
-                    focus.focus();
-                })
-                .child(tab_close_icon(pill, &visual_key)),
-            );
+        if Some(id) == self.active || s.editor.tabs.tab_hovered == Some((pane, id)) {
+            tab_el = tab_el.child(self.close_button(id, pill, &visual_key));
         }
 
         // Tabs are divided by a 1px edge on their right side, snapped to
         // physical pixels so fractional tab widths never blur it.
         let separator = tab_right_edge(pill);
-        let offset = floating_source.map(|_| {
+        let offset = self.floating_source.then(|| {
             shift
                 .as_ref()
                 .filter(|(indices, _)| indices.contains(&index))
                 .map_or(0.0, |(_, offset)| *offset)
         });
-        tab_layer = tab_layer.child(
-            tab_motion::slide(pill, scroll_x, offset)
-                .key(motion_key)
-                .child(tab_el)
-                .child(separator),
-        );
+        let slide = tab_motion::slide(pill, scroll_x, offset)
+            .key(motion_key)
+            .child(tab_el)
+            .child(separator);
+        Some((slide, active_pill))
     }
 
-    // The target tab reserves its icon slot immediately; only that icon changes
-    // after 300 ms. The old document remains the active central surface.
-    if let Some(pending) = s.editor.pending_file.as_ref().filter(|p| p.pane == pane)
-        && let Some(item) = layout.items.get(open_files.len())
-    {
-        let pill = UiRect::new(
-            rect.left + item.left,
-            rect.top + PILL_INSET,
-            rect.left + item.right,
-            rect.bottom - PILL_INSET,
-        );
-        let meta = FileMeta::from_path(pending.path.clone());
-        let badge_left = pill.left + PAD;
-        let badge_top = pill.top + (pill.height() - BADGE_ICON) / 2.0;
-        let badge_rect = UiRect::new(
-            badge_left,
-            badge_top,
-            badge_left + BADGE_ICON,
-            badge_top + BADGE_ICON,
-        );
-        let badge = if pending.indicator {
-            crate::ui::components::loading_indicator::render(
-                badge_rect,
-                theme::c().text_muted,
-                format!("tabs.loading.{}-{}", pane.get(), pending.generation),
-            )
-        } else {
-            icon(
-                UiId::owned(format!("tabs.pending.{}", pane.get())),
-                crate::ui::file_icons::icon_for_file(&meta.name),
-                badge_rect,
-                theme::c().text_muted,
-            )
-        };
-        let name = ellipsize_sans(
-            &meta.name,
-            (pill.width() - PAD * 2.0 - BADGE_ICON - GAP * 2.0 - CLOSE_ICON).max(0.0),
-            theme::UI_SIZE,
-            400,
-        );
-        let cancel_state = state.clone();
-        let generation = pending.generation;
-        tab_layer = tab_layer.child(
-            panel(pill, VisualStyle::default().radius(2.0))
-                .key(format!("loading-tab-{}", pane.get()))
-                .child(badge)
-                .child(text(
-                    UiRect::new(
-                        pill.left + PAD + BADGE_ICON + GAP,
-                        pill.top,
-                        pill.right - PAD - CLOSE_ICON - GAP,
-                        pill.bottom,
-                    ),
-                    name,
-                    theme::sans(theme::c().text_muted, theme::UI_SIZE),
-                ))
-                .child(
-                    panel(
-                        UiRect::new(
-                            pill.right - PAD - CLOSE_ICON,
-                            pill.top,
-                            pill.right - PAD,
-                            pill.bottom,
-                        ),
-                        VisualStyle::default(),
-                    )
-                    .event_policy(EventPolicy::INTERACTIVE)
-                    .on_click(move || {
-                        cancel_state.run(Command::CancelPending(generation));
-                    })
-                    .child(icon(
-                        UiId::owned(format!("tabs.pending.close.{}", pane.get())),
-                        "close",
-                        UiRect::new(
-                            pill.right - PAD - CLOSE_ICON,
-                            pill.top + (pill.height() - CLOSE_ICON) / 2.0,
-                            pill.right - PAD,
-                            pill.top + (pill.height() + CLOSE_ICON) / 2.0,
-                        ),
-                        theme::c().text_dim,
-                    )),
+    fn close_button(&self, id: ViewId, pill: UiRect, visual_key: &str) -> Element {
+        let pane = self.pane;
+        let st = self.state.clone();
+        let focus = self.editor_focus.clone();
+        tab_panel(
+            tab_close_id(pane, id),
+            tab_close_bounds(pill),
+            VisualStyle::default(),
+        )
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |cx, _pointer, button| {
+            if button == PointerButton::Left {
+                cx.stop_propagation();
+            }
+        })
+        .on_click(move || {
+            st.run(Command::Close(pane, id));
+            focus.focus();
+        })
+        .child(tab_close_icon(pill, visual_key))
+    }
+}
+
+/// The target tab reserves its icon slot immediately; only that icon changes
+/// after 300 ms. The old document remains the active central surface.
+fn loading_tab(
+    pane: PaneId,
+    rect: UiRect,
+    item: &tab_layout::TabLayoutItem,
+    pending: &Pending,
+    state: &Binding,
+) -> Element {
+    let pill = UiRect::new(
+        rect.left + item.left,
+        rect.top + PILL_INSET,
+        rect.left + item.right,
+        rect.bottom - PILL_INSET,
+    );
+    let meta = FileMeta::from_path(pending.path.clone());
+    let badge_left = pill.left + PAD;
+    let badge_top = pill.top + (pill.height() - BADGE_ICON) / 2.0;
+    let badge_rect = UiRect::new(
+        badge_left,
+        badge_top,
+        badge_left + BADGE_ICON,
+        badge_top + BADGE_ICON,
+    );
+    let badge = if pending.indicator {
+        crate::ui::components::loading_indicator::render(
+            badge_rect,
+            theme::c().text_muted,
+            format!("tabs.loading.{}-{}", pane.get(), pending.generation),
+        )
+    } else {
+        icon(
+            UiId::owned(format!("tabs.pending.{}", pane.get())),
+            crate::ui::file_icons::icon_for_file(&meta.name),
+            badge_rect,
+            theme::c().text_muted,
+        )
+    };
+    let name = ellipsize_sans(
+        &meta.name,
+        (pill.width() - PAD * 2.0 - BADGE_ICON - GAP * 2.0 - CLOSE_ICON).max(0.0),
+        theme::UI_SIZE,
+        400,
+    );
+    let cancel_state = state.clone();
+    let generation = pending.generation;
+    panel(pill, VisualStyle::default().radius(2.0))
+        .key(format!("loading-tab-{}", pane.get()))
+        .child(badge)
+        .child(text(
+            UiRect::new(
+                pill.left + PAD + BADGE_ICON + GAP,
+                pill.top,
+                pill.right - PAD - CLOSE_ICON - GAP,
+                pill.bottom,
+            ),
+            name,
+            theme::sans(theme::c().text_muted, theme::UI_SIZE),
+        ))
+        .child(
+            panel(
+                UiRect::new(
+                    pill.right - PAD - CLOSE_ICON,
+                    pill.top,
+                    pill.right - PAD,
+                    pill.bottom,
                 ),
-        );
-    }
-    bar = bar.child(tab_layer);
+                VisualStyle::default(),
+            )
+            .event_policy(EventPolicy::INTERACTIVE)
+            .on_click(move || {
+                cancel_state.run(Command::CancelPending(generation));
+            })
+            .child(icon(
+                UiId::owned(format!("tabs.pending.close.{}", pane.get())),
+                "close",
+                UiRect::new(
+                    pill.right - PAD - CLOSE_ICON,
+                    pill.top + (pill.height() - CLOSE_ICON) / 2.0,
+                    pill.right - PAD,
+                    pill.top + (pill.height() + CLOSE_ICON) / 2.0,
+                ),
+                theme::c().text_dim,
+            )),
+        )
+}
 
-    // Tab drags outside their source strip and files from the drawer use the
-    // insertion marker when the drop target is a tab strip.
+/// Where the insertion marker sits, in strip content coordinates. Tab drags
+/// outside their source strip and files from the drawer use it when the drop
+/// target is a tab strip.
+fn insertion_x(
+    s: &Frame<'_>,
+    pane: PaneId,
+    layout: &TabLayoutResult,
+    source_index: Option<usize>,
+) -> Option<f32> {
+    let active_drag = s.editor.tabs.tab_drag.as_ref().filter(|drag| drag.active);
     let file_drop = s
         .editor
         .tabs
@@ -1068,7 +1015,7 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
         .as_ref()
         .filter(|drag| drag.active)
         .and_then(|drag| drag.drop);
-    let marker = active_drag
+    active_drag
         .filter(|drag| !drag.floating)
         .map(|drag| (Some(drag), drag.drop))
         .or(file_drop.map(|drop| (None, Some(drop))))
@@ -1090,8 +1037,185 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
                 |item| item.left,
             )),
             _ => None,
-        });
-    if let Some(content_x) = marker {
+        })
+}
+
+/// Fades the strip's edges where tabs are scrolled out of sight.
+fn edge_fades(
+    mut bar: Element,
+    rect: UiRect,
+    viewport: UiRect,
+    layout: &TabLayoutResult,
+) -> Element {
+    const FADE_ALPHA: [u8; 4] = [210, 150, 90, 35];
+    let strip_w = FADE_W / FADE_ALPHA.len() as f32;
+    if layout.scroll_x > 0.0 {
+        for (index, alpha) in FADE_ALPHA.into_iter().enumerate() {
+            let left = viewport.left + index as f32 * strip_w;
+            bar = bar.child(panel(
+                UiRect::new(left, rect.top, left + strip_w, rect.bottom),
+                VisualStyle::filled(theme::c().sidebar).alpha(alpha),
+            ));
+        }
+    }
+    if layout.scroll_x < layout.max_scroll_x {
+        for (index, alpha) in FADE_ALPHA.into_iter().enumerate() {
+            let right = viewport.right - index as f32 * strip_w;
+            bar = bar.child(panel(
+                UiRect::new(right - strip_w, rect.top, right, rect.bottom),
+                VisualStyle::filled(theme::c().sidebar).alpha(alpha),
+            ));
+        }
+    }
+    bar
+}
+
+/// The tabs a floating drag moves aside, and by how much, to open a gap.
+fn drag_shift(
+    floating_source: Option<&crate::ui::chrome::tab_state::TabDragState>,
+    source_index: Option<usize>,
+    layout: &TabLayoutResult,
+    open: usize,
+) -> Shift {
+    let (drag, index) = floating_source.zip(source_index)?;
+    let width = layout.items.get(index)?.width + TAB_GAP;
+    let target = drag.target_index.min(open.saturating_sub(1));
+    if target < index {
+        Some((target..index, width))
+    } else {
+        Some((index + 1..target + 1, -width))
+    }
+}
+
+/// Decoration only: a hit-testable clip over the whole viewport would sit in
+/// front of the tabs and hide their cursor.
+fn active_edge_layer(viewport: UiRect, scroll_x: f32, active: UiRect) -> Element {
+    Element::new(move |cx| {
+        UiElement::clip(cx.id, viewport, -scroll_x, 0.0)
+            .hit_rect(UiRect::default())
+            .children(cx.children)
+    })
+    .child(selected_tab_edge(active))
+}
+
+fn scroll_on_wheel(bar: Element, state: &Binding, pane: PaneId, max_scroll_x: f32) -> Element {
+    let wheel_state = state.clone();
+    bar.on_wheel(move |cx, delta| {
+        let primary_delta = if delta.x.abs() > delta.y.abs() {
+            delta.x
+        } else {
+            delta.y
+        };
+        let step = match delta.unit {
+            WheelUnit::Lines => primary_delta * 48.0,
+            WheelUnit::Pixels => primary_delta,
+        };
+        wheel_state.run(Command::Wheel(pane, step, max_scroll_x));
+        cx.stop_propagation();
+    })
+}
+
+/// The tabs near the viewport, those a drag moves into it, and the pressed one.
+fn rendered_tabs(
+    layout: &TabLayoutResult,
+    shift: &Shift,
+    source_index: Option<usize>,
+) -> Vec<usize> {
+    let visible = tab_layout::visible_range(
+        &layout.items,
+        layout.scroll_x,
+        layout.viewport_width,
+        RENDER_OVERSCAN,
+    );
+    let shifted_into_view = shift.iter().flat_map(|(indices, offset)| {
+        let visible = visible.clone();
+        tab_layout::visible_range(
+            &layout.items,
+            layout.scroll_x - offset,
+            layout.viewport_width,
+            RENDER_OVERSCAN,
+        )
+        .filter(move |index| indices.contains(index) && !visible.contains(index))
+    });
+    let pressed_outside_view = source_index.filter(|index| !visible.contains(index));
+    visible
+        .clone()
+        .chain(shifted_into_view)
+        .chain(pressed_outside_view)
+        .collect()
+}
+
+pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusHandle) -> Element {
+    let snapshot = state.snapshot();
+    let s = snapshot.frame();
+    let active = pane_active(&s, pane);
+    let labels = s.workspace.tab_labels(pane);
+
+    let mut bar = panel(rect, VisualStyle::filled(theme::c().sidebar))
+        .key(format!("tab-strip-{}", pane.get()));
+    let layout = tab_layout(rect, &s, pane, false);
+    let tab_viewport = UiRect::new(
+        rect.left,
+        rect.top,
+        rect.left + layout.viewport_width,
+        rect.bottom,
+    );
+    let mut tab_layer = clip(tab_viewport, -layout.scroll_x, 0.0);
+
+    if layout.max_scroll_x > 0.0 {
+        bar = scroll_on_wheel(bar, &state, pane, layout.max_scroll_x);
+    }
+
+    // A pane with nothing open shows the welcome page alone, with no tab of its own.
+    // Tabs fill the strip vertically and meet without gaps or outer padding.
+    // Only tabs near the viewport become elements. The drag source is kept
+    // even when edge auto-scroll moves it away so its keyed element survives
+    // until the gesture ends.
+    let open_files = pane_items(&s, pane);
+    let drag = s.editor.tabs.tab_drag.as_ref();
+    let active_drag = drag.filter(|drag| drag.active);
+    let floating_source = active_drag.filter(|drag| drag.floating && drag.pane == pane);
+    let tab_cursor = if active_drag.is_some_and(|drag| !drag.floating) {
+        CursorIcon::Move
+    } else {
+        CursorIcon::Pointer
+    };
+    let source_index = drag
+        .filter(|drag| drag.pane == pane)
+        .and_then(|drag| open_files.iter().position(|id| *id == drag.source));
+    let shift = drag_shift(floating_source, source_index, &layout, open_files.len());
+    let rendered = rendered_tabs(&layout, &shift, source_index);
+    let strip = Strip {
+        s: &s,
+        pane,
+        rect,
+        state: &state,
+        editor_focus: &editor_focus,
+        layout: &layout,
+        active,
+        floating_source: floating_source.is_some(),
+        source_index,
+        tab_cursor,
+    };
+    let mut active_rect = None;
+    for index in rendered {
+        let Some(&id) = open_files.get(index) else {
+            continue;
+        };
+        if let Some((tab, pill)) = strip.tab(index, id, &labels, &shift) {
+            tab_layer = tab_layer.child(tab);
+            active_rect = pill.or(active_rect);
+        }
+    }
+
+    if let Some(pending) = s.editor.pending_file.as_ref().filter(|p| p.pane == pane)
+        && let Some(item) = layout.items.get(open_files.len())
+    {
+        tab_layer = tab_layer.child(loading_tab(pane, rect, item, pending, &state));
+    }
+    bar = bar.child(tab_layer);
+
+    if let Some(content_x) = insertion_x(&s, pane, &layout, source_index) {
         let screen_x = rect.left + content_x - layout.scroll_x;
         if screen_x >= tab_viewport.left && screen_x <= tab_viewport.right {
             bar = bar.child(panel(
@@ -1105,43 +1229,12 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
             ));
         }
     }
-
-    const FADE_ALPHA: [u8; 4] = [210, 150, 90, 35];
-    if layout.scroll_x > 0.0 {
-        let strip_w = FADE_W / FADE_ALPHA.len() as f32;
-        for (index, alpha) in FADE_ALPHA.into_iter().enumerate() {
-            let left = tab_viewport.left + index as f32 * strip_w;
-            bar = bar.child(panel(
-                UiRect::new(left, rect.top, left + strip_w, rect.bottom),
-                VisualStyle::filled(theme::c().sidebar).alpha(alpha),
-            ));
-        }
-    }
-    if layout.scroll_x < layout.max_scroll_x {
-        let strip_w = FADE_W / FADE_ALPHA.len() as f32;
-        for (index, alpha) in FADE_ALPHA.into_iter().enumerate() {
-            let right = tab_viewport.right - index as f32 * strip_w;
-            bar = bar.child(panel(
-                UiRect::new(right - strip_w, rect.top, right, rect.bottom),
-                VisualStyle::filled(theme::c().sidebar).alpha(alpha),
-            ));
-        }
-    }
+    bar = edge_fades(bar, rect, tab_viewport, &layout);
 
     // Paint the separator after the backgrounds and fades to keep the edge crisp.
     bar = bar.child(crate::ui::components::divider::bottom(rect));
     if let Some(active) = active_rect {
-        // Decoration only: a hit-testable clip over the whole viewport would
-        // sit in front of the tabs and hide their cursor.
-        let scroll_x = layout.scroll_x;
-        bar = bar.child(
-            Element::new(move |cx| {
-                UiElement::clip(cx.id, tab_viewport, -scroll_x, 0.0)
-                    .hit_rect(UiRect::default())
-                    .children(cx.children)
-            })
-            .child(selected_tab_edge(active)),
-        );
+        bar = bar.child(active_edge_layer(tab_viewport, layout.scroll_x, active));
     }
 
     bar

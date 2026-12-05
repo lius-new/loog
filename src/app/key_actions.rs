@@ -433,6 +433,13 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             crate::app::file_preview::toggle_source(&env.state, view);
             true
         }
+        _ => perform_search(env, action),
+    }
+}
+
+/// Search, terminal, extension commands and Vim keys.
+fn perform_search(env: &KeyEnv, action: Action) -> bool {
+    match action {
         Action::NoAction => false,
         Action::SearchToggleCase
         | Action::SearchToggleWord
@@ -515,6 +522,13 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             open_keymap_file(env);
             true
         }
+        _ => perform_extensions(env, action),
+    }
+}
+
+/// Workspace trust and extension management.
+fn perform_extensions(env: &KeyEnv, action: Action) -> bool {
+    match action {
         Action::TrustWorkspace => {
             change_trust(env, true);
             true
@@ -588,6 +602,45 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             open_settings_file(env);
             true
         }
+        _ => perform_ui(env, action),
+    }
+}
+
+/// Answers whichever dialog is open; false when none is.
+fn perform_dialog(env: &KeyEnv, action: Action) -> bool {
+    let (trust_prompt, close_request, clone_dialog, stash_switch, git_confirm) =
+        read(&env.state, |app| {
+            (
+                super::trust_prompt::question(app).is_some(),
+                app.editor.close_request.is_some(),
+                app.git.ui.clone_visible,
+                app.git.ui.stash_switch.is_some(),
+                app.git.ui.confirm.is_some(),
+            )
+        });
+    if trust_prompt {
+        crate::app::trust_prompt::perform(&env.state, &env.editor_focus, action)
+    } else if close_request {
+        close_confirmation::perform(
+            &env.state,
+            &env.editor_focus,
+            &env.application.windows(),
+            action,
+        )
+    } else if clone_dialog {
+        crate::app::git_view::perform_clone(&env.state, action)
+    } else if stash_switch {
+        crate::app::git_view::perform_stash_switch(&env.state, &env.git_store, action)
+    } else if git_confirm {
+        crate::app::git_view::perform_confirm(&env.state, &env.git_store, action)
+    } else {
+        false
+    }
+}
+
+/// Saving, the terminal clipboard, dialogs, menus and Git.
+fn perform_ui(env: &KeyEnv, action: Action) -> bool {
+    match action {
         Action::SaveWithoutExtensions => {
             crate::app::workspace_commands::save_active_document_without_participants(&env.state);
             true
@@ -623,34 +676,7 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             true
         }
         Action::DialogConfirm | Action::DialogCancel | Action::DialogSecondary => {
-            let (trust_prompt, close_request, clone_dialog, stash_switch, git_confirm) =
-                read(&env.state, |app| {
-                    (
-                        super::trust_prompt::question(app).is_some(),
-                        app.editor.close_request.is_some(),
-                        app.git.ui.clone_visible,
-                        app.git.ui.stash_switch.is_some(),
-                        app.git.ui.confirm.is_some(),
-                    )
-                });
-            if trust_prompt {
-                crate::app::trust_prompt::perform(&env.state, &env.editor_focus, action)
-            } else if close_request {
-                close_confirmation::perform(
-                    &env.state,
-                    &env.editor_focus,
-                    &env.application.windows(),
-                    action,
-                )
-            } else if clone_dialog {
-                crate::app::git_view::perform_clone(&env.state, action)
-            } else if stash_switch {
-                crate::app::git_view::perform_stash_switch(&env.state, &env.git_store, action)
-            } else if git_confirm {
-                crate::app::git_view::perform_confirm(&env.state, &env.git_store, action)
-            } else {
-                false
-            }
+            perform_dialog(env, action)
         }
         Action::OpenCommandPalette => {
             crate::app::palette::open(&env.state);
