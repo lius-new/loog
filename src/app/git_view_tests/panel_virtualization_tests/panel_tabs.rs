@@ -422,11 +422,13 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
             crate::app::terminal_view::render_commits(
                 dock,
                 state,
-                tabs,
+                crate::app::terminal_view::DockHost {
+                    terminal_tabs: tabs,
+                    editor_focus,
+                    terminal_focus: focus,
+                    application: application.clone(),
+                },
                 store,
-                editor_focus,
-                focus,
-                application.clone(),
                 region,
                 600.0,
                 cx.focus_handle(UiId::new(crate::ui::git::workbench::HISTORY_QUERY_ID)),

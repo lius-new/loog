@@ -549,7 +549,13 @@ impl ExtensionService {
             None
         };
         let job = provider_job(
-            request, token, provider, kind, &target, resource, context, limit,
+            Ticket { request, token },
+            provider,
+            kind,
+            &target,
+            resource,
+            context,
+            limit,
         );
         let mut load = None;
         match package.lifecycle.state() {

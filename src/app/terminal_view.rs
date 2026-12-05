@@ -447,19 +447,29 @@ pub(crate) fn render_region(
     .key(format!("terminal-region-{region}"))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a dock panel is drawn with: the terminal sessions, both focus handles and the window.
+pub(crate) struct DockHost {
+    pub terminal_tabs: TerminalStore,
+    pub editor_focus: UiFocusHandle,
+    pub terminal_focus: UiFocusHandle,
+    pub application: Arc<ApplicationHandle>,
+}
+
 pub(crate) fn render_commits(
     rect: UiRect,
     state: AppContext,
-    terminal_tabs: TerminalStore,
+    host: DockHost,
     git_store: lgui::prelude::State<crate::features::git::GitStoreSnapshot>,
-    editor_focus: UiFocusHandle,
-    terminal_focus: UiFocusHandle,
-    application: Arc<ApplicationHandle>,
     region: Option<crate::domain::application_layout::RegionId>,
     max_height: f32,
     query_focus: UiFocusHandle,
 ) -> Element {
+    let DockHost {
+        terminal_tabs,
+        editor_focus,
+        terminal_focus,
+        application,
+    } = host;
     let body = UiRect::new(
         rect.left,
         rect.top + crate::ui::theme::TABS_H,

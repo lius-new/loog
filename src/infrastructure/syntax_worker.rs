@@ -1,6 +1,6 @@
 // Coalesced viewport work. Parsing and querying never hold the UI lock.
 pub(crate) use self::retained::ProvisionalStats;
-use self::retained::RetainedSet;
+use self::retained::{RetainedSet, Revision};
 use crate::{
     domain::{
         document::DocumentStamp,
@@ -177,10 +177,12 @@ fn keep_for_drawing(state: &mut State) {
         pages.sort_by_key(|(range, _)| range.start);
         state.retained.keep_stale(
             *document,
-            epoch.version,
-            epoch.identity,
-            epoch.incarnation,
-            epoch.language_generation,
+            Revision {
+                version: epoch.version,
+                identity: epoch.identity,
+                incarnation: epoch.incarnation,
+                language_generation: epoch.language_generation,
+            },
             epoch.lang.clone(),
             pages,
         );
@@ -748,10 +750,12 @@ impl Worker {
                         if !pages.is_empty() {
                             state.retained.keep(
                                 document,
-                                old.version,
-                                old.identity,
-                                old.incarnation,
-                                old.language_generation,
+                                Revision {
+                                    version: old.version,
+                                    identity: old.identity,
+                                    incarnation: old.incarnation,
+                                    language_generation: old.language_generation,
+                                },
                                 old.lang,
                                 pages,
                             );

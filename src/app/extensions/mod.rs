@@ -1582,10 +1582,14 @@ fn call_fits_document(app: &AppState, call: &ProviderCall) -> bool {
 }
 
 /// The request sent to a provider for `target`.
-#[allow(clippy::too_many_arguments)]
-fn provider_job(
+/// The numbers a provider request is known by: its request id and its cancellation token.
+struct Ticket {
     request: u64,
     token: u64,
+}
+
+fn provider_job(
+    ticket: Ticket,
     provider: &str,
     kind: WireKind,
     target: &Target,
@@ -1593,6 +1597,7 @@ fn provider_job(
     context: Option<loog_extension_host::ProviderContext>,
     timeout_ms: u64,
 ) -> ProviderJob {
+    let Ticket { request, token } = ticket;
     ProviderJob {
         request,
         provider: provider.to_owned(),

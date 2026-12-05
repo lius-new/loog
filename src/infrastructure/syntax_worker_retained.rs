@@ -68,20 +68,30 @@ fn size(pages: &[Page]) -> usize {
         .sum()
 }
 
+/// The state of a document the retained pages were built for.
+pub struct Revision {
+    pub version: u64,
+    pub identity: usize,
+    pub incarnation: u64,
+    pub language_generation: u64,
+}
+
 impl RetainedSet {
     /// Replaces what is retained for `document` with `pages`, computed for the
     /// text identified by `version` and `identity`.
-    #[allow(clippy::too_many_arguments)]
     pub fn keep(
         &mut self,
         document: FileId,
-        version: u64,
-        identity: usize,
-        incarnation: u64,
-        language_generation: u64,
+        revision: Revision,
         language: ResolvedLanguage,
         pages: Vec<Page>,
     ) {
+        let Revision {
+            version,
+            identity,
+            incarnation,
+            language_generation,
+        } = revision;
         self.forget(document);
         self.clock += 1;
         let bytes = size(&pages);
@@ -117,26 +127,14 @@ impl RetainedSet {
     /// Like [`keep`](Self::keep), for colours that are known to be of the current
     /// text but no longer to be right (the language resources changed). They are
     /// drawn as provisional until a parse replaces them.
-    #[allow(clippy::too_many_arguments)]
     pub fn keep_stale(
         &mut self,
         document: FileId,
-        version: u64,
-        identity: usize,
-        incarnation: u64,
-        language_generation: u64,
+        revision: Revision,
         language: ResolvedLanguage,
         pages: Vec<Page>,
     ) {
-        self.keep(
-            document,
-            version,
-            identity,
-            incarnation,
-            language_generation,
-            language,
-            pages,
-        );
+        self.keep(document, revision, language, pages);
         if let Some(retained) = self.documents.get_mut(&document) {
             // No version is the anchor, so the freshness check never calls them fresh.
             retained.anchor_version = u64::MAX;

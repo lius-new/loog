@@ -16,10 +16,7 @@ use lgui::prelude::{
     Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, group, panel, text,
 };
 
-use lgui::ApplicationHandle;
-
 use super::context::AppContext;
-use super::terminal_binding::TerminalStore;
 use crate::features::language_service::diagnostics::Severity;
 use crate::features::output::{self, ChannelId, ChannelInfo, Level};
 use crate::features::problems::{self, FileProblems, Filter};
@@ -296,20 +293,22 @@ fn rows(groups: &[FileProblems], collapsed: &BTreeSet<PathBuf>) -> Vec<Row> {
 
 // ---- Dock ------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn render(
     rect: UiRect,
     tab: PanelTab,
     state: AppContext,
-    terminal_tabs: TerminalStore,
-    editor_focus: UiFocusHandle,
-    terminal_focus: UiFocusHandle,
-    application: Arc<ApplicationHandle>,
+    host: crate::app::terminal_view::DockHost,
     region: Option<crate::domain::application_layout::RegionId>,
     max_height: f32,
     // The editor area above the dock: where a jump reveals its target.
     editor: UiRect,
 ) -> Element {
+    let crate::app::terminal_view::DockHost {
+        terminal_tabs,
+        editor_focus,
+        terminal_focus,
+        application,
+    } = host;
     let bar = header::dock_rect(rect);
     let body = UiRect::new(rect.left, bar.bottom, rect.right, rect.bottom);
     let (binding, _, _) = super::terminal_view::binding(&state, &terminal_tabs, &application);
@@ -981,17 +980,28 @@ const SEVERITY_ICON: f32 = 16.0;
 /// A severity's icon and count, which shows or hides that severity. Lit while
 /// the severity is shown and dim while it is hidden; a fill appears only under
 /// the pointer, so the row stays quiet.
-#[allow(clippy::too_many_arguments)]
-fn severity_toggle(
-    key: &'static str,
-    rect: UiRect,
+/// A severity filter button: its icon, label, count, colour and whether it is on.
+struct ToggleLook {
     icon: &'static str,
     name: String,
     count: usize,
     color: Color,
     on: bool,
+}
+
+fn severity_toggle(
+    key: &'static str,
+    rect: UiRect,
+    severity: ToggleLook,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+    let ToggleLook {
+        icon,
+        name,
+        count,
+        color,
+        on,
+    } = severity;
     let node_id = UiId::owned(key);
     let mut semantics = Semantics::new(SemanticRole::Button).name(name);
     semantics.state.selected = on;
@@ -1117,11 +1127,13 @@ fn problems_toolbar(
         root = root.child(severity_toggle(
             key,
             rect,
-            icon,
-            format!("{name}: {count}"),
-            count,
-            if on { color } else { c.text_faint },
-            on,
+            ToggleLook {
+                icon,
+                name: format!("{name}: {count}"),
+                count,
+                color: if on { color } else { c.text_faint },
+                on,
+            },
             move || {
                 set(&click, move |p| {
                     let flag = field(&mut p.severities);
@@ -1169,19 +1181,21 @@ fn file_row(
     data_row(
         format!("problems-file-{index}"),
         rect,
-        (
-            if collapsed {
-                "chevron-right"
-            } else {
-                "chevron-down"
-            },
-            c.text_soft,
-        ),
-        &name,
-        (!dir.is_empty()).then_some(dir),
-        format!("{count}"),
-        c.text,
-        true,
+        DataRow {
+            icon: (
+                if collapsed {
+                    "chevron-right"
+                } else {
+                    "chevron-down"
+                },
+                c.text_soft,
+            ),
+            lead: &name,
+            detail: (!dir.is_empty()).then_some(dir),
+            note: format!("{count}"),
+            tint: c.text,
+            bold: true,
+        },
         move || {
             let path = fold.clone();
             set(&toggle, move |p| {
@@ -1221,15 +1235,17 @@ fn item_row(
     data_row(
         format!("problems-item-{index}"),
         rect,
-        (
-            severity_icon(problem.severity),
-            severity_color(problem.severity),
-        ),
-        &message,
-        None,
-        format!("{}:{}", problem.line, problem.column),
-        theme::c().text,
-        false,
+        DataRow {
+            icon: (
+                severity_icon(problem.severity),
+                severity_color(problem.severity),
+            ),
+            lead: &message,
+            detail: None,
+            note: format!("{}:{}", problem.line, problem.column),
+            tint: theme::c().text,
+            bold: false,
+        },
         move || {
             let place = match span {
                 // A file that is not open: go there in the service's own terms.
@@ -1318,18 +1334,30 @@ fn problems_body(
 
 /// One clickable row: leading text (tinted by `tint`), an optional dimmer
 /// detail after it, and a right-aligned note.
-#[allow(clippy::too_many_arguments)]
-fn data_row(
-    key: String,
-    rect: UiRect,
+/// What a list row shows: its icon, text, dimmed detail, right-hand note and weight.
+struct DataRow<'a> {
     icon: (&'static str, Color),
-    lead: &str,
+    lead: &'a str,
     detail: Option<String>,
     note: String,
     tint: Color,
     bold: bool,
+}
+
+fn data_row(
+    key: String,
+    rect: UiRect,
+    row: DataRow<'_>,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+    let DataRow {
+        icon,
+        lead,
+        detail,
+        note,
+        tint,
+        bold,
+    } = row;
     let c = theme::c();
     let icon_key = format!("{key}-icon");
     let node_id = UiId::owned(key.clone());
@@ -1645,6 +1673,7 @@ pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lgui::ApplicationHandle;
 
     #[test]
     fn follow_pins_to_the_bottom_and_manual_scroll_is_clamped() {
@@ -1753,10 +1782,12 @@ mod tests {
                 dock,
                 tab,
                 state,
-                tabs,
-                editor_focus,
-                focus,
-                Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                crate::app::terminal_view::DockHost {
+                    terminal_tabs: tabs,
+                    editor_focus: editor_focus,
+                    terminal_focus: focus,
+                    application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                },
                 None,
                 height,
                 UiRect::new(0.0, 0.0, width, 40.0),
@@ -1878,10 +1909,12 @@ mod tests {
                 dock,
                 PanelTab::Problems,
                 state,
-                tabs,
-                editor_focus,
-                focus,
-                Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                crate::app::terminal_view::DockHost {
+                    terminal_tabs: tabs,
+                    editor_focus: editor_focus,
+                    terminal_focus: focus,
+                    application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                },
                 None,
                 100.0,
                 UiRect::new(0.0, 0.0, 600.0, 40.0),
@@ -2093,10 +2126,12 @@ mod tests {
                 dock,
                 PanelTab::Output,
                 state.clone(),
-                tabs,
-                editor_focus,
-                focus,
-                Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                crate::app::terminal_view::DockHost {
+                    terminal_tabs: tabs,
+                    editor_focus: editor_focus,
+                    terminal_focus: focus,
+                    application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                },
                 None,
                 300.0,
                 UiRect::new(0.0, 0.0, 600.0, 40.0),

@@ -995,11 +995,13 @@ pub fn offer_external(
 ) {
     offer(
         app,
-        file,
-        incarnation,
-        word_start,
-        source,
-        rank,
+        Offer {
+            file,
+            incarnation,
+            word_start,
+            source,
+            rank,
+        },
         items,
         true,
     );
@@ -1018,27 +1020,40 @@ pub fn offer_snippets(
 ) {
     offer(
         app,
-        file,
-        incarnation,
-        word_start,
-        source,
-        rank,
+        Offer {
+            file,
+            incarnation,
+            word_start,
+            source,
+            rank,
+        },
         Some((items, false)),
         false,
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn offer(
-    app: &mut AppState,
+/// Where an offer of completion items comes from: the document state it answers, its source and its rank.
+struct Offer {
     file: FileId,
     incarnation: u64,
     word_start: usize,
     source: u64,
     rank: usize,
+}
+
+fn offer(
+    app: &mut AppState,
+    from: Offer,
     items: Option<(Vec<serde_json::Value>, bool)>,
     answers_a_request: bool,
 ) {
+    let Offer {
+        file,
+        incarnation,
+        word_start,
+        source,
+        rank,
+    } = from;
     let text = app_text(app);
     let Some(session) = app.editor.language.completion.as_mut() else {
         return;
