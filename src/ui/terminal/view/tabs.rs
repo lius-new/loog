@@ -19,20 +19,22 @@ pub(super) struct TabStripFrame {
     pub(super) theme: theme::ThemeId,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_terminal_tabs(
     rect: UiRect,
     header: UiRect,
     region: Option<u64>,
     tabs: &[TerminalTab],
     active_id: u64,
-    terminal_tabs: Sessions,
-    state: Binding,
-    map: MapBinding,
-    terminal_focus: UiFocusHandle,
-    editor_focus: UiFocusHandle,
-    application: FrameRequest,
+    host: StripHost,
 ) -> Element {
+    let StripHost {
+        terminal_tabs,
+        state,
+        map,
+        terminal_focus,
+        editor_focus,
+        application,
+    } = host;
     let ui = state.get().ui;
     let frame = TabStripFrame {
         rect,
@@ -545,17 +547,22 @@ pub(super) fn strip_scrolling(
 }
 
 /// Outside the clip: the full-list button, the hover tooltips and the drag preview.
-#[allow(clippy::too_many_arguments)]
+/// The state and layout bindings the strip's extras act through.
+pub(super) struct Bindings<'a> {
+    pub state: &'a Binding,
+    pub map: &'a MapBinding,
+}
+
 pub(super) fn strip_extras(
     frame: &TabStripFrame,
     metrics: &strip::Layout,
     viewport: UiRect,
     tips: Vec<TabTip>,
     preview: Option<Element>,
-    state: &Binding,
-    map: &MapBinding,
+    bindings: Bindings<'_>,
     active_id: u64,
 ) -> Element {
+    let Bindings { state, map } = bindings;
     let (rect, renaming) = (frame.rect, frame.renaming);
     let map = map.clone();
     let mut extras = group(UiRect::new(rect.left, rect.top, rect.left, rect.top));
@@ -638,7 +645,7 @@ pub(super) fn natural_tab_widths(tabs: &[TerminalTab]) -> (f32, Vec<f32>) {
 }
 
 /// What the tab strip acts through: the sessions, the state and layout bindings, both focus handles and the window.
-pub(super) struct StripHost {
+pub(crate) struct StripHost {
     pub terminal_tabs: Sessions,
     pub state: Binding,
     pub map: MapBinding,
@@ -734,7 +741,16 @@ pub(super) fn render_tab_strip(
     );
 
     let extras = strip_extras(
-        frame, &metrics, viewport, tips, preview, &state, &map, active_id,
+        frame,
+        &metrics,
+        viewport,
+        tips,
+        preview,
+        Bindings {
+            state: &state,
+            map: &map,
+        },
+        active_id,
     );
 
     TabStrip {

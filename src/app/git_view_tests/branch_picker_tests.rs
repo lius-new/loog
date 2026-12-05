@@ -47,14 +47,18 @@ fn inline_worktree_action_targets_its_branch_without_switching() {
         if let Some(picker) = app.git.ui.branch_picker.as_ref() {
             root.child(render(
                 viewport,
-                24.0,
-                false,
+                crate::ui::git::branch_picker::Placement {
+                    edge: 24.0,
+                    above: false,
+                },
                 picker,
                 app.git.ui.branch_picker_input.text(),
                 crate::app::git_view::binding(&state, &store),
                 store.clone().into(),
-                input_focus,
-                input_id,
+                crate::ui::git::branch_picker::PickerField {
+                    focus: input_focus,
+                    id: input_id,
+                },
             ))
         } else {
             root

@@ -503,21 +503,24 @@ impl ChangeListCx<'_> {
                 });
                 out.content.push(file_row(
                     row_rect,
-                    path.clone(),
-                    *depth,
-                    self.repository.files.get(path).cloned().unwrap_or_default(),
-                    section,
-                    target,
-                    active,
-                    hovered,
-                    self.app.ui.selection.contains(&(section, path.clone())),
-                    self.app
-                        .ui
-                        .commit_selection
-                        .choice(path, section == UNTRACKED)
-                        .check_state(),
-                    self.groups.orders[&section].clone(),
-                    self.repository.worktree_root.clone(),
+                    FileSpec {
+                        path: path.clone(),
+                        depth: *depth,
+                        file_state: self.repository.files.get(path).cloned().unwrap_or_default(),
+                        section: section,
+                        target: target,
+                        active: active,
+                        hovered: hovered,
+                        selected: self.app.ui.selection.contains(&(section, path.clone())),
+                        check: self
+                            .app
+                            .ui
+                            .commit_selection
+                            .choice(path, section == UNTRACKED)
+                            .check_state(),
+                        order: self.groups.orders[&section].clone(),
+                        repository_root: self.repository.worktree_root.clone(),
+                    },
                     self.state.clone(),
                     self.store.clone(),
                     self.editor_focus.clone(),
@@ -2407,27 +2410,44 @@ fn commit_choice_box(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn file_row(
-    rect: UiRect,
-    path: PathBuf,
+/// A changed-file row: the file, where it sits and how it is marked.
+pub(crate) struct FileSpec {
+    pub path: PathBuf,
     // Folders above it in a grouped section: indented, by file name.
-    depth: usize,
-    file_state: FileState,
-    section: u8,
-    target: DiffTarget,
-    active: bool,
-    hovered: bool,
+    pub depth: usize,
+    pub file_state: FileState,
+    pub section: u8,
+    pub target: DiffTarget,
+    pub active: bool,
+    pub hovered: bool,
     // Picked with Ctrl/Shift-click, together with `order`: the section's
     // visible files in row order, for Shift range selection.
-    selected: bool,
-    check: CheckState,
-    order: std::sync::Arc<Vec<PathBuf>>,
-    repository_root: PathBuf,
+    pub selected: bool,
+    pub check: CheckState,
+    pub order: std::sync::Arc<Vec<PathBuf>>,
+    pub repository_root: PathBuf,
+}
+
+pub(crate) fn file_row(
+    rect: UiRect,
+    file: FileSpec,
     state: Binding,
     store: Snapshot,
     editor_focus: UiFocusHandle,
 ) -> Element {
+    let FileSpec {
+        path,
+        depth,
+        file_state,
+        section,
+        target,
+        active,
+        hovered,
+        selected,
+        check,
+        order,
+        repository_root,
+    } = file;
     let side_kind = file_side_kind(&file_state, section);
     let actions = file_actions(section)
         .iter()

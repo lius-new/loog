@@ -699,14 +699,18 @@ pub(super) fn context_menus(
     if let Some(picker) = &s.git.ui.branch_picker {
         root = root.child(branch_picker::render(
             vp,
-            statusbar_rect.top,
-            true,
+            crate::ui::git::branch_picker::Placement {
+                edge: statusbar_rect.top,
+                above: true,
+            },
             picker,
             s.git.ui.branch_picker_input.text(),
             crate::app::git_view::binding(&state, &git_store),
             git_store.clone().into(),
-            branch_picker_input_focus.clone(),
-            branch_picker_input_id.clone(),
+            crate::ui::git::branch_picker::PickerField {
+                focus: branch_picker_input_focus.clone(),
+                id: branch_picker_input_id.clone(),
+            },
         ));
     }
     if let Some(request) = &s.git.ui.stash_switch {

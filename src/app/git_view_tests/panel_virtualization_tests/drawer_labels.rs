@@ -88,21 +88,23 @@ fn drawer_labels_keep_side_colors_and_replace_status_with_hover_actions() {
                 let top = index as f32 * CHANGE_ROW_H;
                 root = root.child(file_row(
                     UiRect::new(0.0, top, width, top + CHANGE_ROW_H),
-                    path.into(),
-                    usize::from(nested),
-                    file.clone(),
-                    *section,
-                    if *section == STAGED {
-                        DiffTarget::HeadToIndex
-                    } else {
-                        DiffTarget::IndexToWorktree
+                    crate::ui::git::panel::FileSpec {
+                        path: path.into(),
+                        depth: usize::from(nested),
+                        file_state: file.clone(),
+                        section: *section,
+                        target: if *section == STAGED {
+                            DiffTarget::HeadToIndex
+                        } else {
+                            DiffTarget::IndexToWorktree
+                        },
+                        active: active,
+                        hovered: hovered,
+                        selected: false,
+                        check: crate::features::git::commit_selection::CheckState::Unchecked,
+                        order: Default::default(),
+                        repository_root: "loog".into(),
                     },
-                    active,
-                    hovered,
-                    false,
-                    crate::features::git::commit_selection::CheckState::Unchecked,
-                    Default::default(),
-                    "loog".into(),
                     binding.clone(),
                     store.clone().into(),
                     cx.focus_handle(UiId::new("git-label-editor")),

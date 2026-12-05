@@ -565,12 +565,14 @@ pub(crate) fn render_terminal_tabs(
         None,
         &values,
         active,
-        tabs,
-        state,
-        map,
-        terminal_focus,
-        editor_focus,
-        request,
+        view::StripHost {
+            terminal_tabs: tabs,
+            state: state,
+            map: map,
+            terminal_focus: terminal_focus,
+            editor_focus: editor_focus,
+            application: request,
+        },
     )
 }
 #[cfg(test)]

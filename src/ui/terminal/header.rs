@@ -451,50 +451,57 @@ pub(crate) fn button(
     color: Color,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    button_in(id, rect, rect, icon, name, active, color, click)
-}
-
-/// Like [`button`], with the icon centred in `slot` instead of in `rect`, for a
-/// button whose box is wider on one side than its glyph's visual centre.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn button_in(
-    id: &'static str,
-    rect: UiRect,
-    slot: UiRect,
-    icon: &'static str,
-    name: impl Into<String>,
-    active: bool,
-    color: Color,
-    click: impl Fn() + Send + Sync + 'static,
-) -> Element {
-    button_styled(
+    button_in(
         id,
         rect,
-        slot,
-        icon,
-        name,
-        active,
-        color,
-        (theme::c().surface, 255),
+        rect,
+        Glyph {
+            icon: icon,
+            name: name.into(),
+            active: active,
+            color: color,
+        },
         click,
     )
 }
 
+/// A header button's icon, accessible name, state and colour.
+pub(crate) struct Glyph {
+    pub icon: &'static str,
+    pub name: String,
+    pub active: bool,
+    pub color: Color,
+}
+
+/// Like [`button`], with the icon centred in `slot` instead of in `rect`, for a
+/// button whose box is wider on one side than its glyph's visual centre.
+pub(crate) fn button_in(
+    id: &'static str,
+    rect: UiRect,
+    slot: UiRect,
+    glyph: Glyph,
+    click: impl Fn() + Send + Sync + 'static,
+) -> Element {
+    button_styled(id, rect, slot, glyph, (theme::c().surface, 255), click)
+}
+
 /// Like [`button_in`], with the fill drawn while hovered or active given as a
 /// colour and opacity, so a button on a tinted row can use a matching tint.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn button_styled(
     id: &'static str,
     rect: UiRect,
     slot: UiRect,
-    icon: &'static str,
-    name: impl Into<String>,
-    active: bool,
-    color: Color,
+    glyph: Glyph,
     fill: (Color, u8),
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name.into());
+    let Glyph {
+        icon,
+        name,
+        active,
+        color,
+    } = glyph;
+    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
     semantics.state.selected = active;
     // An explicit node id, so a neighbour such as a highlighted menu row can ask
     // whether this button is hovered.

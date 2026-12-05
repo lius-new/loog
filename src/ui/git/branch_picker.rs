@@ -658,12 +658,16 @@ impl PickerList<'_> {
                         row,
                         item_index,
                         self.selected_row == Some(index),
-                        &head_label,
-                        &picker.repository,
-                        attached,
-                        expanded,
-                        worktrees.first().map(|worktree| worktree.path.as_path()),
-                        checkout,
+                        RowRepo {
+                            head: &head_label,
+                            repository: &picker.repository,
+                            worktree_count: attached,
+                            expanded: expanded,
+                            main_worktree: worktrees
+                                .first()
+                                .map(|worktree| worktree.path.as_path()),
+                            worktree_checkout: checkout,
+                        },
                         self.state.clone(),
                         self.store.clone(),
                     ));
@@ -705,18 +709,32 @@ fn picker_card(viewport: UiRect, edge: f32, above: bool, anchor_x: f32, list_h: 
 
 /// The picker card, dropped down below an edge at `edge`, or lifted above it when `above`: the
 /// status bar's branch opens it above the bar.
-#[allow(clippy::too_many_arguments)]
+/// Where the picker card opens: below the edge at `edge`, or above it when `above`.
+pub struct Placement {
+    pub edge: f32,
+    pub above: bool,
+}
+
+/// The picker's search field: its focus handle and id.
+pub struct PickerField {
+    pub focus: UiFocusHandle,
+    pub id: UiId,
+}
+
 pub fn render(
     viewport: UiRect,
-    edge: f32,
-    above: bool,
+    placement: Placement,
     picker: &BranchPicker,
     query: &str,
     state: Binding,
     store: Snapshot,
-    input_focus: UiFocusHandle,
-    input_id: UiId,
+    field: PickerField,
 ) -> Element {
+    let Placement { edge, above } = placement;
+    let PickerField {
+        focus: input_focus,
+        id: input_id,
+    } = field;
     let rows = picker_rows(picker, query);
     let items = selectable(&rows);
     let list = layout(&rows);
@@ -919,29 +937,43 @@ impl ItemTrailing {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a picker row knows about the repository: the checked-out branch, its worktrees and the checkout action.
+pub(crate) struct RowRepo<'a> {
+    pub head: &'a str,
+    pub repository: &'a std::path::Path,
+    pub worktree_count: usize,
+    pub expanded: bool,
+    pub main_worktree: Option<&'a std::path::Path>,
+    pub worktree_checkout: Option<Checkout>,
+}
+
 pub(crate) fn item_row(
     rect: UiRect,
     row: &Row,
     index: usize,
     selected: bool,
-    head: &str,
-    repository: &std::path::Path,
-    worktree_count: usize,
-    expanded: bool,
-    main_worktree: Option<&std::path::Path>,
-    worktree_checkout: Option<Checkout>,
+    repo: RowRepo<'_>,
     state: Binding,
     store: Snapshot,
 ) -> Element {
+    let RowRepo {
+        head,
+        repository,
+        worktree_count,
+        expanded,
+        main_worktree,
+        worktree_checkout,
+    } = repo;
     if let Row::Worktree(worktree) = row {
         return worktree_item(
             rect,
             worktree,
             index,
             selected,
-            repository,
-            main_worktree,
+            Repo {
+                repository: repository,
+                main_worktree: main_worktree,
+            },
             state,
             store,
         );
@@ -1222,17 +1254,25 @@ fn worktree_item_panel(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The repository a worktree row belongs to and its main worktree.
+pub(crate) struct Repo<'a> {
+    pub repository: &'a std::path::Path,
+    pub main_worktree: Option<&'a std::path::Path>,
+}
+
 pub(crate) fn worktree_item(
     rect: UiRect,
     worktree: &WorktreeInfo,
     index: usize,
     selected: bool,
-    repository: &std::path::Path,
-    main_worktree: Option<&std::path::Path>,
+    repo: Repo<'_>,
     state: Binding,
     store: Snapshot,
 ) -> Element {
+    let Repo {
+        repository,
+        main_worktree,
+    } = repo;
     let current = worktree.path == repository;
     let locked = worktree.locked.is_some();
     let deletable = !current

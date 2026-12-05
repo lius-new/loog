@@ -244,10 +244,12 @@ pub(super) fn search_buttons(mut terminal: Element, p: &Panel, tools: &header::L
         "terminal-search",
         search_box,
         tools.search,
-        header::SEARCH_ICON,
-        "Search terminal output",
-        find_open,
-        tool_color,
+        header::Glyph {
+            icon: header::SEARCH_ICON,
+            name: "Search terminal output".into(),
+            active: find_open,
+            color: tool_color,
+        },
         move || {
             find_state.run(Command::ToggleSearch(active_tab_id));
         },
@@ -439,12 +441,14 @@ pub(super) fn header_tabs(
         region,
         tab_items,
         active_tab_id,
-        terminal_tabs.clone(),
-        state.clone(),
-        map.clone(),
-        terminal_focus.clone(),
-        editor_focus.clone(),
-        application.clone(),
+        StripHost {
+            terminal_tabs: terminal_tabs.clone(),
+            state: state.clone(),
+            map: map.clone(),
+            terminal_focus: terminal_focus.clone(),
+            editor_focus: editor_focus.clone(),
+            application: application.clone(),
+        },
     );
     (terminal, tab_strip_element)
 }

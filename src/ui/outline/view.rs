@@ -130,7 +130,16 @@ pub fn render(rect: UiRect, frame: &Frame<'_>, commands: Commands) -> Element {
                 reveal,
             } => {
                 bar = tree(
-                    bar, list, frame, outline, rows, *current, *reveal, &commands,
+                    bar,
+                    list,
+                    frame,
+                    outline,
+                    rows,
+                    Marked {
+                        current: *current,
+                        reveal: *reveal,
+                    },
+                    &commands,
                 )
             }
         }
@@ -232,17 +241,22 @@ fn section_row(rect: UiRect, frame: &Frame<'_>, commands: &Commands) -> Element 
     row
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The row of the outline that holds the caret and the one to scroll into view.
+struct Marked<'a> {
+    current: Option<&'a str>,
+    reveal: Option<&'a str>,
+}
+
 fn tree(
     mut bar: Element,
     list: UiRect,
     frame: &Frame<'_>,
     outline: &Outline,
     rows: &[Row],
-    current: Option<&str>,
-    reveal: Option<&str>,
+    marked: Marked<'_>,
     commands: &Commands,
 ) -> Element {
+    let Marked { current, reveal } = marked;
     let content_h = rows.len() as f32 * ROW_H;
     let max_scroll = (content_h - list.height()).max(0.0);
     let mut scroll = frame.scroll.clamp(0.0, max_scroll);
@@ -282,13 +296,17 @@ fn tree(
         let top = list.top + index as f32 * ROW_H - scroll;
         body = body.child(row_element(
             "body",
-            list,
-            top,
-            index,
+            RowAt {
+                list: list,
+                top: top,
+                index: index,
+            },
             row,
             node,
-            current == Some(node.key.as_str()),
-            frame.hovered == Some(index),
+            RowFlags {
+                current: current == Some(node.key.as_str()),
+                hovered: frame.hovered == Some(index),
+            },
             commands,
         ));
     }
@@ -310,13 +328,17 @@ fn tree(
             )
             .child(row_element(
                 "sticky",
-                list,
-                top,
-                index,
+                RowAt {
+                    list: list,
+                    top: top,
+                    index: index,
+                },
                 row,
                 node,
-                current == Some(node.key.as_str()),
-                frame.hovered == Some(index),
+                RowFlags {
+                    current: current == Some(node.key.as_str()),
+                    hovered: frame.hovered == Some(index),
+                },
                 commands,
             )),
         );
@@ -376,18 +398,29 @@ fn sticky(rows: &[Row], scroll: f32) -> Vec<(usize, f32)> {
     pinned
 }
 
-#[allow(clippy::too_many_arguments)]
-fn row_element(
-    layer: &str,
+/// Where an outline row sits: its list, top and index.
+struct RowAt {
     list: UiRect,
     top: f32,
     index: usize,
-    row: &Row,
-    node: &Node,
+}
+
+/// Whether a row holds the caret and whether the pointer is over it.
+struct RowFlags {
     current: bool,
     hovered: bool,
+}
+
+fn row_element(
+    layer: &str,
+    at: RowAt,
+    row: &Row,
+    node: &Node,
+    flags: RowFlags,
     commands: &Commands,
 ) -> Element {
+    let RowAt { list, top, index } = at;
+    let RowFlags { current, hovered } = flags;
     let rect = UiRect::new(list.left, top, list.right, top + ROW_H);
     let style = if current {
         VisualStyle::filled(theme::c().selection).alpha(130)

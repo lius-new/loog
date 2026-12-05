@@ -855,10 +855,12 @@ fn paint_horizontal(
                     .child(axis_scrollbar(
                         crate::features::markdown::reader::ScrollAxis::Horizontal(node),
                         track,
-                        block.extent,
-                        track.width(),
-                        current,
-                        max,
+                        Extent {
+                            content: block.extent,
+                            viewport: track.width(),
+                            scroll: current,
+                            max: max,
+                        },
                         frame.scrollbar_drag,
                         binding.clone(),
                         focus.clone(),
@@ -888,10 +890,12 @@ fn vertical_scrollbar(
         scrollbar_layer = Some(axis_scrollbar(
             crate::features::markdown::reader::ScrollAxis::Vertical,
             track,
-            frame.layout.height,
-            track.height(),
-            frame.viewport.top,
-            max,
+            Extent {
+                content: frame.layout.height,
+                viewport: track.height(),
+                scroll: frame.viewport.top,
+                max: max,
+            },
             frame.scrollbar_drag,
             binding.clone(),
             focus.clone(),
@@ -1098,19 +1102,29 @@ fn scrollbar_gestures(
 
 /// Each scrollbar has stable keyed identity and view-owned gesture state.
 /// Raster-window publications may replace every paragraph while it is held.
-#[allow(clippy::too_many_arguments)]
-fn axis_scrollbar(
-    axis: crate::features::markdown::reader::ScrollAxis,
-    track: UiRect,
+/// How much there is to scroll: the content and viewport lengths, the offset and its maximum.
+struct Extent {
     content: f32,
     viewport: f32,
     scroll: f32,
     max: f32,
+}
+
+fn axis_scrollbar(
+    axis: crate::features::markdown::reader::ScrollAxis,
+    track: UiRect,
+    extent: Extent,
     dragged: Option<crate::features::markdown::reader::ScrollAxis>,
     binding: Binding,
     focus: UiFocusHandle,
 ) -> Element {
     use crate::features::markdown::reader::ScrollAxis;
+    let Extent {
+        content,
+        viewport,
+        scroll,
+        max,
+    } = extent;
     let vertical = axis == ScrollAxis::Vertical;
     let (start, length) = if vertical {
         (track.top, track.height())

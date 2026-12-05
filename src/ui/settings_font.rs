@@ -341,10 +341,12 @@ fn font_list(
             item,
             target,
             index,
-            name,
-            status,
-            view.stack.len(),
-            view.editable,
+            Family {
+                name: name,
+                status: status,
+                count: view.stack.len(),
+                editable: view.editable,
+            },
             &state,
         ));
         top += ROW;
@@ -393,17 +395,27 @@ enum Status {
     Missing,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A font family in the list: its name, its role, how many fonts the stack holds and whether it can change.
+struct Family<'a> {
+    name: &'a str,
+    status: Status,
+    count: usize,
+    editable: bool,
+}
+
 fn family_row(
     row: UiRect,
     target: FontTarget,
     index: usize,
-    name: &str,
-    status: Status,
-    count: usize,
-    editable: bool,
+    family: Family<'_>,
     state: &Binding,
 ) -> Element {
+    let Family {
+        name,
+        status,
+        count,
+        editable,
+    } = family;
     let (tag, tag_color) = match status {
         Status::Primary => (
             "Primary",

@@ -326,14 +326,18 @@ fn branch_and_commit_actions_create_tags_and_tag_menu_deletes_through_the_dialog
         if let Some(picker) = state.get().git.ui.branch_picker {
             root = root.child(crate::ui::git::branch_picker::render(
                 viewport,
-                24.0,
-                false,
+                crate::ui::git::branch_picker::Placement {
+                    edge: 24.0,
+                    above: false,
+                },
                 &picker,
                 state.get().git.ui.branch_picker_input.text(),
                 binding.clone(),
                 store.clone().into(),
-                cx.focus_handle(UiId::new("tag-test-branch-input")),
-                UiId::new("tag-test-branch-input"),
+                crate::ui::git::branch_picker::PickerField {
+                    focus: cx.focus_handle(UiId::new("tag-test-branch-input")),
+                    id: UiId::new("tag-test-branch-input"),
+                },
             ));
         }
         if let Some(menu) = state.get().git.ui.menu {
