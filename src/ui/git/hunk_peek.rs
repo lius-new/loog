@@ -218,7 +218,6 @@ impl HeaderButtons {
                 )
                 .icon_style(IconStyle::new(theme::c().text_dim)),
             ))
-            .into()
     }
 
     /// Close, then next and previous change.
@@ -314,8 +313,7 @@ impl HeaderButtons {
                             action,
                         });
                     }
-                })
-                .into(),
+                }),
             );
         }
         buttons
@@ -389,7 +387,7 @@ fn peek_body(
             ));
         }
     }
-    rows.into()
+    rows
 }
 
 #[cfg(test)]

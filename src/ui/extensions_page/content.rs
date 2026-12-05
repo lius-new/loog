@@ -653,7 +653,8 @@ fn block_list(
             .collect::<Vec<_>>(),
     );
     let viewport = UiRect::new(left, region.top, left + main_w, region.bottom);
-    let content = lgui::virtual_list(viewport, heights, offset, |index, row| {
+
+    lgui::virtual_list(viewport, heights, offset, |index, row| {
         let (source, items) = blocks.borrow_mut()[index]
             .take()
             .expect("visible block constructed once");
@@ -663,8 +664,7 @@ fn block_list(
                 row.left - viewport.left,
                 row.top - viewport.top,
             )))
-    });
-    content
+    })
 }
 
 /// The outline of what an extension contributes, shown beside the contributions.

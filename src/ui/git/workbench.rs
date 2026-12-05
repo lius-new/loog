@@ -180,7 +180,6 @@ impl StripLayout {
                 });
                 cx.stop_propagation();
             })
-            .into()
     }
 
     /// The buttons at either end that page the strip.
@@ -1387,9 +1386,7 @@ impl ScopeButton {
                 });
         }
         let label_rect = UiRect::new(slot.left + 10.0, slot.top, slot.right, slot.bottom);
-        button
-            .child(text(label_rect, self.label, theme::sans(color, size)))
-            .into()
+        button.child(text(label_rect, self.label, theme::sans(color, size)))
     }
 }
 

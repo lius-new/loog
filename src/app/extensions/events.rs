@@ -5,19 +5,19 @@ impl ExtensionService {
     pub fn handle_event(&mut self, app: &mut AppState, event: Event) -> Vec<Effect> {
         let event = match self.on_workspace_event(app, event) {
             Ok(done) => return done,
-            Err(other) => other,
+            Err(other) => *other,
         };
         let event = match self.on_providers_configured(app, event) {
             Ok(done) => return done,
-            Err(other) => other,
+            Err(other) => *other,
         };
         let event = match self.on_ui_event(app, event) {
             Ok(done) => return done,
-            Err(other) => other,
+            Err(other) => *other,
         };
         let event = match self.on_findings_event(app, event) {
             Ok(done) => return done,
-            Err(other) => other,
+            Err(other) => *other,
         };
         // Add a new event to exactly one of the handler groups above.
         match self.on_guest_event(app, event) {
@@ -31,7 +31,7 @@ impl ExtensionService {
         &mut self,
         app: &mut AppState,
         event: Event,
-    ) -> Result<Vec<Effect>, Event> {
+    ) -> Result<Vec<Effect>, Box<Event>> {
         Ok(match event {
             Event::WorkspaceSubmissions {
                 id,
@@ -64,7 +64,7 @@ impl ExtensionService {
                 }
                 effects
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         })
     }
 
@@ -73,7 +73,7 @@ impl ExtensionService {
         &mut self,
         app: &mut AppState,
         event: Event,
-    ) -> Result<Vec<Effect>, Event> {
+    ) -> Result<Vec<Effect>, Box<Event>> {
         Ok(match event {
             Event::ProvidersConfigured {
                 id,
@@ -159,12 +159,12 @@ impl ExtensionService {
                 effects.extend(self.observe(app));
                 effects
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         })
     }
 
     /// UI changes, service status, links and the palette.
-    fn on_ui_event(&mut self, app: &mut AppState, event: Event) -> Result<Vec<Effect>, Event> {
+    fn on_ui_event(&mut self, app: &mut AppState, event: Event) -> Result<Vec<Effect>, Box<Event>> {
         Ok(match event {
             Event::UiChanged {
                 id,
@@ -238,7 +238,7 @@ impl ExtensionService {
                     }]
                 }
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         })
     }
 
@@ -247,7 +247,7 @@ impl ExtensionService {
         &mut self,
         app: &mut AppState,
         event: Event,
-    ) -> Result<Vec<Effect>, Event> {
+    ) -> Result<Vec<Effect>, Box<Event>> {
         Ok(match event {
             Event::Findings {
                 id,
@@ -321,12 +321,16 @@ impl ExtensionService {
                 setup.extend(work);
                 setup
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         })
     }
 
     /// Requests and reports from a running guest.
-    fn on_guest_event(&mut self, app: &mut AppState, event: Event) -> Result<Vec<Effect>, Event> {
+    fn on_guest_event(
+        &mut self,
+        app: &mut AppState,
+        event: Event,
+    ) -> Result<Vec<Effect>, Box<Event>> {
         Ok(match event {
             Event::FileOpsRequested {
                 id,
@@ -385,7 +389,7 @@ impl ExtensionService {
                 }
                 vec![]
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         })
     }
 

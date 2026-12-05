@@ -588,13 +588,7 @@ impl<'a> CardPlan<'a> {
 
     /// The origin after a message: a link to the diagnostic's documentation
     /// when it has one, plain faint text otherwise.
-    fn origin_label(
-        &self,
-        mut content: Element,
-        index: usize,
-        r: UiRect,
-        origin: &String,
-    ) -> Element {
+    fn origin_label(&self, mut content: Element, index: usize, r: UiRect, origin: &str) -> Element {
         let (found, binding, size) = (&self.found, &self.binding, self.size);
         let href = found[index].documentation_url.as_deref();
         if let Some(href) = href.filter(|u| u.starts_with("https://") || u.starts_with("http://"))
@@ -619,14 +613,14 @@ impl<'a> CardPlan<'a> {
                     })
                     .child(text(
                         r,
-                        origin.clone(),
+                        origin.to_owned(),
                         theme::sans(theme::c().accent, size),
                     )),
             );
         } else {
             content = content.child(text(
                 r,
-                origin.clone(),
+                origin.to_owned(),
                 theme::sans(theme::c().text_faint, size),
             ));
         }

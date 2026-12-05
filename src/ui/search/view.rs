@@ -348,7 +348,7 @@ fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
             theme::sans(theme::c().text_soft, TEXT_SIZE),
         ));
     root = root.child(filter_button);
-    let active_filters = filter_count(&app);
+    let active_filters = filter_count(app);
     if active_filters > 0 {
         let badge = UiRect::new(left + 50.0, top + 7.0, left + 64.0, top + 21.0);
         root = root

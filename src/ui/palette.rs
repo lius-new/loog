@@ -538,7 +538,8 @@ pub fn render(
 fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
     let close = state.clone();
     let leave = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
+
+    panel(viewport, VisualStyle::default())
         .event_policy(EventPolicy::INTERACTIVE)
         .on_pointer_down_with_button(move |_cx, pointer, _button| {
             if !card.contains(pointer.point) {
@@ -548,15 +549,15 @@ fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
         // A row stops its own pointer moves; any that reach here are over no row.
         .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
             leave.run(Command::Unhover);
-        });
-    overlay
+        })
 }
 
 /// The card itself; the wheel scrolls the list.
 fn card_surface(card: UiRect, state: &Binding) -> Element {
     let palette = theme::c();
     let wheel = state.clone();
-    let surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
+
+    theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
         .shadow(
             ShadowStyle::new(Color::BLACK)
                 .alpha(palette.shadow_alpha)
@@ -569,8 +570,7 @@ fn card_surface(card: UiRect, state: &Binding) -> Element {
                 wheel.run(Command::Scroll(delta.y < 0.0));
                 cx.stop_propagation();
             }
-        });
-    surface
+        })
 }
 
 /// The prompt mark and the position count at the ends of the field.
@@ -727,7 +727,7 @@ fn list_section(
                         theme::mono_bold(palette.text_faint, theme::SMALL).tracking(0.8),
                     ));
                 }
-                Row::Item(item) => rows = rows.child(item_row(rect, item, &state)),
+                Row::Item(item) => rows = rows.child(item_row(rect, item, state)),
             }
             y += height;
         }

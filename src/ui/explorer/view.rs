@@ -101,7 +101,8 @@ fn resize_handle(rect: UiRect, commands: &Commands, resizing: bool) -> Element {
     let down = commands.clone();
     let drag = commands.clone();
     let up = commands.clone();
-    let handle = crate::ui::components::resize_handle::render(
+
+    crate::ui::components::resize_handle::render(
         "file-tree-resize-handle",
         handle_rect,
         UiRect::new(rect.left, rect.top, rect.left + 1.0, rect.bottom),
@@ -116,8 +117,7 @@ fn resize_handle(rect: UiRect, commands: &Commands, resizing: bool) -> Element {
     .on_pointer_drag(move |_cx, p| {
         drag.dispatch(Command::Resize(resized_sidebar_width(win_right, p.point.x)));
     })
-    .on_pointer_up(move |_cx, _p| up.dispatch(Command::ResizeEnd));
-    handle
+    .on_pointer_up(move |_cx, _p| up.dispatch(Command::ResizeEnd))
 }
 
 /// Directories pinned at the top while their rows scroll beneath, with the
@@ -235,10 +235,10 @@ fn populate_tree(mut bar: Element, pass: &Pass<'_>) -> Element {
         tips.borrow_mut().clear();
         let tree = TreeContext {
             panel: s,
-            state: state,
+            state,
             frame,
-            commands: commands,
-            input: input,
+            commands,
+            input,
             rect: content_rect,
             scroll: (scroll_x, scroll_hint),
             content_right,
@@ -262,10 +262,10 @@ fn populate_tree(mut bar: Element, pass: &Pass<'_>) -> Element {
     }
     let tree = TreeContext {
         panel: s,
-        state: state,
+        state,
         frame,
-        commands: commands,
-        input: input,
+        commands,
+        input,
         rect: content_rect,
         scroll: (scroll_x, scroll),
         content_right,

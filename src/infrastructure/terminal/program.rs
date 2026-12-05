@@ -65,7 +65,8 @@ fn windows_processes() -> Vec<(u32, u32, String)> {
     };
 
     // ToolHelp owns a snapshot handle; close it even when no matching child exists.
-    let processes = unsafe {
+
+    unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
             return Vec::new();
@@ -89,8 +90,7 @@ fn windows_processes() -> Vec<(u32, u32, String)> {
         }
         CloseHandle(snapshot);
         processes
-    };
-    processes
+    }
 }
 
 #[cfg(not(windows))]

@@ -251,10 +251,9 @@ impl Fixture {
                         bytes,
                         ..
                     } = &event
+                        && let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes)
                     {
-                        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) {
-                            self.trace.push_back(format!("in: {value}"));
-                        }
+                        self.trace.push_back(format!("in: {value}"));
                     }
                     while self.trace.len() > 12 {
                         self.trace.pop_front();

@@ -12,45 +12,45 @@ pub struct Picker {
 }
 pub fn open(state: &AppContext) {
     state.update(|app| {
-        if let Some(id) = app.workspace.active_document() {
-            if let Some(doc) = app.workspace.documents.get(&id).filter(|d| d.is_text()) {
-                let options = doc
-                    .meta
-                    .provider_root
-                    .as_ref()
-                    .map_or_else(
-                        || app.settings_at(doc.meta.local_path()),
-                        |root| super::resource_project::settings(app, root),
-                    )
-                    .encoding;
-                let bytes = doc
-                    .encoding_bytes
-                    .clone()
-                    .or_else(|| doc.disk_bytes.clone())
-                    .or_else(|| {
-                        crate::features::encoding::encode(&doc.saved_text, doc.saved_format)
-                            .ok()
-                            .map(std::sync::Arc::new)
-                    });
-                let suggested = bytes
-                    .as_ref()
-                    .and_then(|bytes| crate::features::encoding::suggest(bytes, &options));
-                let mut formats = TextFormat::choices();
-                if let Some(index) =
-                    suggested.and_then(|format| formats.iter().position(|f| *f == format))
-                {
-                    let format = formats.remove(index);
-                    formats.insert(0, format);
-                }
-                let selected = formats.iter().position(|f| *f == doc.format()).unwrap_or(0);
-                app.chrome.encoding = Some(Picker {
-                    document: id,
-                    suggested,
-                    formats,
-                    selected,
-                    hovered: None,
+        if let Some(id) = app.workspace.active_document()
+            && let Some(doc) = app.workspace.documents.get(&id).filter(|d| d.is_text())
+        {
+            let options = doc
+                .meta
+                .provider_root
+                .as_ref()
+                .map_or_else(
+                    || app.settings_at(doc.meta.local_path()),
+                    |root| super::resource_project::settings(app, root),
+                )
+                .encoding;
+            let bytes = doc
+                .encoding_bytes
+                .clone()
+                .or_else(|| doc.disk_bytes.clone())
+                .or_else(|| {
+                    crate::features::encoding::encode(&doc.saved_text, doc.saved_format)
+                        .ok()
+                        .map(std::sync::Arc::new)
                 });
+            let suggested = bytes
+                .as_ref()
+                .and_then(|bytes| crate::features::encoding::suggest(bytes, &options));
+            let mut formats = TextFormat::choices();
+            if let Some(index) =
+                suggested.and_then(|format| formats.iter().position(|f| *f == format))
+            {
+                let format = formats.remove(index);
+                formats.insert(0, format);
             }
+            let selected = formats.iter().position(|f| *f == doc.format()).unwrap_or(0);
+            app.chrome.encoding = Some(Picker {
+                document: id,
+                suggested,
+                formats,
+                selected,
+                hovered: None,
+            });
         }
     });
 }

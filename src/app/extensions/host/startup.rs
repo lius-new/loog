@@ -72,7 +72,7 @@ impl ExtensionHost {
 
     /// The watch, process and task runners, whose events reach the service on the UI thread.
     fn install_runners(inner: &Arc<Inner>, context: &AppContext, application: &ApplicationHandle) {
-        let watch_inner = Arc::downgrade(&inner);
+        let watch_inner = Arc::downgrade(inner);
         let watch_context = context.clone();
         let watch_application = application.clone();
         let _ = inner.watches.set(watches::Runner::new(move |event| {
@@ -88,7 +88,7 @@ impl ExtensionHost {
                 })
             });
         }));
-        let process_inner = Arc::downgrade(&inner);
+        let process_inner = Arc::downgrade(inner);
         let process_context = context.clone();
         let process_application = application.clone();
         let _ = inner.processes.set(processes::Runner::new(move |event| {
@@ -106,7 +106,7 @@ impl ExtensionHost {
         }));
         // Output and exits of tasks reach their guest through the UI thread, where
         // the service knows which extension and generation a task belongs to.
-        let task_inner = Arc::downgrade(&inner);
+        let task_inner = Arc::downgrade(inner);
         let task_context = context.clone();
         let task_application = application.clone();
         let _ = inner.runner.set(tasks::Runner::new(move |event| {

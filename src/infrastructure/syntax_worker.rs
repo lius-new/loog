@@ -312,7 +312,7 @@ impl Worker {
 
     /// What the resources do when they change: every document is prepared again.
     fn changed_handler(shared: &Arc<Shared>) -> Arc<dyn Fn() + Send + Sync> {
-        let weak = Arc::downgrade(&shared);
+        let weak = Arc::downgrade(shared);
         let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let Some(shared) = weak.upgrade() else {
                 return;
@@ -561,10 +561,9 @@ impl Worker {
                 .targets
                 .values()
                 .any(|r| r.document == previous.document)
+            && let Some(epoch) = state.epochs.get(&previous.document)
         {
-            if let Some(epoch) = state.epochs.get(&previous.document) {
-                epoch.cancel.store(true, Ordering::Release);
-            }
+            epoch.cancel.store(true, Ordering::Release);
         }
         if missing && !in_flight && !state.pending.contains(&document) {
             state.pending.push_front(document);
@@ -608,7 +607,7 @@ impl Worker {
             &request.source,
             request.stamp.incarnation,
             request.stamp.language_generation,
-            &lang,
+            lang,
             &window,
         ) {
             // Nothing is ready for this version yet: draw the previous
@@ -706,7 +705,7 @@ impl Worker {
         let changed_data = !state
             .epochs
             .get(&document)
-            .is_some_and(|epoch| epoch.matches(&request));
+            .is_some_and(|epoch| epoch.matches(request));
         let changed = changed_data
             || state
                 .epochs
@@ -744,7 +743,7 @@ impl Worker {
                             == (
                                 request.stamp.incarnation,
                                 request.stamp.language_generation,
-                                &lang,
+                                lang,
                             ) =>
                     {
                         if !pages.is_empty() {
@@ -786,7 +785,7 @@ impl Worker {
             }
             state.clock += 1;
             let used = state.clock;
-            if let Some(entry) = state.ready.get_mut(&Key::new(&request, block)) {
+            if let Some(entry) = state.ready.get_mut(&Key::new(request, block)) {
                 entry.used = used;
                 found = true;
                 if block.range == window.range {

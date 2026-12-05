@@ -748,7 +748,7 @@ impl MenuItem {
             label,
             theme::mono(color, theme::UI_SIZE),
         ));
-        row.into()
+        row
     }
 }
 

@@ -413,12 +413,12 @@ fn reduce_pointer(
             pointer_drag(state, frame, viewport, hit, point);
         }
         ReaderEvent::PointerUp { key: expected, hit } if expected == key => {
-            if !state.dragging {
-                if let (Some((version, _, Some(link))), Some(hit)) = (state.pressed, hit) {
-                    if version == key.parse && hit.link == Some(link) {
-                        effects.link = Some(link);
-                    }
-                }
+            if !state.dragging
+                && let (Some((version, _, Some(link))), Some(hit)) = (state.pressed, hit)
+                && version == key.parse
+                && hit.link == Some(link)
+            {
+                effects.link = Some(link);
             }
             cancel_gesture(state);
         }
@@ -666,21 +666,20 @@ fn reveal(layout: &DocumentLayout, head: DisplayByte, viewport: &mut Viewport) {
             .0
             .saturating_sub(paragraph.display.start.0)
             .min(paragraph.display.end.0 - paragraph.display.start.0);
-        if let Some(scalar) = paragraph.index.scalar(byte) {
-            if let Some(line) = paragraph
+        if let Some(scalar) = paragraph.index.scalar(byte)
+            && let Some(line) = paragraph
                 .summary
                 .lines
                 .iter()
                 .find(|line| line.scalars.start <= scalar && scalar <= line.scalars.end)
-            {
-                let top = paragraph.y + line.top;
-                if top < viewport.top {
-                    viewport.scroll_to(layout, top);
-                } else if top + line.height > viewport.top + viewport.height {
-                    viewport.scroll_to(layout, top + line.height - viewport.height);
-                }
-                return;
+        {
+            let top = paragraph.y + line.top;
+            if top < viewport.top {
+                viewport.scroll_to(layout, top);
+            } else if top + line.height > viewport.top + viewport.height {
+                viewport.scroll_to(layout, top + line.height - viewport.height);
             }
+            return;
         }
     }
     if let Some(source) = layout.document.source_at(head) {

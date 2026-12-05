@@ -98,8 +98,8 @@ fn drawer_labels_keep_side_colors_and_replace_status_with_hover_actions() {
                         } else {
                             DiffTarget::IndexToWorktree
                         },
-                        active: active,
-                        hovered: hovered,
+                        active,
+                        hovered,
                         selected: false,
                         check: crate::features::git::commit_selection::CheckState::Unchecked,
                         order: Default::default(),

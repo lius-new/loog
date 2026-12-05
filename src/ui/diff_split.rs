@@ -380,7 +380,7 @@ fn section_changes(overlays: Overlays, ctx: &Paint<'_>, item: &Section<'_>) -> O
             actions_layer = block_controls(
                 actions_layer,
                 &mut hover_targets,
-                &ctx,
+                ctx,
                 git,
                 (item, projection, change),
                 (block_index, ends, paint_bounds),

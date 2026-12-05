@@ -135,15 +135,10 @@ pub(crate) fn render(
 }
 
 /// The hover card's buttons under the documentation, and the room they need.
-fn footer_plan(
-    view: &View,
-    has_command: bool,
-) -> (
-    Vec<(Option<HoverAction>, &'static str, Option<&'static str>)>,
-    f32,
-    f32,
-    f32,
-) {
+/// One footer button: its action, label and shortcut hint.
+type FooterButton = (Option<HoverAction>, &'static str, Option<&'static str>);
+
+fn footer_plan(view: &View, has_command: bool) -> (Vec<FooterButton>, f32, f32, f32) {
     let buttons: Vec<(Option<HoverAction>, &str, Option<&str>)> = if has_command {
         vec![
             (
@@ -366,7 +361,7 @@ fn document_layers(
     region_rect: UiRect,
 ) -> Element {
     let interaction = actions.interaction();
-    let texts: Vec<Element> = vec![label_line.into()];
+    let texts: Vec<Element> = vec![label_line];
     let mut layers = clip(region_rect, 0.0, 0.0);
     let mut links = None;
     if let Some(layout) = &docs {

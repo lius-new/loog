@@ -490,11 +490,11 @@ fn bind_cards(view: &mut ViewState, reader: &AppContext) {
         slots.insert(1);
         hover.docs = service.bind_card(document.id, generation, 1, hover.docs.clone());
     }
-    if let Some((_, signature)) = view.signature.as_mut() {
-        if let Some(docs) = signature.docs.take() {
-            slots.insert(3);
-            signature.docs = Some(service.bind_card(document.id, generation, 3, docs));
-        }
+    if let Some((_, signature)) = view.signature.as_mut()
+        && let Some(docs) = signature.docs.take()
+    {
+        slots.insert(3);
+        signature.docs = Some(service.bind_card(document.id, generation, 3, docs));
     }
     service.retain_cards(document.id, &slots);
 }
@@ -748,12 +748,14 @@ fn open_diagnostic_link(dispatcher: &AppContext, pane: PaneId, url: String) {
             ds.iter()
                 .any(|d| d.documentation_url.as_deref() == Some(url.as_str()))
         });
-    if valid && (url.starts_with("https://") || url.starts_with("http://")) && !url.contains('\0') {
-        if let Err(error) = crate::infrastructure::update::open_page(&url) {
-            dispatcher.update(|app| {
-                app.show_error(format!("Could not open diagnostic documentation: {error}"))
-            });
-        }
+    if valid
+        && (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.contains('\0')
+        && let Err(error) = crate::infrastructure::update::open_page(&url)
+    {
+        dispatcher.update(|app| {
+            app.show_error(format!("Could not open diagnostic documentation: {error}"))
+        });
     }
 }
 

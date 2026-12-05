@@ -467,7 +467,8 @@ pub fn menu(
 /// Invisible backdrop: a press outside the card closes the menu.
 fn menu_backdrop(viewport: UiRect, card: UiRect, send: &Send) -> Element {
     let close = send.clone();
-    let overlay = Element::new(move |cx| {
+
+    Element::new(move |cx| {
         UiElement::panel(UiId::new(FOCUS_ID), viewport, VisualStyle::default())
             .children(cx.children)
     })
@@ -476,8 +477,7 @@ fn menu_backdrop(viewport: UiRect, card: UiRect, send: &Send) -> Element {
         if !card.contains(pointer.point) {
             close(Command::CloseMenu);
         }
-    });
-    overlay
+    })
 }
 
 /// Which menu row is current and which one the pointer is over.

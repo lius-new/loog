@@ -222,14 +222,15 @@ fn card_rect(view: &View, anchor: Option<UiRect>, area: UiRect) -> UiRect {
             ),
         }
     };
-    let card = UiRect::new(left, top, left + width, top + height);
-    card
+
+    UiRect::new(left, top, left + width, top + height)
 }
 
 /// The card; the wheel scrolls the list.
 fn popup_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Element {
     let wheel = send.clone();
-    let body = chrome::surface(card)
+
+    chrome::surface(card)
         .key("language-popup")
         .event_policy(policy)
         .on_wheel(move |cx, delta| {
@@ -241,8 +242,7 @@ fn popup_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Element {
                 wheel(Event::Scroll(-rows));
             }
             cx.stop_propagation();
-        });
-    body
+        })
 }
 
 /// The footer's keys and the count of items.

@@ -78,10 +78,10 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             self.ui.tasks.run_all();
-            if let Some(frame) = (document.port.as_ref().unwrap().resolve)(560.0, 360.0).unwrap() {
-                if predicate(&frame) {
-                    return frame;
-                }
+            if let Some(frame) = (document.port.as_ref().unwrap().resolve)(560.0, 360.0).unwrap()
+                && predicate(&frame)
+            {
+                return frame;
             }
             assert!(
                 Instant::now() < deadline,

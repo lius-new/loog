@@ -354,9 +354,9 @@ pub(super) fn file_body(
                 visible,
                 document,
                 crate::ui::diff_split::SplitScroll {
-                    scroll_x: scroll_x,
+                    scroll_x,
                     scroll_y: local_y,
-                    ratio: ratio,
+                    ratio,
                 },
                 git_commands,
                 interaction,

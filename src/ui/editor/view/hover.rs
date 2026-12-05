@@ -85,8 +85,8 @@ pub(super) fn hover_card(
     let mut card_anchor: Option<UiRect> = None;
     let card = if let Some(hover) = &s.hover {
         let anchor = anchor_rect_in(
-            &buffer,
-            &projection,
+            buffer,
+            projection,
             &hover.anchor,
             (code_left, code_top, layout_right),
             (scroll_x, scroll_y),
@@ -147,16 +147,16 @@ pub(super) fn snippet_popup(f: &Frame, hover_area: UiRect) -> Option<(UiRect, El
     let (code_left, code_top, layout_right) = (f.code_left, f.code_top, f.layout_right);
     let (scroll_x, scroll_y) = (f.scroll_x, f.scroll_y);
     let choice_revision = s.snippet_choices.as_ref().map(|(revision, _)| *revision);
-    let popup = s
-        .snippet_choices
+
+    s.snippet_choices
         .as_ref()
         .map(|(_, view)| view)
         .or(s.popup.as_ref())
         .map(|view| {
             let anchor = view.anchor.and_then(|offset| {
                 anchor_rect_in(
-                    &buffer,
-                    &projection,
+                    buffer,
+                    projection,
                     &(offset..offset),
                     (code_left, code_top, layout_right),
                     (scroll_x, scroll_y),
@@ -181,8 +181,7 @@ pub(super) fn snippet_popup(f: &Frame, hover_area: UiRect) -> Option<(UiRect, El
                     })
                 }),
             )
-        });
-    popup
+        })
 }
 
 pub(super) fn signature_card(f: &Frame, hover_area: UiRect) -> Option<(UiRect, Element)> {
@@ -190,10 +189,11 @@ pub(super) fn signature_card(f: &Frame, hover_area: UiRect) -> Option<(UiRect, E
     let (buffer, projection, metrics) = (&f.buffer, &f.projection, f.metrics);
     let (code_left, code_top, layout_right) = (f.code_left, f.code_top, f.layout_right);
     let (scroll_x, scroll_y) = (f.scroll_x, f.scroll_y);
-    let signature = s.signature.as_ref().and_then(|(anchor, view)| {
+
+    s.signature.as_ref().and_then(|(anchor, view)| {
         let rect = anchor_rect_in(
-            &buffer,
-            &projection,
+            buffer,
+            projection,
             &(*anchor..*anchor),
             (code_left, code_top, layout_right),
             (scroll_x, scroll_y),
@@ -224,8 +224,7 @@ pub(super) fn signature_card(f: &Frame, hover_area: UiRect) -> Option<(UiRect, E
                 None => commands.send(Event::SignatureCopy(cx.application().clipboard())),
             })),
         ))
-    });
-    signature
+    })
 }
 
 pub(super) fn hover_handlers(

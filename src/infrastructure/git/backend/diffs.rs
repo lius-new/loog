@@ -325,13 +325,12 @@ impl CliGitBackend {
         context: Option<usize>,
     ) -> GitResult<UnifiedDiff> {
         let raw = self.diff_with_context(repository, target, paths, context);
-        if let Ok(text) = &raw {
-            if !text.contains("Binary files ")
-                && !text.contains("GIT binary patch")
-                && !text.contains('\u{feff}')
-            {
-                return parse_unified(text);
-            }
+        if let Ok(text) = &raw
+            && !text.contains("Binary files ")
+            && !text.contains("GIT binary patch")
+            && !text.contains('\u{feff}')
+        {
+            return parse_unified(text);
         }
         if paths.len() == 1 {
             if let Some(diff) = crate::infrastructure::git::encoded_diff::compare(

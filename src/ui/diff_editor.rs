@@ -324,7 +324,7 @@ fn empty_message(b: &Body<'_>, root: Element) -> Element {
     } else {
         format!("No textual changes: {label}")
     };
-    return root.child(text(
+    root.child(text(
         UiRect::new(
             body_rect.left + 24.0,
             body_rect.top + 24.0,
@@ -333,7 +333,7 @@ fn empty_message(b: &Body<'_>, root: Element) -> Element {
         ),
         message,
         theme::mono(theme::c().text_dim, theme::UI_SIZE),
-    ));
+    ))
 }
 
 /// Rows (inline, side by side or the all-files list), the selection layer and
@@ -373,13 +373,13 @@ fn diff_content(mut root: Element, b: &Body<'_>) -> Element {
             overview,
             split,
             crate::ui::diff_split::SplitScroll {
-                scroll_x: scroll_x,
-                scroll_y: scroll_y,
-                ratio: ratio,
+                scroll_x,
+                scroll_y,
+                ratio,
             },
             ChangesHost {
-                state: &state,
-                git_commands: &git_commands,
+                state,
+                git_commands,
                 editor_focus: editor_focus.clone(),
                 interaction: &interaction,
             },
@@ -389,11 +389,11 @@ fn diff_content(mut root: Element, b: &Body<'_>) -> Element {
             body_rect,
             document,
             crate::ui::diff_split::SplitScroll {
-                scroll_x: scroll_x,
-                scroll_y: scroll_y,
-                ratio: ratio,
+                scroll_x,
+                scroll_y,
+                ratio,
             },
-            &git_commands,
+            git_commands,
             &interaction,
             0,
         ))
@@ -412,7 +412,7 @@ fn diff_content(mut root: Element, b: &Body<'_>) -> Element {
             Geometry {
                 body: body_rect,
                 split,
-                ratio: ratio,
+                ratio,
                 scroll_x,
                 scroll_y,
             },
@@ -424,10 +424,10 @@ fn diff_content(mut root: Element, b: &Body<'_>) -> Element {
         root = root.child(block_buttons(
             body_rect,
             document,
-            &starts,
+            starts,
             scroll_y,
-            &state,
-            &git_commands,
+            state,
+            git_commands,
         ));
     }
 

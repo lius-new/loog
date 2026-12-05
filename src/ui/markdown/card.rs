@@ -113,16 +113,16 @@ pub fn render(
                 if let Some(copy) = effect.copy {
                     (port.copy)(copy);
                 }
-                if let Some(link) = effect.link {
-                    if let Some(open) = &actions.on_link {
-                        open(link);
-                    }
+                if let Some(link) = effect.link
+                    && let Some(open) = &actions.on_link
+                {
+                    open(link);
                 }
                 // Host selection is a value; logical copy belongs to the reader.
-                if effect.selection_changed {
-                    if let Some(select) = &actions.on_select {
-                        select(effect.selected);
-                    }
+                if effect.selection_changed
+                    && let Some(select) = &actions.on_select
+                {
+                    select(effect.selected);
                 }
             },
             move |frame, index, bounds, clip| paint(frame, index, bounds, clip),

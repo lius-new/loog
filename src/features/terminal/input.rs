@@ -112,10 +112,9 @@ pub(crate) fn key_bytes(
         && let TerminalKey::Character(value) = key
         && let Some(character) = value.chars().next()
         && value.chars().count() == 1
+        && let Some(control) = control_character(character)
     {
-        if let Some(control) = control_character(character) {
-            return Some(with_alt(vec![control], alt));
-        }
+        return Some(with_alt(vec![control], alt));
     }
 
     if alt

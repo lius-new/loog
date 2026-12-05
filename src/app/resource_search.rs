@@ -88,13 +88,13 @@ pub(super) fn run(
             },
         );
         merge(&mut results, accumulated);
-        if let Err(error) = outcome {
-            if !cancel.load(Ordering::Relaxed) {
-                results.errors += 1;
-                results
-                    .first_error
-                    .get_or_insert(format!("{}: {error}", root.name));
-            }
+        if let Err(error) = outcome
+            && !cancel.load(Ordering::Relaxed)
+        {
+            results.errors += 1;
+            results
+                .first_error
+                .get_or_insert(format!("{}: {error}", root.name));
         }
     }
     results.files.sort_by(|a, b| a.path.cmp(&b.path));

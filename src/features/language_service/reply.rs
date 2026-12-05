@@ -564,8 +564,8 @@ pub fn completion(value: &Value, encoding: PositionEncoding) -> CompletionList {
                         object.entry(to).or_insert_with(|| default.clone());
                     }
                 }
-                if let Some(range) = defaults.get("editRange") {
-                    if object.get("textEdit").is_none() {
+                if let Some(range) = defaults.get("editRange")
+                    && object.get("textEdit").is_none() {
                         let new_text = object
                             .get("textEditText")
                             .or_else(|| object.get("insertText"))
@@ -580,7 +580,6 @@ pub fn completion(value: &Value, encoding: PositionEncoding) -> CompletionList {
                             object.insert("textEdit".into(), edit);
                         }
                     }
-                }
             }
             completion_item(&item, encoding)
         })

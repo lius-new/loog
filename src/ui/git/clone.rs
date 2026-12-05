@@ -137,7 +137,6 @@ fn close_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
         )),
         theme::c().text_dim,
     ))
-    .into()
 }
 
 /// The URL field, and the rect where its caret is drawn.
@@ -225,7 +224,6 @@ fn input_border(rect: UiRect, color: lgui::prelude::Color) -> Element {
         .child(side(rect.left, rect.bottom - 1.0, rect.right, rect.bottom))
         .child(side(rect.left, rect.top, rect.left + 1.0, rect.bottom))
         .child(side(rect.right - 1.0, rect.top, rect.right, rect.bottom))
-        .into()
 }
 
 /// Typing, pasting and Backspace edit the URL unless a clone is running.
@@ -304,7 +302,6 @@ fn cancel_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
             "Cancel",
             centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
         ))
-        .into()
 }
 
 fn clone_button(
@@ -348,7 +345,6 @@ fn clone_button(
         },
         centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
     ))
-    .into()
 }
 
 pub(crate) fn centered(mut style: lgui::prelude::TextStyle) -> lgui::prelude::TextStyle {

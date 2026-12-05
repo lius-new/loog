@@ -77,10 +77,10 @@ impl ApplicationLayout {
     /// Returns whether anything changed.
     pub fn toggle_maximize(&mut self, region: RegionId) -> bool {
         if let Some((_, split, weights)) = self.maximized.take() {
-            if let Some(current) = self.sizes.get_mut(&split) {
-                if current.len() == weights.len() {
-                    *current = weights;
-                }
+            if let Some(current) = self.sizes.get_mut(&split)
+                && current.len() == weights.len()
+            {
+                *current = weights;
             }
             self.version += 1;
             return true;

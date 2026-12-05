@@ -350,7 +350,7 @@ fn dialog_buttons(
             confirm.confirm_label,
             centered(theme::sans_semibold(label, theme::UI_SIZE)),
         ));
-    [cancel.into(), accept.into()]
+    [cancel, accept]
 }
 
 /// The frame of the tag name box, red while the name is invalid.
@@ -509,7 +509,6 @@ fn worktree_close_button(card: UiRect, state: &Binding) -> Element {
             theme::icon_rect(close),
             theme::c().text_dim,
         ))
-        .into()
 }
 
 pub(crate) fn worktree_form(

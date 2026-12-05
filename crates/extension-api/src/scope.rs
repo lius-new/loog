@@ -122,10 +122,10 @@ impl ScopeRegistry {
         if scope.activation_generation != token.activation_generation {
             return Err(expired("the extension was restarted"));
         }
-        if let Some((root, generation)) = token.root {
-            if scope.roots.get(&root) != Some(&generation) {
-                return Err(expired("the root was removed or replaced"));
-            }
+        if let Some((root, generation)) = token.root
+            && scope.roots.get(&root) != Some(&generation)
+        {
+            return Err(expired("the root was removed or replaced"));
         }
         Ok(())
     }

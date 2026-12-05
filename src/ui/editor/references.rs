@@ -147,7 +147,8 @@ pub(crate) fn render(
 /// The card; the wheel scrolls and a press gives the keys back to the filter.
 fn references_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Element {
     let wheel = send.clone();
-    let body = chrome::surface(card)
+
+    chrome::surface(card)
         .key("language-popup")
         .event_policy(policy)
         .on_wheel(move |cx, delta| {
@@ -167,8 +168,7 @@ fn references_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Eleme
                 cx.stop_propagation();
                 focus(Event::Focus);
             }
-        });
-    body
+        })
 }
 
 /// The header: the same parts as the hover card's.
@@ -330,7 +330,7 @@ fn reference_rows(
                 item,
                 r,
                 row,
-                &symbol,
+                symbol,
                 selected,
                 mix(c.surface, c.accent, 0.2),
             )

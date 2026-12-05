@@ -24,7 +24,6 @@ pub(super) fn group_toggle(toggle: UiRect, grouped: bool, state: &Binding) -> El
             theme::icon_rect(toggle),
             theme::c().text_muted,
         ))
-        .into()
 }
 
 /// What the commit's file list draws, in viewport or content coordinates as
@@ -109,12 +108,12 @@ impl CommitListCx<'_> {
                 FolderSpec {
                     filter: COMMIT_CHANGES,
                     actions: STAGED,
-                    path: path,
-                    label: label,
+                    path,
+                    label,
                     depth: *depth,
                     expanded: *expanded,
                     files: files.clone(),
-                    hovered: hovered,
+                    hovered,
                     sticky: false,
                 },
                 self.state,
@@ -166,12 +165,12 @@ impl CommitListCx<'_> {
                         FolderSpec {
                             filter: COMMIT_CHANGES,
                             actions: STAGED,
-                            path: path,
-                            label: label,
+                            path,
+                            label,
                             depth: *depth,
                             expanded: *expanded,
                             files: files.clone(),
-                            hovered: hovered,
+                            hovered,
                             sticky: true,
                         },
                         self.state,

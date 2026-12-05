@@ -102,7 +102,8 @@ pub(super) fn shell_option_row(
         state,
         frame.ui.terminal_menu_hover.as_deref(),
     );
-    let item = if available {
+
+    if available {
         item.on_click(move || {
             row_state.ui.update(|app| {
                 app.terminal_shell_selection = Some(shell);
@@ -112,7 +113,5 @@ pub(super) fn shell_option_row(
         })
     } else {
         item
-    };
-
-    item
+    }
 }

@@ -514,12 +514,12 @@ fn read(app: &mut AppState, state: AppContext, host: Arc<ExtensionHost>, mut ope
                         (consumer.ready)(app, Err(error.to_string()));
                         return;
                     }
-                    if let Some((id, _)) = opening.existing {
-                        if let Some(document) = app.workspace.documents.get_mut(&id) {
-                            document.disk_conflict = true;
-                            if error.kind == FailureKind::NotFound {
-                                document.missing_on_disk = true;
-                            }
+                    if let Some((id, _)) = opening.existing
+                        && let Some(document) = app.workspace.documents.get_mut(&id)
+                    {
+                        document.disk_conflict = true;
+                        if error.kind == FailureKind::NotFound {
+                            document.missing_on_disk = true;
                         }
                     }
                     app.show_error(format!(

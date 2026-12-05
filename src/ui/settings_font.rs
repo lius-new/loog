@@ -342,12 +342,12 @@ fn font_list(
             target,
             index,
             Family {
-                name: name,
-                status: status,
+                name,
+                status,
                 count: view.stack.len(),
                 editable: view.editable,
             },
-            &state,
+            state,
         ));
         top += ROW;
     }
@@ -355,7 +355,7 @@ fn font_list(
     if view.editable {
         list = line(list, top);
         let area = UiRect::new(left, top, inner_right, top + ADD);
-        let open = picker_open(target, app, &view);
+        let open = picker_open(target, app, view);
         let mut style = theme::sans(theme::c().accent, theme::UI_SIZE);
         style.align = TextAlign::Left;
         // While the list is open, pressing this row closes it, which the
@@ -693,7 +693,8 @@ fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) 
 /// The card; the wheel scrolls the list by rows.
 fn picker_card(area: UiRect, state: &Binding) -> Element {
     let wheel = state.clone();
-    let root = theme::bordered(area, theme::c().sidebar, theme::c().border, 6.0, 1.0).on_wheel(
+
+    theme::bordered(area, theme::c().sidebar, theme::c().border, 6.0, 1.0).on_wheel(
         move |cx, delta| {
             let rows = match delta.unit {
                 WheelUnit::Lines => -delta.y,
@@ -708,8 +709,7 @@ fn picker_card(area: UiRect, state: &Binding) -> Element {
             wheel.run(Command::FontPickerScroll(rows as i32));
             cx.stop_propagation();
         },
-    );
-    root
+    )
 }
 
 /// The filter box, focused on mount.

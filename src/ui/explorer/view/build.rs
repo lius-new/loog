@@ -54,7 +54,7 @@ pub(super) fn register_row(
             ));
         }
         if let Some(dir) = parent {
-            index.rows.push(TreeRowMeta { y: y, depth, dir });
+            index.rows.push(TreeRowMeta { y, depth, dir });
         }
     }
     parent

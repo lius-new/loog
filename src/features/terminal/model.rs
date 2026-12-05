@@ -231,10 +231,10 @@ impl TerminalModel {
 
     pub fn update_directories(&mut self, directories: &[(u64, Option<PathBuf>)]) {
         for (id, cwd) in directories {
-            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == *id) {
-                if tab.provided.is_none() {
-                    tab.cwd = cwd.clone();
-                }
+            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == *id)
+                && tab.provided.is_none()
+            {
+                tab.cwd = cwd.clone();
             }
         }
     }

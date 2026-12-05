@@ -125,7 +125,7 @@ fn record_event(
         return;
     }
     for path in event.paths.into_iter().take(4097) {
-        let Ok(relative) = path.strip_prefix(&root) else {
+        let Ok(relative) = path.strip_prefix(root) else {
             return;
         };
         let relative = relative.to_string_lossy().replace('\\', "/");

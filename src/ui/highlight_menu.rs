@@ -462,21 +462,22 @@ pub fn render(
 /// Invisible backdrop: a press outside the card closes the panel.
 fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
     let close = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
+
+    panel(viewport, VisualStyle::default())
         .event_policy(EventPolicy::INTERACTIVE)
         .on_pointer_down_with_button(move |_cx, pointer, _button| {
             if !card.contains(pointer.point) {
                 close.run(Command::Close);
             }
-        });
-    overlay
+        })
 }
 
 /// The card; a pointer over it but not over a badge ends the name in the footer.
 fn card_surface(card: UiRect, state: &Binding) -> Element {
     let palette = theme::c();
     let leave = state.clone();
-    let surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
+
+    theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
         .shadow(
             ShadowStyle::new(Color::BLACK)
                 .alpha(palette.shadow_alpha)
@@ -486,8 +487,7 @@ fn card_surface(card: UiRect, state: &Binding) -> Element {
         .event_policy(EventPolicy::INTERACTIVE)
         .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
             leave.run(Command::Hover(None));
-        });
-    surface
+        })
 }
 
 /// The toggle of the rest of the registry, with its count.
@@ -517,7 +517,7 @@ fn more_header(
     );
     surface = surface.child(icon(
         UiId::new("languages.chevron"),
-        if shown(&frame) {
+        if shown(frame) {
             "chevron-down"
         } else {
             "chevron-right"

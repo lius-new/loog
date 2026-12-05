@@ -377,14 +377,14 @@ fn restore_editor_layout_with(
                 continue;
             };
             let temporary = existing.is_none().then(|| app.workspace.active()).flatten();
-            if let Some(encoding) = saved.encoding() {
-                if let Some(doc) = app.workspace.documents.get_mut(&document) {
-                    doc.recovery = Some(encoding.clone());
-                    if doc.loading.is_none()
-                        && (doc.open_error.is_none() || encoding.unsaved_text.is_some())
-                    {
-                        crate::domain::workspace::restore_encoding(doc);
-                    }
+            if let Some(encoding) = saved.encoding()
+                && let Some(doc) = app.workspace.documents.get_mut(&document)
+            {
+                doc.recovery = Some(encoding.clone());
+                if doc.loading.is_none()
+                    && (doc.open_error.is_none() || encoding.unsaved_text.is_some())
+                {
+                    crate::domain::workspace::restore_encoding(doc);
                 }
             }
             let view = app.workspace.restore_view(pane, document, &saved);
@@ -411,10 +411,9 @@ fn restore_editor_layout_with(
             .and_then(|pane| pane.get(reference.item))
             .copied()
             .flatten()
+            && let Some(value) = app.workspace.views.get_mut(&view)
         {
-            if let Some(value) = app.workspace.views.get_mut(&view) {
-                value.associated_source = Some(source);
-            }
+            value.associated_source = Some(source);
         }
     }
     settle_panes(app, &panes, layout.active_pane);

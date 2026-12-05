@@ -697,7 +697,6 @@ fn worktree_button(
             theme::icon_rect(icon_rect),
             theme::c().text_faint,
         ))
-        .into()
 }
 
 fn branch_row(

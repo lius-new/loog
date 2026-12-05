@@ -296,11 +296,7 @@ fn tree(
         let top = list.top + index as f32 * ROW_H - scroll;
         body = body.child(row_element(
             "body",
-            RowAt {
-                list: list,
-                top: top,
-                index: index,
-            },
+            RowAt { list, top, index },
             row,
             node,
             RowFlags {
@@ -328,11 +324,7 @@ fn tree(
             )
             .child(row_element(
                 "sticky",
-                RowAt {
-                    list: list,
-                    top: top,
-                    index: index,
-                },
+                RowAt { list, top, index },
                 row,
                 node,
                 RowFlags {
@@ -608,7 +600,8 @@ fn vertical_scrollbar(
     };
 
     let (thumb_down, thumb_drag, thumb_up) = (commands.clone(), commands.clone(), commands.clone());
-    let thumb_hit = scrollbar::thumb(UiRect::new(
+
+    scrollbar::thumb(UiRect::new(
         track.left + scrollbar::INSET,
         start,
         track.right - scrollbar::INSET,
@@ -626,9 +619,7 @@ fn vertical_scrollbar(
         thumb_drag.dispatch(Command::Scroll(to_scroll(pointer.point.y, grab)));
         cx.stop_propagation();
     })
-    .on_pointer_up(move |_cx, _pointer| thumb_up.dispatch(Command::ScrollbarRelease));
-
-    thumb_hit
+    .on_pointer_up(move |_cx, _pointer| thumb_up.dispatch(Command::ScrollbarRelease))
 }
 
 #[cfg(test)]

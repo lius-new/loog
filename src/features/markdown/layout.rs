@@ -784,10 +784,10 @@ impl<B: ParagraphBackend> Placer<'_, B> {
                 });
             }
             for decoration in self.out.decorations.iter_mut().rev().take(count) {
-                if let Decoration::TableCell { rect, .. } = decoration {
-                    if rect.top == y {
-                        rect.bottom = y + height;
-                    }
+                if let Decoration::TableCell { rect, .. } = decoration
+                    && rect.top == y
+                {
+                    rect.bottom = y + height;
                 }
             }
             self.out.boxes.push(FlowBox {

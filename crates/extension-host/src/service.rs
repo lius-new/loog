@@ -25,10 +25,10 @@ impl Reports {
         if report.key.is_empty() || report.key.len() > MAX_KEY || report.key.contains('\0') {
             return Err("invalid service status key".into());
         }
-        if let Some(detail) = &report.detail {
-            if detail.len() > MAX_DETAIL || detail.contains(['\0', '\n', '\r']) {
-                return Err("a service status detail is one line of at most 200 bytes".into());
-            }
+        if let Some(detail) = &report.detail
+            && (detail.len() > MAX_DETAIL || detail.contains(['\0', '\n', '\r']))
+        {
+            return Err("a service status detail is one line of at most 200 bytes".into());
         }
         if let Some(contexts) = &mut report.contexts {
             if contexts.len() > MAX_CONTEXTS

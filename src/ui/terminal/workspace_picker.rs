@@ -131,13 +131,13 @@ fn picker_key(keys: &Binding, key: &LogicalKey, visible: usize, keyboard_focus: 
 fn workspace_row(
     row: UiRect,
     index: usize,
-    root: &std::path::PathBuf,
+    root: &std::path::Path,
     selected: bool,
     state: &Binding,
     focus: &UiFocusHandle,
 ) -> Element {
     let choose = state.clone();
-    let chosen = root.clone();
+    let chosen = root.to_path_buf();
     let row_focus = focus.clone();
     let label = crate::ui::display_path(root);
     Element::new(move |cx| {

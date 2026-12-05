@@ -456,10 +456,10 @@ pub(crate) fn button(
         rect,
         rect,
         Glyph {
-            icon: icon,
+            icon,
             name: name.into(),
-            active: active,
-            color: color,
+            active,
+            color,
         },
         click,
     )

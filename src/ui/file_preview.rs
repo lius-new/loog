@@ -163,9 +163,9 @@ fn preview_root(
             context.stop_propagation();
         }
     });
-    let root = match text_input {
+
+    match text_input {
         Some(binding) => binding.bind(root),
         None => root,
-    };
-    root
+    }
 }

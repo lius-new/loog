@@ -80,13 +80,8 @@ impl<'a> Row<'a> {
         let source_row = projection.row(buffer, row_index);
         let line_index = source_row.line;
         let y = code_top + row_index as f32 * fonts::editor().line_h;
-        let window = projection::window(
-            &buffer,
-            &projection,
-            row_index,
-            scroll_x,
-            metrics.viewport_w,
-        );
+        let window =
+            projection::window(buffer, projection, row_index, scroll_x, metrics.viewport_w);
         let line = buffer.slice(window.clone());
         let initial_column = buffer.display_column(window.start);
         let line_left =
@@ -262,7 +257,7 @@ impl<'a> Row<'a> {
         let (rect, code_viewport, column_of_row) = (f.rect, f.code_viewport, self.column);
         let line_rect = |range: &Range<usize>| self.rect_of(range);
         if buffer.options().indent_guides {
-            for column in indent::columns(&buffer, line_index) {
+            for column in indent::columns(buffer, line_index) {
                 let active = active_guide.is_some_and(|guide| {
                     guide.column == column && guide.lines.contains(&line_index)
                 });
@@ -278,16 +273,16 @@ impl<'a> Row<'a> {
                 }
             }
         }
-        if buffer.options().match_brackets {
-            if let Some((a, b)) = buffer.matching_brackets(buffer.cursor()) {
-                for at in [a, b] {
-                    if let Some(r) = line_rect(&(at..at + 1)) {
-                        code = code.child(
-                            panel(r, VisualStyle::filled(theme::c().accent).alpha(70)).semantics(
-                                Semantics::new(SemanticRole::Group).name("Matching bracket"),
-                            ),
-                        );
-                    }
+        if buffer.options().match_brackets
+            && let Some((a, b)) = buffer.matching_brackets(buffer.cursor())
+        {
+            for at in [a, b] {
+                if let Some(r) = line_rect(&(at..at + 1)) {
+                    code = code.child(
+                        panel(r, VisualStyle::filled(theme::c().accent).alpha(70)).semantics(
+                            Semantics::new(SemanticRole::Group).name("Matching bracket"),
+                        ),
+                    );
                 }
             }
         }
@@ -344,35 +339,34 @@ impl<'a> Row<'a> {
                 ));
             }
         }
-        if window.end == buffer.line_end(line_index) {
-            if let Some(marker) = document
+        if window.end == buffer.line_end(line_index)
+            && let Some(marker) = document
                 .folds
                 .iter()
                 .find(|f| f.line == line_index && f.collapsed)
-            {
-                let count = buffer
-                    .line_of(marker.end.saturating_sub(1))
-                    .saturating_sub(marker.line);
-                let glyph = format!(" ⋯ {count} lines ");
-                let width = glyph.chars().count() as f32 * fonts::editor().char_w;
-                let edge = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
-                let left = (edge + 4.0)
-                    .min(code_left + metrics.viewport_w - width)
-                    .max(code_left);
-                code = code.child(crate::ui::editor::fold::button(
-                    UiRect::new(left, y, left + width, y + fonts::editor().line_h),
-                    "Expand folded lines".into(),
-                    crate::ui::editor::fold::Content::Placeholder(glyph),
-                    state.clone(),
-                    editor_focus.clone(),
-                    crate::ui::editor::fold::Fold {
-                        view: id,
-                        stamp: document.stamp,
-                        start: marker.start,
-                        line: marker.line,
-                    },
-                ));
-            }
+        {
+            let count = buffer
+                .line_of(marker.end.saturating_sub(1))
+                .saturating_sub(marker.line);
+            let glyph = format!(" ⋯ {count} lines ");
+            let width = glyph.chars().count() as f32 * fonts::editor().char_w;
+            let edge = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
+            let left = (edge + 4.0)
+                .min(code_left + metrics.viewport_w - width)
+                .max(code_left);
+            code = code.child(crate::ui::editor::fold::button(
+                UiRect::new(left, y, left + width, y + fonts::editor().line_h),
+                "Expand folded lines".into(),
+                crate::ui::editor::fold::Content::Placeholder(glyph),
+                state.clone(),
+                editor_focus.clone(),
+                crate::ui::editor::fold::Fold {
+                    view: id,
+                    stamp: document.stamp,
+                    start: marker.start,
+                    line: marker.line,
+                },
+            ));
         }
         code
     }
@@ -390,7 +384,7 @@ impl<'a> Row<'a> {
         let hint_positions: Vec<usize> = line_hints.iter().map(|(at, _)| *at).collect();
         let spans = crate::ui::editor::hints::split_spans(
             syntax::highlight_window(
-                &buffer,
+                buffer,
                 window.clone(),
                 ready
                     .iter()
@@ -432,8 +426,8 @@ pub(super) fn caret_layer(
     let (selections, shape) = (&s.selections, s.cursor_shape);
     let cursor_y = code_top + cursor_row as f32 * fonts::editor().line_h;
     let (cursor_x, _) = projection::caret(
-        &buffer,
-        &projection,
+        buffer,
+        projection,
         document.selection,
         code_left,
         code_top,
@@ -508,8 +502,8 @@ pub(super) fn secondary_carets(mut carets: Element, f: &Frame) -> Element {
     let metrics = f.metrics;
     for selection in &document.secondary {
         let (x, y) = projection::caret(
-            &buffer,
-            &projection,
+            buffer,
+            projection,
             *selection,
             code_left,
             code_top,

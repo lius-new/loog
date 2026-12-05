@@ -232,16 +232,14 @@ impl ExtensionService {
                         .get(owner, &group.wire.provider, &resource)
                         .unwrap()
                         .enabled
-                    {
-                        if let Some(source) = self
+                        && let Some(source) = self
                             .sources
                             .get(&(owner.id.clone(), group.wire.provider.clone()))
-                        {
-                            effects.push(Effect::ClearResourceDiagnostics {
-                                source: *source,
-                                resource,
-                            });
-                        }
+                    {
+                        effects.push(Effect::ClearResourceDiagnostics {
+                            source: *source,
+                            resource,
+                        });
                     }
                 }
             }

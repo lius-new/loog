@@ -325,10 +325,9 @@ fn run_replay(env: &KeyEnv, stack: &[KeyContext], replay: Replay) {
                 .terminal
                 .as_ref()
                 .and_then(|terminal| terminal.controller.as_ref())
+                && let Some(terminal) = &env.terminal
             {
-                if let Some(terminal) = &env.terminal {
-                    terminal::write(&terminal.tabs, controller.id(), text.as_bytes());
-                }
+                terminal::write(&terminal.tabs, controller.id(), text.as_bytes());
             }
         }
         _ => {}

@@ -25,11 +25,9 @@ impl Workspace {
             document.meta.name = diff.title();
             document.meta.resource = diff.resource();
             document.focused_diff = None;
-            if changed_file {
-                if let Some(view) = self.core.views.get_mut(&document.view) {
-                    view.source.scroll_x = 0.0;
-                    view.source.scroll_y = 0.0;
-                }
+            if changed_file && let Some(view) = self.core.views.get_mut(&document.view) {
+                view.source.scroll_x = 0.0;
+                view.source.scroll_y = 0.0;
             }
             crate::infrastructure::ui_dispatch::retire(std::mem::replace(
                 &mut document.content,

@@ -623,7 +623,8 @@ fn forget_icon(hover: &Hover, forget_rect: UiRect, forget_key: &str) -> Element 
     let muted = colors.text_muted;
     let forget_icon_style =
         move |hovered: bool| IconStyle::new(muted).alpha(if hovered { 255 } else { 0 });
-    let forget_icon = hover.bind(
+
+    hover.bind(
         precompiled(
             UiElement::icon(
                 UiId::owned(format!("{forget_key}.icon")),
@@ -638,8 +639,7 @@ fn forget_icon(hover: &Hover, forget_rect: UiRect, forget_key: &str) -> Element 
             .icon_style(forget_icon_style(hover.hovered)),
         ),
         move |hovered, node| node.icon_style = forget_icon_style(hovered),
-    );
-    forget_icon
+    )
 }
 
 /// `path` cut to `max_width`: the front gives way first, so the last two parts, which name the
@@ -768,8 +768,8 @@ mod tests {
                 &lgui::window::WindowId::new("welcome-click"),
             );
         }
-        let heard = heard.lock().unwrap().clone();
-        heard
+
+        heard.lock().unwrap().clone()
     }
 
     #[test]

@@ -318,7 +318,7 @@ pub(super) fn compute_regions(core: &Core, s: &AppState, content_area: UiRect) -
     let titlebar_rect = UiRect::new(0.0, 0.0, w, theme::TITLEBAR_H);
     let statusbar_rect = UiRect::new(0.0, h - theme::STATUS_H, w, h);
     let application_layout = s.layout.application_layout.as_ref().unwrap();
-    let layout_visibility = layout_map::visibility(&s);
+    let layout_visibility = layout_map::visibility(s);
     let application_snapshot = application_layout.snapshot(content_area.into(), layout_visibility);
     let source_control_left = s.source_control.visible;
     // Each pane is a tab strip above its surface; the focused pane's rects
@@ -468,7 +468,7 @@ pub(super) fn compute_misc(
     let default_terminal_region = layout.default_terminal_region;
     let code_rect = panes.code_rect;
     let application_layout = s.layout.application_layout.as_ref().unwrap();
-    let display_theme = crate::app::palette::display_theme(&s);
+    let display_theme = crate::app::palette::display_theme(s);
     let settings = s.settings();
     let active_visible_terminal = active_terminal_id.filter(|id| {
         application_layout.terminal_visible(*id, layout_visibility)

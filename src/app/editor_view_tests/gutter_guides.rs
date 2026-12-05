@@ -261,33 +261,34 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
             assert!(!crate::app::editing::active_projection(&state.get(), rect).folded());
             assert!(arrow_visible(&session, "Fold code at line 1"));
             check_source(&session);
-            if size == 12 && factor == 1.0 {
-                if let Some(path) = std::env::var_os("LOOG_FOLD_PREVIEW") {
-                    application
-                        .resources()
-                        .provide(lgui::icons::IconRegistration(Arc::new(
-                            crate::app::svg_icons(),
-                        )));
-                    let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
-                    let frame = lgui::renderer::FrameInfo::new(
-                        lgui::core::PhysicalRect::new(0, 0, 640, 180),
-                        &[],
-                        scale,
-                        lgui::renderer::FrameReason::SceneChange,
-                        true,
-                    );
-                    lgui::assets::backend::with_render_resources(
-                        &application,
-                        lgui::RenderResources::new(),
-                        || surface.draw(&session.tree().scene().project_to_physical(scale), &frame),
-                    )
-                    .unwrap();
-                    let mut pixels = surface.pixels().to_vec();
-                    for pixel in pixels.as_chunks_mut::<4>().0 {
-                        pixel.swap(0, 2);
-                    }
-                    image::save_buffer(path, &pixels, 640, 180, image::ColorType::Rgba8).unwrap();
+            if size == 12
+                && factor == 1.0
+                && let Some(path) = std::env::var_os("LOOG_FOLD_PREVIEW")
+            {
+                application
+                    .resources()
+                    .provide(lgui::icons::IconRegistration(Arc::new(
+                        crate::app::svg_icons(),
+                    )));
+                let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
+                let frame = lgui::renderer::FrameInfo::new(
+                    lgui::core::PhysicalRect::new(0, 0, 640, 180),
+                    &[],
+                    scale,
+                    lgui::renderer::FrameReason::SceneChange,
+                    true,
+                );
+                lgui::assets::backend::with_render_resources(
+                    &application,
+                    lgui::RenderResources::new(),
+                    || surface.draw(&session.tree().scene().project_to_physical(scale), &frame),
+                )
+                .unwrap();
+                let mut pixels = surface.pixels().to_vec();
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
                 }
+                image::save_buffer(path, &pixels, 640, 180, image::ColorType::Rgba8).unwrap();
             }
         }
     }

@@ -242,13 +242,11 @@ pub(super) fn pointer_handlers(mut root: Element, f: &Frame) -> Element {
     root
 }
 
+/// The gutter decorations of each line on screen.
+pub(super) type Decorations = BTreeMap<usize, Vec<gutter::GutterDecoration>>;
+
 /// The gutter marks of the lines on screen: Git changes and conflicts.
-pub(super) fn gutter_decorations(
-    f: &Frame,
-) -> (
-    BTreeMap<usize, Vec<gutter::GutterDecoration>>,
-    Vec<(usize, ConflictPart)>,
-) {
+pub(super) fn gutter_decorations(f: &Frame) -> (Decorations, Vec<(usize, ConflictPart)>) {
     let (s, visible_lines) = (f.s, &f.visible_lines);
     let mut decorations = s
         .line_changes
@@ -262,7 +260,7 @@ pub(super) fn gutter_decorations(
             (*line, vec![decoration])
         })
         .collect::<BTreeMap<_, _>>();
-    let conflict_lines = conflict_lines(&s.conflicts, &visible_lines);
+    let conflict_lines = conflict_lines(&s.conflicts, visible_lines);
     for &(line, part) in &conflict_lines {
         decorations.insert(line, vec![conflict_decoration(part)]);
     }
@@ -289,12 +287,12 @@ pub(super) fn content_base(f: &Frame, conflict_lines: &[(usize, ConflictPart)]) 
         let mut rows = group(rect);
         for &(line, part) in conflict_lines {
             let at = buffer.line_start(line - 1);
-            if projection.hidden(&buffer, at) {
+            if projection.hidden(buffer, at) {
                 continue;
             }
-            let first = projection.row_of(&buffer, at);
+            let first = projection.row_of(buffer, at);
             let after = if line < buffer.line_count() {
-                projection.row_of(&buffer, buffer.line_start(line))
+                projection.row_of(buffer, buffer.line_start(line))
             } else {
                 projection.len()
             };
@@ -338,7 +336,6 @@ pub(super) fn gutter_controls(
     let (code_top, scroll_y, metrics) = (f.code_top, f.scroll_y, f.metrics);
     let visible_rows = &f.visible_rows;
     let gutter_viewport = f.gutter_viewport();
-    let decorations = decorations;
     let gutter_content = UiRect::new(
         gutter_viewport.left,
         code_top,
@@ -358,7 +355,7 @@ pub(super) fn gutter_controls(
     let fold_rows: Vec<_> = visible_rows
         .clone()
         .filter_map(|row| {
-            let source = projection.row(&buffer, row);
+            let source = projection.row(buffer, row);
             if source.continuation {
                 return None;
             }
@@ -377,10 +374,10 @@ pub(super) fn gutter_controls(
             clip(gutter_viewport, 0.0, -scroll_y).child(gutter::render_rows(
                 gutter_content,
                 visible_rows.clone().filter_map(|row| {
-                    let source = projection.row(&buffer, row);
+                    let source = projection.row(buffer, row);
                     (!source.continuation).then_some((source.line, row))
                 }),
-                &decorations,
+                decorations,
                 gutter_hover,
             )),
         );
@@ -440,13 +437,13 @@ pub(super) fn change_peek_button(
         return None;
     }
     let top = (code_top
-        + projection.row_of(&buffer, buffer.line_start(*run.start() - 1)) as f32
+        + projection.row_of(buffer, buffer.line_start(*run.start() - 1)) as f32
             * fonts::editor().line_h
         - scroll_y)
         .max(gutter_viewport.top);
     let bottom = (code_top
         + (if *run.end() < buffer.line_count() {
-            projection.row_of(&buffer, buffer.line_start(*run.end()))
+            projection.row_of(buffer, buffer.line_start(*run.end()))
         } else {
             projection.len()
         }) as f32
@@ -532,10 +529,10 @@ pub(super) fn ready_tokens(f: &Frame) -> Vec<crate::features::syntax::WindowToke
     let windows: Vec<_> = visible_rows
         .clone()
         .map(|row| {
-            let source = projection.row(&buffer, row);
+            let source = projection.row(buffer, row);
             crate::features::syntax::Window {
                 line: buffer.line_range(source.line),
-                range: projection::window(&buffer, &projection, row, scroll_x, metrics.viewport_w),
+                range: projection::window(buffer, projection, row, scroll_x, metrics.viewport_w),
             }
         })
         .collect();
@@ -546,15 +543,15 @@ pub(super) fn ready_tokens(f: &Frame) -> Vec<crate::features::syntax::WindowToke
 pub(super) fn peek_overlay(mut root: Element, f: &Frame) -> Element {
     let (s, state, rect, code_top) = (f.s, f.state, f.rect, f.code_top);
     let (code_left, scroll_y, metrics) = (f.code_left, f.scroll_y, f.metrics);
-    if s.peek_visible {
-        if let Some(overlay) = state.overlay(PeekPlacement {
+    if s.peek_visible
+        && let Some(overlay) = state.overlay(PeekPlacement {
             rect: UiRect::new(rect.left, code_top, rect.right, rect.bottom),
             code_left,
             scroll_y,
             metrics,
-        }) {
-            root = root.child(overlay);
-        }
+        })
+    {
+        root = root.child(overlay);
     }
     root
 }
@@ -566,11 +563,11 @@ pub(super) fn rulers(mut root: Element, f: &Frame) -> Element {
     let (buffer, projection, metrics) = (&f.buffer, &f.projection, f.metrics);
     let (cursor_line, has_horizontal) = (f.cursor_line, f.has_horizontal);
     if buffer.options().indent_guides
-        && let Some(lines) = indent::block_span(&buffer, id, cursor_line)
+        && let Some(lines) = indent::block_span(buffer, id, cursor_line)
     {
         let (first, rows) = displayed_span(
-            &buffer,
-            &projection,
+            buffer,
+            projection,
             *lines.start(),
             lines.end() - lines.start() + 1,
         );
@@ -591,7 +588,7 @@ pub(super) fn rulers(mut root: Element, f: &Frame) -> Element {
             fonts::editor().line_h,
             s.occurrence_lines
                 .iter()
-                .map(|&line| displayed_span(&buffer, &projection, line, 1).0),
+                .map(|&line| displayed_span(buffer, projection, line, 1).0),
         ));
     }
     if !s.overview_marks.is_empty() || !s.conflicts.is_empty() {
@@ -603,19 +600,14 @@ pub(super) fn rulers(mut root: Element, f: &Frame) -> Element {
             s.overview_marks
                 .iter()
                 .map(|mark| {
-                    let (first, lines) =
-                        displayed_span(&buffer, &projection, mark.first, mark.lines);
+                    let (first, lines) = displayed_span(buffer, projection, mark.first, mark.lines);
                     (first, lines, change_color(mark.change))
                 })
                 // Conflicts come last so they draw over the additions Git
                 // sees in their lines.
                 .chain(s.conflicts.iter().map(|region| {
-                    let (first, lines) = displayed_span(
-                        &buffer,
-                        &projection,
-                        region.start - 1,
-                        region.lines().len(),
-                    );
+                    let (first, lines) =
+                        displayed_span(buffer, projection, region.start - 1, region.lines().len());
                     (first, lines, theme::c().warning)
                 })),
         ));
@@ -629,7 +621,7 @@ pub(super) fn rulers(mut root: Element, f: &Frame) -> Element {
             s.diagnostics
                 .iter()
                 .filter(|d| d.severity != Severity::Hint)
-                .map(|d| (projection.row_of(&buffer, d.range.start), d.severity)),
+                .map(|d| (projection.row_of(buffer, d.range.start), d.severity)),
         ));
     }
     root

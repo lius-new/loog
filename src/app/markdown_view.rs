@@ -92,12 +92,11 @@ pub fn side(app: &mut AppState) -> bool {
             view.associated_source == Some(source) && view.presentation == Presentation::Markdown
         })
         .map(|view| view.id)
+        && let Some(pane) = app.workspace.pane_of(existing)
     {
-        if let Some(pane) = app.workspace.pane_of(existing) {
-            app.workspace.activate(pane, existing);
-            reset_input(app);
-            return true;
-        }
+        app.workspace.activate(pane, existing);
+        reset_input(app);
+        return true;
     }
     let pane = app.workspace.active_pane();
     let Some(new) = app.workspace.split_empty(pane, Direction::Right) else {
@@ -140,10 +139,10 @@ pub fn source(app: &mut AppState, at: Option<usize>) -> bool {
     app.workspace.set_presentation(id, Presentation::Source);
     if let Some(pane) = app.workspace.pane_of(id) {
         app.workspace.activate(pane, id);
-        if let Some(at) = at {
-            if let Some(mut editor) = app.workspace.editor_mut(pane) {
-                editor.set_cursor(at);
-            }
+        if let Some(at) = at
+            && let Some(mut editor) = app.workspace.editor_mut(pane)
+        {
+            editor.set_cursor(at);
         }
     }
     reset_input(app);
@@ -515,16 +514,16 @@ pub(super) fn frame_for(app: &AppState, view: ViewId, result: &Rendered) -> Read
         .cloned()
         .unwrap_or_default();
     let mut viewport = result.viewport;
-    if interaction.fragment.is_none() {
-        if let Some(view) = app.workspace.view(view) {
-            viewport.restore(
-                &result.layout,
-                crate::features::markdown::reader::ReadingAnchor {
-                    source: SourceByte(view.reader.source_byte),
-                    fraction: view.reader.block_fraction,
-                },
-            );
-        }
+    if interaction.fragment.is_none()
+        && let Some(view) = app.workspace.view(view)
+    {
+        viewport.restore(
+            &result.layout,
+            crate::features::markdown::reader::ReadingAnchor {
+                source: SourceByte(view.reader.source_byte),
+                fraction: view.reader.block_fraction,
+            },
+        );
     }
     ReaderFrame {
         scrollbar_drag: interaction.scrollbar.map(|drag| drag.axis),

@@ -152,10 +152,10 @@ impl MarkdownService {
             }),
             event: Box::new(move |event| {
                 let mut effect = write.card_event(owner, &event_identity, event);
-                if let Some((_, base)) = &extension {
-                    if let Some(link) = effect.link.take() {
-                        write.open_extension_link(view, base, &link);
-                    }
+                if let Some((_, base)) = &extension
+                    && let Some(link) = effect.link.take()
+                {
+                    write.open_extension_link(view, base, &link);
                 }
                 write.schedule_drag(Consumer::Card(owner));
                 effect
@@ -571,35 +571,34 @@ fn card_effect(
     result: &super::markdown_render::Rendered,
     output: crate::features::markdown::reader::Effects,
 ) -> Effect {
-    let mut effect = Effect::default();
-    effect.selection_changed = output.selection_changed;
-    effect.selected = card
-        .interaction
-        .selection
-        .and_then(|selection| selection.copy(&result.layout.document, result.frame.parse))
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    effect.copy = output.copy;
-    effect.link = output
-        .link
-        .and_then(|id| match &result.layout.document.nodes[id.0].kind {
-            NodeKind::Link { destination, .. } => Some(destination.clone()),
-            _ => None,
-        });
-    if card.extension.is_some() {
-        if let Some(fragment) = effect.link.as_ref().and_then(|link| link.strip_prefix('#')) {
-            if let Some((_, node)) =
-                crate::features::markdown::resources::headings(&result.layout.document)
-                    .iter()
-                    .find(|(slug, _)| slug == fragment)
-            {
-                card.position = ReaderPosition {
-                    source_byte: result.layout.document.nodes[node.0].source.start.0,
-                    block_fraction: 0.0,
-                };
-                effect.link = None;
-            }
-        }
+    let mut effect = Effect {
+        selection_changed: output.selection_changed,
+        selected: card
+            .interaction
+            .selection
+            .and_then(|selection| selection.copy(&result.layout.document, result.frame.parse))
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        copy: output.copy,
+        link: output
+            .link
+            .and_then(|id| match &result.layout.document.nodes[id.0].kind {
+                NodeKind::Link { destination, .. } => Some(destination.clone()),
+                _ => None,
+            }),
+    };
+    if card.extension.is_some()
+        && let Some(fragment) = effect.link.as_ref().and_then(|link| link.strip_prefix('#'))
+        && let Some((_, node)) =
+            crate::features::markdown::resources::headings(&result.layout.document)
+                .iter()
+                .find(|(slug, _)| slug == fragment)
+    {
+        card.position = ReaderPosition {
+            source_byte: result.layout.document.nodes[node.0].source.start.0,
+            block_fraction: 0.0,
+        };
+        effect.link = None;
     }
     effect
 }

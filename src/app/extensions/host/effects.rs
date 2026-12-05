@@ -231,9 +231,7 @@ impl Inner {
                 edit,
                 stamps,
             } => {
-                let Some(weak) = self.self_ref.get().cloned() else {
-                    return None;
-                };
+                let weak = self.self_ref.get().cloned()?;
                 let context = self.context.clone();
                 self.application.post(move || {
                     let Some(inner) = weak.upgrade() else {
@@ -307,9 +305,7 @@ impl Inner {
                 operation,
                 action,
             } => {
-                let Some(weak) = self.self_ref.get().cloned() else {
-                    return None;
-                };
+                let weak = self.self_ref.get().cloned()?;
                 let context = self.context.clone();
                 self.application.post(move || {
                     let Some(inner) = weak.upgrade() else {

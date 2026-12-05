@@ -116,19 +116,18 @@ pub fn start(state: AppContext, application: ApplicationHandle, expected: Key) -
                 apply_cancel.load(Ordering::Relaxed),
                 update,
             );
-            if applied.replaced {
-                if let Some((path, index)) = &app.search.ui.selected
-                    && !app
-                        .search
-                        .model
-                        .status()
-                        .results
-                        .files
-                        .iter()
-                        .any(|file| &file.path == path && *index < file.matches.len())
-                {
-                    app.search.ui.selected = None;
-                }
+            if applied.replaced
+                && let Some((path, index)) = &app.search.ui.selected
+                && !app
+                    .search
+                    .model
+                    .status()
+                    .results
+                    .files
+                    .iter()
+                    .any(|file| &file.path == path && *index < file.matches.len())
+            {
+                app.search.ui.selected = None;
             }
             crate::infrastructure::ui_dispatch::retire(applied.retired);
             applied.changed

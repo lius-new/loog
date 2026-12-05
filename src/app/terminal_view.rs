@@ -567,10 +567,10 @@ pub(crate) fn render_terminal_tabs(
         active,
         view::StripHost {
             terminal_tabs: tabs,
-            state: state,
-            map: map,
-            terminal_focus: terminal_focus,
-            editor_focus: editor_focus,
+            state,
+            map,
+            terminal_focus,
+            editor_focus,
             application: request,
         },
     )
@@ -593,11 +593,7 @@ mod ownership_tests {
         let output = exposed.clone();
         let view: AppView = Arc::new(move |cx| {
             let runtime = captured.upgrade().unwrap();
-            let state = AppContext::detached(cx.state_with(|| {
-                let app = AppState::new();
-                app
-            }))
-            .with_runtime(&runtime);
+            let state = AppContext::detached(cx.state_with(AppState::new)).with_runtime(&runtime);
             let model = cx.state_with(|| {
                 crate::features::terminal::model::TerminalModel::restored(
                     vec![ShellKind::Cmd],

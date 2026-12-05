@@ -235,7 +235,7 @@ impl ExtensionService {
                 &mut effects,
             );
         }
-        return effects;
+        effects
     }
 
     /// An answer for the current document: highlights, diagnostics or format edits.

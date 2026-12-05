@@ -56,18 +56,17 @@ pub(super) fn index(text: &str, language: &str) -> Vec<(usize, usize)> {
             i += 2;
             continue;
         }
-        if c == b'\'' && language == "rust" {
-            if let Some(end) = rust_char_literal_end(text, i, n) {
-                i = end + 1;
-                continue;
-            }
+        if c == b'\''
+            && language == "rust"
+            && let Some(end) = rust_char_literal_end(text, i, n)
+        {
+            i = end + 1;
+            continue;
         }
-        if slash || hash || dash {
-            if c == b'"' || c == b'`' || c == b'\'' && language != "rust" {
-                quote = c;
-                i += 1;
-                continue;
-            }
+        if (slash || hash || dash) && (c == b'"' || c == b'`' || c == b'\'' && language != "rust") {
+            quote = c;
+            i += 1;
+            continue;
         }
         if matches!(c, b'(' | b'[' | b'{') {
             stack.push((i, c));

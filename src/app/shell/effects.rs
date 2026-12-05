@@ -152,21 +152,20 @@ pub(super) fn notifications(
     let notification_state = state.clone();
     let notification_store = git_store.clone();
     let notification_application = application.as_ref().clone();
-    let scan_notifications = cx
-        .state_with(move || {
-            crate::infrastructure::ui_dispatch::LatestNotification::new(
-                notification_application,
-                move |notification: crate::app::git_poll::GitScanNotification| {
-                    crate::app::git_poll::deliver(
-                        &notification_state,
-                        &notification_store,
-                        notification,
-                    );
-                },
-            )
-        })
-        .get();
-    scan_notifications
+
+    cx.state_with(move || {
+        crate::infrastructure::ui_dispatch::LatestNotification::new(
+            notification_application,
+            move |notification: crate::app::git_poll::GitScanNotification| {
+                crate::app::git_poll::deliver(
+                    &notification_state,
+                    &notification_store,
+                    notification,
+                );
+            },
+        )
+    })
+    .get()
 }
 
 pub(super) fn launch_channel(cx: &mut RenderCx<'_, '_>, core: &Core, focus: &Focuses) {
@@ -419,7 +418,7 @@ pub(super) fn track_documents(cx: &mut RenderCx<'_, '_>, core: &Core, s: &AppSta
             (
                 id,
                 d.incarnation,
-                crate::app::editing::effective(&s, id),
+                crate::app::editing::effective(s, id),
                 d.buffer.options().clone(),
                 d.buffer.chosen_line_ending(),
             )
@@ -431,10 +430,10 @@ pub(super) fn track_documents(cx: &mut RenderCx<'_, '_>, core: &Core, s: &AppSta
         || {}
     });
     if let Some(markdown) = runtime.markdown() {
-        markdown.sync(&s);
+        markdown.sync(s);
     }
     if let Some(images) = runtime.images() {
-        images.sync(&s);
+        images.sync(s);
     }
     let syntax_runtime = runtime.clone();
     let syntax_open = s.workspace.ordered_documents();
@@ -450,8 +449,8 @@ pub(super) fn apply_display(core: &Core, arr: &Arrangement, s: &AppState) {
     let layout_map_store = core.layout_map_store.clone();
     let content_area = arr.r.content_area;
     let session_ids = arr.r.session_ids.clone();
-    layout_map::refresh(&s, &layout_map_store, content_area, session_ids.clone());
-    let display_theme = crate::app::palette::display_theme(&s);
+    layout_map::refresh(s, &layout_map_store, content_area, session_ids.clone());
+    let display_theme = crate::app::palette::display_theme(s);
     theme::set(display_theme);
     crate::ui::fonts::set(
         &s.preferences.values().editor_font,
@@ -463,8 +462,8 @@ pub(super) fn git_history(cx: &mut RenderCx<'_, '_>, core: &Core, s: &AppState) 
     let state = core.state.clone();
     let git_store = core.git_store.clone();
     // Keep the history of the active repository's HEAD while it is shown.
-    let history_key = crate::app::git_poll::history_key(&s, &git_store.get());
-    let history_file = crate::app::git_poll::history_file(&s, &git_store.get());
+    let history_key = crate::app::git_poll::history_key(s, &git_store.get());
+    let history_file = crate::app::git_poll::history_file(s, &git_store.get());
     let history_state = state.clone();
     // A moved HEAD also moves the branch list the history can be scoped to.
     let branch_key = (
@@ -539,8 +538,8 @@ pub(super) fn poll_git(
     >,
 ) {
     let git_poll_control = core.git_poll_control.clone();
-    let git_scan_roots = crate::app::git_poll::scan_roots(&s);
-    let git_target = crate::app::git_poll::poll_target(&s);
+    let git_scan_roots = crate::app::git_poll::scan_roots(s);
+    let git_target = crate::app::git_poll::poll_target(s);
     // Switching tabs only retargets line decorations; the poller keeps running.
     let git_poll = git_poll_control.clone();
     let poll_target = git_poll.clone();
@@ -558,7 +557,7 @@ pub(super) fn poll_git(
 
 pub(super) fn persist(cx: &mut RenderCx<'_, '_>, core: &Core, s: &AppState) {
     let state = core.state.clone();
-    let editor_layout = crate::app::workspace_commands::saved_app_editor_layout(&s);
+    let editor_layout = crate::app::workspace_commands::saved_app_editor_layout(s);
     // The first run only sees what was just restored from disk; writing it back would start
     // the writer threads for nothing. Later changes are persisted as before.
     let layout_restored = cx
@@ -620,8 +619,8 @@ pub(super) fn drawer_effects(
     let search_results_focus = focus.search_results_focus.clone();
     let display_theme = arr.m.display_theme;
     let settings = arr.m.settings.clone();
-    terminal_effects::install_save(cx, &terminal_tabs, &s);
-    let search_key = crate::app::search::key(&s);
+    terminal_effects::install_save(cx, &terminal_tabs, s);
+    let search_key = crate::app::search::key(s);
     let search_state = state.clone();
     let search_application = application.as_ref().clone();
     cx.use_effect(search_key.clone(), move || {
@@ -698,7 +697,7 @@ pub(super) fn external_drop(
     let external_drop_application = application.as_ref().clone();
     let external_drop_panes = pane_rects.clone();
     cx.use_effect(pane_rects.clone(), move || {
-        let cleanup = crate::infrastructure::file_drop::install(w, move |paths, (x, y)| {
+        crate::infrastructure::file_drop::install(w, move |paths, (x, y)| {
             let Some(pane) = external_drop_panes
                 .iter()
                 .find(|(_, rect)| rect.contains(lgui::core::Point::new(x, y)))
@@ -729,8 +728,7 @@ pub(super) fn external_drop(
                     focus.focus();
                 }
             });
-        });
-        cleanup
+        })
     });
 }
 
@@ -1083,7 +1081,7 @@ pub(super) fn dialog_focuses(
             mounted_link_focus.focus();
         }
     });
-    let asking_about = crate::app::trust_prompt::question(&s);
+    let asking_about = crate::app::trust_prompt::question(s);
     let mounted_trust_focus = trust_dialog_focus.clone();
     cx.use_effect(asking_about.clone(), move || {
         if asking_about.is_some() {

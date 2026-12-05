@@ -390,13 +390,13 @@ fn request_with_trigger(
     }
     let session = app.editor.language.signature.as_ref();
     let source = session.and_then(|s| s.source);
-    if let Some(session) = session {
-        if let (Some(help), Some(raw)) = (&session.help, &session.raw_help) {
-            let mut raw = raw.clone();
-            raw["activeSignature"] = json!(help.active_signature);
-            context["activeSignatureHelp"] = raw;
-            context["isRetrigger"] = json!(true);
-        }
+    if let Some(session) = session
+        && let (Some(help), Some(raw)) = (&session.help, &session.raw_help)
+    {
+        let mut raw = raw.clone();
+        raw["activeSignature"] = json!(help.active_signature);
+        context["activeSignatureHelp"] = raw;
+        context["isRetrigger"] = json!(true);
     }
     services.sync(app);
     let mut spec = RequestSpec::new(

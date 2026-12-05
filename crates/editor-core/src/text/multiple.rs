@@ -506,8 +506,9 @@ fn copy_group(
     for &i in indices {
         let s = states[i];
         let point = |p: usize| Point::inserted(at, extra + p.saturating_sub(start));
-        plans[i].cursor = point(s.cursor);
-        plans[i].anchor = s.anchor.map(point);
+        let [cursor, anchor] = [Some(s.cursor), s.anchor].map(|at| at.map(point));
+        plans[i].cursor = cursor.unwrap_or(plans[i].cursor);
+        plans[i].anchor = anchor;
     }
 }
 
@@ -577,8 +578,9 @@ fn move_group(
                 origins[row - low] + col.min(contents[row - low].len()),
             )
         };
-        plans[i].cursor = point(states[i].cursor);
-        plans[i].anchor = states[i].anchor.map(point);
+        let [cursor, anchor] = [Some(states[i].cursor), states[i].anchor].map(|at| at.map(point));
+        plans[i].cursor = cursor.unwrap_or(plans[i].cursor);
+        plans[i].anchor = anchor;
     }
     plans[owner].edits.push(Edit::replace(from..to, value));
 }

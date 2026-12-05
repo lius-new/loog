@@ -149,7 +149,6 @@ fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
                 label,
                 centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
             ))
-            .into()
     };
     let keep_state = state.clone();
     [
@@ -166,7 +165,6 @@ fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
             keep_rect,
             "Stash and Switch",
             centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        ))
-        .into(),
+        )),
     ]
 }

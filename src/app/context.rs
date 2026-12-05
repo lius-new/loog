@@ -27,10 +27,11 @@ impl AppContext {
         self
     }
     fn invalidate_cancelled(&self, before: Option<u64>, app: &AppState) {
-        if before.is_some() && app.editor.pending_file.is_none() {
-            if let Some(loader) = self.services().and_then(|r| r.file_loader()) {
-                loader.invalidate();
-            }
+        if before.is_some()
+            && app.editor.pending_file.is_none()
+            && let Some(loader) = self.services().and_then(|r| r.file_loader())
+        {
+            loader.invalidate();
         }
     }
     /// Judges trust against the folders that are open, and asks about the ones

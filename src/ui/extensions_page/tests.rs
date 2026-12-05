@@ -185,38 +185,39 @@ fn compact_search_keeps_the_complete_text_line_inside_its_clip() {
                 &text.text_style.unwrap(),
             ))
             .unwrap();
-            if query == "rust gyp" && scale == 1.0 {
-                if let Ok(directory) = std::env::var("LOOG_PREVIEW_DIR") {
-                    use lgui::{
-                        core::PhysicalRect,
-                        renderer::{FrameInfo, FrameReason},
-                    };
-                    let mut surface = crate::ui::test_support::TestSurface::new_opaque(64 << 20);
-                    let viewport = PhysicalRect::new(0, 0, 1000, 500);
-                    let damage = [viewport];
-                    let frame = FrameInfo::new(
-                        viewport,
-                        &damage,
-                        UiScale::ONE,
-                        FrameReason::SceneChange,
-                        true,
-                    );
-                    surface.draw(&session.tree().scene(), &frame).unwrap();
-                    let mut rgba = surface.pixels().to_vec();
-                    for pixel in rgba.as_chunks_mut::<4>().0 {
-                        pixel.swap(0, 2);
-                        pixel[3] = 255;
-                    }
-                    std::fs::create_dir_all(&directory).unwrap();
-                    image::save_buffer(
-                        std::path::Path::new(&directory).join("extensions-search.png"),
-                        &rgba,
-                        1000,
-                        500,
-                        image::ColorType::Rgba8,
-                    )
-                    .unwrap();
+            if query == "rust gyp"
+                && scale == 1.0
+                && let Ok(directory) = std::env::var("LOOG_PREVIEW_DIR")
+            {
+                use lgui::{
+                    core::PhysicalRect,
+                    renderer::{FrameInfo, FrameReason},
+                };
+                let mut surface = crate::ui::test_support::TestSurface::new_opaque(64 << 20);
+                let viewport = PhysicalRect::new(0, 0, 1000, 500);
+                let damage = [viewport];
+                let frame = FrameInfo::new(
+                    viewport,
+                    &damage,
+                    UiScale::ONE,
+                    FrameReason::SceneChange,
+                    true,
+                );
+                surface.draw(&session.tree().scene(), &frame).unwrap();
+                let mut rgba = surface.pixels().to_vec();
+                for pixel in rgba.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                    pixel[3] = 255;
                 }
+                std::fs::create_dir_all(&directory).unwrap();
+                image::save_buffer(
+                    std::path::Path::new(&directory).join("extensions-search.png"),
+                    &rgba,
+                    1000,
+                    500,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
             }
             assert!(!layout.lines().is_empty());
             for line in layout.lines() {

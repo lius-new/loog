@@ -91,11 +91,14 @@ fn parse_descriptors(sources: &[(&str, &str)]) -> Result<Vec<Descriptor>, Regist
     Ok(parsed)
 }
 
+/// The language definitions and the table from names and aliases to ids.
+type Languages = (Vec<Arc<LanguageDefinition>>, HashMap<Box<str>, LanguageId>);
+
 /// Builds the language definitions and the name and alias table, resolving each variant's grammar.
 fn build_languages(
     parsed: &[Descriptor],
     grammar_names: &[Arc<str>],
-) -> Result<(Vec<Arc<LanguageDefinition>>, HashMap<Box<str>, LanguageId>), RegistryError> {
+) -> Result<Languages, RegistryError> {
     let mut languages = Vec::with_capacity(parsed.len());
     let mut by_name: HashMap<Box<str>, LanguageId> = HashMap::new();
     for (index, descriptor) in parsed.iter().enumerate() {

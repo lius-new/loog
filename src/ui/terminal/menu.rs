@@ -281,7 +281,7 @@ fn action_items(mut surface: Element, card: UiRect, env: &ActionEnv<'_>) -> Elem
             y += SEP_H;
         }
         let enabled = matches!(action, Action::New | Action::Split)
-            || !close_targets(tab_snapshot, &regions, target, action).is_empty();
+            || !close_targets(tab_snapshot, regions, target, action).is_empty();
         let row = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
         let action_state = state.clone();
         let action_tabs = tabs.clone();

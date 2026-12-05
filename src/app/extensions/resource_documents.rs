@@ -312,15 +312,15 @@ fn validate_edits(
                 "Invalid edit range or resource identity",
             ));
         }
-        if let Some(version) = document.version {
-            if state.entries.get(&version.document).is_none_or(|entry| {
+        if let Some(version) = document.version
+            && state.entries.get(&version.document).is_none_or(|entry| {
                 entry.descriptor.resource != document.resource || entry.descriptor.stamp != version
-            }) {
-                return Err(Failure::new(
-                    FailureKind::Conflict,
-                    "An edited document revision is no longer current",
-                ));
-            }
+            })
+        {
+            return Err(Failure::new(
+                FailureKind::Conflict,
+                "An edited document revision is no longer current",
+            ));
         }
     }
     Ok(())
@@ -1227,7 +1227,7 @@ fn validate_actions(
             ));
         }
         if let Some(documents) = &action.documents {
-            validate_edits(&state, environment, documents)?;
+            validate_edits(state, environment, documents)?;
         }
     }
     Ok(())

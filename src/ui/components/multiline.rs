@@ -240,10 +240,11 @@ fn key_events<T: Clone + Send + 'static>(
             match command {
                 Command::Copy | Command::Cut => {
                     let mut editor = input.editor();
-                    if let Some(value) = editor.selected_text() {
-                        if clipboard.write_text(value).is_ok() && command == Command::Cut {
-                            normal::backspace(&mut editor);
-                        }
+                    if let Some(value) = editor.selected_text()
+                        && clipboard.write_text(value).is_ok()
+                        && command == Command::Cut
+                    {
+                        normal::backspace(&mut editor);
                     }
                     editor.break_undo_group();
                 }

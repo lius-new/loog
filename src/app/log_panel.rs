@@ -5,7 +5,7 @@
 //! findings are data.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lgui::core::{
@@ -1162,7 +1162,7 @@ fn file_row(
     state: &AppContext,
     roots: &[PathBuf],
     (index, rect): (usize, UiRect),
-    path: &PathBuf,
+    path: &Path,
     count: usize,
     collapsed: bool,
 ) -> Element {
@@ -1177,7 +1177,7 @@ fn file_row(
         .map(|(dir, _)| dir.to_owned())
         .unwrap_or_default();
     let toggle = state.clone();
-    let fold = path.clone();
+    let fold = path.to_path_buf();
     data_row(
         format!("problems-file-{index}"),
         rect,
@@ -1214,12 +1214,12 @@ fn item_row(
     editor_focus: &UiFocusHandle,
     editor: UiRect,
     (index, rect): (usize, UiRect),
-    path: &PathBuf,
+    path: &Path,
     problem: &problems::Problem,
 ) -> Element {
     let jump = state.clone();
     let focus = editor_focus.clone();
-    let (path, offset, span) = (path.clone(), problem.offset, problem.span);
+    let (path, offset, span) = (path.to_path_buf(), problem.offset, problem.span);
     let mut message = problem
         .message
         .lines()
@@ -1784,7 +1784,7 @@ mod tests {
                 state,
                 crate::app::terminal_view::DockHost {
                     terminal_tabs: tabs,
-                    editor_focus: editor_focus,
+                    editor_focus,
                     terminal_focus: focus,
                     application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
                 },
@@ -1911,7 +1911,7 @@ mod tests {
                 state,
                 crate::app::terminal_view::DockHost {
                     terminal_tabs: tabs,
-                    editor_focus: editor_focus,
+                    editor_focus,
                     terminal_focus: focus,
                     application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
                 },
@@ -2128,7 +2128,7 @@ mod tests {
                 state.clone(),
                 crate::app::terminal_view::DockHost {
                     terminal_tabs: tabs,
-                    editor_focus: editor_focus,
+                    editor_focus,
                     terminal_focus: focus,
                     application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
                 },

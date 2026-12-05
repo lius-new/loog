@@ -289,16 +289,14 @@ fn schedule(ctx: &AppContext, app: &mut AppState, trigger: Option<char>) {
             .completion
             .words_fallback
             && trigger.is_none()
-        {
-            if app
+            && app
                 .editor
                 .language
                 .completion
                 .as_ref()
                 .is_none_or(|s| s.local_identity.is_none())
-            {
-                schedule_words(ctx, app);
-            }
+        {
+            schedule_words(ctx, app);
         }
         return;
     }

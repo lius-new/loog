@@ -558,7 +558,6 @@ fn fetch_button(fetch_rect: UiRect, enabled: bool, state: &Binding) -> Element {
                 theme::c().text_ghost
             },
         ))
-        .into()
 }
 
 /// The filter box with its icon and input.
@@ -635,13 +634,15 @@ impl PickerList<'_> {
             .map_or("HEAD", |branch| branch.name.as_str())
             .to_owned();
         let mut viewport_list = clip(list_rect, 0.0, -scroll);
-        let mut item_index = 0usize;
+        // Numbers the rows that are not headers, in order.
+        let mut item_numbers = 0usize..;
         for (index, row) in self.rows.iter().enumerate() {
             let top = list_rect.top + self.list.tops[index];
             let row_rect = UiRect::new(list_rect.left, top, list_rect.right, top + row_height(row));
             let visible = row_rect.bottom >= list_rect.top + scroll
                 && row_rect.top <= list_rect.bottom + scroll;
             let Row::Header(label) = row else {
+                let item = item_numbers.next().unwrap_or_default();
                 if visible {
                     let attached = match row {
                         Row::Branch(branch) => branch_worktrees(branch, branches, worktrees).len(),
@@ -656,13 +657,13 @@ impl PickerList<'_> {
                     viewport_list = viewport_list.child(item_row(
                         row_rect,
                         row,
-                        item_index,
+                        item,
                         self.selected_row == Some(index),
                         RowRepo {
                             head: &head_label,
                             repository: &picker.repository,
                             worktree_count: attached,
-                            expanded: expanded,
+                            expanded,
                             main_worktree: worktrees
                                 .first()
                                 .map(|worktree| worktree.path.as_path()),
@@ -672,7 +673,6 @@ impl PickerList<'_> {
                         self.store.clone(),
                     ));
                 }
-                item_index += 1;
                 continue;
             };
             if visible {
@@ -688,7 +688,7 @@ impl PickerList<'_> {
                 ));
             }
         }
-        viewport_list.into()
+        viewport_list
     }
 }
 
@@ -971,8 +971,8 @@ pub(crate) fn item_row(
             index,
             selected,
             Repo {
-                repository: repository,
-                main_worktree: main_worktree,
+                repository,
+                main_worktree,
             },
             state,
             store,
@@ -1115,7 +1115,6 @@ fn branch_item_panel(
     .on_click(move || {
         choose(&click_state, &click_store, Some(index));
     })
-    .into()
 }
 
 /// The branch icon and, with worktrees below it, the fold chevron.

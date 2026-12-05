@@ -267,7 +267,8 @@ fn portable_value<T: Clone + Send + 'static>(
 ) -> lgui::WidgetValue<lgui::TextInputModel> {
     let reader = binding.clone();
     let writer = binding;
-    let value = lgui::WidgetValue::new(
+
+    lgui::WidgetValue::new(
         move || {
             let input = reader.get();
             let mut model = input.portable.clone();
@@ -301,8 +302,7 @@ fn portable_value<T: Clone + Send + 'static>(
                 input.portable = model;
             })
         },
-    );
-    value
+    )
 }
 
 pub fn render<T>(

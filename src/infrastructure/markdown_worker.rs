@@ -246,10 +246,10 @@ impl Worker {
         }
         queue.targets = demands.iter().map(|d| (d.consumer, d.key)).collect();
         let wanted = queue.targets.values().copied().collect::<HashSet<_>>();
-        if let Some((key, cancel)) = &queue.running {
-            if !wanted.contains(key) {
-                cancel.store(true, Ordering::Release);
-            }
+        if let Some((key, cancel)) = &queue.running
+            && !wanted.contains(key)
+        {
+            cancel.store(true, Ordering::Release);
         }
         let mut retired = Vec::new();
         let obsolete = queue

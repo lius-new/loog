@@ -193,7 +193,7 @@ fn ellipsize_with(value: &str, max_width: f32, measure: impl Fn(&str) -> f32) ->
     let mut low = 0;
     let mut high = chars.len();
     while low < high {
-        let middle = (low + high + 1) / 2;
+        let middle = (low + high).div_ceil(2);
         let candidate = chars[..middle]
             .iter()
             .copied()

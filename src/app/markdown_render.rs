@@ -532,19 +532,18 @@ fn restore_viewport(layout: &DocumentLayout, key: &RequestKey) -> Viewport {
             fraction: key.position.block_fraction,
         },
     );
-    if let Some(fragment) = &key.fragment {
-        if let Some((_, node)) = crate::features::markdown::resources::headings(&layout.document)
+    if let Some(fragment) = &key.fragment
+        && let Some((_, node)) = crate::features::markdown::resources::headings(&layout.document)
             .iter()
             .find(|(slug, _)| slug == fragment)
-        {
-            viewport.restore(
-                layout,
-                ReadingAnchor {
-                    source: layout.document.nodes[node.0].source.start,
-                    fraction: 0.0,
-                },
-            );
-        }
+    {
+        viewport.restore(
+            layout,
+            ReadingAnchor {
+                source: layout.document.nodes[node.0].source.start,
+                fraction: 0.0,
+            },
+        );
     }
     viewport
 }

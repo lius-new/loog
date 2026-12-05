@@ -351,18 +351,19 @@ fn vim_nodes(
 }
 
 /// The problem counters on the left.
+/// The name, shortcut key, count, icon and color of each problem severity.
+type ProblemEntries = [(
+    &'static str,
+    &'static str,
+    usize,
+    &'static str,
+    lgui::prelude::Color,
+); 3];
+
 fn problem_group(
     height: f32,
     width: f32,
-    problems: Option<
-        [(
-            &'static str,
-            &'static str,
-            usize,
-            &'static str,
-            lgui::prelude::Color,
-        ); 3],
-    >,
+    problems: Option<ProblemEntries>,
     state: &StatusBinding,
     row: &dyn Fn(f32) -> UiRect,
 ) -> Element {
@@ -400,7 +401,8 @@ fn extension_mount(
     // New extensions place their roots through the generic layer and public targets.
     // Remove this mount and its Legacy filter when legacy mount support ends;
     // no removal version has been scheduled.
-    let mount = lgui::core::group(row(0.0))
+
+    lgui::core::group(row(0.0))
         .public_id("statusbar.extensions")
         .layout(LayoutSpec::Flex(FlexLayout {
             axis: Axis::Horizontal,
@@ -424,8 +426,7 @@ fn extension_mount(
                         }),
                     )
                 }),
-        );
-    mount
+        )
 }
 
 /// The words' look for each state of the language services.
@@ -623,15 +624,7 @@ fn service_entry(
 
 /// Errors, warnings and information, left to right: name, node id, count, icon
 /// key and color. A severity with none found is drawn quietly.
-fn problem_entries(
-    counts: crate::ui::chrome::ProblemCounts,
-) -> [(
-    &'static str,
-    &'static str,
-    usize,
-    &'static str,
-    lgui::prelude::Color,
-); 3] {
+fn problem_entries(counts: crate::ui::chrome::ProblemCounts) -> ProblemEntries {
     let palette = theme::c();
     let tint = |count: usize, color| if count > 0 { color } else { palette.text_faint };
     [

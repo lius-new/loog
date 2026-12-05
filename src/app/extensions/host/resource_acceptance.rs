@@ -100,8 +100,8 @@ fn request(ui: &SavingUi, host: &ExtensionHost, scope: ScopeId, operation: Opera
     )
     .unwrap();
     wait(ui, |_| result.lock().unwrap().is_some());
-    let value = result.lock().unwrap().take().unwrap().unwrap();
-    value
+
+    result.lock().unwrap().take().unwrap().unwrap()
 }
 fn read(ui: &SavingUi, host: &ExtensionHost, scope: ScopeId, path: &ProviderPath) -> Vec<u8> {
     let mut bytes = Vec::new();

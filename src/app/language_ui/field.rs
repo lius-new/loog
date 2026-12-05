@@ -96,8 +96,9 @@ impl Caret {
             }
             at
         };
-        self.cursor = fit(self.cursor);
-        self.anchor = self.anchor.map(fit).filter(|anchor| *anchor != self.cursor);
+        let [cursor, anchor] = [Some(self.cursor), self.anchor].map(|at| at.map(fit));
+        self.cursor = cursor.unwrap_or(self.cursor);
+        self.anchor = anchor.filter(|anchor| *anchor != self.cursor);
     }
 
     /// The selected bytes, if any.

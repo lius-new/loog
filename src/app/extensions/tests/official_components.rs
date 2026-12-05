@@ -379,19 +379,18 @@ fn official_language_components_reach_native_consumers_without_host_servers() {
                 if matches!(
                     feature,
                     Feature::PrepareCallHierarchy | Feature::PrepareTypeHierarchy
-                ) {
-                    if let Some(item) = answer.as_array().and_then(|items| items.first()) {
-                        let nested = if feature == Feature::PrepareCallHierarchy {
-                            vec![Feature::IncomingCalls, Feature::OutgoingCalls]
-                        } else {
-                            vec![Feature::Supertypes, Feature::Subtypes]
-                        };
-                        for nested in nested {
-                            let (reply, _) =
-                                ask(&mut f, nested, serde_json::json!({"data":item["data"]}));
-                            assert!(reply.is_array(), "{language}: functional {nested:?}");
-                            functional_checks.push(format!("{nested:?}"));
-                        }
+                ) && let Some(item) = answer.as_array().and_then(|items| items.first())
+                {
+                    let nested = if feature == Feature::PrepareCallHierarchy {
+                        vec![Feature::IncomingCalls, Feature::OutgoingCalls]
+                    } else {
+                        vec![Feature::Supertypes, Feature::Subtypes]
+                    };
+                    for nested in nested {
+                        let (reply, _) =
+                            ask(&mut f, nested, serde_json::json!({"data":item["data"]}));
+                        assert!(reply.is_array(), "{language}: functional {nested:?}");
+                        functional_checks.push(format!("{nested:?}"));
                     }
                 }
             }

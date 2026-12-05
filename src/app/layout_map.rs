@@ -645,15 +645,15 @@ impl Ports {
                     if ids().contains(&session) {
                         target.update(|app| {
                             if app.layout.application_layout.is_some() {
-                                begin(app, &operated, session, point, strip);
+                                begin(app, operated, session, point, strip);
                             }
                         });
                     }
                     return MapOutcome::default();
                 }
                 MapCommand::Pointer { point, viewport } => {
-                    with_app(&target, |app| {
-                        update_pointer(app, &operated, point, viewport, ids);
+                    with_app(target, |app| {
+                        update_pointer(app, operated, point, viewport, ids);
                     });
                     return MapOutcome {
                         consumed: operated.is_active(),
@@ -677,7 +677,7 @@ impl Ports {
                     }
                     let mut result = (true, None);
                     target.try_update(|app| {
-                        result = finish(app, &operated, point, viewport, &ids());
+                        result = finish(app, operated, point, viewport, &ids());
                         result.1.is_some()
                     });
                     result

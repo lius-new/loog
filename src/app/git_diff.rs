@@ -220,7 +220,7 @@ fn read_priority(
 ) -> GitResult<(Arc<GitService>, Arc<DiffDocument>)> {
     crate::infrastructure::git::service().map(|service| {
         let (ready, error) =
-            match read_section(&service, &selected, load.revision.as_deref(), untracked) {
+            match read_section(&service, selected, load.revision.as_deref(), untracked) {
                 Ok(doc) => (doc, None),
                 Err(error) => {
                     let mut doc = DiffDocument::from_unified(
@@ -233,7 +233,7 @@ fn read_priority(
                     (Arc::new(doc), Some(error.user_message()))
                 }
             };
-        let mut document = preview(&load, entries, ready, untracked);
+        let mut document = preview(load, entries, ready, untracked);
         if let Some(error) = error {
             // As in a complete overview, a single failed file must not
             // prevent the other sections from opening.

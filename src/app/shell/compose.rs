@@ -362,7 +362,7 @@ pub(super) fn tooltips(mut root: Element, core: &Core, arr: &Arrangement, s: &Ap
     root = root.child(crate::app::tabs::render_tooltip(
         vp,
         &strips,
-        &s,
+        s,
         tab_tooltip_allowed,
     ));
     if s.git_panel_visible()
@@ -428,24 +428,23 @@ pub(super) fn log_and_image_menus(
         terminal_focus.clone(),
         editor_focus.clone(),
     );
-    if let Some(menu) = image_menu {
-        if let Some(frame) = crate::app::image_preview::frame(&s, menu.view) {
-            let (zoom, background) =
-                crate::ui::image_preview::status_anchors(statusbar_rect, &frame);
-            root = root.child(crate::ui::image_preview::menu(
-                vp,
-                if menu.kind == crate::ui::image_preview::MenuKind::Zoom {
-                    zoom
-                } else {
-                    background
-                },
-                menu.kind,
-                menu.selected,
-                menu.hovered,
-                frame.position,
-                crate::app::image_preview::send(&state, menu.view),
-            ));
-        }
+    if let Some(menu) = image_menu
+        && let Some(frame) = crate::app::image_preview::frame(s, menu.view)
+    {
+        let (zoom, background) = crate::ui::image_preview::status_anchors(statusbar_rect, &frame);
+        root = root.child(crate::ui::image_preview::menu(
+            vp,
+            if menu.kind == crate::ui::image_preview::MenuKind::Zoom {
+                zoom
+            } else {
+                background
+            },
+            menu.kind,
+            menu.selected,
+            menu.hovered,
+            frame.position,
+            crate::app::image_preview::send(&state, menu.view),
+        ));
     }
     root
 }
@@ -518,7 +517,7 @@ pub(super) fn chrome_menus(
             vp,
             anchor,
             placement,
-            crate::app::action_menu::items(&state, &s, open.kind),
+            crate::app::action_menu::items(&state, s, open.kind),
             open.selected,
             std::sync::Arc::new(move |event| crate::app::action_menu::run(&menu_state, event)),
         ));
@@ -792,7 +791,7 @@ pub(super) fn dialogs(
             },
         ));
     }
-    if crate::app::trust_prompt::question(&s).is_some() {
+    if crate::app::trust_prompt::question(s).is_some() {
         root = root.child(crate::app::trust_prompt::render(
             vp,
             state.clone(),
@@ -915,7 +914,7 @@ pub(super) fn drag_feedback(
         );
     }
 
-    if let Some(tab) = crate::app::tabs::render_dragged_tab(&s, tab_drag_x) {
+    if let Some(tab) = crate::app::tabs::render_dragged_tab(s, tab_drag_x) {
         drag_feedback = drag_feedback.child(tab);
     }
     root = root.child(drag_feedback);
@@ -936,7 +935,7 @@ pub(super) fn finish(
     let terminal_focus = focus.terminal_focus.clone();
     let content_area = arr.r.content_area;
     root = root.child(crate::ui::extension_widgets::overlays(vp));
-    if let Some(layer) = crate::app::file_preview::status_layer(vp, &s, state.clone()) {
+    if let Some(layer) = crate::app::file_preview::status_layer(vp, s, state.clone()) {
         root = root.child(layer);
     }
     let ui_state = state.clone();

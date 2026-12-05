@@ -235,7 +235,7 @@ mod tests {
                             terminal,
                             state,
                             Seat {
-                                editor_focus: editor_focus,
+                                editor_focus,
                                 terminal_focus: focus,
                                 terminal_id: id,
                                 terminal_tabs: tabs,
@@ -481,7 +481,7 @@ mod tests {
                 viewport,
                 state,
                 Seat {
-                    editor_focus: editor_focus,
+                    editor_focus,
                     terminal_focus: focus,
                     terminal_id: id,
                     terminal_tabs: tabs,
@@ -688,11 +688,11 @@ mod tests {
                     terminal_rect,
                     state,
                     Seat {
-                        editor_focus: editor_focus,
+                        editor_focus,
                         terminal_focus: focus,
                         terminal_id: id,
                         terminal_tabs: tabs.clone(),
-                        application: application,
+                        application,
                         cursor_blink_visible: true,
                     },
                     tabs.get().active().unwrap().controller,
@@ -1045,7 +1045,7 @@ mod tests {
                     UiRect::new(0.0, 0.0, 720.0, 260.0),
                     state,
                     Seat {
-                        editor_focus: editor_focus,
+                        editor_focus,
                         terminal_focus: focus,
                         terminal_id: id,
                         terminal_tabs: tabs,
@@ -2159,7 +2159,7 @@ mod tests {
                 viewport,
                 state,
                 Seat {
-                    editor_focus: editor_focus,
+                    editor_focus,
                     terminal_focus: focus,
                     terminal_id: id,
                     terminal_tabs: tabs,

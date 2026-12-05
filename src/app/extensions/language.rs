@@ -710,6 +710,72 @@ pub(super) fn answer(
     })
 }
 
+/// What a provider of `kind` adds to the language capabilities, as configured.
+fn provider_capabilities(
+    kind: DeclKind,
+    config: Option<&loog_extension_host::ProviderConfiguration>,
+) -> Providers {
+    let mut capabilities = Providers::default();
+    let resolve = config.is_none_or(|c| c.resolve);
+    let triggers = config.map(|c| c.triggers.clone()).unwrap_or_default();
+    let mode = |mode| {
+        config
+            .and_then(|c| c.modes.as_ref())
+            .is_none_or(|modes| modes.contains(&mode))
+    };
+    match kind {
+        DeclKind::Completion => {
+            capabilities.completion = Some(CompletionOptions {
+                resolve,
+                trigger_characters: triggers,
+            })
+        }
+        DeclKind::Diagnostics => capabilities.pull_diagnostics = true,
+        DeclKind::Formatting => {
+            capabilities.formatting = mode(ProviderMode::Full);
+            capabilities.range_formatting = mode(ProviderMode::Range);
+        }
+        DeclKind::Hover => capabilities.hover = true,
+        DeclKind::Definition => {
+            capabilities.definition = mode(ProviderMode::Definition);
+            capabilities.declaration = mode(ProviderMode::Declaration);
+            capabilities.type_definition = mode(ProviderMode::TypeDefinition);
+            capabilities.implementation = mode(ProviderMode::Implementation);
+        }
+        DeclKind::DocumentSymbols => capabilities.document_symbol = true,
+        DeclKind::SignatureHelp => {
+            capabilities.signature_help = Some(SignatureOptions {
+                trigger_characters: triggers,
+                retrigger_characters: config.map(|c| c.retriggers.clone()).unwrap_or_default(),
+            })
+        }
+        DeclKind::InlayHints => capabilities.inlay_hint = true,
+        DeclKind::CodeActions => capabilities.code_action = Some(CodeActionOptions { resolve }),
+        DeclKind::References => capabilities.references = true,
+        DeclKind::WorkspaceSymbols => capabilities.workspace_symbol = true,
+        DeclKind::DocumentHighlights => capabilities.document_highlight = true,
+        DeclKind::Rename => capabilities.rename = Some(config.is_none_or(|c| c.prepare)),
+        DeclKind::FoldingRanges => capabilities.folding_range = true,
+        DeclKind::SelectionRanges => capabilities.selection_range = true,
+        DeclKind::CallHierarchy => capabilities.call_hierarchy = true,
+        DeclKind::TypeHierarchy => capabilities.type_hierarchy = true,
+        DeclKind::CodeLens => capabilities.code_lens = true,
+        DeclKind::FormatOnType => {
+            if let Some(first) = triggers.first() {
+                capabilities.on_type_formatting = Some(OnTypeFormatting {
+                    first: first.clone(),
+                    more: triggers[1..].to_vec(),
+                });
+            }
+        }
+        DeclKind::ExecuteCommand => {
+            capabilities.execute_command = config.map(|c| c.commands.clone()).unwrap_or_default()
+        }
+        DeclKind::SaveParticipant | DeclKind::Highlights => {}
+    }
+    capabilities
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -812,70 +878,4 @@ mod tests {
             .collect();
         assert!(answer("abcdef", Answer::Selections(chain), None).is_none());
     }
-}
-
-/// What a provider of `kind` adds to the language capabilities, as configured.
-fn provider_capabilities(
-    kind: DeclKind,
-    config: Option<&loog_extension_host::ProviderConfiguration>,
-) -> Providers {
-    let mut capabilities = Providers::default();
-    let resolve = config.is_none_or(|c| c.resolve);
-    let triggers = config.map(|c| c.triggers.clone()).unwrap_or_default();
-    let mode = |mode| {
-        config
-            .and_then(|c| c.modes.as_ref())
-            .is_none_or(|modes| modes.contains(&mode))
-    };
-    match kind {
-        DeclKind::Completion => {
-            capabilities.completion = Some(CompletionOptions {
-                resolve,
-                trigger_characters: triggers,
-            })
-        }
-        DeclKind::Diagnostics => capabilities.pull_diagnostics = true,
-        DeclKind::Formatting => {
-            capabilities.formatting = mode(ProviderMode::Full);
-            capabilities.range_formatting = mode(ProviderMode::Range);
-        }
-        DeclKind::Hover => capabilities.hover = true,
-        DeclKind::Definition => {
-            capabilities.definition = mode(ProviderMode::Definition);
-            capabilities.declaration = mode(ProviderMode::Declaration);
-            capabilities.type_definition = mode(ProviderMode::TypeDefinition);
-            capabilities.implementation = mode(ProviderMode::Implementation);
-        }
-        DeclKind::DocumentSymbols => capabilities.document_symbol = true,
-        DeclKind::SignatureHelp => {
-            capabilities.signature_help = Some(SignatureOptions {
-                trigger_characters: triggers,
-                retrigger_characters: config.map(|c| c.retriggers.clone()).unwrap_or_default(),
-            })
-        }
-        DeclKind::InlayHints => capabilities.inlay_hint = true,
-        DeclKind::CodeActions => capabilities.code_action = Some(CodeActionOptions { resolve }),
-        DeclKind::References => capabilities.references = true,
-        DeclKind::WorkspaceSymbols => capabilities.workspace_symbol = true,
-        DeclKind::DocumentHighlights => capabilities.document_highlight = true,
-        DeclKind::Rename => capabilities.rename = Some(config.is_none_or(|c| c.prepare)),
-        DeclKind::FoldingRanges => capabilities.folding_range = true,
-        DeclKind::SelectionRanges => capabilities.selection_range = true,
-        DeclKind::CallHierarchy => capabilities.call_hierarchy = true,
-        DeclKind::TypeHierarchy => capabilities.type_hierarchy = true,
-        DeclKind::CodeLens => capabilities.code_lens = true,
-        DeclKind::FormatOnType => {
-            if let Some(first) = triggers.first() {
-                capabilities.on_type_formatting = Some(OnTypeFormatting {
-                    first: first.clone(),
-                    more: triggers[1..].to_vec(),
-                });
-            }
-        }
-        DeclKind::ExecuteCommand => {
-            capabilities.execute_command = config.map(|c| c.commands.clone()).unwrap_or_default()
-        }
-        DeclKind::SaveParticipant | DeclKind::Highlights => {}
-    }
-    capabilities
 }

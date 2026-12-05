@@ -142,8 +142,8 @@ pub(crate) fn live(initial: crate::app::state::AppState) -> crate::app::context:
         panel(UiRect::new(0.0, 0.0, 10.0, 10.0), VisualStyle::default())
     });
     UiSession::new().render_view(&view, UiRect::new(0.0, 0.0, 10.0, 10.0), UiScale::ONE);
-    let state = output.lock().unwrap().take().unwrap();
-    state
+
+    output.lock().unwrap().take().unwrap()
 }
 /// A mounted application runtime with deterministic delivery of background save results.
 pub(crate) struct SavingUi {

@@ -87,12 +87,11 @@ impl DocumentStream {
             edits: last_edits,
             ..
         }) = self.queue.last_mut()
+            && *last_edits + edits <= self.max_edits
         {
-            if *last_edits + edits <= self.max_edits {
-                *last_to = to;
-                *last_edits += edits;
-                return;
-            }
+            *last_to = to;
+            *last_edits += edits;
+            return;
         }
         if matches!(self.queue.last(), Some(Delivery::ResyncRequired { .. })) {
             // Already waiting for a baseline: just move the target version.

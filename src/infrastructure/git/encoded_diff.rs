@@ -54,6 +54,9 @@ fn blob(
             .stdout,
     ))
 }
+/// The old and new bytes of a file; a missing side is `None`.
+type Sides = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// The two sides of `path`: a commit against its parent, or the pair `target`
 /// names. A missing side is `None`.
 fn sides(
@@ -62,7 +65,7 @@ fn sides(
     target: DiffTarget,
     path: &Path,
     commit: Option<&str>,
-) -> GitResult<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+) -> GitResult<Sides> {
     if let Some(commit) = commit {
         return Ok((
             blob(runner, root, &format!("{commit}^"), path)?,

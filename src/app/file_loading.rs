@@ -440,22 +440,21 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
     app.workspace.activate_pane(pane);
     app.workspace.open_prepared_text(prepared, pending.mode);
     let id = app.workspace.active().expect("opened view");
-    if let Some(TabDrop::Insert { index, .. }) = pending.drop {
-        if let Some(position) = app
+    if let Some(TabDrop::Insert { index, .. }) = pending.drop
+        && let Some(position) = app
             .workspace
             .pane(pane)
             .and_then(|p| p.items().iter().position(|item| *item == id))
-        {
-            app.workspace.move_tab(
-                pane,
-                id,
-                if position < index {
-                    index.saturating_sub(1)
-                } else {
-                    index
-                },
-            );
-        }
+    {
+        app.workspace.move_tab(
+            pane,
+            id,
+            if position < index {
+                index.saturating_sub(1)
+            } else {
+                index
+            },
+        );
     }
     if succeeded && let Some(old) = pending.replaces {
         finish_replacing(app, pane, old);
