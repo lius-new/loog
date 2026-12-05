@@ -3,7 +3,7 @@ const keys = (scenarios, metrics) => scenarios.flatMap(scenario => metrics.map(m
 export const BENCHMARKS = [
   {id: 'editor', group: 'editor', filter: 'app::editor_baseline_tests::perf_baseline', aliases: ['legacy-editor'],
     metrics: keys(['ascii-1m', 'ascii-10m'], ['typing_per_char', 'paste_1m', 'undo_paste', 'select_all_indent', 'history_bytes_rounded'])},
-  {id: 'ui-interaction', group: 'ui', filter: 'app::editor::tests::large_file_interaction_baseline',
+  {id: 'ui-interaction', group: 'ui', filter: 'app::editor::tests::layout::large_file_interaction_baseline',
     metrics: keys(['8 MiB single line', 'Unicode single line', 'many short lines'], ['ui_document_prepare', 'ui_100_viewports_and_clicks', 'ui_20_edits_and_renders'])},
   {id: 'tab-pointer', group: 'ui', filter: 'app::tabs::tests::pointer_updates_with_many_tabs',
     metrics: keys(['100-tabs', '500-tabs'], ['pointer_update'])},
