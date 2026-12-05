@@ -157,49 +157,9 @@ pub(crate) fn entries(
 ) -> Vec<Entry> {
     match target {
         GitMenuTarget::File { section, path, .. } if batch_items(app, *section, path).is_some() => {
-            // A multi-selection offers only what applies to every file.
-            let items = batch_items(app, *section, path).unwrap_or_default();
-            let mut entries = Vec::new();
-            if items
-                .iter()
-                .any(|(section, _)| matches!(*section, UNSTAGED | UNTRACKED))
-            {
-                entries.push(item("Discard Changes", MenuAction::Discard));
-            }
-            entries
+            batch_file_entries(&batch_items(app, *section, path).unwrap_or_default())
         }
-        GitMenuTarget::File { section, .. } => {
-            let mut entries = vec![
-                item("Open Changes", MenuAction::OpenChanges),
-                item("Open File", MenuAction::OpenFile),
-                Entry::Separator,
-            ];
-            match *section {
-                STAGED => {}
-                CONFLICTS => entries.extend([
-                    item("Keep Current (Ours)", MenuAction::KeepCurrent),
-                    item("Take Incoming (Theirs)", MenuAction::TakeIncoming),
-                    item("Mark as Resolved", MenuAction::Stage),
-                ]),
-                _ => {
-                    entries.push(item(
-                        if *section == UNTRACKED {
-                            "Delete File"
-                        } else {
-                            "Discard Changes"
-                        },
-                        MenuAction::Discard,
-                    ));
-                }
-            }
-            entries.extend([
-                Entry::Separator,
-                item("Copy Path", MenuAction::CopyPath),
-                item("Copy Relative Path", MenuAction::CopyRelativePath),
-                item("Reveal in File Explorer", MenuAction::Reveal),
-            ]);
-            entries
-        }
+        GitMenuTarget::File { section, .. } => file_entries(*section),
         // The commit message is unused mid-operation, so the button's menu
         // offers the way out instead of commit options.
         GitMenuTarget::Submit
@@ -227,21 +187,7 @@ pub(crate) fn entries(
             actions.extend(entries(&GitMenuTarget::Commit, app, git));
             actions
         }
-        GitMenuTarget::Commit => vec![
-            Entry::Item {
-                label: "Amend Last Commit".into(),
-                checked: Some(app.ui.commit_amend),
-                action: MenuAction::ToggleAmend,
-            },
-            Entry::Item {
-                label: "Sign Off".into(),
-                checked: Some(app.ui.commit_signoff),
-                action: MenuAction::ToggleSignoff,
-            },
-            Entry::Separator,
-            item("Undo Last Commit", MenuAction::UndoCommit),
-            item("Stash All Changes", MenuAction::StashAll),
-        ],
+        GitMenuTarget::Commit => commit_options_entries(app),
         GitMenuTarget::HistoryCommit { .. } => vec![
             item("Open Commit Changes", MenuAction::OpenCommitChanges),
             item("New Tag…", MenuAction::CreateTag),
@@ -258,61 +204,136 @@ pub(crate) fn entries(
         GitMenuTarget::Branch {
             repository,
             checkout,
-        } => match checkout {
-            None => vec![Entry::Message("Switch Branch (Current Branch)".into())],
-            Some(Checkout::OpenWorktree { path, .. }) => {
-                let mut entries = vec![
-                    Entry::Message("Switch Branch (Checked Out in Worktree)".into()),
-                    Entry::Separator,
-                    item("Open Worktree", MenuAction::OpenWorktree),
-                    item("Add to Workspace", MenuAction::AddWorktree),
-                ];
-                let removable = git
-                    .repositories
-                    .values()
-                    .find(|snapshot| snapshot.worktree_root == *repository)
-                    .is_some_and(|snapshot| {
-                        snapshot.worktrees.iter().skip(1).any(|worktree| {
-                            worktree.path == *path && !worktree.bare && worktree.locked.is_none()
-                        })
-                    });
-                if removable {
-                    entries.extend([
-                        Entry::Separator,
-                        item("Delete Worktree…", MenuAction::RemoveWorktree),
-                    ]);
-                }
-                entries
-            }
-            Some(_) => vec![item("Switch Branch", MenuAction::SwitchBranch)],
-        },
-        GitMenuTarget::TagPushRemotes { remotes, .. } => match remotes {
-            None => vec![Entry::Message("Loading remotes…".into())],
-            Some(Err(error)) => vec![Entry::Message(error.clone())],
-            Some(Ok(remotes)) if remotes.is_empty() => {
-                vec![Entry::Message("No remotes configured.".into())]
-            }
-            Some(Ok(remotes)) => remotes
-                .iter()
-                .enumerate()
-                .map(|(index, remote)| {
-                    item(&format!("Push to {remote}"), MenuAction::PushTag(index))
-                })
-                .collect(),
-        },
-        GitMenuTarget::Repositories => {
-            let active = git.active().map(|repository| repository.id);
-            git.repositories
-                .values()
-                .enumerate()
-                .map(|(index, repository)| Entry::Item {
-                    label: crate::ui::display_path(&repository.worktree_root),
-                    checked: Some(Some(repository.id) == active),
-                    action: MenuAction::SelectRepository(index),
-                })
-                .collect()
+        } => branch_entries(repository, checkout.as_ref(), git),
+        GitMenuTarget::TagPushRemotes { remotes, .. } => tag_remote_entries(remotes.as_ref()),
+        GitMenuTarget::Repositories => repository_entries(git),
+    }
+}
+
+/// A multi-selection offers only what applies to every file.
+fn batch_file_entries(items: &[(u8, PathBuf)]) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    if items
+        .iter()
+        .any(|(section, _)| matches!(*section, UNSTAGED | UNTRACKED))
+    {
+        entries.push(item("Discard Changes", MenuAction::Discard));
+    }
+    entries
+}
+
+fn file_entries(section: u8) -> Vec<Entry> {
+    let mut entries = vec![
+        item("Open Changes", MenuAction::OpenChanges),
+        item("Open File", MenuAction::OpenFile),
+        Entry::Separator,
+    ];
+    match section {
+        STAGED => {}
+        CONFLICTS => entries.extend([
+            item("Keep Current (Ours)", MenuAction::KeepCurrent),
+            item("Take Incoming (Theirs)", MenuAction::TakeIncoming),
+            item("Mark as Resolved", MenuAction::Stage),
+        ]),
+        _ => {
+            entries.push(item(
+                if section == UNTRACKED {
+                    "Delete File"
+                } else {
+                    "Discard Changes"
+                },
+                MenuAction::Discard,
+            ));
         }
     }
+    entries.extend([
+        Entry::Separator,
+        item("Copy Path", MenuAction::CopyPath),
+        item("Copy Relative Path", MenuAction::CopyRelativePath),
+        item("Reveal in File Explorer", MenuAction::Reveal),
+    ]);
+    entries
+}
+
+fn commit_options_entries(app: &GitPanelState) -> Vec<Entry> {
+    vec![
+        Entry::Item {
+            label: "Amend Last Commit".into(),
+            checked: Some(app.ui.commit_amend),
+            action: MenuAction::ToggleAmend,
+        },
+        Entry::Item {
+            label: "Sign Off".into(),
+            checked: Some(app.ui.commit_signoff),
+            action: MenuAction::ToggleSignoff,
+        },
+        Entry::Separator,
+        item("Undo Last Commit", MenuAction::UndoCommit),
+        item("Stash All Changes", MenuAction::StashAll),
+    ]
+}
+
+fn branch_entries(
+    repository: &std::path::Path,
+    checkout: Option<&Checkout>,
+    git: &GitStoreSnapshot,
+) -> Vec<Entry> {
+    match checkout {
+        None => vec![Entry::Message("Switch Branch (Current Branch)".into())],
+        Some(Checkout::OpenWorktree { path, .. }) => {
+            let mut entries = vec![
+                Entry::Message("Switch Branch (Checked Out in Worktree)".into()),
+                Entry::Separator,
+                item("Open Worktree", MenuAction::OpenWorktree),
+                item("Add to Workspace", MenuAction::AddWorktree),
+            ];
+            let removable = git
+                .repositories
+                .values()
+                .find(|snapshot| snapshot.worktree_root == *repository)
+                .is_some_and(|snapshot| {
+                    snapshot.worktrees.iter().skip(1).any(|worktree| {
+                        worktree.path == *path && !worktree.bare && worktree.locked.is_none()
+                    })
+                });
+            if removable {
+                entries.extend([
+                    Entry::Separator,
+                    item("Delete Worktree…", MenuAction::RemoveWorktree),
+                ]);
+            }
+            entries
+        }
+        Some(_) => vec![item("Switch Branch", MenuAction::SwitchBranch)],
+    }
+}
+
+fn tag_remote_entries(remotes: Option<&Result<Vec<String>, String>>) -> Vec<Entry> {
+    match remotes {
+        None => vec![Entry::Message("Loading remotes…".into())],
+        Some(Err(error)) => vec![Entry::Message(error.clone())],
+        Some(Ok(remotes)) if remotes.is_empty() => {
+            vec![Entry::Message("No remotes configured.".into())]
+        }
+        Some(Ok(remotes)) => remotes
+            .iter()
+            .enumerate()
+            .map(|(index, remote)| item(&format!("Push to {remote}"), MenuAction::PushTag(index)))
+            .collect(),
+    }
+}
+
+fn repository_entries(git: &GitStoreSnapshot) -> Vec<Entry> {
+    let active = git.active().map(|repository| repository.id);
+    git.repositories
+        .values()
+        .enumerate()
+        .map(|(index, repository)| Entry::Item {
+            label: crate::ui::display_path(&repository.worktree_root),
+            checked: Some(Some(repository.id) == active),
+            action: MenuAction::SelectRepository(index),
+        })
+        .collect()
 }
 
 pub(crate) fn perform(
@@ -324,235 +345,246 @@ pub(crate) fn perform(
     editor_focus: &UiFocusHandle,
     pos: (f32, f32),
 ) {
-    if let GitMenuTarget::File {
-        repository,
-        path,
-        section,
-    } = target
-    {
-        if let Some(items) = batch_items(&state.get(), *section, path) {
-            let in_sections = |wanted: &dyn Fn(u8) -> bool| {
-                items
-                    .iter()
-                    .filter(|(section, _)| wanted(*section))
-                    .map(|(_, path)| path.clone())
-                    .collect::<Vec<_>>()
+    match target {
+        GitMenuTarget::File {
+            repository,
+            path,
+            section,
+        } => {
+            if let Some(items) = batch_items(&state.get(), *section, path) {
+                perform_batch(action, &items, state);
+            } else {
+                perform_file(action, repository, path, *section, cx, state, editor_focus);
+            }
+        }
+        GitMenuTarget::Branch {
+            repository,
+            checkout,
+        } => perform_branch(action, repository, checkout.as_ref(), state),
+        GitMenuTarget::Tags { repository, name } => {
+            perform_tag(action, repository, name, pos, state)
+        }
+        GitMenuTarget::TagPushRemotes {
+            repository,
+            name,
+            remotes: Some(Ok(remotes)),
+            ..
+        } => {
+            if let MenuAction::PushTag(index) = action
+                && let Some(remote) = remotes.get(index)
+            {
+                state.dispatch(Command::PushTag {
+                    root: repository.clone(),
+                    name: name.clone(),
+                    remote: remote.clone(),
+                });
+            }
+        }
+        GitMenuTarget::HistoryCommit { repository, oid } => {
+            perform_history_commit(action, repository, oid, state, editor_focus)
+        }
+        _ => perform_general(action, state, store),
+    }
+}
+
+/// An action on several selected files at once.
+fn perform_batch(action: MenuAction, items: &[(u8, PathBuf)], state: &Binding) {
+    let in_sections = |wanted: &dyn Fn(u8) -> bool| {
+        items
+            .iter()
+            .filter(|(section, _)| wanted(*section))
+            .map(|(_, path)| path.clone())
+            .collect::<Vec<_>>()
+    };
+    match action {
+        MenuAction::Stage => {
+            state.dispatch(Command::StagePaths {
+                paths: in_sections(&|section| section != STAGED),
+            });
+        }
+        MenuAction::Unstage => {
+            state.dispatch(Command::UnstagePaths {
+                paths: in_sections(&|section| section == STAGED),
+            });
+        }
+        MenuAction::Discard => {
+            state.dispatch(Command::RequestDiscard {
+                tracked: in_sections(&|section| section == UNSTAGED),
+                untracked: in_sections(&|section| section == UNTRACKED),
+            });
+        }
+        _ => return,
+    }
+    state.update(|app| {
+        app.ui.selection.clear();
+        app.ui.selection_anchor = None;
+    });
+}
+
+/// An action on one changed file.
+fn perform_file(
+    action: MenuAction,
+    repository: &std::path::Path,
+    path: &PathBuf,
+    section: u8,
+    cx: &mut UiEventContext,
+    state: &Binding,
+    editor_focus: &UiFocusHandle,
+) {
+    let absolute = repository.join(path);
+    let paths = vec![path.clone()];
+    match action {
+        MenuAction::OpenChanges => {
+            state.dispatch(Command::OpenDiff {
+                request: DiffRequest {
+                    repository_root: repository.to_path_buf(),
+                    path: path.clone(),
+                    target: match section {
+                        UNTRACKED => DiffTarget::IndexToWorktree,
+                        _ => DiffTarget::HeadToWorktree,
+                    },
+                },
+                untracked: section == UNTRACKED,
+            });
+            editor_focus.focus();
+        }
+        MenuAction::OpenFile => {
+            if state.dispatch(Command::OpenFile { path: absolute }) {
+                editor_focus.focus();
+            }
+        }
+        MenuAction::Stage => {
+            state.dispatch(Command::StagePaths { paths });
+        }
+        MenuAction::Unstage => {
+            state.dispatch(Command::UnstagePaths { paths });
+        }
+        MenuAction::Discard => {
+            let (tracked, untracked) = if section == UNTRACKED {
+                (Vec::new(), paths)
+            } else {
+                (paths, Vec::new())
             };
-            match action {
-                MenuAction::Stage => {
-                    state.dispatch(Command::StagePaths {
-                        paths: in_sections(&|section| section != STAGED),
-                    });
-                }
-                MenuAction::Unstage => {
-                    state.dispatch(Command::UnstagePaths {
-                        paths: in_sections(&|section| section == STAGED),
-                    });
-                }
-                MenuAction::Discard => {
-                    state.dispatch(Command::RequestDiscard {
-                        tracked: in_sections(&|section| section == UNSTAGED),
-                        untracked: in_sections(&|section| section == UNTRACKED),
-                    });
-                }
-                _ => return,
-            }
-            state.update(|app| {
-                app.ui.selection.clear();
-                app.ui.selection_anchor = None;
-            });
-            return;
+            state.dispatch(Command::RequestDiscard { tracked, untracked });
         }
-        let absolute = repository.join(path);
-        let paths = vec![path.clone()];
-        match action {
-            MenuAction::OpenChanges => {
-                {
-                    state.dispatch(Command::OpenDiff {
-                        request: DiffRequest {
-                            repository_root: repository.clone(),
-                            path: path.clone(),
-                            target: match *section {
-                                UNTRACKED => DiffTarget::IndexToWorktree,
-                                _ => DiffTarget::HeadToWorktree,
-                            },
-                        },
-                        untracked: *section == UNTRACKED,
-                    });
-                };
-                editor_focus.focus();
-            }
-            MenuAction::OpenFile => {
-                if state.dispatch(Command::OpenFile { path: absolute }) {
-                    editor_focus.focus();
-                }
-            }
-            MenuAction::Stage => {
-                state.dispatch(Command::StagePaths { paths });
-            }
-            MenuAction::Unstage => {
-                state.dispatch(Command::UnstagePaths { paths });
-            }
-            MenuAction::Discard => {
-                if *section == UNTRACKED {
-                    state.dispatch(Command::RequestDiscard {
-                        tracked: Vec::new(),
-                        untracked: paths,
-                    });
-                } else {
-                    state.dispatch(Command::RequestDiscard {
-                        tracked: paths,
-                        untracked: Vec::new(),
-                    });
-                }
-            }
-            MenuAction::CopyPath | MenuAction::CopyRelativePath => {
-                state.dispatch(Command::CopyPath {
-                    path: absolute,
-                    relative: action == MenuAction::CopyRelativePath,
-                    clipboard: cx.application().clipboard(),
-                });
-            }
-            MenuAction::Reveal => {
-                state.dispatch(Command::Reveal { path: absolute });
-            }
-            MenuAction::KeepCurrent | MenuAction::TakeIncoming => {
-                let side = if action == MenuAction::KeepCurrent {
-                    ConflictSide::Ours
-                } else {
-                    ConflictSide::Theirs
-                };
-                state.dispatch(Command::ResolveConflict {
-                    path: path.clone(),
-                    side,
-                });
-            }
-            MenuAction::ToggleAmend
-            | MenuAction::ToggleSignoff
-            | MenuAction::UndoCommit
-            | MenuAction::StashAll
-            | MenuAction::CommitAndPush
-            | MenuAction::AbortOperation
-            | MenuAction::SelectRepository(_)
-            | MenuAction::OpenCommitChanges
-            | MenuAction::RevertCommit
-            | MenuAction::CopyLoogLink
-            | MenuAction::CreateTag
-            | MenuAction::ChooseTagRemote
-            | MenuAction::PushTag(_)
-            | MenuAction::SwitchBranch
-            | MenuAction::OpenWorktree
-            | MenuAction::AddWorktree
-            | MenuAction::RemoveWorktree
-            | MenuAction::DeleteTag => {}
-        }
-        return;
-    }
-    if let GitMenuTarget::Branch {
-        repository,
-        checkout,
-    } = target
-    {
-        match (action, checkout) {
-            (
-                MenuAction::SwitchBranch,
-                Some(checkout @ (Checkout::Switch(_) | Checkout::Track(_))),
-            ) => {
-                state.dispatch(Command::Checkout {
-                    root: repository.clone(),
-                    checkout: checkout.clone(),
-                    mode: StashMode::Refuse,
-                });
-            }
-            (MenuAction::OpenWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
-                state.dispatch(Command::OpenWorktree { path: path.clone() });
-            }
-            (MenuAction::AddWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
-                state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
-            }
-            (MenuAction::RemoveWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
-                state.dispatch(Command::RequestRemoveWorktree {
-                    repository: repository.clone(),
-                    path: path.clone(),
-                    force: false,
-                });
-            }
-            _ => {}
-        }
-        return;
-    }
-    if let GitMenuTarget::Tags { repository, name } = target {
-        match action {
-            MenuAction::ChooseTagRemote => {
-                state.dispatch(Command::RequestPushTag {
-                    root: repository.clone(),
-                    name: name.clone(),
-                    pos,
-                });
-            }
-            MenuAction::DeleteTag => {
-                state.dispatch(Command::RequestDeleteTag {
-                    root: repository.clone(),
-                    name: name.clone(),
-                });
-            }
-            _ => {}
-        }
-        return;
-    }
-    if let GitMenuTarget::TagPushRemotes {
-        repository,
-        name,
-        remotes: Some(Ok(remotes)),
-        ..
-    } = target
-    {
-        if let MenuAction::PushTag(index) = action
-            && let Some(remote) = remotes.get(index)
-        {
-            state.dispatch(Command::PushTag {
-                root: repository.clone(),
-                name: name.clone(),
-                remote: remote.clone(),
+        MenuAction::CopyPath | MenuAction::CopyRelativePath => {
+            state.dispatch(Command::CopyPath {
+                path: absolute,
+                relative: action == MenuAction::CopyRelativePath,
+                clipboard: cx.application().clipboard(),
             });
         }
-        return;
-    }
-    if let GitMenuTarget::HistoryCommit { repository, oid } = target {
-        match action {
-            MenuAction::CreateTag => {
-                state.dispatch(Command::RequestCreateTag {
-                    root: repository.clone(),
-                    branch: None,
-                    target: oid.clone(),
-                });
-            }
-            MenuAction::OpenCommitChanges => {
-                {
-                    state.dispatch(Command::OpenCommitChanges {
-                        root: repository.clone(),
-                        oid: oid.clone(),
-                        focus: None,
-                    });
-                };
-                editor_focus.focus();
-            }
-            MenuAction::RevertCommit => {
-                state.dispatch(Command::RevertCommit {
-                    root: (repository).to_path_buf(),
-                    oid: oid.clone(),
-                });
-            }
-            MenuAction::CopyLoogLink => {
-                state.dispatch(Command::CopyCommitLink {
-                    root: (repository).to_path_buf(),
-                    oid: oid.clone(),
-                });
-            }
-            _ => {}
+        MenuAction::Reveal => {
+            state.dispatch(Command::Reveal { path: absolute });
         }
-        return;
+        MenuAction::KeepCurrent | MenuAction::TakeIncoming => {
+            let side = if action == MenuAction::KeepCurrent {
+                ConflictSide::Ours
+            } else {
+                ConflictSide::Theirs
+            };
+            state.dispatch(Command::ResolveConflict {
+                path: path.clone(),
+                side,
+            });
+        }
+        // Every other action belongs to another kind of menu.
+        _ => {}
     }
+}
+
+fn perform_branch(
+    action: MenuAction,
+    repository: &std::path::Path,
+    checkout: Option<&Checkout>,
+    state: &Binding,
+) {
+    match (action, checkout) {
+        (MenuAction::SwitchBranch, Some(checkout @ (Checkout::Switch(_) | Checkout::Track(_)))) => {
+            state.dispatch(Command::Checkout {
+                root: repository.to_path_buf(),
+                checkout: checkout.clone(),
+                mode: StashMode::Refuse,
+            });
+        }
+        (MenuAction::OpenWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
+            state.dispatch(Command::OpenWorktree { path: path.clone() });
+        }
+        (MenuAction::AddWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
+            state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
+        }
+        (MenuAction::RemoveWorktree, Some(Checkout::OpenWorktree { path, .. })) => {
+            state.dispatch(Command::RequestRemoveWorktree {
+                repository: repository.to_path_buf(),
+                path: path.clone(),
+                force: false,
+            });
+        }
+        _ => {}
+    }
+}
+
+fn perform_tag(
+    action: MenuAction,
+    repository: &std::path::Path,
+    name: &str,
+    pos: (f32, f32),
+    state: &Binding,
+) {
+    match action {
+        MenuAction::ChooseTagRemote => {
+            state.dispatch(Command::RequestPushTag {
+                root: repository.to_path_buf(),
+                name: name.to_owned(),
+                pos,
+            });
+        }
+        MenuAction::DeleteTag => {
+            state.dispatch(Command::RequestDeleteTag {
+                root: repository.to_path_buf(),
+                name: name.to_owned(),
+            });
+        }
+        _ => {}
+    }
+}
+
+fn perform_history_commit(
+    action: MenuAction,
+    repository: &std::path::Path,
+    oid: &str,
+    state: &Binding,
+    editor_focus: &UiFocusHandle,
+) {
+    let (root, oid) = (repository.to_path_buf(), oid.to_owned());
+    match action {
+        MenuAction::CreateTag => {
+            state.dispatch(Command::RequestCreateTag {
+                root,
+                branch: None,
+                target: oid,
+            });
+        }
+        MenuAction::OpenCommitChanges => {
+            state.dispatch(Command::OpenCommitChanges {
+                root,
+                oid,
+                focus: None,
+            });
+            editor_focus.focus();
+        }
+        MenuAction::RevertCommit => {
+            state.dispatch(Command::RevertCommit { root, oid });
+        }
+        MenuAction::CopyLoogLink => {
+            state.dispatch(Command::CopyCommitLink { root, oid });
+        }
+        _ => {}
+    }
+}
+
+/// The actions of the commit button's menus and the repository list.
+fn perform_general(action: MenuAction, state: &Binding, store: &Snapshot) {
     match action {
         MenuAction::ToggleAmend => state.update(|app| app.ui.commit_amend = !app.ui.commit_amend),
         MenuAction::ToggleSignoff => {
@@ -578,9 +610,7 @@ pub(crate) fn perform(
                 .nth(index)
                 .map(|repository| repository.worktree_root.clone());
             if let Some(root) = root {
-                {
-                    state.dispatch(Command::SelectRepository { root });
-                };
+                state.dispatch(Command::SelectRepository { root });
             }
         }
         _ => {}
@@ -591,25 +621,8 @@ pub(crate) fn measure(s: &str) -> f32 {
     crate::ui::tabs::measure(s, theme::UI_SIZE, 400)
 }
 
-pub fn render(
-    viewport: UiRect,
-    menu: &GitMenu,
-    state: Binding,
-    store: Snapshot,
-    editor_focus: UiFocusHandle,
-) -> Element {
-    let app = state.get();
-    let entries = entries(&menu.target, &app, &store.get());
-    let checkable = entries.iter().any(|entry| {
-        matches!(
-            entry,
-            Entry::Item {
-                checked: Some(_),
-                ..
-            }
-        )
-    });
-    let label_left = 10.0 + if checkable { CHECK_W } else { 0.0 };
+/// The menu's card: as wide as its longest label, kept inside the viewport.
+fn menu_card(viewport: UiRect, pos: (f32, f32), entries: &[Entry], label_left: f32) -> UiRect {
     let menu_w = entries
         .iter()
         .map(|entry| match entry {
@@ -625,7 +638,7 @@ pub fn render(
                 Entry::Separator => SEP_H,
             })
             .sum::<f32>();
-    let (x, y) = menu.pos;
+    let (x, y) = pos;
     let x = if x + menu_w <= viewport.right {
         x
     } else {
@@ -638,63 +651,36 @@ pub fn render(
     };
     let x = x.clamp(viewport.left, (viewport.right - menu_w).max(viewport.left));
     let y = y.clamp(viewport.top, (viewport.bottom - menu_h).max(viewport.top));
-    let card = UiRect::new(x, y, x + menu_w, y + menu_h);
+    UiRect::new(x, y, x + menu_w, y + menu_h)
+}
 
-    let close_state = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, pointer, _button| {
-            if !card.contains(pointer.point) {
-                close_state.update(|app| app.ui.menu = None);
-            }
-        });
-    let clear_state = state.clone();
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_event_capture(UiEventKind::PointerMove, move |_cx, _payload| {
-            clear_state.try_update(|app| {
-                let Some(menu) = app.ui.menu.as_mut() else {
-                    return false;
-                };
-                menu.hover.take().is_some()
-            });
-        });
+/// One clickable line of the menu.
+struct MenuItem {
+    index: usize,
+    label: String,
+    checked: Option<bool>,
+    action: MenuAction,
+    hovered: bool,
+    label_left: f32,
+}
 
-    let mut y = card.top + PAD;
-    let mut index = 0usize;
-    for entry in entries {
-        if let Entry::Message(message) = &entry {
-            surface = surface.child(text(
-                UiRect::new(card.left + 10.0, y, card.right - 10.0, y + ITEM_H),
-                message.clone(),
-                theme::mono(theme::c().text_dim, theme::UI_SIZE),
-            ));
-            y += ITEM_H;
-            continue;
-        }
-        let Entry::Item {
+impl MenuItem {
+    fn render(
+        self,
+        rect: UiRect,
+        menu: &GitMenu,
+        state: &Binding,
+        store: &Snapshot,
+        editor_focus: &UiFocusHandle,
+    ) -> Element {
+        let Self {
+            index: idx,
             label,
             checked,
             action,
-        } = entry
-        else {
-            let line_y = y + (SEP_H - 1.0) / 2.0;
-            surface = surface.child(panel(
-                UiRect::new(card.left + 10.0, line_y, card.right - 10.0, line_y + 1.0),
-                VisualStyle::filled(theme::c().border),
-            ));
-            y += SEP_H;
-            continue;
-        };
-        let rect = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
-        let hovered = menu.hover == Some(index);
-        let idx = index;
+            hovered,
+            label_left,
+        } = self;
         let hover_state = state.clone();
         let click_state = state.clone();
         let click_store = store.clone();
@@ -762,6 +748,93 @@ pub fn render(
             label,
             theme::mono(color, theme::UI_SIZE),
         ));
+        row.into()
+    }
+}
+
+pub fn render(
+    viewport: UiRect,
+    menu: &GitMenu,
+    state: Binding,
+    store: Snapshot,
+    editor_focus: UiFocusHandle,
+) -> Element {
+    let app = state.get();
+    let entries = entries(&menu.target, &app, &store.get());
+    let checkable = entries.iter().any(|entry| {
+        matches!(
+            entry,
+            Entry::Item {
+                checked: Some(_),
+                ..
+            }
+        )
+    });
+    let label_left = 10.0 + if checkable { CHECK_W } else { 0.0 };
+    let card = menu_card(viewport, menu.pos, &entries, label_left);
+
+    let close_state = state.clone();
+    let overlay = panel(viewport, VisualStyle::default())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |_cx, pointer, _button| {
+            if !card.contains(pointer.point) {
+                close_state.update(|app| app.ui.menu = None);
+            }
+        });
+    let clear_state = state.clone();
+    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
+        .shadow(
+            ShadowStyle::new(Color::BLACK)
+                .alpha(theme::c().shadow_alpha)
+                .offset(0.0, 2.0)
+                .blur(3.0),
+        )
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_event_capture(UiEventKind::PointerMove, move |_cx, _payload| {
+            clear_state.try_update(|app| {
+                let Some(menu) = app.ui.menu.as_mut() else {
+                    return false;
+                };
+                menu.hover.take().is_some()
+            });
+        });
+
+    let mut y = card.top + PAD;
+    let mut index = 0usize;
+    for entry in entries {
+        if let Entry::Message(message) = &entry {
+            surface = surface.child(text(
+                UiRect::new(card.left + 10.0, y, card.right - 10.0, y + ITEM_H),
+                message.clone(),
+                theme::mono(theme::c().text_dim, theme::UI_SIZE),
+            ));
+            y += ITEM_H;
+            continue;
+        }
+        let Entry::Item {
+            label,
+            checked,
+            action,
+        } = entry
+        else {
+            let line_y = y + (SEP_H - 1.0) / 2.0;
+            surface = surface.child(panel(
+                UiRect::new(card.left + 10.0, line_y, card.right - 10.0, line_y + 1.0),
+                VisualStyle::filled(theme::c().border),
+            ));
+            y += SEP_H;
+            continue;
+        };
+        let rect = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
+        let item = MenuItem {
+            index,
+            label,
+            checked,
+            action,
+            hovered: menu.hover == Some(index),
+            label_left,
+        };
+        let row = item.render(rect, menu, &state, &store, &editor_focus);
         surface = surface.child(row);
         y += ITEM_H;
         index += 1;

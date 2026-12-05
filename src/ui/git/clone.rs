@@ -38,9 +38,35 @@ pub fn render(
             theme::c().border,
             8.0,
             1.0,
-        ));
+        ))
+        .child(heading(card))
+        .child(subtitle(card))
+        .child(close_button(card, &state, snapshot.model.cloning()));
 
-    root = root.child(text(
+    let (input, caret) = url_input(input_rect, &snapshot, &state, input_focus, input_id);
+    root = root.child(input);
+    let placeholder = snapshot.ui.clone_url.is_empty();
+    if snapshot.ui.clone_input_focused && !snapshot.model.cloning() && !placeholder {
+        root = root.child(panel(caret, VisualStyle::filled(theme::c().text)));
+    }
+    if let Some(error) = snapshot.ui.clone_error.as_ref() {
+        root = root.child(text(
+            UiRect::new(
+                card.left + 20.0,
+                card.top + 103.0,
+                card.right - 20.0,
+                card.top + 121.0,
+            ),
+            error.clone(),
+            theme::sans(theme::c().error, theme::SMALL),
+        ));
+    }
+    root.child(cancel_button(card, &state, snapshot.model.cloning()))
+        .child(clone_button(card, state, &snapshot))
+}
+
+fn heading(card: UiRect) -> Element {
+    text(
         UiRect::new(
             card.left + 20.0,
             card.top + 17.0,
@@ -49,8 +75,12 @@ pub fn render(
         ),
         "Clone Repository",
         theme::sans_semibold(theme::c().text_bright, 15.0),
-    ));
-    root = root.child(text(
+    )
+    .into()
+}
+
+fn subtitle(card: UiRect) -> Element {
+    text(
         UiRect::new(
             card.left + 20.0,
             card.top + 40.0,
@@ -59,47 +89,65 @@ pub fn render(
         ),
         "Enter a Git repository URL, then choose its destination folder.",
         theme::sans(theme::c().text_dim, theme::SMALL),
-    ));
+    )
+    .into()
+}
 
+/// Closes the dialog unless a clone is running.
+fn dismiss(state: &Binding) {
+    state.update(|app| {
+        if !app.model.cloning() {
+            app.ui.clone_visible = false;
+            app.ui.clone_input_focused = false;
+            app.ui.clone_error = None;
+        }
+    });
+}
+
+fn blocked_cursor(cloning: bool) -> CursorIcon {
+    if cloning {
+        CursorIcon::NotAllowed
+    } else {
+        CursorIcon::Pointer
+    }
+}
+
+fn close_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
     let close_state = state.clone();
-    root = root.child(
-        panel(
-            UiRect::new(
-                card.right - 38.0,
-                card.top + 8.0,
-                card.right - 8.0,
-                card.top + 38.0,
-            ),
-            VisualStyle::default().radius(4.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(if snapshot.model.cloning() {
-            CursorIcon::NotAllowed
-        } else {
-            CursorIcon::Pointer
-        })
-        .on_click(move || {
-            close_state.update(|app| {
-                if !app.model.cloning() {
-                    app.ui.clone_visible = false;
-                    app.ui.clone_input_focused = false;
-                    app.ui.clone_error = None;
-                }
-            });
-        })
-        .child(crate::ui::drawer::drawer_icon(
-            "clone-dialog.close",
-            "close",
-            theme::icon_rect(UiRect::new(
-                card.right - 29.0,
-                card.top + 17.0,
-                card.right - 17.0,
-                card.top + 29.0,
-            )),
-            theme::c().text_dim,
+    panel(
+        UiRect::new(
+            card.right - 38.0,
+            card.top + 8.0,
+            card.right - 8.0,
+            card.top + 38.0,
+        ),
+        VisualStyle::default().radius(4.0),
+    )
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(blocked_cursor(cloning))
+    .on_click(move || dismiss(&close_state))
+    .child(crate::ui::drawer::drawer_icon(
+        "clone-dialog.close",
+        "close",
+        theme::icon_rect(UiRect::new(
+            card.right - 29.0,
+            card.top + 17.0,
+            card.right - 17.0,
+            card.top + 29.0,
         )),
-    );
+        theme::c().text_dim,
+    ))
+    .into()
+}
 
+/// The URL field, and the rect where its caret is drawn.
+fn url_input(
+    input_rect: UiRect,
+    snapshot: &crate::ui::git::state::GitPanelState,
+    state: &Binding,
+    input_focus: UiFocusHandle,
+    input_id: UiId,
+) -> (Element, UiRect) {
     let available_chars = ((input_rect.width() - 22.0) / INPUT_CHAR_W).floor() as usize;
     let display_value = visible_tail(&snapshot.ui.clone_url, available_chars);
     let display_len = display_value.chars().count();
@@ -109,26 +157,14 @@ pub fn render(
     } else {
         display_value
     };
-    let input_style = if snapshot.ui.clone_error.is_some() {
-        theme::c().error
-    } else if snapshot.ui.clone_input_focused {
-        theme::c().accent
-    } else {
-        theme::c().border
+    let input_style = match (&snapshot.ui.clone_error, snapshot.ui.clone_input_focused) {
+        (Some(_), _) => theme::c().error,
+        (None, true) => theme::c().accent,
+        (None, false) => theme::c().border,
     };
-    let mut semantics = Semantics::new(SemanticRole::TextInput)
-        .name("Repository URL")
-        .value(snapshot.ui.clone_url.clone());
-    semantics.state.disabled = snapshot.model.cloning();
-    semantics.state.invalid = snapshot.ui.clone_error.is_some();
-    semantics.text.character_count = Some(snapshot.ui.clone_url.chars().count());
+    let semantics = url_semantics(snapshot);
 
-    let field_state = state.clone();
-    let key_state = state.clone();
-    let change_state = state.clone();
-    let focus_state = state.clone();
-    let blur_state = state.clone();
-    let click_focus = input_focus.clone();
+    let click_focus = input_focus;
     let caret_x =
         (input_rect.left + 10.0 + display_len as f32 * INPUT_CHAR_W).min(input_rect.right - 10.0);
     let ime_rect = UiRect::new(
@@ -137,7 +173,7 @@ pub fn render(
         caret_x + 1.0,
         input_rect.bottom - 7.0,
     );
-    let input_element = Element::new(move |cx| {
+    let input = Element::new(move |cx| {
         UiElement::panel(
             input_id,
             input_rect,
@@ -153,188 +189,166 @@ pub fn render(
     } else {
         CursorIcon::Text
     })
-    .on_click(move || click_focus.focus())
-    .on_input(move |cx, input| {
-        if !input.is_empty() {
-            let input = input.replace(['\r', '\n'], "");
-            field_state.update(move |app| {
-                if !app.model.cloning() {
-                    app.ui.clone_url.push_str(&input);
-                    app.ui.clone_error = None;
-                }
-            });
-            cx.stop_propagation();
-        }
-    })
-    .on_change(move |_cx, value| {
-        let value = value.unwrap_or_default().replace(['\r', '\n'], "");
-        change_state.update(move |app| {
-            if !app.model.cloning() {
-                app.ui.clone_url = value;
-                app.ui.clone_error = None;
-            }
-        });
-    })
-    .on_key_down(move |cx, event| {
-        if event.state != KeyState::Down {
-            return;
-        }
-        // Enter and Esc arrive as `dialog::` actions (see `perform`).
-        if event.key == LogicalKey::Named(NamedKey::Backspace) {
-            key_state.update(|app| {
-                if !app.model.cloning() {
-                    app.ui.clone_url.pop();
-                    app.ui.clone_error = None;
-                }
-            });
-            cx.prevent_default();
-            cx.stop_propagation();
-        }
-    })
-    .on_focus(move |_cx| focus_state.update(|app| app.ui.clone_input_focused = true))
-    .on_blur(move |_cx| blur_state.update(|app| app.ui.clone_input_focused = false))
-    .child(panel(
-        UiRect::new(
-            input_rect.left,
-            input_rect.top,
-            input_rect.right,
-            input_rect.top + 1.0,
-        ),
-        VisualStyle::filled(input_style),
-    ))
-    .child(panel(
-        UiRect::new(
-            input_rect.left,
-            input_rect.bottom - 1.0,
-            input_rect.right,
-            input_rect.bottom,
-        ),
-        VisualStyle::filled(input_style),
-    ))
-    .child(panel(
-        UiRect::new(
-            input_rect.left,
-            input_rect.top,
-            input_rect.left + 1.0,
-            input_rect.bottom,
-        ),
-        VisualStyle::filled(input_style),
-    ))
-    .child(panel(
-        UiRect::new(
-            input_rect.right - 1.0,
-            input_rect.top,
-            input_rect.right,
-            input_rect.bottom,
-        ),
-        VisualStyle::filled(input_style),
-    ))
-    .child(text(
-        UiRect::new(
-            input_rect.left + 10.0,
-            input_rect.top,
-            input_rect.right - 10.0,
-            input_rect.bottom,
-        ),
-        label,
-        theme::mono(
-            if placeholder {
-                theme::c().text_faint
-            } else {
-                theme::c().text
-            },
-            theme::UI_SIZE,
-        ),
-    ));
-    root = root.child(input_element);
-
-    if snapshot.ui.clone_input_focused && !snapshot.model.cloning() && !placeholder {
-        root = root.child(panel(ime_rect, VisualStyle::filled(theme::c().text)));
-    }
-
-    if let Some(error) = snapshot.ui.clone_error.as_ref() {
-        root = root.child(text(
+    .on_click(move || click_focus.focus());
+    let input = with_url_editing(input, state)
+        .child(input_border(input_rect, input_style))
+        .child(text(
             UiRect::new(
-                card.left + 20.0,
-                card.top + 103.0,
-                card.right - 20.0,
-                card.top + 121.0,
+                input_rect.left + 10.0,
+                input_rect.top,
+                input_rect.right - 10.0,
+                input_rect.bottom,
             ),
-            error.clone(),
-            theme::sans(theme::c().error, theme::SMALL),
+            label,
+            theme::mono(
+                if placeholder {
+                    theme::c().text_faint
+                } else {
+                    theme::c().text
+                },
+                theme::UI_SIZE,
+            ),
         ));
-    }
+    (input, ime_rect)
+}
 
+/// The one-pixel frame around the field, in one layer.
+fn input_border(rect: UiRect, color: lgui::prelude::Color) -> Element {
+    let side = |left, top, right, bottom| {
+        panel(
+            UiRect::new(left, top, right, bottom),
+            VisualStyle::filled(color),
+        )
+    };
+    lgui::prelude::group(rect)
+        .child(side(rect.left, rect.top, rect.right, rect.top + 1.0))
+        .child(side(rect.left, rect.bottom - 1.0, rect.right, rect.bottom))
+        .child(side(rect.left, rect.top, rect.left + 1.0, rect.bottom))
+        .child(side(rect.right - 1.0, rect.top, rect.right, rect.bottom))
+        .into()
+}
+
+/// Typing, pasting and Backspace edit the URL unless a clone is running.
+fn with_url_editing(input: Element, state: &Binding) -> Element {
+    let field_state = state.clone();
+    let key_state = state.clone();
+    let change_state = state.clone();
+    let focus_state = state.clone();
+    let blur_state = state.clone();
+    input
+        .on_input(move |cx, input| {
+            if !input.is_empty() {
+                let input = input.replace(['\r', '\n'], "");
+                field_state.update(move |app| {
+                    if !app.model.cloning() {
+                        app.ui.clone_url.push_str(&input);
+                        app.ui.clone_error = None;
+                    }
+                });
+                cx.stop_propagation();
+            }
+        })
+        .on_change(move |_cx, value| {
+            let value = value.unwrap_or_default().replace(['\r', '\n'], "");
+            change_state.update(move |app| {
+                if !app.model.cloning() {
+                    app.ui.clone_url = value;
+                    app.ui.clone_error = None;
+                }
+            });
+        })
+        .on_key_down(move |cx, event| {
+            if event.state != KeyState::Down {
+                return;
+            }
+            // Enter and Esc arrive as `dialog::` actions (see `perform`).
+            if event.key == LogicalKey::Named(NamedKey::Backspace) {
+                key_state.update(|app| {
+                    if !app.model.cloning() {
+                        app.ui.clone_url.pop();
+                        app.ui.clone_error = None;
+                    }
+                });
+                cx.prevent_default();
+                cx.stop_propagation();
+            }
+        })
+        .on_focus(move |_cx| focus_state.update(|app| app.ui.clone_input_focused = true))
+        .on_blur(move |_cx| blur_state.update(|app| app.ui.clone_input_focused = false))
+}
+
+fn url_semantics(snapshot: &crate::ui::git::state::GitPanelState) -> Semantics {
+    let mut semantics = Semantics::new(SemanticRole::TextInput)
+        .name("Repository URL")
+        .value(snapshot.ui.clone_url.clone());
+    semantics.state.disabled = snapshot.model.cloning();
+    semantics.state.invalid = snapshot.ui.clone_error.is_some();
+    semantics.text.character_count = Some(snapshot.ui.clone_url.chars().count());
+    semantics
+}
+
+fn cancel_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
     let cancel_rect = UiRect::new(
         card.right - 190.0,
         card.bottom - 43.0,
         card.right - 112.0,
         card.bottom - 13.0,
     );
+    let cancel_state = state.clone();
+    theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
+        .event_policy(EventPolicy::INTERACTIVE)
+        .cursor(blocked_cursor(cloning))
+        .on_click(move || dismiss(&cancel_state))
+        .child(text(
+            cancel_rect,
+            "Cancel",
+            centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
+        ))
+        .into()
+}
+
+fn clone_button(
+    card: UiRect,
+    state: Binding,
+    snapshot: &crate::ui::git::state::GitPanelState,
+) -> Element {
     let clone_rect = UiRect::new(
         card.right - 104.0,
         card.bottom - 43.0,
         card.right - 20.0,
         card.bottom - 13.0,
     );
-    let cancel_state = state.clone();
-    root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(if snapshot.model.cloning() {
-                CursorIcon::NotAllowed
-            } else {
-                CursorIcon::Pointer
-            })
-            .on_click(move || {
-                cancel_state.update(|app| {
-                    if !app.model.cloning() {
-                        app.ui.clone_visible = false;
-                        app.ui.clone_input_focused = false;
-                        app.ui.clone_error = None;
-                    }
-                });
-            })
-            .child(text(
-                cancel_rect,
-                "Cancel",
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
-    );
-
     let can_clone = !snapshot.model.cloning() && !snapshot.ui.clone_url.trim().is_empty();
-    let action_state = state;
-    root.child(
-        panel(
-            clone_rect,
-            VisualStyle::filled(if can_clone {
-                theme::c().accent
-            } else {
-                theme::c().text_ghost
-            })
-            .radius(4.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(if can_clone {
-            CursorIcon::Pointer
+    panel(
+        clone_rect,
+        VisualStyle::filled(if can_clone {
+            theme::c().accent
         } else {
-            CursorIcon::NotAllowed
+            theme::c().text_ghost
         })
-        .on_click(move || {
-            if can_clone {
-                action_state.dispatch(Command::CloneRepository);
-            }
-        })
-        .child(text(
-            clone_rect,
-            if snapshot.model.cloning() {
-                "Cloning..."
-            } else {
-                "Clone"
-            },
-            centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
-        )),
+        .radius(4.0),
     )
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(if can_clone {
+        CursorIcon::Pointer
+    } else {
+        CursorIcon::NotAllowed
+    })
+    .on_click(move || {
+        if can_clone {
+            state.dispatch(Command::CloneRepository);
+        }
+    })
+    .child(text(
+        clone_rect,
+        if snapshot.model.cloning() {
+            "Cloning..."
+        } else {
+            "Clone"
+        },
+        centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
+    ))
+    .into()
 }
 
 pub(crate) fn centered(mut style: lgui::prelude::TextStyle) -> lgui::prelude::TextStyle {
