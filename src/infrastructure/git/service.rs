@@ -191,28 +191,10 @@ impl GitService {
             };
             repositories.insert(id, snapshot);
         }
-        // Every unmerged file's conflicts, from one diff per repository.
-        let mut conflicts = BTreeMap::new();
-        if mode == RefreshMode::Detailed {
-            for repository in repositories.values() {
-                let unmerged: Vec<PathBuf> = repository
-                    .files
-                    .iter()
-                    .filter(|(_, file)| file.conflict.is_some())
-                    .map(|(path, _)| path.clone())
-                    .collect();
-                if unmerged.is_empty() {
-                    continue;
-                }
-                for (path, regions) in self
-                    .backend
-                    .conflict_regions(&repository.worktree_root, &unmerged)
-                    .unwrap_or_default()
-                {
-                    conflicts.insert(repository.worktree_root.join(path), Arc::from(regions));
-                }
-            }
-        }
+        let conflicts = match mode {
+            RefreshMode::Detailed => self.unmerged_conflicts(&repositories),
+            RefreshMode::Fast => BTreeMap::new(),
+        };
         let runtime = self.backend.git_runtime();
         let mut snapshot = GitStoreSnapshot {
             repositories: repositories.into(),
@@ -234,44 +216,82 @@ impl GitService {
         snapshot.choose_active_for_path(active_path);
         if mode == RefreshMode::Detailed
             && let Some(path) = active_path
-            && let Some(repository) = snapshot.repository_for_path(path)
-            && let Some(relative) = repository.relative_path(path)
-            && !relative.as_os_str().is_empty()
         {
-            let conflicted = repository
-                .files
-                .get(&relative)
-                .is_some_and(|file| file.conflict.is_some());
-            // The editor looks a file up by the path it opened it with.
-            let regions = snapshot
-                .conflicts
-                .get(&repository.worktree_root.join(&relative))
-                .cloned();
-            let mut changes = BTreeMap::new();
-            // An unmerged path has no single index side: `--cached` is empty
-            // and the plain diff is a combined one, so compare with HEAD.
-            let targets: &[DiffTarget] = if conflicted {
-                &[DiffTarget::HeadToWorktree]
-            } else {
-                &[DiffTarget::HeadToIndex, DiffTarget::IndexToWorktree]
-            };
-            for &target in targets {
-                if let Ok(diff) = self.backend.parsed_diff(
-                    &repository.worktree_root,
-                    target,
-                    std::slice::from_ref(&relative),
-                ) {
-                    collect_line_changes(&diff, &mut changes);
-                }
-            }
-            if let Some(regions) = regions {
-                Arc::make_mut(&mut snapshot.conflicts).insert(path.to_path_buf(), regions);
-            }
-            if !changes.is_empty() {
-                Arc::make_mut(&mut snapshot.line_changes).insert(path.to_path_buf(), changes);
-            }
+            self.add_active_line_changes(&mut snapshot, path);
         }
         Ok(snapshot)
+    }
+
+    /// Every unmerged file's conflicts, from one diff per repository.
+    fn unmerged_conflicts(
+        &self,
+        repositories: &BTreeMap<RepositoryId, RepositorySnapshot>,
+    ) -> BTreeMap<PathBuf, Arc<[crate::features::git::conflict::ConflictRegion]>> {
+        let mut conflicts = BTreeMap::new();
+        for repository in repositories.values() {
+            let unmerged: Vec<PathBuf> = repository
+                .files
+                .iter()
+                .filter(|(_, file)| file.conflict.is_some())
+                .map(|(path, _)| path.clone())
+                .collect();
+            if unmerged.is_empty() {
+                continue;
+            }
+            for (path, regions) in self
+                .backend
+                .conflict_regions(&repository.worktree_root, &unmerged)
+                .unwrap_or_default()
+            {
+                conflicts.insert(repository.worktree_root.join(path), Arc::from(regions));
+            }
+        }
+        conflicts
+    }
+
+    /// Records the line changes and conflicts of `path`, the file being edited.
+    fn add_active_line_changes(&self, snapshot: &mut GitStoreSnapshot, path: &Path) {
+        let Some(repository) = snapshot.repository_for_path(path) else {
+            return;
+        };
+        let Some(relative) = repository.relative_path(path) else {
+            return;
+        };
+        if relative.as_os_str().is_empty() {
+            return;
+        }
+        let conflicted = repository
+            .files
+            .get(&relative)
+            .is_some_and(|file| file.conflict.is_some());
+        // The editor looks a file up by the path it opened it with.
+        let regions = snapshot
+            .conflicts
+            .get(&repository.worktree_root.join(&relative))
+            .cloned();
+        let mut changes = BTreeMap::new();
+        // An unmerged path has no single index side: `--cached` is empty
+        // and the plain diff is a combined one, so compare with HEAD.
+        let targets: &[DiffTarget] = if conflicted {
+            &[DiffTarget::HeadToWorktree]
+        } else {
+            &[DiffTarget::HeadToIndex, DiffTarget::IndexToWorktree]
+        };
+        for &target in targets {
+            if let Ok(diff) = self.backend.parsed_diff(
+                &repository.worktree_root,
+                target,
+                std::slice::from_ref(&relative),
+            ) {
+                collect_line_changes(&diff, &mut changes);
+            }
+        }
+        if let Some(regions) = regions {
+            Arc::make_mut(&mut snapshot.conflicts).insert(path.to_path_buf(), regions);
+        }
+        if !changes.is_empty() {
+            Arc::make_mut(&mut snapshot.line_changes).insert(path.to_path_buf(), changes);
+        }
     }
 
     pub fn write<T>(

@@ -621,19 +621,8 @@ impl CliGitBackend {
                     .env("GIT_INDEX_FILE", index.as_os_str()),
             )
         };
-        let has_head = self
-            .runner
-            .run(
-                GitCommand::new()
-                    .cwd(repository)
-                    .args(["rev-parse", "--verify", "-q", "HEAD"])
-                    .read_only()
-                    .accept_exit_code(1),
-            )?
-            .code
-            == Some(0);
         git(
-            if has_head {
+            if self.has_head(repository)? {
                 vec!["read-tree".into(), "HEAD".into()]
             } else {
                 vec!["read-tree".into(), "--empty".into()]
@@ -647,44 +636,7 @@ impl CliGitBackend {
             git(args, Vec::new())?;
         }
         for (path, chosen) in blocks {
-            let raw = self.zero_context_diff(repository, DiffTarget::HeadToWorktree, path)?;
-            let diff = crate::features::git::diff::split_raw_diff(&raw)?;
-            let mut patches = Vec::new();
-            for block in chosen {
-                let hunk = diff
-                    .hunks
-                    .iter()
-                    .find(|hunk| {
-                        (
-                            hunk.old_start,
-                            hunk.old_lines,
-                            hunk.new_start,
-                            hunk.new_lines,
-                        ) == (
-                            block.old_start,
-                            block.old_lines,
-                            block.new_start,
-                            block.new_lines,
-                        )
-                    })
-                    .ok_or_else(|| {
-                        GitError::new(
-                            GitErrorKind::Conflict,
-                            "A selected change moved since it was chosen. Select it again.",
-                        )
-                    })?;
-                let patch = diff.patch(hunk).ok_or_else(|| {
-                    GitError::new(
-                        GitErrorKind::Unsupported,
-                        "New, deleted and renamed files are committed as a whole.",
-                    )
-                })?;
-                patches.push((hunk.old_start, patch));
-            }
-            // Bottom first: each patch is numbered against HEAD, so applying
-            // the lower ones first keeps the numbers of the upper ones true.
-            patches.sort_by_key(|(start, _)| std::cmp::Reverse(*start));
-            for (_, patch) in patches {
+            for patch in self.block_patches(repository, path, chosen)? {
                 git(
                     [
                         "apply",
@@ -726,13 +678,74 @@ impl CliGitBackend {
         )?
         .stdout_text()?;
         // The real index still holds the old entries of the committed paths.
-        let committed = whole
-            .iter()
+        let committed: Vec<PathBuf> = (whole.iter())
+            .chain(blocks.iter().map(|(path, _)| path))
             .cloned()
-            .chain(blocks.iter().map(|(path, _)| path.clone()))
-            .collect::<Vec<_>>();
+            .collect();
         let _ = self.pathspec_command(repository, &["reset", "-q"], &committed);
         Ok(output)
+    }
+
+    /// Whether `HEAD` names a commit (false in a repository with no commits).
+    fn has_head(&self, repository: &Path) -> GitResult<bool> {
+        Ok(self
+            .runner
+            .run(
+                GitCommand::new()
+                    .cwd(repository)
+                    .args(["rev-parse", "--verify", "-q", "HEAD"])
+                    .read_only()
+                    .accept_exit_code(1),
+            )?
+            .code
+            == Some(0))
+    }
+
+    /// The patches of the `chosen` blocks of `path`, bottom first: each is
+    /// numbered against HEAD, so applying the lower ones first keeps the
+    /// numbers of the upper ones true.
+    fn block_patches(
+        &self,
+        repository: &Path,
+        path: &Path,
+        chosen: &[ChangeBlock],
+    ) -> GitResult<Vec<String>> {
+        let raw = self.zero_context_diff(repository, DiffTarget::HeadToWorktree, path)?;
+        let diff = crate::features::git::diff::split_raw_diff(&raw)?;
+        let mut patches = Vec::new();
+        for block in chosen {
+            let hunk = diff
+                .hunks
+                .iter()
+                .find(|hunk| {
+                    (
+                        hunk.old_start,
+                        hunk.old_lines,
+                        hunk.new_start,
+                        hunk.new_lines,
+                    ) == (
+                        block.old_start,
+                        block.old_lines,
+                        block.new_start,
+                        block.new_lines,
+                    )
+                })
+                .ok_or_else(|| {
+                    GitError::new(
+                        GitErrorKind::Conflict,
+                        "A selected change moved since it was chosen. Select it again.",
+                    )
+                })?;
+            let patch = diff.patch(hunk).ok_or_else(|| {
+                GitError::new(
+                    GitErrorKind::Unsupported,
+                    "New, deleted and renamed files are committed as a whole.",
+                )
+            })?;
+            patches.push((hunk.old_start, patch));
+        }
+        patches.sort_by_key(|(start, _)| std::cmp::Reverse(*start));
+        Ok(patches.into_iter().map(|(_, patch)| patch).collect())
     }
 
     /// Where the private index of a commit goes: inside the Git directory.

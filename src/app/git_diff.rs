@@ -74,19 +74,18 @@ pub(super) fn open_commit_file(state: &AppContext, root: PathBuf, oid: String, p
     );
 }
 
-fn open(
+/// Brings an already open diff forward. Returns whether there was one, and the
+/// load that must be started for the selected file when it is still missing.
+fn reveal_open_diff(
     state: &AppContext,
-    request: DiffRequest,
-    revision: Option<String>,
-    selected: DiffRequest,
-    untracked: bool,
-    entries: Option<Vec<ChangeEntry>>,
-    snapshot: GitStoreSnapshot,
-) {
+    request: &DiffRequest,
+    revision: Option<&String>,
+    selected: &DiffRequest,
+) -> (bool, Option<Load>) {
     let mut revealed = false;
     let mut pending = None;
     state.update(|app| {
-        let id = match &revision {
+        let id = match revision {
             Some(oid) => app
                 .workspace
                 .commit_changes_id(&request.repository_root, oid),
@@ -100,12 +99,14 @@ fn open(
         {
             app.workspace.activate(pane, id);
             app.workspace
-                .focus_diff_section(&selected, app.git.ui.split_diff);
+                .focus_diff_section(selected, app.git.ui.split_diff);
             // A newly listed file may not exist in an older overview yet.
             // Start a new priority read with the current listing in that case.
             if app.workspace.diff(pane).is_some_and(|doc| {
                 doc.sections.as_ref().is_some_and(|sections| {
-                    !sections.iter().any(|section| section.request() == selected)
+                    !sections
+                        .iter()
+                        .any(|section| section.request() == *selected)
                 })
             }) {
                 return;
@@ -115,13 +116,13 @@ fn open(
                 && doc.sections.as_ref().is_some_and(|sections| {
                     sections
                         .iter()
-                        .find(|section| section.request() == selected)
+                        .find(|section| section.request() == *selected)
                         .is_none_or(|section| section.loading)
                 })
             {
                 pending = Some(Load {
                     request: request.clone(),
-                    revision: revision.clone(),
+                    revision: revision.cloned(),
                     sequence,
                 });
             }
@@ -129,6 +130,19 @@ fn open(
             revealed = true;
         }
     });
+    (revealed, pending)
+}
+
+fn open(
+    state: &AppContext,
+    request: DiffRequest,
+    revision: Option<String>,
+    selected: DiffRequest,
+    untracked: bool,
+    entries: Option<Vec<ChangeEntry>>,
+    snapshot: GitStoreSnapshot,
+) {
+    let (revealed, pending) = reveal_open_diff(state, &request, revision.as_ref(), &selected);
     if revealed {
         if let Some(load) = pending {
             load_section(state, load, selected, untracked);
@@ -152,37 +166,7 @@ fn open(
     let spawned = thread::Builder::new()
         .name("loog-git-priority-diff".into())
         .spawn(move || {
-            let result = crate::infrastructure::git::service().map(|service| {
-                let (ready, error) =
-                    match read_section(&service, &selected, load.revision.as_deref(), untracked) {
-                        Ok(doc) => (doc, None),
-                        Err(error) => {
-                            let mut doc = DiffDocument::from_unified(
-                                selected.repository_root.clone(),
-                                selected.path.clone(),
-                                selected.target,
-                                Default::default(),
-                            );
-                            doc.revision = load.revision.clone();
-                            (Arc::new(doc), Some(error.user_message()))
-                        }
-                    };
-                let mut document = preview(&load, entries, ready, untracked);
-                if let Some(error) = error {
-                    // As in a complete overview, a single failed file must not
-                    // prevent the other sections from opening.
-                    if let Some(section) = Arc::make_mut(&mut document)
-                        .sections
-                        .as_mut()
-                        .unwrap()
-                        .iter_mut()
-                        .find(|section| section.request() == selected)
-                    {
-                        section.error = Some(error);
-                    }
-                }
-                (service, document)
-            });
+            let result = read_priority(&load, &selected, entries, untracked);
             let next_application = application.clone();
             application.post(move || {
                 let mut result = Some(result);
@@ -224,6 +208,47 @@ fn open(
             app.show_error("Could not start Git diff worker.");
         });
     }
+}
+
+/// The first read of a diff opened by the user: the selected file in full, the
+/// rest as a listing.
+fn read_priority(
+    load: &Load,
+    selected: &DiffRequest,
+    entries: Option<Vec<ChangeEntry>>,
+    untracked: bool,
+) -> GitResult<(Arc<GitService>, Arc<DiffDocument>)> {
+    crate::infrastructure::git::service().map(|service| {
+        let (ready, error) =
+            match read_section(&service, &selected, load.revision.as_deref(), untracked) {
+                Ok(doc) => (doc, None),
+                Err(error) => {
+                    let mut doc = DiffDocument::from_unified(
+                        selected.repository_root.clone(),
+                        selected.path.clone(),
+                        selected.target,
+                        Default::default(),
+                    );
+                    doc.revision = load.revision.clone();
+                    (Arc::new(doc), Some(error.user_message()))
+                }
+            };
+        let mut document = preview(&load, entries, ready, untracked);
+        if let Some(error) = error {
+            // As in a complete overview, a single failed file must not
+            // prevent the other sections from opening.
+            if let Some(section) = Arc::make_mut(&mut document)
+                .sections
+                .as_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|section| section.request() == *selected)
+            {
+                section.error = Some(error);
+            }
+        }
+        (service, document)
+    })
 }
 
 fn read_section(

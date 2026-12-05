@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -165,6 +165,51 @@ impl GitCommandRunner {
         {
             return super::remote::run(&target?, &command, cancellation);
         }
+        let mut process = self.build_process(&command)?;
+        let mut child = process.spawn().map_err(|error| {
+            GitError::new(
+                GitErrorKind::RuntimeUnavailable,
+                format!("Could not start Git: {error}"),
+            )
+        })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&command.stdin)?;
+        }
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let stdout_reader = thread::spawn(move || read_all(stdout));
+        let stderr_reader = thread::spawn(move || read_all(stderr));
+        let status = match wait_for_exit(&mut child, &command, cancellation) {
+            Ok(status) => status,
+            Err(error) => {
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(error);
+            }
+        };
+        let stdout = stdout_reader
+            .join()
+            .map_err(|_| GitError::new(GitErrorKind::Io, "Git stdout reader failed."))??;
+        let stderr = stderr_reader
+            .join()
+            .map_err(|_| GitError::new(GitErrorKind::Io, "Git stderr reader failed."))??;
+        if !status.success()
+            && !status
+                .code()
+                .is_some_and(|code| command.accepted_exit_codes.contains(&code))
+        {
+            return Err(GitError::from_stderr(&stderr, status.code()));
+        }
+        Ok(GitOutput {
+            code: status.code(),
+            stdout,
+            stderr,
+        })
+    }
+
+    /// Builds the `git` process for `command`: working directory, the fixed
+    /// non-interactive environment, and the managed runtime's search paths.
+    fn build_process(&self, command: &GitCommand) -> GitResult<Command> {
         let mut process = Command::new(&self.runtime.executable);
         if let Some(cwd) = &command.cwd {
             let path = cwd.local_path().ok_or_else(|| {
@@ -200,6 +245,21 @@ impl GitCommandRunner {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        self.apply_managed_runtime(&mut process);
+        for (key, value) in &command.envs {
+            process.env(key, value);
+        }
+        if !command.allow_prompt {
+            process
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .env("GCM_INTERACTIVE", "Never");
+        }
+        hide_console_window(&mut process);
+        Ok(process)
+    }
+
+    /// Points a managed (bundled) Git at its own binaries, exec path and templates.
+    fn apply_managed_runtime(&self, process: &mut Command) {
         if self.runtime.source == crate::features::git::types::GitRuntimeSource::Managed {
             let mut paths = vec![
                 self.runtime.root.join("bin"),
@@ -231,77 +291,40 @@ impl GitCommandRunner {
                 process.env("GIT_TEMPLATE_DIR", templates);
             }
         }
-        for (key, value) in &command.envs {
-            process.env(key, value);
-        }
-        if !command.allow_prompt {
-            process
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GCM_INTERACTIVE", "Never");
-        }
-        hide_console_window(&mut process);
+    }
+}
 
-        let mut child = process.spawn().map_err(|error| {
-            GitError::new(
-                GitErrorKind::RuntimeUnavailable,
-                format!("Could not start Git: {error}"),
-            )
-        })?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&command.stdin)?;
+/// Waits for `child`, killing it on cancellation or timeout.
+fn wait_for_exit(
+    child: &mut Child,
+    command: &GitCommand,
+    cancellation: &CancellationToken,
+) -> GitResult<ExitStatus> {
+    let started = Instant::now();
+    loop {
+        if cancellation.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(GitError::new(
+                GitErrorKind::Cancelled,
+                "Git operation was cancelled.",
+            ));
         }
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let stdout_reader = thread::spawn(move || read_all(stdout));
-        let stderr_reader = thread::spawn(move || read_all(stderr));
-        let started = Instant::now();
-        let status = loop {
-            if cancellation.is_cancelled() {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
-                return Err(GitError::new(
-                    GitErrorKind::Cancelled,
-                    "Git operation was cancelled.",
-                ));
-            }
-            if command
-                .timeout
-                .is_some_and(|timeout| started.elapsed() >= timeout)
-            {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
-                return Err(GitError::new(
-                    GitErrorKind::TimedOut,
-                    "Git operation timed out.",
-                ));
-            }
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            thread::sleep(Duration::from_millis(20));
-        };
-        let stdout = stdout_reader
-            .join()
-            .map_err(|_| GitError::new(GitErrorKind::Io, "Git stdout reader failed."))??;
-        let stderr = stderr_reader
-            .join()
-            .map_err(|_| GitError::new(GitErrorKind::Io, "Git stderr reader failed."))??;
-        if !status.success()
-            && !status
-                .code()
-                .is_some_and(|code| command.accepted_exit_codes.contains(&code))
+        if command
+            .timeout
+            .is_some_and(|timeout| started.elapsed() >= timeout)
         {
-            return Err(GitError::from_stderr(&stderr, status.code()));
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(GitError::new(
+                GitErrorKind::TimedOut,
+                "Git operation timed out.",
+            ));
         }
-        Ok(GitOutput {
-            code: status.code(),
-            stdout,
-            stderr,
-        })
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        thread::sleep(Duration::from_millis(20));
     }
 }
 

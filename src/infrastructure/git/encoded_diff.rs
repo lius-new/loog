@@ -54,6 +54,87 @@ fn blob(
             .stdout,
     ))
 }
+/// The two sides of `path`: a commit against its parent, or the pair `target`
+/// names. A missing side is `None`.
+fn sides(
+    runner: &GitCommandRunner,
+    root: &Path,
+    target: DiffTarget,
+    path: &Path,
+    commit: Option<&str>,
+) -> GitResult<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+    if let Some(commit) = commit {
+        return Ok((
+            blob(runner, root, &format!("{commit}^"), path)?,
+            blob(runner, root, commit, path)?,
+        ));
+    }
+    let old = blob(
+        runner,
+        root,
+        if target == DiffTarget::IndexToWorktree {
+            ""
+        } else {
+            "HEAD"
+        },
+        path,
+    )?;
+    let new = if target == DiffTarget::HeadToIndex {
+        blob(runner, root, "", path)?
+    } else {
+        // The working-tree side, read where the repository is.
+        super::repo_fs::read(&root.join(path), LIMIT as usize)?
+    };
+    Ok((old, new))
+}
+
+/// Writes both texts to a private directory and returns Git's unified diff of
+/// them, so the decoded text (not the raw bytes) is what gets compared.
+fn diff_in_temp_dir(
+    runner: &GitCommandRunner,
+    old_string: &str,
+    new_string: &str,
+    context: Option<usize>,
+) -> GitResult<String> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "loog-encoding-diff-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&directory)?;
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Temp(directory.clone());
+    let a = directory.join("old.txt");
+    let b = directory.join("new.txt");
+    std::fs::write(&a, old_string)?;
+    std::fs::write(&b, new_string)?;
+    let output = runner.run(
+        GitCommand::new()
+            .cwd(&directory)
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--text",
+            ])
+            .args([format!("--unified={}", context.unwrap_or(3))])
+            .args(["--"])
+            .args([a.as_os_str(), b.as_os_str()])
+            .accept_exit_code(1)
+            .read_only(),
+    )?;
+    output.stdout_text()
+}
+
 pub(super) fn compare(
     runner: &GitCommandRunner,
     root: &Path,
@@ -66,30 +147,7 @@ pub(super) fn compare(
         return Ok(None);
     }
     let path = &paths[0];
-    let (old, new) = if let Some(commit) = commit {
-        (
-            blob(runner, root, &format!("{commit}^"), path)?,
-            blob(runner, root, commit, path)?,
-        )
-    } else {
-        let old = blob(
-            runner,
-            root,
-            if target == DiffTarget::IndexToWorktree {
-                ""
-            } else {
-                "HEAD"
-            },
-            path,
-        )?;
-        let new = if target == DiffTarget::HeadToIndex {
-            blob(runner, root, "", path)?
-        } else {
-            // The working-tree side, read where the repository is.
-            super::repo_fs::read(&root.join(path), LIMIT as usize)?
-        };
-        (old, new)
-    };
+    let (old, new) = sides(runner, root, target, path, commit)?;
     if old.is_none() && new.is_none() {
         return Ok(None);
     }
@@ -149,43 +207,8 @@ pub(super) fn compare(
             }],
         }));
     }
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let directory = std::env::temp_dir().join(format!(
-        "loog-encoding-diff-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&directory)?;
-    struct Temp(PathBuf);
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Temp(directory.clone());
-    let a = directory.join("old.txt");
-    let b = directory.join("new.txt");
-    std::fs::write(&a, old_string)?;
-    std::fs::write(&b, new_string)?;
-    let output = runner.run(
-        GitCommand::new()
-            .cwd(&directory)
-            .args([
-                "-c",
-                "core.autocrlf=false",
-                "diff",
-                "--no-index",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--text",
-            ])
-            .args([format!("--unified={}", context.unwrap_or(3))])
-            .args(["--"])
-            .args([a.as_os_str(), b.as_os_str()])
-            .accept_exit_code(1)
-            .read_only(),
-    )?;
-    let mut diff = parse_unified(&output.stdout_text()?)?;
+    let output = diff_in_temp_dir(runner, old_string, new_string, context)?;
+    let mut diff = parse_unified(&output)?;
     for file in &mut diff.files {
         file.old_path = old.as_ref().map(|_| path.clone());
         file.new_path = new.as_ref().map(|_| path.clone());

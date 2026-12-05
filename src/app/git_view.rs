@@ -86,7 +86,38 @@ fn commit_changes_shown(
 }
 
 pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: Command) -> bool {
-    match command {
+    let command = match run_history(state, store, command) {
+        Ok(handled) => return handled,
+        Err(command) => command,
+    };
+    let command = match run_tags(state, store, command) {
+        Ok(handled) => return handled,
+        Err(command) => command,
+    };
+    let command = match run_changes(state, store, command) {
+        Ok(handled) => return handled,
+        Err(command) => command,
+    };
+    let command = match run_branches(state, store, command) {
+        Ok(handled) => return handled,
+        Err(command) => command,
+    };
+    let command = match run_panel(state, store, command) {
+        Ok(handled) => return handled,
+        Err(command) => command,
+    };
+    // Add a new command to exactly one of the groups above.
+    let _ = command;
+    unreachable!("every git command belongs to a group")
+}
+
+/// Peek and commit history commands.
+fn run_history(
+    state: &AppContext,
+    store: &State<GitStoreSnapshot>,
+    command: Command,
+) -> Result<bool, Command> {
+    Ok(match command {
         Command::ClosePeek => {
             state.update(|app| app.editor.editor_hunk_peek = None);
             true
@@ -122,26 +153,6 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             super::git::hover_tag(state, store, root, name, anchor);
             true
         }
-        Command::Commit => super::git::commit(state, store),
-        Command::CommitAndPush => super::git::commit_and_push(state, store),
-        Command::RequestCreateTag {
-            root,
-            branch,
-            target,
-        } => super::git::request_create_tag(state, store, &root, branch, target),
-        Command::CreateTag { root, name, target } => {
-            super::git::create_tag(state, store, &root, name, target)
-        }
-        Command::RequestDeleteTag { root, name } => {
-            super::git::request_delete_tag(state, store, &root, name)
-        }
-        Command::DeleteTag { root, name } => super::git::delete_tag(state, store, &root, name),
-        Command::RequestPushTag { root, name, pos } => {
-            super::git::request_push_tag(state, store, &root, name, pos)
-        }
-        Command::PushTag { root, name, remote } => {
-            super::git::push_tag(state, store, &root, name, remote)
-        }
         Command::LoadMoreHistory { root } => {
             if store.get().active().is_some_and(|repository| {
                 repository.worktree_root == root
@@ -155,16 +166,7 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             true
         }
         Command::SelectHistoryStash { root, oid } => {
-            let shown = state
-                .get()
-                .git
-                .model
-                .history_commit()
-                .is_some_and(|commit| commit.oid == oid);
-            if !shown {
-                super::git::toggle_commit(state, root, oid.clone());
-            }
-            state.update(|app| app.git.ui.history_stash = Some(oid));
+            select_history_stash(state, root, oid);
             true
         }
         Command::SelectHistoryBranch { root, name } => {
@@ -183,98 +185,6 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             super::git::open_commit_changes(state, root, oid, focus);
             true
         }
-        Command::OpenWorktree { path } => super::git::open_worktree(state, store, path),
-        Command::AddWorktreeFolder { path } => {
-            super::git::add_worktree_folder(state, path);
-            true
-        }
-        Command::RequestRemoveWorktree {
-            repository,
-            path,
-            force,
-        } => {
-            super::git::request_remove_worktree(state, repository, path, force);
-            true
-        }
-        Command::ApplyStash { oid, pop } => super::git::apply_stash(state, store, oid, pop),
-        Command::RequestDropStash { oid } => super::git::request_drop_stash(state, store, oid),
-        Command::RequestAbort => super::git::request_abort(state, store),
-        Command::ContinueOperation => super::git::continue_operation(state, store),
-        Command::StagePaths { paths } => super::git::stage_paths(state, store, paths),
-        Command::StageConflicted { paths } => {
-            super::git::stage_conflicted(state, store, paths, true)
-        }
-        Command::UnstagePaths { paths } => super::git::unstage_paths(state, store, paths),
-        Command::RequestDiscard { tracked, untracked } => {
-            super::git::request_discard(state, store, tracked, untracked)
-        }
-        Command::ResolveConflict { path, side } => {
-            super::git::resolve_conflict(state, store, path, side)
-        }
-        Command::LoadBranches {
-            repository,
-            sequence,
-        } => {
-            super::git::load_branches(state, repository, sequence);
-            true
-        }
-        Command::Checkout {
-            root,
-            checkout,
-            mode,
-        } => super::git::checkout(state, store, &root, checkout, mode),
-        Command::FetchBranches => super::git::fetch_branches(state, store),
-        Command::RequestCreateWorktree {
-            repository,
-            checkout,
-        } => {
-            super::git::request_create_worktree(state, repository, checkout);
-            true
-        }
-        Command::CreateWorktree {
-            root,
-            path,
-            checkout,
-        } => super::git::create_worktree(state, store, &root, path, checkout),
-        Command::RemoveWorktree { root, path, force } => {
-            super::git::remove_worktree(state, store, &root, path, force)
-        }
-        Command::DiscardPaths {
-            root,
-            tracked,
-            untracked,
-        } => super::git::discard_paths(state, store, &root, tracked, untracked),
-        Command::AbortOperation { root, operation } => {
-            super::git::abort_operation(state, store, &root, operation)
-        }
-        Command::DropStash { root, oid } => super::git::drop_stash(state, store, &root, oid),
-        Command::ApplyBlock {
-            root,
-            path,
-            target,
-            block,
-            action,
-        } => super::git::apply_block(state, store, &root, path, target, block, action),
-        Command::ChooseWorktreeLocation => {
-            super::git::choose_worktree_location(state);
-            true
-        }
-        Command::OpenDiff { request, untracked } => {
-            super::git::open_diff(state, request, untracked);
-            true
-        }
-        Command::RevertCommit { root, oid } => super::git::revert_commit(state, store, &root, oid),
-        Command::CopyCommitLink { root, oid } => {
-            super::deeplink::copy_commit_link(state, &root, &oid);
-            true
-        }
-        Command::UndoLastCommit => super::git::undo_last_commit(state, store),
-        Command::StashAll => super::git::stash_all(state, store),
-        Command::SelectRepository { root } => {
-            super::git::select_repository(state, store, root);
-            true
-        }
-        Command::Sync => super::git::sync(state, store),
         Command::FocusCommitFile { pane, root, path } => {
             state.update(|app| {
                 app.workspace.activate_pane(pane);
@@ -288,32 +198,96 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             });
             true
         }
-        Command::Pull => super::git::pull(state, store),
-        Command::Push => super::git::push(state, store),
+        Command::RevertCommit { root, oid } => super::git::revert_commit(state, store, &root, oid),
+        Command::CopyCommitLink { root, oid } => {
+            super::deeplink::copy_commit_link(state, &root, &oid);
+            true
+        }
+        other => return Err(other),
+    })
+}
 
-        Command::ResizeStart => {
-            state.update(|app| app.source_control.resizing = true);
+/// Shows a stash's commit in the history details, then marks it selected.
+fn select_history_stash(state: &AppContext, root: std::path::PathBuf, oid: String) {
+    let shown = state
+        .get()
+        .git
+        .model
+        .history_commit()
+        .is_some_and(|commit| commit.oid == oid);
+    if !shown {
+        super::git::toggle_commit(state, root, oid.clone());
+    }
+    state.update(|app| app.git.ui.history_stash = Some(oid));
+}
+
+/// Tag commands.
+fn run_tags(
+    state: &AppContext,
+    store: &State<GitStoreSnapshot>,
+    command: Command,
+) -> Result<bool, Command> {
+    Ok(match command {
+        Command::RequestCreateTag {
+            root,
+            branch,
+            target,
+        } => super::git::request_create_tag(state, store, &root, branch, target),
+        Command::CreateTag { root, name, target } => {
+            super::git::create_tag(state, store, &root, name, target)
+        }
+        Command::RequestDeleteTag { root, name } => {
+            super::git::request_delete_tag(state, store, &root, name)
+        }
+        Command::DeleteTag { root, name } => super::git::delete_tag(state, store, &root, name),
+        Command::RequestPushTag { root, name, pos } => {
+            super::git::request_push_tag(state, store, &root, name, pos)
+        }
+        Command::PushTag { root, name, remote } => {
+            super::git::push_tag(state, store, &root, name, remote)
+        }
+        other => return Err(other),
+    })
+}
+
+/// Staging, discarding, committing and opening changes.
+fn run_changes(
+    state: &AppContext,
+    store: &State<GitStoreSnapshot>,
+    command: Command,
+) -> Result<bool, Command> {
+    Ok(match command {
+        Command::Commit => super::git::commit(state, store),
+        Command::CommitAndPush => super::git::commit_and_push(state, store),
+        Command::StagePaths { paths } => super::git::stage_paths(state, store, paths),
+        Command::StageConflicted { paths } => {
+            super::git::stage_conflicted(state, store, paths, true)
+        }
+        Command::UnstagePaths { paths } => super::git::unstage_paths(state, store, paths),
+        Command::RequestDiscard { tracked, untracked } => {
+            super::git::request_discard(state, store, tracked, untracked)
+        }
+        Command::ResolveConflict { path, side } => {
+            super::git::resolve_conflict(state, store, path, side)
+        }
+        Command::DiscardPaths {
+            root,
+            tracked,
+            untracked,
+        } => super::git::discard_paths(state, store, &root, tracked, untracked),
+        Command::ApplyBlock {
+            root,
+            path,
+            target,
+            block,
+            action,
+        } => super::git::apply_block(state, store, &root, path, target, block, action),
+        Command::OpenDiff { request, untracked } => {
+            super::git::open_diff(state, request, untracked);
             true
         }
-        Command::Resize { width } => {
-            state.update(|app| {
-                if app.source_control.resizing {
-                    app.source_control.width = width.clamp(
-                        crate::ui::theme::SIDEBAR_MIN_W,
-                        crate::ui::theme::SIDEBAR_MAX_W,
-                    )
-                }
-            });
-            true
-        }
-        Command::ResizeEnd => {
-            state.update(|app| app.source_control.resizing = false);
-            true
-        }
-        Command::ShowSourceControl => {
-            state.update(|app| app.source_control.visible = true);
-            true
-        }
+        Command::UndoLastCommit => super::git::undo_last_commit(state, store),
+        Command::StashAll => super::git::stash_all(state, store),
         Command::PressChange {
             request,
             untracked,
@@ -372,11 +346,119 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             });
             true
         }
+        other => return Err(other),
+    })
+}
+
+/// Worktrees, branches, stashes, operations and sync.
+fn run_branches(
+    state: &AppContext,
+    store: &State<GitStoreSnapshot>,
+    command: Command,
+) -> Result<bool, Command> {
+    Ok(match command {
+        Command::OpenWorktree { path } => super::git::open_worktree(state, store, path),
+        Command::AddWorktreeFolder { path } => {
+            super::git::add_worktree_folder(state, path);
+            true
+        }
+        Command::RequestRemoveWorktree {
+            repository,
+            path,
+            force,
+        } => {
+            super::git::request_remove_worktree(state, repository, path, force);
+            true
+        }
+        Command::LoadBranches {
+            repository,
+            sequence,
+        } => {
+            super::git::load_branches(state, repository, sequence);
+            true
+        }
+        Command::Checkout {
+            root,
+            checkout,
+            mode,
+        } => super::git::checkout(state, store, &root, checkout, mode),
+        Command::FetchBranches => super::git::fetch_branches(state, store),
+        Command::RequestCreateWorktree {
+            repository,
+            checkout,
+        } => {
+            super::git::request_create_worktree(state, repository, checkout);
+            true
+        }
+        Command::CreateWorktree {
+            root,
+            path,
+            checkout,
+        } => super::git::create_worktree(state, store, &root, path, checkout),
+        Command::RemoveWorktree { root, path, force } => {
+            super::git::remove_worktree(state, store, &root, path, force)
+        }
+        Command::ChooseWorktreeLocation => {
+            super::git::choose_worktree_location(state);
+            true
+        }
+        Command::ApplyStash { oid, pop } => super::git::apply_stash(state, store, oid, pop),
+        Command::RequestDropStash { oid } => super::git::request_drop_stash(state, store, oid),
+        Command::DropStash { root, oid } => super::git::drop_stash(state, store, &root, oid),
+        Command::RequestAbort => super::git::request_abort(state, store),
+        Command::ContinueOperation => super::git::continue_operation(state, store),
+        Command::AbortOperation { root, operation } => {
+            super::git::abort_operation(state, store, &root, operation)
+        }
+        Command::SelectRepository { root } => {
+            super::git::select_repository(state, store, root);
+            true
+        }
+        Command::Sync => super::git::sync(state, store),
+        Command::Pull => super::git::pull(state, store),
+        Command::Push => super::git::push(state, store),
+        Command::CloneRepository => super::git_clone::clone_repository(state),
+        other => return Err(other),
+    })
+}
+
+/// The drawer's width and visibility, and file commands.
+fn run_panel(
+    state: &AppContext,
+    _store: &State<GitStoreSnapshot>,
+    command: Command,
+) -> Result<bool, Command> {
+    Ok(match command {
+        Command::ResizeStart => {
+            state.update(|app| app.source_control.resizing = true);
+            true
+        }
+        Command::Resize { width } => {
+            state.update(|app| {
+                if app.source_control.resizing {
+                    app.source_control.width = width.clamp(
+                        crate::ui::theme::SIDEBAR_MIN_W,
+                        crate::ui::theme::SIDEBAR_MAX_W,
+                    )
+                }
+            });
+            true
+        }
+        Command::ResizeEnd => {
+            state.update(|app| app.source_control.resizing = false);
+            true
+        }
+        Command::ShowSourceControl => {
+            state.update(|app| app.source_control.visible = true);
+            true
+        }
         Command::OpenFile { path } => {
             // A file of an environment opens by its provider.
             if let Some((environment, provider)) = crate::features::git::location::resolve(&path) {
-                return loog_workspace_api::ResourceRef::provided(environment, provider)
-                    .is_ok_and(|resource| super::environment_git::open_file(state, resource));
+                return Ok(
+                    loog_workspace_api::ResourceRef::provided(environment, provider)
+                        .is_ok_and(|resource| super::environment_git::open_file(state, resource)),
+                );
             }
             let mut focus = false;
             state.update(|app| {
@@ -404,7 +486,7 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
                     },
                     None => state.update(|app| app.show_toast("Path is outside the workspace.")),
                 }
-                return true;
+                return Ok(true);
             }
             super::explorer::copy_path(state, clipboard.as_ref(), &path, relative);
             true
@@ -412,7 +494,7 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
         Command::Reveal { path } => {
             if crate::features::git::location::decode(&path).is_some() {
                 state.update(|app| app.show_toast("Reveal is only available for local files."));
-                return true;
+                return Ok(true);
             }
             super::explorer::reveal_item(
                 state,
@@ -423,8 +505,8 @@ pub(crate) fn run(state: &AppContext, store: &State<GitStoreSnapshot>, command: 
             );
             true
         }
-        Command::CloneRepository => super::git_clone::clone_repository(state),
-    }
+        other => return Err(other),
+    })
 }
 pub(crate) fn perform_confirm(
     state: &AppContext,

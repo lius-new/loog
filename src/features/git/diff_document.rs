@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::diff::{DiffLine, UnifiedDiff};
+use super::diff::{DiffHunk, DiffLine, UnifiedDiff};
 use super::{ChangeGroup, DiffContent, DiffRequest, DiffTarget, LineChange};
 use loog_editor_core::text::display_width;
 use std::collections::BTreeSet;
@@ -357,61 +357,7 @@ impl DiffDocument {
             }
             binary = file.binary;
             for (hunk_index, hunk) in file.hunks.into_iter().enumerate() {
-                if hunk_index > 0 || hunk.old_start > 1 || hunk.new_start > 1 {
-                    rows.push(DiffRow {
-                        old_line: None,
-                        new_line: None,
-                        text: format!(
-                            "@@ -{},{} +{},{} @@{}",
-                            hunk.old_start,
-                            hunk.old_lines,
-                            hunk.new_start,
-                            hunk.new_lines,
-                            if hunk.header.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" {}", hunk.header)
-                            }
-                        ),
-                        kind: DiffRowKind::Hunk,
-                    });
-                }
-
-                let mut old_line = hunk.old_start;
-                let mut new_line = hunk.new_start;
-                for line in hunk.lines {
-                    match line {
-                        DiffLine::Context(text) => {
-                            rows.push(DiffRow {
-                                old_line: line_number(old_line),
-                                new_line: line_number(new_line),
-                                text,
-                                kind: DiffRowKind::Context,
-                            });
-                            old_line += 1;
-                            new_line += 1;
-                        }
-                        DiffLine::Addition(text) => {
-                            rows.push(DiffRow {
-                                old_line: None,
-                                new_line: line_number(new_line),
-                                text,
-                                kind: DiffRowKind::Addition,
-                            });
-                            new_line += 1;
-                        }
-                        DiffLine::Deletion(text) => {
-                            rows.push(DiffRow {
-                                old_line: line_number(old_line),
-                                new_line: None,
-                                text,
-                                kind: DiffRowKind::Deletion,
-                            });
-                            old_line += 1;
-                        }
-                        DiffLine::NoNewline => {}
-                    }
-                }
+                push_hunk_rows(&mut rows, hunk_index, hunk);
             }
         }
 
@@ -736,6 +682,65 @@ fn build_split_rows(rows: &[DiffRow]) -> Vec<SplitDiffRow> {
         }
     }
     result
+}
+
+/// Appends one hunk's rows: its `@@` header (omitted for a first hunk that
+/// starts at the top) and a row per line, numbered on each side.
+fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
+    if hunk_index > 0 || hunk.old_start > 1 || hunk.new_start > 1 {
+        rows.push(DiffRow {
+            old_line: None,
+            new_line: None,
+            text: format!(
+                "@@ -{},{} +{},{} @@{}",
+                hunk.old_start,
+                hunk.old_lines,
+                hunk.new_start,
+                hunk.new_lines,
+                if hunk.header.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", hunk.header)
+                }
+            ),
+            kind: DiffRowKind::Hunk,
+        });
+    }
+    let mut old_line = hunk.old_start;
+    let mut new_line = hunk.new_start;
+    for line in hunk.lines {
+        match line {
+            DiffLine::Context(text) => {
+                rows.push(DiffRow {
+                    old_line: line_number(old_line),
+                    new_line: line_number(new_line),
+                    text,
+                    kind: DiffRowKind::Context,
+                });
+                old_line += 1;
+                new_line += 1;
+            }
+            DiffLine::Addition(text) => {
+                rows.push(DiffRow {
+                    old_line: None,
+                    new_line: line_number(new_line),
+                    text,
+                    kind: DiffRowKind::Addition,
+                });
+                new_line += 1;
+            }
+            DiffLine::Deletion(text) => {
+                rows.push(DiffRow {
+                    old_line: line_number(old_line),
+                    new_line: None,
+                    text,
+                    kind: DiffRowKind::Deletion,
+                });
+                old_line += 1;
+            }
+            DiffLine::NoNewline => {}
+        }
+    }
 }
 
 fn line_number(value: usize) -> Option<usize> {
