@@ -1347,77 +1347,41 @@ impl Vim {
         simple: &Simple,
     ) {
         let count = command.count.unwrap_or(1).max(1);
-        let operate = |operator, target| Command {
-            register: command.register,
-            count: command.count,
-            action: Action::Operate(operator, target),
-        };
         let visual = matches!(self.mode, Mode::Visual(_));
         match simple {
             Simple::Insert(kind) => self.insert_command(editor, command, *kind),
             Simple::Visual(kind) => self.toggle_visual(editor, *kind),
             Simple::DeleteChar { before } => {
                 let motion = if *before { Motion::Left } else { Motion::Right };
-                let delete = operate(Operator::Delete, Target::Motion(motion.clone()));
-                self.operate(
+                self.operate_shortcut(
                     editor,
                     host,
-                    &delete,
+                    command,
                     Operator::Delete,
-                    &Target::Motion(motion),
+                    Target::Motion(motion),
                 );
             }
-            Simple::Substitute => {
-                let selection = editor.selection_state();
-                let cursor = selection.cursor;
-                let region = self
-                    .eval_motion(
-                        editor,
-                        selection,
-                        host,
-                        &Motion::Right,
-                        command.count,
-                        Some(Operator::Change),
-                    )
-                    .map_or(Region::Chars(cursor..cursor), |moved| {
-                        motion_region(editor, cursor, moved)
-                    });
-                self.apply_operator(editor, host, command, Operator::Change, region, 1);
+            Simple::Substitute => self.substitute_chars(editor, host, command),
+            Simple::SubstituteLine => {
+                self.operate_shortcut(editor, host, command, Operator::Change, Target::Lines)
             }
-            Simple::SubstituteLine => self.operate(
+            Simple::DeleteToEnd => self.operate_shortcut(
                 editor,
                 host,
-                &operate(Operator::Change, Target::Lines),
+                command,
+                Operator::Delete,
+                Target::Motion(Motion::LineEnd),
+            ),
+            Simple::ChangeToEnd => self.operate_shortcut(
+                editor,
+                host,
+                command,
                 Operator::Change,
-                &Target::Lines,
+                Target::Motion(Motion::LineEnd),
             ),
-            Simple::DeleteToEnd => {
-                let target = Target::Motion(Motion::LineEnd);
-                self.operate(
-                    editor,
-                    host,
-                    &operate(Operator::Delete, target.clone()),
-                    Operator::Delete,
-                    &target,
-                );
+            Simple::YankLine => {
+                self.operate_shortcut(editor, host, command, Operator::Yank, Target::Lines)
             }
-            Simple::ChangeToEnd => {
-                let target = Target::Motion(Motion::LineEnd);
-                self.operate(
-                    editor,
-                    host,
-                    &operate(Operator::Change, target.clone()),
-                    Operator::Change,
-                    &target,
-                );
-            }
-            Simple::YankLine => self.operate(
-                editor,
-                host,
-                &operate(Operator::Yank, Target::Lines),
-                Operator::Yank,
-                &Target::Lines,
-            ),
             Simple::Join { spaces } => self.join(editor, count, command.count.is_some(), *spaces),
             Simple::ToggleCaseChar => self.toggle_case_chars(editor, count),
             Simple::Put { before } => {
@@ -1441,29 +1405,7 @@ impl Vim {
                 let cursor = editor.cursor();
                 self.start_insert(editor, cursor, Some(command.clone()), count, None, true);
             }
-            Simple::CommandLine => {
-                let visual_lines = match self.mode {
-                    Mode::Visual(kind) => {
-                        let lines =
-                            visual_region(editor, editor.selection_state(), kind).lines(editor);
-                        self.exit_visual(editor);
-                        Some(lines)
-                    }
-                    _ => None,
-                };
-                let text = match (visual_lines, command.count) {
-                    (Some(_), _) => "'<,'>".to_owned(),
-                    (None, Some(1)) => ".".to_owned(),
-                    (None, Some(count)) => format!(".,.+{}", count - 1),
-                    (None, None) => String::new(),
-                };
-                self.command_line = Some(CommandLine {
-                    prefix: ':',
-                    text,
-                    search: None,
-                    visual_lines,
-                });
-            }
+            Simple::CommandLine => self.open_command_line(editor, command),
             Simple::Escape => {
                 if visual {
                     self.exit_visual(editor);
@@ -1497,6 +1439,71 @@ impl Vim {
             Simple::JumpNewer => self.jump(editor, count as isize),
             Simple::Increment(delta) => self.increment(editor, delta * count as i64),
         }
+    }
+
+    /// Runs a one-key shorthand (`x`, `D`, `yy`...) as the operator command it stands for.
+    fn operate_shortcut(
+        &mut self,
+        editor: &mut EditorMut<'_>,
+        host: &mut dyn Host,
+        command: &Command,
+        operator: Operator,
+        target: Target,
+    ) {
+        let full = Command {
+            register: command.register,
+            count: command.count,
+            action: Action::Operate(operator, target.clone()),
+        };
+        self.operate(editor, host, &full, operator, &target);
+    }
+
+    /// `s`: changes the characters under the cursor.
+    fn substitute_chars(
+        &mut self,
+        editor: &mut EditorMut<'_>,
+        host: &mut dyn Host,
+        command: &Command,
+    ) {
+        let selection = editor.selection_state();
+        let cursor = selection.cursor;
+        let region = self
+            .eval_motion(
+                editor,
+                selection,
+                host,
+                &Motion::Right,
+                command.count,
+                Some(Operator::Change),
+            )
+            .map_or(Region::Chars(cursor..cursor), |moved| {
+                motion_region(editor, cursor, moved)
+            });
+        self.apply_operator(editor, host, command, Operator::Change, region, 1);
+    }
+
+    /// `:`: opens the command line, pre-filled with the range for a count or a visual selection.
+    fn open_command_line(&mut self, editor: &mut EditorMut<'_>, command: &Command) {
+        let visual_lines = match self.mode {
+            Mode::Visual(kind) => {
+                let lines = visual_region(editor, editor.selection_state(), kind).lines(editor);
+                self.exit_visual(editor);
+                Some(lines)
+            }
+            _ => None,
+        };
+        let text = match (visual_lines, command.count) {
+            (Some(_), _) => "'<,'>".to_owned(),
+            (None, Some(1)) => ".".to_owned(),
+            (None, Some(count)) => format!(".,.+{}", count - 1),
+            (None, None) => String::new(),
+        };
+        self.command_line = Some(CommandLine {
+            prefix: ':',
+            text,
+            search: None,
+            visual_lines,
+        });
     }
 
     fn insert_command(&mut self, editor: &mut EditorMut<'_>, command: &Command, kind: InsertKind) {
