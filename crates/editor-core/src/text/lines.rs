@@ -130,6 +130,98 @@ fn columns_of(line: &str, tab_width: usize) -> usize {
 
 const PACKED_NEEDS_TEXT: &str = "a packed block needs the text it describes";
 
+/// Where the unchanged sparse prefix and suffix of a rescanned region can be reused.
+struct ChangeAnchors {
+    prefix_index: usize,
+    prefix: Position,
+    suffix_index: usize,
+    /// The reusable suffix: its new byte offset in `text` and the old checkpoint it matches.
+    suffix: Option<(usize, Position)>,
+}
+
+impl ChangeAnchors {
+    fn find(
+        text: &str,
+        old: &LineIndex,
+        (first, last): (usize, usize),
+        changes: &[Change],
+        region: &std::ops::Range<usize>,
+    ) -> Self {
+        let first_positions = old.tree.get(first).positions();
+        let last_positions = old.tree.get(last).positions();
+        let prefix_index = first_positions
+            .partition_point(|p| p.byte < changes[0].old.start - old.start_in(None, first))
+            .saturating_sub(1);
+        let prefix = first_positions
+            .get(prefix_index)
+            .cloned()
+            .unwrap_or(Position {
+                byte: 0,
+                chars: 0,
+                columns: 0,
+            });
+        let tail = changes.last().unwrap();
+        let suffix_index =
+            last_positions.partition_point(|p| p.byte <= tail.old.end - old.start_in(None, last));
+        let suffix = last_positions.get(suffix_index).and_then(|p| {
+            let offset = tail.new_start
+                + tail.inserted.len()
+                + (old.start_in(None, last) + p.byte - tail.old.end);
+            (offset <= region.end
+                && text.is_char_boundary(offset)
+                && unicode_segmentation::GraphemeCursor::new(offset, text.len(), true)
+                    .is_boundary(text, 0)
+                    .unwrap_or(false))
+            .then_some((offset, p.clone()))
+        });
+        Self {
+            prefix_index,
+            prefix,
+            suffix_index,
+            suffix,
+        }
+    }
+}
+
+/// Inputs of the tab-phase correction for the reused suffix of one line.
+struct TabPhase<'a> {
+    start: usize,
+    offset: usize,
+    end: usize,
+    after: &'a Position,
+    byte_delta: isize,
+    column_delta: isize,
+}
+
+/// What the last rescanned line needs to reuse the unchanged checkpoints after the edit.
+struct ReusedSuffix<'a> {
+    last_positions: &'a [Position],
+    suffix_index: usize,
+    start: usize,
+    end: usize,
+    offset: usize,
+    after: &'a Position,
+    chars: usize,
+    columns: usize,
+    long: bool,
+}
+
+/// Start offsets of every line in `scan`, beginning with the region's own start.
+fn line_starts(
+    text: &str,
+    region: &std::ops::Range<usize>,
+    scan: std::ops::Range<usize>,
+    to_end: bool,
+) -> Vec<usize> {
+    let mut starts = vec![region.start];
+    for (i, byte) in text.as_bytes()[scan.start..scan.end].iter().enumerate() {
+        if *byte == b'\n' && (to_end || scan.start + i + 1 < region.end) {
+            starts.push(scan.start + i + 1);
+        }
+    }
+    starts
+}
+
 impl LineIndex {
     pub fn new(text: &str) -> Self {
         Self::with_tab_width(text, TAB_WIDTH)
@@ -382,6 +474,118 @@ impl LineIndex {
         self.tree.replace(first..last + 1, rebuilt.tree);
     }
 
+    /// Measures `text[from..until]` grapheme by grapheme, recording a checkpoint about every
+    /// 256 bytes of a long line. `line_start` is where the line begins.
+    fn scan_graphemes(
+        &self,
+        text: &str,
+        (from, until, line_start): (usize, usize, usize),
+        long: bool,
+        positions: &mut Vec<Position>,
+        (chars, columns): (&mut usize, &mut usize),
+    ) {
+        for (at, grapheme) in text[from..until].grapheme_indices(true) {
+            let byte = from + at - line_start;
+            if long && positions.last().is_none_or(|p| byte - p.byte >= 256) {
+                positions.push(Position {
+                    byte,
+                    chars: *chars,
+                    columns: *columns,
+                });
+            }
+            *columns += grapheme_width_with_tab_width(grapheme, *columns, self.tab_width);
+            *chars += grapheme.chars().count();
+        }
+    }
+
+    /// Appends the old checkpoints after the edit, shifted to their new offsets, and returns the
+    /// line's new width.
+    fn reuse_suffix(
+        &self,
+        text: &str,
+        positions: &mut Vec<Position>,
+        reused: ReusedSuffix<'_>,
+    ) -> usize {
+        let ReusedSuffix {
+            last_positions,
+            suffix_index,
+            start,
+            end,
+            offset,
+            after,
+            chars,
+            columns,
+            long,
+        } = reused;
+        let byte_delta = (offset - start) as isize - after.byte as isize;
+        let char_delta = chars as isize - after.chars as isize;
+        let column_delta = columns as isize - after.columns as isize;
+        let tab = self.tab_phase_shift(
+            text,
+            last_positions,
+            TabPhase {
+                start,
+                offset,
+                end,
+                after,
+                byte_delta,
+                column_delta,
+            },
+        );
+        for p in &last_positions[suffix_index..] {
+            let shift = tab
+                .filter(|(at, _)| p.byte > *at)
+                .map_or(column_delta, |(_, d)| d);
+            if long {
+                positions.push(Position {
+                    byte: (p.byte as isize + byte_delta) as usize,
+                    chars: (p.chars as isize + char_delta) as usize,
+                    columns: (p.columns as isize + shift) as usize,
+                });
+            }
+        }
+        let terminal = last_positions.last().unwrap();
+        (terminal.columns as isize + tab.map_or(column_delta, |(_, d)| d)) as usize
+    }
+
+    /// A changed tab phase converges at the first unchanged tab. Locates it by bytes, then
+    /// measures only its checkpoint fragment; returns the old byte of that tab and the shift
+    /// applied to checkpoints after it.
+    fn tab_phase_shift(
+        &self,
+        text: &str,
+        last_positions: &[Position],
+        phase: TabPhase<'_>,
+    ) -> Option<(usize, isize)> {
+        let TabPhase {
+            start,
+            offset,
+            end,
+            after,
+            byte_delta,
+            column_delta,
+        } = phase;
+        (column_delta % self.tab_width as isize != 0)
+            .then(|| text[offset..end].find('\t'))
+            .flatten()
+            .map(|at| {
+                let old_byte = after.byte + at;
+                let p = &last_positions[last_positions
+                    .partition_point(|p| p.byte <= old_byte)
+                    .saturating_sub(1)];
+                let from = (start as isize + p.byte as isize + byte_delta) as usize;
+                let column = text[from..offset + at]
+                    .graphemes(true)
+                    .fold(p.columns, |col, g| {
+                        col + grapheme_width_with_tab_width(g, col, self.tab_width)
+                    });
+                let new_column = (column as isize + column_delta) as usize;
+                let after_tab = new_column + self.tab_width - new_column % self.tab_width;
+                let old_after_tab = column + self.tab_width - column % self.tab_width;
+                (old_byte, after_tab as isize - old_after_tab as isize)
+            })
+    }
+
     /// Reuse the unchanged sparse prefix and suffix even when a line splits or
     /// several lines join. Only the middle needs grapheme segmentation.
     fn scan_changed(
@@ -401,39 +605,16 @@ impl LineIndex {
             self.scan(text, region.start, region.end, to_end);
             return;
         }
-        let prefix_index = first_positions
-            .partition_point(|p| p.byte < changes[0].old.start - old.start_in(None, first))
-            .saturating_sub(1);
-        let prefix = first_positions
-            .get(prefix_index)
-            .cloned()
-            .unwrap_or(Position {
-                byte: 0,
-                chars: 0,
-                columns: 0,
-            });
-        let tail = changes.last().unwrap();
-        let suffix_index =
-            last_positions.partition_point(|p| p.byte <= tail.old.end - old.start_in(None, last));
-        let suffix = last_positions.get(suffix_index).and_then(|p| {
-            let offset = tail.new_start
-                + tail.inserted.len()
-                + (old.start_in(None, last) + p.byte - tail.old.end);
-            (offset <= region.end
-                && text.is_char_boundary(offset)
-                && unicode_segmentation::GraphemeCursor::new(offset, text.len(), true)
-                    .is_boundary(text, 0)
-                    .unwrap_or(false))
-            .then_some((offset, p))
-        });
+        let anchors = ChangeAnchors::find(text, old, (first, last), changes, &region);
+        let (prefix_index, suffix_index) = (anchors.prefix_index, anchors.suffix_index);
+        let prefix = &anchors.prefix;
+        let suffix = anchors
+            .suffix
+            .as_ref()
+            .map(|(offset, after)| (*offset, after));
         let scan_from = region.start + prefix.byte;
         let scan_to = suffix.map_or(region.end, |(offset, _)| offset);
-        let mut starts = vec![region.start];
-        for (i, byte) in text.as_bytes()[scan_from..scan_to].iter().enumerate() {
-            if *byte == b'\n' && (to_end || scan_from + i + 1 < region.end) {
-                starts.push(scan_from + i + 1);
-            }
-        }
+        let starts = line_starts(text, &region, scan_from..scan_to, to_end);
         let mut rebuilt = Vec::with_capacity(starts.len());
         for (i, &start) in starts.iter().enumerate() {
             let next = starts
@@ -467,58 +648,29 @@ impl LineIndex {
             if long && i == 0 {
                 positions.extend_from_slice(&first_positions[..prefix_index]);
             }
-            for (at, grapheme) in text[from..until].grapheme_indices(true) {
-                let byte = from + at - start;
-                if long && positions.last().is_none_or(|p| byte - p.byte >= 256) {
-                    positions.push(Position {
-                        byte,
+            self.scan_graphemes(
+                text,
+                (from, until, start),
+                long,
+                &mut positions,
+                (&mut chars, &mut columns),
+            );
+            if let Some((offset, after)) = suffix.filter(|_| last_line) {
+                columns = self.reuse_suffix(
+                    text,
+                    &mut positions,
+                    ReusedSuffix {
+                        last_positions,
+                        suffix_index,
+                        start,
+                        end,
+                        offset,
+                        after,
                         chars,
                         columns,
-                    });
-                }
-                columns += grapheme_width_with_tab_width(grapheme, columns, self.tab_width);
-                chars += grapheme.chars().count();
-            }
-            if let Some((offset, after)) = suffix.filter(|_| last_line) {
-                let byte_delta = (offset - start) as isize - after.byte as isize;
-                let char_delta = chars as isize - after.chars as isize;
-                let column_delta = columns as isize - after.columns as isize;
-                // A changed tab phase converges at the first unchanged tab.
-                // Locate it by bytes, then measure only its checkpoint fragment.
-                let tab = (column_delta % self.tab_width as isize != 0)
-                    .then(|| text[offset..end].find('\t'))
-                    .flatten()
-                    .map(|at| {
-                        let old_byte = after.byte + at;
-                        let p = &last_positions[last_positions
-                            .partition_point(|p| p.byte <= old_byte)
-                            .saturating_sub(1)];
-                        let from = (start as isize + p.byte as isize + byte_delta) as usize;
-                        let column = text[from..offset + at]
-                            .graphemes(true)
-                            .fold(p.columns, |col, g| {
-                                col + grapheme_width_with_tab_width(g, col, self.tab_width)
-                            });
-                        let new_column = (column as isize + column_delta) as usize;
-                        let after_tab = new_column + self.tab_width - new_column % self.tab_width;
-                        let old_after_tab = column + self.tab_width - column % self.tab_width;
-                        (old_byte, after_tab as isize - old_after_tab as isize)
-                    });
-                for p in &last_positions[suffix_index..] {
-                    let shift = tab
-                        .filter(|(at, _)| p.byte > *at)
-                        .map_or(column_delta, |(_, d)| d);
-                    if long {
-                        positions.push(Position {
-                            byte: (p.byte as isize + byte_delta) as usize,
-                            chars: (p.chars as isize + char_delta) as usize,
-                            columns: (p.columns as isize + shift) as usize,
-                        });
-                    }
-                }
-                let terminal = last_positions.last().unwrap();
-                columns =
-                    (terminal.columns as isize + tab.map_or(column_delta, |(_, d)| d)) as usize;
+                        long,
+                    },
+                );
             } else if long {
                 positions.push(Position {
                     byte: end - start,

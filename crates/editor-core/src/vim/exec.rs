@@ -1406,11 +1406,8 @@ impl Vim {
                 self.start_insert(editor, cursor, Some(command.clone()), count, None, true);
             }
             Simple::CommandLine => self.open_command_line(editor, command),
-            Simple::Escape => {
-                if visual {
-                    self.exit_visual(editor);
-                }
-            }
+            Simple::Escape if visual => self.exit_visual(editor),
+            Simple::Escape => {}
             Simple::ScrollCursor(to) => host.request(Request::Scroll((*to).into())),
             Simple::Fold { open, all } => host.request(Request::Fold {
                 open: *open,
