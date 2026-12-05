@@ -89,7 +89,7 @@
 | # | 任务 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|
 | 4.1 | 依赖方向与 COMPAT 审计：app/ui/features/infrastructure 之间的方向，`COMPAT(...)` 标记和无标记的兼容路径 | 完成 | (本提交) | 方向：domain 不依赖上层，features 不依赖 infrastructure/ui/app，ui 不依赖 app/infrastructure，全部符合，由架构门禁强制；删除 `src/model` 兼容层（只剩三行 re-export，52 处引用改为 domain/editor-core 路径）；38 个 `COMPAT(...)` 标记逐个核对，均含保留原因、替代与移除条件；顺带修复阶段 3 遗留的 `RegionVisibility` 可见性警告 |
-| 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的 44 个长函数；`ui/git/panel.rs`（3433）、`app/git.rs`（3173）、`infrastructure/git/backend.rs`（3164）按章节拆子模块 | 待办 | | 先看哪些有测试 |
+| 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的 44 个长函数；`ui/git/panel.rs`（3433）、`app/git.rs`（3173）、`infrastructure/git/backend.rs`（3164）按章节拆子模块 | 进行中 | | 已完成 `ui/git/panel.rs` 的 render_local、render_commit_changes、file_row、history_row、worktree_row、render_hover_card 拆分（231 个 git 测试通过）；剩余 ui/git 其他文件、app/git*、infrastructure/git 的长函数，以及三个大文件按章节拆分 |
 | 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、resource 验收的长函数；`extensions/mod.rs`（4483）、`host.rs`（2284）拆子模块 | 待办 | | 验收测试里的 `run` 大多是顺序脚本，可拆成命名步骤 |
 | 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 待办 | | 风险最高，建议最后拆，你手动验证 |
 | 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 待办 | | |
