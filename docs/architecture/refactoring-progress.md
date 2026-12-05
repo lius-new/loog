@@ -12,7 +12,7 @@
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
-| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 6/8 | 未跑 |
+| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 7/8 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
@@ -94,7 +94,7 @@
 | 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 完成 | (本提交) | 风险最高，建议最后拆，你手动验证。进度：`ui/tabs.rs::render`（379 行）与 `key_actions.rs::perform_action`（356 行）已拆到 ≤100 行（tabs 引入 `Strip`、`loading_tab`、`insertion_x`、`edge_fades`；key_actions 按主题拆成 perform_search / perform_extensions / perform_ui / perform_dialog），tab 与 key/action/palette/search 等聚焦测试通过；`app/editor_view.rs` 的 `snapshot`、`binding`、`dispatch` 也已拆到 ≤100 行（view_document、occurrences、change_marks、conflicts_in_place、view、language_overlays、on_event、language_event、scrollbar 等），editor_view 与 hover 聚焦测试通过；`ui/editor/view.rs` 的 `render`（1132）与 `info_card_actions`（423）已拆（`Frame` 上下文 + frame/code/hover/card 等层函数，`CardPlan`），文件按主题拆成 `view/` 下 10 个子模块（card、code、frame、geometry、hit、hover、marks、rulers、scrollbar、text_layout），`ui::editor` 与 editor_view 聚焦测试通过；`app/shell.rs::render_app`（2313）已拆：新增 `shell/` 子模块（arrangement：Core、Focuses、Regions、Panes、Misc 上下文；effects、root、compose 各层函数），`render_app` 只按原顺序调用各层，hook 调用顺序保持不变，shell 与 layout 聚焦测试通过 |
 | 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 完成 | cecd7d5 | 全部非测试函数 ≤100 行；终端 view、explorer view、diff_editor 按主题拆成子模块；app/explorer_view 与 app/diff_view 生产代码各约 500–560 行，余为测试，留给 4.7。聚焦测试 markdown 84、terminal 174、diff 77、explorer 111、search 53 全过，架构门通过 |
 | 4.6 | 其他 ui/app 的 64 个长函数（statusbar、palette、components、settings 等） | 完成 | (本提交) | `src/ui`、`src/features`、`src/infrastructure` 与 `src/app` 下除 4.4 范围外的非测试函数全部 ≤100 行（`fnprod` 复测；`resource_*_acceptance`、`tests/extensions/rust-guest`、`examples/fake_lsp.rs` 是测试与示例，不强制）。手法是把连贯代码块提成同文件辅助函数；`resource_process` 拆出 validate、spawn_receipt、send_input；`state::apply` 拆出 apply_workspace；`layout_map` 引入 `Projection` 与 `Ports`；`gif_playback` 拆出 `Publisher` 与 `work`；`language_ui` 的 lists、refactor、actions 按步骤拆出辅助函数（`Progress` 经 `features::providers` 重新导出）。聚焦测试 859 个通过，架构门通过（709 个文件）。4.4 范围仍有长函数，留给 4.4 |
-| 4.7 | 测试文件：三个 4000 行以上的测试文件按主题拆；长测试函数不强制拆 | 待办 | | 宪法 100 行规则是否适用测试代码，请你定 |
+| 4.7 | 测试文件：三个 4000 行以上的测试文件按主题拆；长测试函数不强制拆 | 完成 | | 只搬代码、测试名不变（总数 2256 不变）：`extensions/tests.rs` 6680→979 行，拆出 `tests/` 下 17 个主题模块；`editor_view_tests.rs` 5645→534 行，拆出 18 个主题模块；`git_view_tests.rs` 4456→18 行，每个内联模块各成一个文件，其中 `panel_virtualization_tests` 再拆成 5 个主题模块。夹具、harness、`impl` 块留在各自的父模块，子模块用 `use super::*`。架构门禁的 runtime 桥登记从 `git_view_tests.rs` 改为 `drawer_labels.rs`、`tags.rs`。长测试函数不强制拆；聚焦测试 editor 与 git 183 个、extensions 抽样 12 个通过，架构门禁通过（770 个文件）。workspace.json、settings.json 已备份并还原，`rust-guest/Cargo.lock` 已还原 |
 | 4.8 | 阶段 4 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
 
 已确认（2026-12-04）：

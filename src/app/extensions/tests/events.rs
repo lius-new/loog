@@ -1,0 +1,120 @@
+use super::*;
+
+#[test]
+fn document_events_wake_a_dormant_extension_and_arrive_in_order_with_a_baseline_first() {
+    let mut f = fixture_with("events", "one", 0..0, EVENT_MANIFEST);
+    assert_eq!(
+        f.service
+            .package("example.tools")
+            .unwrap()
+            .lifecycle
+            .state(),
+        State::Dormant
+    );
+    f.observe();
+    assert_eq!(
+        f.service
+            .package("example.tools")
+            .unwrap()
+            .lifecycle
+            .state(),
+        State::Activating
+    );
+    // The document was open before the extension started: it still gets its opened event first.
+    f.wait_for_log("opened 1 v");
+
+    let id = f.app.workspace.file_id_for_path(&f.path).unwrap();
+    f.app
+        .workspace
+        .document_editor_mut(id)
+        .unwrap()
+        .set_cursor(3);
+    loog_editor_core::normal::insert(&mut f.app.workspace.document_editor_mut(id).unwrap(), "!");
+    f.observe();
+    f.wait_for_log("changed 1");
+
+    // Two quick changes reach the extension as one contiguous message.
+    loog_editor_core::normal::insert(&mut f.app.workspace.document_editor_mut(id).unwrap(), "?");
+    loog_editor_core::normal::insert(&mut f.app.workspace.document_editor_mut(id).unwrap(), "#");
+    f.observe();
+    f.wait_for_log("x");
+    let logs = f.service.package("example.tools").unwrap().logs.clone();
+    let texts: Vec<_> = logs
+        .iter()
+        .map(|(_, t)| t.as_str())
+        .filter(|text| !text.starts_with("roots changed"))
+        .collect();
+    assert!(texts[0].starts_with("opened 1"), "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.starts_with("changed 1")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_closed_document_is_reported_and_a_reopened_one_gets_a_new_identity() {
+    let mut f = fixture_with("lives", "abc", 0..0, EVENT_MANIFEST);
+    f.observe();
+    f.wait_for_log("opened 1");
+    let id = f.app.workspace.file_id_for_path(&f.path).unwrap();
+    f.app.workspace.close(id);
+    f.observe();
+    f.wait_for_log("closed 1 life 1");
+    f.app.workspace.open_path(f.path.clone(), "abc".into());
+    f.observe();
+    f.wait_for_log("opened 2");
+}
+
+#[test]
+fn extensions_without_event_declarations_are_never_woken_by_documents() {
+    let mut f = fixture("quiet", "abc", 0..0);
+    f.observe();
+    f.observe();
+    assert_eq!(
+        f.service
+            .package("example.tools")
+            .unwrap()
+            .lifecycle
+            .state(),
+        State::Dormant
+    );
+}
+
+#[test]
+fn a_package_for_other_languages_is_not_woken_by_a_document_of_another_language() {
+    // The document is plain text; the package is for Rust.
+    let mut f = fixture_with(
+        "other-language",
+        "abc",
+        0..0,
+        &language_event_manifest("rust"),
+    );
+    f.observe();
+    f.observe();
+    let package = f.service.package("example.tools").unwrap();
+    assert_eq!(package.lifecycle.state(), State::Dormant);
+    assert!(
+        package.feeds.is_empty(),
+        "no feed of a document it is not for"
+    );
+}
+
+#[test]
+fn a_package_for_a_language_is_woken_by_its_documents() {
+    let mut f = fixture_with(
+        "same-language",
+        "abc",
+        0..0,
+        &language_event_manifest("plaintext"),
+    );
+    f.observe();
+    assert_eq!(
+        f.service
+            .package("example.tools")
+            .unwrap()
+            .lifecycle
+            .state(),
+        State::Activating
+    );
+    f.wait_for_log("opened 1");
+}
