@@ -271,6 +271,406 @@ pub fn render(
     render_local(rect, state, store, editor_focus, commit_focus, commit_id)
 }
 
+/// The panel body when no repository is active: why there is none.
+fn unavailable_message(rect: UiRect, git: &crate::features::git::GitStoreSnapshot) -> Element {
+    let message = if git.initializing {
+        "Detecting Git and scanning repositories…".to_owned()
+    } else {
+        git.last_error.as_ref().map_or(
+            "Open a Git repository to use Source Control.".to_owned(),
+            |error| error.user_message(),
+        )
+    };
+    text(
+        UiRect::new(
+            rect.left + 14.0,
+            rect.top + 18.0,
+            rect.right - 14.0,
+            rect.top + 58.0,
+        ),
+        message,
+        theme::sans(theme::c().text_dim, theme::UI_SIZE),
+    )
+    .into()
+}
+
+/// Every change as one list: conflicts first, then the rest by path. A file
+/// with both staged and unstaged changes shows once, as unstaged.
+struct ChangeGroups {
+    kinds: std::collections::HashMap<PathBuf, u8>,
+    files: Vec<PathBuf>,
+    /// Shift-click ranges stay inside one kind of change.
+    orders: std::collections::HashMap<u8, std::sync::Arc<Vec<PathBuf>>>,
+}
+
+impl ChangeGroups {
+    fn new(sections: Option<&[Vec<PathBuf>; 4]>) -> Self {
+        let mut kinds: std::collections::HashMap<PathBuf, u8> = std::collections::HashMap::new();
+        let mut files: Vec<PathBuf> = Vec::new();
+        if let Some(sections) = sections {
+            for filter in [CONFLICTS, UNSTAGED, UNTRACKED, STAGED] {
+                for path in &sections[filter as usize] {
+                    if !kinds.contains_key(path) {
+                        kinds.insert(path.clone(), filter);
+                        files.push(path.clone());
+                    }
+                }
+            }
+        }
+        files.sort_by(|a, b| (kinds[a] != CONFLICTS, a).cmp(&(kinds[b] != CONFLICTS, b)));
+        let orders = [CONFLICTS, STAGED, UNSTAGED, UNTRACKED]
+            .into_iter()
+            .map(|section| {
+                let paths = files
+                    .iter()
+                    .filter(|path| kinds[*path] == section)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (section, std::sync::Arc::new(paths))
+            })
+            .collect();
+        Self {
+            kinds,
+            files,
+            orders,
+        }
+    }
+
+    /// How much of the list the next commit takes, and the files it can take.
+    fn commit_info(&self, app: &GitPanelState) -> ChangesInfo {
+        let chosen = self
+            .files
+            .iter()
+            .filter(|path| self.kinds[*path] != CONFLICTS)
+            .map(|path| (path.clone(), self.kinds[path] == UNTRACKED))
+            .collect::<Vec<_>>();
+        let taken = chosen
+            .iter()
+            .filter(|(path, untracked)| {
+                app.ui.commit_selection.choice(path, *untracked) == CommitChoice::Included
+            })
+            .count();
+        let check = if chosen.is_empty() || taken == 0 {
+            CheckState::Unchecked
+        } else if taken == chosen.len() {
+            CheckState::Checked
+        } else {
+            CheckState::Partial
+        };
+        ChangesInfo {
+            check,
+            files: chosen,
+            grouped: app.ui.tree_view,
+        }
+    }
+}
+
+/// What the Changes list draws: rows that scroll, rows pinned over them, and
+/// the rows the pointer can hover.
+#[derive(Default)]
+struct ChangeListOut {
+    content: Vec<Element>,
+    sticky: Vec<Element>,
+    /// In content coordinates (before scrolling).
+    hover_targets: Vec<(UiRect, GitHover)>,
+}
+
+/// Everything the rows of the Changes list read.
+struct ChangeListCx<'a> {
+    rect: UiRect,
+    content_rect: UiRect,
+    scroll: f32,
+    state: &'a Binding,
+    store: &'a Snapshot,
+    app: &'a GitPanelState,
+    frame: &'a crate::ui::git::commands::Frame,
+    repository: &'a RepositorySnapshot,
+    groups: &'a ChangeGroups,
+    editor_focus: &'a UiFocusHandle,
+}
+
+impl ChangeListCx<'_> {
+    fn folder_actions(&self, files: &[PathBuf]) -> u8 {
+        folder_actions_section(files.iter().map(|path| self.groups.kinds[path]))
+    }
+
+    /// Folders scrolled past the top stay pinned there, parents last so they
+    /// sit above a child sliding under them.
+    fn pin_folders(&self, rows: &[OwnedChangeRow], rows_top: f32, out: &mut ChangeListOut) {
+        // Pinned rows are outside the scrolling clip, in viewport coordinates.
+        let pinned_guides =
+            TreeGuides::new(self.content_rect, 0.0, self.rect.left + 14.0, TREE_INDENT);
+        for (index, top) in sticky_folders(rows, rows_top, self.content_rect.top, self.scroll) {
+            let OwnedChangeRow::Folder {
+                path,
+                label,
+                depth,
+                expanded,
+                files,
+            } = &rows[index]
+            else {
+                continue;
+            };
+            let row_rect = UiRect::new(
+                self.rect.left,
+                top,
+                self.content_rect.right,
+                top + CHANGE_ROW_H,
+            );
+            let actions = self.folder_actions(files);
+            out.sticky.insert(
+                0,
+                pinned_guides.pinned(
+                    panel(row_rect, VisualStyle::filled(theme::c().sidebar)).child(folder_row(
+                        row_rect,
+                        CHANGES,
+                        actions,
+                        path,
+                        label,
+                        *depth,
+                        *expanded,
+                        files.clone(),
+                        false,
+                        true,
+                        self.state,
+                        self.store,
+                    )),
+                    row_rect,
+                    *depth,
+                ),
+            );
+        }
+    }
+
+    fn draw_row(&self, row: &OwnedChangeRow, row_rect: UiRect, out: &mut ChangeListOut) {
+        match row {
+            OwnedChangeRow::Folder {
+                path,
+                label,
+                depth,
+                expanded,
+                files,
+            } => {
+                let hover = GitHover::Folder(CHANGES, path.clone());
+                let hovered = self.app.ui.hover.as_ref() == Some(&hover);
+                out.hover_targets.push((row_rect, hover));
+                out.content.push(folder_row(
+                    row_rect,
+                    CHANGES,
+                    self.folder_actions(files),
+                    path,
+                    label,
+                    *depth,
+                    *expanded,
+                    files.clone(),
+                    hovered,
+                    false,
+                    self.state,
+                    self.store,
+                ));
+            }
+            OwnedChangeRow::File { path, depth } => {
+                let section = self.groups.kinds[path];
+                let hover = GitHover::File(section, path.clone());
+                let hovered = self.app.ui.hover.as_ref() == Some(&hover);
+                out.hover_targets.push((row_rect, hover));
+                // Every change shows against HEAD; a new file has nothing there.
+                let target = match section {
+                    UNTRACKED => DiffTarget::IndexToWorktree,
+                    _ => DiffTarget::HeadToWorktree,
+                };
+                let active = [
+                    self.frame.active_diff.as_ref(),
+                    self.frame.active_diff_focus.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|focus| {
+                    focus.repository_root == self.repository.worktree_root
+                        && focus.path == *path
+                        && focus.target == target
+                });
+                out.content.push(file_row(
+                    row_rect,
+                    path.clone(),
+                    *depth,
+                    self.repository.files.get(path).cloned().unwrap_or_default(),
+                    section,
+                    target,
+                    active,
+                    hovered,
+                    self.app.ui.selection.contains(&(section, path.clone())),
+                    self.app
+                        .ui
+                        .commit_selection
+                        .choice(path, section == UNTRACKED)
+                        .check_state(),
+                    self.groups.orders[&section].clone(),
+                    self.repository.worktree_root.clone(),
+                    self.state.clone(),
+                    self.store.clone(),
+                    self.editor_focus.clone(),
+                ));
+            }
+        }
+    }
+
+    /// The pinned header and, unless collapsed, the rows from `rows_top`.
+    fn draw_section(
+        &self,
+        rows: &[OwnedChangeRow],
+        header_rect: UiRect,
+        rows_top: f32,
+        out: &mut ChangeListOut,
+    ) -> Element {
+        let collapsed = self.app.ui.collapsed_sections.contains(&CHANGES);
+        let info = self.groups.commit_info(self.app);
+        if !collapsed {
+            self.draw_rows(rows, rows_top, out);
+        }
+        changes_header(header_rect, collapsed, info, self.state.clone())
+    }
+
+    /// Lays out the visible rows of the section from `rows_top`.
+    fn draw_rows(&self, rows: &[OwnedChangeRow], rows_top: f32, out: &mut ChangeListOut) {
+        let visible = visible_rows_with_height(
+            rows_top,
+            self.content_rect.top + self.scroll,
+            self.content_rect.bottom + self.scroll,
+            rows.len(),
+            CHANGE_ROW_H,
+        );
+        if self.app.ui.tree_view {
+            self.pin_folders(rows, rows_top, out);
+        }
+        for index in visible.clone() {
+            let row_y = rows_top + index as f32 * CHANGE_ROW_H;
+            let row_rect = UiRect::new(
+                self.rect.left,
+                row_y,
+                self.content_rect.right,
+                row_y + CHANGE_ROW_H,
+            );
+            self.draw_row(&rows[index], row_rect, out);
+        }
+        if self.app.ui.tree_view {
+            let guides = TreeGuides::new(
+                self.content_rect,
+                self.scroll,
+                self.rect.left + 14.0,
+                TREE_INDENT,
+            );
+            guides.append(
+                &mut out.content,
+                visible
+                    .clone()
+                    .map(|index| (rows_top + index as f32 * CHANGE_ROW_H, rows[index].depth())),
+                rows_top + visible.end as f32 * CHANGE_ROW_H,
+            );
+        }
+    }
+}
+
+/// One hit test per move finds the hovered row, so rows need no hover state of
+/// their own and the pointer never leaves a stale highlight.
+fn track_change_hover(
+    root: Element,
+    state: Binding,
+    worktree_root: PathBuf,
+    area: UiRect,
+    scroll: f32,
+    targets: Vec<(UiRect, GitHover)>,
+) -> Element {
+    root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
+        let UiEventPayload::PointerMove { pointer } = payload else {
+            return;
+        };
+        let point = pointer.point;
+        let target = area.contains(point).then(|| {
+            targets.iter().find_map(|(rect, hover)| {
+                let visible = UiRect::new(
+                    rect.left,
+                    rect.top - scroll,
+                    rect.right,
+                    rect.bottom - scroll,
+                );
+                visible.contains(point).then_some((visible, hover))
+            })
+        });
+        let target = target.flatten();
+        let next = target.as_ref().map(|(_, hover)| (*hover).clone());
+        let region = area.contains(point).then_some(ScrollRegion::Changes);
+        let mut entered = false;
+        state.try_update(|app| {
+            let changed = app.ui.hover != next;
+            if changed {
+                entered = true;
+                app.ui.clear_hover_cards();
+            }
+            app.ui.hover = next;
+            let region_changed = app.ui.scroll_hover != region;
+            app.ui.scroll_hover = region;
+            changed || region_changed
+        });
+        if entered && let Some((anchor, hover)) = target {
+            // The card is drawn in the window, not in this panel's space.
+            let anchor = cx.window_rect(anchor);
+            match hover {
+                GitHover::Commit(oid) => {
+                    state.dispatch(Command::HoverCommit {
+                        root: worktree_root.clone(),
+                        oid: oid.clone(),
+                        anchor,
+                    });
+                }
+                GitHover::Tag(name) => {
+                    state.dispatch(Command::HoverTag {
+                        root: worktree_root.clone(),
+                        name: name.clone(),
+                        anchor,
+                    });
+                }
+                _ => {}
+            }
+        }
+    })
+}
+
+/// The Changes header stays put; only the rows below it scroll.
+fn header_and_rows(area: UiRect) -> (UiRect, UiRect) {
+    let header = UiRect::new(
+        area.left,
+        (area.top + HEADER_TOP_PAD).min(area.bottom),
+        area.right,
+        (area.top + HEADER_TOP_PAD + SECTION_H).min(area.bottom),
+    );
+    (
+        header,
+        UiRect::new(area.left, header.bottom, area.right, area.bottom),
+    )
+}
+
+fn clean_message(rect: UiRect, content_rect: UiRect) -> Element {
+    text(
+        UiRect::new(
+            rect.left + 16.0,
+            content_rect.top + 8.0,
+            rect.right - 12.0,
+            content_rect.top + 34.0,
+        ),
+        "Working tree clean.",
+        theme::sans(theme::c().text_ghost, 11.0),
+    )
+    .into()
+}
+
+/// The rows of a section's files, folded as the user left the folders.
+fn section_rows(files: &[PathBuf], app: &GitPanelState, key: u8) -> Vec<OwnedChangeRow> {
+    owned_change_rows(files, app.ui.tree_view, &|path| {
+        app.ui.change_collapsed.contains(&(key, path.to_path_buf()))
+    })
+}
+
 fn render_local(
     rect: UiRect,
     state: Binding,
@@ -290,404 +690,76 @@ fn render_local(
         return render_commit_changes(rect, state, store, view, resizing);
     }
     let Some(repository) = git.active() else {
-        let message = if git.initializing {
-            "Detecting Git and scanning repositories…".to_owned()
-        } else {
-            git.last_error.as_ref().map_or(
-                "Open a Git repository to use Source Control.".to_owned(),
-                |error| error.user_message(),
-            )
-        };
-        root = root.child(text(
-            UiRect::new(
-                rect.left + 14.0,
-                rect.top + 18.0,
-                rect.right - 14.0,
-                rect.top + 58.0,
-            ),
-            message,
-            theme::sans(theme::c().text_dim, theme::UI_SIZE),
-        ));
-        return root.child(git_resize_handle(rect, state, resizing));
+        return root
+            .child(unavailable_message(rect, &git))
+            .child(git_resize_handle(rect, state, resizing));
     };
 
-    let prepared = git.presentation.repositories.get(&repository.id);
-    let sections = prepared.map(|prepared| &prepared.sections);
-    let body_rect = rect;
-    let mut content = Vec::new();
-    // Every section's rows, laid out before drawing so the content height
-    // and scroll range are known.
-    let show_section = |_filter: u8, empty: bool| !empty;
-    // One list holds every change: conflicts first, then the rest by path. A
-    // file with both staged and unstaged changes shows once, as unstaged.
-    let mut kinds: std::collections::HashMap<PathBuf, u8> = std::collections::HashMap::new();
-    let mut all_files: Vec<PathBuf> = Vec::new();
-    if let Some(sections) = sections {
-        for filter in [CONFLICTS, UNSTAGED, UNTRACKED, STAGED] {
-            for path in &sections[filter as usize] {
-                if !kinds.contains_key(path) {
-                    kinds.insert(path.clone(), filter);
-                    all_files.push(path.clone());
-                }
-            }
-        }
-    }
-    all_files.sort_by(|a, b| (kinds[a] != CONFLICTS, a).cmp(&(kinds[b] != CONFLICTS, b)));
-    // Shift-click ranges stay inside one kind of change.
-    let orders: std::collections::HashMap<u8, std::sync::Arc<Vec<PathBuf>>> =
-        [CONFLICTS, STAGED, UNSTAGED, UNTRACKED]
-            .into_iter()
-            .map(|section| {
-                let paths = all_files
-                    .iter()
-                    .filter(|path| kinds[*path] == section)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                (section, std::sync::Arc::new(paths))
-            })
-            .collect();
-    let change_sections = [("CHANGES", CHANGES)].map(|(title, filter)| {
-        let files = all_files.clone();
-        let rows = change_rows(&files, app.ui.tree_view, &|path| {
-            app.ui
-                .change_collapsed
-                .contains(&(filter, path.to_path_buf()))
-        })
-        .into_iter()
-        .map(|row| match row {
-            ChangeRow::Folder {
-                path,
-                label,
-                depth,
-                expanded,
-                files,
-            } => OwnedChangeRow::Folder {
-                path,
-                label,
-                depth,
-                expanded,
-                files,
-            },
-            ChangeRow::File { path, depth } => OwnedChangeRow::File {
-                path: path.clone(),
-                depth,
-            },
-        })
-        .collect::<Vec<_>>();
-        (title, filter, files, rows)
-    });
-    let section_height = |filter: u8, rows: usize| {
-        if app.ui.collapsed_sections.contains(&filter) {
-            0.0
-        } else {
-            rows as f32 * CHANGE_ROW_H
-        }
+    let groups = ChangeGroups::new(
+        git.presentation
+            .repositories
+            .get(&repository.id)
+            .map(|prepared| &prepared.sections),
+    );
+    let rows = section_rows(&groups.files, &app, CHANGES);
+    let shown = !groups.files.is_empty();
+    let collapsed = app.ui.collapsed_sections.contains(&CHANGES);
+    let rows_height = if collapsed {
+        0.0
+    } else {
+        rows.len() as f32 * CHANGE_ROW_H
     };
-    let changes_height = LIST_TOP_PAD
-        + change_sections
-            .iter()
-            .filter(|(_, filter, files, _)| show_section(*filter, files.is_empty()))
-            .map(|(_, filter, _, rows)| section_height(*filter, rows.len()) + 10.0)
-            .sum::<f32>();
+    let changes_height = LIST_TOP_PAD + if shown { rows_height + 10.0 } else { 0.0 };
     let (area_rect, prompt_rect) = drawer_regions(
-        body_rect,
+        rect,
         changes_height,
         crate::features::git::operation::operation_text(repository.repository_state).is_some(),
         composer_progress(&app.ui),
     );
-    // The Changes header stays put; only the rows below it scroll.
-    let header_rect = UiRect::new(
-        area_rect.left,
-        (area_rect.top + HEADER_TOP_PAD).min(area_rect.bottom),
-        area_rect.right,
-        (area_rect.top + HEADER_TOP_PAD + SECTION_H).min(area_rect.bottom),
-    );
-    let content_rect = UiRect::new(
-        area_rect.left,
-        header_rect.bottom,
-        area_rect.right,
-        area_rect.bottom,
-    );
+    let (header_rect, content_rect) = header_and_rows(area_rect);
     let max_scroll = (changes_height - content_rect.height()).max(0.0);
     let scroll = app.ui.scroll.clamp(0.0, max_scroll);
-    let guides = TreeGuides::new(content_rect, scroll, rect.left + 14.0, TREE_INDENT);
-    // Pinned rows are outside the scrolling clip, in viewport coordinates.
-    let pinned_guides = TreeGuides::new(content_rect, 0.0, rect.left + 14.0, TREE_INDENT);
+    let list = ChangeListCx {
+        rect,
+        content_rect,
+        scroll,
+        repository,
+        app: &app,
+        frame: &frame,
+        state: &state,
+        store: &store,
+        groups: &groups,
+        editor_focus: &editor_focus,
+    };
+    let mut out = ChangeListOut::default();
     let mut y = content_rect.top + LIST_TOP_PAD;
-    // Rows the pointer can hover, in content coordinates (before scrolling).
-    let mut hover_targets = Vec::new();
     let mut fixed_header = None;
-    let mut sticky = Vec::new();
-    for (title, filter, files, rows) in &change_sections {
-        let (title, filter) = (*title, *filter);
-        if !show_section(filter, files.is_empty()) {
-            continue;
-        }
-        let collapsed = app.ui.collapsed_sections.contains(&filter);
-        let chosen = files
-            .iter()
-            .filter(|path| kinds[*path] != CONFLICTS)
-            .map(|path| (path.clone(), kinds[path] == UNTRACKED))
-            .collect::<Vec<_>>();
-        let taken = chosen
-            .iter()
-            .filter(|(path, untracked)| {
-                app.ui.commit_selection.choice(path, *untracked) == CommitChoice::Included
-            })
-            .count();
-        let check = if chosen.is_empty() || taken == 0 {
-            CheckState::Unchecked
-        } else if taken == chosen.len() {
-            CheckState::Checked
-        } else {
-            CheckState::Partial
-        };
-        let _ = title;
-        fixed_header = Some(changes_header(
-            header_rect,
-            collapsed,
-            ChangesInfo {
-                check,
-                files: chosen,
-                grouped: app.ui.tree_view,
-            },
-            state.clone(),
-        ));
-        if collapsed {
-            y += 10.0;
-            continue;
-        }
-        let rows_top = y;
-        let visible = visible_rows_with_height(
-            rows_top,
-            content_rect.top + scroll,
-            content_rect.bottom + scroll,
-            rows.len(),
-            CHANGE_ROW_H,
-        );
-        y += rows.len() as f32 * CHANGE_ROW_H;
-        if app.ui.tree_view {
-            for (index, top) in sticky_folders(rows, rows_top, content_rect.top, scroll) {
-                let OwnedChangeRow::Folder {
-                    path,
-                    label,
-                    depth,
-                    expanded,
-                    files,
-                } = &rows[index]
-                else {
-                    continue;
-                };
-                let row_rect = UiRect::new(rect.left, top, content_rect.right, top + CHANGE_ROW_H);
-                let actions = folder_actions_section(files.iter().map(|path| kinds[path]));
-                // Parents last, so they stay above a child sliding under them.
-                sticky.insert(
-                    0,
-                    pinned_guides.pinned(
-                        panel(row_rect, VisualStyle::filled(theme::c().sidebar)).child(folder_row(
-                            row_rect,
-                            filter,
-                            actions,
-                            path,
-                            label,
-                            *depth,
-                            *expanded,
-                            files.clone(),
-                            false,
-                            true,
-                            &state,
-                            &store,
-                        )),
-                        row_rect,
-                        *depth,
-                    ),
-                );
-            }
-        }
-        for index in visible.clone() {
-            let row_y = rows_top + index as f32 * CHANGE_ROW_H;
-            let row_rect = UiRect::new(rect.left, row_y, content_rect.right, row_y + CHANGE_ROW_H);
-            match &rows[index] {
-                OwnedChangeRow::Folder {
-                    path,
-                    label,
-                    depth,
-                    expanded,
-                    files,
-                } => {
-                    let hover = GitHover::Folder(filter, path.clone());
-                    let hovered = app.ui.hover.as_ref() == Some(&hover);
-                    hover_targets.push((row_rect, hover));
-                    let actions = folder_actions_section(files.iter().map(|path| kinds[path]));
-                    content.push(folder_row(
-                        row_rect,
-                        filter,
-                        actions,
-                        path,
-                        label,
-                        *depth,
-                        *expanded,
-                        files.clone(),
-                        hovered,
-                        false,
-                        &state,
-                        &store,
-                    ));
-                }
-                OwnedChangeRow::File { path, depth } => {
-                    let file_state = repository.files.get(path).cloned().unwrap_or_default();
-                    let section = kinds[path];
-                    let hover = GitHover::File(section, path.clone());
-                    let hovered = app.ui.hover.as_ref() == Some(&hover);
-                    hover_targets.push((row_rect, hover));
-                    // Every change shows against HEAD; a new file has nothing there.
-                    let target = match section {
-                        UNTRACKED => DiffTarget::IndexToWorktree,
-                        _ => DiffTarget::HeadToWorktree,
-                    };
-                    let active = [frame.active_diff.as_ref(), frame.active_diff_focus.as_ref()]
-                        .into_iter()
-                        .flatten()
-                        .any(|focus| {
-                            focus.repository_root == repository.worktree_root
-                                && focus.path == *path
-                                && focus.target == target
-                        });
-                    content.push(file_row(
-                        row_rect,
-                        path.clone(),
-                        *depth,
-                        file_state.clone(),
-                        section,
-                        target,
-                        active,
-                        hovered,
-                        app.ui.selection.contains(&(section, path.clone())),
-                        app.ui
-                            .commit_selection
-                            .choice(path, section == UNTRACKED)
-                            .check_state(),
-                        orders[&section].clone(),
-                        repository.worktree_root.clone(),
-                        state.clone(),
-                        store.clone(),
-                        editor_focus.clone(),
-                    ));
-                }
-            }
-        }
-        if app.ui.tree_view {
-            guides.append(
-                &mut content,
-                visible
-                    .clone()
-                    .map(|index| (rows_top + index as f32 * CHANGE_ROW_H, rows[index].depth())),
-                rows_top + visible.end as f32 * CHANGE_ROW_H,
-            );
-        }
-        y += 10.0;
+    if shown {
+        fixed_header = Some(list.draw_section(&rows, header_rect, y, &mut out));
+        y += if collapsed { 0.0 } else { rows_height } + 10.0;
+    } else {
+        out.content.push(clean_message(rect, content_rect));
     }
-    if change_sections
-        .iter()
-        .all(|(_, _, files, _)| files.is_empty())
-    {
-        content.push(
-            text(
-                UiRect::new(
-                    rect.left + 16.0,
-                    content_rect.top + 8.0,
-                    rect.right - 12.0,
-                    content_rect.top + 34.0,
-                ),
-                "Working tree clean.",
-                theme::sans(theme::c().text_ghost, 11.0),
-            )
-            .into(),
-        );
-    }
-    let changes_bottom = y;
-    let changes_content = std::mem::take(&mut content);
-    let changes_hover = std::mem::take(&mut hover_targets);
-    let changes_rect = content_rect;
-    let changes_scroll = scroll;
-    let changes_max_scroll = max_scroll;
-    let scroll_area = changes_rect;
-    let hover_regions = [(changes_rect, changes_scroll, changes_hover)];
-    // One hit test per move finds the hovered row, so rows need no hover
-    // state of their own and the pointer never leaves a stale highlight.
-    let hover_state = state.clone();
-    let hover_root = repository.worktree_root.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
-        if let UiEventPayload::PointerMove { pointer } = payload {
-            let point = pointer.point;
-            let target = hover_regions
-                .iter()
-                .find_map(|(viewport, scroll, targets)| {
-                    if !viewport.contains(point) {
-                        return None;
-                    }
-                    targets.iter().find_map(|(rect, hover)| {
-                        let visible = UiRect::new(
-                            rect.left,
-                            rect.top - scroll,
-                            rect.right,
-                            rect.bottom - scroll,
-                        );
-                        visible.contains(point).then_some((visible, hover))
-                    })
-                });
-            let next = target.as_ref().map(|(_, hover)| (*hover).clone());
-            let region = scroll_area.contains(point).then_some(ScrollRegion::Changes);
-            let mut entered = false;
-            hover_state.try_update(|app| {
-                let changed = app.ui.hover != next;
-                if changed {
-                    entered = true;
-                    app.ui.clear_hover_cards();
-                }
-                app.ui.hover = next;
-                let region_changed = app.ui.scroll_hover != region;
-                app.ui.scroll_hover = region;
-                changed || region_changed
-            });
-            if entered && let Some((anchor, hover)) = target {
-                // The card is drawn in the window, not in this panel's space.
-                let anchor = cx.window_rect(anchor);
-                match hover {
-                    GitHover::Commit(oid) => {
-                        hover_state.dispatch(Command::HoverCommit {
-                            root: hover_root.clone(),
-                            oid: oid.clone(),
-                            anchor,
-                        });
-                    }
-                    GitHover::Tag(name) => {
-                        hover_state.dispatch(Command::HoverTag {
-                            root: hover_root.clone(),
-                            name: name.clone(),
-                            anchor,
-                        });
-                    }
-                    _ => {}
-                }
-            }
-        }
-    });
+    root = track_change_hover(
+        root,
+        state.clone(),
+        repository.worktree_root.clone(),
+        content_rect,
+        scroll,
+        out.hover_targets,
+    );
     root = root.child(scroll_region(
-        changes_rect,
-        changes_content,
-        changes_bottom,
-        changes_scroll,
-        changes_max_scroll,
+        content_rect,
+        out.content,
+        y,
+        scroll,
+        max_scroll,
         state.clone(),
         ScrollRegion::Changes,
     ));
     // Pinned folders and the header sit above the rows that scroll beneath them.
-    for element in sticky {
+    for element in out.sticky.into_iter().chain(fixed_header) {
         root = root.child(element);
-    }
-    if let Some(header) = fixed_header {
-        root = root.child(header);
     }
     root = root.child(crate::ui::git::drawer::composer(
         prompt_rect,
@@ -697,8 +769,7 @@ fn render_local(
         commit_id,
     ));
     // Keep the header edge crisp and above scrolling rows and operation banners.
-    root = root.child(git_resize_handle(rect, state, resizing));
-    root
+    root.child(git_resize_handle(rect, state, resizing))
 }
 
 pub(crate) fn visible_rows(
@@ -1205,53 +1276,10 @@ pub(crate) fn render_hover_card(
     mut lines: Vec<CardLine>,
 ) -> Element {
     let width = CARD_W.min(viewport.width() - 16.0).max(160.0);
-    let separator = 11.0;
+    let separator = CARD_SEPARATOR_H;
     let available = (viewport.height() - 16.0 - CARD_PAD * 2.0).max(0.0);
-    let mut used = 0.0;
-    let keep = lines
-        .iter()
-        .take_while(|line| {
-            used += if matches!(line, CardLine::Separator) {
-                separator
-            } else {
-                CARD_LINE_H
-            };
-            used <= available
-        })
-        .count();
-    if keep < lines.len() {
-        lines.truncate(keep);
-        while !lines.is_empty() {
-            let height: f32 = lines
-                .iter()
-                .map(|line| {
-                    if matches!(line, CardLine::Separator) {
-                        separator
-                    } else {
-                        CARD_LINE_H
-                    }
-                })
-                .sum();
-            if height + CARD_LINE_H <= available {
-                break;
-            }
-            lines.pop();
-        }
-        if available >= CARD_LINE_H {
-            lines.push(CardLine::Text(
-                vec![("…".into(), theme::c().text_dim)],
-                false,
-            ));
-        }
-    }
-    let height = CARD_PAD * 2.0
-        + lines
-            .iter()
-            .map(|line| match line {
-                CardLine::Text(..) => CARD_LINE_H,
-                CardLine::Separator => separator,
-            })
-            .sum::<f32>();
+    fit_card_lines(&mut lines, available);
+    let height = CARD_PAD * 2.0 + card_lines_height(&lines);
     let left = (anchor.right + 6.0)
         .min(viewport.right - width - 8.0)
         .max(viewport.left + 8.0);
@@ -1284,33 +1312,81 @@ pub(crate) fn render_hover_card(
                 y += separator;
             }
             CardLine::Text(pieces, bold) => {
-                let mut x = rect.left + CARD_PAD;
-                for (piece, color) in pieces {
-                    let piece_w = crate::ui::tabs::measure(
-                        &piece,
-                        theme::UI_SIZE,
-                        if bold { 700 } else { 400 },
-                    );
-                    let piece = crate::ui::tabs::ellipsize(
-                        &piece,
-                        (rect.right - CARD_PAD - x).max(0.0),
-                        theme::UI_SIZE,
-                        if bold { 700 } else { 400 },
-                    );
-                    surface = surface.child(text(
-                        UiRect::new(x, y, rect.right - CARD_PAD, y + CARD_LINE_H),
-                        piece,
-                        if bold {
-                            theme::mono_bold(color, theme::UI_SIZE)
-                        } else {
-                            theme::mono(color, theme::UI_SIZE)
-                        },
-                    ));
-                    x += piece_w;
-                }
+                surface = card_text_line(surface, rect, y, pieces, bold);
                 y += CARD_LINE_H;
             }
         }
+    }
+    surface
+}
+
+const CARD_SEPARATOR_H: f32 = 11.0;
+
+fn card_line_height(line: &CardLine) -> f32 {
+    match line {
+        CardLine::Text(..) => CARD_LINE_H,
+        CardLine::Separator => CARD_SEPARATOR_H,
+    }
+}
+
+fn card_lines_height(lines: &[CardLine]) -> f32 {
+    lines.iter().map(card_line_height).sum()
+}
+
+/// Drops the lines that do not fit in `available` height, ending with an
+/// ellipsis line when there is room for one.
+fn fit_card_lines(lines: &mut Vec<CardLine>, available: f32) {
+    let mut used = 0.0;
+    let keep = lines
+        .iter()
+        .take_while(|line| {
+            used += card_line_height(line);
+            used <= available
+        })
+        .count();
+    if keep == lines.len() {
+        return;
+    }
+    lines.truncate(keep);
+    while !lines.is_empty() && card_lines_height(lines) + CARD_LINE_H > available {
+        lines.pop();
+    }
+    if available >= CARD_LINE_H {
+        lines.push(CardLine::Text(
+            vec![("…".into(), theme::c().text_dim)],
+            false,
+        ));
+    }
+}
+
+/// One line of text pieces, each ellipsized to what is left of the card.
+fn card_text_line(
+    mut surface: Element,
+    rect: UiRect,
+    y: f32,
+    pieces: Vec<(String, lgui::prelude::Color)>,
+    bold: bool,
+) -> Element {
+    let weight = if bold { 700 } else { 400 };
+    let mut x = rect.left + CARD_PAD;
+    for (piece, color) in pieces {
+        let piece_w = crate::ui::tabs::measure(&piece, theme::UI_SIZE, weight);
+        let piece = crate::ui::tabs::ellipsize(
+            &piece,
+            (rect.right - CARD_PAD - x).max(0.0),
+            theme::UI_SIZE,
+            weight,
+        );
+        surface = surface.child(text(
+            UiRect::new(x, y, rect.right - CARD_PAD, y + CARD_LINE_H),
+            piece,
+            if bold {
+                theme::mono_bold(color, theme::UI_SIZE)
+            } else {
+                theme::mono(color, theme::UI_SIZE)
+            },
+        ));
+        x += piece_w;
     }
     surface
 }
@@ -1830,6 +1906,18 @@ pub(crate) fn relative_time(timestamp: i64) -> String {
     format!("{value} {unit} ago")
 }
 
+/// What the three kinds of history row share.
+struct HistoryRowFrame<'a> {
+    rect: UiRect,
+    /// Where the row's text starts, right of the graph lane.
+    content: UiRect,
+    background: VisualStyle,
+    hovered: bool,
+    columns: bool,
+    repository: &'a std::path::Path,
+    state: &'a Binding,
+}
+
 pub(crate) fn history_row(
     rect: UiRect,
     row: &HistoryRow,
@@ -1851,182 +1939,242 @@ pub(crate) fn history_row(
     } else {
         VisualStyle::default()
     };
+    let frame = HistoryRowFrame {
+        rect,
+        content,
+        background,
+        hovered,
+        columns,
+        repository,
+        state,
+    };
     match row {
-        HistoryRow::Message(message) => panel(rect, VisualStyle::default())
-            .child(graph.element)
-            .child(text(
-                UiRect::new(content.left, rect.top, rect.right - 12.0, rect.bottom),
-                message.clone(),
-                theme::mono(theme::c().text_ghost, theme::SMALL),
-            )),
-        HistoryRow::Commit(commit, open) => {
-            let toggle_state = state.clone();
-            let root = repository.to_path_buf();
-            let oid = commit.oid.clone();
-            let menu_state = state.clone();
-            let menu_root = repository.to_path_buf();
-            let menu_oid = commit.oid.clone();
-            let author_left = author_left(rect.right);
-            // Badges keep their right edge; the columns take the row's end.
-            let badge_area = if columns {
-                UiRect::new(
-                    content.left,
-                    rect.top,
-                    author_left - COLUMN_GAP + 12.0,
-                    rect.bottom,
-                )
-            } else {
-                content
-            };
-            let (badges, subject_right) =
-                super::history_badges::render(badge_area, &commit.oid, &commit.decorations);
-            let subject = crate::ui::tabs::ellipsize(
-                &commit.subject,
-                (subject_right - content.left).max(0.0),
-                theme::SMALL,
-                400,
-            );
-            let mut row = panel(rect, background)
-                .key(format!("git-commit-{}", commit.oid))
-                .event_policy(EventPolicy::INTERACTIVE)
-                .semantics({
-                    let mut semantics =
-                        Semantics::new(SemanticRole::Button).name(commit.subject.clone());
-                    semantics.state.expanded = Some(*open);
-                    semantics
-                })
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || {
-                    // A right-click that opened this row's menu is not a click.
-                    let mut menu_open = false;
-                    toggle_state.try_update(|app| {
-                        menu_open = app.ui.menu.is_some();
-                        false
-                    });
-                    if !menu_open {
-                        {
-                            toggle_state.dispatch(Command::ToggleCommit {
-                                root: root.clone(),
-                                oid: oid.clone(),
-                            });
-                        };
-                    }
-                })
-                .on_pointer_down_with_button(move |cx, pointer, button| {
-                    if button == PointerButton::Right {
-                        let target = GitMenuTarget::HistoryCommit {
-                            repository: menu_root.clone(),
-                            oid: menu_oid.clone(),
-                        };
-                        let at = cx.window_point(pointer.point);
-                        menu_state.update(move |app| {
-                            app.ui.menu = Some(GitMenu {
-                                pos: (at.x, at.y),
-                                target,
-                                hover: None,
-                            });
-                        });
-                    }
-                })
-                .child(graph.element)
-                .child(
-                    clip(
-                        UiRect::new(content.left, rect.top, subject_right, rect.bottom),
-                        0.0,
-                        0.0,
-                    )
-                    .child(text(
-                        UiRect::new(content.left, rect.top, rect.left + 2000.0, rect.bottom),
-                        subject,
-                        theme::mono(
-                            if hovered {
-                                theme::c().text
-                            } else {
-                                theme::c().text_dim
-                            },
-                            theme::SMALL,
-                        ),
-                    )),
-                );
-            for badge in badges {
-                row = row.child(badge);
-            }
-            if columns {
-                row = row
-                    .child(
-                        clip(
-                            UiRect::new(author_left, rect.top, author_left + AUTHOR_W, rect.bottom),
-                            0.0,
-                            0.0,
-                        )
-                        .child(text(
-                            UiRect::new(author_left, rect.top, author_left + AUTHOR_W, rect.bottom),
-                            crate::ui::tabs::ellipsize(&commit.author, AUTHOR_W, theme::SMALL, 400),
-                            theme::mono(theme::c().text_muted, theme::SMALL),
-                        )),
-                    )
-                    .child(text(
-                        UiRect::new(
-                            rect.right - 12.0 - TIME_W,
-                            rect.top,
-                            rect.right - 12.0,
-                            rect.bottom,
-                        ),
-                        relative_time(commit.timestamp),
-                        theme::mono_right(theme::c().text_ghost, theme::SMALL),
-                    ));
-            }
-            row
-        }
+        HistoryRow::Message(message) => history_message_row(&frame, message, graph),
+        HistoryRow::Commit(commit, open) => history_commit_row(&frame, commit, *open, graph),
         HistoryRow::File { oid, kind, path } => {
-            let open_state = state.clone();
-            let open_focus = editor_focus.clone();
-            let root = repository.to_path_buf();
-            let open_oid = oid.clone();
-            let open_path = path.clone();
-            let color = match kind {
-                ChangeKind::Added | ChangeKind::Copied => theme::c().git.added,
-                ChangeKind::Deleted => theme::c().git.deleted,
-                _ => theme::c().git.modified,
-            };
-            panel(rect, background)
-                .key(format!("git-commit-{oid}-{}", path.display()))
-                .child(graph.element)
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || {
-                    {
-                        open_state.dispatch(Command::OpenCommitChanges {
-                            root: root.clone(),
-                            oid: open_oid.clone(),
-                            focus: Some(open_path.clone()),
-                        });
-                    };
-                    open_focus.focus();
-                })
-                .child(text(
-                    UiRect::new(
-                        content.left + 12.0,
-                        rect.top,
-                        content.left + 24.0,
-                        rect.bottom,
-                    ),
-                    kind.indicator(),
-                    theme::mono_bold(color, theme::SMALL),
-                ))
-                .child(path_label(
-                    UiRect::new(
-                        content.left + 26.0,
-                        rect.top,
-                        rect.right - 12.0,
-                        rect.bottom,
-                    ),
-                    path,
-                    true,
-                    hovered,
-                ))
+            history_file_row(&frame, oid, *kind, path, graph, editor_focus)
         }
     }
+}
+
+fn history_message_row(
+    frame: &HistoryRowFrame,
+    message: &str,
+    graph: super::history_graph::RenderedRow,
+) -> Element {
+    let (rect, content) = (frame.rect, frame.content);
+    panel(rect, VisualStyle::default())
+        .child(graph.element)
+        .child(text(
+            UiRect::new(content.left, rect.top, rect.right - 12.0, rect.bottom),
+            message.to_owned(),
+            theme::mono(theme::c().text_ghost, theme::SMALL),
+        ))
+}
+
+/// A commit's click toggles its files; a right press opens its menu.
+fn history_commit_row(
+    frame: &HistoryRowFrame,
+    commit: &CommitSummary,
+    open: bool,
+    graph: super::history_graph::RenderedRow,
+) -> Element {
+    let HistoryRowFrame {
+        rect,
+        content,
+        hovered,
+        columns,
+        ..
+    } = *frame;
+    let toggle_state = frame.state.clone();
+    let root = frame.repository.to_path_buf();
+    let oid = commit.oid.clone();
+    let menu_state = frame.state.clone();
+    let menu_root = frame.repository.to_path_buf();
+    let menu_oid = commit.oid.clone();
+    let author_left = author_left(rect.right);
+    // Badges keep their right edge; the columns take the row's end.
+    let badge_area = if columns {
+        UiRect::new(
+            content.left,
+            rect.top,
+            author_left - COLUMN_GAP + 12.0,
+            rect.bottom,
+        )
+    } else {
+        content
+    };
+    let (badges, subject_right) =
+        super::history_badges::render(badge_area, &commit.oid, &commit.decorations);
+    let subject = crate::ui::tabs::ellipsize(
+        &commit.subject,
+        (subject_right - content.left).max(0.0),
+        theme::SMALL,
+        400,
+    );
+    let mut row = panel(rect, frame.background)
+        .key(format!("git-commit-{}", commit.oid))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics({
+            let mut semantics = Semantics::new(SemanticRole::Button).name(commit.subject.clone());
+            semantics.state.expanded = Some(open);
+            semantics
+        })
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || {
+            // A right-click that opened this row's menu is not a click.
+            let mut menu_open = false;
+            toggle_state.try_update(|app| {
+                menu_open = app.ui.menu.is_some();
+                false
+            });
+            if !menu_open {
+                toggle_state.dispatch(Command::ToggleCommit {
+                    root: root.clone(),
+                    oid: oid.clone(),
+                });
+            }
+        })
+        .on_pointer_down_with_button(move |cx, pointer, button| {
+            if button == PointerButton::Right {
+                let target = GitMenuTarget::HistoryCommit {
+                    repository: menu_root.clone(),
+                    oid: menu_oid.clone(),
+                };
+                let at = cx.window_point(pointer.point);
+                menu_state.update(move |app| {
+                    app.ui.menu = Some(GitMenu {
+                        pos: (at.x, at.y),
+                        target,
+                        hover: None,
+                    });
+                });
+            }
+        })
+        .child(graph.element)
+        .child(commit_subject_label(
+            rect,
+            content.left,
+            subject_right,
+            subject,
+            hovered,
+        ));
+    for badge in badges {
+        row = row.child(badge);
+    }
+    if columns {
+        row = history_commit_columns(row, rect, author_left, commit);
+    }
+    row
+}
+
+/// A commit's subject, clipped where the badges begin.
+fn commit_subject_label(
+    rect: UiRect,
+    left: f32,
+    right: f32,
+    subject: String,
+    hovered: bool,
+) -> Element {
+    clip(UiRect::new(left, rect.top, right, rect.bottom), 0.0, 0.0).child(text(
+        UiRect::new(left, rect.top, rect.left + 2000.0, rect.bottom),
+        subject,
+        theme::mono(
+            if hovered {
+                theme::c().text
+            } else {
+                theme::c().text_dim
+            },
+            theme::SMALL,
+        ),
+    ))
+}
+
+/// The author and time columns at the end of a commit row.
+fn history_commit_columns(
+    row: Element,
+    rect: UiRect,
+    author_left: f32,
+    commit: &CommitSummary,
+) -> Element {
+    row.child(
+        clip(
+            UiRect::new(author_left, rect.top, author_left + AUTHOR_W, rect.bottom),
+            0.0,
+            0.0,
+        )
+        .child(text(
+            UiRect::new(author_left, rect.top, author_left + AUTHOR_W, rect.bottom),
+            crate::ui::tabs::ellipsize(&commit.author, AUTHOR_W, theme::SMALL, 400),
+            theme::mono(theme::c().text_muted, theme::SMALL),
+        )),
+    )
+    .child(text(
+        UiRect::new(
+            rect.right - 12.0 - TIME_W,
+            rect.top,
+            rect.right - 12.0,
+            rect.bottom,
+        ),
+        relative_time(commit.timestamp),
+        theme::mono_right(theme::c().text_ghost, theme::SMALL),
+    ))
+}
+
+/// A file of an expanded commit: a click opens that commit's changes at it.
+fn history_file_row(
+    frame: &HistoryRowFrame,
+    oid: &str,
+    kind: ChangeKind,
+    path: &Path,
+    graph: super::history_graph::RenderedRow,
+    editor_focus: &UiFocusHandle,
+) -> Element {
+    let (rect, content) = (frame.rect, frame.content);
+    let open_state = frame.state.clone();
+    let open_focus = editor_focus.clone();
+    let root = frame.repository.to_path_buf();
+    let open_oid = oid.to_owned();
+    let open_path = path.to_path_buf();
+    let color = match kind {
+        ChangeKind::Added | ChangeKind::Copied => theme::c().git.added,
+        ChangeKind::Deleted => theme::c().git.deleted,
+        _ => theme::c().git.modified,
+    };
+    panel(rect, frame.background)
+        .key(format!("git-commit-{oid}-{}", path.display()))
+        .child(graph.element)
+        .event_policy(EventPolicy::INTERACTIVE)
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || {
+            open_state.dispatch(Command::OpenCommitChanges {
+                root: root.clone(),
+                oid: open_oid.clone(),
+                focus: Some(open_path.clone()),
+            });
+            open_focus.focus();
+        })
+        .child(text(
+            UiRect::new(
+                content.left + 12.0,
+                rect.top,
+                content.left + 24.0,
+                rect.bottom,
+            ),
+            kind.indicator(),
+            theme::mono_bold(color, theme::SMALL),
+        ))
+        .child(path_label(
+            UiRect::new(
+                content.left + 26.0,
+                rect.top,
+                rect.right - 12.0,
+                rect.bottom,
+            ),
+            path,
+            true,
+            frame.hovered,
+        ))
 }
 
 /// Tag rows expose hover details and context actions.
@@ -2195,58 +2343,57 @@ pub(crate) fn section_header(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn worktree_row(
-    rect: UiRect,
+/// The hover buttons of a worktree row: open, add, and delete when allowed.
+fn worktree_buttons(
     worktree: &WorktreeInfo,
     repository: &RepositorySnapshot,
     main: bool,
-    hovered: bool,
-    enabled: bool,
-    state: Binding,
-    _store: Snapshot,
-) -> Element {
-    let current = worktree.path == repository.worktree_root;
+    current: bool,
+    state: &Binding,
+) -> Vec<RowButton> {
     let mut buttons = Vec::new();
-    if hovered && enabled && !worktree.bare {
-        let open_state = state.clone();
+    let open_state = state.clone();
+    let path = worktree.path.clone();
+    buttons.push(RowButton {
+        key: format!("worktree-open-{}", path.display()),
+        icon: "worktree-open",
+        name: "Open Worktree (Add and Select)",
+        on_click: Box::new(move || {
+            open_state.dispatch(Command::OpenWorktree { path: path.clone() });
+        }),
+    });
+    let add_state = state.clone();
+    let path = worktree.path.clone();
+    buttons.push(RowButton {
+        key: format!("worktree-add-{}", path.display()),
+        icon: "plus",
+        name: "Add Worktree to Workspace",
+        on_click: Box::new(move || {
+            add_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
+        }),
+    });
+    if !main && !current && worktree.locked.is_none() {
+        let source = repository.worktree_root.clone();
         let path = worktree.path.clone();
+        let delete_state = state.clone();
         buttons.push(RowButton {
-            key: format!("worktree-open-{}", path.display()),
-            icon: "worktree-open",
-            name: "Open Worktree (Add and Select)",
+            key: format!("worktree-delete-{}", path.display()),
+            icon: "trash",
+            name: "Delete Worktree",
             on_click: Box::new(move || {
-                open_state.dispatch(Command::OpenWorktree { path: path.clone() });
+                delete_state.dispatch(Command::RequestRemoveWorktree {
+                    repository: source.clone(),
+                    path: path.clone(),
+                    force: false,
+                });
             }),
         });
-        let add_state = state.clone();
-        let path = worktree.path.clone();
-        buttons.push(RowButton {
-            key: format!("worktree-add-{}", path.display()),
-            icon: "plus",
-            name: "Add Worktree to Workspace",
-            on_click: Box::new(move || {
-                add_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
-            }),
-        });
-        if !main && !current && worktree.locked.is_none() {
-            let source = repository.worktree_root.clone();
-            let path = worktree.path.clone();
-            let delete_state = state.clone();
-            buttons.push(RowButton {
-                key: format!("worktree-delete-{}", path.display()),
-                icon: "trash",
-                name: "Delete Worktree",
-                on_click: Box::new(move || {
-                    delete_state.dispatch(Command::RequestRemoveWorktree {
-                        repository: source.clone(),
-                        path: path.clone(),
-                        force: false,
-                    });
-                }),
-            });
-        }
     }
-    let label_right = rect.right - BUTTON_W * buttons.len() as f32 - 12.0;
+    buttons
+}
+
+/// The second line of a worktree row: its branch and what is special about it.
+fn worktree_detail(worktree: &WorktreeInfo, current: bool) -> String {
     let mut detail = worktree.branch.clone().unwrap_or_else(|| {
         if worktree.bare {
             "Bare repository".into()
@@ -2266,6 +2413,27 @@ pub(crate) fn worktree_row(
             detail.push_str(&format!(": {reason}"));
         }
     }
+    detail
+}
+
+pub(crate) fn worktree_row(
+    rect: UiRect,
+    worktree: &WorktreeInfo,
+    repository: &RepositorySnapshot,
+    main: bool,
+    hovered: bool,
+    enabled: bool,
+    state: Binding,
+    _store: Snapshot,
+) -> Element {
+    let current = worktree.path == repository.worktree_root;
+    let buttons = if hovered && enabled && !worktree.bare {
+        worktree_buttons(worktree, repository, main, current, &state)
+    } else {
+        Vec::new()
+    };
+    let label_right = rect.right - BUTTON_W * buttons.len() as f32 - 12.0;
+    let detail = worktree_detail(worktree, current);
     let name = crate::ui::tabs::ellipsize(
         &repository_name(&worktree.path),
         (label_right - rect.left - 26.0).max(0.0),
@@ -2622,184 +2790,106 @@ pub(crate) fn row_buttons(
     row
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn file_row(
-    rect: UiRect,
-    path: PathBuf,
-    // Folders above it in a grouped section: indented, by file name.
-    depth: usize,
-    file_state: FileState,
-    section: u8,
-    target: DiffTarget,
-    active: bool,
-    hovered: bool,
-    // Picked with Ctrl/Shift-click, together with `order`: the section's
-    // visible files in row order, for Shift range selection.
-    selected: bool,
-    check: CheckState,
-    order: std::sync::Arc<Vec<PathBuf>>,
-    repository_root: PathBuf,
-    state: Binding,
-    store: Snapshot,
-    editor_focus: UiFocusHandle,
-) -> Element {
-    let staged = section == STAGED;
-    let kind = file_state.display_kind();
-    let side_kind = if staged {
+/// The side of a change a file row shows: the staged or the working one, as
+/// the section it sits in decides.
+fn file_side_kind(file_state: &FileState, section: u8) -> ChangeKind {
+    let side_kind = if section == STAGED {
         file_state.index
     } else {
         file_state.worktree
     };
-    let side_kind = if file_state.conflict.is_some() || section == CONFLICTS {
+    if file_state.conflict.is_some() || section == CONFLICTS {
         ChangeKind::Unmerged
     } else if side_kind == ChangeKind::Unmodified {
-        kind
+        file_state.display_kind()
     } else {
         side_kind
-    };
-    let indicator = side_kind.indicator();
-    let indicator_color = change_color(side_kind);
-    let actions = file_actions(section)
-        .iter()
-        .copied()
-        .filter(|action| {
-            section == CONFLICTS || !matches!(action, RowAction::Stage | RowAction::Unstage)
-        })
-        .collect::<Vec<_>>();
-    // Reserve room for action buttons only while the row is hovered.
-    let trailing_w = if hovered {
-        BUTTON_W * actions.len() as f32 + 34.0
-    } else {
-        44.0
-    };
-    let indent = depth as f32 * TREE_INDENT;
-    let name_left = rect.left + 32.0 + indent;
-    let name_viewport = UiRect::new(name_left, rect.top, rect.right - trailing_w, rect.bottom);
-    let row_key = format!("git-file-{target:?}-{}", path.display());
-    let menu_state = state.clone();
-    let menu_repository = repository_root.clone();
-    let menu_path = path.clone();
-    let row = Element::new(move |cx| {
-        let style = if active || selected {
-            VisualStyle::filled(theme::c().active_line)
-        } else if hovered {
-            VisualStyle::filled(theme::c().surface)
-        } else {
-            VisualStyle::default()
-        };
-        UiElement::panel(cx.id, rect, style).children(cx.children)
-    })
-    .key(row_key.clone())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .on_pointer_down_with_button(move |cx, pointer, button| {
+    }
+}
+
+/// What a pointer press on a changed file's row acts on.
+#[derive(Clone)]
+struct FilePress {
+    repository: PathBuf,
+    path: PathBuf,
+    target: DiffTarget,
+    section: u8,
+    order: std::sync::Arc<Vec<PathBuf>>,
+    state: Binding,
+}
+
+impl FilePress {
+    fn pressed(
+        &self,
+        cx: &mut UiEventContext,
+        pointer: lgui::core::PointerData,
+        button: PointerButton,
+    ) {
         match button {
             PointerButton::Left => {
                 // Like Explorer, defer opening until release so a drag can
                 // land on a pane or create a split instead of opening Changes.
                 let request = crate::features::git::DiffRequest {
-                    repository_root: menu_repository.clone(),
-                    path: menu_path.clone(),
-                    target,
+                    repository_root: self.repository.clone(),
+                    path: self.path.clone(),
+                    target: self.target,
                 };
                 let at = cx.window_point(pointer.point);
-                let point = (at.x, at.y);
-                menu_state.dispatch(Command::PressChange {
+                self.state.dispatch(Command::PressChange {
                     request,
-                    untracked: section == UNTRACKED,
-                    point,
-                    section,
-                    order: order.clone(),
+                    untracked: self.section == UNTRACKED,
+                    point: (at.x, at.y),
+                    section: self.section,
+                    order: self.order.clone(),
                 });
             }
             PointerButton::Right => {
-                let target = GitMenuTarget::File {
-                    repository: menu_repository.clone(),
-                    path: menu_path.clone(),
-                    section,
-                };
-                let selection_key = (section, menu_path.clone());
                 let at = cx.window_point(pointer.point);
-                menu_state.update(move |app| {
-                    // Right-clicking outside the selection starts over.
-                    if !app.ui.selection.contains(&selection_key) {
-                        app.ui.selection.clear();
-                        app.ui.selection_anchor = None;
-                    }
-                    app.ui.menu = Some(GitMenu {
-                        pos: (at.x, at.y),
-                        target,
-                        hover: None,
-                    });
-                });
+                self.open_menu((at.x, at.y));
             }
             _ => return,
         }
         cx.stop_propagation();
-    })
-    .child(crate::ui::drawer::drawer_icon(
-        UiId::owned(format!("{row_key}-file-icon")),
-        crate::ui::file_icons::icon_for_file(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        ),
-        UiRect::new(
-            rect.left + 10.0 + indent,
-            rect.top + (rect.height() - 16.0) / 2.0,
-            rect.left + 26.0 + indent,
-            rect.top + (rect.height() + 16.0) / 2.0,
-        ),
-        theme::c().text_muted,
-    ))
-    .child(change_path_label(
-        name_viewport,
-        &path,
-        // Grouped rows sit under their folder row already.
-        depth == 0,
-        side_kind,
-    ));
-    // The box only chooses what the next commit takes; nothing is staged here.
-    let choose_state = state.clone();
-    let choose_path = path.clone();
-    let untracked = section == UNTRACKED;
-    let mut row = row.child(crate::ui::git::drawer::check_box(
-        UiRect::new(rect.right - 26.0, rect.top, rect.right - 6.0, rect.bottom),
-        format!("{row_key}-staged"),
-        format!(
-            "{} {}",
-            if check == CheckState::Checked {
-                "Leave out of commit"
-            } else {
-                "Include in commit"
-            },
-            path.display()
-        ),
-        check,
-        section != CONFLICTS,
-        move || {
-            let path = choose_path.clone();
-            choose_state.update(move |app| app.ui.commit_selection.toggle_file(path, untracked));
-        },
-    ));
-    if active {
-        row = row.child(panel(
-            UiRect::new(rect.left, rect.top, rect.left + 2.0, rect.bottom),
-            VisualStyle::filled(theme::c().accent),
-        ));
     }
-    if !hovered {
-        return row.child(text(
-            UiRect::new(rect.right - 40.0, rect.top, rect.right - 26.0, rect.bottom),
-            indicator,
-            theme::mono(indicator_color, 10.0).centered(),
-        ));
+
+    fn open_menu(&self, pos: (f32, f32)) {
+        let target = GitMenuTarget::File {
+            repository: self.repository.clone(),
+            path: self.path.clone(),
+            section: self.section,
+        };
+        let selection_key = (self.section, self.path.clone());
+        self.state.update(move |app| {
+            // Right-clicking outside the selection starts over.
+            if !app.ui.selection.contains(&selection_key) {
+                app.ui.selection.clear();
+                app.ui.selection_anchor = None;
+            }
+            app.ui.menu = Some(GitMenu {
+                pos,
+                target,
+                hover: None,
+            });
+        });
     }
-    let buttons = actions
+}
+
+/// The hover actions of a file row, right-aligned over its indicator.
+fn file_action_buttons(
+    actions: &[RowAction],
+    row_key: &str,
+    press: &FilePress,
+    store: &Snapshot,
+    editor_focus: &UiFocusHandle,
+) -> Vec<RowButton> {
+    let section = press.section;
+    actions
         .iter()
         .map(|&action| {
-            let action_state = state.clone();
+            let action_state = press.state.clone();
             let action_store = store.clone();
-            let action_path = path.clone();
-            let open_path = repository_root.join(&path);
+            let action_path = press.path.clone();
+            let open_path = press.repository.join(&press.path);
             let open_focus = editor_focus.clone();
             RowButton {
                 key: format!("{row_key}-{action:?}"),
@@ -2823,7 +2913,141 @@ pub(crate) fn file_row(
                 }),
             }
         })
-        .collect();
+        .collect()
+}
+
+/// The box that only chooses what the next commit takes; nothing is staged here.
+fn commit_choice_box(
+    rect: UiRect,
+    row_key: &str,
+    path: &Path,
+    section: u8,
+    check: CheckState,
+    state: &Binding,
+) -> Element {
+    let choose_state = state.clone();
+    let choose_path = path.to_path_buf();
+    let untracked = section == UNTRACKED;
+    crate::ui::git::drawer::check_box(
+        UiRect::new(rect.right - 26.0, rect.top, rect.right - 6.0, rect.bottom),
+        format!("{row_key}-staged"),
+        format!(
+            "{} {}",
+            if check == CheckState::Checked {
+                "Leave out of commit"
+            } else {
+                "Include in commit"
+            },
+            path.display()
+        ),
+        check,
+        section != CONFLICTS,
+        move || {
+            let path = choose_path.clone();
+            choose_state.update(move |app| app.ui.commit_selection.toggle_file(path, untracked));
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn file_row(
+    rect: UiRect,
+    path: PathBuf,
+    // Folders above it in a grouped section: indented, by file name.
+    depth: usize,
+    file_state: FileState,
+    section: u8,
+    target: DiffTarget,
+    active: bool,
+    hovered: bool,
+    // Picked with Ctrl/Shift-click, together with `order`: the section's
+    // visible files in row order, for Shift range selection.
+    selected: bool,
+    check: CheckState,
+    order: std::sync::Arc<Vec<PathBuf>>,
+    repository_root: PathBuf,
+    state: Binding,
+    store: Snapshot,
+    editor_focus: UiFocusHandle,
+) -> Element {
+    let side_kind = file_side_kind(&file_state, section);
+    let actions = file_actions(section)
+        .iter()
+        .copied()
+        .filter(|action| {
+            section == CONFLICTS || !matches!(action, RowAction::Stage | RowAction::Unstage)
+        })
+        .collect::<Vec<_>>();
+    // Reserve room for action buttons only while the row is hovered.
+    let trailing_w = if hovered {
+        BUTTON_W * actions.len() as f32 + 34.0
+    } else {
+        44.0
+    };
+    let indent = depth as f32 * TREE_INDENT;
+    let name_left = rect.left + 32.0 + indent;
+    let name_viewport = UiRect::new(name_left, rect.top, rect.right - trailing_w, rect.bottom);
+    let row_key = format!("git-file-{target:?}-{}", path.display());
+    let press = FilePress {
+        repository: repository_root,
+        path: path.clone(),
+        target,
+        section,
+        order,
+        state: state.clone(),
+    };
+    let pressed = press.clone();
+    let mut row = Element::new(move |cx| {
+        let style = if active || selected {
+            VisualStyle::filled(theme::c().active_line)
+        } else if hovered {
+            VisualStyle::filled(theme::c().surface)
+        } else {
+            VisualStyle::default()
+        };
+        UiElement::panel(cx.id, rect, style).children(cx.children)
+    })
+    .key(row_key.clone())
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(CursorIcon::Pointer)
+    .on_pointer_down_with_button(move |cx, pointer, button| pressed.pressed(cx, pointer, button))
+    .child(crate::ui::drawer::drawer_icon(
+        UiId::owned(format!("{row_key}-file-icon")),
+        crate::ui::file_icons::icon_for_file(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        ),
+        UiRect::new(
+            rect.left + 10.0 + indent,
+            rect.top + (rect.height() - 16.0) / 2.0,
+            rect.left + 26.0 + indent,
+            rect.top + (rect.height() + 16.0) / 2.0,
+        ),
+        theme::c().text_muted,
+    ))
+    .child(change_path_label(
+        name_viewport,
+        &path,
+        // Grouped rows sit under their folder row already.
+        depth == 0,
+        side_kind,
+    ))
+    .child(commit_choice_box(
+        rect, &row_key, &path, section, check, &state,
+    ));
+    if active {
+        row = row.child(panel(
+            UiRect::new(rect.left, rect.top, rect.left + 2.0, rect.bottom),
+            VisualStyle::filled(theme::c().accent),
+        ));
+    }
+    if !hovered {
+        return row.child(text(
+            UiRect::new(rect.right - 40.0, rect.top, rect.right - 26.0, rect.bottom),
+            side_kind.indicator(),
+            theme::mono(change_color(side_kind), 10.0).centered(),
+        ));
+    }
+    let buttons = file_action_buttons(&actions, &row_key, &press, &store, &editor_focus);
     row_buttons(row, rect, rect.right - 30.0, buttons)
 }
 
@@ -2923,24 +3147,7 @@ fn changes_header(rect: UiRect, collapsed: bool, info: ChangesInfo, state: Bindi
         rect.right - 28.0,
         rect.bottom - 1.0,
     );
-    section.child(
-        panel(toggle, VisualStyle::default().radius(4.0))
-            .key("git-group-by-folder")
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(if grouped {
-                "View as List"
-            } else {
-                "Group by Folder"
-            }))
-            .on_click(move || group_state.update(|app| app.ui.tree_view = !app.ui.tree_view))
-            .child(crate::ui::drawer::drawer_icon(
-                "git-group-icon",
-                if grouped { "list-flat" } else { "list-tree" },
-                theme::icon_rect(toggle),
-                c.text_muted,
-            )),
-    )
+    section.child(group_toggle(toggle, grouped, &group_state))
 }
 
 /// Every changed file of the active repository that a commit may take, with
@@ -3020,85 +3227,106 @@ fn sticky_folders(
 /// Folder collapse key of the commit changes list, apart from the repository's own.
 const COMMIT_CHANGES: u8 = 9;
 
-/// The left panel while a commit's diff is on screen: that commit's files, to
-/// browse only. There are no checkboxes, commit box or discard here; a click
-/// scrolls the diff to the file.
-fn render_commit_changes(
+/// The button that flips the changes list between a flat list and folders.
+fn group_toggle(toggle: UiRect, grouped: bool, state: &Binding) -> Element {
+    let state = state.clone();
+    panel(toggle, VisualStyle::default().radius(4.0))
+        .key("git-group-by-folder")
+        .event_policy(EventPolicy::INTERACTIVE)
+        .cursor(CursorIcon::Pointer)
+        .semantics(Semantics::new(SemanticRole::Button).name(if grouped {
+            "View as List"
+        } else {
+            "Group by Folder"
+        }))
+        .on_click(move || state.update(|app| app.ui.tree_view = !app.ui.tree_view))
+        .child(crate::ui::drawer::drawer_icon(
+            "git-group-icon",
+            if grouped { "list-flat" } else { "list-tree" },
+            theme::icon_rect(toggle),
+            theme::c().text_muted,
+        ))
+        .into()
+}
+
+/// What the commit's file list draws, in viewport or content coordinates as
+/// each part needs.
+#[derive(Default)]
+struct CommitListOut {
+    content: Vec<Element>,
+    sticky: Vec<Element>,
+    hover_targets: Vec<(UiRect, GitHover)>,
+}
+
+/// Everything the rows of a commit's file list read.
+struct CommitListCx<'a> {
     rect: UiRect,
-    state: Binding,
-    store: Snapshot,
-    view: crate::ui::git::commands::CommitChangesView,
-    resizing: bool,
-) -> Element {
-    let app = state.get();
-    let git = store.get();
-    let c = theme::c();
-    let mut root = panel(rect, VisualStyle::filled(c.sidebar));
-    let header_rect = UiRect::new(
-        rect.left,
-        (rect.top + HEADER_TOP_PAD).min(rect.bottom),
-        rect.right,
-        (rect.top + HEADER_TOP_PAD + SECTION_H).min(rect.bottom),
-    );
-    let list = UiRect::new(rect.left, header_rect.bottom, rect.right, rect.bottom);
-    let files = view
-        .files
-        .iter()
-        .map(|(path, _)| path.clone())
-        .collect::<Vec<_>>();
-    let kinds = view
-        .files
-        .iter()
-        .map(|(path, kind)| (path.clone(), *kind))
-        .collect::<std::collections::HashMap<_, _>>();
-    let rows = owned_change_rows(&files, app.ui.tree_view, &|path| {
-        app.ui
-            .change_collapsed
-            .contains(&(COMMIT_CHANGES, path.to_path_buf()))
-    });
-    let rows_top = list.top + LIST_TOP_PAD;
-    let content_bottom = rows_top + rows.len() as f32 * CHANGE_ROW_H + 10.0;
-    let max_scroll = (content_bottom - list.bottom).max(0.0);
-    let scroll = app.ui.commit_view_scroll.clamp(0.0, max_scroll);
-    let visible = visible_rows_with_height(
-        rows_top,
-        list.top + scroll,
-        list.bottom + scroll,
-        rows.len(),
-        CHANGE_ROW_H,
-    );
-    let guides = TreeGuides::new(list, scroll, rect.left + 14.0, TREE_INDENT);
-    // Pinned rows are outside the scrolling clip, in viewport coordinates.
-    let pinned_guides = TreeGuides::new(list, 0.0, rect.left + 14.0, TREE_INDENT);
-    let mut content: Vec<Element> = Vec::new();
-    let mut hover_targets = Vec::new();
-    for index in visible.clone() {
-        let row_y = rows_top + index as f32 * CHANGE_ROW_H;
-        let row_rect = UiRect::new(rect.left, row_y, rect.right, row_y + CHANGE_ROW_H);
-        let hover = match &rows[index] {
+    list: UiRect,
+    scroll: f32,
+    rows_top: f32,
+    rows: &'a [OwnedChangeRow],
+    kinds: std::collections::HashMap<PathBuf, ChangeKind>,
+    view: &'a crate::ui::git::commands::CommitChangesView,
+    app: &'a GitPanelState,
+    state: &'a Binding,
+    store: &'a Snapshot,
+}
+
+impl CommitListCx<'_> {
+    fn draw_rows(&self, out: &mut CommitListOut) {
+        let visible = visible_rows_with_height(
+            self.rows_top,
+            self.list.top + self.scroll,
+            self.list.bottom + self.scroll,
+            self.rows.len(),
+            CHANGE_ROW_H,
+        );
+        for index in visible.clone() {
+            let row_y = self.rows_top + index as f32 * CHANGE_ROW_H;
+            let row_rect =
+                UiRect::new(self.rect.left, row_y, self.rect.right, row_y + CHANGE_ROW_H);
+            self.draw_row(&self.rows[index], row_rect, out);
+        }
+        if self.app.ui.tree_view {
+            TreeGuides::new(self.list, self.scroll, self.rect.left + 14.0, TREE_INDENT).append(
+                &mut out.content,
+                visible.clone().map(|index| {
+                    (
+                        self.rows_top + index as f32 * CHANGE_ROW_H,
+                        self.rows[index].depth(),
+                    )
+                }),
+                self.rows_top + visible.end as f32 * CHANGE_ROW_H,
+            );
+            self.pin_folders(out);
+        }
+    }
+
+    fn draw_row(&self, row: &OwnedChangeRow, row_rect: UiRect, out: &mut CommitListOut) {
+        let hover = match row {
             OwnedChangeRow::Folder { path, .. } => GitHover::Folder(COMMIT_CHANGES, path.clone()),
             OwnedChangeRow::File { path, .. } => {
-                GitHover::CommitFile(view.revision.clone(), path.clone())
+                GitHover::CommitFile(self.view.revision.clone(), path.clone())
             }
         };
-        let hovered = app.ui.hover.as_ref() == Some(&hover);
-        hover_targets.push((
+        let hovered = self.app.ui.hover.as_ref() == Some(&hover);
+        out.hover_targets.push((
             UiRect::new(
                 row_rect.left,
-                row_rect.top - scroll,
+                row_rect.top - self.scroll,
                 row_rect.right,
-                row_rect.bottom - scroll,
+                row_rect.bottom - self.scroll,
             ),
             hover,
         ));
-        match &rows[index] {
+        out.content.push(match row {
             OwnedChangeRow::Folder {
                 path,
                 label,
                 depth,
                 expanded,
                 files,
-            } => content.push(folder_row(
+            } => folder_row(
                 row_rect,
                 COMMIT_CHANGES,
                 STAGED,
@@ -3109,51 +3337,51 @@ fn render_commit_changes(
                 files.clone(),
                 hovered,
                 false,
-                &state,
-                &store,
-            )),
-            OwnedChangeRow::File { path, depth } => content.push(commit_file_row(
+                self.state,
+                self.store,
+            ),
+            OwnedChangeRow::File { path, depth } => commit_file_row(
                 row_rect,
                 path.clone(),
                 *depth,
-                kinds.get(path).copied().unwrap_or(ChangeKind::Modified),
+                self.kinds
+                    .get(path)
+                    .copied()
+                    .unwrap_or(ChangeKind::Modified),
                 hovered,
-                &view,
-                &state,
-            )),
-        }
+                self.view,
+                self.state,
+            ),
+        });
     }
-    if app.ui.tree_view {
-        guides.append(
-            &mut content,
-            visible
-                .clone()
-                .map(|index| (rows_top + index as f32 * CHANGE_ROW_H, rows[index].depth())),
-            rows_top + visible.end as f32 * CHANGE_ROW_H,
-        );
-    }
-    let mut sticky = Vec::new();
-    if app.ui.tree_view {
-        for (index, top) in sticky_folders(&rows, rows_top, list.top, scroll) {
+
+    /// Folders scrolled past the top stay pinned there.
+    fn pin_folders(&self, out: &mut CommitListOut) {
+        // Pinned rows are outside the scrolling clip, in viewport coordinates.
+        let pinned_guides = TreeGuides::new(self.list, 0.0, self.rect.left + 14.0, TREE_INDENT);
+        let mut pinned = 0;
+        for (index, top) in sticky_folders(self.rows, self.rows_top, self.list.top, self.scroll) {
             let OwnedChangeRow::Folder {
                 path,
                 label,
                 depth,
                 expanded,
                 files,
-            } = &rows[index]
+            } = &self.rows[index]
             else {
                 continue;
             };
-            let row_rect = UiRect::new(rect.left, top, rect.right, top + CHANGE_ROW_H);
+            let row_rect = UiRect::new(self.rect.left, top, self.rect.right, top + CHANGE_ROW_H);
             let hover = GitHover::Folder(COMMIT_CHANGES, path.clone());
-            let hovered = app.ui.hover.as_ref() == Some(&hover);
+            let hovered = self.app.ui.hover.as_ref() == Some(&hover);
             // Match the pinned layers below: parents paint last, above their children.
-            hover_targets.insert(hover_targets.len() - sticky.len(), (row_rect, hover));
-            sticky.insert(
+            out.hover_targets
+                .insert(out.hover_targets.len() - pinned, (row_rect, hover));
+            pinned += 1;
+            out.sticky.insert(
                 0,
                 pinned_guides.pinned(
-                    panel(row_rect, VisualStyle::filled(c.sidebar)).child(folder_row(
+                    panel(row_rect, VisualStyle::filled(theme::c().sidebar)).child(folder_row(
                         row_rect,
                         COMMIT_CHANGES,
                         STAGED,
@@ -3164,8 +3392,8 @@ fn render_commit_changes(
                         files.clone(),
                         hovered,
                         true,
-                        &state,
-                        &store,
+                        self.state,
+                        self.store,
                     )),
                     row_rect,
                     *depth,
@@ -3173,46 +3401,15 @@ fn render_commit_changes(
             );
         }
     }
-    let hover_state = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
-        if let UiEventPayload::PointerMove { pointer } = payload {
-            let region = list
-                .contains(pointer.point)
-                .then_some(ScrollRegion::CommitChanges);
-            let next = if list.contains(pointer.point) {
-                hover_targets
-                    .iter()
-                    .rev()
-                    .find(|(rect, _)| rect.contains(pointer.point))
-                    .map(|(_, hover)| hover.clone())
-            } else {
-                None
-            };
-            hover_state.try_update(|app| {
-                let changed = app.ui.hover != next || app.ui.scroll_hover != region;
-                if app.ui.hover != next {
-                    app.ui.clear_hover_cards();
-                }
-                app.ui.hover = next;
-                app.ui.scroll_hover = region;
-                changed
-            });
-        }
-    });
-    root = root.child(scroll_region(
-        list,
-        content,
-        content_bottom,
-        scroll,
-        max_scroll,
-        state.clone(),
-        ScrollRegion::CommitChanges,
-    ));
-    for element in sticky {
-        root = root.child(element);
-    }
-    // The commit, its subject once known, and the repository when it is not
-    // the one the panel otherwise follows.
+}
+
+/// The commit, its subject once known, and the repository when it is not the
+/// one the panel otherwise follows.
+fn commit_changes_title(
+    app: &GitPanelState,
+    git: &crate::features::git::GitStoreSnapshot,
+    view: &crate::ui::git::commands::CommitChangesView,
+) -> String {
     let mut title = crate::features::git::diff_document::short_oid(&view.revision).to_owned();
     if let Some(Ok(details)) = app.model.commit_detail(&view.revision)
         && let Some(subject) = details.message.lines().next()
@@ -3228,64 +3425,163 @@ fn render_commit_changes(
         title.push_str("  ·  ");
         title.push_str(&name.to_string_lossy());
     }
+    title
+}
+
+/// The title strip of the commit's file list, with its group toggle.
+fn commit_changes_header(
+    header_rect: UiRect,
+    title: String,
+    grouped: bool,
+    state: &Binding,
+) -> [Element; 2] {
+    let c = theme::c();
     let toggle = UiRect::new(
         header_rect.right - 30.0,
         header_rect.top + 1.0,
         header_rect.right - 6.0,
         header_rect.bottom - 1.0,
     );
-    let grouped = app.ui.tree_view;
-    let group_state = state.clone();
-    root = root
+    let strip = panel(header_rect, VisualStyle::filled(c.sidebar))
+        .key("git-commit-changes-header")
+        .semantics(Semantics::new(SemanticRole::Group).name("Commit changes"))
         .child(
-            panel(header_rect, VisualStyle::filled(c.sidebar))
-                .key("git-commit-changes-header")
-                .semantics(Semantics::new(SemanticRole::Group).name("Commit changes"))
-                .child(
-                    clip(
-                        UiRect::new(
-                            header_rect.left + 12.0,
-                            header_rect.top,
-                            toggle.left - 6.0,
-                            header_rect.bottom,
-                        ),
-                        0.0,
-                        0.0,
-                    )
-                    .child(text(
-                        UiRect::new(
-                            header_rect.left + 12.0,
-                            header_rect.top,
-                            header_rect.left + 4000.0,
-                            header_rect.bottom,
-                        ),
-                        title,
-                        theme::sans(c.text_soft, 12.0),
-                    )),
+            clip(
+                UiRect::new(
+                    header_rect.left + 12.0,
+                    header_rect.top,
+                    toggle.left - 6.0,
+                    header_rect.bottom,
                 ),
-        )
-        .child(
-            panel(toggle, VisualStyle::default().radius(4.0))
-                .key("git-group-by-folder")
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name(if grouped {
-                    "View as List"
-                } else {
-                    "Group by Folder"
-                }))
-                .on_click(move || group_state.update(|app| app.ui.tree_view = !app.ui.tree_view))
-                .child(crate::ui::drawer::drawer_icon(
-                    "git-group-icon",
-                    if grouped { "list-flat" } else { "list-tree" },
-                    theme::icon_rect(toggle),
-                    c.text_muted,
-                )),
+                0.0,
+                0.0,
+            )
+            .child(text(
+                UiRect::new(
+                    header_rect.left + 12.0,
+                    header_rect.top,
+                    header_rect.left + 4000.0,
+                    header_rect.bottom,
+                ),
+                title,
+                theme::sans(c.text_soft, 12.0),
+            )),
         );
+    [strip, group_toggle(toggle, grouped, state)]
+}
+
+/// Hover follows the pointer over the rows, last drawn first.
+fn track_commit_hover(
+    root: Element,
+    state: Binding,
+    list: UiRect,
+    hover_targets: Vec<(UiRect, GitHover)>,
+) -> Element {
+    root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
+        let UiEventPayload::PointerMove { pointer } = payload else {
+            return;
+        };
+        let inside = list.contains(pointer.point);
+        let region = inside.then_some(ScrollRegion::CommitChanges);
+        let next = if inside {
+            hover_targets
+                .iter()
+                .rev()
+                .find(|(rect, _)| rect.contains(pointer.point))
+                .map(|(_, hover)| hover.clone())
+        } else {
+            None
+        };
+        state.try_update(|app| {
+            let changed = app.ui.hover != next || app.ui.scroll_hover != region;
+            if app.ui.hover != next {
+                app.ui.clear_hover_cards();
+            }
+            app.ui.hover = next;
+            app.ui.scroll_hover = region;
+            changed
+        });
+    })
+}
+
+/// The left panel while a commit's diff is on screen: that commit's files, to
+/// browse only. There are no checkboxes, commit box or discard here; a click
+/// scrolls the diff to the file.
+fn render_commit_changes(
+    rect: UiRect,
+    state: Binding,
+    store: Snapshot,
+    view: crate::ui::git::commands::CommitChangesView,
+    resizing: bool,
+) -> Element {
+    let app = state.get();
+    let git = store.get();
+    let header_rect = UiRect::new(
+        rect.left,
+        (rect.top + HEADER_TOP_PAD).min(rect.bottom),
+        rect.right,
+        (rect.top + HEADER_TOP_PAD + SECTION_H).min(rect.bottom),
+    );
+    let list = UiRect::new(rect.left, header_rect.bottom, rect.right, rect.bottom);
+    let files = view
+        .files
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect::<Vec<_>>();
+    let rows = section_rows(&files, &app, COMMIT_CHANGES);
+    let rows_top = list.top + LIST_TOP_PAD;
+    let content_bottom = rows_top + rows.len() as f32 * CHANGE_ROW_H + 10.0;
+    let max_scroll = (content_bottom - list.bottom).max(0.0);
+    let scroll = app.ui.commit_view_scroll.clamp(0.0, max_scroll);
+    let cx = CommitListCx {
+        rect,
+        list,
+        scroll,
+        rows_top,
+        rows: &rows,
+        kinds: view
+            .files
+            .iter()
+            .map(|(path, kind)| (path.clone(), *kind))
+            .collect(),
+        view: &view,
+        app: &app,
+        state: &state,
+        store: &store,
+    };
+    let mut out = CommitListOut::default();
+    cx.draw_rows(&mut out);
+    let CommitListOut {
+        content,
+        sticky,
+        hover_targets,
+    } = out;
+    let mut root = track_commit_hover(
+        panel(rect, VisualStyle::filled(theme::c().sidebar)),
+        state.clone(),
+        list,
+        hover_targets,
+    )
+    .child(scroll_region(
+        list,
+        content,
+        content_bottom,
+        scroll,
+        max_scroll,
+        state.clone(),
+        ScrollRegion::CommitChanges,
+    ));
+    for element in sticky {
+        root = root.child(element);
+    }
+    let title = commit_changes_title(&app, &git, &view);
+    for element in commit_changes_header(header_rect, title, app.ui.tree_view, &state) {
+        root = root.child(element);
+    }
     root.child(git_resize_handle(rect, state, resizing))
 }
 
-/// A file of the commit shown in the left panel.
+// A file of the commit shown in the left panel.
 fn commit_file_row(
     rect: UiRect,
     path: PathBuf,
