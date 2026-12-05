@@ -1199,12 +1199,14 @@ mod tests {
                         r.into(),
                         state.clone(),
                         view_map.clone(),
-                        editor_focus.clone(),
-                        focus.clone(),
-                        id.clone(),
-                        tabs.clone(),
-                        application.clone(),
-                        true,
+                        crate::app::terminal_view::Seat {
+                            editor_focus: editor_focus.clone(),
+                            terminal_focus: focus.clone(),
+                            terminal_id: id.clone(),
+                            terminal_tabs: tabs.clone(),
+                            application: application.clone(),
+                            cursor_blink_visible: true,
+                        },
                         region,
                     ));
                 } else {

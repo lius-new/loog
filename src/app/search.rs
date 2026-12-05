@@ -207,9 +207,11 @@ pub fn navigate_selected(
     };
     navigate(
         state,
-        application,
-        rect,
-        editor_focus,
+        Surface {
+            application,
+            rect,
+            editor_focus,
+        },
         file,
         index,
         permanent,
@@ -322,16 +324,26 @@ fn apply_opened(
     focused
 }
 
+/// The window a search result opens in: what the editor needs to take the caret.
+pub struct Surface {
+    pub application: ApplicationHandle,
+    pub rect: UiRect,
+    pub editor_focus: UiFocusHandle,
+}
+
 pub fn navigate(
     state: &AppContext,
-    application: ApplicationHandle,
-    rect: UiRect,
-    editor_focus: UiFocusHandle,
+    surface: Surface,
     file: Arc<FileMatches>,
     index: usize,
     permanent: bool,
     focus_editor: bool,
 ) {
+    let Surface {
+        application,
+        rect,
+        editor_focus,
+    } = surface;
     let app = state.get();
     if index >= file.matches.len() {
         return;
@@ -464,9 +476,11 @@ pub fn render(
             state.update(|app| clicks = app.editor.tree_click_count(&file.path, point.0, point.1));
             navigate(
                 &state,
-                application.clone(),
-                editor_rect,
-                editor_focus.clone(),
+                Surface {
+                    application: application.clone(),
+                    rect: editor_rect,
+                    editor_focus: editor_focus.clone(),
+                },
                 file,
                 index,
                 clicks > 1,

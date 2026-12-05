@@ -329,16 +329,18 @@ pub(crate) fn start_visible(
 pub(crate) fn save(tabs: &TerminalStore, visible: bool, height: f32) {
     let tabs = tabs.get();
     let _ = crate::app::workspace_session::save_terminal_state(
-        &tabs.shells(),
-        &tabs.saved_groups(),
-        &tabs.widths(),
-        &tabs.purposes(),
-        &tabs.titles(),
-        &tabs.directories(),
-        &tabs.resources(),
-        tabs.active_index(),
-        visible,
-        height,
+        crate::app::workspace_session::TerminalState {
+            tabs: &tabs.shells(),
+            groups: &tabs.saved_groups(),
+            widths: &tabs.widths(),
+            purposes: &tabs.purposes(),
+            titles: &tabs.titles(),
+            directories: &tabs.directories(),
+            resources: &tabs.resources(),
+            active: tabs.active_index(),
+            show: visible,
+            height,
+        },
     );
 }
 pub(crate) fn install_save(cx: &mut RenderCx<'_, '_>, tabs: &TerminalStore, app: &AppState) {

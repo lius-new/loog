@@ -223,29 +223,32 @@ fn start_layout_writer(
     sender
 }
 
-pub fn save_terminal_state(
-    terminal_tabs: &[ShellKind],
-    terminal_groups: &[usize],
-    terminal_widths: &[f32],
-    terminal_purposes: &[Option<String>],
-    terminal_titles: &[Option<String>],
-    terminal_directories: &[Option<PathBuf>],
-    terminal_resources: &[Option<crate::features::terminal::model::ProvidedTerminal>],
-    active_terminal: Option<usize>,
-    show_terminal: bool,
-    terminal_height: f32,
-) -> io::Result<()> {
+/// The terminal tabs and panel as they are stored in the session.
+pub struct TerminalState<'a> {
+    pub tabs: &'a [ShellKind],
+    pub groups: &'a [usize],
+    pub widths: &'a [f32],
+    pub purposes: &'a [Option<String>],
+    pub titles: &'a [Option<String>],
+    pub directories: &'a [Option<PathBuf>],
+    pub resources: &'a [Option<crate::features::terminal::model::ProvidedTerminal>],
+    pub active: Option<usize>,
+    pub show: bool,
+    pub height: f32,
+}
+
+pub fn save_terminal_state(state: TerminalState<'_>) -> io::Result<()> {
     update(|session| {
-        session.terminal_tabs = terminal_tabs.to_vec();
-        session.terminal_groups = terminal_groups.to_vec();
-        session.terminal_widths = terminal_widths.to_vec();
-        session.terminal_purposes = terminal_purposes.to_vec();
-        session.terminal_titles = terminal_titles.to_vec();
-        session.terminal_directories = terminal_directories.to_vec();
-        session.terminal_resources = terminal_resources.to_vec();
-        session.active_terminal = active_terminal;
-        session.show_terminal = show_terminal;
-        session.terminal_height = Some(terminal_height);
+        session.terminal_tabs = state.tabs.to_vec();
+        session.terminal_groups = state.groups.to_vec();
+        session.terminal_widths = state.widths.to_vec();
+        session.terminal_purposes = state.purposes.to_vec();
+        session.terminal_titles = state.titles.to_vec();
+        session.terminal_directories = state.directories.to_vec();
+        session.terminal_resources = state.resources.to_vec();
+        session.active_terminal = state.active;
+        session.show_terminal = state.show;
+        session.terminal_height = Some(state.height);
     })
 }
 

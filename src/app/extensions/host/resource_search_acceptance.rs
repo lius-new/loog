@@ -119,9 +119,11 @@ pub(super) fn run(ui: &SavingUi, host: &ExtensionHost, root: &loog_workspace_api
     );
     crate::app::search::navigate(
         &ui.state,
-        ui.tasks.application(),
-        lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
-        focus(),
+        crate::app::search::Surface {
+            application: ui.tasks.application(),
+            rect: lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
+            editor_focus: focus(),
+        },
         file.clone(),
         0,
         false,
@@ -176,9 +178,11 @@ pub(super) fn run(ui: &SavingUi, host: &ExtensionHost, root: &loog_workspace_api
     );
     crate::app::search::navigate(
         &ui.state,
-        ui.tasks.application(),
-        lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
-        focus(),
+        crate::app::search::Surface {
+            application: ui.tasks.application(),
+            rect: lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
+            editor_focus: focus(),
+        },
         results.files[0].clone(),
         0,
         true,
@@ -200,9 +204,11 @@ pub(super) fn run(ui: &SavingUi, host: &ExtensionHost, root: &loog_workspace_api
         .clone();
     crate::app::search::navigate(
         &ui.state,
-        ui.tasks.application(),
-        lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
-        focus(),
+        crate::app::search::Surface {
+            application: ui.tasks.application(),
+            rect: lgui::prelude::UiRect::new(0.0, 0.0, 600.0, 400.0),
+            editor_focus: focus(),
+        },
         encoded.clone(),
         0,
         true,

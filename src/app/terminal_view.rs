@@ -345,18 +345,31 @@ fn run_input(state: &AppContext, tabs: &TerminalStore, command: Command) -> Outc
     result
 }
 
+/// What a terminal view is drawn with: its focus handles and ids, the tab store and the window.
+pub(crate) struct Seat {
+    pub editor_focus: UiFocusHandle,
+    pub terminal_focus: UiFocusHandle,
+    pub terminal_id: UiId,
+    pub terminal_tabs: TerminalStore,
+    pub application: Arc<ApplicationHandle>,
+    pub cursor_blink_visible: bool,
+}
+
 pub(crate) fn render(
     rect: UiRect,
     state: AppContext,
-    editor_focus: UiFocusHandle,
-    terminal_focus: UiFocusHandle,
-    terminal_id: UiId,
+    seat: Seat,
     controller: TerminalHandle,
-    terminal_tabs: TerminalStore,
-    application: Arc<ApplicationHandle>,
-    cursor_blink_visible: bool,
     max_height: f32,
 ) -> Element {
+    let Seat {
+        editor_focus,
+        terminal_focus,
+        terminal_id,
+        terminal_tabs,
+        application,
+        cursor_blink_visible,
+    } = seat;
     let map = super::layout_map::MapStore::default();
     let map = super::layout_map::binding(&state, &map, &terminal_tabs);
     let (state, tabs, request) = binding(&state, &terminal_tabs, &application);
@@ -379,14 +392,17 @@ pub(crate) fn render_region(
     rect: UiRect,
     state: AppContext,
     map: super::layout_map::MapStore,
-    editor_focus: UiFocusHandle,
-    terminal_focus: UiFocusHandle,
-    terminal_id: UiId,
-    terminal_tabs: TerminalStore,
-    application: Arc<ApplicationHandle>,
-    cursor_blink_visible: bool,
+    seat: Seat,
     region: crate::domain::application_layout::RegionId,
 ) -> Element {
+    let Seat {
+        editor_focus,
+        terminal_focus,
+        terminal_id,
+        terminal_tabs,
+        application,
+        cursor_blink_visible,
+    } = seat;
     let app = state.get();
     let (ids, active) = app
         .layout
@@ -498,17 +514,30 @@ pub(crate) fn session_rects(
     )
 }
 #[cfg(test)]
+pub(crate) struct TabsHost {
+    pub tabs: TerminalStore,
+    pub state: AppContext,
+    pub map: super::layout_map::MapStore,
+    pub terminal_focus: UiFocusHandle,
+    pub editor_focus: UiFocusHandle,
+    pub application: Arc<ApplicationHandle>,
+}
+
+#[cfg(test)]
 pub(crate) fn render_terminal_tabs(
     rect: UiRect,
     values: &[crate::app::terminal_binding::TerminalTab],
     active: u64,
-    tabs: TerminalStore,
-    state: AppContext,
-    map: super::layout_map::MapStore,
-    terminal_focus: UiFocusHandle,
-    editor_focus: UiFocusHandle,
-    application: Arc<ApplicationHandle>,
+    host: TabsHost,
 ) -> Element {
+    let TabsHost {
+        tabs,
+        state,
+        map,
+        terminal_focus,
+        editor_focus,
+        application,
+    } = host;
     let values = values
         .iter()
         .cloned()

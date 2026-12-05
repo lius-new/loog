@@ -436,12 +436,14 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
                 dock,
                 state,
                 crate::app::layout_map::MapStore::default(),
-                editor_focus,
-                focus,
-                UiId::new("bottom-test-terminal"),
-                tabs,
-                application.clone(),
-                true,
+                crate::app::terminal_view::Seat {
+                    editor_focus,
+                    terminal_focus: focus,
+                    terminal_id: UiId::new("bottom-test-terminal"),
+                    terminal_tabs: tabs,
+                    application: application.clone(),
+                    cursor_blink_visible: true,
+                },
                 region.unwrap(),
             )
         });

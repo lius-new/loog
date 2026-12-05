@@ -255,12 +255,14 @@ pub(super) fn terminal_regions(
             (*rect).into(),
             state.clone(),
             layout_map_store.clone(),
-            editor_focus.clone(),
-            terminal_focus.clone(),
-            terminal_id.clone(),
-            terminal_tabs.clone(),
-            application.clone(),
-            terminal_cursor_visible,
+            terminal::Seat {
+                editor_focus: editor_focus.clone(),
+                terminal_focus: terminal_focus.clone(),
+                terminal_id: terminal_id.clone(),
+                terminal_tabs: terminal_tabs.clone(),
+                application: application.clone(),
+                cursor_blink_visible: terminal_cursor_visible,
+            },
             *region,
         ));
     }

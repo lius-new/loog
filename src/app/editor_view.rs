@@ -878,7 +878,13 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
             {
                 app.editor.language.close_popups();
             }
-            editor::pointer_down(app, pane, document, rect, code_left, metrics, point, button);
+            let press = editor::Press {
+                pane,
+                id: document,
+                point,
+                button,
+            };
+            editor::pointer_down(app, rect, code_left, metrics, press);
         }
         Event::PointerDrag(point) => {
             if let Some(drag) = app.editor.drag.as_mut() {

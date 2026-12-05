@@ -60,21 +60,26 @@ pub(super) fn run(
         .flat_map(|f| &f.matches)
         .map(|m| m.preview.len() + 96)
         .sum();
+    let query = Query {
+        state: &request.state,
+        spec,
+        matcher: &matcher,
+        buffers: &request.buffers,
+        cancel,
+    };
     for root in request.roots {
         if results.limit_hit || cancel.load(Ordering::Relaxed) {
             break;
         }
         let mut accumulated = Results::default();
         let outcome = scan(
-            &request.state,
+            &query,
             &root,
-            spec,
-            &matcher,
-            &request.buffers,
-            cancel,
-            &mut accumulated,
-            &mut seen,
-            &mut bytes,
+            Tally {
+                results: &mut accumulated,
+                seen: &mut seen,
+                bytes: &mut bytes,
+            },
             results.matches,
             |partial| {
                 let mut combined = results.clone();
@@ -323,19 +328,41 @@ fn search_options(
     }
 }
 
+/// What a content search reads: the same for every root.
+struct Query<'a> {
+    state: &'a AppContext,
+    spec: &'a SearchSpec,
+    matcher: &'a Matcher,
+    buffers: &'a HashMap<ResourceRef, Arc<String>>,
+    cancel: &'a AtomicBool,
+}
+
+/// What one root's scan adds to: the results, the files seen and the bytes kept.
+struct Tally<'a> {
+    results: &'a mut Results,
+    seen: &'a mut HashSet<ResourceRef>,
+    bytes: &'a mut usize,
+}
+
 fn scan(
-    state: &AppContext,
+    query: &Query<'_>,
     root: &PresentedRoot,
-    spec: &SearchSpec,
-    matcher: &Matcher,
-    buffers: &HashMap<ResourceRef, Arc<String>>,
-    cancel: &AtomicBool,
-    results: &mut Results,
-    seen: &mut HashSet<ResourceRef>,
-    bytes: &mut usize,
+    tally: Tally<'_>,
     prior_matches: usize,
     mut publish: impl FnMut(Results),
 ) -> Result<(), String> {
+    let Query {
+        state,
+        spec,
+        matcher,
+        buffers,
+        cancel,
+    } = *query;
+    let Tally {
+        results,
+        seen,
+        bytes,
+    } = tally;
     if !root.capabilities.contains(&Capability::Search) {
         return Err("Content search is not supported by this provider".into());
     }
@@ -534,9 +561,11 @@ pub(super) fn navigate(
             rect,
             focus,
             navigation,
-            Some(stamp),
-            text,
-            None,
+            Located {
+                stamp: Some(stamp),
+                text,
+                prepared: None,
+            },
         );
     } else {
         let guard = navigation.clone();
@@ -554,9 +583,11 @@ pub(super) fn navigate(
                         rect,
                         focus,
                         navigation,
-                        None,
-                        prepared.text_snapshot(),
-                        Some(prepared),
+                        Located {
+                            stamp: None,
+                            text: prepared.text_snapshot(),
+                            prepared: Some(prepared),
+                        },
                     ),
                     Err(error) => app.show_error(format!("Could not open search result: {error}")),
                 }),
@@ -565,16 +596,26 @@ pub(super) fn navigate(
     }
 }
 
+/// The text a search result is located in, and the document state it was read from.
+struct Located {
+    stamp: Option<crate::domain::document::DocumentStamp>,
+    text: Arc<String>,
+    prepared: Option<crate::domain::workspace::PreparedTextFile>,
+}
+
 fn locate(
     state: AppContext,
     application: lgui::ApplicationHandle,
     rect: lgui::prelude::UiRect,
     focus: lgui::core::UiFocusHandle,
     navigation: Navigation,
-    stamp: Option<crate::domain::document::DocumentStamp>,
-    text: Arc<String>,
-    prepared: Option<crate::domain::workspace::PreparedTextFile>,
+    located: Located,
 ) {
+    let Located {
+        stamp,
+        text,
+        prepared,
+    } = located;
     let context = state.clone();
     let failed = application.clone();
     let spawned = std::thread::Builder::new()

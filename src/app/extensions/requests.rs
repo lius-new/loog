@@ -1,6 +1,13 @@
 //! Language and provider requests issued to the extensions.
 use super::*;
 
+/// What a language request adds to the question a provider is asked.
+#[derive(Default)]
+struct Asked {
+    context: Option<loog_extension_host::ProviderContext>,
+    timeout_ms: Option<u64>,
+}
+
 impl ExtensionService {
     pub(super) fn source_for(&mut self, extension: &str, provider: &str) -> u64 {
         static SOURCES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -293,8 +300,10 @@ impl ExtensionService {
                 &provider,
                 kind,
                 target,
-                Some(language::context(ask, &text)),
-                Some(ask_timeout_ms(ask)),
+                Asked {
+                    context: Some(language::context(ask, &text)),
+                    timeout_ms: Some(ask_timeout_ms(ask)),
+                },
                 effects,
             );
             if self.provider_calls.contains_key(&request) {
@@ -419,7 +428,7 @@ impl ExtensionService {
         target: Target,
         effects: &mut Vec<Effect>,
     ) {
-        self.issue_context(owner, provider, kind, target, None, None, effects);
+        self.issue_context(owner, provider, kind, target, Asked::default(), effects);
     }
 
     /// Cancels the open requests this one replaces: the same kind of question
@@ -497,10 +506,13 @@ impl ExtensionService {
         provider: &str,
         kind: WireKind,
         target: Target,
-        context: Option<loog_extension_host::ProviderContext>,
-        timeout_ms: Option<u64>,
+        asked: Asked,
         effects: &mut Vec<Effect>,
     ) {
+        let Asked {
+            context,
+            timeout_ms,
+        } = asked;
         self.next_request += 1;
         self.next_token += 1;
         let (request, token) = (self.next_request, self.next_token);

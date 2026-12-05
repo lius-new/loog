@@ -661,16 +661,27 @@ fn open_context_menu(
     explorer.ui.menu_hover = None;
 }
 
+/// A pointer press in a pane's code area.
+pub(crate) struct Press {
+    pub pane: crate::domain::identity::PaneId,
+    pub id: crate::domain::identity::ViewId,
+    pub point: (f32, f32),
+    pub button: PointerButton,
+}
+
 pub(crate) fn pointer_down(
     app: &mut AppState,
-    pane: crate::domain::identity::PaneId,
-    id: crate::domain::identity::ViewId,
     rect: UiRect,
     code_left: f32,
     metrics: ScrollMetrics,
-    point: (f32, f32),
-    button: PointerButton,
+    press: Press,
 ) {
+    let Press {
+        pane,
+        id,
+        point,
+        button,
+    } = press;
     let point = lgui::core::Point::new(point.0, point.1);
 
     app.editor.caret_dragging = false;

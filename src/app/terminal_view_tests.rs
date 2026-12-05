@@ -4,7 +4,7 @@ mod tests {
     use crate::app::state::AppState;
     use crate::app::terminal_binding::TerminalTabs;
     use crate::app::terminal_runtime::TerminalDisplay;
-    use crate::app::terminal_view::{render, render_terminal_tabs, session_rects};
+    use crate::app::terminal_view::{Seat, TabsHost, render, render_terminal_tabs, session_rects};
     use crate::features::terminal::{ShellKind, TerminalRun};
     use crate::ui::terminal::keys::key_bytes;
     use crate::ui::terminal::view::*;
@@ -234,13 +234,15 @@ mod tests {
                         panel(viewport, VisualStyle::filled(theme::c().bg)).child(render(
                             terminal,
                             state,
-                            editor_focus,
-                            focus,
-                            id,
+                            Seat {
+                                editor_focus: editor_focus,
+                                terminal_focus: focus,
+                                terminal_id: id,
+                                terminal_tabs: tabs,
+                                application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                                cursor_blink_visible: true,
+                            },
                             controller,
-                            tabs,
-                            Arc::new(ApplicationHandle::new(|task| task(), || {})),
-                            true,
                             viewport.height(),
                         ))
                     });
@@ -348,12 +350,17 @@ mod tests {
                                 header,
                                 &snapshot.tabs(),
                                 snapshot.active_id().unwrap(),
-                                tabs,
-                                state,
-                                crate::app::layout_map::MapStore::default(),
-                                focus,
-                                editor_focus,
-                                Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                                TabsHost {
+                                    tabs,
+                                    state,
+                                    map: crate::app::layout_map::MapStore::default(),
+                                    terminal_focus: focus,
+                                    editor_focus,
+                                    application: Arc::new(ApplicationHandle::new(
+                                        |task| task(),
+                                        || {},
+                                    )),
+                                },
                             ),
                         )
                     });
@@ -473,13 +480,15 @@ mod tests {
             group(viewport).child(render(
                 viewport,
                 state,
-                editor_focus,
-                focus,
-                id,
+                Seat {
+                    editor_focus: editor_focus,
+                    terminal_focus: focus,
+                    terminal_id: id,
+                    terminal_tabs: tabs,
+                    application: Arc::new(ApplicationHandle::new(|task| task(), || {})),
+                    cursor_blink_visible: true,
+                },
                 controller,
-                tabs,
-                Arc::new(ApplicationHandle::new(|task| task(), || {})),
-                true,
                 viewport.height(),
             ))
         });
@@ -678,13 +687,15 @@ mod tests {
                 group(viewport).child(render(
                     terminal_rect,
                     state,
-                    editor_focus,
-                    focus,
-                    id,
+                    Seat {
+                        editor_focus: editor_focus,
+                        terminal_focus: focus,
+                        terminal_id: id,
+                        terminal_tabs: tabs.clone(),
+                        application: application,
+                        cursor_blink_visible: true,
+                    },
                     tabs.get().active().unwrap().controller,
-                    tabs,
-                    application,
-                    true,
                     260.0,
                 )),
                 binding,
@@ -1033,13 +1044,15 @@ mod tests {
                 .child(render(
                     UiRect::new(0.0, 0.0, 720.0, 260.0),
                     state,
-                    editor_focus,
-                    focus,
-                    id,
+                    Seat {
+                        editor_focus: editor_focus,
+                        terminal_focus: focus,
+                        terminal_id: id,
+                        terminal_tabs: tabs,
+                        application: application.clone(),
+                        cursor_blink_visible: true,
+                    },
                     controller,
-                    tabs,
-                    application.clone(),
-                    true,
                     260.0,
                 ))
         });
@@ -1359,12 +1372,14 @@ mod tests {
                     UiRect::new(0.0, 0.0, 600.0, 34.0),
                     &snapshot.tabs(),
                     active_id,
-                    tabs.clone(),
-                    state.clone(),
-                    crate::app::layout_map::MapStore::default(),
-                    terminal_focus.clone(),
-                    editor_focus.clone(),
-                    application.clone(),
+                    TabsHost {
+                        tabs: tabs.clone(),
+                        state: state.clone(),
+                        map: crate::app::layout_map::MapStore::default(),
+                        terminal_focus: terminal_focus.clone(),
+                        editor_focus: editor_focus.clone(),
+                        application: application.clone(),
+                    },
                 ));
             }
             if state.get().terminal.ui.terminal_tab_context_menu.is_some() {
@@ -1723,13 +1738,15 @@ mod tests {
                 .child(render(
                     viewport,
                     state.clone(),
-                    editor_focus.clone(),
-                    focus.clone(),
-                    id,
+                    Seat {
+                        editor_focus: editor_focus.clone(),
+                        terminal_focus: focus.clone(),
+                        terminal_id: id,
+                        terminal_tabs: tabs.clone(),
+                        application: view_application.clone(),
+                        cursor_blink_visible: true,
+                    },
                     controller,
-                    tabs.clone(),
-                    view_application.clone(),
-                    true,
                     viewport.height(),
                 ))
                 .child(crate::app::terminal_view::menu(
@@ -2022,12 +2039,14 @@ mod tests {
                 UiRect::new(0.0, 200.0, 700.0, 400.0),
                 state,
                 crate::app::layout_map::MapStore::default(),
-                editor_focus,
-                focus,
-                id,
-                tabs,
-                application.clone(),
-                true,
+                crate::app::terminal_view::Seat {
+                    editor_focus,
+                    terminal_focus: focus,
+                    terminal_id: id,
+                    terminal_tabs: tabs,
+                    application: application.clone(),
+                    cursor_blink_visible: true,
+                },
                 region,
             ))
         });
@@ -2139,13 +2158,15 @@ mod tests {
             group(viewport).child(render(
                 viewport,
                 state,
-                editor_focus,
-                focus,
-                id,
+                Seat {
+                    editor_focus: editor_focus,
+                    terminal_focus: focus,
+                    terminal_id: id,
+                    terminal_tabs: tabs,
+                    application: application.clone(),
+                    cursor_blink_visible: true,
+                },
                 controller,
-                tabs,
-                application.clone(),
-                true,
                 viewport.height(),
             ))
         });
@@ -2301,13 +2322,15 @@ mod tests {
                 .child(render(
                     viewport,
                     state.clone(),
-                    editor_focus.clone(),
-                    focus.clone(),
-                    id,
+                    Seat {
+                        editor_focus: editor_focus.clone(),
+                        terminal_focus: focus.clone(),
+                        terminal_id: id,
+                        terminal_tabs: tabs.clone(),
+                        application: application.clone(),
+                        cursor_blink_visible: true,
+                    },
                     controller,
-                    tabs.clone(),
-                    application.clone(),
-                    true,
                     viewport.height(),
                 ))
                 .child(crate::app::terminal_view::menu(

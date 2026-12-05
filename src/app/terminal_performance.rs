@@ -55,13 +55,15 @@ fn make_view(n: usize) -> AppView {
         crate::app::terminal_view::render(
             cx.viewport(),
             state,
-            editor_focus,
-            focus,
-            id,
+            crate::app::terminal_view::Seat {
+                editor_focus,
+                terminal_focus: focus,
+                terminal_id: id,
+                terminal_tabs: tabs,
+                application: Arc::new(lgui::ApplicationHandle::new(|task| task(), || {})),
+                cursor_blink_visible: true,
+            },
             controller,
-            tabs,
-            Arc::new(lgui::ApplicationHandle::new(|task| task(), || {})),
-            true,
             720.0,
         )
     })
