@@ -91,7 +91,7 @@ fn document_tab_width_changes_paint_geometry_hits_and_ime_columns_together() {
         );
         positions.push(x);
         assert_eq!(
-            cursor_offset_from_point(&buffer, rect, left, metrics, 0.0, 0.0, x + 0.01, 5.0),
+            cursor_offset_from_point(&buffer, rect, left, metrics, (0.0, 0.0), (x + 0.01, 5.0),),
             1
         );
         for column in [1, 2, 3, 4, 6] {
@@ -106,7 +106,7 @@ fn document_tab_width_changes_paint_geometry_hits_and_ime_columns_together() {
                 (0.0, metrics.viewport_w),
             );
             assert_eq!(
-                cursor_offset_from_point(&buffer, rect, left, metrics, 0.0, 0.0, x + 0.01, 5.0),
+                cursor_offset_from_point(&buffer, rect, left, metrics, (0.0, 0.0), (x + 0.01, 5.0),),
                 buffer.grapheme_floor(at)
             );
         }

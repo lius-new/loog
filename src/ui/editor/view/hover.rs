@@ -103,15 +103,17 @@ pub(super) fn hover_card(
             .collect();
         anchor.and_then(|anchor| {
             info_card_actions(
-                &found,
-                Some(&hover.docs),
+                CardContent {
+                    found: &found,
+                    docs: Some(&hover.docs),
+                    fixes: s.quickfix.as_ref(),
+                    name: Some(&hover.name),
+                    kind: hover.kind,
+                    server: Some(&hover.server),
+                },
                 anchor,
                 hover_area,
-                s.quickfix.as_ref(),
                 Some(state.clone()),
-                Some(&hover.name),
-                hover.kind,
-                Some(&hover.server),
                 Some(editor_focus.clone()),
             )
         })
@@ -119,15 +121,17 @@ pub(super) fn hover_card(
         card_anchor = Some(*anchor);
         let found: Vec<_> = s.diagnostics.iter().filter(|d| d.range == *range).collect();
         info_card_actions(
-            &found,
-            None,
+            CardContent {
+                found: &found,
+                docs: None,
+                fixes: s.quickfix.as_ref(),
+                name: None,
+                kind: None,
+                server: None,
+            },
             *anchor,
             hover_area,
-            s.quickfix.as_ref(),
             Some(state.clone()),
-            None,
-            None,
-            None,
             Some(editor_focus.clone()),
         )
     } else {

@@ -353,9 +353,11 @@ pub(super) fn file_body(
             super::super::diff_split::render(
                 visible,
                 document,
-                scroll_x,
-                local_y,
-                ratio,
+                crate::ui::diff_split::SplitScroll {
+                    scroll_x: scroll_x,
+                    scroll_y: local_y,
+                    ratio: ratio,
+                },
                 git_commands,
                 interaction,
                 item.body_top,
@@ -379,21 +381,34 @@ pub(super) fn file_body(
 
 /// Build only visible file sections; the existing inline/split renderers
 /// further limit each visible section to the rows inside the viewport.
-#[allow(clippy::too_many_arguments)]
+/// What the Changes view acts through: the state and git bindings, the editor focus and the split interaction.
+pub(super) struct ChangesHost<'a> {
+    pub state: &'a Binding,
+    pub git_commands: &'a GitBinding,
+    pub editor_focus: UiFocusHandle,
+    pub interaction: &'a SplitInteraction,
+}
+
 pub(super) fn render_changes(
     pane: PaneId,
     rect: UiRect,
     overview: &DiffDocument,
     layout: &ChangesLayout,
     split: bool,
-    scroll_x: f32,
-    scroll_y: f32,
-    ratio: f32,
-    state: &Binding,
-    git_commands: &GitBinding,
-    editor_focus: UiFocusHandle,
-    interaction: &SplitInteraction,
+    scroll: crate::ui::diff_split::SplitScroll,
+    host: ChangesHost<'_>,
 ) -> Element {
+    let crate::ui::diff_split::SplitScroll {
+        scroll_x,
+        scroll_y,
+        ratio,
+    } = scroll;
+    let ChangesHost {
+        state,
+        git_commands,
+        editor_focus,
+        interaction,
+    } = host;
     let sections = overview.sections.as_ref().unwrap();
     let ctx = Changes {
         pane,

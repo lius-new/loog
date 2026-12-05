@@ -16,12 +16,14 @@ pub(super) fn build_roots(
         build_tree(
             tree,
             entry,
-            &mut y,
             0,
             None,
-            &mut index,
-            &mut tree_els,
-            &mut std::collections::HashSet::new(),
+            Walk {
+                y: &mut y,
+                index: &mut index,
+                elements: &mut tree_els,
+                visited: &mut std::collections::HashSet::new(),
+            },
         );
     }
     (tree_els, index, y)
@@ -60,17 +62,27 @@ pub(super) fn register_row(
 
 /// One layout and interaction path for every data source. Only visible rows
 /// allocate UI elements; sticky metadata is retained up to the viewport end.
-#[allow(clippy::too_many_arguments)]
+/// What the walk over the tree fills in: the running row top, the index, the elements and the keys already seen.
+pub(super) struct Walk<'a> {
+    pub y: &'a mut f32,
+    pub index: &'a mut TreeIndex,
+    pub elements: &'a mut Vec<Element>,
+    pub visited: &'a mut std::collections::HashSet<String>,
+}
+
 pub(super) fn build_tree(
     tree: &TreeContext<'_>,
     entry: &Entry,
-    y: &mut f32,
     depth: usize,
     parent: Option<u32>,
-    index: &mut TreeIndex,
-    elements: &mut Vec<Element>,
-    visited: &mut std::collections::HashSet<String>,
+    walk: Walk<'_>,
 ) {
+    let Walk {
+        y,
+        index,
+        elements,
+        visited,
+    } = walk;
     if !visited.insert(entry.key.clone()) {
         return;
     }
@@ -129,13 +141,35 @@ pub(super) fn build_tree(
                             child.name.to_owned(),
                             child.is_dir,
                         );
-                        build_tree(tree, &child, y, depth + 1, parent, index, elements, visited);
+                        build_tree(
+                            tree,
+                            &child,
+                            depth + 1,
+                            parent,
+                            Walk {
+                                y: &mut *y,
+                                index: &mut *index,
+                                elements: &mut *elements,
+                                visited: &mut *visited,
+                            },
+                        );
                     }
                 }
             }
             None => {
                 for child in entry.children(tree.panel, depth) {
-                    build_tree(tree, &child, y, depth + 1, parent, index, elements, visited);
+                    build_tree(
+                        tree,
+                        &child,
+                        depth + 1,
+                        parent,
+                        Walk {
+                            y: &mut *y,
+                            index: &mut *index,
+                            elements: &mut *elements,
+                            visited: &mut *visited,
+                        },
+                    );
                 }
             }
         }

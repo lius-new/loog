@@ -54,38 +54,41 @@ pub(crate) fn info_card(
     area: UiRect,
 ) -> Option<(UiRect, Element)> {
     info_card_actions(
-        found, docs, anchor, area, None, None, None, None, None, None,
+        CardContent {
+            found,
+            docs,
+            fixes: None,
+            name: None,
+            kind: None,
+            server: None,
+        },
+        anchor,
+        area,
+        None,
+        None,
     )
 }
 
 /// `editor_focus` gets the keys back when a button of the card is used: the card
 /// is gone by then, and what a button opens types into the editor.
-#[allow(clippy::too_many_arguments)]
+/// What a hover card shows: the diagnostics, the documentation, the quick fixes and what the server said.
+pub(super) struct CardContent<'a> {
+    pub found: &'a [&'a Diagnostic],
+    pub docs: Option<&'a crate::ui::markdown::card::Document>,
+    pub fixes: Option<&'a crate::ui::editor_binding::QuickFixView>,
+    pub name: Option<&'a str>,
+    pub kind: Option<(&'static str, &'static str)>,
+    pub server: Option<&'a str>,
+}
+
 pub(super) fn info_card_actions(
-    found: &[&Diagnostic],
-    docs: Option<&crate::ui::markdown::card::Document>,
+    content: CardContent<'_>,
     anchor: UiRect,
     area: UiRect,
-    fixes: Option<&crate::ui::editor_binding::QuickFixView>,
     binding: Option<Binding>,
-    name: Option<&str>,
-    kind: Option<(&'static str, &'static str)>,
-    server: Option<&str>,
     editor_focus: Option<UiFocusHandle>,
 ) -> Option<(UiRect, Element)> {
-    CardPlan::new(
-        found,
-        docs,
-        anchor,
-        area,
-        fixes,
-        binding,
-        name,
-        kind,
-        server,
-        editor_focus,
-    )
-    .map(CardPlan::draw)
+    CardPlan::new(content, anchor, area, binding, editor_focus).map(CardPlan::draw)
 }
 
 pub(super) fn card_measure(s: &str) -> f32 {
@@ -307,19 +310,21 @@ pub(super) fn message_rows(
 }
 
 impl<'a> CardPlan<'a> {
-    #[allow(clippy::too_many_arguments)]
     fn new(
-        found: &[&'a Diagnostic],
-        docs: Option<&crate::ui::markdown::card::Document>,
+        content: CardContent<'a>,
         anchor: UiRect,
         area: UiRect,
-        fixes: Option<&'a crate::ui::editor_binding::QuickFixView>,
         binding: Option<Binding>,
-        name: Option<&'a str>,
-        kind: Option<(&'static str, &'static str)>,
-        server: Option<&'a str>,
         editor_focus: Option<UiFocusHandle>,
     ) -> Option<Self> {
+        let CardContent {
+            found,
+            docs,
+            fixes,
+            name,
+            kind,
+            server,
+        } = content;
         let server = server.filter(|server| !server.is_empty());
         let docs = docs.filter(|blocks| !blocks.is_empty());
         let name = name.filter(|name| !name.is_empty());

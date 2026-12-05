@@ -386,10 +386,8 @@ fn editor_viewport_benchmark() {
                 rect,
                 left,
                 metrics,
-                sx,
-                line as f32 * crate::ui::fonts::editor().line_h,
-                x - sx + 0.05,
-                crate::ui::fonts::editor().line_h / 2.0,
+                (sx, line as f32 * crate::ui::fonts::editor().line_h),
+                (x - sx + 0.05, crate::ui::fonts::editor().line_h / 2.0),
             );
             assert_eq!(
                 hit, offset,

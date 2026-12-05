@@ -108,10 +108,8 @@ fn multi_megabyte_single_line_windows_and_clicks_are_bounded() {
             rect,
             left,
             metrics,
-            sx,
-            0.0,
-            left + char_w * 4.0,
-            10.0,
+            (sx, 0.0),
+            (left + char_w * 4.0, 10.0),
         );
         assert_eq!(offset, column + 4);
     }
@@ -294,10 +292,8 @@ fn real_layout_keeps_scrolled_carets_hits_ime_and_selection_in_agreement() {
                 rect,
                 left,
                 metrics,
-                sx,
-                0.0,
-                x - sx + 0.05,
-                fonts::editor().line_h / 2.0,
+                (sx, 0.0),
+                (x - sx + 0.05, fonts::editor().line_h / 2.0),
             );
             assert_eq!(hit, offset);
         }
@@ -410,10 +406,8 @@ fn large_file_interaction_baseline() {
                     rect,
                     left,
                     metrics,
-                    sx,
-                    0.0,
-                    left + 20.0,
-                    10.0,
+                    (sx, 0.0),
+                    (left + 20.0, 10.0),
                 );
                 app.workspace
                     .active_editor_mut()

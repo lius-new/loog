@@ -365,10 +365,12 @@ impl<'a> Row<'a> {
                     crate::ui::editor::fold::Content::Placeholder(glyph),
                     state.clone(),
                     editor_focus.clone(),
-                    id,
-                    document.stamp,
-                    marker.start,
-                    marker.line,
+                    crate::ui::editor::fold::Fold {
+                        view: id,
+                        stamp: document.stamp,
+                        start: marker.start,
+                        line: marker.line,
+                    },
                 ));
             }
         }

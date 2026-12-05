@@ -186,19 +186,29 @@ fn chevron(rect: UiRect, collapsed: bool, column: Column, line: usize) -> Elemen
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The fold a control belongs to: its view and document state, and the lines it names and folds.
+pub struct Fold {
+    pub view: ViewId,
+    pub stamp: DocumentStamp,
+    pub start: usize,
+    // The fold's line names the control; `start` only says what a click folds.
+    pub line: usize,
+}
+
 pub fn button(
     rect: UiRect,
     label: String,
     content: Content,
     state: Binding,
     focus: UiFocusHandle,
-    view: ViewId,
-    stamp: DocumentStamp,
-    start: usize,
-    // The fold's line names the control; `start` only says what a click folds.
-    line: usize,
+    fold: Fold,
 ) -> Element {
+    let Fold {
+        view,
+        stamp,
+        start,
+        line,
+    } = fold;
     let (kind, control) = match content {
         Content::Chevron {
             collapsed,

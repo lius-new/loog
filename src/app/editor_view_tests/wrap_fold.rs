@@ -285,10 +285,8 @@ fn soft_wrap_keeps_paint_hits_navigation_selection_ime_and_resize_in_agreement()
                 rect,
                 left,
                 metrics,
-                0.0,
-                0.0,
-                x + 0.1,
-                y + 4.0
+                (0.0, 0.0),
+                (x + 0.1, y + 4.0),
             )
             .0,
             at

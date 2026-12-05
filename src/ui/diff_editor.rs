@@ -372,21 +372,27 @@ fn diff_content(mut root: Element, b: &Body<'_>) -> Element {
             document,
             overview,
             split,
-            scroll_x,
-            scroll_y,
-            ratio,
-            &state,
-            &git_commands,
-            editor_focus.clone(),
-            &interaction,
+            crate::ui::diff_split::SplitScroll {
+                scroll_x: scroll_x,
+                scroll_y: scroll_y,
+                ratio: ratio,
+            },
+            ChangesHost {
+                state: &state,
+                git_commands: &git_commands,
+                editor_focus: editor_focus.clone(),
+                interaction: &interaction,
+            },
         ))
     } else if split {
         root.child(super::diff_split::render(
             body_rect,
             document,
-            scroll_x,
-            scroll_y,
-            ratio,
+            crate::ui::diff_split::SplitScroll {
+                scroll_x: scroll_x,
+                scroll_y: scroll_y,
+                ratio: ratio,
+            },
             &git_commands,
             &interaction,
             0,

@@ -171,17 +171,14 @@ pub fn caret(
     );
     (x, y)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn hit(
     buffer: &TextBuffer,
     map: &DisplayMap,
     rect: UiRect,
     left: f32,
     metrics: view::ScrollMetrics,
-    sx: f32,
-    sy: f32,
-    x: f32,
-    y: f32,
+    (sx, sy): (f32, f32),
+    (x, y): (f32, f32),
 ) -> (usize, Assoc) {
     let _tabs = view::TabScope::new(buffer.options().tab_width);
     let row = point_row(map, rect, sy, y);

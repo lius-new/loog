@@ -1080,7 +1080,13 @@ fn hover_offset(
     let view = app.workspace.pane(pane)?.active()?;
     let map = super::editing::projection(app, view, rect);
     let (offset, _) = projected::hit(
-        &buffer, &map, rect, code_left, metrics, sx, sy, point.0, point.1,
+        &buffer,
+        &map,
+        rect,
+        code_left,
+        metrics,
+        (sx, sy),
+        (point.0, point.1),
     );
     let row = projected::point_row(&map, rect, sy, point.1);
     let end = map.row(&buffer, row).range.end;

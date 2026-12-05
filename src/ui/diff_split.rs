@@ -83,17 +83,27 @@ impl Columns {
 }
 
 /// File bodies only. The existing Changes renderer owns shared file headings.
-#[allow(clippy::too_many_arguments)]
+/// How far the split is scrolled and where its divider sits.
+#[derive(Clone, Copy)]
+pub(crate) struct SplitScroll {
+    pub scroll_x: f32,
+    pub scroll_y: f32,
+    pub ratio: f32,
+}
+
 pub(crate) fn render(
     rect: UiRect,
     document: &Arc<DiffDocument>,
-    scroll_x: f32,
-    scroll_y: f32,
-    ratio: f32,
+    scroll: SplitScroll,
     git: &GitBinding,
     interaction: &Interaction,
     document_top: usize,
 ) -> Element {
+    let SplitScroll {
+        scroll_x,
+        scroll_y,
+        ratio,
+    } = scroll;
     let document = document.clone();
     let git = git.clone();
     let interaction = interaction.clone();

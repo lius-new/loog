@@ -367,10 +367,8 @@ pub(crate) fn update_drag_selection(app: &mut AppState, rect: UiRect) {
             rect,
             left,
             metrics,
-            sx,
-            sy,
-            drag.point.0,
-            drag.point.1,
+            (sx, sy),
+            (drag.point.0, drag.point.1),
         );
         match drag.unit {
             SelectionUnit::Rectangle { row, column } => {
@@ -696,10 +694,8 @@ pub(crate) fn pointer_down(
             rect,
             code_left,
             metrics,
-            scroll_x,
-            scroll_y,
-            point.x,
-            point.y,
+            (scroll_x, scroll_y),
+            (point.x, point.y),
         )
     });
     if button == PointerButton::Left && app.editor.modifiers.alt() {

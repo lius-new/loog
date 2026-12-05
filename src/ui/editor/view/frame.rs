@@ -405,10 +405,12 @@ pub(super) fn gutter_controls(
             },
             state.clone(),
             editor_focus.clone(),
-            id,
-            document.stamp,
-            marker.start,
-            marker.line,
+            crate::ui::editor::fold::Fold {
+                view: id,
+                stamp: document.stamp,
+                start: marker.start,
+                line: marker.line,
+            },
         ));
     }
     if let Some(button) = change_peek_button(f, decorations, gutter_hover, &fold_column) {

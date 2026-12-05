@@ -54,16 +54,13 @@ pub(crate) fn fallback_hit_column(line: &str, x: f32) -> usize {
     chars
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn cursor_offset_from_point(
     buffer: &TextBuffer,
     rect: UiRect,
     code_left: f32,
     metrics: ScrollMetrics,
-    scroll_x: f32,
-    scroll_y: f32,
-    point_x: f32,
-    point_y: f32,
+    (scroll_x, scroll_y): (f32, f32),
+    (point_x, point_y): (f32, f32),
 ) -> usize {
     let _tabs = TabScope::new(buffer.options().tab_width);
     let line = line_index_from_point(point_y, rect.top, scroll_y, buffer.line_count());

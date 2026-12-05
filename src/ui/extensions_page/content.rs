@@ -612,9 +612,11 @@ fn aside_scroll(body: &Body<'_>, region: UiRect, x: f32) -> Element {
         UiRect::new(x, region.top, region.right, region.bottom),
         aside.y + 40.0,
         aside.items,
-        &body.state.ui.get().aside,
-        &body.state.ui,
-        |ui| &mut ui.aside,
+        super::scroll::ScrollHost {
+            current: &body.state.ui.get().aside,
+            access: &body.state.ui,
+            pick: |ui| &mut ui.aside,
+        },
         ROW_LINE,
     )
 }

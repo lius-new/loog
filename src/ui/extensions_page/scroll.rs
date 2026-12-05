@@ -14,18 +14,27 @@ pub(super) type Pick = fn(&mut ExtensionsUiState) -> &mut ScrollState;
 /// `items` (laid out down to `content_bottom`) scrolling inside `region`. `owner`
 /// names what is shown: the scroll starts over when it changes. `line` is how far a
 /// wheel notch of lines moves.
-#[allow(clippy::too_many_arguments)]
+/// Where a scrolling column keeps its offset: the current state, how to reach the shared state and which offset is its own.
+pub(super) struct ScrollHost<'a> {
+    pub current: &'a ScrollState,
+    pub access: &'a StateAccess<ExtensionsUiState>,
+    pub pick: Pick,
+}
+
 pub(super) fn view(
     key: String,
     owner: String,
     region: UiRect,
     content_bottom: f32,
     items: Vec<Element>,
-    current: &ScrollState,
-    access: &StateAccess<ExtensionsUiState>,
-    pick: Pick,
+    host: ScrollHost<'_>,
     line: f32,
 ) -> Element {
+    let ScrollHost {
+        current,
+        access,
+        pick,
+    } = host;
     let max_scroll = (content_bottom - region.bottom).max(0.0);
     let scroll = current.at(&owner).clamp(0.0, max_scroll);
 
