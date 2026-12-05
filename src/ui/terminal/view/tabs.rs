@@ -56,12 +56,14 @@ pub(crate) fn render_terminal_tabs(
         let strip = render_tab_strip(
             frame,
             floating,
-            terminal_tabs,
-            state,
-            map,
-            terminal_focus,
-            editor_focus,
-            application,
+            StripHost {
+                terminal_tabs,
+                state,
+                map,
+                terminal_focus,
+                editor_focus,
+                application,
+            },
         );
         group(UiRect::default())
             .child(strip.contents)
@@ -636,16 +638,29 @@ pub(super) fn natural_tab_widths(tabs: &[TerminalTab]) -> (f32, Vec<f32>) {
     (close_width, naturals)
 }
 
+/// What the tab strip acts through: the sessions, the state and layout bindings, both focus handles and the window.
+pub(super) struct StripHost {
+    pub terminal_tabs: Sessions,
+    pub state: Binding,
+    pub map: MapBinding,
+    pub terminal_focus: UiFocusHandle,
+    pub editor_focus: UiFocusHandle,
+    pub application: FrameRequest,
+}
+
 pub(super) fn render_tab_strip(
     frame: &TabStripFrame,
     floating: Option<FloatingTab>,
-    terminal_tabs: Sessions,
-    state: Binding,
-    map: MapBinding,
-    terminal_focus: UiFocusHandle,
-    editor_focus: UiFocusHandle,
-    application: FrameRequest,
+    host: StripHost,
 ) -> TabStrip {
+    let StripHost {
+        terminal_tabs,
+        state,
+        map,
+        terminal_focus,
+        editor_focus,
+        application,
+    } = host;
     let (rect, tabs, active_id, renaming) =
         (frame.rect, &frame.tabs, frame.active_id, frame.renaming);
     let mut strip = panel(rect, VisualStyle::filled(theme::c().sidebar));

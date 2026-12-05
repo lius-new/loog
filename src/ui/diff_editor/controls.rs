@@ -188,22 +188,39 @@ pub(super) fn layout_switch(
     bar
 }
 
+/// What the diff toolbar shows: the file, its counts and the state of its switches.
+pub(super) struct ToolbarInfo {
+    pub path: String,
+    pub additions: usize,
+    pub deletions: usize,
+    pub loading: bool,
+    pub split: bool,
+    pub change_highlight: bool,
+    pub starts: std::sync::Arc<Vec<usize>>,
+    pub current_change: Option<usize>,
+    pub absolute_path: Option<ResourceRef>,
+    pub all_collapsed: Option<bool>,
+}
+
 pub(super) fn toolbar(
     pane: PaneId,
     rect: UiRect,
     state: Binding,
     editor_focus: UiFocusHandle,
-    path: String,
-    additions: usize,
-    deletions: usize,
-    loading: bool,
-    split: bool,
-    change_highlight: bool,
-    starts: std::sync::Arc<Vec<usize>>,
-    current_change: Option<usize>,
-    absolute_path: Option<ResourceRef>,
-    all_collapsed: Option<bool>,
+    info: ToolbarInfo,
 ) -> Element {
+    let ToolbarInfo {
+        path,
+        additions,
+        deletions,
+        loading,
+        split,
+        change_highlight,
+        starts,
+        current_change,
+        absolute_path,
+        all_collapsed,
+    } = info;
     let mut bar = panel(rect, VisualStyle::filled(theme::c().sidebar));
     bar = bar.child(panel(
         UiRect::new(rect.left, rect.bottom - 1.0, rect.right, rect.bottom),

@@ -472,14 +472,16 @@ pub(super) fn session_bodies(
         terminal = terminal.child(render_session(
             session_rect,
             state.clone(),
-            terminal_tabs.clone(),
-            terminal_focus.clone(),
-            id,
+            SessionHost {
+                terminal_tabs: terminal_tabs.clone(),
+                terminal_focus: terminal_focus.clone(),
+                terminal_id: id,
+                application: application.clone(),
+                cursor_blink_visible,
+            },
             session.id,
             session.id,
             terminal_focused && active,
-            application.clone(),
-            cursor_blink_visible,
         ));
     }
 
@@ -574,20 +576,33 @@ pub(super) fn active_tabs(
     )
 }
 
+/// What a terminal view is drawn with: its focus handles and id, the sessions and the window.
+pub(crate) struct ViewParts {
+    pub editor_focus: UiFocusHandle,
+    pub terminal_focus: UiFocusHandle,
+    pub terminal_id: UiId,
+    pub terminal_tabs: Sessions,
+    pub application: FrameRequest,
+    pub cursor_blink_visible: bool,
+}
+
 pub(crate) fn render_view(
     rect: UiRect,
     state: Binding,
     map: MapBinding,
-    editor_focus: UiFocusHandle,
-    terminal_focus: UiFocusHandle,
-    terminal_id: UiId,
+    parts: ViewParts,
     controller: SessionId,
-    terminal_tabs: Sessions,
-    application: FrameRequest,
-    cursor_blink_visible: bool,
     max_height: f32,
     region_view: Option<(u64, TerminalTabs, bool)>,
 ) -> Element {
+    let ViewParts {
+        editor_focus,
+        terminal_focus,
+        terminal_id,
+        terminal_tabs,
+        application,
+        cursor_blink_visible,
+    } = parts;
     let _scope = header::Scope::enter(region_view.as_ref().map(|view| view.0));
     let app_state = state.get();
     let primary = region_view.as_ref().is_none_or(|v| v.2);

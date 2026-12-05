@@ -136,24 +136,26 @@ pub fn render(
         UiRect::new(rect.left, rect.top, rect.right, rect.top + TOOLBAR_H),
         state.clone(),
         editor_focus.clone(),
-        path_label,
-        document.additions(),
-        document.deletions(),
-        document.loading.is_some(),
-        split,
-        app.change_highlight,
-        starts.clone(),
-        current_change,
-        absolute_path,
-        document
-            .sections
-            .as_ref()
-            .filter(|sections| !sections.is_empty())
-            .map(|sections| {
-                sections
-                    .iter()
-                    .all(|section| collapsed.contains(&section.request()))
-            }),
+        ToolbarInfo {
+            path: path_label,
+            additions: document.additions(),
+            deletions: document.deletions(),
+            loading: document.loading.is_some(),
+            split,
+            change_highlight: app.change_highlight,
+            starts: starts.clone(),
+            current_change,
+            absolute_path,
+            all_collapsed: document
+                .sections
+                .as_ref()
+                .filter(|sections| !sections.is_empty())
+                .map(|sections| {
+                    sections
+                        .iter()
+                        .all(|section| collapsed.contains(&section.request()))
+                }),
+        },
     ));
 
     if row_count == 0 {

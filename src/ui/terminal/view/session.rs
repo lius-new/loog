@@ -188,18 +188,30 @@ pub(super) fn attach_session_wheel(mut terminal: Element, p: &Pane) -> Element {
     terminal
 }
 
+/// What one session's surface is drawn with: the sessions, its focus handle and id, and the window.
+pub(crate) struct SessionHost {
+    pub terminal_tabs: Sessions,
+    pub terminal_focus: UiFocusHandle,
+    pub terminal_id: UiId,
+    pub application: FrameRequest,
+    pub cursor_blink_visible: bool,
+}
+
 pub(crate) fn render_session(
     body: UiRect,
     state: Binding,
-    terminal_tabs: Sessions,
-    terminal_focus: UiFocusHandle,
-    terminal_id: UiId,
+    host: SessionHost,
     controller: SessionId,
     session_id: u64,
     focused: bool,
-    application: FrameRequest,
-    cursor_blink_visible: bool,
 ) -> Element {
+    let SessionHost {
+        terminal_tabs,
+        terminal_focus,
+        terminal_id,
+        application,
+        cursor_blink_visible,
+    } = host;
     let rect = body;
     let snapshot = terminal_tabs.screen(controller);
     let content = UiRect::new(
