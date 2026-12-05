@@ -56,11 +56,11 @@
 | 2.2 | 给 `UiSession` 增加 `dispatch_input`/`dispatch_output`，loog 测试改用 | 完成 | lgui `1718006`，loog `37076a1` | 82 处调用改写，2 处观察上下文的保留；loog 主程序测试 2216 通过 |
 | 2.3 | 公开面审计：lgui-core 136 项、其余 crate 见文档 | 完成 | 见 audit 文档 | 你同意按 A/B/C 处置 |
 | 2.4 | 按 A/B/C 处置收紧 lgui-core 可见性 | 完成 | lgui `c27bcdd` | A 类 60 项标 `#[doc(hidden)]`（运行时内部结构），ARCHITECTURE.md 写明支持/不支持的面；B、C 类保持公开。不是破坏性变更；lgui 403 测试通过，loog 编译通过。降为 `pub(crate)` 留到之后逐个评估 |
-| 2.5 | 拆 lgui-core 最长函数：`project_command`、`commit_projection`、`handle_input`、`update_projection`、`reconcile_scene` 已拆；`command_signature_part`（265）和 `translate_command_with_policy`（256）是按 `ScenePrimitive` 变体一臂一分支的分发表，登记为例外（源码里有注释） | 完成 | lgui `82c30ea`、`e010b45`、`8ece336`、`a7e2867`、`4f48f23` | lgui-core 230+19 个测试通过；`diagnostics-timing` 特性下也能编译 |
+| 2.5 | 拆 lgui-core 最长函数：`project_command`、`commit_projection`、`handle_input`、`update_projection`、`reconcile_scene` 已拆；`command_signature_part` 和 `translate_command_with_policy` 按变体族拆成各族函数，不再是例外 | 完成 | lgui `82c30ea`、`e010b45`、`8ece336`、`a7e2867`、`4f48f23` | lgui-core 230+19 个测试通过；`diagnostics-timing` 特性下也能编译 |
 | 2.6 | 拆 render-skia / platform-winit 长函数：`draw_command`、`handle_event`、`window::render`、`create_window`、`draw_and_present` | 完成（未做窗口实机验证） | lgui `4da513e`、`6d6aebb`、`c53c6c8` | 全是搬移式拆分，编译 + render-skia 41 / winit 23 个测试通过；`diagnostics`、`accessibility` 特性也能编译；窗口事件处理没有无头测试，需要你在 2.9 窗口验收里确认拖拽、缩放、点击、滚轮 |
-| 2.7 | 拆 widgets 长函数：`text_input.rs` 的 `from`、`select/render.rs` 两个渲染函数 | 部分完成 | lgui `a7cad2c`、`2287793`、`ef21fff`、`039510f` | text_input 473→314 行（19 个特征测试保护）；select 的 `render_menu` 拆出 `render_option`、`select_semantics`，`render_select` 仍 152 行、`render_option` 128 行、`slider::render_slider` 143 行。`from` 还剩构造回调、绘制闭包和事件处理器接线，需要再拆 |
+| 2.7 | 拆 widgets 长函数：`text_input.rs` 的 `from`、`select/render.rs`、`slider`、`tree_view`、`scroll_view` | 完成 | lgui `aa1c5ba`、`b5094e3` | `TextInput` 拆成 `InputHandle`（事件处理）、`InputPaint`（绘制）和回调包装，19 个特征测试保护；select、slider、tree_view、scroll_view 拆出颜色、语义、子元素和键盘导航函数；widgets 64 个测试通过 |
 | 2.8 | services、router、store、assets 的长函数与可见性 | 完成 | lgui `a0c21fc` | 这几个 crate 里超 100 行的只有 `async_image_cache`（141），已拆出缓存状态操作；services、router、store、diagnostics、render-api 没有超 100 行的函数。可见性已在 2.3 的审计里处理 |
-| 2.8a | 余下超 100 行的非测试函数（lgui 共 33 个，含 2 个分发表例外）：`text_input::from` 314、`push_node_and_children` 182、`project_leaf` 181、`vulkan::new` 175、`resolve_relative_placements` 172、`description::update` 171、`render_select` 152、`flex` 150、`position::apply` 150、`render_slider` 143 等 | 待办 | | 先补特征测试再拆；超过 100 行的上限是否对每个函数都适用，开 2.9 前请你确认 |
+| 2.8a | 余下超 100 行的非测试函数（原 33 个，含 2 个分发表）全部拆到 100 行以内 | 完成 | lgui `ffad17d`…`6f442be` | 用 `fnlen` 脚本复测：非测试函数无一超过 100 行。core、widgets、render-skia、winit、assets 的测试通过；winit 的 `vulkan`、`window`、`renderer`、`application`、`accessibility`、`event_loop` 无法在无头环境运行，只验证编译（默认特性和全部特性），需要你在 2.9 手动验证窗口行为 |
 | 2.9 | 阶段 2 的 G2 | 待办 | | 跑前先备份 workspace.json、settings.json |
 
 ## 阻塞与待决
@@ -89,3 +89,4 @@
 - 2026-12-04：2.5 完成。lgui 本机提交共 11 个，仍未推送；loog 仍钉在 lgui `1718006`。
 - 2026-12-04：2.6 完成。clippy 在已拆文件里仍报一些嵌套 if 等提示（部分是搬移前就有的），留给 2.9 统一处理。lgui 本机提交共 14 个，仍未推送。
 - 2026-12-04：2.7 部分完成、2.8 完成。lgui 本机提交共 17 个，仍未推送；loog 仍钉在 lgui `1718006`。
+- 2026-12-04：2.7、2.8a 完成：lgui 所有非测试函数不超过 100 行。lgui 本机提交共 28 个（相对 `1718006`），仍未推送；loog 仍钉在 lgui `1718006`。下一步 2.9（阶段 2 G2）。
