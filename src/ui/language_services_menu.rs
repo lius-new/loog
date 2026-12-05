@@ -508,12 +508,10 @@ mod tests {
             },
         ] {
             let output = session.handle_input(input);
-            lgui::core::dispatch_runtime_output(
+            session.dispatch_output(
                 output,
                 context,
                 &lgui::window::WindowId::new("language-services-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
         }
     }

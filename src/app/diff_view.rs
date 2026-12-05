@@ -589,9 +589,7 @@ mod tests {
     #[test]
     fn changes_view_collapses_files_and_virtualizes_inline_and_split_sections() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
         let mut original_chrome: Option<Vec<String>> = None;
@@ -780,12 +778,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(input);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("changes-view-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }
@@ -1585,7 +1581,7 @@ mod tests {
         use lgui::application::{AppView, ApplicationContext};
         use lgui::core::{
             CursorIcon, InputEvent, Point, PointerButton, PointerData, UiScale,
-            dispatch_event_handlers, dispatch_runtime_output,
+            dispatch_event_handlers,
         };
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
@@ -1634,13 +1630,7 @@ mod tests {
         let send = |session: &mut UiSession, input| {
             let events = session.handle_input(input);
             let hover_frame = events.animation_changed;
-            dispatch_runtime_output(
-                events,
-                &context,
-                &window,
-                |action| session.handle_default_action(action),
-                |_| {},
-            );
+            session.dispatch_output(events, &context, &window);
             for event in session.apply_pending_updates().focus_events {
                 for handler in session.tree().handler_events(&event) {
                     dispatch_event_handlers(&handler, &context, &window);
@@ -1966,12 +1956,10 @@ mod tests {
                     button: PointerButton::Left,
                 },
             ] {
-                lgui::core::dispatch_runtime_output(
-                    session.handle_input(event),
+                session.dispatch_input(
+                    event,
                     &context,
                     &lgui::window::WindowId::new("diff-choose-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
             // One block, so unticking it leaves the file out of the commit.
@@ -2008,12 +1996,10 @@ mod tests {
                     button: PointerButton::Left,
                 },
             ] {
-                lgui::core::dispatch_runtime_output(
-                    session.handle_input(event),
+                session.dispatch_input(
+                    event,
                     &context,
                     &lgui::window::WindowId::new("diff-choose-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
             session.render_view(&view, viewport, UiScale::ONE);
@@ -2037,7 +2023,6 @@ mod tests {
         use lgui::application::{AppView, ApplicationContext};
         use lgui::core::{
             InputEvent, Point, PointerButton, PointerData, UiEventKind, UiEventPayload, UiScale,
-            dispatch_runtime_output,
         };
         use lgui::prelude::group;
         use lgui::session::UiSession;
@@ -2091,12 +2076,10 @@ mod tests {
         let context = ApplicationContext::empty(Default::default());
         let mut send = |input| {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("diff-scrollbar-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };
@@ -2286,12 +2269,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(input);
-                lgui::core::dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("changes-select-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }

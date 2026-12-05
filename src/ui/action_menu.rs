@@ -723,7 +723,6 @@ mod overlay_tests {
     use lgui::application::{AppView, ApplicationContext};
     use lgui::core::{
         InputEvent, Point, PointerData, UiEventKind, UiEventPayload, UiScale, WheelDelta,
-        dispatch_runtime_output,
     };
     use lgui::session::UiSession;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -757,12 +756,10 @@ mod overlay_tests {
         session.render_view(&view, viewport, UiScale::ONE);
         let context = ApplicationContext::empty(Default::default());
         let mut send = |input: InputEvent| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("overlay-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
         };
         // Outside the menu's card, over what the overlay covers.
@@ -843,12 +840,10 @@ mod overlay_tests {
                 button: PointerButton::Left,
             },
         ] {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("action-menu-remove"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
         }
         assert_eq!(*heard.lock().unwrap(), vec!["remove 0".to_owned()]);

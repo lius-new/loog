@@ -1089,7 +1089,6 @@ mod tests {
         use lgui::application::{AppView, ApplicationContext};
         use lgui::core::{
             EventPolicy, InputEvent, PointerButton, PointerData, UiElement, UiId, UiScale,
-            dispatch_runtime_output,
         };
         use lgui::prelude::group;
         use lgui::session::UiSession;
@@ -1233,12 +1232,10 @@ mod tests {
         let (state, tabs, map) = exposed.lock().unwrap().clone().unwrap();
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
-            let output = dispatch_runtime_output(
-                session.handle_input(input),
+            let output = session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("layout-test"),
-                |a| session.handle_default_action(a),
-                |_| {},
             );
             if let Some(bounds) = output.dirty_bounds {
                 session.invalidations_mut().invalidate_rect(bounds);

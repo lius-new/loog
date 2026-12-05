@@ -2066,7 +2066,7 @@ mod tests {
     #[test]
     fn the_scrollbar_overlays_fades_with_the_pointer_and_drags_beyond_the_list() {
         use lgui::application::ApplicationContext;
-        use lgui::core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerData, UiScale};
         use lgui::session::UiSession;
         let long = ChannelId::new("scroll-test-long");
         let short = ChannelId::new("scroll-test-short");
@@ -2082,12 +2082,10 @@ mod tests {
         let state = exposed.lock().unwrap().clone().unwrap();
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("log-scrollbar-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };

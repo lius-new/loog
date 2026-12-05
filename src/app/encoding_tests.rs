@@ -461,12 +461,10 @@ fn encoding_picker_real_click_selects_without_writing_and_keyboard_can_cancel() 
         },
     ] {
         let events = session.handle_input(input);
-        lgui::core::dispatch_runtime_output(
+        session.dispatch_output(
             events,
             &context,
             &lgui::window::WindowId::new("encoding-status-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
     }
     assert!(
@@ -523,12 +521,10 @@ fn encoding_picker_real_click_selects_without_writing_and_keyboard_can_cancel() 
         },
     ] {
         let events = session.handle_input(event);
-        lgui::core::dispatch_runtime_output(
+        session.dispatch_output(
             events,
             &context,
             &lgui::window::WindowId::new("encoding-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
     }
     assert!(state.get().chrome.encoding.is_none());

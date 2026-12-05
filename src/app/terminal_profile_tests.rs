@@ -149,9 +149,7 @@ mod tests {
     #[test]
     fn profile_inputs_save_and_unmount_without_losing_focus_state_or_bubbling_delete() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
         let exposed = Arc::new(Mutex::new(None::<AppContext>));
@@ -191,12 +189,10 @@ mod tests {
             event: InputEvent,
         ) {
             let events = session.handle_input(event);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 context,
                 &lgui::window::WindowId::new("terminal-settings-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(view, viewport, UiScale::ONE);
             session.runtime().run_effects();

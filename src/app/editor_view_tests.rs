@@ -661,9 +661,7 @@ fn editor_events_route_drag_selection_shortcuts_and_ime_commit() {
 #[test]
 fn smooth_caret_keeps_input_and_ime_logical_and_snaps_during_drag_or_context_changes() {
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale, dispatch_runtime_output,
-    };
+    use lgui::core::{ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::Arc;
 
@@ -697,12 +695,10 @@ fn smooth_caret_keeps_input_and_ime_logical_and_snaps_during_drag_or_context_cha
     session.render_view(&view, viewport, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let send = |session: &mut UiSession, input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("smooth-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, viewport, UiScale::ONE);
     };
@@ -1026,10 +1022,7 @@ fn scrollbars_show_only_while_the_editor_is_hovered_or_revealed() {
 #[test]
 fn scrollbar_release_survives_editor_child_reordering() {
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        InputEvent, Point, PointerData, UiEventKind, UiEventPayload, UiScale,
-        dispatch_runtime_output,
-    };
+    use lgui::core::{InputEvent, Point, PointerData, UiEventKind, UiEventPayload, UiScale};
     use lgui::session::UiSession;
     use std::sync::Arc;
 
@@ -1102,26 +1095,14 @@ fn scrollbar_release_survives_editor_child_reordering() {
         Some(CursorIcon::Text)
     );
     let events = session.handle_input(InputEvent::PointerMove(PointerData::mouse(thumb_point)));
-    dispatch_runtime_output(
-        events,
-        &app,
-        &lgui::window::WindowId::new("scrollbar-test"),
-        |action| session.handle_default_action(action),
-        |_| {},
-    );
+    session.dispatch_output(events, &app, &lgui::window::WindowId::new("scrollbar-test"));
     session.render_view(&view, viewport, UiScale::ONE);
     // Scrollbars have two states, so hovering the thumb changes nothing.
     let hover_style = session.tree().node(&thumb_id).unwrap().style;
     assert_eq!(hover_style, idle_style);
     let mut send = |input| {
         let events = session.handle_input(input);
-        dispatch_runtime_output(
-            events,
-            &app,
-            &lgui::window::WindowId::new("scrollbar-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
-        );
+        session.dispatch_output(events, &app, &lgui::window::WindowId::new("scrollbar-test"));
         session.render_view(&view, viewport, UiScale::ONE);
     };
     let pointer = |x, y| PointerData::mouse(Point::new(x, y));
@@ -1520,7 +1501,7 @@ fn render(
 #[test]
 fn editor_menu_executes_its_intent_and_keeps_editor_focus() {
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+    use lgui::core::{InputEvent, Point, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::Arc;
     let exposed = Arc::new(Mutex::new(None::<AppContext>));
@@ -1564,13 +1545,7 @@ fn editor_menu_executes_its_intent_and_keeps_editor_focus() {
             },
         ] {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
-                events,
-                &app,
-                &lgui::window::WindowId::new("menu-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
-            );
+            session.dispatch_output(events, &app, &lgui::window::WindowId::new("menu-test"));
             session.render_view(&view, viewport, UiScale::ONE);
         }
     };
@@ -1595,7 +1570,7 @@ fn editor_menu_executes_its_intent_and_keeps_editor_focus() {
 #[test]
 fn diagnostics_from_a_server_are_underlined_in_the_editor() {
     use lgui::{
-        core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output},
+        core::{InputEvent, Point, PointerData, UiScale},
         session::UiSession,
     };
     let LanguageHarness {
@@ -1675,12 +1650,10 @@ fn diagnostics_from_a_server_are_underlined_in_the_editor() {
     );
     let send = |session: &mut UiSession, input| {
         let events = session.handle_input(input);
-        dispatch_runtime_output(
+        session.dispatch_output(
             events,
             &context,
             &lgui::window::WindowId::new("diagnostic-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, rect, UiScale::ONE);
     };
@@ -1832,12 +1805,10 @@ impl LanguageHarness {
 
     fn send(&mut self, input: lgui::core::InputEvent) {
         let events = self.session.handle_input(input);
-        lgui::core::dispatch_runtime_output(
+        self.session.dispatch_output(
             events,
             &self.context,
             &lgui::window::WindowId::new("language-ui-test"),
-            |action| self.session.handle_default_action(action),
-            |_| {},
         );
         self.render();
     }
@@ -3356,7 +3327,7 @@ fn the_language_extension_updates_progress_and_reclaims_its_status_on_stop() {
 #[test]
 fn typed_delimiters_and_ime_commits_take_distinct_paths_through_editor_events() {
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{ImeEvent, InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+    use lgui::core::{ImeEvent, InputEvent, Point, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::Arc;
     let exposed = Arc::new(Mutex::new(None::<AppContext>));
@@ -3377,12 +3348,10 @@ fn typed_delimiters_and_ime_commits_take_distinct_paths_through_editor_events() 
     session.render_view(&view, rect, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let mut send = |input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("pair-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, rect, UiScale::ONE);
     };
@@ -3472,7 +3441,7 @@ fn document_tab_width_changes_paint_geometry_hits_and_ime_columns_together() {
 #[test]
 fn line_shortcuts_dispatch_through_real_source_editor_and_undo_in_order() {
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{InputEvent, NamedKey, Point, PointerData, UiScale, dispatch_runtime_output};
+    use lgui::core::{InputEvent, NamedKey, Point, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::Arc;
     let exposed = Arc::new(Mutex::new(None::<AppContext>));
@@ -3508,12 +3477,10 @@ fn line_shortcuts_dispatch_through_real_source_editor_and_undo_in_order() {
     session.render_view(&view, rect, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let mut send = |input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("line-shortcuts"),
-            |a| session.handle_default_action(a),
-            |_| {},
         );
         session.render_view(&view, rect, UiScale::ONE);
     };
@@ -3659,9 +3626,7 @@ fn reading_aids_render_only_when_enabled_and_do_not_modify_source() {
 fn soft_wrap_keeps_paint_hits_navigation_selection_ime_and_resize_in_agreement() {
     use lgui::{
         application::{AppView, ApplicationContext},
-        core::{
-            ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale, dispatch_runtime_output,
-        },
+        core::{ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale},
         session::UiSession,
     };
     use loog_editor_core::text::{Assoc, Selection};
@@ -3705,12 +3670,10 @@ fn soft_wrap_keeps_paint_hits_navigation_selection_ime_and_resize_in_agreement()
     session.render_view(&view, rect, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let send = |session: &mut UiSession, input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("soft-wrap"),
-            |a| session.handle_default_action(a),
-            |_| {},
         );
         let viewport = *bounds.lock().unwrap();
         session.render_view(&view, viewport, UiScale::ONE);
@@ -3914,7 +3877,7 @@ fn soft_wrap_keeps_paint_hits_navigation_selection_ime_and_resize_in_agreement()
 fn folding_controls_hide_source_and_keep_wrapped_hits_caret_and_expansion_correct() {
     use lgui::{
         application::{AppView, ApplicationContext},
-        core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output},
+        core::{InputEvent, Point, PointerData, UiScale},
         session::UiSession,
     };
     use std::sync::Arc;
@@ -3949,12 +3912,10 @@ fn folding_controls_hide_source_and_keep_wrapped_hits_caret_and_expansion_correc
     session.render_view(&view, rect, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let send = |session: &mut UiSession, input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("fold-controls"),
-            |a| session.handle_default_action(a),
-            |_| {},
         );
         session.render_view(&view, rect, UiScale::ONE);
     };
@@ -4121,9 +4082,7 @@ fn lsp_folding_fallback_is_versioned_and_late_results_do_not_fold_a_switched_tab
 fn multicursor_ui_shortcuts_rectangle_unicode_ime_and_undo_use_one_transaction() {
     use lgui::{
         application::{AppView, ApplicationContext},
-        core::{
-            ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale, dispatch_runtime_output,
-        },
+        core::{ImeEvent, InputEvent, NamedKey, Point, PointerData, UiScale},
         session::UiSession,
     };
     use loog_editor_core::text::Selection;
@@ -4161,12 +4120,10 @@ fn multicursor_ui_shortcuts_rectangle_unicode_ime_and_undo_use_one_transaction()
     session.render_view(&view, rect, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let send = |session: &mut UiSession, input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("multicursor"),
-            |a| session.handle_default_action(a),
-            |_| {},
         );
         session.render_view(&view, rect, UiScale::ONE);
     };
@@ -4868,7 +4825,7 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
     use crate::ui::editor_binding::Binding;
     use lgui::{
         application::{AppView, ApplicationContext},
-        core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output},
+        core::{InputEvent, Point, PointerData, UiScale},
         session::UiSession,
     };
     use std::sync::Arc;
@@ -4984,12 +4941,10 @@ fn folding_gutter_hover_reveals_right_column_and_preserves_numbers_actions_and_g
             };
             check_source(&session);
             let send = |session: &mut UiSession, input| {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &application,
                     &lgui::window::WindowId::new("fold-margin"),
-                    |a| session.handle_default_action(a),
-                    |_| {},
                 );
                 session.render_view(&view, rect, scale);
             };

@@ -862,9 +862,7 @@ mod tests {
     #[test]
     fn the_left_button_opens_the_list_and_the_right_button_the_menu_and_only_that() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -882,12 +880,10 @@ mod tests {
             } else {
                 InputEvent::PointerUp { pointer, button }
             };
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("titlebar-path-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, bar, UiScale::ONE);
         };

@@ -422,7 +422,7 @@ mod tests {
         use crate::domain::application_layout::ApplicationLayout;
         use crate::features::terminal::profiles::ShellProfile;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
         let viewport = UiRect::new(0.0, 0.0, 400.0, 400.0);
@@ -505,12 +505,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(event);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     context,
                     &lgui::window::WindowId::new("shell-menu-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(view, viewport, UiScale::ONE);
             }
@@ -551,12 +549,10 @@ mod tests {
         };
         let hover = |session: &mut UiSession, point: Point| {
             let events = session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("shell-menu-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             // One render is enough: the highlight must not wait for a second frame.
             session.render_view(&view, viewport, UiScale::ONE);
@@ -651,7 +647,7 @@ mod tests {
     #[test]
     fn scrollbars_follow_pane_hover_and_drag_history_outside_the_pane() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -716,12 +712,10 @@ mod tests {
         };
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("terminal-scrollbar-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };
@@ -873,7 +867,7 @@ mod tests {
     #[test]
     fn workspace_picker_supports_cancel_keyboard_choice_and_first_terminal() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
         let exposed = Arc::new(Mutex::new(None));
@@ -940,12 +934,10 @@ mod tests {
                 LogicalKey::Named(named),
                 Default::default(),
             )));
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 context,
                 &lgui::window::WindowId::new("workspace-picker-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(view, viewport, UiScale::ONE);
         }
@@ -997,7 +989,7 @@ mod tests {
     #[test]
     fn split_panes_select_independently_preserve_drag_selection_and_route_input() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -1197,12 +1189,10 @@ mod tests {
         let add_point = named_point(&session, "New terminal");
         let mut send = |input| {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("terminal-split-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
             session
@@ -1297,7 +1287,7 @@ mod tests {
     #[test]
     fn tab_context_menu_targets_inactive_tabs_and_blocks_shell_input_until_dismissed() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, UiScale};
         use lgui::session::UiSession;
         use std::sync::{
             Mutex,
@@ -1395,12 +1385,10 @@ mod tests {
         let context = ApplicationContext::empty(Default::default());
         let mut send = |input| {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("terminal-menu-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
             session.runtime().run_effects();
@@ -1707,7 +1695,7 @@ mod tests {
     fn more_menu_renames_by_hand_and_reaches_the_purpose_panel() {
         use crate::ui::terminal::state::TerminalTabMenuKind;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -1759,12 +1747,10 @@ mod tests {
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("terminal-more-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
             session.runtime().run_effects();
@@ -1997,7 +1983,7 @@ mod tests {
     fn maximize_button_fills_the_default_region_and_restores_it() {
         use crate::domain::application_layout::ApplicationLayout;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -2062,12 +2048,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(event);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("terminal-maximize-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }
@@ -2129,7 +2113,7 @@ mod tests {
     #[test]
     fn search_finds_output_selects_matches_and_keeps_keys_out_of_the_shell() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -2175,12 +2159,10 @@ mod tests {
         let context = ApplicationContext::empty(Default::default());
         let step = |session: &mut UiSession, input| {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("terminal-search-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
             session.runtime().run_effects();
@@ -2556,7 +2538,7 @@ mod tests {
     fn tabs_scroll_with_a_list_of_every_terminal_when_they_cannot_shrink_further() {
         use crate::ui::terminal::state::TerminalTabMenuKind;
         use lgui::application::ApplicationContext;
-        use lgui::core::{InputEvent, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, PointerData, UiScale};
         let context = ApplicationContext::empty(Default::default());
         // Four short names fit at the minimum width: no scrolling and no list.
         let (session, _, _, _, _) = strip_harness(1400.0, 4);
@@ -2593,12 +2575,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(event);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("terminal-list-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }

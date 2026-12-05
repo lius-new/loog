@@ -686,9 +686,7 @@ fn single_line(value: &str) -> String {
 mod tests {
     use super::*;
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        ImeEvent, InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-    };
+    use lgui::core::{ImeEvent, InputEvent, Point, PointerButton, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::{Arc, Mutex};
 
@@ -808,12 +806,10 @@ mod tests {
         input: InputEvent,
     ) {
         let events = session.handle_input(input);
-        dispatch_runtime_output(
+        session.dispatch_output(
             events,
             application,
             &lgui::window::WindowId::new("single-line-input-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(view, viewport, UiScale::ONE);
     }

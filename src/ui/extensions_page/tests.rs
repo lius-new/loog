@@ -82,7 +82,7 @@ fn the_detail_falls_back_to_the_first_result() {
 fn installed_extension_list_materializes_only_the_visible_rows() {
     use lgui::{
         application::{AppView, ApplicationContext},
-        core::{InputEvent, Point, UiScale, WheelDelta, dispatch_runtime_output},
+        core::{InputEvent, Point, UiScale, WheelDelta},
         session::UiSession,
     };
     let data = Frame {
@@ -126,12 +126,10 @@ fn installed_extension_list_materializes_only_the_visible_rows() {
         point: Point::new(40.0, 150.0),
         delta: WheelDelta::lines(0.0, -100000.0),
     });
-    dispatch_runtime_output(
+    session.dispatch_output(
         output,
         &application,
         &lgui::window::WindowId::new("extension-list"),
-        |action| session.handle_default_action(action),
-        |_| {},
     );
     session.render_view(&view, viewport, UiScale::ONE);
     assert!(session.tree().nodes().len() < 600);
@@ -239,7 +237,7 @@ fn search_keeps_focus_and_edits_selection_ime_and_long_queries() {
         application::{AppView, ApplicationContext},
         core::{
             ImeEvent, InputEvent, KeyModifiers, KeyState, KeyboardEvent, LogicalKey, NamedKey,
-            Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
+            Point, PointerButton, PointerData, UiScale,
         },
         prelude::State,
         session::UiSession,
@@ -269,12 +267,10 @@ fn search_keeps_focus_and_edits_selection_ime_and_long_queries() {
     let state = exposed.lock().unwrap().clone().unwrap();
     let send = |session: &mut UiSession, event| {
         let output = session.handle_input(event);
-        dispatch_runtime_output(
+        session.dispatch_output(
             output,
             &application,
             &lgui::window::WindowId::new("extensions-search"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, viewport, UiScale::ONE);
     };

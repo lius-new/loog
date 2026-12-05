@@ -183,12 +183,10 @@ impl Reader {
     }
     fn send(&mut self, event: InputEvent) {
         let output = self.session.handle_input(event);
-        lgui::core::dispatch_runtime_output(
+        self.session.dispatch_output(
             output,
             &self.context,
             &lgui::window::WindowId::new("file-markdown-test"),
-            |action| self.session.handle_default_action(action),
-            |_| {},
         );
         self.render();
     }

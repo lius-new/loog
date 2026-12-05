@@ -344,9 +344,7 @@ mod tests {
     fn discard_click_emits_a_hunk_command_without_an_application_root() {
         use crate::ui::git::state::GitPanelState;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
 
@@ -421,12 +419,10 @@ mod tests {
                 button: PointerButton::Left,
             },
         ] {
-            dispatch_runtime_output(
-                session.handle_input(event),
+            session.dispatch_input(
+                event,
                 &context,
                 &lgui::window::WindowId::new("git-peek-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
         }
         let commands = recorded.lock().unwrap();

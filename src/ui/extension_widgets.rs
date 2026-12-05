@@ -492,12 +492,10 @@ mod tests {
         event: InputEvent,
     ) {
         let output = session.handle_input(event);
-        lgui::core::dispatch_runtime_output(
+        session.dispatch_output(
             output,
             context,
             &lgui::window::WindowId::new("extension-widget-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
     }
     fn pointer(

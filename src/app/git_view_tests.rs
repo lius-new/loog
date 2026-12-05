@@ -227,12 +227,10 @@ mod panel_virtualization_tests {
                 button: PointerButton::Left,
             },
         ] {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("git-panel-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(view, viewport, UiScale::ONE);
         }
@@ -613,12 +611,10 @@ mod panel_virtualization_tests {
                         button: PointerButton::Left,
                     },
                 ] {
-                    dispatch_runtime_output(
-                        session.handle_input(event),
+                    session.dispatch_input(
+                        event,
                         &context,
                         &lgui::window::WindowId::new("remote-actions-test"),
-                        |action| session.handle_default_action(action),
-                        |_| {},
                     );
                 }
             }
@@ -1035,12 +1031,10 @@ mod panel_virtualization_tests {
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let send = |session: &mut UiSession, point| {
-                dispatch_runtime_output(
-                    session.handle_input(InputEvent::PointerMove(PointerData::mouse(point))),
+                session.dispatch_input(
+                    InputEvent::PointerMove(PointerData::mouse(point)),
                     &context,
                     &lgui::window::WindowId::new("commit-hover-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.runtime().run_effects();
                 let updates = session.apply_pending_updates();
@@ -1201,12 +1195,10 @@ mod panel_virtualization_tests {
                 button: PointerButton::Left,
             },
         ] {
-            dispatch_runtime_output(
-                session.handle_input(event),
+            session.dispatch_input(
+                event,
                 &context,
                 &lgui::window::WindowId::new("commit-view-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
         }
         assert_eq!(*recorded.lock().unwrap(), ["src/a.rs".to_owned()]);
@@ -1314,12 +1306,10 @@ mod panel_virtualization_tests {
         let input_before = named(&session, "Commit message").unwrap();
         assert!(input_before.height() < 40.0);
         let send = |session: &mut UiSession, event| {
-            dispatch_runtime_output(
-                session.handle_input(event),
+            session.dispatch_input(
+                event,
                 &context,
                 &lgui::window::WindowId::new("drawer-design-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.runtime().run_effects();
             let updates = session.apply_pending_updates();
@@ -1580,12 +1570,10 @@ mod panel_virtualization_tests {
         };
         assert!(!has_thumb(&session, ScrollRegion::CommitSummary));
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("history-summary-scroll-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };
@@ -1776,12 +1764,10 @@ mod panel_virtualization_tests {
                     (WheelDelta::pixels(-10_000.0, 0.0), "Tags"),
                     (WheelDelta::pixels(0.0, 10_000.0), "History"),
                 ] {
-                    dispatch_runtime_output(
-                        session.handle_input(InputEvent::Wheel { point, delta }),
+                    session.dispatch_input(
+                        InputEvent::Wheel { point, delta },
                         &context,
                         &lgui::window::WindowId::new("git-panel-test"),
-                        |action| session.handle_default_action(action),
-                        |_| {},
                     );
                     session.render_view(&view, viewport, UiScale::ONE);
                     assert!(
@@ -2221,7 +2207,7 @@ mod panel_virtualization_tests {
     fn worktree_delete_button_only_requests_confirmation() {
         use crate::ui::git::confirm::GitConfirmAction;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
 
@@ -2294,12 +2280,10 @@ mod panel_virtualization_tests {
             },
         ] {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("worktree-actions-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         }
@@ -2322,7 +2306,7 @@ mod panel_virtualization_tests {
     #[test]
     fn scrollbar_is_separate_from_resize_handle_and_drags_outside_its_strip() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
 
@@ -2368,12 +2352,10 @@ mod panel_virtualization_tests {
             let context = ApplicationContext::empty(Default::default());
             let mut send = |input| {
                 let events = session.handle_input(input);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("git-drawer-scrollbar-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             };
@@ -2548,15 +2530,13 @@ mod panel_virtualization_tests {
             })
             .unwrap();
         let rect = session.tree().hit_for_id(&row.id).unwrap().rect;
-        dispatch_runtime_output(
-            session.handle_input(InputEvent::PointerMove(PointerData::mouse(Point::new(
+        session.dispatch_input(
+            InputEvent::PointerMove(PointerData::mouse(Point::new(
                 rect.left + 40.0,
                 rect.top + ROW_H / 2.0,
-            )))),
+            ))),
             &context,
             &lgui::window::WindowId::new("tag-hover-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, viewport, UiScale::ONE);
         for expected in [
@@ -2800,12 +2780,10 @@ mod panel_virtualization_tests {
             session.tree().hit_for_id(&node.id).unwrap().rect
         };
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("tag-menu-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };
@@ -3081,12 +3059,10 @@ mod panel_virtualization_tests {
                     button: PointerButton::Left,
                 },
             ] {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("tag-push-menu-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }
@@ -3211,12 +3187,10 @@ mod panel_virtualization_tests {
                     button: PointerButton::Left,
                 },
             ] {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("tag-row-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
         }
@@ -3314,12 +3288,10 @@ mod panel_virtualization_tests {
             let state = exposed.lock().unwrap().clone().unwrap();
             let context = ApplicationContext::empty(Default::default());
             let send = |session: &mut UiSession, input| {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("history-pagination-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             };
@@ -3422,7 +3394,7 @@ mod panel_action_tests {
         use crate::model::pane_layout::Direction;
         use crate::ui::tabs::PaneRegion;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{InputEvent, Point, PointerData, UiScale, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
 
@@ -3499,12 +3471,10 @@ mod panel_action_tests {
             let state = exposed.lock().unwrap().clone().unwrap();
             let send = |session: &mut UiSession, input| {
                 let events = session.handle_input(input);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("change-drag-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             };
@@ -3818,9 +3788,7 @@ mod branch_picker_tests {
     fn inline_worktree_action_targets_its_branch_without_switching() {
         use crate::ui::git::confirm::GitConfirmAction;
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::Mutex;
 
@@ -3941,12 +3909,10 @@ mod branch_picker_tests {
             },
         ] {
             let events = session.handle_input(input);
-            dispatch_runtime_output(
+            session.dispatch_output(
                 events,
                 &context,
                 &lgui::window::WindowId::new("branch-worktree-action-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         }
@@ -4188,9 +4154,7 @@ mod confirm_tests {
     use crate::ui::git::confirm::render;
     use crate::ui::git::confirm::*;
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-    };
+    use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
     use lgui::prelude::State;
     use lgui::session::UiSession;
     use std::sync::{Arc, Mutex};
@@ -4312,12 +4276,10 @@ mod confirm_tests {
                 },
             ] {
                 let events = session.handle_input(input);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("worktree-dialog-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
             }

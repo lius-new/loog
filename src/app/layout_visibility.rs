@@ -194,7 +194,7 @@ mod tests {
     use lgui::application::{AppView, ApplicationContext};
     use lgui::core::{
         InputEvent, KeyboardEvent, LogicalKey, NamedKey, Point, PointerButton, PointerData, UiId,
-        UiScale, dispatch_runtime_output,
+        UiScale,
     };
     use lgui::prelude::group;
     use lgui::session::UiSession;
@@ -267,12 +267,10 @@ mod tests {
         let (state, tabs) = exposed.lock().unwrap().clone().unwrap();
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("visibility-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };

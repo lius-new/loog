@@ -4,7 +4,7 @@ use crate::domain::application_layout::ApplicationLayout;
 use lgui::application::{AppView, ApplicationContext};
 use lgui::core::{
     InputEvent, KeyboardEvent, LogicalKey, NamedKey, Point, PointerButton, PointerData, UiId,
-    UiScale, dispatch_runtime_output,
+    UiScale,
 };
 use lgui::prelude::{component, group};
 use lgui::session::UiSession;
@@ -109,12 +109,10 @@ impl Harness {
     }
 
     fn send(&mut self, event: InputEvent) {
-        dispatch_runtime_output(
-            self.session.handle_input(event),
+        self.session.dispatch_input(
+            event,
             &self.context,
             &lgui::window::WindowId::new("layout-drag-test"),
-            |action| self.session.handle_default_action(action),
-            |_| {},
         );
         self.render();
     }

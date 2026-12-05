@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn provided_file_clicks_count_double_clicks_and_cancel_dragged_presses() {
-        use lgui::core::{InputEvent, Point, PointerButton, PointerData, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData};
 
         let (app, _) = provided_workspace();
         let mut h = harness(app);
@@ -731,12 +731,10 @@ mod tests {
                 InputEvent::PointerUp { pointer, button }
             };
             let events = h.session.handle_input(input);
-            dispatch_runtime_output(
+            h.session.dispatch_output(
                 events,
                 &h.services.application,
                 &lgui::window::WindowId::new("provided-file-clicks-test"),
-                |action| h.session.handle_default_action(action),
-                |_| {},
             );
             h.render();
         };
@@ -1258,12 +1256,10 @@ mod tests {
         };
         let send = |h: &mut Harness, input| {
             let output = h.session.handle_input(input);
-            lgui::core::dispatch_runtime_output(
+            h.session.dispatch_output(
                 output,
                 &h.services.application,
                 &lgui::window::WindowId::new("explorer-initials-test"),
-                |action| h.session.handle_default_action(action),
-                |_| {},
             );
             h.render();
         };
@@ -1514,7 +1510,7 @@ mod tests {
     #[test]
     fn pinned_rows_keep_the_guides_of_the_directories_above_them() {
         use crate::features::explorer::tree::key;
-        use lgui::core::{InputEvent, Point, WheelDelta, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, WheelDelta};
         let files: Vec<String> = (0..60).map(|index| format!("a/b/f{index}.rs")).collect();
         let names: Vec<&str> = files.iter().map(String::as_str).collect();
         let (root, app) = workspace("explorer-view-pinned-guides", &names);
@@ -1528,12 +1524,10 @@ mod tests {
             point: Point::new(650.0, 400.0),
             delta: WheelDelta::pixels(0.0, -300.0),
         });
-        dispatch_runtime_output(
+        h.session.dispatch_output(
             events,
             &h.services.application,
             &lgui::window::WindowId::new("pinned-guides-test"),
-            |action| h.session.handle_default_action(action),
-            |_| {},
         );
         h.render();
         assert!(h.state.get().explorer.ui.scroll > 0.0);
@@ -1690,9 +1684,7 @@ mod tests {
     #[test]
     fn multiple_project_roots_remain_stacked_and_clickable_after_scrolling() {
         use crate::features::explorer::DirEntry;
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, WheelDelta, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, WheelDelta};
 
         let roots = ["project-a", "project-b", "project-c"].map(PathBuf::from);
         let mut app = AppState::new();
@@ -1717,12 +1709,10 @@ mod tests {
         let mut h = harness(app);
         let send = |h: &mut Harness, input| {
             let events = h.session.handle_input(input);
-            dispatch_runtime_output(
+            h.session.dispatch_output(
                 events,
                 &h.services.application,
                 &lgui::window::WindowId::new("stacked-projects-test"),
-                |action| h.session.handle_default_action(action),
-                |_| {},
             );
             h.render();
         };

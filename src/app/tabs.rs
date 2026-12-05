@@ -797,7 +797,6 @@ mod tests {
     #[test]
     fn overflowing_tabs_scroll_and_accept_clicks_at_the_bottom_edge() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::dispatch_runtime_output;
         use lgui::core::{
             InputEvent, Point, PointerButton, PointerData, UiId, UiScale, WheelDelta,
         };
@@ -835,12 +834,10 @@ mod tests {
         let state = exposed.lock().unwrap().clone().unwrap();
         let context = ApplicationContext::empty(Default::default());
         let mut send = |input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("overflowing-editor-tabs"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, strip, UiScale::ONE);
         };
@@ -1057,10 +1054,7 @@ mod tests {
     #[test]
     fn dragged_tab_moves_in_a_retained_layer_and_neighbors_slide_before_release() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            CursorIcon, InputEvent, PointerButton, PointerData, UiId, UiScale,
-            dispatch_runtime_output,
-        };
+        use lgui::core::{CursorIcon, InputEvent, PointerButton, PointerData, UiId, UiScale};
         use lgui::prelude::{VisualStyle, component, group, panel};
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
@@ -1132,13 +1126,7 @@ mod tests {
         let window = lgui::window::WindowId::new("tab-drag");
         let send = |session: &mut UiSession, input| {
             let output = session.handle_input(input);
-            let output = dispatch_runtime_output(
-                output,
-                &context,
-                &window,
-                |action| session.handle_default_action(action),
-                |_| {},
-            );
+            let output = session.dispatch_output(output, &context, &window);
             if let Some(bounds) = output.dirty_bounds {
                 session.invalidations_mut().invalidate_rect(bounds);
             }

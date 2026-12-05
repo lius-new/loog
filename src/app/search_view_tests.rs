@@ -5,9 +5,7 @@ use crate::app::state::AppState;
 use crate::ui::test_support::TestSurface;
 use lgui::ApplicationHandle;
 use lgui::application::{AppView, ApplicationContext};
-use lgui::core::{
-    InputEvent, PhysicalRect, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-};
+use lgui::core::{InputEvent, PhysicalRect, Point, PointerButton, PointerData, UiScale};
 use lgui::renderer::{FrameInfo, FrameReason};
 use lgui::session::UiSession;
 use loog_workspace_api::ResourceRef;
@@ -102,13 +100,7 @@ fn click(session: &mut UiSession, context: &ApplicationContext, x: f32, y: f32) 
             button: PointerButton::Left,
         },
     ] {
-        dispatch_runtime_output(
-            session.handle_input(input),
-            context,
-            &lgui::window::WindowId::new("search-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
-        );
+        session.dispatch_input(input, context, &lgui::window::WindowId::new("search-test"));
     }
 }
 
@@ -286,12 +278,10 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
                     .unwrap()
                     .hit_rect;
                 let point = Point::new((hit.left + hit.right) / 2.0, (hit.top + hit.bottom) / 2.0);
-                dispatch_runtime_output(
-                    session.handle_input(InputEvent::PointerMove(PointerData::mouse(point))),
+                session.dispatch_input(
+                    InputEvent::PointerMove(PointerData::mouse(point)),
                     &context,
                     &lgui::window::WindowId::new("search-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, viewport, UiScale::ONE);
                 assert!(
@@ -311,12 +301,10 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
                     button: PointerButton::Left,
                 },
             ] {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("search-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
             session.render_view(&view, viewport, UiScale::ONE);
@@ -389,12 +377,10 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
                     button: PointerButton::Left,
                 },
             ] {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("search-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
             let app = exposed.lock().unwrap().as_ref().unwrap().get();

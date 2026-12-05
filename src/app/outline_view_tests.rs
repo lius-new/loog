@@ -80,12 +80,10 @@ impl Drawer {
             },
         ] {
             let output = self.session.handle_input(event);
-            lgui::core::dispatch_runtime_output(
+            self.session.dispatch_output(
                 output,
                 &self.context,
                 &lgui::window::WindowId::new("outline-test"),
-                |action| self.session.handle_default_action(action),
-                |_| {},
             );
             self.render();
         }

@@ -19,9 +19,7 @@ mod tests {
     use super::*;
     use crate::app::state::AppState;
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-    };
+    use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
     use lgui::prelude::{UiRect, VisualStyle, panel};
     use lgui::session::UiSession;
     use std::sync::{Arc, Mutex};
@@ -62,12 +60,10 @@ mod tests {
                 },
             ] {
                 let events = session.handle_input(event);
-                dispatch_runtime_output(
+                session.dispatch_output(
                     events,
                     &context,
                     &lgui::window::WindowId::new("toast-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
             }
         };

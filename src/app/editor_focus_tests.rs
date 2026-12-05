@@ -9,7 +9,7 @@ use crate::ui::components::input::{self, AccessInputOptions, InputBinding, Input
 use lgui::application::{AppView, ApplicationContext};
 use lgui::core::{
     ImeEvent, InputEvent, KeyModifiers, KeyState, KeyboardEvent, LogicalKey, NamedKey, Point,
-    PointerData, UiId, UiScale, dispatch_runtime_output,
+    PointerData, UiId, UiScale,
 };
 use lgui::prelude::group;
 use lgui::session::UiSession;
@@ -110,12 +110,10 @@ fn editor_keys_after_explorer_edit(provided: bool) {
     session.render_view(&view, viewport, UiScale::ONE);
     let state = exposed.lock().unwrap().clone().unwrap();
     let mut send = |input| {
-        dispatch_runtime_output(
-            session.handle_input(input),
+        session.dispatch_input(
+            input,
             &application,
             &lgui::window::WindowId::new("editor-focus-test"),
-            |action| session.handle_default_action(action),
-            |_| {},
         );
         session.render_view(&view, viewport, UiScale::ONE);
     };

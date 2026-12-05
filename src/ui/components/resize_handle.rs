@@ -53,9 +53,7 @@ fn pixel_aligned_line(line: UiRect, cursor: CursorIcon, scale: UiScale) -> UiRec
 mod tests {
     use super::*;
     use lgui::application::{AppView, ApplicationContext};
-    use lgui::core::{
-        InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-    };
+    use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
     use lgui::prelude::panel;
     use lgui::session::UiSession;
     use std::sync::{
@@ -193,12 +191,10 @@ mod tests {
         );
         let context = ApplicationContext::empty(Default::default());
         let send = |session: &mut UiSession, input| {
-            dispatch_runtime_output(
-                session.handle_input(input),
+            session.dispatch_input(
+                input,
                 &context,
                 &lgui::window::WindowId::new("resize-hover-test"),
-                |action| session.handle_default_action(action),
-                |_| {},
             );
             session.render_view(&view, viewport, UiScale::ONE);
         };

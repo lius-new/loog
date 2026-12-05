@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn the_empty_page_offers_import_and_dispatches_it_while_a_list_has_no_footer() {
-        use lgui::core::{InputEvent, Point, PointerButton, PointerData, dispatch_runtime_output};
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData};
         use std::sync::Mutex;
 
         let context = ApplicationContext::empty(Default::default());
@@ -721,12 +721,10 @@ mod tests {
                     button: PointerButton::Left,
                 },
             ] {
-                dispatch_runtime_output(
-                    session.handle_input(input),
+                session.dispatch_input(
+                    input,
                     &context,
                     &lgui::window::WindowId::new("extensions-import-test"),
-                    |action| session.handle_default_action(action),
-                    |_| {},
                 );
                 session.render_view(&view, rect, UiScale::ONE);
             }

@@ -262,9 +262,7 @@ mod tests {
     #[test]
     fn interface_scale_controls_render_and_receive_clicks_at_different_scales() {
         use lgui::application::{AppView, ApplicationContext};
-        use lgui::core::{
-            InputEvent, Point, PointerButton, PointerData, UiScale, dispatch_runtime_output,
-        };
+        use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
         use lgui::session::UiSession;
         use std::sync::{Arc, Mutex};
         for factor in [0.8, 1.0, 1.5, 2.0] {
@@ -306,12 +304,10 @@ mod tests {
                     },
                 ] {
                     let events = session.handle_input(event);
-                    dispatch_runtime_output(
+                    session.dispatch_output(
                         events,
                         &context,
                         &lgui::window::WindowId::new("settings-test"),
-                        |action| session.handle_default_action(action),
-                        |_| {},
                     );
                 }
                 assert_eq!(
