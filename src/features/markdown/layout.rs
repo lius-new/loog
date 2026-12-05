@@ -370,12 +370,8 @@ fn is_path_block(document: &MarkdownDocument, id: NodeId) -> bool {
         && text.contains("::")
         && !text.chars().any(char::is_whitespace)
 }
-fn spans(
-    document: &MarkdownDocument,
-    id: NodeId,
-    range: &DisplayRange,
-    card: bool,
-) -> Vec<StyleSpan> {
+/// The style a node inherits from the table header and quote it sits in.
+fn ancestor_style(document: &MarkdownDocument, id: NodeId, card: bool) -> InlineStyle {
     let mut base = InlineStyle::default();
     let mut parent = document.node(id).and_then(|node| node.parent);
     while let Some(id) = parent {
@@ -389,34 +385,52 @@ fn spans(
         }
         parent = node.parent;
     }
+    base
+}
+
+/// Adds the style the node itself contributes.
+fn apply_node_style(document: &MarkdownDocument, id: NodeId, style: &mut InlineStyle, card: bool) {
+    let Some(node) = document.node(id) else {
+        return;
+    };
+    match node.kind {
+        NodeKind::Heading { level } => {
+            // Cards keep every heading just above body size.
+            style.heading = if card { 4 } else { level };
+            style.muted = card;
+            style.bold = true;
+        }
+        NodeKind::Strong => style.bold = true,
+        NodeKind::Emphasis => style.italic = true,
+        NodeKind::Strikethrough => style.strike = true,
+        NodeKind::Code | NodeKind::CodeBlock { .. } | NodeKind::Html { block: true } => {
+            style.code = true;
+            style.chip = matches!(node.kind, NodeKind::Code);
+            if card && matches!(node.kind, NodeKind::Code) {
+                // Inline code in a card is tinted like a value in the lists.
+                style.foreground = Some(0xffa78bfa);
+            }
+            style.muted = card && is_path_block(document, id);
+        }
+        NodeKind::Link { .. } => style.link = Some(id),
+        _ => {}
+    }
+}
+
+fn spans(
+    document: &MarkdownDocument,
+    id: NodeId,
+    range: &DisplayRange,
+    card: bool,
+) -> Vec<StyleSpan> {
+    let base = ancestor_style(document, id, card);
     let mut spans = Vec::new();
     let mut pending = vec![(id, base)];
     while let Some((id, mut style)) = pending.pop() {
         let Some(node) = document.node(id) else {
             continue;
         };
-        match node.kind {
-            NodeKind::Heading { level } => {
-                // Cards keep every heading just above body size.
-                style.heading = if card { 4 } else { level };
-                style.muted = card;
-                style.bold = true;
-            }
-            NodeKind::Strong => style.bold = true,
-            NodeKind::Emphasis => style.italic = true,
-            NodeKind::Strikethrough => style.strike = true,
-            NodeKind::Code | NodeKind::CodeBlock { .. } | NodeKind::Html { block: true } => {
-                style.code = true;
-                style.chip = matches!(node.kind, NodeKind::Code);
-                if card && matches!(node.kind, NodeKind::Code) {
-                    // Inline code in a card is tinted like a value in the lists.
-                    style.foreground = Some(0xffa78bfa);
-                }
-                style.muted = card && is_path_block(document, id);
-            }
-            NodeKind::Link { .. } => style.link = Some(id),
-            _ => {}
-        }
+        apply_node_style(document, id, &mut style, card);
         if node.first_child.is_none() {
             let start = node.display.start.0.max(range.start.0);
             let end = node.display.end.0.min(range.end.0);

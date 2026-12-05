@@ -124,30 +124,35 @@ pub fn context_stack(app: &ContextFacts) -> Vec<KeyContext> {
         // the preview gets those keys itself.
         stack.push(KeyContext::new("Preview"));
     } else if app.editor {
-        stack.push(editor_context(app));
-        if app.vim_active {
-            stack.push(vim_context(app));
-        }
-        if app.snippet {
-            stack.push(KeyContext::new(SNIPPET));
-        }
-        if app.snippet_choice {
-            stack.push(KeyContext::new(SNIPPET_CHOICE));
-        }
-        if app.signature {
-            stack.push(KeyContext::new(SIGNATURE_HELP));
-        }
-        if app.language_peek {
-            stack.push(KeyContext::new("LanguagePeek"));
-        }
-        if app.popup {
-            stack.push(KeyContext::new(POPUP));
-        }
+        editor_stack(app, &mut stack);
     }
     if app.menu {
         stack.push(KeyContext::new(MENU));
     }
     stack
+}
+
+/// The editor's contexts: the editor itself, Vim, and the overlays open over it.
+fn editor_stack(app: &ContextFacts, stack: &mut Vec<KeyContext>) {
+    stack.push(editor_context(app));
+    if app.vim_active {
+        stack.push(vim_context(app));
+    }
+    if app.snippet {
+        stack.push(KeyContext::new(SNIPPET));
+    }
+    if app.snippet_choice {
+        stack.push(KeyContext::new(SNIPPET_CHOICE));
+    }
+    if app.signature {
+        stack.push(KeyContext::new(SIGNATURE_HELP));
+    }
+    if app.language_peek {
+        stack.push(KeyContext::new("LanguagePeek"));
+    }
+    if app.popup {
+        stack.push(KeyContext::new(POPUP));
+    }
 }
 
 /// The stack of the modal dialog or panel that owns the keys, if one is open.

@@ -167,54 +167,29 @@ pub(crate) fn code_context(text: &str, end: usize, language: &str) -> bool {
     let dash = matches!(language, "sql" | "lua" | "haskell");
     let slash = !hash && !matches!(language, "text" | "plain" | "plaintext" | "markdown" | "");
     let bytes = &text.as_bytes()[..end];
-    let (mut i, mut quote, mut block, mut line, mut escaped) = (0, 0, 0usize, false, false);
+    let mut scan = crate::lexical::Scan::default();
+    let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
         let n = bytes.get(i + 1).copied().unwrap_or(0);
-        if line {
-            if c == b'\n' {
-                line = false;
-            }
-            i += 1;
-            continue;
-        }
-        if block > 0 {
-            if c == b'/' && n == b'*' {
-                block += 1;
-                i += 2;
-            } else if c == b'*' && n == b'/' {
-                block -= 1;
-                i += 2;
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        if quote != 0 {
-            if escaped {
-                escaped = false;
-            } else if c == b'\\' {
-                escaped = true;
-            } else if c == quote {
-                quote = 0;
-            }
-            i += 1;
+        if let Some(step) = scan.inside(c, n) {
+            i += step;
             continue;
         }
         if (hash && c == b'#')
             || (dash && c == b'-' && n == b'-')
             || (slash && c == b'/' && n == b'/')
         {
-            line = true;
+            scan.line = true;
         } else if slash && c == b'/' && n == b'*' {
-            block = 1;
+            scan.block = 1;
             i += 1;
         } else if quotes(language) && (c == b'"' || c == b'\'' && language != "rust" || c == b'`') {
-            quote = c;
+            scan.quote = c;
         }
         i += 1;
     }
-    !line && block == 0 && quote == 0
+    !scan.line && scan.block == 0 && scan.quote == 0
 }
 
 /// Paste text, converting its line breaks to the document's convention.

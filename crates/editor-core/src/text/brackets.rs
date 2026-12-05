@@ -1,4 +1,79 @@
 //! Bounded lexical bracket index. Incomplete code never produces crossed pairs.
+use crate::lexical::Scan;
+
+/// Which comment and string forms the language has.
+#[derive(Clone, Copy)]
+struct Syntax<'a> {
+    language: &'a str,
+    hash: bool,
+    dash: bool,
+    slash: bool,
+}
+
+impl<'a> Syntax<'a> {
+    fn of(language: &'a str) -> Self {
+        let hash = matches!(
+            language,
+            "python" | "ruby" | "shell" | "bash" | "toml" | "yaml"
+        );
+        let dash = matches!(language, "sql" | "lua" | "haskell");
+        let slash = !hash && !matches!(language, "text" | "plain" | "plaintext" | "markdown" | "");
+        Self {
+            language,
+            hash,
+            dash,
+            slash,
+        }
+    }
+}
+
+impl Scan {
+    /// How many bytes to skip when `c` at `i` opens a comment, a string or a character literal.
+    fn opens(&mut self, syntax: &Syntax, text: &str, i: usize, (c, n): (u8, u8)) -> Option<usize> {
+        let Syntax {
+            language,
+            hash,
+            dash,
+            slash,
+        } = *syntax;
+        if hash && c == b'#' || dash && c == b'-' && n == b'-' || slash && c == b'/' && n == b'/' {
+            self.line = true;
+            return Some(1);
+        }
+        if slash && c == b'/' && n == b'*' {
+            self.block = 1;
+            return Some(2);
+        }
+        if c == b'\''
+            && language == "rust"
+            && let Some(end) = rust_char_literal_end(text, i, n)
+        {
+            return Some(end + 1 - i);
+        }
+        if (slash || hash || dash) && (c == b'"' || c == b'`' || c == b'\'' && language != "rust") {
+            self.quote = c;
+            return Some(1);
+        }
+        None
+    }
+}
+
+/// Records the bracket `c` at `i`: opening ones are stacked, closing ones pair with the top.
+fn bracket(stack: &mut Vec<(usize, u8)>, pairs: &mut Vec<(usize, usize)>, i: usize, c: u8) {
+    if matches!(c, b'(' | b'[' | b'{') {
+        stack.push((i, c));
+    } else if matches!(c, b')' | b']' | b'}')
+        && let Some((at, open)) = stack.pop()
+    {
+        if matches!((open, c), (b'(', b')') | (b'[', b']') | (b'{', b'}')) {
+            pairs.push((at, i));
+            pairs.push((i, at));
+        } else {
+            stack.clear();
+        }
+    }
+}
+
 pub(super) fn index(text: &str, language: &str) -> Vec<(usize, usize)> {
     if text.len() > 128 * 1024 {
         return Vec::new();
@@ -6,80 +81,21 @@ pub(super) fn index(text: &str, language: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut stack = Vec::new();
     let mut pairs = Vec::new();
-    let (mut i, mut quote, mut line, mut block, mut escaped) = (0, 0, false, 0usize, false);
-    let hash = matches!(
-        language,
-        "python" | "ruby" | "shell" | "bash" | "toml" | "yaml"
-    );
-    let dash = matches!(language, "sql" | "lua" | "haskell");
-    let slash = !hash && !matches!(language, "text" | "plain" | "plaintext" | "markdown" | "");
+    let syntax = Syntax::of(language);
+    let mut scan = Scan::default();
+    let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
         let n = bytes.get(i + 1).copied().unwrap_or(0);
-        if line {
-            if c == b'\n' {
-                line = false;
-            }
-            i += 1;
+        if let Some(step) = scan.inside(c, n) {
+            i += step;
             continue;
         }
-        if block > 0 {
-            if c == b'/' && n == b'*' {
-                block += 1;
-                i += 2;
-            } else if c == b'*' && n == b'/' {
-                block -= 1;
-                i += 2;
-            } else {
-                i += 1;
-            }
+        if let Some(step) = scan.opens(&syntax, text, i, (c, n)) {
+            i += step;
             continue;
         }
-        if quote != 0 {
-            if escaped {
-                escaped = false;
-            } else if c == b'\\' {
-                escaped = true;
-            } else if c == quote {
-                quote = 0;
-            }
-            i += 1;
-            continue;
-        }
-        if hash && c == b'#' || dash && c == b'-' && n == b'-' || slash && c == b'/' && n == b'/' {
-            line = true;
-            i += 1;
-            continue;
-        }
-        if slash && c == b'/' && n == b'*' {
-            block = 1;
-            i += 2;
-            continue;
-        }
-        if c == b'\''
-            && language == "rust"
-            && let Some(end) = rust_char_literal_end(text, i, n)
-        {
-            i = end + 1;
-            continue;
-        }
-        if (slash || hash || dash) && (c == b'"' || c == b'`' || c == b'\'' && language != "rust") {
-            quote = c;
-            i += 1;
-            continue;
-        }
-        if matches!(c, b'(' | b'[' | b'{') {
-            stack.push((i, c));
-        } else if matches!(c, b')' | b']' | b'}')
-            && let Some((at, open)) = stack.pop()
-        {
-            if matches!((open, c), (b'(', b')') | (b'[', b']') | (b'{', b'}')) {
-                pairs.push((at, i));
-                pairs.push((i, at));
-            } else {
-                stack.clear();
-            }
-        }
+        bracket(&mut stack, &mut pairs, i, c);
         if pairs.len() > 64 * 1024 {
             return Vec::new();
         }

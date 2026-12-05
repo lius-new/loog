@@ -88,7 +88,7 @@ export function allowed(file, dependency) {
   const own=layer(file), root=dependency.replace('crate::','');
   if(own==='domain-verification')return ['domain','loog_editor_core','loog_text_core','loog_workspace_api','serde','serde_json'].includes(root);
   if(file.startsWith('crates/editor-core/tests/')&&root==='loog_editor_core')return true;
-  if(own==='core')return ['identity','text','normal','commands','vim','buffer','change','editor','history','lines','selection','command','ex','exec','insert','key','motion','object','register','search','regex','unicode_segmentation','unicode_width'].includes(root);
+  if(own==='core')return ['identity','lexical','text','normal','commands','vim','buffer','change','editor','history','lines','selection','command','ex','exec','insert','key','motion','object','register','search','regex','unicode_segmentation','unicode_width'].includes(root);
   if(root==='loog_editor_core')return true;
   // Pure resource identities, operations and broker contracts have no IO or GUI.
   if(root==='loog_workspace_api'&&['app','domain','features','ui','infrastructure'].includes(own))return true;

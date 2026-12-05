@@ -134,57 +134,16 @@ impl GitStoreSnapshot {
     /// Build render data and compare large collections only on a worker.
     /// Stable collections keep their Arc identity, making UI comparison O(1).
     pub fn prepare_for_ui(&mut self, previous: Option<&Self>) {
-        if let Some(previous) = previous {
-            if same_repositories(&self.repositories, &previous.repositories) {
-                self.repositories = previous.repositories.clone();
-            }
-            if self.line_changes == previous.line_changes {
-                self.line_changes = previous.line_changes.clone();
-            }
-            if self.conflicts == previous.conflicts {
-                self.conflicts = previous.conflicts.clone();
-            }
-            if self.diffs == previous.diffs {
-                self.diffs = previous.diffs.clone();
-            }
-            if Arc::ptr_eq(&self.repositories, &previous.repositories)
-                && Arc::ptr_eq(&self.diffs, &previous.diffs)
-            {
-                self.presentation = previous.presentation.clone();
-                return;
-            }
+        if let Some(previous) = previous
+            && self.share_unchanged(previous)
+        {
+            return;
         }
         let mut presentation = GitPresentation::default();
         for (id, repository) in self.repositories.iter() {
-            let mut prepared = RepositoryPresentation::default();
-            for (path, file) in repository.files.iter() {
-                prepared.dirty_count += usize::from(file.is_changed());
-                if file.conflict.is_some() {
-                    prepared.sections[0].push(path.clone());
-                } else {
-                    if file.index != ChangeKind::Unmodified {
-                        prepared.sections[1].push(path.clone());
-                    }
-                    if file.worktree != ChangeKind::Unmodified
-                        && file.worktree != ChangeKind::Untracked
-                    {
-                        prepared.sections[2].push(path.clone());
-                    }
-                }
-                if file.worktree == ChangeKind::Untracked {
-                    prepared.sections[3].push(path.clone());
-                }
-                if let Some(decoration) = PathDecoration::for_state(file) {
-                    for ancestor in path.ancestors().filter(|path| !path.as_os_str().is_empty()) {
-                        prepared
-                            .decorations
-                            .entry(ancestor.to_path_buf())
-                            .and_modify(|current| *current = (*current).min(decoration))
-                            .or_insert(decoration);
-                    }
-                }
-            }
-            presentation.repositories.insert(*id, prepared);
+            presentation
+                .repositories
+                .insert(*id, prepare_repository(repository));
         }
         for (request, result) in self.diffs.iter() {
             // Reuse a prepared document when only some other diff changed.
@@ -203,6 +162,29 @@ impl GitStoreSnapshot {
                 .insert(request.clone(), Arc::new(document));
         }
         self.presentation = Arc::new(presentation);
+    }
+
+    /// Takes the unchanged collections from `previous`; true when the whole presentation is shared.
+    fn share_unchanged(&mut self, previous: &Self) -> bool {
+        if same_repositories(&self.repositories, &previous.repositories) {
+            self.repositories = previous.repositories.clone();
+        }
+        if self.line_changes == previous.line_changes {
+            self.line_changes = previous.line_changes.clone();
+        }
+        if self.conflicts == previous.conflicts {
+            self.conflicts = previous.conflicts.clone();
+        }
+        if self.diffs == previous.diffs {
+            self.diffs = previous.diffs.clone();
+        }
+        if Arc::ptr_eq(&self.repositories, &previous.repositories)
+            && Arc::ptr_eq(&self.diffs, &previous.diffs)
+        {
+            self.presentation = previous.presentation.clone();
+            return true;
+        }
+        false
     }
 
     pub fn decoration_for_absolute_path(&self, path: &Path) -> Option<PathDecoration> {
@@ -242,6 +224,37 @@ pub struct PollTarget {
     /// A repository chosen in Source Control, active instead of the one
     /// holding `active_path`.
     pub pinned_repository: Option<PathBuf>,
+}
+
+/// The change sections, dirty count and folder decorations of one repository.
+fn prepare_repository(repository: &RepositorySnapshot) -> RepositoryPresentation {
+    let mut prepared = RepositoryPresentation::default();
+    for (path, file) in repository.files.iter() {
+        prepared.dirty_count += usize::from(file.is_changed());
+        if file.conflict.is_some() {
+            prepared.sections[0].push(path.clone());
+        } else {
+            if file.index != ChangeKind::Unmodified {
+                prepared.sections[1].push(path.clone());
+            }
+            if file.worktree != ChangeKind::Unmodified && file.worktree != ChangeKind::Untracked {
+                prepared.sections[2].push(path.clone());
+            }
+        }
+        if file.worktree == ChangeKind::Untracked {
+            prepared.sections[3].push(path.clone());
+        }
+        if let Some(decoration) = PathDecoration::for_state(file) {
+            for ancestor in path.ancestors().filter(|path| !path.as_os_str().is_empty()) {
+                prepared
+                    .decorations
+                    .entry(ancestor.to_path_buf())
+                    .and_modify(|current| *current = (*current).min(decoration))
+                    .or_insert(decoration);
+            }
+        }
+    }
+    prepared
 }
 
 pub fn binary_content() -> DiffContent {

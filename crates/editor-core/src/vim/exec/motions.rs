@@ -129,9 +129,8 @@ impl Vim {
             operator,
         };
         match motion {
-            Motion::Left | Motion::Right | Motion::WrapLeft | Motion::WrapRight => {
-                Self::char_motion(&cx, motion)
-            }
+            Motion::Left | Motion::Right => Self::char_motion(&cx, motion),
+            Motion::WrapLeft | Motion::WrapRight => Self::wrap_motion(&cx, motion),
             Motion::Up | Motion::Down | Motion::DisplayUp | Motion::DisplayDown => {
                 Self::vertical_motion(&cx, host, motion)
             }
@@ -172,7 +171,6 @@ impl Vim {
             cursor,
             n,
             line,
-            last,
             pending,
             ..
         } = *cx;
@@ -209,6 +207,20 @@ impl Vim {
                 }
                 Moved::exclusive(offset)
             }
+            _ => unreachable!("char_motion handles only its own motions"),
+        })
+    }
+
+    pub(super) fn wrap_motion(cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            cursor,
+            n,
+            last,
+            pending,
+            ..
+        } = *cx;
+        Some(match motion {
             Motion::WrapLeft => {
                 let mut offset = cursor;
                 for _ in 0..n {
@@ -254,7 +266,7 @@ impl Vim {
                 }
                 Moved::exclusive(offset)
             }
-            _ => unreachable!("char_motion handles only its own motions"),
+            _ => unreachable!("wrap_motion handles only its own motions"),
         })
     }
 
