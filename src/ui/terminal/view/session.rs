@@ -1,7 +1,6 @@
 //! One session's pane: pointer, press and wheel input over its screen.
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
 /// What a session surface's input handlers share.
 pub(super) struct Pane {
     pub(super) state: Binding,

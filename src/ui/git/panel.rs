@@ -1802,7 +1802,6 @@ pub(crate) fn section_header(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The hover buttons of a worktree row: open, add, and delete when allowed.
 fn worktree_buttons(
     worktree: &WorktreeInfo,

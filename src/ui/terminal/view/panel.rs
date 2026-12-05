@@ -1,7 +1,6 @@
 //! The bottom panel frame: header, tools, session bodies and the resize handle.
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
 /// What the panel's parts share: the state, the sessions, focus handles and the
 /// tab the header acts on.
 pub(super) struct Panel {

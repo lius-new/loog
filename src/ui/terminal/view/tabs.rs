@@ -622,7 +622,6 @@ pub(super) fn strip_extras(
     extras
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The close glyph's width and each tab's natural width.
 pub(super) fn natural_tab_widths(tabs: &[TerminalTab]) -> (f32, Vec<f32>) {
     let close_width = measure("✕", theme::SMALL, 400);

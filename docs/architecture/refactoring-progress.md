@@ -13,7 +13,7 @@
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 完成 | 8/8 | 通过（待手动验证） |
-| 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 进行中（清单待你确认） | 3/7 | 未跑 |
+| 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 进行中（清单待你确认） | 4/7 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
 后续阶段的任务在其前一阶段结束、清单经你确认后展开，避免凭空列出过期的任务。
@@ -114,7 +114,7 @@
 | # | 任务 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|
 | 5.1 | COMPAT 复核：逐组评估能否移除。扩展 ABI 组（`legacy-ui-mount`、`base-extension-world`、`preview-protocol-v1`）受 C3 约束，要同步 `loog-extensions`；本地存盘格式组（`local-*`、`unversioned-layout`）受 C2 约束，要确认没有用户持有旧格式。只出评估表，删除逐组等你同意 | 完成 | | 评估表见 [compat-assessment.md](compat-assessment.md)：没有一项能仅凭代码证据删除，都取决于已发布扩展、用户旧文件或旧版本启动器；4 个 `native-*` 是未迁移的功能而非清债。已用仓库内证据查证：`manifest-engine-ranges` 没有独立分支（只是区间语法的一种写法），`shared-ansi-theme-palette` 是必要语义，两者都不删，结果见文档末节 |
-| 5.2 | 参数过多的 16 个函数：跑一次只开 `too_many_arguments` 的 clippy 列出清单，把参数收成上下文结构体（只搬代码、不改行为） | 清单已出 | | 实测 38 处（不是台账说的 16；两个测试 crate 重复挂载的 3 处已去重）：app 12、domain 2、features 3、infrastructure 3、ui 18。最多的是 `diff_editor/controls.rs:191`（14）、`git/panel.rs:1327`（12）、`terminal/view/panel.rs:577`（12）、`app/resource_search.rs:326`（11）、`git/history_branches.rs:430`（11）。范围等你定 |
+| 5.2 | 参数过多的 16 个函数：跑一次只开 `too_many_arguments` 的 clippy 列出清单，把参数收成上下文结构体（只搬代码、不改行为） | 完成（38 处） | | `a99912c`、`2036525`、`9e237d5`、`33f2780` 及本次提交。38 处全部收成上下文结构体（Hold、Spot、Build、Press、Asked、Query/Tally、Located、Surface、Seat、TabsHost、TerminalState、ViewParts、SessionHost、StripHost、ToolbarInfo 等），只搬参数、不改行为；顺带删掉 3 个无人使用的参数。每批编译一次加聚焦测试通过。另发现 37 处 `#[allow(clippy::too_many_arguments)]`：8 处是过期的（函数早已不超限），已删；其余 29 处是真被压住的同类债务，未处理，等你决定 |
 | 5.3 | 脚本冗余：`scripts/baseline/cases.mjs` 的 `language-service` 陈旧条目（测试已不存在）及 `report.test.mjs` 里对应断言；再扫 `scripts/` 下无人引用的脚本 | 待办 | | 删除陈旧的 `language-service` 基准条目、对应测试断言与 README 两处；`scripts/` 下没有无人引用的脚本。baseline 脚本测试 33 个通过 |
 | 5.4 | 仓库临时物：`Cargo.toml` 的 `exclude` 里的 `.tmp/lgui`；`.cargo/config.toml.off`；git stash `local lgui patch Cargo.lock`；4 个旧分支（`backup-before-author-fix` 领先 main 22 个提交，其余各 1–2 个）；vendored 的 `vendor/tree-sitter/Cargo.toml.orig`（上游文件，倾向保留） | 大部分完成 | | 已删：stash、4 个旧分支、`.cargo/config.toml.off`、Cargo.toml 的 `.tmp/lgui` exclude（c68d390）。`vendor/tree-sitter/Cargo.toml.orig` 保留（上游文件） |
 | 5.5 | `.tmp/` 清理（3.1 GB，不入库）：只删你确认的条目；`appdata-loog-backup-20261119` 默认保留 | 被权限分类器拦住 | | 命令已给你，保留数据备份、csv-samples、两份 patch、hover 笔记；`lgui-work` 已核实无独有提交 | 先给逐项清单与大小 |
@@ -154,3 +154,4 @@
 - 2026-12-05：5.3 完成（ebea9fc）；5.1 评估表写成 compat-assessment.md，等你回答。
 - 2026-12-05：5.1 完成：三个非兼容标记改成普通注释（22bdd8e），其余保留，见 compat-assessment.md。5.4 开始：去掉 Cargo.toml 的 `.tmp/lgui` exclude。删除 `.tmp` 的命令被权限分类器拒绝，等你放行或自己执行。
 - 2026-12-05：5.2 clippy 清单：38 处参数过多。旧分支、stash 已按你的同意删除。你说 loog/lgui main 的重构是主目标，其余次要，所以原型与草稿保持原样，不处理。
+- 2026-12-05：5.2 完成：38 处参数过多全部收成结构体；清理 8 处过期的 allow，另有 29 处 allow 仍压着同类问题。

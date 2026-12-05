@@ -46,7 +46,6 @@ pub(super) fn row_fill(fixed: Option<Color>, hovered: bool) -> VisualStyle {
 
 /// A directory node row: left-click toggles expansion; right-click opens the
 /// context menu for this directory.
-#[allow(clippy::too_many_arguments)]
 /// A directory row's fixed fill (when selected) and its style.
 pub(super) fn dir_row_paint(
     tree: &TreeContext<'_>,

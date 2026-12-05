@@ -106,7 +106,6 @@ pub(crate) fn scrollbar_corner(pane: PaneId, rect: UiRect) -> Element {
     .event_policy(EventPolicy::INTERACTIVE)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn horizontal_scrollbar(
     pane: PaneId,
     rect: UiRect,

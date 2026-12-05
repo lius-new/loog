@@ -72,7 +72,6 @@ enum Part {
 
 /// A flat control that fills on hover and while `open`; one that cannot be pressed shows no
 /// fill. `parts` are laid out from `rect.left`, each with the gap before it.
-#[allow(clippy::too_many_arguments)]
 fn control(
     key: &'static str,
     rect: UiRect,

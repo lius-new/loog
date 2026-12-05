@@ -1,7 +1,6 @@
 //! The diff toolbar: link, collapse, layout switch and labels.
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
 /// The linked-changes checkbox of the side-by-side toolbar.
 pub(super) fn link_toggle(
     toggle_rect: UiRect,
