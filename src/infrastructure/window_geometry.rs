@@ -234,3 +234,9 @@ mod tests {
         assert!(!valid_size(MAX_DIMENSION + 1.0, 600.0));
     }
 }
+
+/// The main window, for the debug resize benchmark.
+#[cfg(all(debug_assertions, target_os = "windows"))]
+pub(crate) fn bench_window() -> Option<windows_sys::Win32::Foundation::HWND> {
+    main_window()
+}
