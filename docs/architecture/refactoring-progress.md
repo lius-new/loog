@@ -61,7 +61,7 @@
 | 2.7 | 拆 widgets 长函数：`text_input.rs` 的 `from`、`select/render.rs`、`slider`、`tree_view`、`scroll_view` | 完成 | lgui `aa1c5ba`、`b5094e3` | `TextInput` 拆成 `InputHandle`（事件处理）、`InputPaint`（绘制）和回调包装，19 个特征测试保护；select、slider、tree_view、scroll_view 拆出颜色、语义、子元素和键盘导航函数；widgets 64 个测试通过 |
 | 2.8 | services、router、store、assets 的长函数与可见性 | 完成 | lgui `a0c21fc` | 这几个 crate 里超 100 行的只有 `async_image_cache`（141），已拆出缓存状态操作；services、router、store、diagnostics、render-api 没有超 100 行的函数。可见性已在 2.3 的审计里处理 |
 | 2.8a | 余下超 100 行的非测试函数（原 33 个，含 2 个分发表）全部拆到 100 行以内 | 完成 | lgui `ffad17d`…`6f442be` | 用 `fnlen` 脚本复测：非测试函数无一超过 100 行。core、widgets、render-skia、winit、assets 的测试通过；winit 的 `vulkan`、`window`、`renderer`、`application`、`accessibility`、`event_loop` 无法在无头环境运行，只验证编译（默认特性和全部特性），需要你在 2.9 手动验证窗口行为 |
-| 2.9 | 阶段 2 的 G2 | 待办 | | 跑前先备份 workspace.json、settings.json |
+| 2.9 | 阶段 2 的 G2 | 完成（待你手动验证） | loog `342522b` 之后 | lgui 全 workspace 测试通过；loog 全 workspace 测试通过（主程序 2216）；两边 fmt 检查通过；架构门禁通过；clippy 无错误，只有已有警告（collapsible if、参数过多等，非本阶段新增）。workspace.json、settings.json 已备份并在测试后还原，`rust-guest/Cargo.lock` 已还原。待你手动验证：窗口事件（拖动、缩放、点击、滚轮）、空窗口内存、冷启动、2 GB 文件打开 |
 
 ## 阻塞与待决
 
