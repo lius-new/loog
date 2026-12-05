@@ -230,7 +230,10 @@ impl LineTree {
     }
     /// `count` blocks made one at a time and packed at once, so a large text never holds its
     /// per-line data all at the same time. `block(i)` gives the lines of block `i`.
-    pub(crate) fn from_packed_blocks(count: usize, mut block: impl FnMut(usize) -> Vec<Line>) -> Self {
+    pub(crate) fn from_packed_blocks(
+        count: usize,
+        mut block: impl FnMut(usize) -> Vec<Line>,
+    ) -> Self {
         let leaves: Vec<_> = (0..count).map(|i| pack(&leaf(block(i)))).collect();
         Self {
             root: build(&leaves),

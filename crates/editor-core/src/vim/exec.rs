@@ -254,6 +254,37 @@ fn changes_text(command: &Command) -> bool {
     }
 }
 
+/// What every motion family reads about the selection and the pending command.
+#[derive(Clone, Copy)]
+struct MotionCx<'a> {
+    buffer: &'a TextBuffer,
+    selection: Selection,
+    cursor: usize,
+    n: usize,
+    line: usize,
+    last: usize,
+    pending: bool,
+    count: Option<usize>,
+    operator: Option<Operator>,
+}
+
+impl MotionCx<'_> {
+    /// The column vertical motions aim for: the remembered one, else the cursor's.
+    fn column(&self) -> usize {
+        self.selection
+            .preferred_column
+            .unwrap_or_else(|| self.buffer.display_column(self.cursor))
+    }
+
+    fn vertical(&self, target: usize) -> Moved {
+        Moved {
+            offset: motion::at_column(self.buffer, target, self.column()),
+            kind: MotionKind::Linewise,
+            column: Some(self.column()),
+        }
+    }
+}
+
 impl Vim {
     // ---- Dispatch --------------------------------------------------------------
 
@@ -466,20 +497,65 @@ impl Vim {
         operator: Option<Operator>,
     ) -> Option<Moved> {
         let cursor = selection.cursor;
-        let n = count.unwrap_or(1).max(1);
-        let line = buffer.line_of(cursor);
-        let last = buffer.line_count() - 1;
-        let pending = operator.is_some();
-        let column = || {
-            selection
-                .preferred_column
-                .unwrap_or_else(|| buffer.display_column(cursor))
+        let cx = MotionCx {
+            buffer,
+            selection,
+            cursor,
+            n: count.unwrap_or(1).max(1),
+            line: buffer.line_of(cursor),
+            last: buffer.line_count() - 1,
+            pending: operator.is_some(),
+            count,
+            operator,
         };
-        let vertical = |target: usize| Moved {
-            offset: motion::at_column(buffer, target, column()),
-            kind: MotionKind::Linewise,
-            column: Some(column()),
-        };
+        match motion {
+            Motion::Left | Motion::Right | Motion::WrapLeft | Motion::WrapRight => {
+                Self::char_motion(&cx, motion)
+            }
+            Motion::Up | Motion::Down | Motion::DisplayUp | Motion::DisplayDown => {
+                Self::vertical_motion(&cx, host, motion)
+            }
+            Motion::WordStart { .. }
+            | Motion::WordBack { .. }
+            | Motion::WordEnd { .. }
+            | Motion::WordEndBack { .. } => Self::word_motion(&cx, motion),
+            Motion::LineStart
+            | Motion::FirstNonBlank
+            | Motion::LineEnd
+            | Motion::NextLineFirstNonBlank
+            | Motion::PrevLineFirstNonBlank
+            | Motion::CurrentLineFirstNonBlank
+            | Motion::FirstLine
+            | Motion::LastLine => Self::line_motion(&cx, motion),
+            Motion::Find { .. }
+            | Motion::RepeatFind { .. }
+            | Motion::MatchPair
+            | Motion::ParagraphForward
+            | Motion::ParagraphBackward => self.jump_motion(&cx, motion),
+            Motion::SearchNext { .. } | Motion::SearchWord { .. } | Motion::Search { .. } => {
+                self.search_motion(&cx, motion)
+            }
+            Motion::HalfPageDown
+            | Motion::HalfPageUp
+            | Motion::PageDown
+            | Motion::PageUp
+            | Motion::ScreenTop
+            | Motion::ScreenMiddle
+            | Motion::ScreenBottom => Self::page_motion(&cx, host, motion),
+            Motion::Mark { .. } => self.mark_motion(&cx, motion),
+        }
+    }
+
+    fn char_motion(cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            cursor,
+            n,
+            line,
+            last,
+            pending,
+            ..
+        } = *cx;
         Some(match motion {
             Motion::Left => {
                 let start = buffer.line_start(line);
@@ -512,41 +588,6 @@ impl Vim {
                     offset = buffer.next_grapheme(offset).min(limit);
                 }
                 Moved::exclusive(offset)
-            }
-            Motion::DisplayUp | Motion::DisplayDown if host.display_map(buffer).is_some() => {
-                let map = host.display_map(buffer).unwrap();
-                let mut after = selection;
-                let movement = if *motion == Motion::DisplayUp {
-                    crate::normal::Movement::Up
-                } else {
-                    crate::normal::Movement::Down
-                };
-                for _ in 0..n.min(map.len()) {
-                    after = map.navigate(buffer, after, movement, false);
-                }
-                Moved {
-                    offset: after.cursor,
-                    kind: MotionKind::Exclusive,
-                    column: after.preferred_column,
-                }
-            }
-            Motion::Up | Motion::DisplayUp => {
-                if line == 0 {
-                    return None;
-                }
-                vertical(host.display_map(buffer).map_or_else(
-                    || line.saturating_sub(n),
-                    |map| map.adjacent_line(buffer, cursor, false, n),
-                ))
-            }
-            Motion::Down | Motion::DisplayDown => {
-                if line == last {
-                    return None;
-                }
-                vertical(host.display_map(buffer).map_or_else(
-                    || (line + n).min(last),
-                    |map| map.adjacent_line(buffer, cursor, true, n),
-                ))
             }
             Motion::WrapLeft => {
                 let mut offset = cursor;
@@ -593,6 +634,71 @@ impl Vim {
                 }
                 Moved::exclusive(offset)
             }
+            _ => unreachable!("char_motion handles only its own motions"),
+        })
+    }
+
+    fn vertical_motion(cx: &MotionCx<'_>, host: &mut dyn Host, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            selection,
+            cursor,
+            n,
+            line,
+            last,
+            ..
+        } = *cx;
+        let vertical = |target: usize| cx.vertical(target);
+        Some(match motion {
+            Motion::DisplayUp | Motion::DisplayDown if host.display_map(buffer).is_some() => {
+                let map = host.display_map(buffer).unwrap();
+                let mut after = selection;
+                let movement = if *motion == Motion::DisplayUp {
+                    crate::normal::Movement::Up
+                } else {
+                    crate::normal::Movement::Down
+                };
+                for _ in 0..n.min(map.len()) {
+                    after = map.navigate(buffer, after, movement, false);
+                }
+                Moved {
+                    offset: after.cursor,
+                    kind: MotionKind::Exclusive,
+                    column: after.preferred_column,
+                }
+            }
+            Motion::Up | Motion::DisplayUp => {
+                if line == 0 {
+                    return None;
+                }
+                vertical(host.display_map(buffer).map_or_else(
+                    || line.saturating_sub(n),
+                    |map| map.adjacent_line(buffer, cursor, false, n),
+                ))
+            }
+            Motion::Down | Motion::DisplayDown => {
+                if line == last {
+                    return None;
+                }
+                vertical(host.display_map(buffer).map_or_else(
+                    || (line + n).min(last),
+                    |map| map.adjacent_line(buffer, cursor, true, n),
+                ))
+            }
+            _ => unreachable!("vertical_motion handles only its own motions"),
+        })
+    }
+
+    fn word_motion(cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            cursor,
+            n,
+            pending,
+            operator,
+            ..
+        } = *cx;
+        Some(match motion {
             Motion::WordStart { big } => {
                 if operator == Some(Operator::Change) && motion::class(buffer, cursor, *big) != 0 {
                     // `cw` changes to the end of the word, like `ce`.
@@ -618,6 +724,20 @@ impl Vim {
             Motion::WordEndBack { big } => {
                 Moved::inclusive(motion::word_end_back(buffer, cursor, n, *big))
             }
+            _ => unreachable!("word_motion handles only its own motions"),
+        })
+    }
+
+    fn line_motion(cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            n,
+            line,
+            last,
+            count,
+            ..
+        } = *cx;
+        Some(match motion {
             Motion::LineStart => Moved {
                 offset: buffer.line_start(line),
                 kind: MotionKind::Exclusive,
@@ -660,6 +780,19 @@ impl Vim {
                     .min(last);
                 Moved::linewise(first_non_blank(buffer, target))
             }
+            _ => unreachable!("line_motion handles only its own motions"),
+        })
+    }
+
+    fn jump_motion(&mut self, cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            cursor,
+            n,
+            count,
+            ..
+        } = *cx;
+        Some(match motion {
             Motion::Find { kind, target } => {
                 self.last_find = Some((*kind, *target));
                 let offset = motion::find_in_line(buffer, cursor, *kind, *target, n, false)?;
@@ -693,6 +826,15 @@ impl Vim {
                 }
                 moved
             }
+            _ => unreachable!("jump_motion handles only its own motions"),
+        })
+    }
+
+    fn search_motion(&mut self, cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer, cursor, n, ..
+        } = *cx;
+        Some(match motion {
             Motion::SearchNext { reverse } => {
                 let Some(search) = self.search.clone() else {
                     self.show_message("E35: No previous regular expression", true);
@@ -714,6 +856,21 @@ impl Vim {
             Motion::Search { pattern, forward } => {
                 Moved::exclusive(self.find_pattern(buffer, cursor, pattern, *forward, n)?)
             }
+            _ => unreachable!("search_motion handles only its own motions"),
+        })
+    }
+
+    fn page_motion(cx: &MotionCx<'_>, host: &mut dyn Host, motion: &Motion) -> Option<Moved> {
+        let MotionCx {
+            buffer,
+            n,
+            line,
+            last,
+            count,
+            ..
+        } = *cx;
+        let vertical = |target: usize| cx.vertical(target);
+        Some(match motion {
             Motion::HalfPageDown | Motion::HalfPageUp | Motion::PageDown | Motion::PageUp => {
                 let page = host.page_lines().max(1);
                 let lines = match motion {
@@ -756,6 +913,13 @@ impl Vim {
                 };
                 Moved::linewise(first_non_blank(buffer, target))
             }
+            _ => unreachable!("page_motion handles only its own motions"),
+        })
+    }
+
+    fn mark_motion(&mut self, cx: &MotionCx<'_>, motion: &Motion) -> Option<Moved> {
+        let MotionCx { buffer, .. } = *cx;
+        Some(match motion {
             Motion::Mark { name, linewise } => {
                 let offset = self.mark(buffer, *name)?;
                 if *linewise {
@@ -764,6 +928,7 @@ impl Vim {
                     Moved::exclusive(offset)
                 }
             }
+            _ => unreachable!("mark_motion handles only its own motions"),
         })
     }
 
