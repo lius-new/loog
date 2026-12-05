@@ -47,7 +47,6 @@ GUI 启动检查需要另外执行。
 
 | 组 | 场景 | 必需指标数/样本 |
 | --- | --- | --- |
-| `language-service` | 8 MiB 文档增量编辑规划（独立性能门槛） | 1 |
 | `editor` | 1/10 MiB 文档输入、粘贴、撤销、缩进和历史内存 | 10 |
 | `ui` | 大文件交互（ASCII/Unicode/多行）及 100/500 标签页指针更新 | 9 + 2 |
 | `file` | 1/10/64 MiB 缓存文件读取及文档准备 | 6 |
@@ -67,13 +66,6 @@ GUI 启动检查需要另外执行。
 
 编辑器真实排版/高亮连续性、Git 大仓库面板等额外 ignored 测试尚未纳入默认采样；
 语言包条件和输出协议应在接入前明确。不要全局执行所有 ignored 测试。
-
-大文档编辑的正确性仍由普通 workspace 测试验证；1.5 秒性能门槛仅在
-显式采样时运行，使用 release 构建、独立进程和单测试线程：
-
-~~~sh
-node scripts/baseline/run.mjs --performance language-service --samples 3 --offline
-~~~
 
 ## 隔离 GUI 启动检查（Windows）
 
