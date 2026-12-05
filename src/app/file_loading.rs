@@ -377,6 +377,29 @@ fn show_indicator(app: &mut AppState, generation: u64, now: Instant) -> bool {
     true
 }
 
+/// It changes a document, wherever its tabs are, so the active tab does not matter.
+fn finish_switch(
+    app: &mut AppState,
+    pending: &PendingFile,
+    file: crate::domain::identity::FileId,
+    prepared: Result<PreparedTextFile, String>,
+) {
+    cancel(app);
+    match prepared {
+        Ok(prepared) => {
+            if !app
+                .workspace
+                .switch_document_form(file, &pending.path, prepared)
+            {
+                app.show_toast("The file could not be opened in the other form.");
+            } else {
+                crate::app::deeplink::finish_open(app, &pending.path);
+            }
+        }
+        Err(error) => app.show_error(error),
+    }
+}
+
 fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile, String>) -> bool {
     let Some(pending) = app
         .editor
@@ -388,22 +411,8 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
         crate::infrastructure::ui_dispatch::retire(prepared);
         return false;
     };
-    if let Some(switch) = pending.switch {
-        // It changes a document, wherever its tabs are, so the active tab does not matter.
-        cancel(app);
-        match prepared {
-            Ok(prepared) => {
-                if !app
-                    .workspace
-                    .switch_document_form(switch.file, &pending.path, prepared)
-                {
-                    app.show_toast("The file could not be opened in the other form.");
-                } else {
-                    crate::app::deeplink::finish_open(app, &pending.path);
-                }
-            }
-            Err(error) => app.show_error(error),
-        }
+    if let Some(switch) = &pending.switch {
+        finish_switch(app, &pending, switch.file, prepared);
         return true;
     }
     let valid = valid(app, &pending);

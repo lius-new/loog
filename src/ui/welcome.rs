@@ -149,7 +149,6 @@ pub fn render(
 ) -> Element {
     let snapshot = state.frame();
     let snapshot_hover = snapshot.hover;
-    let colors = theme::c();
 
     // ---- Layout: one centered column, brand first -----------------------------------------
     let start_h = SECTION_TITLE_H + list_height(ACTIONS.len(), START_ROW_H);
@@ -169,7 +168,6 @@ pub fn render(
     let page_w = (rect.width() - PAGE_PAD_X * 2.0).clamp(0.0, COLUMN_W);
     let left = rect.left + (rect.width() - page_w) / 2.0;
     let right = left + page_w;
-    let center_x = rect.left + rect.width() / 2.0;
 
     let hover_signal = state.hover_signal().cloned();
     let hover_of = move |index: usize| Hover {
@@ -193,6 +191,34 @@ pub fn render(
     welcome = crate::ui::track_main_surface_focus(welcome, state.clone());
 
     // ---- Brand: a faint glow, the mark, the name ----------------------------------------
+    let (next, name_top) = brand_block(welcome, rect, top, &brand);
+    welcome = next;
+    // ---- Start ----------------------------------------------------------------------------
+    let (next, row_top) = start_section(
+        welcome,
+        name_top + NAME_H,
+        left,
+        right,
+        &brand,
+        &snapshot,
+        &hover_of,
+        &state,
+        &editor_focus,
+    );
+    welcome = next;
+
+    // ---- Recent: only when there is something to list ---------------------------------------
+    welcome = recent_section(
+        welcome, rect, left, right, row_top, &snapshot, &hover_of, &state,
+    );
+
+    clip(rect, 0.0, 0.0).child(welcome)
+}
+
+/// Brand: a faint glow, the mark, the name.
+fn brand_block(mut welcome: Element, rect: UiRect, top: f32, brand: &Brand) -> (Element, f32) {
+    let colors = theme::c();
+    let center_x = rect.left + rect.width() / 2.0;
     let logo = UiRect::new(
         center_x - brand.logo_w / 2.0,
         top,
@@ -225,8 +251,22 @@ pub fn render(
         name_style,
     ));
 
-    // ---- Start ----------------------------------------------------------------------------
-    let start_top = name_top + NAME_H + brand.after;
+    (welcome, name_top)
+}
+
+/// Start: the actions, each with its shortcut.
+fn start_section(
+    mut welcome: Element,
+    name_bottom: f32,
+    left: f32,
+    right: f32,
+    brand: &Brand,
+    snapshot: &crate::ui::chrome::HomeFrame,
+    hover_of: &dyn Fn(usize) -> Hover,
+    state: &HomeBinding,
+    editor_focus: &UiFocusHandle,
+) -> (Element, f32) {
+    let start_top = name_bottom + brand.after;
     welcome = welcome.child(section_title(
         UiRect::new(left, start_top, right, start_top + SECTION_TITLE_H),
         "START",
@@ -244,8 +284,20 @@ pub fn render(
         ));
         row_top += START_ROW_H + ROW_GAP;
     }
+    (welcome, row_top)
+}
 
-    // ---- Recent: only when there is something to list ---------------------------------------
+/// Recent: only when there is something to list.
+fn recent_section(
+    mut welcome: Element,
+    rect: UiRect,
+    left: f32,
+    right: f32,
+    row_top: f32,
+    snapshot: &crate::ui::chrome::HomeFrame,
+    hover_of: &dyn Fn(usize) -> Hover,
+    state: &HomeBinding,
+) -> Element {
     if !snapshot.paths.is_empty() {
         let section_top = row_top - ROW_GAP + GROUP_GAP;
         welcome = welcome.child(section_title(
@@ -268,8 +320,7 @@ pub fn render(
             row_top += RECENT_ROW_H + ROW_GAP;
         }
     }
-
-    clip(rect, 0.0, 0.0).child(welcome)
+    welcome
 }
 
 /// A soft indigo and rose glow behind the mark, so it reads as the center of the page.
@@ -456,18 +507,7 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
         .unwrap_or_default();
     let tint = tile_color(&name);
 
-    let tile = UiRect::new(
-        rect.left + ROW_PAD_X,
-        rect.top + (rect.height() - TILE) / 2.0,
-        rect.left + ROW_PAD_X + TILE,
-        rect.top + (rect.height() - TILE) / 2.0 + TILE,
-    );
-    let forget_rect = UiRect::new(
-        rect.right - ROW_PAD_X - FORGET,
-        rect.top + (rect.height() - FORGET) / 2.0,
-        rect.right - ROW_PAD_X,
-        rect.top + (rect.height() - FORGET) / 2.0 + FORGET,
-    );
+    let (tile, forget_rect) = row_rects(rect);
     let text_left = tile.right + 12.0;
     let text_right = forget_rect.left - 6.0;
     let path_label = shorten_path(
@@ -485,25 +525,7 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
     let forget_key = format!("welcome.recent.{}.forget", hover.index);
 
     // The forget button shows only while its row is hovered.
-    let muted = colors.text_muted;
-    let forget_icon_style =
-        move |hovered: bool| IconStyle::new(muted).alpha(if hovered { 255 } else { 0 });
-    let forget_icon = hover.bind(
-        precompiled(
-            UiElement::icon(
-                UiId::owned(format!("{forget_key}.icon")),
-                UiRect::new(
-                    (forget_rect.left + forget_rect.right - FORGET_ICON) / 2.0,
-                    (forget_rect.top + forget_rect.bottom - FORGET_ICON) / 2.0,
-                    (forget_rect.left + forget_rect.right + FORGET_ICON) / 2.0,
-                    (forget_rect.top + forget_rect.bottom + FORGET_ICON) / 2.0,
-                ),
-                "close",
-            )
-            .icon_style(forget_icon_style(hover.hovered)),
-        ),
-        move |hovered, node| node.icon_style = forget_icon_style(hovered),
-    );
+    let forget_icon = forget_icon(&hover, forget_rect, &forget_key);
 
     let mut tile_letter = theme::mono_bold(tint, theme::UI_SIZE + 1.0);
     tile_letter.align = TextAlign::Center;
@@ -554,6 +576,48 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
                 })
                 .child(forget_icon),
         )
+}
+
+/// The folder's tile at the left and the forget button at the right.
+fn row_rects(rect: UiRect) -> (UiRect, UiRect) {
+    let tile = UiRect::new(
+        rect.left + ROW_PAD_X,
+        rect.top + (rect.height() - TILE) / 2.0,
+        rect.left + ROW_PAD_X + TILE,
+        rect.top + (rect.height() - TILE) / 2.0 + TILE,
+    );
+    let forget_rect = UiRect::new(
+        rect.right - ROW_PAD_X - FORGET,
+        rect.top + (rect.height() - FORGET) / 2.0,
+        rect.right - ROW_PAD_X,
+        rect.top + (rect.height() - FORGET) / 2.0 + FORGET,
+    );
+    (tile, forget_rect)
+}
+
+/// The forget button shows only while its row is hovered.
+fn forget_icon(hover: &Hover, forget_rect: UiRect, forget_key: &str) -> Element {
+    let colors = theme::c();
+    let muted = colors.text_muted;
+    let forget_icon_style =
+        move |hovered: bool| IconStyle::new(muted).alpha(if hovered { 255 } else { 0 });
+    let forget_icon = hover.bind(
+        precompiled(
+            UiElement::icon(
+                UiId::owned(format!("{forget_key}.icon")),
+                UiRect::new(
+                    (forget_rect.left + forget_rect.right - FORGET_ICON) / 2.0,
+                    (forget_rect.top + forget_rect.bottom - FORGET_ICON) / 2.0,
+                    (forget_rect.left + forget_rect.right + FORGET_ICON) / 2.0,
+                    (forget_rect.top + forget_rect.bottom + FORGET_ICON) / 2.0,
+                ),
+                "close",
+            )
+            .icon_style(forget_icon_style(hover.hovered)),
+        ),
+        move |hovered, node| node.icon_style = forget_icon_style(hovered),
+    );
+    forget_icon
 }
 
 /// `path` cut to `max_width`: the front gives way first, so the last two parts, which name the

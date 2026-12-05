@@ -303,6 +303,85 @@ pub fn drag(app: &mut AppState, x: f32, y: f32) -> bool {
     constrain(app, drag.view);
     changed
 }
+fn begin(app: &mut AppState, view: ViewId, x: f32, y: f32) -> bool {
+    reset_input(app);
+    if let Some(pane) = app.workspace.pane_of(view) {
+        app.workspace.activate(pane, view);
+    }
+    let position = app.workspace.view(view).unwrap().image;
+    app.editor.images.pointer.insert(view, (x, y));
+    app.editor.images.drag = Some(Drag {
+        view,
+        origin: (x, y),
+        offset: (position.x, position.y),
+    });
+    app.editor.focused = true;
+    app.terminal.ui.terminal_focused = false;
+    true
+}
+
+fn wheel(app: &mut AppState, view: ViewId, dx: f32, dy: f32) -> bool {
+    if app.editor.modifiers.ctrl() || app.editor.modifiers.meta() {
+        let Some(frame) = frame(app, view) else {
+            return false;
+        };
+        let Some(image) = frame.image else {
+            return false;
+        };
+        let previous =
+            frame
+                .position
+                .scale_for(frame.bounds.width(), frame.bounds.height(), &image);
+        let next = (previous * (dy / 300.0).exp()).clamp(0.05, 16.0);
+        let (x, y) = app.editor.images.pointer.get(&view).copied().unwrap_or((
+            (frame.bounds.left + frame.bounds.right) / 2.0,
+            (frame.bounds.top + frame.bounds.bottom) / 2.0,
+        ));
+        let (x, y) = (
+            x - (frame.bounds.left + frame.bounds.right) / 2.0,
+            y - (frame.bounds.top + frame.bounds.bottom) / 2.0,
+        );
+        let position = &mut app.workspace.views.get_mut(&view).unwrap().image;
+        position.x = x - (x - position.x) * next / previous;
+        position.y = y - (y - position.y) * next / previous;
+        position.scale = Some(next);
+    } else {
+        let shift = app.editor.modifiers.shift();
+        let position = &mut app.workspace.views.get_mut(&view).unwrap().image;
+        position.x += dx + if shift { dy } else { 0.0 };
+        if !shift {
+            position.y += dy;
+        }
+    }
+    constrain(app, view);
+    true
+}
+
+fn toggle_menu(app: &mut AppState, view: ViewId, kind: MenuKind) -> bool {
+    let position = app.workspace.view(view).unwrap().image;
+    let selected = ui::choices(kind)
+        .iter()
+        .position(|(_, command)| match command {
+            Command::Zoom(scale) => *scale == position.scale,
+            Command::Background(background) => *background == position.background,
+            _ => false,
+        })
+        .unwrap_or(0);
+    let same = app
+        .editor
+        .images
+        .menu
+        .is_some_and(|m| m.view == view && m.kind == kind);
+    app.editor.images.menu = (!same).then_some(Menu {
+        view,
+        kind,
+        selected,
+        hovered: None,
+    });
+    app.chrome.encoding = None;
+    true
+}
+
 pub fn run(app: &mut AppState, view: ViewId, command: Command) -> bool {
     if matches!(command, Command::CloseMenu) {
         return app.editor.images.menu.take().is_some();
@@ -334,22 +413,7 @@ pub fn run(app: &mut AppState, view: ViewId, command: Command) -> bool {
         return false;
     }
     match command {
-        Command::Begin(x, y) => {
-            reset_input(app);
-            if let Some(pane) = app.workspace.pane_of(view) {
-                app.workspace.activate(pane, view);
-            }
-            let position = app.workspace.view(view).unwrap().image;
-            app.editor.images.pointer.insert(view, (x, y));
-            app.editor.images.drag = Some(Drag {
-                view,
-                origin: (x, y),
-                offset: (position.x, position.y),
-            });
-            app.editor.focused = true;
-            app.terminal.ui.terminal_focused = false;
-            true
-        }
+        Command::Begin(x, y) => begin(app, view, x, y),
         Command::Pointer(x, y) => {
             app.editor.images.pointer.insert(view, (x, y));
             false
@@ -381,66 +445,8 @@ pub fn run(app: &mut AppState, view: ViewId, command: Command) -> bool {
             app.editor.images.menu = None;
             true
         }
-        Command::Wheel(dx, dy) => {
-            if app.editor.modifiers.ctrl() || app.editor.modifiers.meta() {
-                let Some(frame) = frame(app, view) else {
-                    return false;
-                };
-                let Some(image) = frame.image else {
-                    return false;
-                };
-                let previous =
-                    frame
-                        .position
-                        .scale_for(frame.bounds.width(), frame.bounds.height(), &image);
-                let next = (previous * (dy / 300.0).exp()).clamp(0.05, 16.0);
-                let (x, y) = app.editor.images.pointer.get(&view).copied().unwrap_or((
-                    (frame.bounds.left + frame.bounds.right) / 2.0,
-                    (frame.bounds.top + frame.bounds.bottom) / 2.0,
-                ));
-                let (x, y) = (
-                    x - (frame.bounds.left + frame.bounds.right) / 2.0,
-                    y - (frame.bounds.top + frame.bounds.bottom) / 2.0,
-                );
-                let position = &mut app.workspace.views.get_mut(&view).unwrap().image;
-                position.x = x - (x - position.x) * next / previous;
-                position.y = y - (y - position.y) * next / previous;
-                position.scale = Some(next);
-            } else {
-                let shift = app.editor.modifiers.shift();
-                let position = &mut app.workspace.views.get_mut(&view).unwrap().image;
-                position.x += dx + if shift { dy } else { 0.0 };
-                if !shift {
-                    position.y += dy;
-                }
-            }
-            constrain(app, view);
-            true
-        }
-        Command::Menu(kind) => {
-            let position = app.workspace.view(view).unwrap().image;
-            let selected = ui::choices(kind)
-                .iter()
-                .position(|(_, command)| match command {
-                    Command::Zoom(scale) => *scale == position.scale,
-                    Command::Background(background) => *background == position.background,
-                    _ => false,
-                })
-                .unwrap_or(0);
-            let same = app
-                .editor
-                .images
-                .menu
-                .is_some_and(|m| m.view == view && m.kind == kind);
-            app.editor.images.menu = (!same).then_some(Menu {
-                view,
-                kind,
-                selected,
-                hovered: None,
-            });
-            app.chrome.encoding = None;
-            true
-        }
+        Command::Wheel(dx, dy) => wheel(app, view, dx, dy),
+        Command::Menu(kind) => toggle_menu(app, view, kind),
         Command::Hover(hovered) => {
             let Some(menu) = app.editor.images.menu.as_mut().filter(|m| m.view == view) else {
                 return false;

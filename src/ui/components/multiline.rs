@@ -5,10 +5,11 @@ use lgui::core::{
     CursorIcon, EventPolicy, SemanticRole, Semantics, TextStyle, TextWrap, UiElement,
     UiFocusHandle, UiId, WheelUnit, clip,
 };
-use lgui::prelude::{Element, UiRect, VisualStyle, group, panel, text};
+use lgui::prelude::{Color, Element, UiRect, VisualStyle, group, panel, text};
 use lgui::services::ServicesContextExt;
 use lgui::text::{self as text_system, TextLayout, TextLayoutRequest, TextVerticalAlign};
 use loog_editor_core::normal;
+use std::sync::Arc;
 
 fn normalized(value: &str) -> String {
     value.replace("\r\n", "\n").replace('\r', "\n")
@@ -102,20 +103,6 @@ pub fn render<T: Clone + Send + 'static>(
         .value(snapshot.text().to_owned());
     semantics.state.multiline = true;
     semantics.text.character_count = Some(snapshot.text().chars().count());
-    let down = binding.clone();
-    let drag = binding.clone();
-    let up = binding.clone();
-    let insert = binding.clone();
-    let change = binding.clone();
-    let key = binding.clone();
-    let composition = binding.clone();
-    let composition_end = binding.clone();
-    let focused = binding.clone();
-    let blur = binding.clone();
-    let wheel = binding;
-    let down_layout = original.clone();
-    let drag_layout = original;
-    let pointer_focus = focus;
     let root = Element::new(move |cx| {
         UiElement::panel(id, rect, VisualStyle::default())
             .ime_cursor_rect(caret_rect)
@@ -123,8 +110,42 @@ pub fn render<T: Clone + Send + 'static>(
     })
     .semantics(semantics)
     .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Text)
-    .on_pointer_down(move |cx, pointer| {
+    .cursor(CursorIcon::Text);
+    let root = pointer_events(root, &binding, focus, original, content, scroll, style);
+    let root = text_events(root, &binding, content, style);
+    let root = key_events(root, &binding, options.on_cancel, content, style);
+    let root = view_events(root, &binding, options.on_blur, scroll, max_scroll);
+    input_layer(
+        root,
+        &snapshot,
+        &measured,
+        display,
+        options.placeholder,
+        (style, placeholder_style),
+        (options.style.selection, options.style.caret),
+        content,
+        scroll,
+        caret,
+    )
+}
+
+/// Press, drag and release place the caret and select.
+fn pointer_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    focus: UiFocusHandle,
+    original: TextLayout,
+    content: UiRect,
+    scroll: f32,
+    style: TextStyle,
+) -> Element {
+    let down = binding.clone();
+    let drag = binding.clone();
+    let up = binding.clone();
+    let down_layout = original.clone();
+    let drag_layout = original;
+    let pointer_focus = focus;
+    root.on_pointer_down(move |cx, pointer| {
         pointer_focus.focus();
         let index = down_layout
             .hit_test(
@@ -157,7 +178,18 @@ pub fn render<T: Clone + Send + 'static>(
         cx.stop_propagation();
     })
     .on_pointer_up(move |_, _| up.update(|input| input.drag_anchor = None))
-    .on_input(move |cx, value| {
+}
+
+/// Typed text and changes.
+fn text_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    content: UiRect,
+    style: TextStyle,
+) -> Element {
+    let insert = binding.clone();
+    let change = binding.clone();
+    root.on_input(move |cx, value| {
         let value = normalized(value);
         insert.update(|input| {
             normal::insert(&mut input.editor(), &value);
@@ -173,7 +205,18 @@ pub fn render<T: Clone + Send + 'static>(
             reveal(input, content.width(), content.height(), style);
         })
     })
-    .on_key_down(move |cx, event| {
+}
+
+/// Keys: Escape reaches the owner's callback, other keys edit.
+fn key_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    on_cancel: Option<Arc<dyn Fn() + Send + Sync>>,
+    content: UiRect,
+    style: TextStyle,
+) -> Element {
+    let key = binding.clone();
+    root.on_key_down(move |cx, event| {
         if !key.get().preedit.is_empty() {
             return;
         }
@@ -181,7 +224,7 @@ pub fn render<T: Clone + Send + 'static>(
             return;
         };
         if command == Command::Escape {
-            if let Some(cancel) = &options.on_cancel {
+            if let Some(cancel) = &on_cancel {
                 cancel();
             } else {
                 return;
@@ -215,7 +258,22 @@ pub fn render<T: Clone + Send + 'static>(
         cx.prevent_default();
         cx.stop_propagation();
     })
-    .on_composition_update(move |_, value, cursor| {
+}
+
+/// Composition, focus and blur, and the wheel.
+fn view_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    on_blur: Option<Arc<dyn Fn() + Send + Sync>>,
+    scroll: f32,
+    max_scroll: f32,
+) -> Element {
+    let composition = binding.clone();
+    let composition_end = binding.clone();
+    let focused = binding.clone();
+    let blur = binding.clone();
+    let wheel = binding.clone();
+    root.on_composition_update(move |_, value, cursor| {
         composition.update(|input| {
             input.preedit = value.to_owned();
             input.preedit_cursor = cursor.clone();
@@ -236,7 +294,7 @@ pub fn render<T: Clone + Send + 'static>(
             input.preedit_cursor = None;
             input.editor().break_undo_group();
         });
-        if let Some(on_blur) = &options.on_blur {
+        if let Some(on_blur) = &on_blur {
             on_blur();
         }
     })
@@ -247,7 +305,25 @@ pub fn render<T: Clone + Send + 'static>(
         };
         wheel.update(|input| input.scroll_y = (scroll - step).clamp(0.0, max_scroll));
         cx.stop_propagation();
-    });
+    })
+}
+
+/// The selection, the text or its placeholder, the composition and the caret.
+fn input_layer(
+    root: Element,
+    snapshot: &InputState,
+    measured: &TextLayout,
+    display: String,
+    placeholder: &'static str,
+    styles: (TextStyle, TextStyle),
+    colors: (Color, Color),
+    content: UiRect,
+    scroll: f32,
+    caret: UiRect,
+) -> Element {
+    let (style, placeholder_style) = styles;
+    let (selection_color, caret_color) = colors;
+    let cursor = snapshot.selection.cursor;
     let bounds = UiRect::new(
         content.left,
         content.top,
@@ -261,12 +337,12 @@ pub fn render<T: Clone + Send + 'static>(
         for rect in measured.selection_rects(range) {
             layer = layer.child(panel(
                 rect.translate(content.left, content.top),
-                VisualStyle::filled(options.style.selection).alpha(70),
+                VisualStyle::filled(selection_color).alpha(70),
             ));
         }
     }
     layer = layer.child(if display.is_empty() {
-        text(bounds, options.placeholder, placeholder_style)
+        text(bounds, placeholder, placeholder_style)
     } else {
         text(bounds, display, style)
     });
@@ -280,7 +356,7 @@ pub fn render<T: Clone + Send + 'static>(
                     content.left + rect.right,
                     content.top + rect.bottom,
                 ),
-                VisualStyle::filled(options.style.caret),
+                VisualStyle::filled(caret_color),
             ));
         }
     }
@@ -292,7 +368,7 @@ pub fn render<T: Clone + Send + 'static>(
                 content.left + caret.left + 1.0,
                 content.top + caret.bottom,
             ),
-            VisualStyle::filled(options.style.caret),
+            VisualStyle::filled(caret_color),
         ));
     }
     root.child(clip(content, 0.0, -scroll).child(layer))

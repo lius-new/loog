@@ -285,8 +285,60 @@ pub fn workspace_home(
     )
 }
 
+fn file_status(
+    app: &AppState,
+    id: crate::domain::identity::ViewId,
+) -> crate::ui::chrome::FileStatus {
+    crate::ui::chrome::FileStatus {
+        line_ending: app
+            .workspace
+            .active_editor()
+            .map(|buffer| buffer.line_ending_label().into())
+            .unwrap_or_default(),
+        indent: app
+            .workspace
+            .active_document()
+            .map(|document| {
+                let settings = super::editing::effective(app, document);
+                if settings.use_tabs {
+                    format!("Tabs: {}", settings.tab_width)
+                } else {
+                    format!("Spaces: {}", settings.indent_size)
+                }
+            })
+            .unwrap_or_default(),
+        encoding: app
+            .workspace
+            .view_document(id)
+            .and_then(|id| app.workspace.documents.get(&id))
+            .map(|document| crate::ui::encoding_picker::encoding_label(document.format()))
+            .unwrap_or_default(),
+        lang: app
+            .workspace
+            .view_meta(id)
+            .expect("active document metadata exists")
+            .lang
+            .clone(),
+        missing: app
+            .workspace
+            .view_document(id)
+            .is_some_and(|id| app.workspace.is_missing_on_disk(id)),
+        conflict: app
+            .workspace
+            .view_document(id)
+            .is_some_and(|id| app.workspace.has_disk_conflict(id)),
+        cursor: app
+            .workspace
+            .active_editor()
+            .map(|editor| editor.line_col()),
+        is_diff: app.workspace.is_diff(id),
+        show_language_badge: app.main_surface() != MainSurface::FilePreview
+            && (app.workspace.is_file(id) || app.workspace.is_diff(id)),
+    }
+}
+
 pub fn status_binding(state: &AppContext) -> crate::ui::chrome::StatusBinding {
-    use crate::ui::chrome::{FileStatus, StatusBinding, StatusCommand, StatusFrame};
+    use crate::ui::chrome::{StatusBinding, StatusCommand, StatusFrame};
     let (reader, writer) = (state.clone(), state.clone());
     StatusBinding::new(
         move || {
@@ -312,54 +364,7 @@ pub fn status_binding(state: &AppContext) -> crate::ui::chrome::StatusBinding {
                 },
                 vim: crate::app::editor_vim::is_active(&app)
                     .then(|| (app.editor.vim.mode(), app.editor.vim.status())),
-                file: app.workspace.active().map(|id| FileStatus {
-                    line_ending: app
-                        .workspace
-                        .active_editor()
-                        .map(|buffer| buffer.line_ending_label().into())
-                        .unwrap_or_default(),
-                    indent: app
-                        .workspace
-                        .active_document()
-                        .map(|document| {
-                            let settings = super::editing::effective(&app, document);
-                            if settings.use_tabs {
-                                format!("Tabs: {}", settings.tab_width)
-                            } else {
-                                format!("Spaces: {}", settings.indent_size)
-                            }
-                        })
-                        .unwrap_or_default(),
-                    encoding: app
-                        .workspace
-                        .view_document(id)
-                        .and_then(|id| app.workspace.documents.get(&id))
-                        .map(|document| {
-                            crate::ui::encoding_picker::encoding_label(document.format())
-                        })
-                        .unwrap_or_default(),
-                    lang: app
-                        .workspace
-                        .view_meta(id)
-                        .expect("active document metadata exists")
-                        .lang
-                        .clone(),
-                    missing: app
-                        .workspace
-                        .view_document(id)
-                        .is_some_and(|id| app.workspace.is_missing_on_disk(id)),
-                    conflict: app
-                        .workspace
-                        .view_document(id)
-                        .is_some_and(|id| app.workspace.has_disk_conflict(id)),
-                    cursor: app
-                        .workspace
-                        .active_editor()
-                        .map(|editor| editor.line_col()),
-                    is_diff: app.workspace.is_diff(id),
-                    show_language_badge: app.main_surface() != MainSurface::FilePreview
-                        && (app.workspace.is_file(id) || app.workspace.is_diff(id)),
-                }),
+                file: app.workspace.active().map(|id| file_status(&app, id)),
             }
         },
         move |command| match command {

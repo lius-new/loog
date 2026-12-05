@@ -12,9 +12,9 @@ pub struct TerminalPanelState {
 use std::path::{Path, PathBuf};
 
 use crate::app::workspace::{AppPage, Workspace};
+use crate::domain::pane_layout::{Direction, PaneId};
 use crate::features::keymap::action::Action;
 use crate::features::terminal::ShellKind;
-use crate::domain::pane_layout::{Direction, PaneId};
 use crate::ui::theme::ThemeId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,24 +569,7 @@ impl AppState {
                     self.git.ui.hovered = false;
                 }
             }
-            Action::ToggleGitPanel => {
-                let opening = !self.git_panel_visible();
-                self.terminal.ui.panel_tab = crate::ui::terminal::state::PanelTab::Commits;
-                self.terminal_chrome.show_terminal = opening;
-                self.terminal.ui.terminal_focused = false;
-                self.terminal.ui.terminal_tab_context_menu = None;
-                self.terminal.ui.terminal_shell_menu = false;
-                self.terminal.ui.terminal_workspace_picker = None;
-                self.git.ui.menu = None;
-                self.git.ui.hover = None;
-                self.git.ui.scroll_hover = None;
-                self.git.ui.clear_hover_cards();
-                if self.git.ui.panel_tab == crate::ui::git::panel::HISTORY {
-                    self.git.ui.set_panel(true);
-                } else {
-                    self.git.ui.select_panel_tab(crate::ui::git::panel::HISTORY);
-                }
-            }
+            Action::ToggleGitPanel => self.toggle_git_panel(),
             Action::ToggleOutput => {
                 self.toggle_log_panel(crate::ui::terminal::state::PanelTab::Output)
             }
@@ -648,6 +631,12 @@ impl AppState {
                 }
             }
             Action::MenuCancel => self.close_menus(),
+            _ => self.apply_workspace(action),
+        }
+    }
+
+    fn apply_workspace(&mut self, action: Action) {
+        match action {
             Action::ActivateNextItem => self.workspace.next(),
             Action::ActivatePrevItem => self.workspace.prev(),
             Action::ActivateItem(index) => {
@@ -675,28 +664,7 @@ impl AppState {
                 self.zoom_markdown(action);
             }
             Action::IncreaseFontSize | Action::DecreaseFontSize | Action::ResetFontSize => {
-                let terminal = self.terminal.ui.terminal_focused;
-                let (mut font, default_size) = if terminal {
-                    (
-                        self.preferences.values().terminal_font.clone(),
-                        crate::ui::fonts::FontSettings::TERMINAL.size,
-                    )
-                } else {
-                    (
-                        self.preferences.values().editor_font.clone(),
-                        crate::ui::fonts::FontSettings::EDITOR.size,
-                    )
-                };
-                font.size = match action {
-                    Action::IncreaseFontSize => font.size.saturating_add(1),
-                    Action::DecreaseFontSize => font.size.saturating_sub(1),
-                    _ => default_size,
-                };
-                if terminal {
-                    self.set_terminal_font(font);
-                } else {
-                    self.set_editor_font(font);
-                }
+                self.resize_font(action)
             }
             Action::SplitRight => self.split_focused(Direction::Right),
             Action::SplitLeft => self.split_focused(Direction::Left),
@@ -748,6 +716,50 @@ impl AppState {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn toggle_git_panel(&mut self) {
+        let opening = !self.git_panel_visible();
+        self.terminal.ui.panel_tab = crate::ui::terminal::state::PanelTab::Commits;
+        self.terminal_chrome.show_terminal = opening;
+        self.terminal.ui.terminal_focused = false;
+        self.terminal.ui.terminal_tab_context_menu = None;
+        self.terminal.ui.terminal_shell_menu = false;
+        self.terminal.ui.terminal_workspace_picker = None;
+        self.git.ui.menu = None;
+        self.git.ui.hover = None;
+        self.git.ui.scroll_hover = None;
+        self.git.ui.clear_hover_cards();
+        if self.git.ui.panel_tab == crate::ui::git::panel::HISTORY {
+            self.git.ui.set_panel(true);
+        } else {
+            self.git.ui.select_panel_tab(crate::ui::git::panel::HISTORY);
+        }
+    }
+
+    fn resize_font(&mut self, action: Action) {
+        let terminal = self.terminal.ui.terminal_focused;
+        let (mut font, default_size) = if terminal {
+            (
+                self.preferences.values().terminal_font.clone(),
+                crate::ui::fonts::FontSettings::TERMINAL.size,
+            )
+        } else {
+            (
+                self.preferences.values().editor_font.clone(),
+                crate::ui::fonts::FontSettings::EDITOR.size,
+            )
+        };
+        font.size = match action {
+            Action::IncreaseFontSize => font.size.saturating_add(1),
+            Action::DecreaseFontSize => font.size.saturating_sub(1),
+            _ => default_size,
+        };
+        if terminal {
+            self.set_terminal_font(font);
+        } else {
+            self.set_editor_font(font);
         }
     }
 

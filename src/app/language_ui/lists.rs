@@ -7,7 +7,7 @@ use crate::features::language_service::diagnostics::Severity;
 use crate::features::language_service::reply::{self, HierarchyItem};
 use crate::features::language_service::request::Feature;
 use crate::features::language_service::uri;
-use crate::features::providers::{Failure, RequestHandle, RequestSpec};
+use crate::features::providers::{Failure, Progress, RequestHandle, RequestSpec};
 use std::sync::Arc;
 
 /// Which relation of a symbol to list.
@@ -169,158 +169,180 @@ pub fn tick(state: &AppContext, app: &mut AppState) {
     {
         return;
     }
-    match pending.step {
-        Step::Prepare => {
-            let found = progress.usable(pending.relation.prepare()).first().cloned();
-            let item = found.and_then(|part| {
-                reply::hierarchy_items(&part.value, part.encoding)
-                    .into_iter()
-                    .next()
-                    .map(|item| (part.instance, item))
-            });
-            match item {
-                Some((instance, item)) => {
-                    let next = state.clone();
-                    let raw = item.raw.clone();
-                    let target = t.clone();
-                    let relation = pending.relation;
-                    let item = Arc::new(item);
-                    // The next request is made outside this update.
-                    if let Some(application) = state.services().and_then(|r| r.application()) {
-                        application.post(move || {
-                            ask(
-                                &next,
-                                Step::Follow { instance, item },
-                                relation,
-                                relation.follow(),
-                                |s| s.extra(raw).target(instance),
-                                target,
-                            )
-                        });
-                    }
-                }
-                None => app.show_toast(why("a symbol here", progress.failure.as_ref())),
-            }
-        }
-        Step::Follow { instance, item } => {
-            let mut rows = Vec::new();
-            for part in &progress.parts {
-                match pending.relation {
-                    Relation::Callers | Relation::Callees => {
-                        let side = if pending.relation == Relation::Callers {
-                            "from"
-                        } else {
-                            "to"
-                        };
-                        for call in reply::calls(&part.value, side, part.encoding) {
-                            rows.push(hierarchy_row(
-                                app,
-                                instance,
-                                &call.item,
-                                call.sites.first().copied(),
-                                pending.relation,
-                            ));
-                        }
-                    }
-                    _ => {
-                        for related in reply::hierarchy_items(&part.value, part.encoding) {
-                            rows.push(hierarchy_row(
-                                app,
-                                instance,
-                                &related,
-                                None,
-                                pending.relation,
-                            ));
-                        }
-                    }
-                }
-            }
-            if rows.is_empty() {
-                app.show_toast(why("results", progress.failure.as_ref()));
-            } else {
-                app.editor.language.popup = Some(
-                    Popup::new(Kind::Hierarchy, t.pane, t.stamp, Some(t.cursor), rows)
-                        .with_field()
-                        .titled(pending.relation.title(&item.name)),
-                );
-            }
-        }
-        Step::Lenses => {
-            let mut rows = Vec::new();
-            for part in &progress.parts {
-                for lens in reply::code_lenses(&part.value, part.encoding) {
-                    let line = lens.span.start.line as usize + 1;
-                    rows.push(Item {
-                        label: lens
-                            .command
-                            .as_ref()
-                            .map_or_else(|| "Resolve code lens…".into(), |c| c.title.clone()),
-                        detail: format!("line {line}"),
-                        badge: "\u{25B6}",
-                        faint: false,
-                        payload: match lens.command.clone() {
-                            Some(command) => Payload::Command {
-                                instance: part.instance,
-                                command,
-                            },
-                            None => Payload::Lens {
-                                instance: part.instance,
-                                lens: Arc::new(lens),
-                            },
-                        },
-                    });
+    match &pending.step {
+        Step::Prepare => prepared(state, app, &pending, &progress),
+        Step::Follow { instance, item } => followed(app, &pending, &progress, *instance, item),
+        Step::Lenses => lensed(app, &pending, &progress),
+        Step::ResolveLens { instance } => resolved(state, app, &pending, &progress, *instance),
+    }
+}
+
+fn prepared(state: &AppContext, app: &mut AppState, pending: &Pending, progress: &Progress) {
+    let found = progress.usable(pending.relation.prepare()).first().cloned();
+    let item = found.and_then(|part| {
+        reply::hierarchy_items(&part.value, part.encoding)
+            .into_iter()
+            .next()
+            .map(|item| (part.instance, item))
+    });
+    let Some((instance, item)) = item else {
+        app.show_toast(why("a symbol here", progress.failure.as_ref()));
+        return;
+    };
+    let next = state.clone();
+    let raw = item.raw.clone();
+    let target = pending.target.clone();
+    let relation = pending.relation;
+    let item = Arc::new(item);
+    // The next request is made outside this update.
+    if let Some(application) = state.services().and_then(|r| r.application()) {
+        application.post(move || {
+            ask(
+                &next,
+                Step::Follow { instance, item },
+                relation,
+                relation.follow(),
+                |s| s.extra(raw).target(instance),
+                target,
+            )
+        });
+    }
+}
+
+fn followed(
+    app: &mut AppState,
+    pending: &Pending,
+    progress: &Progress,
+    instance: u64,
+    item: &HierarchyItem,
+) {
+    let t = &pending.target;
+    let mut rows = Vec::new();
+    for part in &progress.parts {
+        match pending.relation {
+            Relation::Callers | Relation::Callees => {
+                let side = if pending.relation == Relation::Callers {
+                    "from"
+                } else {
+                    "to"
+                };
+                for call in reply::calls(&part.value, side, part.encoding) {
+                    rows.push(hierarchy_row(
+                        app,
+                        instance,
+                        &call.item,
+                        call.sites.first().copied(),
+                        pending.relation,
+                    ));
                 }
             }
-            if rows.is_empty() {
-                app.show_toast(why("code lenses", progress.failure.as_ref()));
-            } else {
-                app.editor.language.popup = Some(
-                    Popup::new(Kind::CodeLenses, t.pane, t.stamp, None, rows)
-                        .with_field()
-                        .titled("Code lenses"),
-                );
-            }
-        }
-        Step::ResolveLens { instance } => {
-            let command = progress
-                .parts
-                .first()
-                .and_then(|part| {
-                    reply::code_lenses(&serde_json::json!([part.value.clone()]), part.encoding)
-                        .into_iter()
-                        .next()
-                })
-                .and_then(|lens| lens.command);
-            if let Some(command) = command {
-                if let Some(application) = state.services().and_then(|r| r.application()) {
-                    let next = state.clone();
-                    let source = t.clone();
-                    application.post(move || {
-                        let app = next.get();
-                        let current = app.workspace.active_pane() == source.pane
-                            && target(&app, source.pane).is_some_and(|now| {
-                                now.same_view(&source)
-                                    && now.stamp == source.stamp
-                                    && now.cursor == source.cursor
-                                    && now.selection == source.selection
-                            });
-                        drop(app);
-                        if current {
-                            let rect = next
-                                .get()
-                                .editor
-                                .language
-                                .rect
-                                .unwrap_or(lgui::prelude::UiRect::new(0.0, 0.0, 0.0, 0.0));
-                            super::refactor::execute(&next, instance, command, rect);
-                        }
-                    });
+            _ => {
+                for related in reply::hierarchy_items(&part.value, part.encoding) {
+                    rows.push(hierarchy_row(
+                        app,
+                        instance,
+                        &related,
+                        None,
+                        pending.relation,
+                    ));
                 }
-            } else {
-                app.show_toast(why("a code lens command", progress.failure.as_ref()));
             }
         }
     }
+    if rows.is_empty() {
+        app.show_toast(why("results", progress.failure.as_ref()));
+    } else {
+        app.editor.language.popup = Some(
+            Popup::new(Kind::Hierarchy, t.pane, t.stamp, Some(t.cursor), rows)
+                .with_field()
+                .titled(pending.relation.title(&item.name)),
+        );
+    }
+}
+
+fn lensed(app: &mut AppState, pending: &Pending, progress: &Progress) {
+    let t = &pending.target;
+    let mut rows = Vec::new();
+    for part in &progress.parts {
+        for lens in reply::code_lenses(&part.value, part.encoding) {
+            let line = lens.span.start.line as usize + 1;
+            rows.push(Item {
+                label: lens
+                    .command
+                    .as_ref()
+                    .map_or_else(|| "Resolve code lens…".into(), |c| c.title.clone()),
+                detail: format!("line {line}"),
+                badge: "\u{25B6}",
+                faint: false,
+                payload: match lens.command.clone() {
+                    Some(command) => Payload::Command {
+                        instance: part.instance,
+                        command,
+                    },
+                    None => Payload::Lens {
+                        instance: part.instance,
+                        lens: Arc::new(lens),
+                    },
+                },
+            });
+        }
+    }
+    if rows.is_empty() {
+        app.show_toast(why("code lenses", progress.failure.as_ref()));
+    } else {
+        app.editor.language.popup = Some(
+            Popup::new(Kind::CodeLenses, t.pane, t.stamp, None, rows)
+                .with_field()
+                .titled("Code lenses"),
+        );
+    }
+}
+
+fn resolved(
+    state: &AppContext,
+    app: &mut AppState,
+    pending: &Pending,
+    progress: &Progress,
+    instance: u64,
+) {
+    let command = progress
+        .parts
+        .first()
+        .and_then(|part| {
+            reply::code_lenses(&serde_json::json!([part.value.clone()]), part.encoding)
+                .into_iter()
+                .next()
+        })
+        .and_then(|lens| lens.command);
+    let Some(command) = command else {
+        app.show_toast(why("a code lens command", progress.failure.as_ref()));
+        return;
+    };
+    let Some(application) = state.services().and_then(|r| r.application()) else {
+        return;
+    };
+    let next = state.clone();
+    let source = pending.target.clone();
+    application.post(move || {
+        let app = next.get();
+        let current = app.workspace.active_pane() == source.pane
+            && target(&app, source.pane).is_some_and(|now| {
+                now.same_view(&source)
+                    && now.stamp == source.stamp
+                    && now.cursor == source.cursor
+                    && now.selection == source.selection
+            });
+        drop(app);
+        if current {
+            let rect = next
+                .get()
+                .editor
+                .language
+                .rect
+                .unwrap_or(lgui::prelude::UiRect::new(0.0, 0.0, 0.0, 0.0));
+            super::refactor::execute(&next, instance, command, rect);
+        }
+    });
 }
 
 fn hierarchy_row(

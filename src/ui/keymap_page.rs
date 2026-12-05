@@ -150,6 +150,37 @@ pub fn render(
     top += HEADER_H;
 
     // Toolbar: filter on the left, Edit keymap.json on the right.
+    content = toolbar(
+        content,
+        page_left,
+        page_right,
+        top,
+        &state,
+        search_focus,
+        search_id,
+    );
+    top += TOOLBAR_H + TOOLBAR_GAP;
+
+    content = content.child(table(
+        UiRect::new(page_left, top, page_right, top),
+        &rows,
+        &query,
+    ));
+
+    page = page.child(content);
+    clip(rect, 0.0, 0.0).child(page)
+}
+
+/// The filter on the left and Edit keymap.json on the right.
+fn toolbar(
+    mut content: Element,
+    page_left: f32,
+    page_right: f32,
+    top: f32,
+    state: &Binding,
+    search_focus: UiFocusHandle,
+    search_id: UiId,
+) -> Element {
     let button_label = "Edit keymap.json";
     let button_w = measure(button_label, theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
     let button = UiRect::new(page_right - button_w, top, page_right, top + TOOLBAR_H);
@@ -187,16 +218,7 @@ pub fn render(
             })
             .child(text(button, button_label, button_text)),
     );
-    top += TOOLBAR_H + TOOLBAR_GAP;
-
-    content = content.child(table(
-        UiRect::new(page_left, top, page_right, top),
-        &rows,
-        &query,
-    ));
-
-    page = page.child(content);
-    clip(rect, 0.0, 0.0).child(page)
+    content
 }
 
 fn table(area: UiRect, rows: &[ShortcutRow], query: &str) -> Element {

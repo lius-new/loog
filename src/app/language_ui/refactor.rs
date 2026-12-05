@@ -7,7 +7,7 @@ use super::{AppContext, AppState, Target, services, target};
 use crate::domain::document::DocumentStamp;
 use crate::features::language_service::reply::{self, CodeAction, Command};
 use crate::features::language_service::request::Feature;
-use crate::features::providers::{Failure, RequestHandle, RequestSpec};
+use crate::features::providers::{Failure, Progress, RequestHandle, RequestSpec};
 use lgui::prelude::UiRect;
 use serde_json::json;
 use std::sync::Arc;
@@ -355,6 +355,79 @@ fn failure_text(what: &str, failure: Option<&Failure>) -> String {
     }
 }
 
+fn prepared_rename(app: &mut AppState, target: &Target, progress: &Progress) {
+    let found = progress
+        .usable(Feature::PrepareRename)
+        .first()
+        .and_then(|part| reply::prepare_rename(&part.value, part.encoding));
+    // A server that cannot prepare, or says the position is renameable
+    // without a range, gets the word under the caret.
+    let unsupported = matches!(progress.failure, Some(Failure::Unsupported));
+    let word = word_at(&target.text, target.cursor);
+    let (range, placeholder) = match (&found, unsupported) {
+        (Some(found), _) => {
+            let range = found
+                .span
+                .map(|span| span.bytes(&target.text))
+                .or_else(|| word.clone());
+            let placeholder = found
+                .placeholder
+                .clone()
+                .or_else(|| range.as_ref().map(|r| target.text[r.clone()].to_owned()));
+            (range, placeholder)
+        }
+        (None, true) => (
+            word.clone(),
+            word.as_ref().map(|r| target.text[r.clone()].to_owned()),
+        ),
+        (None, false) => (None, None),
+    };
+    match (range, placeholder) {
+        (Some(range), Some(placeholder)) => {
+            app.editor.language.popup = Some(
+                Popup::new(
+                    Kind::Rename,
+                    target.pane,
+                    target.stamp,
+                    Some(range.start),
+                    Vec::new(),
+                )
+                .with_origin(target.cursor)
+                .with_text(placeholder)
+                .titled("Rename"),
+            );
+        }
+        _ => app.show_toast("Nothing here can be renamed"),
+    }
+}
+
+fn resolved_action(
+    app: &mut AppState,
+    pending: &Pending,
+    progress: &Progress,
+    instance: u64,
+    title: &str,
+) -> Vec<Effect> {
+    let first = progress
+        .parts
+        .first()
+        .and_then(|part| reply::code_actions(&json!([part.value.clone()]), part.encoding).pop());
+    let Some(mut action) = first else {
+        match &progress.failure {
+            Some(Failure::Failed(reason)) => app.show_error(format!("{title}: {reason}")),
+            _ => app.show_toast(format!("{title}: the server gave no result")),
+        }
+        return Vec::new();
+    };
+    if let Some(reason) = &action.disabled {
+        app.show_toast(format!("{title}: {reason}"));
+        return Vec::new();
+    }
+    // Anything still missing cannot be had; do what is there.
+    action.needs_resolve = false;
+    action_effects(instance, &action, pending)
+}
+
 /// Takes the answer of the pending request when it is complete.
 pub fn tick(app: &mut AppState) -> Vec<Effect> {
     let Some(pending) = app.editor.language.refactor.clone() else {
@@ -372,51 +445,8 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
     let mut effects = Vec::new();
     match &pending.wanted {
         Wanted::PrepareRename => {
-            if !same_document {
-                return effects;
-            }
-            let found = progress
-                .usable(Feature::PrepareRename)
-                .first()
-                .and_then(|part| reply::prepare_rename(&part.value, part.encoding));
-            // A server that cannot prepare, or says the position is renameable
-            // without a range, gets the word under the caret.
-            let unsupported = matches!(progress.failure, Some(Failure::Unsupported));
-            let word = word_at(&target.text, target.cursor);
-            let (range, placeholder) = match (&found, unsupported) {
-                (Some(found), _) => {
-                    let range = found
-                        .span
-                        .map(|span| span.bytes(&target.text))
-                        .or_else(|| word.clone());
-                    let placeholder = found
-                        .placeholder
-                        .clone()
-                        .or_else(|| range.as_ref().map(|r| target.text[r.clone()].to_owned()));
-                    (range, placeholder)
-                }
-                (None, true) => (
-                    word.clone(),
-                    word.as_ref().map(|r| target.text[r.clone()].to_owned()),
-                ),
-                (None, false) => (None, None),
-            };
-            match (range, placeholder) {
-                (Some(range), Some(placeholder)) => {
-                    app.editor.language.popup = Some(
-                        Popup::new(
-                            Kind::Rename,
-                            target.pane,
-                            target.stamp,
-                            Some(range.start),
-                            Vec::new(),
-                        )
-                        .with_origin(target.cursor)
-                        .with_text(placeholder)
-                        .titled("Rename"),
-                    );
-                }
-                _ => app.show_toast("Nothing here can be renamed"),
+            if same_document {
+                prepared_rename(app, target, &progress);
             }
         }
         Wanted::Rename(_) | Wanted::CodeActions | Wanted::Format | Wanted::FormatSelection
@@ -459,23 +489,7 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
             }
         }
         Wanted::ResolveAction { instance, title } => {
-            match progress.parts.first().and_then(|part| {
-                reply::code_actions(&json!([part.value.clone()]), part.encoding).pop()
-            }) {
-                Some(mut action) => {
-                    if let Some(reason) = &action.disabled {
-                        app.show_toast(format!("{title}: {reason}"));
-                        return effects;
-                    }
-                    // Anything still missing cannot be had; do what is there.
-                    action.needs_resolve = false;
-                    effects.extend(action_effects(*instance, &action, &pending));
-                }
-                None => match &progress.failure {
-                    Some(Failure::Failed(reason)) => app.show_error(format!("{title}: {reason}")),
-                    _ => app.show_toast(format!("{title}: the server gave no result")),
-                },
-            }
+            effects.extend(resolved_action(app, &pending, &progress, *instance, title));
         }
         Wanted::OnType => {
             // Only while the text is as it was when asked: typing on makes the

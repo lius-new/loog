@@ -312,6 +312,34 @@ struct Running {
     session: Option<preview::Session>,
 }
 
+/// Shows a view that has no frame yet, or only the reason it will not get one.
+fn register_view(
+    state: &AppContext,
+    view: ViewId,
+    generation: u64,
+    source: Source,
+    error: Option<String>,
+) {
+    state.model().try_update(|app| {
+        app.editor.previews.insert(
+            view,
+            View {
+                generation,
+                source,
+                revision: 0,
+                frame: None,
+                status: None,
+                text_input: None,
+                cursor: CursorStyle::default(),
+                text_input_session: TextInputSession::default(),
+                location: None,
+                error,
+            },
+        );
+        true
+    });
+}
+
 impl Sessions {
     pub(super) fn shutdown(&self) {
         self.running.lock().unwrap().clear();
@@ -390,24 +418,7 @@ impl Sessions {
             Ok(session) => (Some(session), None),
             Err(error) => (None, Some(error)),
         };
-        state.model().try_update(|app| {
-            app.editor.previews.insert(
-                view,
-                View {
-                    generation,
-                    source,
-                    revision: 0,
-                    frame: None,
-                    status: None,
-                    text_input: None,
-                    cursor: CursorStyle::default(),
-                    text_input_session: TextInputSession::default(),
-                    location: None,
-                    error,
-                },
-            );
-            true
-        });
+        register_view(state, view, generation, source, error);
         running.insert(
             view,
             Running {

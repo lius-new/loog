@@ -112,8 +112,42 @@ pub(crate) fn render(
         focus: false,
         ..EventPolicy::INTERACTIVE
     };
+    let mut body = references_surface(card, &send, policy);
+
+    // The header: the same parts as the hover card's.
+    body = references_header(body, view, card);
+    let symbol = view.title.clone().unwrap_or_default();
+
+    // The filter row.
+    let field_top = top + HEAD_H;
+    body = references_filter(body, view, card, &send, policy);
+
+    // The rows.
+    let list = UiRect::new(
+        left + PAD,
+        field_top + FIELD_H + PAD,
+        left + width - PAD,
+        card.bottom - FOOTER_H - PAD,
+    );
+    if view.rows.is_empty() {
+        body = body.child(text(
+            UiRect::new(list.left + 8.0, list.top, list.right, list.top + ROW_H),
+            view.empty.clone(),
+            theme::sans(c.text_muted, theme::UI_SIZE),
+        ));
+    }
+    let mut rows = clip(list, 0.0, 0.0);
+    rows = reference_rows(rows, view, list, &symbol, &send, policy);
+    body = body.child(rows);
+
+    body = references_footer(body, card, view);
+    (card, body)
+}
+
+/// The card; the wheel scrolls and a press gives the keys back to the filter.
+fn references_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Element {
     let wheel = send.clone();
-    let mut body = chrome::surface(card)
+    let body = chrome::surface(card)
         .key("language-popup")
         .event_policy(policy)
         .on_wheel(move |cx, delta| {
@@ -134,8 +168,13 @@ pub(crate) fn render(
                 focus(Event::Focus);
             }
         });
+    body
+}
 
-    // The header: the same parts as the hover card's.
+/// The header: the same parts as the hover card's.
+fn references_header(mut body: Element, view: &View, card: UiRect) -> Element {
+    let c = theme::c();
+    let (left, top) = (card.left, card.top);
     let tint = chip_tint("");
     let chip = UiRect::new(left + 12.0, top + 7.0, left + 40.0, top + 27.0);
     let mut chip_style = theme::mono(tint, theme::SMALL);
@@ -178,9 +217,20 @@ pub(crate) fn render(
         kind,
     ));
     body = body.child(rule(card, top + HEAD_H - 1.0));
+    body
+}
 
-    // The filter row.
-    let field_top = top + HEAD_H;
+/// The filter row.
+fn references_filter(
+    mut body: Element,
+    view: &View,
+    card: UiRect,
+    send: &Sender,
+    policy: EventPolicy,
+) -> Element {
+    let c = theme::c();
+    let left = card.left;
+    let field_top = card.top + HEAD_H;
     let field = UiRect::new(
         card.left + 1.0,
         field_top,
@@ -225,22 +275,19 @@ pub(crate) fn render(
             )),
     );
     body = body.child(rule(card, field_top + FIELD_H - 1.0));
+    body
+}
 
-    // The rows.
-    let list = UiRect::new(
-        left + PAD,
-        field_top + FIELD_H + PAD,
-        left + width - PAD,
-        card.bottom - FOOTER_H - PAD,
-    );
-    if view.rows.is_empty() {
-        body = body.child(text(
-            UiRect::new(list.left + 8.0, list.top, list.right, list.top + ROW_H),
-            view.empty.clone(),
-            theme::sans(c.text_muted, theme::UI_SIZE),
-        ));
-    }
-    let mut rows = clip(list, 0.0, 0.0);
+/// The visible rows: file headings and the references under them.
+fn reference_rows(
+    mut rows: Element,
+    view: &View,
+    list: UiRect,
+    symbol: &str,
+    send: &Sender,
+    policy: EventPolicy,
+) -> Element {
+    let c = theme::c();
     for (n, row) in view
         .rows
         .iter()
@@ -290,8 +337,11 @@ pub(crate) fn render(
         };
         rows = rows.child(item);
     }
-    body = body.child(rows);
+    rows
+}
 
+/// The footer's keys and the panel's note.
+fn references_footer(mut body: Element, card: UiRect, view: &View) -> Element {
     body = chrome::Footer::new(card)
         .icon_cap("arrow-up")
         .icon_cap("arrow-down")
@@ -306,7 +356,7 @@ pub(crate) fn render(
                 .map_or("", |info| info.note.as_str()),
         )
         .attach(body);
-    (card, body)
+    body
 }
 
 /// A file heading: a chevron, the file name, the folders after it, the count.

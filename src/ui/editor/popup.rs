@@ -135,6 +135,73 @@ pub(crate) fn render(
     if view.references.is_some() {
         return super::references::render(view, anchor, area, send);
     }
+    let card = card_rect(view, anchor, area);
+    let (left, top, width) = (card.left, card.top, card.width());
+    let policy = EventPolicy {
+        focus: false,
+        ..EventPolicy::INTERACTIVE
+    };
+    let mut body = popup_surface(card, &send, policy);
+    let y = top + PAD;
+    let (next, y) = card_header(body, view, card, y, &send, policy);
+    body = next;
+    if view.rows.is_empty() {
+        body = body.child(text(
+            UiRect::new(left + PAD + 4.0, y, left + width - PAD, y + ROW_H),
+            view.empty.clone(),
+            theme::sans(theme::c().text_muted, theme::UI_SIZE),
+        ));
+    }
+    let footer_h = if view.footer { FOOTER_H } else { 0.0 };
+    let list = UiRect::new(
+        left + PAD,
+        y,
+        left + width - PAD,
+        card.bottom - PAD - footer_h,
+    );
+    let mut rows = clip(list, 0.0, 0.0);
+    for (n, row) in view
+        .rows
+        .iter()
+        .enumerate()
+        .skip(view.scroll.saturating_sub(view.offset))
+        .take(view.visible)
+        .map(|(at, row)| (view.offset + at, row))
+    {
+        let item = list_row(view, row, n, list, &send, policy);
+        rows = rows.child(item);
+    }
+    body = body.child(rows);
+    if view.footer {
+        body = with_footer(body, view, card);
+    }
+    if view.panel {
+        body = body.on_pointer_down_with_button(|cx, _, _| cx.stop_propagation());
+    }
+    let mut out = if view.panel {
+        body
+    } else {
+        panel(area, VisualStyle::default()).child(body)
+    };
+    let rect = card;
+    // A press outside the popup dismisses it.
+    let dismiss = send;
+    if !view.panel {
+        out = out
+            .event_policy(policy)
+            .on_pointer_down_with_button(move |cx, p, _| {
+                if !rect.contains(p.point) {
+                    dismiss(Event::Dismiss);
+                } else {
+                    cx.stop_propagation();
+                }
+            });
+    }
+    (rect, out)
+}
+
+/// Where the card sits: the whole width at the bottom for a panel, else beside the anchor.
+fn card_rect(view: &View, anchor: Option<UiRect>, area: UiRect) -> UiRect {
     let (mut width, mut height) = size(view, area);
     if view.panel {
         width = (area.width() - 8.0).max(0.0);
@@ -156,12 +223,13 @@ pub(crate) fn render(
         }
     };
     let card = UiRect::new(left, top, left + width, top + height);
-    let policy = EventPolicy {
-        focus: false,
-        ..EventPolicy::INTERACTIVE
-    };
+    card
+}
+
+/// The card; the wheel scrolls the list.
+fn popup_surface(card: UiRect, send: &Sender, policy: EventPolicy) -> Element {
     let wheel = send.clone();
-    let mut body = chrome::surface(card)
+    let body = chrome::surface(card)
         .key("language-popup")
         .event_policy(policy)
         .on_wheel(move |cx, delta| {
@@ -174,7 +242,117 @@ pub(crate) fn render(
             }
             cx.stop_propagation();
         });
-    let mut y = top + PAD;
+    body
+}
+
+/// The footer's keys and the count of items.
+fn with_footer(mut body: Element, view: &View, card: UiRect) -> Element {
+    let total = if view.total == 0 {
+        view.rows.len()
+    } else {
+        view.total
+    };
+    let count = if total == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{total} items")
+    };
+    body = chrome::Footer::new(card)
+        .icon_cap("arrow-up")
+        .icon_cap("arrow-down")
+        .word("select")
+        .cap("Tab")
+        .word("accept")
+        .note(&count)
+        .attach(body);
+    body
+}
+
+/// One row of the list: its marker, chip, label, tag and detail.
+fn list_row(
+    view: &View,
+    row: &Row,
+    n: usize,
+    list: UiRect,
+    send: &Sender,
+    policy: EventPolicy,
+) -> Element {
+    let r = UiRect::new(
+        list.left,
+        list.top + (n - view.scroll) as f32 * ROW_H,
+        list.right,
+        list.top + (n - view.scroll + 1) as f32 * ROW_H,
+    );
+    let hover = send.clone();
+    let pick = send.clone();
+    let selected = n == view.selected;
+    let style = if selected {
+        VisualStyle::filled(theme::c().selection).radius(5.0)
+    } else {
+        VisualStyle::default()
+    };
+    let colour = if row.faint {
+        theme::c().text_faint
+    } else if selected {
+        theme::c().text_bright
+    } else {
+        theme::c().text_soft
+    };
+    let mut item = panel(r, style)
+        .event_policy(policy)
+        .cursor(CursorIcon::Pointer)
+        .on_pointer_move(move |_, _| hover(Event::Hover(n)))
+        .on_click(move |cx: &mut UiEventContext| {
+            pick(Event::Pick(n));
+            cx.stop_propagation();
+        });
+    if selected {
+        item = item.child(panel(
+            UiRect::new(r.left + 1.0, r.top + 6.0, r.left + 3.0, r.bottom - 6.0),
+            VisualStyle::filled(theme::c().accent).radius(1.0),
+        ));
+    }
+    if !row.badge.is_empty() {
+        // A chip tinted by the kind, as in the command palette's rows.
+        let tint = chip_tint(row.badge);
+        let chip = UiRect::new(
+            r.left + 6.0,
+            r.top + (ROW_H - CHIP_H) / 2.0,
+            r.left + 6.0 + CHIP_W,
+            r.top + (ROW_H + CHIP_H) / 2.0,
+        );
+        let mut style = theme::mono(tint, theme::SMALL);
+        style.align = lgui::prelude::TextAlign::Center;
+        item = item.child(
+            panel(
+                chip,
+                VisualStyle::filled(crate::ui::palette::mix(theme::c().surface, tint, 0.16))
+                    .radius(4.0),
+            )
+            .child(text(chip, row.badge, style)),
+        );
+    }
+    let label_left = r.left + BADGE_W;
+    // The label in runs: the fuzzy-matched characters bold and brighter,
+    // each run placed after the measured width of the one before it, so
+    // nothing is drawn twice.
+    let (next, label_right) = row_label(item, row, r, label_left, colour);
+    item = next;
+    item = row_trailer(item, row, r, label_right, selected);
+    item
+}
+
+/// The close button of the panel form, the title and the query field.
+fn card_header(
+    mut body: Element,
+    view: &View,
+    card: UiRect,
+    y: f32,
+    send: &Sender,
+    policy: EventPolicy,
+) -> (Element, f32) {
+    let (left, width) = (card.left, card.width());
+    let mut y = y;
     if view.panel {
         let r = UiRect::new(
             card.right - 26.0,
@@ -228,200 +406,96 @@ pub(crate) fn render(
         );
         y += INPUT_H;
     }
-    if view.rows.is_empty() {
-        body = body.child(text(
-            UiRect::new(left + PAD + 4.0, y, left + width - PAD, y + ROW_H),
-            view.empty.clone(),
-            theme::sans(theme::c().text_muted, theme::UI_SIZE),
-        ));
-    }
-    let footer_h = if view.footer { FOOTER_H } else { 0.0 };
-    let list = UiRect::new(
-        left + PAD,
-        y,
-        left + width - PAD,
-        card.bottom - PAD - footer_h,
-    );
-    let mut rows = clip(list, 0.0, 0.0);
-    for (n, row) in view
-        .rows
-        .iter()
-        .enumerate()
-        .skip(view.scroll.saturating_sub(view.offset))
-        .take(view.visible)
-        .map(|(at, row)| (view.offset + at, row))
-    {
-        let r = UiRect::new(
-            list.left,
-            list.top + (n - view.scroll) as f32 * ROW_H,
-            list.right,
-            list.top + (n - view.scroll + 1) as f32 * ROW_H,
-        );
-        let hover = send.clone();
-        let pick = send.clone();
-        let selected = n == view.selected;
-        let style = if selected {
-            VisualStyle::filled(theme::c().selection).radius(5.0)
-        } else {
-            VisualStyle::default()
-        };
-        let colour = if row.faint {
-            theme::c().text_faint
-        } else if selected {
-            theme::c().text_bright
-        } else {
-            theme::c().text_soft
-        };
-        let mut item = panel(r, style)
-            .event_policy(policy)
-            .cursor(CursorIcon::Pointer)
-            .on_pointer_move(move |_, _| hover(Event::Hover(n)))
-            .on_click(move |cx: &mut UiEventContext| {
-                pick(Event::Pick(n));
-                cx.stop_propagation();
-            });
-        if selected {
-            item = item.child(panel(
-                UiRect::new(r.left + 1.0, r.top + 6.0, r.left + 3.0, r.bottom - 6.0),
-                VisualStyle::filled(theme::c().accent).radius(1.0),
-            ));
+    (body, y)
+}
+
+/// The label in runs: the fuzzy-matched characters bold and brighter.
+fn row_label(
+    mut item: Element,
+    row: &Row,
+    r: UiRect,
+    label_left: f32,
+    colour: lgui::prelude::Color,
+) -> (Element, f32) {
+    let mut label_right = label_left;
+    let mut run = String::new();
+    let mut run_matched = false;
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for (at, ch) in row.label.chars().enumerate() {
+        let matched = row.matches.contains(&at);
+        if !run.is_empty() && matched != run_matched {
+            runs.push((std::mem::take(&mut run), run_matched));
         }
-        if !row.badge.is_empty() {
-            // A chip tinted by the kind, as in the command palette's rows.
-            let tint = chip_tint(row.badge);
-            let chip = UiRect::new(
-                r.left + 6.0,
-                r.top + (ROW_H - CHIP_H) / 2.0,
-                r.left + 6.0 + CHIP_W,
-                r.top + (ROW_H + CHIP_H) / 2.0,
-            );
-            let mut style = theme::mono(tint, theme::SMALL);
+        run_matched = matched;
+        run.push(ch);
+    }
+    if !run.is_empty() {
+        runs.push((run, run_matched));
+    }
+    for (piece, matched) in runs {
+        let width = measure_weight(&piece, if matched { 600 } else { 400 });
+        item = item.child(text(
+            UiRect::new(label_right, r.top, label_right + width + 2.0, r.bottom),
+            piece,
+            if matched {
+                theme::sans_semibold(theme::c().accent, theme::UI_SIZE)
+            } else {
+                theme::sans(colour, theme::UI_SIZE)
+            },
+        ));
+        label_right += width;
+    }
+    (item, label_right)
+}
+
+/// The row's tag and its right-aligned detail.
+fn row_trailer(
+    mut item: Element,
+    row: &Row,
+    r: UiRect,
+    label_right: f32,
+    selected: bool,
+) -> Element {
+    let mut label_right = label_right;
+    if !row.tag.is_empty() {
+        let w = measure(row.tag) + 10.0;
+        let tag = UiRect::new(
+            label_right + 8.0,
+            r.top + (ROW_H - 16.0) / 2.0,
+            label_right + 8.0 + w,
+            r.top + (ROW_H + 16.0) / 2.0,
+        );
+        if tag.right < r.right - 8.0 {
+            let mut style = theme::sans(theme::c().text_dim, theme::SMALL);
             style.align = lgui::prelude::TextAlign::Center;
             item = item.child(
-                panel(
-                    chip,
-                    VisualStyle::filled(crate::ui::palette::mix(theme::c().surface, tint, 0.16))
-                        .radius(4.0),
-                )
-                .child(text(chip, row.badge, style)),
+                theme::bordered(tag, theme::c().surface, theme::c().border, 4.0, 1.0)
+                    .child(text(tag, row.tag, style)),
             );
+            label_right = tag.right - 8.0 - 4.0;
         }
-        let label_left = r.left + BADGE_W;
-        // The label in runs: the fuzzy-matched characters bold and brighter,
-        // each run placed after the measured width of the one before it, so
-        // nothing is drawn twice.
-        let mut label_right = label_left;
-        let mut run = String::new();
-        let mut run_matched = false;
-        let mut runs: Vec<(String, bool)> = Vec::new();
-        for (at, ch) in row.label.chars().enumerate() {
-            let matched = row.matches.contains(&at);
-            if !run.is_empty() && matched != run_matched {
-                runs.push((std::mem::take(&mut run), run_matched));
-            }
-            run_matched = matched;
-            run.push(ch);
-        }
-        if !run.is_empty() {
-            runs.push((run, run_matched));
-        }
-        for (piece, matched) in runs {
-            let width = measure_weight(&piece, if matched { 600 } else { 400 });
-            item = item.child(text(
-                UiRect::new(label_right, r.top, label_right + width + 2.0, r.bottom),
-                piece,
-                if matched {
-                    theme::sans_semibold(theme::c().accent, theme::UI_SIZE)
+    }
+    if !row.detail.is_empty() {
+        // Right-aligned, so the short types line up down the list.
+        let x = label_right + 12.0;
+        if x < r.right - 8.0 {
+            let mut style = theme::sans(
+                if selected {
+                    theme::c().text_muted
                 } else {
-                    theme::sans(colour, theme::UI_SIZE)
+                    theme::c().text_faint
                 },
-            ));
-            label_right += width;
-        }
-        if !row.tag.is_empty() {
-            let w = measure(row.tag) + 10.0;
-            let tag = UiRect::new(
-                label_right + 8.0,
-                r.top + (ROW_H - 16.0) / 2.0,
-                label_right + 8.0 + w,
-                r.top + (ROW_H + 16.0) / 2.0,
+                theme::SMALL,
             );
-            if tag.right < r.right - 8.0 {
-                let mut style = theme::sans(theme::c().text_dim, theme::SMALL);
-                style.align = lgui::prelude::TextAlign::Center;
-                item = item.child(
-                    theme::bordered(tag, theme::c().surface, theme::c().border, 4.0, 1.0)
-                        .child(text(tag, row.tag, style)),
-                );
-                label_right = tag.right - 8.0 - 4.0;
-            }
+            style.align = lgui::prelude::TextAlign::Right;
+            item = item.child(text(
+                UiRect::new(x, r.top, r.right - 8.0, r.bottom),
+                row.detail.clone(),
+                style,
+            ));
         }
-        if !row.detail.is_empty() {
-            // Right-aligned, so the short types line up down the list.
-            let x = label_right + 12.0;
-            if x < r.right - 8.0 {
-                let mut style = theme::sans(
-                    if selected {
-                        theme::c().text_muted
-                    } else {
-                        theme::c().text_faint
-                    },
-                    theme::SMALL,
-                );
-                style.align = lgui::prelude::TextAlign::Right;
-                item = item.child(text(
-                    UiRect::new(x, r.top, r.right - 8.0, r.bottom),
-                    row.detail.clone(),
-                    style,
-                ));
-            }
-        }
-        rows = rows.child(item);
     }
-    body = body.child(rows);
-    if view.footer {
-        let total = if view.total == 0 {
-            view.rows.len()
-        } else {
-            view.total
-        };
-        let count = if total == 1 {
-            "1 item".to_owned()
-        } else {
-            format!("{total} items")
-        };
-        body = chrome::Footer::new(card)
-            .icon_cap("arrow-up")
-            .icon_cap("arrow-down")
-            .word("select")
-            .cap("Tab")
-            .word("accept")
-            .note(&count)
-            .attach(body);
-    }
-    if view.panel {
-        body = body.on_pointer_down_with_button(|cx, _, _| cx.stop_propagation());
-    }
-    let mut out = if view.panel {
-        body
-    } else {
-        panel(area, VisualStyle::default()).child(body)
-    };
-    let rect = card;
-    // A press outside the popup dismisses it.
-    let dismiss = send;
-    if !view.panel {
-        out = out
-            .event_policy(policy)
-            .on_pointer_down_with_button(move |cx, p, _| {
-                if !rect.contains(p.point) {
-                    dismiss(Event::Dismiss);
-                } else {
-                    cx.stop_propagation();
-                }
-            });
-    }
-    (rect, out)
+    item
 }
 
 #[cfg(test)]

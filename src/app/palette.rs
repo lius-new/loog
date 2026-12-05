@@ -737,70 +737,78 @@ pub fn run_with(
 ) -> bool {
     // An open session takes the answer; the palette stays up until the extension
     // says what comes next.
-    let mut session_answer: Option<Answer> = None;
-    let mut in_session = false;
-    env.state.update(|app| {
-        let Some(session) = app.palette.session.clone() else {
-            return;
-        };
-        in_session = true;
-        let text = app.palette.input.text().to_owned();
-        if session.mode == SessionMode::Browse {
-            let hits = app.palette.hits();
-            session_answer = browse_answer(app, hits.get(position), trigger, false);
-            return;
-        }
-        let choice = if session.mode == SessionMode::Choose {
-            let hits = app.palette.hits();
-            let Some(hit) = hits.get(position) else {
-                return;
-            };
-            match &app.palette.entries[hit.index].target {
-                Target::Choice(meta) => Some(meta.id.clone()),
-                _ => return,
-            }
-        } else {
-            None
-        };
-        if session.mode == SessionMode::Secret {
-            app.palette.input.clear();
-        }
-        session_answer = Some(Answer {
-            owner: session.owner,
-            generation: session.generation,
-            event: loog_extension_host::PaletteEvent::Accepted(
-                loog_extension_host::PaletteAccepted {
-                    session: session.id,
-                    choice,
-                    text,
-                    trigger,
-                },
-            ),
-        });
-    });
-    if in_session {
-        send(&env.state, session_answer.into_iter().collect());
+    let mut session: Option<Option<Answer>> = None;
+    env.state
+        .update(|app| session = session_answer(app, position, trigger));
+    if let Some(answer) = session {
+        send(&env.state, answer.into_iter().collect());
         return true;
     }
-    let mut chosen: Option<(String, Target)> = None;
-    env.state.update(|app| {
+    let mut chosen: Option<Target> = None;
+    env.state.update(|app| chosen = take_chosen(app, position));
+    if let Some(target) = chosen {
+        run_target(env, target);
+    }
+    true
+}
+
+/// What an open session answers to a choice: `None` when no session is open,
+/// `Some(None)` when it is open but the choice means nothing to it.
+fn session_answer(
+    app: &mut AppState,
+    position: usize,
+    trigger: loog_extension_host::PaletteTrigger,
+) -> Option<Option<Answer>> {
+    let session = app.palette.session.clone()?;
+    let text = app.palette.input.text().to_owned();
+    if session.mode == SessionMode::Browse {
         let hits = app.palette.hits();
-        if let Some(hit) = hits.get(position) {
-            let entry = &app.palette.entries[hit.index];
-            chosen = Some((entry.id.clone(), entry.target.clone()));
-            // Themes are a list of their own, not commands to come back to.
-            if !matches!(entry.target, Target::Theme(_)) {
-                let recent = &mut app.palette.recent;
-                recent.retain(|id| *id != entry.id);
-                recent.insert(0, entry.id.clone());
-                recent.truncate(RECENT_LIMIT);
-            }
-            app.palette.close();
+        return Some(browse_answer(app, hits.get(position), trigger, false));
+    }
+    let choice = if session.mode == SessionMode::Choose {
+        let hits = app.palette.hits();
+        let Some(hit) = hits.get(position) else {
+            return Some(None);
+        };
+        match &app.palette.entries[hit.index].target {
+            Target::Choice(meta) => Some(meta.id.clone()),
+            _ => return Some(None),
         }
-    });
-    let Some((_, target)) = chosen else {
-        return true;
+    } else {
+        None
     };
+    if session.mode == SessionMode::Secret {
+        app.palette.input.clear();
+    }
+    Some(Some(Answer {
+        owner: session.owner,
+        generation: session.generation,
+        event: loog_extension_host::PaletteEvent::Accepted(loog_extension_host::PaletteAccepted {
+            session: session.id,
+            choice,
+            text,
+            trigger,
+        }),
+    }))
+}
+
+/// Remembers the entry at `position` as recent and closes the palette.
+fn take_chosen(app: &mut AppState, position: usize) -> Option<Target> {
+    let hits = app.palette.hits();
+    let entry = &app.palette.entries[hits.get(position)?.index];
+    let chosen = (entry.id.clone(), entry.target.clone());
+    // Themes are a list of their own, not commands to come back to.
+    if !matches!(entry.target, Target::Theme(_)) {
+        let recent = &mut app.palette.recent;
+        recent.retain(|id| *id != entry.id);
+        recent.insert(0, entry.id.clone());
+        recent.truncate(RECENT_LIMIT);
+    }
+    app.palette.close();
+    Some(chosen.1)
+}
+
+fn run_target(env: &KeyEnv, target: Target) {
     match target {
         Target::Action(action) => {
             key_actions::perform(env, action);
@@ -844,7 +852,6 @@ pub fn run_with(
                 .update(|app| app.show_error("Extensions are not available")),
         },
     }
-    true
 }
 
 /// `Ctrl+Shift+P` as the chips `Ctrl`, `Shift`, `P`.
@@ -863,6 +870,55 @@ fn key_chips(label: &str) -> Vec<String> {
         }
     }
     chips
+}
+
+fn item_row(
+    palette: &PaletteState,
+    keymap: &crate::features::keymap::bindings::Keymap,
+    position: usize,
+    hit: &Hit,
+    selected: bool,
+) -> Item {
+    let entry = &palette.entries[hit.index];
+    let keys = match &entry.target {
+        Target::Action(action) => keymap
+            .bindings_for_action(*action)
+            .next_back()
+            .map(|binding| key_chips(&binding.label()))
+            .unwrap_or_default(),
+        Target::Extension(_)
+        | Target::Theme(_)
+        | Target::ExtensionEntry { .. }
+        | Target::RetainedEntry { .. }
+        | Target::Choice(_) => Vec::new(),
+    };
+    let meta = match &entry.target {
+        Target::Choice(meta) => Some(meta),
+        _ => None,
+    };
+    Item {
+        index: position,
+        title: entry.title.clone(),
+        category: entry.category.clone(),
+        description: entry.description.clone(),
+        keys,
+        positions: hit.positions.clone(),
+        selected,
+        extension: matches!(
+            entry.target,
+            Target::Extension(_)
+                | Target::ExtensionEntry { .. }
+                | Target::RetainedEntry { .. }
+                | Target::Choice(_)
+        ),
+        trailing: meta.and_then(|meta| meta.trailing.clone()),
+        depth: meta.map_or(0, |meta| meta.depth),
+        expanded: meta.and_then(|meta| meta.expanded),
+        icon: meta.and_then(|meta| meta.icon),
+        action: meta.and_then(|meta| meta.action.clone()),
+        dim: meta.is_some_and(|meta| meta.dim),
+        hovered: palette.hovered == Some(position),
+    }
 }
 
 fn frame(app: &AppState) -> Frame {
@@ -914,49 +970,13 @@ fn frame(app: &AppState) -> Frame {
         .take(VISIBLE_ROWS)
         .map(|line| match line {
             Line::Header(label) => Row::Header(label.clone()),
-            Line::Hit(position) => {
-                let hit = &hits[*position];
-                let entry = &palette.entries[hit.index];
-                let keys = match &entry.target {
-                    Target::Action(action) => keymap
-                        .bindings_for_action(*action)
-                        .next_back()
-                        .map(|binding| key_chips(&binding.label()))
-                        .unwrap_or_default(),
-                    Target::Extension(_)
-                    | Target::Theme(_)
-                    | Target::ExtensionEntry { .. }
-                    | Target::RetainedEntry { .. }
-                    | Target::Choice(_) => Vec::new(),
-                };
-                let meta = match &entry.target {
-                    Target::Choice(meta) => Some(meta),
-                    _ => None,
-                };
-                Row::Item(Item {
-                    index: *position,
-                    title: entry.title.clone(),
-                    category: entry.category.clone(),
-                    description: entry.description.clone(),
-                    keys,
-                    positions: hit.positions.clone(),
-                    selected: !inactive && *position == selected,
-                    extension: matches!(
-                        entry.target,
-                        Target::Extension(_)
-                            | Target::ExtensionEntry { .. }
-                            | Target::RetainedEntry { .. }
-                            | Target::Choice(_)
-                    ),
-                    trailing: meta.and_then(|meta| meta.trailing.clone()),
-                    depth: meta.map_or(0, |meta| meta.depth),
-                    expanded: meta.and_then(|meta| meta.expanded),
-                    icon: meta.and_then(|meta| meta.icon),
-                    action: meta.and_then(|meta| meta.action.clone()),
-                    dim: meta.is_some_and(|meta| meta.dim),
-                    hovered: palette.hovered == Some(*position),
-                })
-            }
+            Line::Hit(position) => Row::Item(item_row(
+                palette,
+                &keymap,
+                *position,
+                &hits[*position],
+                !inactive && *position == selected,
+            )),
         })
         .collect();
     Frame {

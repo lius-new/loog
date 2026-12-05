@@ -107,9 +107,10 @@ fn resize_to(width: i32, height: i32) {
     wait_frame(before);
 }
 
-fn run(
-    state: AppContext,
-    application: lgui::ApplicationHandle,
+/// Opens the commit in the history panel and its changes, then waits for the UI.
+fn prepare(
+    state: &AppContext,
+    application: &lgui::ApplicationHandle,
     repo: std::path::PathBuf,
     sha: String,
 ) {
@@ -133,15 +134,15 @@ fn run(
     ));
     settle(3000);
     {
-        let (state, repo, sha) = (state.clone(), repo.clone(), sha.clone());
-        on_ui(&application, move || {
+        let state = state.clone();
+        on_ui(application, move || {
             crate::app::git::open_commit_changes(&state, repo, sha, None);
         });
     }
     settle(3000);
     {
         let state = state.clone();
-        on_ui(&application, move || {
+        on_ui(application, move || {
             state.update(|app| {
                 app.terminal.ui.panel_tab = PanelTab::Commits;
                 app.terminal_chrome.show_terminal = true;
@@ -151,46 +152,39 @@ fn run(
         });
     }
     settle(2500);
+}
 
-    let mut report = String::new();
-    let mut measure = |name: &str, work: &mut dyn FnMut()| {
-        STARTS.lock().unwrap().clear();
-        LAPS.lock().unwrap().clear();
-        RECORDING.store(true, Ordering::Release);
-        work();
-        RECORDING.store(false, Ordering::Release);
-        report.push_str(&summarize(name));
-        settle(500);
-    };
-
-    if std::env::var_os("LOOG_BENCH_SMALL").is_some() {
-        // Down to a very small window and back up, one step at a time.
-        for width in (200..=1900)
-            .rev()
-            .step_by(40)
-            .chain((200..=1900).step_by(40))
-        {
-            resize_to(width, 1100 * width / 1900 + 100);
-        }
-        // Then sizes all over the place, as a hand dragging an edge back and forth gives.
-        let mut seed: u32 = 12345;
-        let mut next = move |low: i32, high: i32| {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            low + ((seed >> 8) as i32).rem_euclid(high - low + 1)
-        };
-        for _ in 0..600 {
-            resize_to(next(120, 1900), next(100, 1100));
-        }
-        // And without waiting for frames: events pile up faster than they are drawn.
-        for round in 0..3000 {
-            place(next(120, 1900), next(100, 1100));
-            settle(if round % 7 == 0 { 12 } else { 2 });
-        }
-        settle(1500);
-        eprintln!("[bench] small ok");
-        std::process::exit(0);
+/// Resizes to very small windows and exits; a stress run, not a measurement.
+fn small_windows() -> ! {
+    // Down to a very small window and back up, one step at a time.
+    for width in (200..=1900)
+        .rev()
+        .step_by(40)
+        .chain((200..=1900).step_by(40))
+    {
+        resize_to(width, 1100 * width / 1900 + 100);
     }
-    // The pointer moves this many pixels between two frames: a slow, a steady and a fast drag.
+    // Then sizes all over the place, as a hand dragging an edge back and forth gives.
+    let mut seed: u32 = 12345;
+    let mut next = move |low: i32, high: i32| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        low + ((seed >> 8) as i32).rem_euclid(high - low + 1)
+    };
+    for _ in 0..600 {
+        resize_to(next(120, 1900), next(100, 1100));
+    }
+    // And without waiting for frames: events pile up faster than they are drawn.
+    for round in 0..3000 {
+        place(next(120, 1900), next(100, 1100));
+        settle(if round % 7 == 0 { 12 } else { 2 });
+    }
+    settle(1500);
+    eprintln!("[bench] small ok");
+    std::process::exit(0);
+}
+
+/// The pointer moves this many pixels between two frames: a slow, a steady and a fast drag.
+fn window_sweeps(measure: &mut impl FnMut(&str, &mut dyn FnMut())) {
     for (speed, pixels) in [
         ("slow, 2 px per frame", 2),
         ("steady, 8 px per frame", 8),
@@ -227,6 +221,30 @@ fn run(
             resize_to(1900, 1100);
         });
     }
+}
+
+fn run(
+    state: AppContext,
+    application: lgui::ApplicationHandle,
+    repo: std::path::PathBuf,
+    sha: String,
+) {
+    prepare(&state, &application, repo, sha);
+    let mut report = String::new();
+    let mut measure = |name: &str, work: &mut dyn FnMut()| {
+        STARTS.lock().unwrap().clear();
+        LAPS.lock().unwrap().clear();
+        RECORDING.store(true, Ordering::Release);
+        work();
+        RECORDING.store(false, Ordering::Release);
+        report.push_str(&summarize(name));
+        settle(500);
+    };
+
+    if std::env::var_os("LOOG_BENCH_SMALL").is_some() {
+        small_windows();
+    }
+    window_sweeps(&mut measure);
     settle(800);
     measure("drawer widths", &mut || {
         for step in (0..=40).chain((0..40).rev()) {

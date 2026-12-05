@@ -3,7 +3,7 @@
 use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
 
-use crate::ui::chrome::menu_binding::Binding;
+use crate::ui::chrome::menu_binding::{Binding, Frame};
 use crate::ui::theme;
 
 const MENU_W: f32 = 224.0;
@@ -156,58 +156,7 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
                 row_top += SEP_H;
             }
             Entry::Item(label, action) => {
-                let enabled = menu.enabled.contains(action);
-                let hovered = enabled && menu.hovered == Some(item_index);
-                let row = UiRect::new(card.left + 1.0, row_top, card.right - 1.0, row_top + ITEM_H);
-                let hover_state = state.clone();
-                let click_state = state.clone();
-                let index = item_index;
-                let action = *action;
-                let mut item = panel(
-                    row,
-                    if hovered {
-                        VisualStyle::filled(theme::c().selection)
-                    } else {
-                        VisualStyle::default()
-                    },
-                )
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(if enabled {
-                    CursorIcon::Pointer
-                } else {
-                    CursorIcon::Default
-                })
-                .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-                    hover_state.hover(pane, target, enabled.then_some(index));
-                })
-                .on_click(move |cx: &mut lgui::core::UiEventContext| {
-                    if enabled {
-                        click_state.execute(pane, target, action, cx);
-                    }
-                });
-                let label = match (action, &menu.source_title) {
-                    (Action::ToggleSource, Some(title)) => title.clone(),
-                    _ => (*label).to_owned(),
-                };
-                item = item.child(text(
-                    UiRect::new(
-                        row.left + ITEM_PAD_X,
-                        row.top,
-                        row.right - ITEM_PAD_X,
-                        row.bottom,
-                    ),
-                    label,
-                    theme::mono(
-                        if hovered {
-                            theme::c().text_bright
-                        } else if enabled {
-                            theme::c().text_soft
-                        } else {
-                            theme::c().text_dim
-                        },
-                        theme::UI_SIZE,
-                    ),
-                ));
+                let item = menu_item(&menu, &state, card, row_top, item_index, label, action);
                 surface = surface.child(item);
                 row_top += ITEM_H;
                 item_index += 1;
@@ -216,6 +165,72 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
     }
 
     overlay.child(surface)
+}
+
+/// One command row: highlighted under the pointer, dim when it cannot run.
+fn menu_item(
+    menu: &Frame,
+    state: &Binding,
+    card: UiRect,
+    row_top: f32,
+    item_index: usize,
+    label: &str,
+    action: &Action,
+) -> Element {
+    let (pane, target) = (menu.pane, menu.target);
+    let enabled = menu.enabled.contains(action);
+    let hovered = enabled && menu.hovered == Some(item_index);
+    let row = UiRect::new(card.left + 1.0, row_top, card.right - 1.0, row_top + ITEM_H);
+    let hover_state = state.clone();
+    let click_state = state.clone();
+    let index = item_index;
+    let action = *action;
+    let mut item = panel(
+        row,
+        if hovered {
+            VisualStyle::filled(theme::c().selection)
+        } else {
+            VisualStyle::default()
+        },
+    )
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(if enabled {
+        CursorIcon::Pointer
+    } else {
+        CursorIcon::Default
+    })
+    .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+        hover_state.hover(pane, target, enabled.then_some(index));
+    })
+    .on_click(move |cx: &mut lgui::core::UiEventContext| {
+        if enabled {
+            click_state.execute(pane, target, action, cx);
+        }
+    });
+    let label = match (action, &menu.source_title) {
+        (Action::ToggleSource, Some(title)) => title.clone(),
+        _ => (*label).to_owned(),
+    };
+    item = item.child(text(
+        UiRect::new(
+            row.left + ITEM_PAD_X,
+            row.top,
+            row.right - ITEM_PAD_X,
+            row.bottom,
+        ),
+        label,
+        theme::mono(
+            if hovered {
+                theme::c().text_bright
+            } else if enabled {
+                theme::c().text_soft
+            } else {
+                theme::c().text_dim
+            },
+            theme::UI_SIZE,
+        ),
+    ));
+    item
 }
 
 #[cfg(test)]

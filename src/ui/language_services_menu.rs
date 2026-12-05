@@ -353,6 +353,13 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
     }
 
     // Footer: the keys, and a way on.
+    surface = menu_footer(surface, card, y, &state);
+    overlay.child(surface)
+}
+
+/// Footer: the keys, and a way on.
+fn menu_footer(mut surface: Element, card: UiRect, y: f32, state: &Binding) -> Element {
+    let palette = theme::c();
     let foot = UiRect::new(card.left + 1.0, y, card.right - 1.0, card.bottom - 1.0);
     surface = surface.child(divider(card, foot.top));
     let more_state = state.clone();
@@ -394,7 +401,7 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
                 theme::mono(palette.accent, theme::SMALL),
             )),
         );
-    overlay.child(surface)
+    surface
 }
 
 #[cfg(test)]

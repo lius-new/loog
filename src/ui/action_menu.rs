@@ -262,110 +262,24 @@ fn row_element(
         .radius(ROW_RADIUS);
         let id = |part: &str| UiId::owned(format!("chrome.action-menu.{scope_id}.{part}"));
         let middle = (row.top + row.bottom) / 2.0;
-        let mut text_left = row.left + TEXT_X;
         let mut node = UiElement::panel(cx.id, row, fill);
-        if let Some(tile) = item.tile {
-            let rect = UiRect::new(
-                row.left + 6.0,
-                middle - TILE / 2.0,
-                row.left + 6.0 + TILE,
-                middle + TILE / 2.0,
-            );
-            node = node.child(
-                UiElement::panel(
-                    id("tile"),
-                    rect,
-                    VisualStyle::filled(tile.color).radius(4.0),
-                )
-                .child(UiElement::text(
-                    id("initial"),
-                    rect,
-                    tile.initial.to_string(),
-                    crate::ui::highlight_menu::centered(palette.sidebar, 10.0, 700),
-                )),
-            );
-            text_left = rect.right + 8.0;
-        } else if let Some(key) = item.icon {
-            // The same slot as a tile, so labels line up in a menu with both.
-            let slot = UiRect::new(
-                row.left + 6.0,
-                middle - TILE / 2.0,
-                row.left + 6.0 + TILE,
-                middle + TILE / 2.0,
-            );
-            let color = match (enabled, lifted) {
-                (false, _) => palette.text_ghost,
-                _ if item.icon_color.is_some() => item.icon_color.unwrap_or(palette.text_muted),
-                (true, true) => palette.text_soft,
-                (true, false) => palette.text_muted,
-            };
-            node = node.child(
-                UiElement::icon(id("icon"), theme::icon_rect(slot), key)
-                    .icon_style(IconStyle::new(color)),
-            );
-            text_left = slot.right + 8.0;
-        }
+        let (next, text_left) = row_lead(node, row, middle, &item, lifted, &id);
+        node = next;
         let label_color = match (enabled, lifted) {
             (false, _) => palette.text_ghost,
             (true, true) => palette.text_bright,
             (true, false) => palette.text_soft,
         };
-        let hint_width = item.hint.as_ref().map_or(0.0, |hint| {
-            crate::ui::tabs::measure(hint, theme::SMALL, 400) + 8.0
-        });
-        // The chevron takes the right edge; a hint sits left of it.
-        let chevron_w = if item.submenu { CHEVRON } else { 0.0 };
-        node = node.child(UiElement::text(
-            id("label"),
-            UiRect::new(
-                text_left,
-                row.top,
-                row.right - chevron_w - hint_width - 8.0,
-                row.bottom,
-            ),
-            item.label.clone(),
-            theme::mono(label_color, theme::SMALL + 1.0),
-        ));
-        if let Some(hint) = &item.hint {
-            let color = if item.warn {
-                palette.warning
-            } else if lifted {
-                palette.text_dim
-            } else {
-                palette.text_faint
-            };
-            node = node.child(UiElement::text(
-                id("hint"),
-                UiRect::new(
-                    row.right - chevron_w - hint_width - 8.0,
-                    row.top,
-                    row.right - chevron_w - 8.0,
-                    row.bottom,
-                ),
-                hint.clone(),
-                theme::mono_right(color, theme::SMALL),
-            ));
-        }
-        if item.submenu {
-            let slot = UiRect::new(
-                row.right - CHEVRON,
-                middle - 6.0,
-                row.right - 4.0,
-                middle + 6.0,
-            );
-            node = node.child(
-                UiElement::icon(
-                    id("chevron"),
-                    slot,
-                    crate::ui::file_icons::CHEVRON_RIGHT_ICON,
-                )
-                .icon_style(IconStyle::new(if lifted {
-                    palette.text_dim
-                } else {
-                    palette.text_faint
-                })),
-            );
-        }
+        node = row_trail(
+            node,
+            row,
+            middle,
+            &item,
+            text_left,
+            label_color,
+            lifted,
+            &id,
+        );
         node
     })
     .key(format!("chrome.action-menu.row.{scope}"))
@@ -385,6 +299,133 @@ fn row_element(
         Some(hover) => element.on_pointer_move(move |_, _| hover()),
         None => element,
     }
+}
+
+/// The tile or the icon at the row's start; the label begins after it.
+fn row_lead(
+    mut node: UiElement,
+    row: UiRect,
+    middle: f32,
+    item: &Item,
+    lifted: bool,
+    id: &dyn Fn(&str) -> UiId,
+) -> (UiElement, f32) {
+    let palette = theme::c();
+    let enabled = item.enabled;
+    let mut text_left = row.left + TEXT_X;
+    if let Some(tile) = item.tile {
+        let rect = UiRect::new(
+            row.left + 6.0,
+            middle - TILE / 2.0,
+            row.left + 6.0 + TILE,
+            middle + TILE / 2.0,
+        );
+        node = node.child(
+            UiElement::panel(
+                id("tile"),
+                rect,
+                VisualStyle::filled(tile.color).radius(4.0),
+            )
+            .child(UiElement::text(
+                id("initial"),
+                rect,
+                tile.initial.to_string(),
+                crate::ui::highlight_menu::centered(palette.sidebar, 10.0, 700),
+            )),
+        );
+        text_left = rect.right + 8.0;
+    } else if let Some(key) = item.icon {
+        // The same slot as a tile, so labels line up in a menu with both.
+        let slot = UiRect::new(
+            row.left + 6.0,
+            middle - TILE / 2.0,
+            row.left + 6.0 + TILE,
+            middle + TILE / 2.0,
+        );
+        let color = match (enabled, lifted) {
+            (false, _) => palette.text_ghost,
+            _ if item.icon_color.is_some() => item.icon_color.unwrap_or(palette.text_muted),
+            (true, true) => palette.text_soft,
+            (true, false) => palette.text_muted,
+        };
+        node = node.child(
+            UiElement::icon(id("icon"), theme::icon_rect(slot), key)
+                .icon_style(IconStyle::new(color)),
+        );
+        text_left = slot.right + 8.0;
+    }
+    (node, text_left)
+}
+
+/// The label, the hint left of the chevron and the chevron of a submenu.
+fn row_trail(
+    mut node: UiElement,
+    row: UiRect,
+    middle: f32,
+    item: &Item,
+    text_left: f32,
+    label_color: lgui::prelude::Color,
+    lifted: bool,
+    id: &dyn Fn(&str) -> UiId,
+) -> UiElement {
+    let palette = theme::c();
+    let hint_width = item.hint.as_ref().map_or(0.0, |hint| {
+        crate::ui::tabs::measure(hint, theme::SMALL, 400) + 8.0
+    });
+    // The chevron takes the right edge; a hint sits left of it.
+    let chevron_w = if item.submenu { CHEVRON } else { 0.0 };
+    node = node.child(UiElement::text(
+        id("label"),
+        UiRect::new(
+            text_left,
+            row.top,
+            row.right - chevron_w - hint_width - 8.0,
+            row.bottom,
+        ),
+        item.label.clone(),
+        theme::mono(label_color, theme::SMALL + 1.0),
+    ));
+    if let Some(hint) = &item.hint {
+        let color = if item.warn {
+            palette.warning
+        } else if lifted {
+            palette.text_dim
+        } else {
+            palette.text_faint
+        };
+        node = node.child(UiElement::text(
+            id("hint"),
+            UiRect::new(
+                row.right - chevron_w - hint_width - 8.0,
+                row.top,
+                row.right - chevron_w - 8.0,
+                row.bottom,
+            ),
+            hint.clone(),
+            theme::mono_right(color, theme::SMALL),
+        ));
+    }
+    if item.submenu {
+        let slot = UiRect::new(
+            row.right - CHEVRON,
+            middle - 6.0,
+            row.right - 4.0,
+            middle + 6.0,
+        );
+        node = node.child(
+            UiElement::icon(
+                id("chevron"),
+                slot,
+                crate::ui::file_icons::CHEVRON_RIGHT_ICON,
+            )
+            .icon_style(IconStyle::new(if lifted {
+                palette.text_dim
+            } else {
+                palette.text_faint
+            })),
+        );
+    }
+    node
 }
 
 /// One list of a cascading menu: the first opens under its control, each next one beside the

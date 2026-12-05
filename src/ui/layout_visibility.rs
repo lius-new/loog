@@ -353,52 +353,72 @@ fn cell(rect: UiRect, region: Region, area: UiRect, dragging: bool, binding: Bin
     let parent_id = UiId::owned(format!("layout-visibility-cell-{}", region.id));
     let label = format!("{} {}", if shown { "Hide" } else { "Show" }, region.label);
     let id = region.id;
-    cell = cell.child(
-        Element::new(move |cx| {
-            let flags = cx.context.interaction_flags(&eye_id);
-            let reveal = !dragging
-                && (!shown
-                    || flags.hovered
-                    || flags.focused
-                    || cx.context.interaction_flags(&parent_id).hovered);
-            let mut node = UiElement::panel(eye_id, eye_rect, VisualStyle::default());
-            if reveal {
-                let glyph = UiRect::new(
-                    center.x - 7.0,
-                    center.y - 7.0,
-                    center.x + 7.0,
-                    center.y + 7.0,
-                );
-                node = node.child(
-                    UiElement::icon(
-                        UiId::owned(format!("layout-visibility-glyph-{id}")),
-                        glyph,
-                        if shown {
-                            "layout-eye"
-                        } else {
-                            "layout-eye-off"
-                        },
-                    )
-                    .icon_style(IconStyle::new(if flags.hovered {
-                        theme::c().accent
-                    } else {
-                        theme::c().text_soft
-                    })),
-                );
-            }
-            node
-        })
-        .key(format!("layout-visibility-eye-{id}"))
-        .animation(HOVER_FRAME)
-        // Hovering the eye also changes the enclosing region's border.
-        .paint_bounds(rect)
-        .semantics(Semantics::new(SemanticRole::Button).name(label))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(lgui::core::CursorIcon::Pointer)
-        .on_pointer_down(|cx, _| cx.stop_propagation())
-        .on_click(move || binding.run(Command::Toggle(id))),
-    );
+    cell = cell.child(eye_button(
+        rect,
+        id,
+        shown,
+        dragging,
+        (eye_id, parent_id, eye_rect, center),
+        label,
+        binding,
+    ));
     cell
+}
+
+/// The eye that hides or shows a region; it appears under the pointer.
+fn eye_button(
+    rect: UiRect,
+    id: u64,
+    shown: bool,
+    dragging: bool,
+    eye: (UiId, UiId, UiRect, Point),
+    label: String,
+    binding: Binding,
+) -> Element {
+    let (eye_id, parent_id, eye_rect, center) = eye;
+    Element::new(move |cx| {
+        let flags = cx.context.interaction_flags(&eye_id);
+        let reveal = !dragging
+            && (!shown
+                || flags.hovered
+                || flags.focused
+                || cx.context.interaction_flags(&parent_id).hovered);
+        let mut node = UiElement::panel(eye_id, eye_rect, VisualStyle::default());
+        if reveal {
+            let glyph = UiRect::new(
+                center.x - 7.0,
+                center.y - 7.0,
+                center.x + 7.0,
+                center.y + 7.0,
+            );
+            node = node.child(
+                UiElement::icon(
+                    UiId::owned(format!("layout-visibility-glyph-{id}")),
+                    glyph,
+                    if shown {
+                        "layout-eye"
+                    } else {
+                        "layout-eye-off"
+                    },
+                )
+                .icon_style(IconStyle::new(if flags.hovered {
+                    theme::c().accent
+                } else {
+                    theme::c().text_soft
+                })),
+            );
+        }
+        node
+    })
+    .key(format!("layout-visibility-eye-{id}"))
+    .animation(HOVER_FRAME)
+    // Hovering the eye also changes the enclosing region's border.
+    .paint_bounds(rect)
+    .semantics(Semantics::new(SemanticRole::Button).name(label))
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(lgui::core::CursorIcon::Pointer)
+    .on_pointer_down(|cx, _| cx.stop_propagation())
+    .on_click(move || binding.run(Command::Toggle(id)))
 }
 
 fn dashed_border(

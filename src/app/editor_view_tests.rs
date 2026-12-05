@@ -2,12 +2,12 @@ use super::*;
 use crate::app::context::AppContext;
 use crate::domain::identity::PaneId;
 use crate::features::git::{GitStoreSnapshot, LineChange};
-use loog_editor_core::text::TextBuffer;
 use lgui::core::{CursorIcon, KeyState, PointerButton, UiId};
 use lgui::core::{KeyModifiers, KeyboardEvent, LogicalKey};
 use lgui::prelude::State;
 use lgui::prelude::{Element, group};
 use lgui::services::{Clipboard, ClipboardError};
+use loog_editor_core::text::TextBuffer;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 

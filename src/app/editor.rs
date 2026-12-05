@@ -590,6 +590,77 @@ mod tests;
 #[path = "editor_focus_tests.rs"]
 mod focus_tests;
 
+/// What a press selects: a line in the gutter or on a triple click, a word on a double.
+fn press_unit(clicks: u8, in_gutter: bool) -> SelectionUnit {
+    if in_gutter || clicks == 3 {
+        SelectionUnit::Line
+    } else if clicks == 2 {
+        SelectionUnit::Word
+    } else {
+        SelectionUnit::Character
+    }
+}
+
+/// Alt-click adds or removes a caret; with Shift it starts a rectangular selection.
+fn add_cursor(
+    app: &mut AppState,
+    id: crate::domain::identity::ViewId,
+    projection: &loog_editor_core::text::DisplayMap,
+    (cursor, affinity): (usize, loog_editor_core::text::Assoc),
+    point: lgui::core::Point,
+) {
+    let rectangle = app.editor.modifiers.shift();
+    super::multicursor::prepare(app);
+    if let Some(mut buffer) = app.workspace.active_editor_mut() {
+        let mut states = buffer.selections();
+        let mut primary = loog_editor_core::text::Selection::caret(cursor);
+        primary.wrap_affinity = affinity;
+        if rectangle {
+            buffer.set_selection(primary);
+        } else if let Some(index) = states
+            .iter()
+            .position(|s| s.cursor == cursor && s.range().is_none())
+        {
+            if states.len() > 1 {
+                states.remove(index);
+                let first = states.remove(0);
+                buffer.set_selections(first, states);
+            }
+        } else {
+            buffer.set_selections(primary, states);
+        }
+    }
+    if rectangle {
+        app.editor.drag = Some(DragSelection {
+            document: id,
+            origin: cursor..cursor,
+            unit: {
+                let buffer = app.workspace.active_editor().unwrap();
+                let row = projection.caret_row(&buffer, cursor, affinity);
+                let column = buffer
+                    .display_column(cursor)
+                    .saturating_sub(projection.row(&buffer, row).column);
+                SelectionUnit::Rectangle { row, column }
+            },
+            point: (point.x, point.y),
+        });
+    }
+}
+
+fn open_context_menu(
+    editor: &mut crate::app::state::editor::EditorState,
+    explorer: &mut crate::ui::explorer::state::ExplorerPanelState,
+    point: lgui::core::Point,
+) {
+    editor.menu = Some((point.x, point.y));
+    editor.menu_hover = None;
+    editor.drag = None;
+    editor.tabs.tab_context_menu = None;
+    explorer.ui.menu = None;
+    explorer.ui.menu_target = None;
+    explorer.ui.menu_hover = None;
+}
+
 pub(crate) fn pointer_down(
     app: &mut AppState,
     pane: crate::domain::identity::PaneId,
@@ -621,43 +692,8 @@ pub(crate) fn pointer_down(
         )
     });
     if button == PointerButton::Left && app.editor.modifiers.alt() {
-        if let Some((cursor, affinity)) = cursor {
-            let rectangle = app.editor.modifiers.shift();
-            super::multicursor::prepare(app);
-            if let Some(mut buffer) = app.workspace.active_editor_mut() {
-                let mut states = buffer.selections();
-                let mut primary = loog_editor_core::text::Selection::caret(cursor);
-                primary.wrap_affinity = affinity;
-                if rectangle {
-                    buffer.set_selection(primary);
-                } else if let Some(index) = states
-                    .iter()
-                    .position(|s| s.cursor == cursor && s.range().is_none())
-                {
-                    if states.len() > 1 {
-                        states.remove(index);
-                        let first = states.remove(0);
-                        buffer.set_selections(first, states);
-                    }
-                } else {
-                    buffer.set_selections(primary, states);
-                }
-            }
-            if rectangle {
-                app.editor.drag = Some(DragSelection {
-                    document: id,
-                    origin: cursor..cursor,
-                    unit: {
-                        let buffer = app.workspace.active_editor().unwrap();
-                        let row = projection.caret_row(&buffer, cursor, affinity);
-                        let column = buffer
-                            .display_column(cursor)
-                            .saturating_sub(projection.row(&buffer, row).column);
-                        SelectionUnit::Rectangle { row, column }
-                    },
-                    point: (point.x, point.y),
-                });
-            }
+        if let Some(hit) = cursor {
+            add_cursor(app, id, &projection, hit, point);
         }
         reveal_cursor(app, rect);
         return;
@@ -674,33 +710,16 @@ pub(crate) fn pointer_down(
                 buffer.set_cursor(cursor);
                 buffer.set_wrap_affinity(affinity);
             }
-            app.editor.menu = Some((point.x, point.y));
-            app.editor.menu_hover = None;
-            app.editor.drag = None;
-            app.editor.tabs.tab_context_menu = None;
-            app.explorer.ui.menu = None;
-            app.explorer.ui.menu_target = None;
-            app.explorer.ui.menu_hover = None;
+            open_context_menu(&mut app.editor, &mut app.explorer, point);
         } else {
             app.editor.menu = None;
             let clicks = app.editor.click_count(id, point.x, point.y);
             let shift = app.editor.modifiers.shift();
-            let unit = if point.x < code_left || clicks == 3 {
-                SelectionUnit::Line
-            } else if clicks == 2 {
-                SelectionUnit::Word
-            } else {
-                SelectionUnit::Character
-            };
+            let unit = press_unit(clicks, point.x < code_left);
             let origin = match unit {
                 SelectionUnit::Line => {
-                    let line = projection.source_line(projected::point_row(
-                        &projection,
-                        rect,
-                        scroll_y,
-                        point.y,
-                    ));
-                    buffer.line_range_with_break(line)
+                    let row = projected::point_row(&projection, rect, scroll_y, point.y);
+                    buffer.line_range_with_break(projection.source_line(row))
                 }
                 SelectionUnit::Word => pointer_word(
                     &buffer,

@@ -460,26 +460,7 @@ fn output_toolbar(
         .map_or_else(|| "No output".to_owned(), |c| c.title.clone());
     let picker_w = (tools_left - free.left).clamp(0.0, 240.0);
     if picker_w > 40.0 {
-        let top = free.top + (free.height() - 22.0) / 2.0;
-        let rect = UiRect::new(free.left, top, free.left + picker_w, top + 22.0);
-        let click = state.clone();
-        root = root.child(chip(
-            "log-channel-picker".into(),
-            rect,
-            title,
-            true,
-            matches!(panel_state.menu, Some(Menu::Channels(_))),
-            c.text,
-            move || {
-                let anchor = (rect.left, rect.bottom + 2.0);
-                set(&click, move |p| {
-                    p.menu = match p.menu {
-                        Some(Menu::Channels(_)) => None,
-                        _ => Some(Menu::Channels(anchor)),
-                    }
-                });
-            },
-        ));
+        root = root.child(channel_picker(free, picker_w, state, panel_state, title));
     }
 
     let more = slots[0];
@@ -531,43 +512,98 @@ fn output_toolbar(
         },
     ));
     if !compact {
-        let level = slots[3];
-        let level_state = state.clone();
-        root = root.child(header::button(
-            "log-level",
-            level,
-            "filter",
-            "Lowest level shown",
-            panel_state.min_level.is_some(),
-            tone,
-            move || {
-                let anchor = (level.right, level.bottom + 2.0);
-                set(&level_state, move |p| {
-                    p.menu = match p.menu {
-                        Some(Menu::Level(_)) => None,
-                        _ => Some(Menu::Level(anchor)),
-                    }
-                });
-            },
-        ));
-        let clear_state = state.clone();
-        let target = shown;
-        root = root.child(header::button(
-            "log-clear",
-            slots[4],
-            "trash",
-            "Clear this channel",
-            false,
-            tone,
-            move || {
-                if let Some(id) = &target {
-                    output::hub().clear(id);
-                }
-                set(&clear_state, |p| p.scroll = 0.0);
-            },
-        ));
+        root = root
+            .child(level_button(slots[3], state, panel_state, tone))
+            .child(clear_button(slots[4], state, shown, tone));
     }
     root
+}
+
+fn channel_picker(
+    free: UiRect,
+    width: f32,
+    state: &AppContext,
+    panel_state: &LogPanel,
+    title: String,
+) -> Element {
+    let top = free.top + (free.height() - 22.0) / 2.0;
+    let rect = UiRect::new(free.left, top, free.left + width, top + 22.0);
+    let click = state.clone();
+    chip(
+        "log-channel-picker".into(),
+        rect,
+        title,
+        true,
+        matches!(panel_state.menu, Some(Menu::Channels(_))),
+        theme::c().text,
+        move || {
+            let anchor = (rect.left, rect.bottom + 2.0);
+            set(&click, move |p| {
+                p.menu = match p.menu {
+                    Some(Menu::Channels(_)) => None,
+                    _ => Some(Menu::Channels(anchor)),
+                }
+            });
+        },
+    )
+}
+
+fn level_button(level: UiRect, state: &AppContext, panel_state: &LogPanel, tone: Color) -> Element {
+    let level_state = state.clone();
+    header::button(
+        "log-level",
+        level,
+        "filter",
+        "Lowest level shown",
+        panel_state.min_level.is_some(),
+        tone,
+        move || {
+            let anchor = (level.right, level.bottom + 2.0);
+            set(&level_state, move |p| {
+                p.menu = match p.menu {
+                    Some(Menu::Level(_)) => None,
+                    _ => Some(Menu::Level(anchor)),
+                }
+            });
+        },
+    )
+}
+
+fn clear_button(
+    slot: UiRect,
+    state: &AppContext,
+    target: Option<ChannelId>,
+    tone: Color,
+) -> Element {
+    let clear_state = state.clone();
+    header::button(
+        "log-clear",
+        slot,
+        "trash",
+        "Clear this channel",
+        false,
+        tone,
+        move || {
+            if let Some(id) = &target {
+                output::hub().clear(id);
+            }
+            set(&clear_state, |p| p.scroll = 0.0);
+        },
+    )
+}
+
+fn empty_note(body: UiRect, message: &'static str) -> Element {
+    text(
+        UiRect::new(
+            body.left + 12.0,
+            body.top + 8.0,
+            body.right - 12.0,
+            body.top + 28.0,
+        ),
+        message,
+        theme::sans(theme::c().text_faint, theme::UI_SIZE),
+    )
+    .into()
 }
 
 fn output_body(
@@ -580,16 +616,7 @@ fn output_body(
     let c = theme::c();
     let backdrop = panel(body, VisualStyle::filled(c.bg)).key("log-output-body");
     let Some(id) = shown else {
-        return backdrop.child(text(
-            UiRect::new(
-                body.left + 12.0,
-                body.top + 8.0,
-                body.right - 12.0,
-                body.top + 28.0,
-            ),
-            "No output yet",
-            theme::sans(c.text_faint, theme::UI_SIZE),
-        ));
+        return backdrop.child(empty_note(body, "No output yet"));
     };
     output::hub().mark_seen(&id);
     let visible = (body.height() / ROW_H).ceil() as usize + 2;
@@ -650,19 +677,13 @@ fn output_body(
             }
         });
     if total == 0 {
-        viewport = viewport.child(text(
-            UiRect::new(
-                body.left + 12.0,
-                body.top + 8.0,
-                body.right - 12.0,
-                body.top + 28.0,
-            ),
+        viewport = viewport.child(empty_note(
+            body,
             if panel_state.needle().is_empty() {
                 "No lines at this level"
             } else {
                 "No lines match"
             },
-            theme::sans(c.text_faint, theme::UI_SIZE),
         ));
     }
     viewport = viewport.child(scrollbar(
@@ -678,6 +699,12 @@ fn output_body(
     }
     viewport
 }
+
+const BAR_POLICY: EventPolicy = EventPolicy {
+    hover: true,
+    press: true,
+    focus: false,
+};
 
 /// Which of the two lists a scrollbar belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -731,11 +758,12 @@ fn scrollbar(
     let thumb_rect = if max_scroll <= 0.0 {
         UiRect::new(track.right, track.top, track.right, track.top)
     } else {
+        let (start, end) = (geometry.start, geometry.start + geometry.length);
         UiRect::new(
             track.left + bar::INSET,
-            geometry.start,
+            start,
             track.right - bar::INSET,
-            geometry.start + geometry.length,
+            end,
         )
     };
     let move_to = {
@@ -774,11 +802,7 @@ fn scrollbar(
             cx.stop_propagation();
         }
     };
-    let policy = EventPolicy {
-        hover: true,
-        press: true,
-        focus: false,
-    };
+    let policy = BAR_POLICY;
     let (track_press, track_drag, track_release) = (press.clone(), drag.clone(), release.clone());
     let track_hit = bar::track(track)
         .key("log-scrollbar-track")
@@ -825,13 +849,8 @@ pub(crate) fn track_hover(root: Element, state: &AppContext, body: Option<UiRect
     })
 }
 
-fn find_box(
-    body: UiRect,
-    state: &AppContext,
-    total: usize,
-    editor_focus: UiFocusHandle,
-) -> Element {
-    let c = theme::c();
+/// The filter card, its close button, its line count and its input field.
+fn find_rects(body: UiRect) -> (UiRect, UiRect, UiRect, UiRect) {
     let width = 300.0_f32.min((body.width() - 28.0).max(0.0));
     let card = UiRect::new(
         body.right - 14.0 - width,
@@ -839,28 +858,34 @@ fn find_box(
         body.right - 14.0,
         body.top + 38.0,
     );
-    let close_state = state.clone();
-    let close_focus = editor_focus.clone();
-    let close_rect = UiRect::new(
+    let close = UiRect::new(
         card.right - 26.0,
         card.top + 4.0,
         card.right - 4.0,
         card.bottom - 4.0,
     );
-    let count_rect = UiRect::new(
-        close_rect.left - 72.0,
-        card.top,
-        close_rect.left - 2.0,
-        card.bottom,
-    );
-    let mut count_style = theme::sans(c.text_muted, theme::SMALL + 1.0);
-    count_style.align = TextAlign::Right;
+    let count = UiRect::new(close.left - 72.0, card.top, close.left - 2.0, card.bottom);
     let field = UiRect::new(
         card.left + 8.0,
         card.top + 3.0,
-        count_rect.left - 4.0,
+        count.left - 4.0,
         card.bottom - 3.0,
     );
+    (card, close, count, field)
+}
+
+fn find_box(
+    body: UiRect,
+    state: &AppContext,
+    total: usize,
+    editor_focus: UiFocusHandle,
+) -> Element {
+    let c = theme::c();
+    let (card, close_rect, count_rect, field) = find_rects(body);
+    let close_state = state.clone();
+    let close_focus = editor_focus.clone();
+    let mut count_style = theme::sans(c.text_muted, theme::SMALL + 1.0);
+    count_style.align = TextAlign::Right;
     let input_state = state.clone();
     let submit_state = state.clone();
     let cancel_state = state.clone();
@@ -1120,6 +1145,106 @@ fn problems_toolbar(
     ))
 }
 
+/// A file's heading row: its name, the folder it is in, and its problem count.
+fn file_row(
+    state: &AppContext,
+    roots: &[PathBuf],
+    (index, rect): (usize, UiRect),
+    path: &PathBuf,
+    count: usize,
+    collapsed: bool,
+) -> Element {
+    let c = theme::c();
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    // The folder the file is in, relative to the open folder.
+    let relative = readable_path(roots, path);
+    let dir = relative
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.to_owned())
+        .unwrap_or_default();
+    let toggle = state.clone();
+    let fold = path.clone();
+    data_row(
+        format!("problems-file-{index}"),
+        rect,
+        (
+            if collapsed {
+                "chevron-right"
+            } else {
+                "chevron-down"
+            },
+            c.text_soft,
+        ),
+        &name,
+        (!dir.is_empty()).then_some(dir),
+        format!("{count}"),
+        c.text,
+        true,
+        move || {
+            let path = fold.clone();
+            set(&toggle, move |p| {
+                if !p.collapsed.remove(&path) {
+                    p.collapsed.insert(path);
+                }
+            });
+        },
+    )
+    .key(format!("problems-file-{}", path.display()))
+}
+
+/// One problem's row; clicking it moves the caret there.
+fn item_row(
+    state: &AppContext,
+    editor_focus: &UiFocusHandle,
+    editor: UiRect,
+    (index, rect): (usize, UiRect),
+    path: &PathBuf,
+    problem: &problems::Problem,
+) -> Element {
+    let jump = state.clone();
+    let focus = editor_focus.clone();
+    let (path, offset, span) = (path.clone(), problem.offset, problem.span);
+    let mut message = problem
+        .message
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(source) = &problem.source {
+        message = match &problem.code {
+            Some(code) => format!("{message}  {source}({code})"),
+            None => format!("{message}  {source}"),
+        };
+    }
+    data_row(
+        format!("problems-item-{index}"),
+        rect,
+        (
+            severity_icon(problem.severity),
+            severity_color(problem.severity),
+        ),
+        &message,
+        None,
+        format!("{}:{}", problem.line, problem.column),
+        theme::c().text,
+        false,
+        move || {
+            let place = match span {
+                // A file that is not open: go there in the service's own terms.
+                Some(span) => {
+                    super::language_ui::navigate::Place::span(open_spelling(&jump, &path), span)
+                }
+                None => super::language_ui::navigate::Place::bytes(path.clone(), offset..offset),
+            };
+            super::language_ui::navigate::go(&jump, place, editor, true);
+            // The caret shows only in the focused editor.
+            focus.focus();
+        },
+    )
+}
+
 fn problems_body(
     body: UiRect,
     editor: UiRect,
@@ -1133,19 +1258,13 @@ fn problems_body(
     let rows = rows(&shown, &panel_state.collapsed);
     let backdrop = panel(body, VisualStyle::filled(c.bg)).key("log-problems-body");
     if rows.is_empty() {
-        return backdrop.child(text(
-            UiRect::new(
-                body.left + 12.0,
-                body.top + 8.0,
-                body.right - 12.0,
-                body.top + 28.0,
-            ),
+        return backdrop.child(empty_note(
+            body,
             if groups.is_empty() {
                 "No problems in the open files"
             } else {
                 "Nothing matches the filter"
             },
-            theme::sans(c.text_faint, theme::UI_SIZE),
         ));
     }
     let (scroll, max_scroll) = scroll_extent(
@@ -1166,91 +1285,9 @@ fn problems_body(
                 path,
                 count,
                 collapsed,
-            } => {
-                let name = path
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                // The folder the file is in, relative to the open folder.
-                let relative = readable_path(&roots, path);
-                let dir = relative
-                    .rsplit_once('/')
-                    .map(|(dir, _)| dir.to_owned())
-                    .unwrap_or_default();
-                let toggle = state.clone();
-                let key_path = path.clone();
-                let fold = path.clone();
-                data_row(
-                    format!("problems-file-{index}"),
-                    rect,
-                    (
-                        if *collapsed {
-                            "chevron-right"
-                        } else {
-                            "chevron-down"
-                        },
-                        c.text_soft,
-                    ),
-                    &name,
-                    (!dir.is_empty()).then_some(dir),
-                    format!("{count}"),
-                    c.text,
-                    true,
-                    move || {
-                        let path = fold.clone();
-                        set(&toggle, move |p| {
-                            if !p.collapsed.remove(&path) {
-                                p.collapsed.insert(path);
-                            }
-                        });
-                    },
-                )
-                .key(format!("problems-file-{}", key_path.display()))
-            }
+            } => file_row(state, &roots, (index, rect), path, *count, *collapsed),
             Row::Item { path, problem } => {
-                let jump = state.clone();
-                let focus = editor_focus.clone();
-                let (path, offset, span) = (path.clone(), problem.offset, problem.span);
-                let mut message = problem
-                    .message
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                if let Some(source) = &problem.source {
-                    message = match &problem.code {
-                        Some(code) => format!("{message}  {source}({code})"),
-                        None => format!("{message}  {source}"),
-                    };
-                }
-                data_row(
-                    format!("problems-item-{index}"),
-                    rect,
-                    (
-                        severity_icon(problem.severity),
-                        severity_color(problem.severity),
-                    ),
-                    &message,
-                    None,
-                    format!("{}:{}", problem.line, problem.column),
-                    c.text,
-                    false,
-                    move || {
-                        let place = match span {
-                            // A file that is not open: go there in the service's own terms.
-                            Some(span) => super::language_ui::navigate::Place::span(
-                                open_spelling(&jump, &path),
-                                span,
-                            ),
-                            None => super::language_ui::navigate::Place::bytes(
-                                path.clone(),
-                                offset..offset,
-                            ),
-                        };
-                        super::language_ui::navigate::go(&jump, place, editor, true);
-                        // The caret shows only in the focused editor.
-                        focus.focus();
-                    },
-                )
+                item_row(state, editor_focus, editor, (index, rect), path, problem)
             }
         });
     }
@@ -1381,120 +1418,126 @@ struct Item {
 }
 
 fn items(state: &AppContext, panel_state: &LogPanel, menu: Menu, narrow: bool) -> Vec<Item> {
-    let channels = output::hub().channels();
-    let current = panel_state.level(&channels, panel_state.shown(&channels).as_ref());
-    let level_items = |out: &mut Vec<Item>| {
-        for (label, level) in [
-            ("Trace and above", Level::Trace),
-            ("Debug and above", Level::Debug),
-            ("Info and above", Level::Info),
-            ("Warnings and above", Level::Warn),
-            ("Errors only", Level::Error),
-        ] {
-            let state = state.clone();
-            out.push(Item {
-                label: label.into(),
-                checked: current == level,
-                heading: false,
-                run: Some(Arc::new(move || {
-                    set(&state, move |p| {
-                        p.min_level = Some(level);
-                        p.menu = None;
-                    })
-                })),
-            });
-        }
-    };
     let mut out = Vec::new();
     match menu {
-        Menu::Channels(_) => {
-            let channels = output::hub().channels();
-            let shown = panel_state.shown(&channels);
-            let mut group = None;
-            for info in channels {
-                if group != Some(info.group) {
-                    group = Some(info.group);
-                    out.push(Item {
-                        label: info.group.label().into(),
-                        checked: false,
-                        heading: true,
-                        run: None,
-                    });
-                }
-                let state = state.clone();
-                let id = info.id.clone();
-                out.push(Item {
-                    label: if info.unread_error {
-                        format!("{}  ●", info.title)
-                    } else {
-                        info.title.clone()
-                    },
-                    checked: shown.as_ref() == Some(&info.id),
-                    heading: false,
-                    run: Some(Arc::new(move || {
-                        let id = id.clone();
-                        set(&state, move |p| {
-                            p.channel = Some(id);
-                            p.scroll = 0.0;
-                            p.follow = true;
-                            p.menu = None;
-                        })
-                    })),
-                });
-            }
-            if out.is_empty() {
-                out.push(Item {
-                    label: "No channels yet".into(),
-                    checked: false,
-                    heading: true,
-                    run: None,
-                });
-            }
-        }
-        Menu::Level(_) => level_items(&mut out),
-        Menu::More(_) => {
-            let toggle = state.clone();
-            out.push(Item {
-                label: "Show time".into(),
-                checked: panel_state.show_time,
-                heading: false,
-                run: Some(Arc::new(move || {
-                    set(&toggle, |p| {
-                        p.show_time = !p.show_time;
-                        p.menu = None;
-                    })
-                })),
-            });
-            if narrow {
-                let channel = panel_state.shown(&output::hub().channels());
-                out.push(Item {
-                    label: "Clear this channel".into(),
-                    checked: false,
-                    heading: false,
-                    run: Some(Arc::new({
-                        let state = state.clone();
-                        move || {
-                            if let Some(id) = &channel {
-                                output::hub().clear(id);
-                            }
-                            set(&state, |p| {
-                                p.scroll = 0.0;
-                                p.menu = None;
-                            })
-                        }
-                    })),
-                });
-                out.push(Item {
-                    label: "Lowest level".into(),
-                    checked: false,
-                    heading: true,
-                    run: None,
-                });
-                level_items(&mut out);
-            }
-        }
+        Menu::Channels(_) => channel_items(state, panel_state, &mut out),
+        Menu::Level(_) => level_items(state, panel_state, &mut out),
+        Menu::More(_) => more_items(state, panel_state, narrow, &mut out),
     }
     out
+}
+
+fn level_items(state: &AppContext, panel_state: &LogPanel, out: &mut Vec<Item>) {
+    let channels = output::hub().channels();
+    let current = panel_state.level(&channels, panel_state.shown(&channels).as_ref());
+    for (label, level) in [
+        ("Trace and above", Level::Trace),
+        ("Debug and above", Level::Debug),
+        ("Info and above", Level::Info),
+        ("Warnings and above", Level::Warn),
+        ("Errors only", Level::Error),
+    ] {
+        let state = state.clone();
+        out.push(Item {
+            label: label.into(),
+            checked: current == level,
+            heading: false,
+            run: Some(Arc::new(move || {
+                set(&state, move |p| {
+                    p.min_level = Some(level);
+                    p.menu = None;
+                })
+            })),
+        });
+    }
+}
+
+fn channel_items(state: &AppContext, panel_state: &LogPanel, out: &mut Vec<Item>) {
+    let channels = output::hub().channels();
+    let shown = panel_state.shown(&channels);
+    let mut group = None;
+    for info in channels {
+        if group != Some(info.group) {
+            group = Some(info.group);
+            out.push(Item {
+                label: info.group.label().into(),
+                checked: false,
+                heading: true,
+                run: None,
+            });
+        }
+        let state = state.clone();
+        let id = info.id.clone();
+        out.push(Item {
+            label: if info.unread_error {
+                format!("{}  ●", info.title)
+            } else {
+                info.title.clone()
+            },
+            checked: shown.as_ref() == Some(&info.id),
+            heading: false,
+            run: Some(Arc::new(move || {
+                let id = id.clone();
+                set(&state, move |p| {
+                    p.channel = Some(id);
+                    p.scroll = 0.0;
+                    p.follow = true;
+                    p.menu = None;
+                })
+            })),
+        });
+    }
+    if out.is_empty() {
+        out.push(Item {
+            label: "No channels yet".into(),
+            checked: false,
+            heading: true,
+            run: None,
+        });
+    }
+}
+
+fn more_items(state: &AppContext, panel_state: &LogPanel, narrow: bool, out: &mut Vec<Item>) {
+    let toggle = state.clone();
+    out.push(Item {
+        label: "Show time".into(),
+        checked: panel_state.show_time,
+        heading: false,
+        run: Some(Arc::new(move || {
+            set(&toggle, |p| {
+                p.show_time = !p.show_time;
+                p.menu = None;
+            })
+        })),
+    });
+    if !narrow {
+        return;
+    }
+    let channel = panel_state.shown(&output::hub().channels());
+    out.push(Item {
+        label: "Clear this channel".into(),
+        checked: false,
+        heading: false,
+        run: Some(Arc::new({
+            let state = state.clone();
+            move || {
+                if let Some(id) = &channel {
+                    output::hub().clear(id);
+                }
+                set(&state, |p| {
+                    p.scroll = 0.0;
+                    p.menu = None;
+                })
+            }
+        })),
+    });
+    out.push(Item {
+        label: "Lowest level".into(),
+        checked: false,
+        heading: true,
+        run: None,
+    });
+    level_items(state, panel_state, out);
 }
 
 /// The open dropdown, if any, over `viewport`. `narrow` folds the header tools

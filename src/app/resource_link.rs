@@ -102,87 +102,95 @@ pub(crate) fn open(state: &AppContext, pane: PaneId, view: ViewId, destination: 
                 &relative,
                 &|| !origin.current(&context.get()),
             );
-            application.post(move || {
-                if !origin.current(&context.get()) {
-                    return;
-                }
-                let (file, ancestors) = match resolved {
-                    Ok(value) => value,
-                    Err(error) => {
-                        context.update(|app| app.show_error(error));
-                        return;
-                    }
-                };
-                if file.kind == FileKind::Directory {
-                    context.update(|app| {
-                        app.drawer.visible = true;
-                        app.explorer.ui.scroll_x = 0.0;
-                    });
-                    for path in ancestors {
-                        let expanded = context
-                            .get()
-                            .explorer
-                            .resources
-                            .root(scope)
-                            .and_then(|root| root.directories.get(&path))
-                            .is_some_and(|directory| directory.expanded);
-                        if !expanded {
-                            super::resources::directory(&context, scope, path, false);
-                        }
-                    }
-                    return;
-                }
-                if crate::domain::media::is_raster(std::path::Path::new(&file.name)) {
-                    super::resources::open(&context, scope, file);
-                    return;
-                }
-                let Some(environment) = origin.resource.environment() else {
-                    return;
-                };
-                let resource = ResourceRef::Provided {
-                    environment: environment.clone(),
-                    path: file.path,
-                };
-                if let Some(id) = context.get().workspace.file_id_for_resource(&resource) {
-                    context.update(|app| {
-                        app.workspace.activate_document(id);
-                        if let Some(view) = app.workspace.active() {
-                            super::markdown_view::finish_navigation(app, view, fragment);
-                        }
-                    });
-                    return;
-                }
-                let guard = origin.clone();
-                super::resources::read_text(
-                    &context,
-                    resource,
-                    64 * 1024 * 1024,
-                    super::resources::TextConsumer {
-                        valid: Box::new(move |app| guard.current(app)),
-                        ready: Box::new(move |app, result| {
-                            if !origin.current(app) {
-                                return;
-                            }
-                            match result {
-                                Ok(prepared) => {
-                                    app.workspace.open_prepared_text(
-                                        prepared,
-                                        super::workspace::OpenMode::Permanent,
-                                    );
-                                    if let Some(view) = app.workspace.active() {
-                                        super::markdown_view::finish_navigation(
-                                            app, view, fragment,
-                                        );
-                                    }
-                                }
-                                Err(error) => app.show_error(error),
-                            }
-                        }),
-                    },
-                );
-            });
+            application.post(move || arrive(&context, origin, resolved, fragment));
         });
     if worker.is_err() {
         state.update(|app| app.show_error("Could not start resource navigation"));
     }
+}
+
+type Resolved = Result<
+    (
+        loog_workspace_api::FileInfo,
+        Vec<loog_workspace_api::ProviderPath>,
+    ),
+    String,
+>;
+
+/// Shows what the link resolved to, unless the person has moved on meanwhile.
+fn arrive(context: &AppContext, origin: Origin, resolved: Resolved, fragment: Option<String>) {
+    if !origin.current(&context.get()) {
+        return;
+    }
+    let scope = origin.scope;
+    let (file, ancestors) = match resolved {
+        Ok(value) => value,
+        Err(error) => {
+            context.update(|app| app.show_error(error));
+            return;
+        }
+    };
+    if file.kind == FileKind::Directory {
+        context.update(|app| {
+            app.drawer.visible = true;
+            app.explorer.ui.scroll_x = 0.0;
+        });
+        for path in ancestors {
+            let expanded = context
+                .get()
+                .explorer
+                .resources
+                .root(scope)
+                .and_then(|root| root.directories.get(&path))
+                .is_some_and(|directory| directory.expanded);
+            if !expanded {
+                super::resources::directory(context, scope, path, false);
+            }
+        }
+        return;
+    }
+    if crate::domain::media::is_raster(std::path::Path::new(&file.name)) {
+        super::resources::open(context, scope, file);
+        return;
+    }
+    let Some(environment) = origin.resource.environment() else {
+        return;
+    };
+    let resource = ResourceRef::Provided {
+        environment: environment.clone(),
+        path: file.path,
+    };
+    if let Some(id) = context.get().workspace.file_id_for_resource(&resource) {
+        context.update(|app| {
+            app.workspace.activate_document(id);
+            if let Some(view) = app.workspace.active() {
+                super::markdown_view::finish_navigation(app, view, fragment);
+            }
+        });
+        return;
+    }
+    let guard = origin.clone();
+    super::resources::read_text(
+        context,
+        resource,
+        64 * 1024 * 1024,
+        super::resources::TextConsumer {
+            valid: Box::new(move |app| guard.current(app)),
+            ready: Box::new(move |app, result| {
+                if !origin.current(app) {
+                    return;
+                }
+                match result {
+                    Ok(prepared) => {
+                        app.workspace
+                            .open_prepared_text(prepared, super::workspace::OpenMode::Permanent);
+                        if let Some(view) = app.workspace.active() {
+                            super::markdown_view::finish_navigation(app, view, fragment);
+                        }
+                    }
+                    Err(error) => app.show_error(error),
+                }
+            }),
+        },
+    );
 }

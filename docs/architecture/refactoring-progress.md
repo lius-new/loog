@@ -12,7 +12,7 @@
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
-| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 4/8 | 未跑 |
+| 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 进行中 | 5/8 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
 
@@ -92,8 +92,8 @@
 | 4.2 | git 区域：`ui/git`、`app/git*`、`infrastructure/git`、`features/git` 的长函数全部拆到 100 行以内；`ui/git/panel.rs`、`app/git.rs`、`infrastructure/git/backend.rs` 按章节拆子模块 | 完成 | | 非测试函数无一超过 100 行（`fnlen` 复测）。`panel.rs` 拆出 commit_changes、history_rows、hover_card；`app/git.rs` 拆出 tags、history、worktrees；`backend.rs` 拆出 diffs、commits、refs、remotes（每个子模块一个 `impl CliGitBackend`）。231 个 git 测试通过，架构门禁通过（678 个文件）。三个文件剩余部分主要是各自的测试模块，留给 4.7 |
 | 4.3 | extensions 区域：`app/extensions` 与 `infrastructure/extensions`、`features/extensions`、`extension-host`、`ext-validate` 的长函数；`extensions/mod.rs`、`host.rs` 拆子模块 | 完成 | | 非测试函数无一超过 100 行（`fnprod` 复测；`resource_*_acceptance` 与 `tests/extensions/rust-guest` 是测试代码，不强制）。`extensions/mod.rs`（4794 → 1780）拆出 events、feeds、packages、requests、completion、answers、roots、task_requests；`host.rs`（2383 → 708）拆出 `host/` 下的 effects、lifecycle、preview、publishing、resources、startup。332 个 extensions 测试与 46 个 extension-host 测试通过，架构门禁通过（692 个文件）。`tests.rs`（6680 行）留给 4.7 |
 | 4.4 | shell 与 editor：`render_app`（2313）、`editor/view.rs`（2963 行文件，`render` 1132 行）、`editor_view.rs`、`tabs`、`key_actions` | 待办 | | 风险最高，建议最后拆，你手动验证 |
-| 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 完成 | 未提交→本次提交 | 全部非测试函数 ≤100 行；终端 view、explorer view、diff_editor 按主题拆成子模块；app/explorer_view 与 app/diff_view 生产代码各约 500–560 行，余为测试，留给 4.7。聚焦测试 markdown 84、terminal 174、diff 77、explorer 111、search 53 全过，架构门通过 |
-| 4.6 | 其他 ui/app 的 64 个长函数（statusbar、palette、components、settings 等） | 待办 | | |
+| 4.5 | diff、terminal、markdown、search、explorer 区域的长函数与大文件 | 完成 | cecd7d5 | 全部非测试函数 ≤100 行；终端 view、explorer view、diff_editor 按主题拆成子模块；app/explorer_view 与 app/diff_view 生产代码各约 500–560 行，余为测试，留给 4.7。聚焦测试 markdown 84、terminal 174、diff 77、explorer 111、search 53 全过，架构门通过 |
+| 4.6 | 其他 ui/app 的 64 个长函数（statusbar、palette、components、settings 等） | 完成 | (本提交) | `src/ui`、`src/features`、`src/infrastructure` 与 `src/app` 下除 4.4 范围外的非测试函数全部 ≤100 行（`fnprod` 复测；`resource_*_acceptance`、`tests/extensions/rust-guest`、`examples/fake_lsp.rs` 是测试与示例，不强制）。手法是把连贯代码块提成同文件辅助函数；`resource_process` 拆出 validate、spawn_receipt、send_input；`state::apply` 拆出 apply_workspace；`layout_map` 引入 `Projection` 与 `Ports`；`gif_playback` 拆出 `Publisher` 与 `work`；`language_ui` 的 lists、refactor、actions 按步骤拆出辅助函数（`Progress` 经 `features::providers` 重新导出）。聚焦测试 859 个通过，架构门通过（709 个文件）。4.4 范围仍有长函数，留给 4.4 |
 | 4.7 | 测试文件：三个 4000 行以上的测试文件按主题拆；长测试函数不强制拆 | 待办 | | 宪法 100 行规则是否适用测试代码，请你定 |
 | 4.8 | 阶段 4 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
 

@@ -72,40 +72,7 @@ pub(crate) fn render(
     let name = callee(&view.label);
     let title_w = 28.0 + chrome::measure(name) + 16.0 + chrome::measure(view.kind.1) + 24.0;
     // The same buttons the hover card has, under the documentation.
-    let buttons: Vec<(Option<HoverAction>, &str, Option<&str>)> = if command.is_some() {
-        vec![
-            (
-                Some(HoverAction::Definition),
-                "Go to definition",
-                Some("Ctrl+click"),
-            ),
-            (Some(HoverAction::References), "References", None),
-            (None, "Copy signature", None),
-        ]
-    } else {
-        Vec::new()
-    };
-    let foot_h = if buttons.is_empty() {
-        0.0
-    } else {
-        chrome::FOOTER_H
-    };
-    let bottom_pad = if foot_h > 0.0 { 4.0 } else { PAD };
-    let foot_w = buttons
-        .iter()
-        .map(|(_, label, key)| {
-            chrome::measure(label)
-                + key.map_or(0.0, |key| (chrome::measure(key) + 10.0).max(16.0) + 5.0)
-                + 20.0
-        })
-        .sum::<f32>()
-        + if view.server.is_empty() {
-            0.0
-        } else {
-            chrome::measure(&view.server) + 40.0
-        }
-        + 20.0
-        - 2.0 * PAD;
+    let (buttons, foot_h, bottom_pad, foot_w) = footer_plan(view, command.is_some());
     let width = ((label_w + 2.0 * WELL_PAD)
         .max(navigation_w)
         .max(title_w)
@@ -146,6 +113,84 @@ pub(crate) fn render(
     );
     let label_top = well.top + WELL_PAD;
     // The title row of the hover card: the kind chip, then the name.
+    body = title_block(body, view, card, head_top, well, name, size);
+    let label_line = signature_line(view, well, label_top, card.bottom, char_w, size, label_w);
+    if let Some((index, total)) = view.position {
+        body = navigation(body, card, (index, total), &change, policy);
+    }
+    // The source label keeps its own selection; documentation is a controlled
+    // reading surface with full logical selection and copy.
+    let region_rect = UiRect::new(
+        card.left + PAD,
+        label_top.min(card.bottom),
+        card.right - PAD,
+        card.bottom - bottom_pad - foot_h,
+    );
+    let layers = document_layers(label_line, docs.as_ref(), &actions, card, well, region_rect);
+    body = body.child(layers);
+    if let Some(command) = command.filter(|_| foot_h > 0.0) {
+        body = signature_footer(body, card, view, buttons, command);
+    }
+    (card, body)
+}
+
+/// The hover card's buttons under the documentation, and the room they need.
+fn footer_plan(
+    view: &View,
+    has_command: bool,
+) -> (
+    Vec<(Option<HoverAction>, &'static str, Option<&'static str>)>,
+    f32,
+    f32,
+    f32,
+) {
+    let buttons: Vec<(Option<HoverAction>, &str, Option<&str>)> = if has_command {
+        vec![
+            (
+                Some(HoverAction::Definition),
+                "Go to definition",
+                Some("Ctrl+click"),
+            ),
+            (Some(HoverAction::References), "References", None),
+            (None, "Copy signature", None),
+        ]
+    } else {
+        Vec::new()
+    };
+    let foot_h = if buttons.is_empty() {
+        0.0
+    } else {
+        chrome::FOOTER_H
+    };
+    let bottom_pad = if foot_h > 0.0 { 4.0 } else { PAD };
+    let foot_w = buttons
+        .iter()
+        .map(|(_, label, key)| {
+            chrome::measure(label)
+                + key.map_or(0.0, |key| (chrome::measure(key) + 10.0).max(16.0) + 5.0)
+                + 20.0
+        })
+        .sum::<f32>()
+        + if view.server.is_empty() {
+            0.0
+        } else {
+            chrome::measure(&view.server) + 40.0
+        }
+        + 20.0
+        - 2.0 * PAD;
+    (buttons, foot_h, bottom_pad, foot_w)
+}
+
+/// The title row of the hover card: the kind chip, the name, the kind in words, and the well.
+fn title_block(
+    mut body: Element,
+    view: &View,
+    card: UiRect,
+    head_top: f32,
+    well: UiRect,
+    name: &str,
+    size: f32,
+) -> Element {
     let (badge, kind_label) = view.kind;
     let tint = super::popup::chip_tint(badge);
     let chip = UiRect::new(
@@ -200,6 +245,19 @@ pub(crate) fn render(
             theme::c().bg,
             theme::c().border,
         ));
+    body
+}
+
+/// The signature, the active parameter bold, scrolling sideways when long.
+fn signature_line(
+    view: &View,
+    well: UiRect,
+    label_top: f32,
+    bottom: f32,
+    char_w: f32,
+    size: f32,
+    label_w: f32,
+) -> Element {
     let mut label_pieces: Vec<Element> = Vec::new();
     let chars: Vec<char> = view.label.chars().collect();
     let (from, to) = view
@@ -240,59 +298,73 @@ pub(crate) fn render(
         text_left,
         label_top,
         (well.right - WELL_PAD).max(text_left),
-        (label_top + ROW).min(card.bottom),
+        (label_top + ROW).min(bottom),
     );
     let label_line = scroll_view(label_view, (label_w, ROW))
         .horizontal()
         .thumb_color(theme::c().text_faint)
         .children(label_pieces);
-    if let Some((index, total)) = view.position {
-        let label = format!("{index}/{total}");
-        let button_w = 24.0_f32.min((card.width() - 2.0 * PAD).max(0.0) / 3.0);
-        for (forward, x, label, key) in [
-            (false, card.left + PAD, "↑", "signature-previous"),
-            (true, card.right - PAD - button_w, "↓", "signature-next"),
-        ] {
-            let button = UiRect::new(x, card.top + PAD, x + button_w, card.top + PAD + ROW);
-            let change = change.clone();
-            body = body.child(
-                panel(
-                    button,
-                    VisualStyle::filled(theme::c().active_line).radius(3.0),
-                )
-                .key(key)
-                .event_policy(policy)
-                .cursor(CursorIcon::Pointer)
-                .on_click(move |cx: &mut UiEventContext| {
-                    change(forward);
-                    cx.stop_propagation();
-                })
-                .child(text(
-                    button,
-                    label,
-                    theme::sans(theme::c().text_soft, theme::SMALL),
-                )),
-            );
-        }
-        body = body.child(text(
-            UiRect::new(
-                card.left + PAD + button_w + GAP,
-                card.top + PAD,
-                card.right - PAD - button_w - GAP,
-                card.top + PAD + ROW,
-            ),
-            label,
-            theme::sans(theme::c().text_faint, theme::SMALL),
-        ));
+    label_line.into()
+}
+
+/// Previous and next overload with the number of the shown one.
+fn navigation(
+    mut body: Element,
+    card: UiRect,
+    position: (usize, usize),
+    change: &Arc<dyn Fn(bool) + Send + Sync>,
+    policy: EventPolicy,
+) -> Element {
+    let (index, total) = position;
+    let label = format!("{index}/{total}");
+    let button_w = 24.0_f32.min((card.width() - 2.0 * PAD).max(0.0) / 3.0);
+    for (forward, x, label, key) in [
+        (false, card.left + PAD, "↑", "signature-previous"),
+        (true, card.right - PAD - button_w, "↓", "signature-next"),
+    ] {
+        let button = UiRect::new(x, card.top + PAD, x + button_w, card.top + PAD + ROW);
+        let change = change.clone();
+        body = body.child(
+            panel(
+                button,
+                VisualStyle::filled(theme::c().active_line).radius(3.0),
+            )
+            .key(key)
+            .event_policy(policy)
+            .cursor(CursorIcon::Pointer)
+            .on_click(move |cx: &mut UiEventContext| {
+                change(forward);
+                cx.stop_propagation();
+            })
+            .child(text(
+                button,
+                label,
+                theme::sans(theme::c().text_soft, theme::SMALL),
+            )),
+        );
     }
-    // The source label keeps its own selection; documentation is a controlled
-    // reading surface with full logical selection and copy.
-    let region_rect = UiRect::new(
-        card.left + PAD,
-        label_top.min(card.bottom),
-        card.right - PAD,
-        card.bottom - bottom_pad - foot_h,
-    );
+    body = body.child(text(
+        UiRect::new(
+            card.left + PAD + button_w + GAP,
+            card.top + PAD,
+            card.right - PAD - button_w - GAP,
+            card.top + PAD + ROW,
+        ),
+        label,
+        theme::sans(theme::c().text_faint, theme::SMALL),
+    ));
+    body
+}
+
+/// The signature and the documentation under it, selectable as one region.
+fn document_layers(
+    label_line: Element,
+    docs: Option<&crate::ui::markdown::card::Layout>,
+    actions: &docs::Actions,
+    card: UiRect,
+    well: UiRect,
+    region_rect: UiRect,
+) -> Element {
     let interaction = actions.interaction();
     let texts: Vec<Element> = vec![label_line.into()];
     let mut layers = clip(region_rect, 0.0, 0.0);
@@ -318,23 +390,31 @@ pub(crate) fn render(
     if let Some(links) = links {
         layers = layers.child(links);
     }
-    body = body.child(layers);
-    if let Some(command) = command.filter(|_| foot_h > 0.0) {
-        let mut bar = chrome::Footer::new(card);
-        for (action, label, key) in buttons {
-            let command = command.clone();
-            // The card was sized for the idle label; only the words change.
-            let label = if action.is_none() {
-                chrome::copy_label()
-            } else {
-                label
-            };
-            bar = bar.button(label, key, move |cx| command(action, cx));
-        }
-        if !view.server.is_empty() {
-            bar = bar.note(&view.server);
-        }
-        body = bar.attach(body);
+    layers
+}
+
+/// The same buttons the hover card has, with the server's name.
+fn signature_footer(
+    mut body: Element,
+    card: UiRect,
+    view: &View,
+    buttons: Vec<(Option<HoverAction>, &str, Option<&str>)>,
+    command: Command,
+) -> Element {
+    let mut bar = chrome::Footer::new(card);
+    for (action, label, key) in buttons {
+        let command = command.clone();
+        // The card was sized for the idle label; only the words change.
+        let label = if action.is_none() {
+            chrome::copy_label()
+        } else {
+            label
+        };
+        bar = bar.button(label, key, move |cx| command(action, cx));
     }
-    (card, body)
+    if !view.server.is_empty() {
+        bar = bar.note(&view.server);
+    }
+    body = bar.attach(body);
+    body
 }

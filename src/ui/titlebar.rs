@@ -336,50 +336,7 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
         let text_left = rect.left + lead + 7.0;
         let chevron_left = rect.right - 8.0 - 12.0;
         let mut button = UiElement::panel(cx.id, rect, fill);
-        if has_name {
-            let tile = UiRect::new(
-                rect.left + 3.0,
-                middle - TILE / 2.0,
-                rect.left + 3.0 + TILE,
-                middle + TILE / 2.0,
-            );
-            button = button.child(
-                UiElement::panel(
-                    UiId::new("titlebar.project.tile"),
-                    tile,
-                    VisualStyle::filled(c.accent).radius(4.0),
-                )
-                .child(UiElement::text(
-                    UiId::new("titlebar.project.initial"),
-                    tile,
-                    initial.clone(),
-                    crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
-                )),
-            );
-        } else {
-            let mark = UiRect::new(
-                rect.left + 5.0,
-                middle - MARK_H / 2.0,
-                rect.left + 5.0 + MARK_W,
-                middle + MARK_H / 2.0,
-            );
-            for (id, key, color) in [
-                (
-                    "titlebar.project.mark.hook",
-                    crate::ui::welcome::LOGO_HOOK_ICON,
-                    crate::ui::welcome::BRAND_INDIGO,
-                ),
-                (
-                    "titlebar.project.mark.wave",
-                    crate::ui::welcome::LOGO_WAVE_ICON,
-                    crate::ui::welcome::BRAND_ROSE,
-                ),
-            ] {
-                button = button.child(
-                    UiElement::icon(UiId::new(id), mark, key).icon_style(IconStyle::new(color)),
-                );
-            }
-        }
+        button = project_lead(button, rect, middle, has_name, &initial);
         button
             .child(UiElement::text(
                 UiId::new("titlebar.project.name"),
@@ -408,6 +365,61 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
     .cursor(CursorIcon::Pointer)
     .on_click(move |_: &mut UiEventContext| state.open_project());
     (element, rect.right)
+}
+
+/// The tile with the project's initial, or the brand mark when there is no project.
+fn project_lead(
+    mut button: UiElement,
+    rect: UiRect,
+    middle: f32,
+    has_name: bool,
+    initial: &str,
+) -> UiElement {
+    let c = theme::c();
+    if has_name {
+        let tile = UiRect::new(
+            rect.left + 3.0,
+            middle - TILE / 2.0,
+            rect.left + 3.0 + TILE,
+            middle + TILE / 2.0,
+        );
+        button = button.child(
+            UiElement::panel(
+                UiId::new("titlebar.project.tile"),
+                tile,
+                VisualStyle::filled(c.accent).radius(4.0),
+            )
+            .child(UiElement::text(
+                UiId::new("titlebar.project.initial"),
+                tile,
+                initial.to_owned(),
+                crate::ui::highlight_menu::centered(c.sidebar, 11.0, 700),
+            )),
+        );
+    } else {
+        let mark = UiRect::new(
+            rect.left + 5.0,
+            middle - MARK_H / 2.0,
+            rect.left + 5.0 + MARK_W,
+            middle + MARK_H / 2.0,
+        );
+        for (id, key, color) in [
+            (
+                "titlebar.project.mark.hook",
+                crate::ui::welcome::LOGO_HOOK_ICON,
+                crate::ui::welcome::BRAND_INDIGO,
+            ),
+            (
+                "titlebar.project.mark.wave",
+                crate::ui::welcome::LOGO_WAVE_ICON,
+                crate::ui::welcome::BRAND_ROSE,
+            ),
+        ] {
+            button = button
+                .child(UiElement::icon(UiId::new(id), mark, key).icon_style(IconStyle::new(color)));
+        }
+    }
+    button
 }
 
 fn path_style() -> lgui::prelude::TextStyle {
@@ -590,36 +602,10 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
     // ---- Right cluster (anchored to the window controls) --------------
     // Flush with the window edge, like native caption buttons, so the close
     // button's hover fill reaches the corner.
-    let right = rect.right;
 
     // The layout control sits against the window controls; its popover opens on hover.
     let layout_rect = layout_toggle_rect(rect);
-    let toggle_state = state.clone();
-    bar = bar.child(
-        caption_button(
-            "titlebar.layout.button",
-            layout_rect,
-            CaptionIcon {
-                id: "titlebar.layout.icon",
-                key: "layout-view",
-                color: if frame.layout_open {
-                    theme::c().accent
-                } else {
-                    theme::c().text_muted
-                },
-                glyph: Glyph::Ui,
-            },
-            false,
-            move |_: &mut UiEventContext| toggle_state.open_layout(),
-        )
-        .semantics(Semantics::new(SemanticRole::Button).name("Layout view"))
-        .event_policy(EventPolicy {
-            hover: true,
-            press: true,
-            focus: false,
-        })
-        .cursor(CursorIcon::Pointer),
-    );
+    bar = layout_button(bar, layout_rect, frame.layout_open, &state);
 
     // Standing notes sit left of the layout control, the newest need nearest the edge.
     let mut notes_right = layout_rect.left - 6.0;
@@ -658,6 +644,50 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
     }
 
     // ---- Window controls (far right) ----------------------------------
+    bar = window_controls(bar, rect, maximized);
+
+    bar
+}
+
+/// The layout control against the window controls.
+fn layout_button(
+    mut bar: Element,
+    layout_rect: UiRect,
+    open: bool,
+    state: &TitleBinding,
+) -> Element {
+    let toggle_state = state.clone();
+    bar = bar.child(
+        caption_button(
+            "titlebar.layout.button",
+            layout_rect,
+            CaptionIcon {
+                id: "titlebar.layout.icon",
+                key: "layout-view",
+                color: if open {
+                    theme::c().accent
+                } else {
+                    theme::c().text_muted
+                },
+                glyph: Glyph::Ui,
+            },
+            false,
+            move |_: &mut UiEventContext| toggle_state.open_layout(),
+        )
+        .semantics(Semantics::new(SemanticRole::Button).name("Layout view"))
+        .event_policy(EventPolicy {
+            hover: true,
+            press: true,
+            focus: false,
+        })
+        .cursor(CursorIcon::Pointer),
+    );
+    bar
+}
+
+/// Minimize, maximize or restore, and close, at the far right.
+fn window_controls(mut bar: Element, rect: UiRect, maximized: bool) -> Element {
+    let right = rect.right;
     let min_r = UiRect::new(right - 108.0, rect.top, right - 72.0, rect.bottom);
     let max_r = UiRect::new(right - 72.0, rect.top, right - 36.0, rect.bottom);
     let close_r = UiRect::new(right - 36.0, rect.top, right, rect.bottom);
@@ -707,7 +737,6 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
             let _ = ctx.window().request_close();
         },
     ));
-
     bar
 }
 

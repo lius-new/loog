@@ -70,6 +70,13 @@ pub(crate) fn perform_with(state: &AppContext, rect: UiRect, action: Action) -> 
             actions::begin(state, Wanted::References, rect, None);
             Some(true)
         }
+        _ => perform_edit(state, rect, action),
+    }
+}
+
+/// Signature, selection, refactor, completion and snippet commands.
+fn perform_edit(state: &AppContext, rect: UiRect, action: Action) -> Option<bool> {
+    match action {
         Action::ShowSignatureHelp => {
             state.update(|app| signature::request(state, app, None, true));
             Some(true)
@@ -122,6 +129,13 @@ pub(crate) fn perform_with(state: &AppContext, rect: UiRect, action: Action) -> 
             });
             Some(moved)
         }
+        _ => perform_navigate(state, rect, action),
+    }
+}
+
+/// Hover, diagnostics, history, outline and popup keys.
+fn perform_navigate(state: &AppContext, rect: UiRect, action: Action) -> Option<bool> {
+    match action {
         Action::ShowHover => {
             hover::show_at_cursor(state);
             Some(true)

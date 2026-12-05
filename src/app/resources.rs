@@ -687,51 +687,8 @@ fn decode(app: &mut AppState, state: AppContext, opening: Opening, relative: Opt
                 .with_read_override(explicit)
         });
         application.post(move || {
-            state.update(|app| {
-                if !opening.valid(app) {
-                    opening.release(app);
-                    crate::infrastructure::ui_dispatch::retire(prepared);
-                    return;
-                }
-                match prepared {
-                    Ok(prepared) if image => finish_open(app, opening, Ok(prepared)),
-                    Ok(prepared) => {
-                        let resource = opening.resource.clone();
-                        super::resource_options::read(
-                            app,
-                            &state,
-                            opening.scope,
-                            &resource,
-                            Box::new(move |app, options, paths| {
-                                let current = opening.valid(app);
-                                let resource = opening.resource.clone();
-                                let scope = opening.scope;
-                                let warning = opening
-                                    .valid(app)
-                                    .then(|| options.as_ref().err().cloned())
-                                    .flatten();
-                                let options = options.unwrap_or_else(|_| {
-                                    opening
-                                        .existing
-                                        .and_then(|(id, _)| app.workspace.documents.get(&id))
-                                        .map(|doc| doc.buffer.file_options())
-                                        .unwrap_or_default()
-                                });
-                                finish_open(app, opening, Ok(prepared.with_file_options(options)));
-                                if current {
-                                    super::resource_options::remember(app, scope, resource, paths);
-                                }
-                                if let Some(error) = warning {
-                                    app.show_error(format!(
-                                        "Could not read resource editing options: {error}"
-                                    ));
-                                }
-                            }),
-                        );
-                    }
-                    Err(error) => finish_open(app, opening, Err(error.to_string())),
-                }
-            });
+            let context = state.clone();
+            state.update(|app| deliver(app, &context, opening, prepared, image));
         });
     });
     let result = runtime.save(work);
@@ -740,6 +697,58 @@ fn decode(app: &mut AppState, state: AppContext, opening: Opening, relative: Opt
             app.explorer.resources.pending_open = None;
         }
         app.show_error(error);
+    }
+}
+
+/// Takes a decoded file back onto the UI thread. Text first reads the resource's
+/// editing options; an image or a stale opening finishes at once.
+fn deliver(
+    app: &mut AppState,
+    state: &AppContext,
+    opening: Opening,
+    prepared: Result<crate::domain::workspace::PreparedTextFile, String>,
+    image: bool,
+) {
+    if !opening.valid(app) {
+        opening.release(app);
+        crate::infrastructure::ui_dispatch::retire(prepared);
+        return;
+    }
+    match prepared {
+        Ok(prepared) if image => finish_open(app, opening, Ok(prepared)),
+        Ok(prepared) => {
+            let resource = opening.resource.clone();
+            super::resource_options::read(
+                app,
+                state,
+                opening.scope,
+                &resource,
+                Box::new(move |app, options, paths| {
+                    let current = opening.valid(app);
+                    let resource = opening.resource.clone();
+                    let scope = opening.scope;
+                    let warning = opening
+                        .valid(app)
+                        .then(|| options.as_ref().err().cloned())
+                        .flatten();
+                    let options = options.unwrap_or_else(|_| {
+                        opening
+                            .existing
+                            .and_then(|(id, _)| app.workspace.documents.get(&id))
+                            .map(|doc| doc.buffer.file_options())
+                            .unwrap_or_default()
+                    });
+                    finish_open(app, opening, Ok(prepared.with_file_options(options)));
+                    if current {
+                        super::resource_options::remember(app, scope, resource, paths);
+                    }
+                    if let Some(error) = warning {
+                        app.show_error(format!("Could not read resource editing options: {error}"));
+                    }
+                }),
+            );
+        }
+        Err(error) => finish_open(app, opening, Err(error)),
     }
 }
 

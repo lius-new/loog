@@ -240,6 +240,61 @@ fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
         ));
     }
 
+    let tree_row = item.icon.is_some();
+    let (row, glyph) = row_glyph(row, rect, item);
+
+    // The mark that opens the row, only under the pointer; it takes the row's end.
+    let middle = (rect.top + rect.bottom) / 2.0;
+    let (mut row, mut right) = row_action(row, rect, item, state);
+
+    // Keys, or the category when the command has none.
+    if item.keys.is_empty() && !(tree_row && item.trailing.is_none()) {
+        let label = match &item.trailing {
+            Some(word) => word.as_str(),
+            None if item.extension => "Extension",
+            None => item.category.as_str(),
+        };
+        let width = measure(label, theme::SMALL, 400) + 4.0;
+        let color = if item.extension {
+            palette.accent
+        } else {
+            palette.text_faint
+        };
+        row = row.child(text(
+            UiRect::new(right - width, rect.top, right, rect.bottom),
+            label.to_owned(),
+            theme::mono_right(color, theme::SMALL),
+        ));
+        right -= width + 10.0;
+    } else if !item.keys.is_empty() {
+        for key in item.keys.iter().rev() {
+            let (next, left) = key_cap(row, key, right, middle);
+            row = next;
+            right = left - 3.0;
+        }
+        right -= 7.0;
+    }
+
+    // The title, with the characters the query matched drawn apart.
+    let left = glyph.right + 10.0;
+    row = title_runs(row, rect, item, left, right);
+
+    // What it does, in what room is left.
+    let note_left = left + measure(&item.title, theme::UI_SIZE, 400) + 12.0;
+    if note_left + 24.0 < right {
+        row = row.child(text(
+            UiRect::new(note_left, rect.top, right, rect.bottom),
+            item.description.clone(),
+            theme::mono(palette.text_faint, theme::SMALL + 1.0),
+        ));
+    }
+    row
+}
+
+/// A tree row is indented, has an arrow when it can open, and wears the mark of a folder or a file; every other row wears its category mark.
+fn row_glyph(mut row: Element, rect: UiRect, item: &Item) -> (Element, UiRect) {
+    let palette = theme::c();
+    let index = item.index;
     // A tree row is indented, has an arrow when it can open, and wears the mark of a
     // folder or a file; every other row wears its category mark.
     let tree_row = item.icon.is_some();
@@ -313,8 +368,13 @@ fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
             .child(text(glyph, initial, centered(tint, theme::SMALL, 700))),
         );
     }
+    (row, glyph)
+}
 
-    // The mark that opens the row, only under the pointer; it takes the row's end.
+/// The mark that opens the row, only under the pointer; it takes the row's end.
+fn row_action(mut row: Element, rect: UiRect, item: &Item, state: &Binding) -> (Element, f32) {
+    let palette = theme::c();
+    let index = item.index;
     let middle = (rect.top + rect.bottom) / 2.0;
     let mut right = rect.right - PAD_X;
     if item.hovered && item.action.is_some() {
@@ -346,37 +406,12 @@ fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
         );
         right -= ACTION + 8.0;
     }
+    (row, right)
+}
 
-    // Keys, or the category when the command has none.
-    if item.keys.is_empty() && !(tree_row && item.trailing.is_none()) {
-        let label = match &item.trailing {
-            Some(word) => word.as_str(),
-            None if item.extension => "Extension",
-            None => item.category.as_str(),
-        };
-        let width = measure(label, theme::SMALL, 400) + 4.0;
-        let color = if item.extension {
-            palette.accent
-        } else {
-            palette.text_faint
-        };
-        row = row.child(text(
-            UiRect::new(right - width, rect.top, right, rect.bottom),
-            label.to_owned(),
-            theme::mono_right(color, theme::SMALL),
-        ));
-        right -= width + 10.0;
-    } else if !item.keys.is_empty() {
-        for key in item.keys.iter().rev() {
-            let (next, left) = key_cap(row, key, right, middle);
-            row = next;
-            right = left - 3.0;
-        }
-        right -= 7.0;
-    }
-
-    // The title, with the characters the query matched drawn apart.
-    let left = glyph.right + 10.0;
+/// The title, with the characters the query matched drawn apart.
+fn title_runs(mut row: Element, rect: UiRect, item: &Item, left: f32, right: f32) -> Element {
+    let palette = theme::c();
     let base = if item.dim {
         palette.text_faint
     } else if item.selected {
@@ -409,16 +444,6 @@ fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
         ));
         start = end;
     }
-
-    // What it does, in what room is left.
-    let note_left = left + measure(&item.title, theme::UI_SIZE, 400) + 12.0;
-    if note_left + 24.0 < right {
-        row = row.child(text(
-            UiRect::new(note_left, rect.top, right, rect.bottom),
-            item.description.clone(),
-            theme::mono(palette.text_faint, theme::SMALL + 1.0),
-        ));
-    }
     row
 }
 
@@ -443,35 +468,9 @@ pub fn render(
     let card = UiRect::new(left, top, left + card_w, top + card_h);
 
     // Invisible backdrop: a press outside the card closes the palette.
-    let close = state.clone();
-    let leave = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, pointer, _button| {
-            if !card.contains(pointer.point) {
-                close.run(Command::Close);
-            }
-        })
-        // A row stops its own pointer moves; any that reach here are over no row.
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            leave.run(Command::Unhover);
-        });
+    let overlay = backdrop(viewport, card, &state);
 
-    let wheel = state.clone();
-    let mut surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(palette.shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_event(UiEventKind::Wheel, move |cx, payload| {
-            if let UiEventPayload::Wheel { delta } = payload {
-                wheel.run(Command::Scroll(delta.y < 0.0));
-                cx.stop_propagation();
-            }
-        });
+    let mut surface = card_surface(card, &state);
 
     // Search field: a prompt, the text, and where the selection stands.
     let query = UiRect::new(
@@ -480,90 +479,12 @@ pub fn render(
         card.right - 1.0,
         card.top + QUERY_H,
     );
-    surface = surface.child(crate::ui::tabs::icon(
-        UiId::new("palette.prompt"),
-        "command",
-        theme::icon_rect(UiRect::new(
-            query.left + PAD_X,
-            query.top,
-            query.left + PAD_X + theme::ICON_SIZE,
-            query.bottom,
-        )),
-        palette.accent,
-    ));
-    // An empty text measures unreliably, so a session without a count draws none. The mark of
-    // work in progress or of a failure takes the count's place at the end of the field.
-    let show_count = !frame.position.is_empty() && frame.activity == Activity::Idle;
-    let count_w = if show_count {
-        measure(&frame.position, theme::SMALL, 400) + 4.0
-    } else {
-        0.0
-    };
-    if show_count {
-        surface = surface.child(text(
-            UiRect::new(
-                query.right - PAD_X - count_w,
-                query.top,
-                query.right - PAD_X,
-                query.bottom,
-            ),
-            frame.position.clone(),
-            theme::mono_right(palette.text_dim, theme::SMALL),
-        ));
-    }
-    // Steps already taken, drawn as small tags before the text.
-    let mut field_left = query.left + PAD_X + theme::ICON_SIZE + 8.0;
-    for tag in &frame.tags {
-        let width = measure(tag, theme::SMALL, 400) + 14.0;
-        let rect = UiRect::new(
-            field_left,
-            query.top + (QUERY_H - CHIP_H) / 2.0,
-            field_left + width,
-            query.top + (QUERY_H + CHIP_H) / 2.0,
-        );
-        surface = surface.child(
-            panel(
-                rect,
-                VisualStyle::filled(mix(palette.surface, palette.accent, 0.18)).radius(4.0),
-            )
-            .child(text(
-                rect,
-                tag.clone(),
-                centered(
-                    mix(palette.text_bright, palette.accent, 0.4),
-                    theme::SMALL,
-                    400,
-                ),
-            )),
-        );
-        field_left = rect.right + 6.0;
-    }
-    // The work behind the list: a turning mark while it runs, a cross when it failed.
-    let mut field_right = query.right - PAD_X - count_w - 8.0;
-    if frame.activity != Activity::Idle {
-        let mark = UiRect::new(
-            query.right - PAD_X - GLYPH,
-            query.top + (QUERY_H - GLYPH) / 2.0,
-            query.right - PAD_X,
-            query.top + (QUERY_H + GLYPH) / 2.0,
-        );
-        surface = surface.child(if frame.activity == Activity::Busy {
-            crate::ui::components::loading_indicator::render(
-                mark,
-                palette.accent,
-                "palette-busy".into(),
-            )
-        } else {
-            // The same mark the status bar uses for a service that failed.
-            crate::ui::tabs::icon(
-                UiId::new("palette.failed"),
-                crate::ui::statusbar::ERROR_ICON,
-                mark,
-                palette.error,
-            )
-        });
-        field_right = mark.left - 8.0;
-    }
+    let (next, count_w) = query_prompt(surface, query, &frame);
+    surface = next;
+    let (next, field_left) = query_tags(surface, query, &frame);
+    surface = next;
+    let (next, field_right) = query_activity(surface, query, &frame, count_w);
+    surface = next;
     let field = UiRect::new(
         field_left,
         query.top + 2.0,
@@ -607,6 +528,168 @@ pub fn render(
         VisualStyle::filled(palette.border),
     ));
 
+    surface = list_section(surface, card, query, list_h, &frame, &state);
+
+    surface = footer(card, surface);
+    overlay.child(surface)
+}
+
+/// Invisible backdrop: a press outside the card closes the palette.
+fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
+    let close = state.clone();
+    let leave = state.clone();
+    let overlay = panel(viewport, VisualStyle::default())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |_cx, pointer, _button| {
+            if !card.contains(pointer.point) {
+                close.run(Command::Close);
+            }
+        })
+        // A row stops its own pointer moves; any that reach here are over no row.
+        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+            leave.run(Command::Unhover);
+        });
+    overlay
+}
+
+/// The card itself; the wheel scrolls the list.
+fn card_surface(card: UiRect, state: &Binding) -> Element {
+    let palette = theme::c();
+    let wheel = state.clone();
+    let surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
+        .shadow(
+            ShadowStyle::new(Color::BLACK)
+                .alpha(palette.shadow_alpha)
+                .offset(0.0, 2.0)
+                .blur(3.0),
+        )
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_event(UiEventKind::Wheel, move |cx, payload| {
+            if let UiEventPayload::Wheel { delta } = payload {
+                wheel.run(Command::Scroll(delta.y < 0.0));
+                cx.stop_propagation();
+            }
+        });
+    surface
+}
+
+/// The prompt mark and the position count at the ends of the field.
+fn query_prompt(mut surface: Element, query: UiRect, frame: &Frame) -> (Element, f32) {
+    let palette = theme::c();
+    surface = surface.child(crate::ui::tabs::icon(
+        UiId::new("palette.prompt"),
+        "command",
+        theme::icon_rect(UiRect::new(
+            query.left + PAD_X,
+            query.top,
+            query.left + PAD_X + theme::ICON_SIZE,
+            query.bottom,
+        )),
+        palette.accent,
+    ));
+    // An empty text measures unreliably, so a session without a count draws none. The mark of
+    // work in progress or of a failure takes the count's place at the end of the field.
+    let show_count = !frame.position.is_empty() && frame.activity == Activity::Idle;
+    let count_w = if show_count {
+        measure(&frame.position, theme::SMALL, 400) + 4.0
+    } else {
+        0.0
+    };
+    if show_count {
+        surface = surface.child(text(
+            UiRect::new(
+                query.right - PAD_X - count_w,
+                query.top,
+                query.right - PAD_X,
+                query.bottom,
+            ),
+            frame.position.clone(),
+            theme::mono_right(palette.text_dim, theme::SMALL),
+        ));
+    }
+    (surface, count_w)
+}
+
+/// Steps already taken, drawn as small tags before the text.
+fn query_tags(mut surface: Element, query: UiRect, frame: &Frame) -> (Element, f32) {
+    let palette = theme::c();
+    // Steps already taken, drawn as small tags before the text.
+    let mut field_left = query.left + PAD_X + theme::ICON_SIZE + 8.0;
+    for tag in &frame.tags {
+        let width = measure(tag, theme::SMALL, 400) + 14.0;
+        let rect = UiRect::new(
+            field_left,
+            query.top + (QUERY_H - CHIP_H) / 2.0,
+            field_left + width,
+            query.top + (QUERY_H + CHIP_H) / 2.0,
+        );
+        surface = surface.child(
+            panel(
+                rect,
+                VisualStyle::filled(mix(palette.surface, palette.accent, 0.18)).radius(4.0),
+            )
+            .child(text(
+                rect,
+                tag.clone(),
+                centered(
+                    mix(palette.text_bright, palette.accent, 0.4),
+                    theme::SMALL,
+                    400,
+                ),
+            )),
+        );
+        field_left = rect.right + 6.0;
+    }
+    (surface, field_left)
+}
+
+/// The work behind the list: a turning mark while it runs, a cross when it failed.
+fn query_activity(
+    mut surface: Element,
+    query: UiRect,
+    frame: &Frame,
+    count_w: f32,
+) -> (Element, f32) {
+    let palette = theme::c();
+    // The work behind the list: a turning mark while it runs, a cross when it failed.
+    let mut field_right = query.right - PAD_X - count_w - 8.0;
+    if frame.activity != Activity::Idle {
+        let mark = UiRect::new(
+            query.right - PAD_X - GLYPH,
+            query.top + (QUERY_H - GLYPH) / 2.0,
+            query.right - PAD_X,
+            query.top + (QUERY_H + GLYPH) / 2.0,
+        );
+        surface = surface.child(if frame.activity == Activity::Busy {
+            crate::ui::components::loading_indicator::render(
+                mark,
+                palette.accent,
+                "palette-busy".into(),
+            )
+        } else {
+            // The same mark the status bar uses for a service that failed.
+            crate::ui::tabs::icon(
+                UiId::new("palette.failed"),
+                crate::ui::statusbar::ERROR_ICON,
+                mark,
+                palette.error,
+            )
+        });
+        field_right = mark.left - 8.0;
+    }
+    (surface, field_right)
+}
+
+/// The result list, or the message for no results.
+fn list_section(
+    mut surface: Element,
+    card: UiRect,
+    query: UiRect,
+    list_h: f32,
+    frame: &Frame,
+    state: &Binding,
+) -> Element {
+    let palette = theme::c();
     // The list.
     let list = UiRect::new(
         card.left + 1.0,
@@ -650,7 +733,12 @@ pub fn render(
         }
         surface = surface.child(rows);
     }
+    surface
+}
 
+/// Footer hints.
+fn footer(card: UiRect, mut surface: Element) -> Element {
+    let palette = theme::c();
     // Footer hints.
     let foot = UiRect::new(
         card.left + 1.0,
@@ -667,5 +755,5 @@ pub fn render(
         "↑ ↓ Select    Tab Complete    Enter Run    Esc Close",
         theme::mono(palette.text_dim, theme::SMALL),
     ));
-    overlay.child(surface)
+    surface
 }

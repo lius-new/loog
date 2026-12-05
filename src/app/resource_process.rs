@@ -1,6 +1,9 @@
 //! Bounded background process execution through a resource provider. This is
 //! protocol-independent plumbing; callers own their program/argument policy.
-use super::{context::AppContext, extensions::host::ExtensionHost};
+use super::{
+    context::AppContext,
+    extensions::host::{ExtensionHost, ResourceContinuation},
+};
 use loog_workspace_api::{
     Answer, Capability, Failure, FailureKind, Notification, Operation, ResourceRef, ScopeId,
 };
@@ -100,20 +103,29 @@ impl Drop for Handle {
     }
 }
 
-/// Must run on a background worker; the UI keeps delivering provider receipts.
-/// A cancellation/timeout never retries execution and cannot imply rollback.
-pub(super) fn run(
+type Shared = Arc<(Mutex<Collected>, Condvar)>;
+
+fn unknown() -> Failure {
+    Failure::new(
+        FailureKind::UnknownOutcome,
+        "Process execution cancelled or timed out; its effects may already have occurred and were not retried",
+    )
+}
+
+fn retryable(error: &Failure) -> bool {
+    matches!(
+        error.kind,
+        FailureKind::Unavailable | FailureKind::PermissionDenied
+    )
+}
+
+fn validate(
     context: &AppContext,
     scope: ScopeId,
-    command: Command,
+    command: &Command,
+    environment: &loog_workspace_api::EnvironmentKey,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Output, Failure> {
-    let ResourceRef::Provided { environment, path } = &command.cwd else {
-        return Err(Failure::new(
-            FailureKind::InvalidRequest,
-            "Expected a provided process directory",
-        ));
-    };
+) -> Result<(), Failure> {
     if command.input.len() > INPUT_LIMIT
         || command.timeout.is_zero()
         || command.timeout > Duration::from_secs(600)
@@ -141,6 +153,164 @@ pub(super) fn run(
             "Process execution cancelled before start",
         ));
     }
+    Ok(())
+}
+
+fn receive(
+    host: &ExtensionHost,
+    expired: &dyn Fn() -> bool,
+    receiver: mpsc::Receiver<Result<Handle, Failure>>,
+    request: loog_workspace_api::RequestId,
+) -> Result<Handle, Failure> {
+    loop {
+        if expired() {
+            host.cancel_resource(request);
+            return Err(unknown());
+        }
+        match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok(value) => return value,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(Failure::new(
+                    FailureKind::UnknownOutcome,
+                    "Process receipt channel closed; execution was not retried",
+                ));
+            }
+        }
+    }
+}
+
+fn spawn_receipt(
+    host: Arc<ExtensionHost>,
+    scope: ScopeId,
+    observer: Shared,
+    send: mpsc::Sender<Result<Handle, Failure>>,
+) -> ResourceContinuation {
+    Box::new(move |_, result| {
+        if let Ok(Answer::Started { handle }) = &result {
+            let handle = *handle;
+            host.observe_resource_handle(
+                scope,
+                Capability::Process,
+                handle,
+                Arc::new(move |event| {
+                    observer.0.lock().unwrap().event(event);
+                    observer.1.notify_one();
+                }),
+            );
+            // Ownership travels in the channel: cancellation also drops an
+            // already queued, unread handle, not just a late callback result.
+            let _ = send.send(Ok(Handle {
+                host,
+                scope,
+                value: handle,
+                exited: false,
+            }));
+        } else {
+            let error = result.err().unwrap_or_else(|| {
+                Failure::new(
+                    FailureKind::InvalidRequest,
+                    "Provider returned an invalid process handle",
+                )
+            });
+            let _ = send.send(Err(error));
+        }
+    })
+}
+
+/// Sends one input operation and waits for its receipt while the observer keeps
+/// draining output, so a child writing before reading cannot deadlock the pipes.
+fn send_input(
+    handle: &Handle,
+    scope: ScopeId,
+    operation: Operation,
+    collected: &Shared,
+    expired: &dyn Fn() -> bool,
+) -> Result<(), Failure> {
+    let (send, recv) = mpsc::channel();
+    let request = handle.host.request_resource(
+        scope,
+        operation,
+        Box::new(move |_, result| {
+            let _ = send.send(result);
+        }),
+    );
+    let mut input_error = match &request {
+        Err(error) if retryable(error) => {
+            Some((error.clone(), Instant::now() + Duration::from_secs(2)))
+        }
+        Err(error) => return Err(error.clone()),
+        Ok(_) => None,
+    };
+    loop {
+        if expired() {
+            if let Ok(request) = request {
+                handle.host.cancel_resource(request);
+            }
+            return Err(unknown());
+        }
+        let mut state = collected.0.lock().unwrap();
+        if let Some(error) = state.error.take() {
+            if let Ok(request) = request {
+                handle.host.cancel_resource(request);
+            }
+            return Err(error);
+        }
+        if state.exited {
+            // Exit follows the drained output streams. A short process
+            // may finish before its input/EOF receipt reaches us; its
+            // authoritative exit wins without executing it again.
+            if let Ok(request) = request {
+                handle.host.cancel_resource(request);
+            }
+            return Ok(());
+        }
+        if let Some((error, deadline)) = &input_error {
+            if Instant::now() >= *deadline {
+                return Err(error.clone());
+            }
+            drop(
+                collected
+                    .1
+                    .wait_timeout(state, Duration::from_millis(20))
+                    .unwrap(),
+            );
+            continue;
+        }
+        drop(state);
+        match recv.recv_timeout(Duration::from_millis(20)) {
+            Ok(Ok(Answer::Ok)) => return Ok(()),
+            Ok(Err(error)) if retryable(&error) => {
+                input_error = Some((error, Instant::now() + Duration::from_secs(2)));
+            }
+            Ok(Err(error)) => return Err(error),
+            Ok(_) => {
+                return Err(Failure::new(
+                    FailureKind::InvalidRequest,
+                    "Invalid process input receipt",
+                ));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(unknown()),
+        }
+    }
+}
+
+/// Must run on a background worker; the UI keeps delivering provider receipts.
+/// A cancellation/timeout never retries execution and cannot imply rollback.
+pub(super) fn run(
+    context: &AppContext,
+    scope: ScopeId,
+    command: Command,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Output, Failure> {
+    let ResourceRef::Provided { environment, path } = &command.cwd else {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            "Expected a provided process directory",
+        ));
+    };
+    validate(context, scope, &command, environment, cancelled)?;
     let host = context
         .services()
         .and_then(|runtime| runtime.extensions())
@@ -150,73 +320,19 @@ pub(super) fn run(
     let deadline = Instant::now() + command.timeout;
     let collected = Arc::new((Mutex::new(Collected::default()), Condvar::new()));
     let expired = || cancelled() || Instant::now() >= deadline;
-    let unknown = || {
-        Failure::new(
-            FailureKind::UnknownOutcome,
-            "Process execution cancelled or timed out; its effects may already have occurred and were not retried",
-        )
-    };
-    let receive = |receiver: mpsc::Receiver<Result<Handle, Failure>>, request| {
-        loop {
-            if expired() {
-                host.cancel_resource(request);
-                return Err(unknown());
-            }
-            match receiver.recv_timeout(Duration::from_millis(20)) {
-                Ok(value) => return value,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(Failure::new(
-                        FailureKind::UnknownOutcome,
-                        "Process receipt channel closed; execution was not retried",
-                    ));
-                }
-            }
-        }
-    };
     let (send, recv) = mpsc::channel();
-    let started_host = host.clone();
-    let observer = collected.clone();
+    let operation = Operation::Spawn {
+        program: command.program.clone(),
+        args: command.args.clone(),
+        cwd: path.clone(),
+        env: command.env.clone(),
+    };
     let request = host.request_resource(
         scope,
-        Operation::Spawn {
-            program: command.program,
-            args: command.args,
-            cwd: path.clone(),
-            env: command.env,
-        },
-        Box::new(move |_, result| {
-            if let Ok(Answer::Started { handle }) = &result {
-                let handle = *handle;
-                started_host.observe_resource_handle(
-                    scope,
-                    Capability::Process,
-                    handle,
-                    Arc::new(move |event| {
-                        observer.0.lock().unwrap().event(event);
-                        observer.1.notify_one();
-                    }),
-                );
-                // Ownership travels in the channel: cancellation also drops an
-                // already queued, unread handle, not just a late callback result.
-                let _ = send.send(Ok(Handle {
-                    host: started_host,
-                    scope,
-                    value: handle,
-                    exited: false,
-                }));
-            } else {
-                let error = result.err().unwrap_or_else(|| {
-                    Failure::new(
-                        FailureKind::InvalidRequest,
-                        "Provider returned an invalid process handle",
-                    )
-                });
-                let _ = send.send(Err(error));
-            }
-        }),
+        operation,
+        spawn_receipt(host.clone(), scope, collected.clone(), send),
     )?;
-    let mut handle = receive(recv, request)?;
+    let mut handle = receive(&host, &expired, recv, request)?;
     let mut offset = 0;
     let mut input_closed = false;
     loop {
@@ -258,85 +374,7 @@ pub(super) fn run(
         };
         if let Some(operation) = operation {
             drop(state);
-            let (send, recv) = mpsc::channel();
-            let request = handle.host.request_resource(
-                scope,
-                operation,
-                Box::new(move |_, result| {
-                    let _ = send.send(result);
-                }),
-            );
-            let mut input_error = match &request {
-                Err(error)
-                    if matches!(
-                        error.kind,
-                        FailureKind::Unavailable | FailureKind::PermissionDenied
-                    ) =>
-                {
-                    Some((error.clone(), Instant::now() + Duration::from_secs(2)))
-                }
-                Err(error) => return Err(error.clone()),
-                Ok(_) => None,
-            };
-            // The observer remains active while waiting for input acknowledgement,
-            // so a child writing before reading cannot deadlock the UI or pipes.
-            loop {
-                if expired() {
-                    if let Ok(request) = request {
-                        handle.host.cancel_resource(request);
-                    }
-                    return Err(unknown());
-                }
-                let mut state = collected.0.lock().unwrap();
-                if let Some(error) = state.error.take() {
-                    if let Ok(request) = request {
-                        handle.host.cancel_resource(request);
-                    }
-                    return Err(error);
-                }
-                if state.exited {
-                    // Exit follows the drained output streams. A short process
-                    // may finish before its input/EOF receipt reaches us; its
-                    // authoritative exit wins without executing it again.
-                    if let Ok(request) = request {
-                        handle.host.cancel_resource(request);
-                    }
-                    break;
-                }
-                if let Some((error, deadline)) = &input_error {
-                    if Instant::now() >= *deadline {
-                        return Err(error.clone());
-                    }
-                    drop(
-                        collected
-                            .1
-                            .wait_timeout(state, Duration::from_millis(20))
-                            .unwrap(),
-                    );
-                    continue;
-                }
-                drop(state);
-                match recv.recv_timeout(Duration::from_millis(20)) {
-                    Ok(Ok(Answer::Ok)) => break,
-                    Ok(Err(error))
-                        if matches!(
-                            error.kind,
-                            FailureKind::Unavailable | FailureKind::PermissionDenied
-                        ) =>
-                    {
-                        input_error = Some((error, Instant::now() + Duration::from_secs(2)));
-                    }
-                    Ok(Err(error)) => return Err(error),
-                    Ok(_) => {
-                        return Err(Failure::new(
-                            FailureKind::InvalidRequest,
-                            "Invalid process input receipt",
-                        ));
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return Err(unknown()),
-                }
-            }
+            send_input(&handle, scope, operation, &collected, &expired)?;
         } else {
             drop(
                 collected

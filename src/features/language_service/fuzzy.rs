@@ -28,6 +28,8 @@ fn is_separator(c: char) -> bool {
     )
 }
 
+const NONE: i32 = i32::MIN;
+
 /// Matches `pattern` against `candidate`. An empty pattern matches everything
 /// with a score of zero. The match is case-insensitive unless the pattern
 /// contains an uppercase letter, which then must match exactly ("smart case").
@@ -52,6 +54,47 @@ pub fn fuzzy(pattern: &str, candidate: &str) -> Option<Match> {
         }
     };
     // Bonus for matching at each candidate position, from its surroundings.
+    let boundary = boundary_bonuses(&chars);
+
+    // Dynamic programming over (pattern index, candidate index): the best score
+    // with pattern[..=p] matched and pattern[p] placed at candidate position c.
+    let (n, m) = (pattern.len(), chars.len());
+    let mut best = vec![vec![NONE; m]; n];
+    let mut back = vec![vec![usize::MAX; m]; n];
+    for c in 0..m {
+        if same(pattern[0], chars[c]) {
+            best[0][c] = BASE
+                + boundary[c]
+                + LEADING_GAP * c as i32
+                + if chars[c] == pattern[0] {
+                    EXACT_CASE
+                } else {
+                    0
+                };
+        }
+    }
+    fill_rest(&mut best, &mut back, &pattern, &chars, &boundary, &same);
+    let (score, end) = (0..m)
+        .filter(|&c| best[n - 1][c] != NONE)
+        .map(|c| (best[n - 1][c], c))
+        .max_by_key(|&(score, c)| (score, Reverse(c)))?;
+    let mut positions = vec![0; n];
+    let mut at = end;
+    for p in (0..n).rev() {
+        positions[p] = at;
+        if p > 0 {
+            at = back[p][at];
+        }
+    }
+    // Shorter candidates win ties: a closer match to what was typed.
+    Some(Match {
+        score: score - (m - n) as i32 / 4,
+        positions,
+    })
+}
+
+/// Bonus for matching at each candidate position, from its surroundings.
+fn boundary_bonuses(chars: &[char]) -> Vec<i32> {
     let boundary: Vec<i32> = (0..chars.len())
         .map(|i| {
             let c = chars[i];
@@ -72,25 +115,19 @@ pub fn fuzzy(pattern: &str, candidate: &str) -> Option<Match> {
             }
         })
         .collect();
+    boundary
+}
 
-    // Dynamic programming over (pattern index, candidate index): the best score
-    // with pattern[..=p] matched and pattern[p] placed at candidate position c.
+/// The rest of the table: each later pattern character after an earlier one, paying for gaps.
+fn fill_rest(
+    best: &mut [Vec<i32>],
+    back: &mut [Vec<usize>],
+    pattern: &[char],
+    chars: &[char],
+    boundary: &[i32],
+    same: &dyn Fn(char, char) -> bool,
+) {
     let (n, m) = (pattern.len(), chars.len());
-    const NONE: i32 = i32::MIN;
-    let mut best = vec![vec![NONE; m]; n];
-    let mut back = vec![vec![usize::MAX; m]; n];
-    for c in 0..m {
-        if same(pattern[0], chars[c]) {
-            best[0][c] = BASE
-                + boundary[c]
-                + LEADING_GAP * c as i32
-                + if chars[c] == pattern[0] {
-                    EXACT_CASE
-                } else {
-                    0
-                };
-        }
-    }
     for p in 1..n {
         // The best earlier cell, kept as a running maximum that pays for the gap.
         let mut running: (i32, usize) = (NONE, usize::MAX);
@@ -136,23 +173,6 @@ pub fn fuzzy(pattern: &str, candidate: &str) -> Option<Match> {
             back[p][c] = from;
         }
     }
-    let (score, end) = (0..m)
-        .filter(|&c| best[n - 1][c] != NONE)
-        .map(|c| (best[n - 1][c], c))
-        .max_by_key(|&(score, c)| (score, Reverse(c)))?;
-    let mut positions = vec![0; n];
-    let mut at = end;
-    for p in (0..n).rev() {
-        positions[p] = at;
-        if p > 0 {
-            at = back[p][at];
-        }
-    }
-    // Shorter candidates win ties: a closer match to what was typed.
-    Some(Match {
-        score: score - (m - n) as i32 / 4,
-        positions,
-    })
 }
 
 #[cfg(test)]

@@ -195,43 +195,7 @@ pub fn render_portable<T: Clone + Send + 'static>(
     options: AccessInputOptions,
     multiline: bool,
 ) -> Element {
-    let reader = binding.clone();
-    let writer = binding;
-    let value = lgui::WidgetValue::new(
-        move || {
-            let input = reader.get();
-            let mut model = input.portable.clone();
-            if model.text != input.text() {
-                model = lgui::TextInputModel::new(input.text());
-            }
-            model.select(
-                input.selection.anchor.unwrap_or(input.selection.cursor),
-                input.selection.cursor,
-            );
-            model.focused = input.focused;
-            model.scroll = lgui::core::Point::new(input.scroll_x, input.scroll_y);
-            model.preedit = input.preedit;
-            model.preedit_cursor = input.preedit_cursor;
-            model
-        },
-        move |model| {
-            writer.update(|input| {
-                if input.text() != model.text {
-                    input.buffer = TextBuffer::new(model.text.clone());
-                }
-                input.selection = Selection::caret(model.cursor);
-                if model.anchor != model.cursor {
-                    input.selection.anchor = Some(model.anchor);
-                }
-                input.focused = model.focused;
-                input.scroll_x = model.scroll.x;
-                input.scroll_y = model.scroll.y;
-                input.preedit = model.preedit.clone();
-                input.preedit_cursor = model.preedit_cursor.clone();
-                input.portable = model;
-            })
-        },
-    );
+    let value = portable_value(binding);
     let label = options.label;
     let placeholder = options.placeholder;
     let style = options.style;
@@ -297,6 +261,50 @@ pub fn render_portable<T: Clone + Send + 'static>(
     })
 }
 
+/// The model lgui edits, read from and written back to Loog's input state.
+fn portable_value<T: Clone + Send + 'static>(
+    binding: InputBinding<T>,
+) -> lgui::WidgetValue<lgui::TextInputModel> {
+    let reader = binding.clone();
+    let writer = binding;
+    let value = lgui::WidgetValue::new(
+        move || {
+            let input = reader.get();
+            let mut model = input.portable.clone();
+            if model.text != input.text() {
+                model = lgui::TextInputModel::new(input.text());
+            }
+            model.select(
+                input.selection.anchor.unwrap_or(input.selection.cursor),
+                input.selection.cursor,
+            );
+            model.focused = input.focused;
+            model.scroll = lgui::core::Point::new(input.scroll_x, input.scroll_y);
+            model.preedit = input.preedit;
+            model.preedit_cursor = input.preedit_cursor;
+            model
+        },
+        move |model| {
+            writer.update(|input| {
+                if input.text() != model.text {
+                    input.buffer = TextBuffer::new(model.text.clone());
+                }
+                input.selection = Selection::caret(model.cursor);
+                if model.anchor != model.cursor {
+                    input.selection.anchor = Some(model.anchor);
+                }
+                input.focused = model.focused;
+                input.scroll_x = model.scroll.x;
+                input.scroll_y = model.scroll.y;
+                input.preedit = model.preedit.clone();
+                input.preedit_cursor = model.preedit_cursor.clone();
+                input.portable = model;
+            })
+        },
+    );
+    value
+}
+
 pub fn render<T>(
     rect: UiRect,
     id: UiId,
@@ -360,12 +368,6 @@ where
         (rect.right - text_inset).max(rect.left + text_inset),
         rect.bottom,
     );
-    let text_bounds = UiRect::new(
-        content.left,
-        content.top,
-        content.left + 100_000.0,
-        content.bottom,
-    );
     let measure_bounds = UiRect::new(0.0, 0.0, 100_000.0, rect.height());
     let masked = snapshot.masked;
     // What is drawn: the text, or a bullet per character for a secret. Offsets into
@@ -390,6 +392,63 @@ where
     let measured = SingleLineText::new(shown.as_str(), measure_bounds, style.text);
     let viewport_w = content.width().max(1.0);
     let base_caret = measured.caret_offset(shown_offset(snapshot.selection.cursor));
+    let (scroll, caret_rect) = caret_position(
+        &snapshot,
+        &measured,
+        measure_bounds,
+        style,
+        content,
+        rect,
+        base_caret,
+    );
+    // A secret never reaches the accessibility tree.
+    let mut semantics = Semantics::new(SemanticRole::TextInput)
+        .name(label)
+        .value(if masked {
+            String::new()
+        } else {
+            snapshot.text().to_owned()
+        });
+    semantics.text.character_count = Some(snapshot.text().chars().count());
+
+    let geo = Geometry {
+        rect,
+        content,
+        scroll,
+        viewport_w,
+        masked,
+        style,
+        caret_rect,
+    };
+    let root = Element::new(move |cx| {
+        UiElement::panel(id, rect, VisualStyle::default())
+            .ime_cursor_rect(caret_rect)
+            .children(cx.children)
+    })
+    .event_policy(EventPolicy::INTERACTIVE)
+    .semantics(semantics)
+    .cursor(CursorIcon::Text);
+    let root = pointer_events(root, &binding, focus, &measured, real_text, geo);
+    let root = text_events(root, &binding, viewport_w, style);
+    let root = key_events(
+        root, &binding, viewport_w, style, on_submit, on_cancel, on_blur,
+    );
+
+    input_content(root, &snapshot, &measured, &shown, placeholder, geo)
+}
+
+/// The text's scroll that keeps the caret in view, and the caret's rectangle.
+fn caret_position(
+    snapshot: &InputState,
+    measured: &SingleLineText,
+    bounds: UiRect,
+    style: InputStyle,
+    content: UiRect,
+    rect: UiRect,
+    base_caret: f32,
+) -> (f32, UiRect) {
+    let viewport_w = content.width().max(1.0);
+    let measure_bounds = bounds;
     let preedit_cursor = snapshot
         .preedit_cursor
         .as_ref()
@@ -413,41 +472,36 @@ where
         .max(1.0);
     let caret_top = rect.top + (rect.height() - caret_height) / 2.0;
     let caret_rect = UiRect::new(caret_x, caret_top, caret_x + 1.0, caret_top + caret_height);
-    // A secret never reaches the accessibility tree.
-    let mut semantics = Semantics::new(SemanticRole::TextInput)
-        .name(label)
-        .value(if masked {
-            String::new()
-        } else {
-            snapshot.text().to_owned()
-        });
-    semantics.text.character_count = Some(snapshot.text().chars().count());
+    (scroll, caret_rect)
+}
 
+/// Press, drag and release place the caret and select.
+fn pointer_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    focus: UiFocusHandle,
+    measured: &SingleLineText,
+    real_text: String,
+    geo: Geometry,
+) -> Element {
+    let Geometry {
+        rect,
+        content,
+        scroll,
+        viewport_w,
+        masked,
+        style,
+        ..
+    } = geo;
     let pointer_layout = measured.clone();
+    let drag_layout = measured.clone();
     let drag_text = real_text.clone();
     let pointer_text = real_text;
+    let pointer_focus = focus;
     let pointer_binding = binding.clone();
-    let pointer_focus = focus.clone();
-    let drag_layout = measured.clone();
     let drag_binding = binding.clone();
     let up_binding = binding.clone();
-    let input_binding = binding.clone();
-    let change_binding = binding.clone();
-    let key_binding = binding.clone();
-    let composition_binding = binding.clone();
-    let composition_end_binding = binding.clone();
-    let focus_binding = binding.clone();
-    let blur_binding = binding.clone();
-
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(id, rect, VisualStyle::default())
-            .ime_cursor_rect(caret_rect)
-            .children(cx.children)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(semantics)
-    .cursor(CursorIcon::Text)
-    .on_pointer_down(move |cx, pointer| {
+    root.on_pointer_down(move |cx, pointer| {
         pointer_focus.focus();
         let offset = pointer_layout.hit_byte_offset(
             pointer.point.x - content.left + scroll,
@@ -487,7 +541,20 @@ where
     .on_pointer_up(move |_cx, _pointer| {
         up_binding.update(|input| input.drag_anchor = None);
     })
-    .on_input(move |cx, value| {
+}
+
+/// Typed text, changes and the composition of an input method.
+fn text_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    viewport_w: f32,
+    style: InputStyle,
+) -> Element {
+    let input_binding = binding.clone();
+    let change_binding = binding.clone();
+    let composition_binding = binding.clone();
+    let composition_end_binding = binding.clone();
+    root.on_input(move |cx, value| {
         let value = single_line(value);
         if !value.is_empty() {
             input_binding.update(move |input| {
@@ -520,7 +587,22 @@ where
             input.preedit_cursor = None;
         });
     })
-    .on_key_down(move |cx, event| {
+}
+
+/// Keys, focus and blur: Enter and Escape reach the owner's callbacks, other keys edit.
+fn key_events<T: Clone + Send + 'static>(
+    root: Element,
+    binding: &InputBinding<T>,
+    viewport_w: f32,
+    style: InputStyle,
+    on_submit: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_cancel: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_blur: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> Element {
+    let key_binding = binding.clone();
+    let focus_binding = binding.clone();
+    let blur_binding = binding.clone();
+    root.on_key_down(move |cx, event| {
         if !key_binding.get().preedit.is_empty() {
             return;
         }
@@ -569,8 +651,40 @@ where
         if let Some(on_blur) = &on_blur {
             on_blur();
         }
-    });
+    })
+}
 
+/// The selection, the text or its placeholder, the composition and the caret.
+fn input_content(
+    mut root: Element,
+    snapshot: &InputState,
+    measured: &SingleLineText,
+    shown: &str,
+    placeholder: &str,
+    geo: Geometry,
+) -> Element {
+    let Geometry {
+        rect,
+        content,
+        scroll,
+        masked,
+        style,
+        caret_rect,
+        ..
+    } = geo;
+    let text_bounds = UiRect::new(
+        content.left,
+        content.top,
+        content.left + 100_000.0,
+        content.bottom,
+    );
+    let shown_offset = |offset: usize| {
+        if masked {
+            masked_offset(snapshot.text(), offset)
+        } else {
+            offset
+        }
+    };
     let mut content_group = group(text_bounds);
     if let Some(selection) = snapshot.selection.range() {
         let selection = shown_offset(selection.start)..shown_offset(selection.end);
@@ -590,7 +704,7 @@ where
         if snapshot.text().is_empty() && snapshot.preedit.is_empty() {
             SingleLineText::new(placeholder, text_bounds, style.placeholder).element()
         } else {
-            SingleLineText::new(shown.as_str(), text_bounds, style.text).element()
+            SingleLineText::new(shown, text_bounds, style.text).element()
         },
     );
     // A secret typed through an input method is not shown while it is composed.
@@ -619,6 +733,18 @@ where
         root = root.child(panel(caret_rect, VisualStyle::filled(style.caret)));
     }
     root
+}
+
+/// What the input's event handlers and its drawing share.
+#[derive(Clone, Copy)]
+struct Geometry {
+    rect: UiRect,
+    content: UiRect,
+    scroll: f32,
+    viewport_w: f32,
+    masked: bool,
+    style: InputStyle,
+    caret_rect: UiRect,
 }
 
 fn apply_command(

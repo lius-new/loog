@@ -63,6 +63,58 @@ pub fn render(frame: Frame, id: UiId, focus: lgui::core::UiFocusHandle, send: Se
     let can_pan = image_bounds(&frame).is_some_and(|bounds| {
         bounds.width() > rect.width() - 48.0 || bounds.height() > rect.height() - 48.0
     });
+    let mut root = preview_root(id, rect, can_pan, focus, &send);
+    let Some(image) = frame.image.as_ref() else {
+        if let Some(error) = frame.error {
+            return root.child(crate::ui::file_error::render(rect, &error, error_id));
+        }
+        if !frame.show_loading {
+            return root;
+        }
+        let mut style = theme::sans(theme::c().text_muted, theme::UI_SIZE);
+        style.align = TextAlign::Center;
+        return root.child(clip(rect, 0.0, 0.0).child(text(
+            UiRect::new(
+                rect.left,
+                (rect.top + rect.bottom) / 2.0,
+                rect.right,
+                (rect.top + rect.bottom) / 2.0 + 24.0,
+            ),
+            "Preparing image preview…",
+            style,
+        )));
+    };
+    let bounds = image_bounds(&frame).unwrap();
+    let mut content = backdrop(rect, bounds, frame.position.background);
+    let animation = frame.animation_frame.as_ref().unwrap_or(&image.frames[0]);
+    let source = UiImageSource::bytes(
+        format!(
+            "image-preview-{:016x}-{}",
+            image.identity, animation.sequence
+        ),
+        0,
+        animation.bytes.clone(),
+    );
+    let request = crate::ui::image_rendering::image(source)
+        .cache_policy(lgui::memory::ImageCachePolicy::WhileVisible)
+        .namespace("image-preview");
+    content = content.child(Element::new(move |_| {
+        UiElement::requested_image(pixels_id, bounds, request, ImageFit::Fill)
+    }));
+    root = root.child(content);
+    root = error_note(root, rect, &frame);
+    root
+}
+
+/// The surface: pan, wheel and focus events become commands.
+fn preview_root(
+    id: UiId,
+    rect: UiRect,
+    can_pan: bool,
+    focus: lgui::core::UiFocusHandle,
+    send: &Send,
+) -> Element {
+    let send = send.clone();
     let mut root = Element::new(move |cx| {
         UiElement::panel(id, rect, VisualStyle::filled(theme::c().bg))
             .semantics(Semantics::new(SemanticRole::Group).name("Image preview"))
@@ -105,28 +157,12 @@ pub fn render(frame: Frame, id: UiId, focus: lgui::core::UiFocusHandle, send: Se
     root = root
         .on_focus(move |_| send(Command::Focus))
         .on_blur(move |_| blur(Command::Blur));
-    let Some(image) = frame.image.as_ref() else {
-        if let Some(error) = frame.error {
-            return root.child(crate::ui::file_error::render(rect, &error, error_id));
-        }
-        if !frame.show_loading {
-            return root;
-        }
-        let mut style = theme::sans(theme::c().text_muted, theme::UI_SIZE);
-        style.align = TextAlign::Center;
-        return root.child(clip(rect, 0.0, 0.0).child(text(
-            UiRect::new(
-                rect.left,
-                (rect.top + rect.bottom) / 2.0,
-                rect.right,
-                (rect.top + rect.bottom) / 2.0 + 24.0,
-            ),
-            "Preparing image preview…",
-            style,
-        )));
-    };
-    let bounds = image_bounds(&frame).unwrap();
-    let (base, check) = match frame.position.background {
+    root
+}
+
+/// The image's backdrop: light, dark or a checkerboard of the visible cells.
+fn backdrop(rect: UiRect, bounds: UiRect, background: Background) -> Element {
+    let (base, check) = match background {
         Background::Light => (Color(0xffffff), None),
         Background::Dark => (Color(0x111111), None),
         Background::Checkerboard => (theme::c().surface, Some(theme::c().active_tab)),
@@ -173,23 +209,12 @@ pub fn render(frame: Frame, id: UiId, focus: lgui::core::UiFocusHandle, send: Se
             },
         ));
     }
-    let animation = frame.animation_frame.as_ref().unwrap_or(&image.frames[0]);
-    let source = UiImageSource::bytes(
-        format!(
-            "image-preview-{:016x}-{}",
-            image.identity, animation.sequence
-        ),
-        0,
-        animation.bytes.clone(),
-    );
-    let request = crate::ui::image_rendering::image(source)
-        .cache_policy(lgui::memory::ImageCachePolicy::WhileVisible)
-        .namespace("image-preview");
-    content = content.child(Element::new(move |_| {
-        UiElement::requested_image(pixels_id, bounds, request, ImageFit::Fill)
-    }));
-    root = root.child(content);
-    if let Some(error) = frame.error {
+    content
+}
+
+/// The warning over the last valid preview when an update failed.
+fn error_note(mut root: Element, rect: UiRect, frame: &Frame) -> Element {
+    if let Some(error) = frame.error.clone() {
         let note = UiRect::new(rect.left, rect.top, rect.right, rect.top + 44.0);
         root = root.child(
             clip(rect, 0.0, 0.0).child(
@@ -418,8 +443,32 @@ pub fn menu(
         left + width,
         bottom,
     );
+    let mut overlay = menu_backdrop(viewport, card, &send);
+    let mut contents = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
+        .shadow(
+            ShadowStyle::new(Color::BLACK)
+                .alpha(theme::c().shadow_alpha)
+                .offset(0.0, 2.0)
+                .blur(3.0),
+        );
+    contents = menu_rows(
+        contents,
+        card,
+        rows,
+        (start, count, separator),
+        selected,
+        hovered,
+        position,
+        &send,
+    );
+    overlay = overlay.child(contents);
+    overlay
+}
+
+/// Invisible backdrop: a press outside the card closes the menu.
+fn menu_backdrop(viewport: UiRect, card: UiRect, send: &Send) -> Element {
     let close = send.clone();
-    let mut overlay = Element::new(move |cx| {
+    let overlay = Element::new(move |cx| {
         UiElement::panel(UiId::new(FOCUS_ID), viewport, VisualStyle::default())
             .children(cx.children)
     })
@@ -429,13 +478,21 @@ pub fn menu(
             close(Command::CloseMenu);
         }
     });
-    let mut contents = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    overlay
+}
+
+/// The visible rows of the menu: a check for the current one, a rule under the first.
+fn menu_rows(
+    mut contents: Element,
+    card: UiRect,
+    rows: Vec<(&'static str, Command)>,
+    window: (usize, usize, f32),
+    selected: usize,
+    hovered: Option<usize>,
+    position: Position,
+    send: &Send,
+) -> Element {
+    let (start, count, separator) = window;
     for (slot, (i, (label, command))) in rows
         .into_iter()
         .enumerate()
@@ -496,8 +553,7 @@ pub fn menu(
         }
         contents = contents.child(item);
     }
-    overlay = overlay.child(contents);
-    overlay
+    contents
 }
 fn bottom_space(viewport: UiRect, anchor: UiRect) -> f32 {
     (anchor.top - 4.0).clamp(viewport.top, viewport.bottom) - viewport.top

@@ -55,6 +55,21 @@ pub fn render(
         });
     let mut menu =
         theme::bordered(card, theme::c().surface, theme::c().border, 5.0, 1.0).event_policy(policy);
+    menu = menu_rows(menu, card, items, hovered, &commands, &focus, policy);
+    overlay.child(menu)
+}
+
+/// One row per command: its label, its shortcut, and a click that runs it.
+fn menu_rows(
+    mut menu: Element,
+    card: UiRect,
+    items: Vec<Item>,
+    hovered: Option<usize>,
+    commands: &Commands,
+    focus: &UiFocusHandle,
+    policy: EventPolicy,
+) -> Element {
+    let (x, y, width) = (card.left, card.top, card.width());
     for (
         i,
         Item {
@@ -119,5 +134,5 @@ pub fn render(
         ));
         menu = menu.child(row);
     }
-    overlay.child(menu)
+    menu
 }

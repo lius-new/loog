@@ -204,6 +204,54 @@ impl Workspace {
             .collect()
     }
 
+    /// An image or preview is read again only when its file changed.
+    fn reconcile_media(&mut self, id: FileId) -> ReconcileResult {
+        let document = &self.core.documents[&id];
+        let path = document
+            .meta
+            .local_path()
+            .expect("local document checked above")
+            .to_path_buf();
+        let unchanged = std::fs::metadata(&path).is_ok_and(|metadata| {
+            metadata.len() == document.disk_state.size
+                && metadata.modified().ok() == document.disk_state.modified_time
+        });
+        if unchanged && document.open_error.is_none() {
+            return ReconcileResult::Unchanged(path);
+        }
+        if document.preview.is_some() {
+            let document = self.core.documents.get_mut(&id).unwrap();
+            document.missing_on_disk = !path.exists();
+            document.open_error =
+                Some("The file changed on disk. Open it again to refresh the preview.".into());
+            return if document.missing_on_disk {
+                ReconcileResult::Missing(path)
+            } else {
+                ReconcileResult::Reloaded(path)
+            };
+        }
+        let loaded = crate::infrastructure::image_filesystem::load(&path);
+        let document = self.core.documents.get_mut(&id).unwrap();
+        match loaded {
+            Ok((image, disk)) => {
+                document.image = Some(std::sync::Arc::new(image));
+                document.disk_state = disk;
+                document.open_error = None;
+                document.missing_on_disk = false;
+                ReconcileResult::Reloaded(path)
+            }
+            Err(error) => {
+                document.missing_on_disk = !path.exists();
+                document.open_error = Some(format!("Could not open {}: {error}", path.display()));
+                if document.missing_on_disk {
+                    ReconcileResult::Missing(path)
+                } else {
+                    ReconcileResult::Reloaded(path)
+                }
+            }
+        }
+    }
+
     pub fn reconcile_document(&mut self, id: FileId) -> ReconcileResult {
         if let Some(document) = self.core.documents.get(&id)
             && document.meta.local_path().is_none()
@@ -247,51 +295,7 @@ impl Workspace {
             .get(&id)
             .is_some_and(|d| d.image.is_some() || d.preview.is_some())
         {
-            let document = &self.core.documents[&id];
-            let path = document
-                .meta
-                .local_path()
-                .expect("local document checked above")
-                .to_path_buf();
-            let unchanged = std::fs::metadata(&path).is_ok_and(|metadata| {
-                metadata.len() == document.disk_state.size
-                    && metadata.modified().ok() == document.disk_state.modified_time
-            });
-            if unchanged && document.open_error.is_none() {
-                return ReconcileResult::Unchanged(path);
-            }
-            if document.preview.is_some() {
-                let document = self.core.documents.get_mut(&id).unwrap();
-                document.missing_on_disk = !path.exists();
-                document.open_error =
-                    Some("The file changed on disk. Open it again to refresh the preview.".into());
-                return if document.missing_on_disk {
-                    ReconcileResult::Missing(path)
-                } else {
-                    ReconcileResult::Reloaded(path)
-                };
-            }
-            let loaded = crate::infrastructure::image_filesystem::load(&path);
-            let document = self.core.documents.get_mut(&id).unwrap();
-            return match loaded {
-                Ok((image, disk)) => {
-                    document.image = Some(std::sync::Arc::new(image));
-                    document.disk_state = disk;
-                    document.open_error = None;
-                    document.missing_on_disk = false;
-                    ReconcileResult::Reloaded(path)
-                }
-                Err(error) => {
-                    document.missing_on_disk = !path.exists();
-                    document.open_error =
-                        Some(format!("Could not open {}: {error}", path.display()));
-                    if document.missing_on_disk {
-                        ReconcileResult::Missing(path)
-                    } else {
-                        ReconcileResult::Reloaded(path)
-                    }
-                }
-            };
+            return self.reconcile_media(id);
         }
         let observation = self
             .core

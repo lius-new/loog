@@ -127,35 +127,7 @@ pub fn sync(app: &mut AppState) {
         if state.available.get(id).is_some_and(|a| a.stamp == stamp) {
             return false;
         }
-        if kept.stamp == stamp {
-            return true;
-        }
-        if stamp.incarnation != kept.stamp.incarnation
-            || stamp.language_generation != kept.stamp.language_generation
-            || !supported(&doc.buffer)
-        {
-            return false;
-        }
-        let Some(revisions) = doc
-            .buffer
-            .revisions_since(kept.stamp.version, kept.stamp.snapshot_identity)
-        else {
-            return false;
-        };
-        let moved: Vec<Range<usize>> = kept
-            .ranges
-            .iter()
-            .filter_map(|range| {
-                let mut range = range.clone();
-                for revision in &revisions {
-                    range = revision.map(range.start, true)..revision.map(range.end, false);
-                }
-                (range.start < range.end && range.end <= doc.buffer.len()).then_some(range)
-            })
-            .collect();
-        kept.ranges = moved.into();
-        kept.stamp = stamp;
-        true
+        move_retained(kept, doc, stamp)
     });
     state.available.retain(|id, a| {
         documents
@@ -181,49 +153,89 @@ pub fn sync(app: &mut AppState) {
             return false;
         };
         let id = views[view].document().unwrap();
-        let stamp = doc.stamp(id);
-        if stamp == folded.stamp {
-            return true;
-        }
-        if stamp.incarnation != folded.stamp.incarnation
-            || stamp.language_generation != folded.stamp.language_generation
-            || !supported(&doc.buffer)
-        {
-            return false;
-        }
-        if stamp.version != folded.stamp.version {
-            let Some(revisions) = doc
-                .buffer
-                .revisions_since(folded.stamp.version, folded.stamp.snapshot_identity)
-            else {
-                return false;
-            };
-            let mut mapped = BTreeMap::new();
-            for (&start, &end) in &folded.ranges {
-                let mut range = start..end;
-                let mut valid = true;
-                for revision in &revisions {
-                    if revision.edits.iter().any(|e| {
-                        if e.old.is_empty() {
-                            range.contains(&e.old.start)
-                        } else {
-                            e.old.start < range.end && e.old.end > range.start
-                        }
-                    }) {
-                        valid = false;
-                        break;
-                    }
-                    range = revision.map(range.start, true)..revision.map(range.end, false);
-                }
-                if valid && range.start < range.end && range.end <= doc.buffer.len() {
-                    mapped.insert(range.start, range.end);
-                }
-            }
-            folded.ranges = mapped;
-        }
-        folded.stamp = stamp;
-        true
+        move_folded(folded, doc, doc.stamp(id))
     });
+}
+
+type Document = crate::domain::workspace::OpenDocument;
+
+/// Carries a stale answer along with the edits made since; false when it cannot.
+fn move_retained(kept: &mut Available, doc: &Document, stamp: DocumentStamp) -> bool {
+    if kept.stamp == stamp {
+        return true;
+    }
+    if stamp.incarnation != kept.stamp.incarnation
+        || stamp.language_generation != kept.stamp.language_generation
+        || !supported(&doc.buffer)
+    {
+        return false;
+    }
+    let Some(revisions) = doc
+        .buffer
+        .revisions_since(kept.stamp.version, kept.stamp.snapshot_identity)
+    else {
+        return false;
+    };
+    let moved: Vec<Range<usize>> = kept
+        .ranges
+        .iter()
+        .filter_map(|range| {
+            let mut range = range.clone();
+            for revision in &revisions {
+                range = revision.map(range.start, true)..revision.map(range.end, false);
+            }
+            (range.start < range.end && range.end <= doc.buffer.len()).then_some(range)
+        })
+        .collect();
+    kept.ranges = moved.into();
+    kept.stamp = stamp;
+    true
+}
+
+/// Carries a view's folds along with the edits made since; a fold an edit
+/// touched is dropped. False when none of them can be kept.
+fn move_folded(folded: &mut Collapsed, doc: &Document, stamp: DocumentStamp) -> bool {
+    if stamp == folded.stamp {
+        return true;
+    }
+    if stamp.incarnation != folded.stamp.incarnation
+        || stamp.language_generation != folded.stamp.language_generation
+        || !supported(&doc.buffer)
+    {
+        return false;
+    }
+    if stamp.version != folded.stamp.version {
+        let Some(revisions) = doc
+            .buffer
+            .revisions_since(folded.stamp.version, folded.stamp.snapshot_identity)
+        else {
+            return false;
+        };
+        let mut mapped = BTreeMap::new();
+        for (&start, &end) in &folded.ranges {
+            let mut range = start..end;
+            let mut valid = true;
+            for revision in &revisions {
+                if revision.edits.iter().any(|e| {
+                    if e.old.is_empty() {
+                        range.contains(&e.old.start)
+                    } else {
+                        e.old.start < range.end && e.old.end > range.start
+                    }
+                }) {
+                    valid = false;
+                    break;
+                }
+                range = revision.map(range.start, true)..revision.map(range.end, false);
+            }
+            if valid && range.start < range.end && range.end <= doc.buffer.len() {
+                mapped.insert(range.start, range.end);
+            }
+        }
+        folded.ranges = mapped;
+    }
+    folded.stamp = stamp;
+    true
 }
 pub fn collapsed(app: &AppState, view: ViewId) -> Vec<Range<usize>> {
     let Some(doc) = app

@@ -8,7 +8,10 @@
 //! With no active file there is no cursor position or language to report, so
 //! only the universal editor settings (indent mode, encoding) remain.
 
-use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics};
+use lgui::core::{
+    Axis, CursorIcon, Dimension, DockSide, EdgeInsets, EventPolicy, FlexItem, FlexLayout, Justify,
+    LayoutSpec, Overflow, Point, Position, SemanticRole, Semantics, SizeConstraints,
+};
 use lgui::prelude::{Element, TextStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::language_services_menu::State as ServiceState;
@@ -107,10 +110,6 @@ pub fn render(rect: UiRect, state: StatusBinding) -> Element {
 pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>) -> Element {
     let s = state.frame();
     let items = status_items(&s);
-    use lgui::core::{
-        Axis, Dimension, DockSide, EdgeInsets, FlexItem, FlexLayout, Justify, LayoutSpec, Overflow,
-        Point, Position, SizeConstraints,
-    };
     let height = rect.height().max(0.0);
     let row = |width| UiRect::new(0.0, 0.0, width, height);
     let vim_width = s.vim.as_ref().map_or(0.0, |(mode, status)| {
@@ -137,45 +136,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
         - problems_width
         - if problems_width > 0.0 { GAP } else { 0.0 })
     .max(0.0);
-    let mut settings = lgui::core::group(row(items.total()))
-        .layout(LayoutSpec::Flex(FlexLayout {
-            gap: GAP,
-            ..Default::default()
-        }))
-        .size_constraints(
-            SizeConstraints::new(Dimension::Content, Dimension::Points(height))
-                .max_size(lgui::core::Size::new(available, height)),
-        )
-        .overflow(Overflow::Clip)
-        .dock(DockSide::Right)
-        .public_id("statusbar.right");
-    // The first item is wrapped, so a widget can be placed before the first item of the right
-    // side whatever that item is. An empty side gets an empty anchor.
-    let start = |index: usize, width: f32, element: lgui::prelude::Element| {
-        if index != 0 {
-            return element;
-        }
-        lgui::core::group(row(width))
-            .public_id("statusbar.start")
-            // What is placed beside the first item keeps the bar's own gap.
-            .layout(LayoutSpec::Flex(FlexLayout {
-                gap: GAP,
-                ..Default::default()
-            }))
-            .size_constraints(SizeConstraints::new(
-                Dimension::Content,
-                Dimension::Points(height),
-            ))
-            .child(element)
-    };
-    if items.items.is_empty() {
-        // Keep the placement target without consuming a flex gap next to a contribution.
-        settings = settings.child(
-            lgui::core::group(row(0.0))
-                .public_id("statusbar.start")
-                .position(Position::Absolute(Point::default())),
-        );
-    }
+    let mut settings = settings_group(&items, height, available, &row);
     for index in 0..items.items.len() {
         let width = items.width_of(index);
         let (label, style) = items.items[index].clone();
@@ -186,6 +147,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
                 start(
                     index,
                     width,
+                    height,
                     service_entry(height, width, label, style, service, state.clone()),
                 )
                 .flex_item(FlexItem {
@@ -195,112 +157,14 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
             );
             continue;
         }
-        let mut slot =
-            lgui::core::group(row(width)).child(text(row(width + TEXT_MARGIN), label, style));
-        if items.cursor == Some(index) {
-            slot = slot.public_id("statusbar.cursor-position");
-        }
-        let command = if items.encoding == Some(index) {
-            Some((
-                "statusbar.encoding",
-                "Change file encoding",
-                StatusCommand::Encoding,
-            ))
-        } else if items.badge == Some(index) {
-            Some((
-                "statusbar.highlighting",
-                "Highlighting",
-                StatusCommand::HighlightMenu,
-            ))
-        } else if items.ending == Some(index) {
-            Some((
-                "statusbar.line-ending",
-                "Change line ending",
-                StatusCommand::LineEnding,
-            ))
-        } else if items.indent == Some(index) {
-            Some((
-                "statusbar.indentation",
-                "Change indentation",
-                StatusCommand::Indent,
-            ))
-        } else {
-            None
-        };
-        if let Some((id, name, command)) = command {
-            use lgui::core::{
-                InteractionRole, NodeDescription, NodeProperties, SemanticAction, UiEventPayload,
-                UiNodeKind,
-            };
-            let (label, style) = items.items[index].clone();
-            let mut properties = NodeProperties::new(UiNodeKind::Group, row(width));
-            properties.public_id = Some(id.into());
-            properties.interaction = InteractionRole::Button;
-            properties.semantics = Some(
-                Semantics::new(SemanticRole::Button)
-                    .name(name)
-                    .value(label.clone())
-                    .action(SemanticAction::Click),
-            );
-            let mut label_properties =
-                NodeProperties::new(UiNodeKind::Text, row(width + TEXT_MARGIN));
-            label_properties.text = Some(label);
-            label_properties.text_style = Some(style);
-            let description = NodeDescription::new("item", properties)
-                .child(NodeDescription::new("label", label_properties));
-            let state = state.clone();
-            slot = lgui::core::described_with_events(
-                row(width),
-                format!("statusbar.item.{index}"),
-                vec![description],
-                Some(std::sync::Arc::new(move |event| {
-                    if event.node.as_ref() == id && matches!(event.payload, UiEventPayload::Click) {
-                        state.run(command.clone());
-                    }
-                })),
-            )
-            .cursor(lgui::core::CursorIcon::Pointer);
-        }
-        settings = settings.child(start(index, width, slot).flex_item(FlexItem {
+        let slot = item_slot(&items, index, width, label, style, &state, &row);
+        settings = settings.child(start(index, width, height, slot).flex_item(FlexItem {
             shrink: 0.0,
             ..Default::default()
         }));
     }
-    let mut vim_nodes = Vec::new();
-    if let Some((mode, status)) = s.vim {
-        for (index, (label, style)) in vim_status_items(mode, status).into_iter().enumerate() {
-            let width = measure(&label, style.weight) + TEXT_MARGIN;
-            let mut properties =
-                lgui::core::NodeProperties::new(lgui::core::UiNodeKind::Text, row(width));
-            properties.text = Some(label);
-            properties.text_style = Some(style);
-            vim_nodes.push(lgui::core::NodeDescription::new(
-                format!("item.{index}"),
-                properties,
-            ));
-        }
-    }
-    let mut problem_group = lgui::core::group(row(problems_width))
-        .public_id("statusbar.problems")
-        .layout(LayoutSpec::Flex(FlexLayout {
-            gap: GAP,
-            ..Default::default()
-        }))
-        .size_constraints(SizeConstraints::new(
-            Dimension::Content,
-            Dimension::Points(height),
-        ))
-        .dock(DockSide::Left);
-    for (name, key, count, icon, color) in problems.into_iter().flatten() {
-        problem_group = problem_group.child(
-            problem_entry(height, name, key, count, icon, color, state.clone()).flex_item(
-                FlexItem {
-                    shrink: 0.0,
-                    ..Default::default()
-                },
-            ),
-        );
-    }
+    let vim_nodes = vim_nodes(s.vim, &row);
+    let problem_group = problem_group(height, problems_width, problems, &state, &row);
     let vim = lgui::core::described(row(0.0), "statusbar.vim", vim_nodes)
         .layout(LayoutSpec::Flex(FlexLayout {
             gap: GAP,
@@ -311,35 +175,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
             Dimension::Points(height),
         ))
         .dock(DockSide::Left);
-    // COMPAT(legacy-ui-mount): Render existing extensions using statusbar.extensions.
-    // New extensions place their roots through the generic layer and public targets.
-    // Remove this mount and its Legacy filter when legacy mount support ends;
-    // no removal version has been scheduled.
-    let mount = lgui::core::group(row(0.0))
-        .public_id("statusbar.extensions")
-        .layout(LayoutSpec::Flex(FlexLayout {
-            axis: Axis::Horizontal,
-            justify: Justify::End,
-            ..Default::default()
-        }))
-        .dock(DockSide::Fill)
-        .overflow(Overflow::Clip)
-        .children(
-            s.extension_widgets
-                .into_iter()
-                .filter(|node| {
-                    node.attachment == crate::features::extensions::ui::Attachment::Legacy
-                })
-                .map(|node| {
-                    let state = state.clone();
-                    crate::ui::extension_widgets::render(
-                        node,
-                        std::sync::Arc::new(move |origin, payload| {
-                            state.run(StatusCommand::ExtensionWidget { origin, payload })
-                        }),
-                    )
-                }),
-        );
+    let mount = extension_mount(s.extension_widgets, &state, &row);
     panel(rect, VisualStyle::filled(theme::c().sidebar))
         .key("statusbar")
         .public_id("statusbar")
@@ -364,6 +200,247 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
         .child(crate::ui::components::divider::top(rect))
 }
 
+/// The right side's container, holding the start anchor when it has no items.
+fn settings_group(
+    items: &Items,
+    height: f32,
+    available: f32,
+    row: &dyn Fn(f32) -> UiRect,
+) -> Element {
+    let mut settings = lgui::core::group(row(items.total()))
+        .layout(LayoutSpec::Flex(FlexLayout {
+            gap: GAP,
+            ..Default::default()
+        }))
+        .size_constraints(
+            SizeConstraints::new(Dimension::Content, Dimension::Points(height))
+                .max_size(lgui::core::Size::new(available, height)),
+        )
+        .overflow(Overflow::Clip)
+        .dock(DockSide::Right)
+        .public_id("statusbar.right");
+    if items.items.is_empty() {
+        // Keep the placement target without consuming a flex gap next to a contribution.
+        settings = settings.child(
+            lgui::core::group(row(0.0))
+                .public_id("statusbar.start")
+                .position(Position::Absolute(Point::default())),
+        );
+    }
+    settings
+}
+
+/// The first item is wrapped, so a widget can be placed before the first item of the right
+/// side whatever that item is. An empty side gets an empty anchor.
+fn start(index: usize, width: f32, height: f32, element: Element) -> Element {
+    if index != 0 {
+        return element;
+    }
+    lgui::core::group(UiRect::new(0.0, 0.0, width, height))
+        .public_id("statusbar.start")
+        // What is placed beside the first item keeps the bar's own gap.
+        .layout(LayoutSpec::Flex(FlexLayout {
+            gap: GAP,
+            ..Default::default()
+        }))
+        .size_constraints(SizeConstraints::new(
+            Dimension::Content,
+            Dimension::Points(height),
+        ))
+        .child(element)
+}
+
+/// One right-side item: its text, as a button when it has a command.
+fn item_slot(
+    items: &Items,
+    index: usize,
+    width: f32,
+    label: String,
+    style: TextStyle,
+    state: &StatusBinding,
+    row: &dyn Fn(f32) -> UiRect,
+) -> Element {
+    let mut slot =
+        lgui::core::group(row(width)).child(text(row(width + TEXT_MARGIN), label, style));
+    if items.cursor == Some(index) {
+        slot = slot.public_id("statusbar.cursor-position");
+    }
+    let command = if items.encoding == Some(index) {
+        Some((
+            "statusbar.encoding",
+            "Change file encoding",
+            StatusCommand::Encoding,
+        ))
+    } else if items.badge == Some(index) {
+        Some((
+            "statusbar.highlighting",
+            "Highlighting",
+            StatusCommand::HighlightMenu,
+        ))
+    } else if items.ending == Some(index) {
+        Some((
+            "statusbar.line-ending",
+            "Change line ending",
+            StatusCommand::LineEnding,
+        ))
+    } else if items.indent == Some(index) {
+        Some((
+            "statusbar.indentation",
+            "Change indentation",
+            StatusCommand::Indent,
+        ))
+    } else {
+        None
+    };
+    if let Some((id, name, command)) = command {
+        use lgui::core::{
+            InteractionRole, NodeDescription, NodeProperties, SemanticAction, UiEventPayload,
+            UiNodeKind,
+        };
+        let (label, style) = items.items[index].clone();
+        let mut properties = NodeProperties::new(UiNodeKind::Group, row(width));
+        properties.public_id = Some(id.into());
+        properties.interaction = InteractionRole::Button;
+        properties.semantics = Some(
+            Semantics::new(SemanticRole::Button)
+                .name(name)
+                .value(label.clone())
+                .action(SemanticAction::Click),
+        );
+        let mut label_properties = NodeProperties::new(UiNodeKind::Text, row(width + TEXT_MARGIN));
+        label_properties.text = Some(label);
+        label_properties.text_style = Some(style);
+        let description = NodeDescription::new("item", properties)
+            .child(NodeDescription::new("label", label_properties));
+        let state = state.clone();
+        slot = lgui::core::described_with_events(
+            row(width),
+            format!("statusbar.item.{index}"),
+            vec![description],
+            Some(std::sync::Arc::new(move |event| {
+                if event.node.as_ref() == id && matches!(event.payload, UiEventPayload::Click) {
+                    state.run(command.clone());
+                }
+            })),
+        )
+        .cursor(lgui::core::CursorIcon::Pointer);
+    }
+    slot
+}
+
+/// The Vim mode and pending keys as described text nodes.
+fn vim_nodes(
+    vim: Option<(loog_editor_core::vim::Mode, loog_editor_core::vim::Status)>,
+    row: &dyn Fn(f32) -> UiRect,
+) -> Vec<lgui::core::NodeDescription> {
+    let mut vim_nodes = Vec::new();
+    if let Some((mode, status)) = vim {
+        for (index, (label, style)) in vim_status_items(mode, status).into_iter().enumerate() {
+            let width = measure(&label, style.weight) + TEXT_MARGIN;
+            let mut properties =
+                lgui::core::NodeProperties::new(lgui::core::UiNodeKind::Text, row(width));
+            properties.text = Some(label);
+            properties.text_style = Some(style);
+            vim_nodes.push(lgui::core::NodeDescription::new(
+                format!("item.{index}"),
+                properties,
+            ));
+        }
+    }
+    vim_nodes
+}
+
+/// The problem counters on the left.
+fn problem_group(
+    height: f32,
+    width: f32,
+    problems: Option<
+        [(
+            &'static str,
+            &'static str,
+            usize,
+            &'static str,
+            lgui::prelude::Color,
+        ); 3],
+    >,
+    state: &StatusBinding,
+    row: &dyn Fn(f32) -> UiRect,
+) -> Element {
+    let mut problem_group = lgui::core::group(row(width))
+        .public_id("statusbar.problems")
+        .layout(LayoutSpec::Flex(FlexLayout {
+            gap: GAP,
+            ..Default::default()
+        }))
+        .size_constraints(SizeConstraints::new(
+            Dimension::Content,
+            Dimension::Points(height),
+        ))
+        .dock(DockSide::Left);
+    for (name, key, count, icon, color) in problems.into_iter().flatten() {
+        problem_group = problem_group.child(
+            problem_entry(height, name, key, count, icon, color, state.clone()).flex_item(
+                FlexItem {
+                    shrink: 0.0,
+                    ..Default::default()
+                },
+            ),
+        );
+    }
+    problem_group
+}
+
+/// The legacy extension mount.
+fn extension_mount(
+    widgets: Vec<std::sync::Arc<crate::features::extensions::ui::Node>>,
+    state: &StatusBinding,
+    row: &dyn Fn(f32) -> UiRect,
+) -> Element {
+    // COMPAT(legacy-ui-mount): Render existing extensions using statusbar.extensions.
+    // New extensions place their roots through the generic layer and public targets.
+    // Remove this mount and its Legacy filter when legacy mount support ends;
+    // no removal version has been scheduled.
+    let mount = lgui::core::group(row(0.0))
+        .public_id("statusbar.extensions")
+        .layout(LayoutSpec::Flex(FlexLayout {
+            axis: Axis::Horizontal,
+            justify: Justify::End,
+            ..Default::default()
+        }))
+        .dock(DockSide::Fill)
+        .overflow(Overflow::Clip)
+        .children(
+            widgets
+                .into_iter()
+                .filter(|node| {
+                    node.attachment == crate::features::extensions::ui::Attachment::Legacy
+                })
+                .map(|node| {
+                    let state = state.clone();
+                    crate::ui::extension_widgets::render(
+                        node,
+                        std::sync::Arc::new(move |origin, payload| {
+                            state.run(StatusCommand::ExtensionWidget { origin, payload })
+                        }),
+                    )
+                }),
+        );
+    mount
+}
+
+/// The words' look for each state of the language services.
+fn service_style(state: ServiceState) -> TextStyle {
+    let palette = theme::c();
+    match state {
+        ServiceState::Failed => theme::mono_bold(palette.error, theme::SMALL),
+        ServiceState::Starting | ServiceState::Working => {
+            theme::mono(palette.text_muted, theme::SMALL)
+        }
+        ServiceState::Ready => theme::mono(palette.text_dim, theme::SMALL),
+        ServiceState::Idle | ServiceState::Stopped => theme::mono(palette.text_faint, theme::SMALL),
+    }
+}
+
 fn status_items(s: &StatusFrame) -> Items {
     let mut items = Vec::new();
     let mut cursor = None;
@@ -375,17 +452,7 @@ fn status_items(s: &StatusFrame) -> Items {
     // The first item: how the language services do for this file, in words every
     // service shares.
     if let Some(state) = s.language_services {
-        let palette = theme::c();
-        let style = match state {
-            ServiceState::Failed => theme::mono_bold(palette.error, theme::SMALL),
-            ServiceState::Starting | ServiceState::Working => {
-                theme::mono(palette.text_muted, theme::SMALL)
-            }
-            ServiceState::Ready => theme::mono(palette.text_dim, theme::SMALL),
-            ServiceState::Idle | ServiceState::Stopped => {
-                theme::mono(palette.text_faint, theme::SMALL)
-            }
-        };
+        let style = service_style(state);
         service = Some((items.len(), state));
         items.push((format!("Language Services: {}", state.label()), style));
     }

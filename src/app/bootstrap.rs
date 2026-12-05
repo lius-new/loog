@@ -49,10 +49,18 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn svg_icons() -> SvgIconRegistry {
     let rings = SvgIconRegistry::new();
-    file_icons::register(
-        // Codicons are drawn on a 16px grid; render them at theme::ICON_SIZE
-        // so their 1px strokes land on whole pixels.
-        rings
+    let rings = base_icons(rings);
+    let rings = terminal_icons(rings);
+    let rings = chrome_icons(rings);
+    let rings = symbol_icons(rings);
+    let rings = git_icons(rings);
+    file_icons::register(window_icons(rings))
+}
+
+fn base_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    // Codicons are drawn on a 16px grid; render them at theme::ICON_SIZE
+    // so their 1px strokes land on whole pixels.
+    rings
             .with_icon(
                 ui::components::loading_indicator::ICON_KEY,
                 ui::components::loading_indicator::SVG,
@@ -89,6 +97,10 @@ pub(crate) fn svg_icons() -> SvgIconRegistry {
             .with_icon("terminal-stop", icondata::VsDebugStop)
             .with_icon("terminal-split", icondata::VsSplitHorizontal)
             .with_icon("terminal-more", icondata::VsEllipsis)
+}
+
+fn terminal_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    rings
             // Four bare corners pointing out (maximize) or in (restore), with no
             // inner frame, as in the design.
             .with_icon("terminal-maximize", r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>"#)
@@ -101,109 +113,124 @@ pub(crate) fn svg_icons() -> SvgIconRegistry {
             .with_icon("chevron-up", icondata::VsChevronUp)
             .with_icon("chevron-left", icondata::VsChevronLeft)
             .with_icon("chevron-right", icondata::VsChevronRight)
-            .with_icon("explorer", icondata::VsLayers)
-            .with_icon("settings", icondata::VsSettingsGear)
-            .with_icon("close", icondata::VsClose)
-            .with_icon("extensions", icondata::VsExtensions)
-            .with_icon("extension-code", icondata::VsCode)
-            .with_icon("extension-theme", icondata::VsSymbolColor)
-            .with_icon("extension-snippet", icondata::VsSymbolSnippet)
-            .with_icon("extension-note", icondata::VsNote)
-            .with_icon("extension-tools", icondata::VsTools)
-            .with_icon("warning", icondata::VsWarning)
-            .with_icon("lock", icondata::VsLock)
-            .with_icon(ui::welcome::LOGO_HOOK_ICON, ui::welcome::LOGO_HOOK_SVG)
-            .with_icon(ui::welcome::LOGO_WAVE_ICON, ui::welcome::LOGO_WAVE_SVG)
-            .with_icon("open-file", icondata::VsFile)
-            .with_icon("folder-opened", icondata::VsFolderOpened)
-            .with_icon("folder-add", icondata::VsNewFolder)
-            .with_icon("menu-keyboard", icondata::VsRecordKeys)
-            .with_icon("menu-command", icondata::VsTerminalCmd)
-            // Codicon's `remove` spans 14 of 16 px and reads wider than
-            // `plus` beside it; this one matches the plus visually.
-            .with_icon("minus", include_str!("../../assets/icons/minus.svg"))
-            .with_icon("source-control", icondata::VsSourceControl)
-            .with_icon("arrow-up", icondata::VsArrowUp)
-            .with_icon("arrow-down", icondata::VsArrowDown)
-            .with_icon("cloud", icondata::VsCloud)
-            .with_icon("cloud-upload", icondata::VsCloudUpload)
-            .with_icon("cloud-download", icondata::VsCloudDownload)
-            .with_icon("info", icondata::VsInfo)
-            .with_icon("refresh", icondata::VsRefresh)
-            .with_icon("sync", icondata::VsSync)
-            .with_icon("search", icondata::VsSearch)
-            .with_icon("expand-all", icondata::VsExpandAll)
-            .with_icon("sort", icondata::VsSortPrecedence)
-            .with_icon("symbol-class", icondata::VsSymbolClass)
-            .with_icon("symbol-method", icondata::VsSymbolMethod)
-            .with_icon("symbol-field", icondata::VsSymbolField)
-            .with_icon("symbol-interface", icondata::VsSymbolInterface)
-            .with_icon("symbol-enum", icondata::VsSymbolEnum)
-            .with_icon("symbol-enum-member", icondata::VsSymbolEnumMember)
-            .with_icon("symbol-variable", icondata::VsSymbolVariable)
-            .with_icon("symbol-constant", icondata::VsSymbolConstant)
-            .with_icon("symbol-namespace", icondata::VsSymbolNamespace)
-            .with_icon("symbol-property", icondata::VsSymbolProperty)
-            .with_icon("symbol-struct", icondata::VsSymbolStructure)
-            .with_icon("symbol-event", icondata::VsSymbolEvent)
-            .with_icon("symbol-operator", icondata::VsSymbolOperator)
-            .with_icon("symbol-parameter", icondata::VsSymbolParameter)
-            .with_icon("symbol-string", icondata::VsSymbolString)
-            .with_icon("symbol-number", icondata::VsSymbolNumeric)
-            .with_icon("symbol-boolean", icondata::VsSymbolBoolean)
-            .with_icon("symbol-array", icondata::VsSymbolArray)
-            .with_icon("symbol-key", icondata::VsSymbolKey)
-            .with_icon("symbol-file", icondata::VsSymbolFile)
-            .with_icon("symbol-misc", icondata::VsSymbolMisc)
-            .with_icon("symbol-heading", icondata::VsSymbolKeyword)
-            .with_icon("search-case", icondata::VsCaseSensitive)
-            .with_icon("search-word", icondata::VsWholeWord)
-            .with_icon("search-regex", icondata::VsRegex)
-            .with_icon("search-stop", icondata::VsDebugStop)
-            .with_icon("search-clear", icondata::VsClearAll)
-            .with_icon("search-collapse", icondata::VsCollapseAll)
-            .with_icon("discard", icondata::VsDiscard)
-            .with_icon("go-to-file", icondata::VsGoToFile)
-            .with_icon("arrow-left", icondata::VsArrowLeft)
-            .with_icon("arrow-right", icondata::VsArrowRight)
-            .with_icon("git-stash", icondata::VsGitStash)
-            .with_icon("git-stash-apply", icondata::VsGitStashApply)
-            .with_icon("git-stash-pop", icondata::VsGitStashPop)
-            .with_icon("trash", icondata::VsTrash)
-            .with_icon("list-tree", icondata::VsListTree)
-            .with_icon("list-flat", icondata::VsListFlat)
-            .with_icon("worktree-open", icondata::VsFolderOpened)
-            .with_icon("repo", icondata::VsRepo)
-            .with_icon("git-commit", icondata::VsGitCommit)
-            .with_icon("git-ref-current", icondata::VsTarget)
-            .with_icon("git-ref-tag", icondata::VsTag)
-            .with_icon("diff", icondata::LuArrowLeftRight)
-            .with_icon("diff-link", icondata::LuLink2)
-            .with_icon("diff-link-off", icondata::LuLink2Off)
-            // No Codicon equivalent yet.
-            .with_icon("git-branch", icondata::LuGitBranch)
-            .with_icon("command", icondata::LuCommand)
-            .with_icon("update-available", icondata::VsArrowCircleDown)
-            .with_icon("update-restart", icondata::VsDebugRestart)
-            .with_icon("workspace-untrusted", icondata::VsWorkspaceUntrusted)
-            // Filled caption silhouettes avoid fragile subpixel SVG strokes.
-            .with_icon(
-                "window-minimize",
-                include_str!("../../assets/icons/window-minimize.svg"),
-            )
-            .with_icon(
-                "window-maximize",
-                include_str!("../../assets/icons/window-maximize.svg"),
-            )
-            .with_icon(
-                "window-restore",
-                include_str!("../../assets/icons/window-restore.svg"),
-            )
-            .with_icon(
-                "window-close",
-                include_str!("../../assets/icons/window-close.svg"),
-            ),
-    )
+}
+
+fn chrome_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    rings
+        .with_icon("explorer", icondata::VsLayers)
+        .with_icon("settings", icondata::VsSettingsGear)
+        .with_icon("close", icondata::VsClose)
+        .with_icon("extensions", icondata::VsExtensions)
+        .with_icon("extension-code", icondata::VsCode)
+        .with_icon("extension-theme", icondata::VsSymbolColor)
+        .with_icon("extension-snippet", icondata::VsSymbolSnippet)
+        .with_icon("extension-note", icondata::VsNote)
+        .with_icon("extension-tools", icondata::VsTools)
+        .with_icon("warning", icondata::VsWarning)
+        .with_icon("lock", icondata::VsLock)
+        .with_icon(ui::welcome::LOGO_HOOK_ICON, ui::welcome::LOGO_HOOK_SVG)
+        .with_icon(ui::welcome::LOGO_WAVE_ICON, ui::welcome::LOGO_WAVE_SVG)
+        .with_icon("open-file", icondata::VsFile)
+        .with_icon("folder-opened", icondata::VsFolderOpened)
+        .with_icon("folder-add", icondata::VsNewFolder)
+        .with_icon("menu-keyboard", icondata::VsRecordKeys)
+        .with_icon("menu-command", icondata::VsTerminalCmd)
+}
+
+fn symbol_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    rings
+        // Codicon's `remove` spans 14 of 16 px and reads wider than
+        // `plus` beside it; this one matches the plus visually.
+        .with_icon("minus", include_str!("../../assets/icons/minus.svg"))
+        .with_icon("source-control", icondata::VsSourceControl)
+        .with_icon("arrow-up", icondata::VsArrowUp)
+        .with_icon("arrow-down", icondata::VsArrowDown)
+        .with_icon("cloud", icondata::VsCloud)
+        .with_icon("cloud-upload", icondata::VsCloudUpload)
+        .with_icon("cloud-download", icondata::VsCloudDownload)
+        .with_icon("info", icondata::VsInfo)
+        .with_icon("refresh", icondata::VsRefresh)
+        .with_icon("sync", icondata::VsSync)
+        .with_icon("search", icondata::VsSearch)
+        .with_icon("expand-all", icondata::VsExpandAll)
+        .with_icon("sort", icondata::VsSortPrecedence)
+        .with_icon("symbol-class", icondata::VsSymbolClass)
+        .with_icon("symbol-method", icondata::VsSymbolMethod)
+        .with_icon("symbol-field", icondata::VsSymbolField)
+        .with_icon("symbol-interface", icondata::VsSymbolInterface)
+        .with_icon("symbol-enum", icondata::VsSymbolEnum)
+        .with_icon("symbol-enum-member", icondata::VsSymbolEnumMember)
+        .with_icon("symbol-variable", icondata::VsSymbolVariable)
+        .with_icon("symbol-constant", icondata::VsSymbolConstant)
+        .with_icon("symbol-namespace", icondata::VsSymbolNamespace)
+        .with_icon("symbol-property", icondata::VsSymbolProperty)
+        .with_icon("symbol-struct", icondata::VsSymbolStructure)
+        .with_icon("symbol-event", icondata::VsSymbolEvent)
+        .with_icon("symbol-operator", icondata::VsSymbolOperator)
+        .with_icon("symbol-parameter", icondata::VsSymbolParameter)
+        .with_icon("symbol-string", icondata::VsSymbolString)
+        .with_icon("symbol-number", icondata::VsSymbolNumeric)
+        .with_icon("symbol-boolean", icondata::VsSymbolBoolean)
+        .with_icon("symbol-array", icondata::VsSymbolArray)
+        .with_icon("symbol-key", icondata::VsSymbolKey)
+        .with_icon("symbol-file", icondata::VsSymbolFile)
+        .with_icon("symbol-misc", icondata::VsSymbolMisc)
+        .with_icon("symbol-heading", icondata::VsSymbolKeyword)
+}
+
+fn git_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    rings
+        .with_icon("search-case", icondata::VsCaseSensitive)
+        .with_icon("search-word", icondata::VsWholeWord)
+        .with_icon("search-regex", icondata::VsRegex)
+        .with_icon("search-stop", icondata::VsDebugStop)
+        .with_icon("search-clear", icondata::VsClearAll)
+        .with_icon("search-collapse", icondata::VsCollapseAll)
+        .with_icon("discard", icondata::VsDiscard)
+        .with_icon("go-to-file", icondata::VsGoToFile)
+        .with_icon("arrow-left", icondata::VsArrowLeft)
+        .with_icon("arrow-right", icondata::VsArrowRight)
+        .with_icon("git-stash", icondata::VsGitStash)
+        .with_icon("git-stash-apply", icondata::VsGitStashApply)
+        .with_icon("git-stash-pop", icondata::VsGitStashPop)
+        .with_icon("trash", icondata::VsTrash)
+        .with_icon("list-tree", icondata::VsListTree)
+        .with_icon("list-flat", icondata::VsListFlat)
+        .with_icon("worktree-open", icondata::VsFolderOpened)
+        .with_icon("repo", icondata::VsRepo)
+        .with_icon("git-commit", icondata::VsGitCommit)
+        .with_icon("git-ref-current", icondata::VsTarget)
+        .with_icon("git-ref-tag", icondata::VsTag)
+        .with_icon("diff", icondata::LuArrowLeftRight)
+        .with_icon("diff-link", icondata::LuLink2)
+        .with_icon("diff-link-off", icondata::LuLink2Off)
+        // No Codicon equivalent yet.
+        .with_icon("git-branch", icondata::LuGitBranch)
+        .with_icon("command", icondata::LuCommand)
+        .with_icon("update-available", icondata::VsArrowCircleDown)
+        .with_icon("update-restart", icondata::VsDebugRestart)
+        .with_icon("workspace-untrusted", icondata::VsWorkspaceUntrusted)
+}
+
+fn window_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
+    // Filled caption silhouettes avoid fragile subpixel SVG strokes.
+    rings
+        .with_icon(
+            "window-minimize",
+            include_str!("../../assets/icons/window-minimize.svg"),
+        )
+        .with_icon(
+            "window-maximize",
+            include_str!("../../assets/icons/window-maximize.svg"),
+        )
+        .with_icon(
+            "window-restore",
+            include_str!("../../assets/icons/window-restore.svg"),
+        )
+        .with_icon(
+            "window-close",
+            include_str!("../../assets/icons/window-close.svg"),
+        )
 }
 
 fn native_window_options() -> Result<WinitWindowOptions, Box<dyn std::error::Error>> {

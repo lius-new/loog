@@ -183,6 +183,55 @@ fn status_height(view: &View) -> f32 {
 
 pub fn render(row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> Element {
     let view = view(target, app);
+    let (mut root, right) = header_controls(row, target, &view, &state);
+    let text_right = right.max(row.left);
+    root = root
+        .child(text(
+            UiRect::new(row.left, row.top + 11.0, text_right, row.top + 29.0),
+            "Font family",
+            theme::sans(theme::c().text, theme::UI_SIZE),
+        ))
+        .child(text(
+            UiRect::new(row.left, row.top + 30.0, text_right, row.top + 48.0),
+            ellipsize(
+                "Tried in order, top to bottom. The first installed font draws each character.",
+                (text_right - row.left).max(0.0),
+                theme::SMALL + 1.0,
+                400,
+            ),
+            theme::sans(theme::c().text_dim, theme::SMALL + 1.0),
+        ));
+
+    let card = UiRect::new(
+        row.left,
+        row.top + HEADER,
+        row.right,
+        row.top + HEADER + card_height(&view),
+    );
+    let list = font_list(card, target, app, &view, &state);
+    root = root.child(list);
+
+    if !view.stack.is_empty() {
+        root = root.child(status_line(
+            UiRect::new(
+                row.left,
+                card.bottom + 4.0,
+                row.right,
+                card.bottom + STATUS - 4.0,
+            ),
+            &view.stack,
+        ));
+    }
+    root.child(divider::bottom_pixel(row, theme::c().active_line))
+}
+
+/// Header controls, right to left: the terminal's follow switch, then Reset.
+fn header_controls(
+    row: UiRect,
+    target: FontTarget,
+    view: &View,
+    state: &Binding,
+) -> (Element, f32) {
     let mut right = row.right;
     let mut root = group(row);
 
@@ -243,30 +292,17 @@ pub fn render(row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> E
         );
         right = link.left - 16.0;
     }
-    let text_right = right.max(row.left);
-    root = root
-        .child(text(
-            UiRect::new(row.left, row.top + 11.0, text_right, row.top + 29.0),
-            "Font family",
-            theme::sans(theme::c().text, theme::UI_SIZE),
-        ))
-        .child(text(
-            UiRect::new(row.left, row.top + 30.0, text_right, row.top + 48.0),
-            ellipsize(
-                "Tried in order, top to bottom. The first installed font draws each character.",
-                (text_right - row.left).max(0.0),
-                theme::SMALL + 1.0,
-                400,
-            ),
-            theme::sans(theme::c().text_dim, theme::SMALL + 1.0),
-        ));
+    (root, right)
+}
 
-    let card = UiRect::new(
-        row.left,
-        row.top + HEADER,
-        row.right,
-        row.top + HEADER + card_height(&view),
-    );
+/// The stack of families with its add row and tail.
+fn font_list(
+    card: UiRect,
+    target: FontTarget,
+    app: &Frame,
+    view: &View,
+    state: &Binding,
+) -> Element {
     let mut list = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0);
     let (left, inner_right) = (card.left + 1.0, card.right - 1.0);
     let line = |list: Element, top: f32| {
@@ -344,20 +380,7 @@ pub fn render(row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> E
         target,
         !view.stack.is_empty(),
     ));
-    root = root.child(list);
-
-    if !view.stack.is_empty() {
-        root = root.child(status_line(
-            UiRect::new(
-                row.left,
-                card.bottom + 4.0,
-                row.right,
-                card.bottom + STATUS - 4.0,
-            ),
-            &view.stack,
-        ));
-    }
-    root.child(divider::bottom_pixel(row, theme::c().active_line))
+    list
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -418,7 +441,7 @@ fn family_row(
         )
         .font_families(fonts::families(name))
     };
-    let mut item = group(row)
+    let item = group(row)
         .child(text(
             UiRect::new(row.left + 12.0, row.top, row.left + 30.0, row.bottom),
             (index + 1).to_string(),
@@ -449,6 +472,19 @@ fn family_row(
     if !editable {
         return item;
     }
+    row_buttons(item, row, target, index, count, state)
+}
+
+/// Move up, move down and remove.
+fn row_buttons(
+    mut item: Element,
+    row: UiRect,
+    target: FontTarget,
+    index: usize,
+    count: usize,
+    state: &Binding,
+) -> Element {
+    let right = row.right - 8.0;
     let top = row.top + (ROW - BUTTON) / 2.0;
     let buttons: [(&str, &str, bool, Command); 3] = [
         (
@@ -628,8 +664,24 @@ fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
 }
 
 fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) -> Element {
+    let mut root = picker_card(area, state);
+    let search = UiRect::new(
+        area.left + 12.0,
+        area.top + PICKER_PAD,
+        area.right - 12.0,
+        area.top + PICKER_PAD + SEARCH_H,
+    );
+    root = picker_search(root, search, target, state);
+
+    root = picker_results(root, area, search, choices, target, state);
+
+    picker_footer(root, area, choices, target, state)
+}
+
+/// The card; the wheel scrolls the list by rows.
+fn picker_card(area: UiRect, state: &Binding) -> Element {
     let wheel = state.clone();
-    let mut root = theme::bordered(area, theme::c().sidebar, theme::c().border, 6.0, 1.0).on_wheel(
+    let root = theme::bordered(area, theme::c().sidebar, theme::c().border, 6.0, 1.0).on_wheel(
         move |cx, delta| {
             let rows = match delta.unit {
                 WheelUnit::Lines => -delta.y,
@@ -645,12 +697,16 @@ fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) 
             cx.stop_propagation();
         },
     );
-    let search = UiRect::new(
-        area.left + 12.0,
-        area.top + PICKER_PAD,
-        area.right - 12.0,
-        area.top + PICKER_PAD + SEARCH_H,
-    );
+    root
+}
+
+/// The filter box, focused on mount.
+fn picker_search(
+    mut root: Element,
+    search: UiRect,
+    target: FontTarget,
+    state: &Binding,
+) -> Element {
     type Read = fn(&SettingsUiState) -> &InputState;
     type Write = fn(&mut SettingsUiState) -> &mut InputState;
     let (read, write): (Read, Write) = (|ui| &ui.font_filter, |ui| &mut ui.font_filter);
@@ -703,7 +759,18 @@ fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) 
             .key("settings-font-filter"),
         ),
     );
+    root
+}
 
+/// The installed fonts that match, or why there are none, with a scrollbar when more exist.
+fn picker_results(
+    mut root: Element,
+    area: UiRect,
+    search: UiRect,
+    choices: &Choices,
+    target: FontTarget,
+    state: &Binding,
+) -> Element {
     let mut top = search.bottom + PICKER_PAD;
     let result_rect = |top: f32| UiRect::new(area.left, top, area.right, top + RESULT);
     for name in &choices.shown {
@@ -773,7 +840,17 @@ fn picker(area: UiRect, target: FontTarget, choices: &Choices, state: &Binding) 
         );
         root = root.child(list_scrollbar(track, choices, state));
     }
+    root
+}
 
+/// Footer: how many fonts the list holds on the left, Cancel on the right.
+fn picker_footer(
+    root: Element,
+    area: UiRect,
+    choices: &Choices,
+    target: FontTarget,
+    state: &Binding,
+) -> Element {
     // Footer: how many fonts the list holds on the left, Cancel on the right.
     let foot = UiRect::new(
         area.left,

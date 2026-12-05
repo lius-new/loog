@@ -159,6 +159,19 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
             *target = Color(color(value, key)?);
         }
     }
+    apply_ansi(&mut palette, root)?;
+    if let Some(alpha) = root.get("shadow_alpha") {
+        palette.shadow_alpha = alpha
+            .as_u64()
+            .and_then(|alpha| u8::try_from(alpha).ok())
+            .ok_or("\"shadow_alpha\" must be a number from 0 to 255")?;
+    }
+    apply_syntax(&mut palette, root)?;
+    Ok(Parsed { name, palette })
+}
+
+/// The 16 ANSI colors and their optional backgrounds.
+fn apply_ansi(palette: &mut Palette, root: &Map<String, Value>) -> Result<(), String> {
     if let Some(ansi) = root.get("ansi") {
         let list = ansi
             .as_array()
@@ -188,12 +201,11 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
                 Some(color(value, &format!("ansi_backgrounds.{index}"))?);
         }
     }
-    if let Some(alpha) = root.get("shadow_alpha") {
-        palette.shadow_alpha = alpha
-            .as_u64()
-            .and_then(|alpha| u8::try_from(alpha).ok())
-            .ok_or("\"shadow_alpha\" must be a number from 0 to 255")?;
-    }
+    Ok(())
+}
+
+/// The `syntax` entries laid over the base theme's classes.
+fn apply_syntax(palette: &mut Palette, root: &Map<String, Value>) -> Result<(), String> {
     if let Some(syntax) = root.get("syntax") {
         let fields = object(syntax, "\"syntax\"")?;
         if fields.len() > MAX_ENTRIES {
@@ -216,7 +228,7 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
             modifiers: palette.syntax.modifiers,
         };
     }
-    Ok(Parsed { name, palette })
+    Ok(())
 }
 
 #[cfg(test)]

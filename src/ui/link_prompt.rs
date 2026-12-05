@@ -123,6 +123,23 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
         1.0,
     ));
 
+    root = card_text(root, card, view, listed, hidden, value_limit);
+
+    let button_top = card.bottom - 46.0;
+    root = details_row(root, card, view, &handlers, ready, button_top);
+
+    action_buttons(root, card, button_top, &handlers, ready, allow_focused)
+}
+
+/// The question, the link's label and its parameters.
+fn card_text(
+    mut root: Element,
+    card: UiRect,
+    view: &View,
+    listed: usize,
+    hidden: usize,
+    value_limit: usize,
+) -> Element {
     let line = |top: f32, bottom: f32| {
         UiRect::new(
             card.left + 22.0,
@@ -180,8 +197,18 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
             theme::sans(theme::c().text_muted, theme::SMALL),
         ));
     }
+    root
+}
 
-    let button_top = card.bottom - 46.0;
+/// The toggle for the full parameters and the count of links waiting.
+fn details_row(
+    mut root: Element,
+    card: UiRect,
+    view: &View,
+    handlers: &Handlers,
+    ready: bool,
+    button_top: f32,
+) -> Element {
     if view.params.len() > FEW
         || view
             .params
@@ -228,7 +255,18 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
             theme::sans(theme::c().text_dim, theme::SMALL),
         ));
     }
+    root
+}
 
+/// Cancel and Allow at the card's lower right.
+fn action_buttons(
+    mut root: Element,
+    card: UiRect,
+    button_top: f32,
+    handlers: &Handlers,
+    ready: bool,
+    allow_focused: bool,
+) -> Element {
     let allow_rect = UiRect::new(
         card.right - 104.0,
         button_top,
@@ -263,7 +301,7 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
                 centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
             )),
     );
-    let allow = handlers.allow;
+    let allow = handlers.allow.clone();
     let (fill, label) = if ready {
         (theme::c().accent, theme::c().on_accent)
     } else {

@@ -6,7 +6,7 @@ use crate::app::terminal_binding::TerminalTabs;
 use crate::domain::application_layout::{ApplicationLayout, Content, Placement, Visibility};
 use crate::domain::pane_layout::{Axis, Direction};
 use crate::ui::terminal::layout_binding::{
-    FloatingTab, MapScene, MapSignal, StripDrag, TerminalDrag, Zone,
+    FloatingTab, MapCommand, MapOutcome, MapScene, MapSignal, StripDrag, TerminalDrag, Zone,
 };
 #[cfg(test)]
 use crate::ui::theme;
@@ -175,6 +175,137 @@ pub fn begin(
 fn contains(rect: UiRect, point: Point) -> bool {
     point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
+/// Maps real layout coordinates into the centred miniature.
+struct Projection {
+    viewport: UiRect,
+    left: f32,
+    top: f32,
+    scale: f32,
+}
+impl Projection {
+    fn rect(&self, r: UiRect) -> UiRect {
+        let (v, s) = (self.viewport, self.scale);
+        UiRect::new(
+            self.left + (r.left - v.left) * s,
+            self.top + (r.top - v.top) * s,
+            self.left + (r.right - v.left) * s,
+            self.top + (r.bottom - v.top) * s,
+        )
+    }
+}
+fn zone(rect: UiRect, placement: Placement, center: bool) -> Zone {
+    Zone {
+        rect,
+        placement,
+        center,
+        plan: None,
+    }
+}
+fn divider_zones(
+    dividers: &[crate::domain::application_layout::Divider],
+    project: &Projection,
+) -> (Vec<Zone>, Vec<(Axis, UiRect)>) {
+    let (viewport, left, top, scale) = (project.viewport, project.left, project.top, project.scale);
+    let (mut zones, mut rects) = (vec![], vec![]);
+    for divider in dividers {
+        let scope = project.rect(divider.parent.into());
+        let r = match divider.axis {
+            Axis::Horizontal => {
+                let x = left + (divider.position - viewport.left) * scale;
+                UiRect::new(x - DIVIDER_HALF, scope.top, x + DIVIDER_HALF, scope.bottom)
+            }
+            Axis::Vertical => {
+                let y = top + (divider.position - viewport.top) * scale;
+                UiRect::new(scope.left, y - DIVIDER_HALF, scope.right, y + DIVIDER_HALF)
+            }
+        };
+        rects.push((divider.axis, r));
+        let between = Placement::Between {
+            split: divider.split,
+            before: divider.before,
+            after: divider.after,
+        };
+        zones.push(zone(r, between, false));
+    }
+    (zones, rects)
+}
+fn outer_zones(s: UiRect) -> [Zone; 4] {
+    let band = |dir, r| zone(r, Placement::Outer(dir), false);
+    [
+        band(
+            Direction::Left,
+            UiRect::new(s.left - OUTER_BAND, s.top, s.left, s.bottom),
+        ),
+        band(
+            Direction::Right,
+            UiRect::new(s.right, s.top, s.right + OUTER_BAND, s.bottom),
+        ),
+        band(
+            Direction::Up,
+            UiRect::new(s.left, s.top - OUTER_BAND, s.right, s.top),
+        ),
+        band(
+            Direction::Down,
+            UiRect::new(s.left, s.bottom, s.right, s.bottom + OUTER_BAND),
+        ),
+    ]
+}
+/// The cell cannot claim its neighbour's divider band.
+fn clear_dividers(mut r: UiRect, bands: &[(Axis, UiRect)]) -> UiRect {
+    for (axis, band) in bands {
+        match axis {
+            Axis::Horizontal if r.top < band.bottom && r.bottom > band.top => {
+                if (r.left - (band.left + band.right) / 2.0).abs() < 0.1 {
+                    r.left = band.right;
+                }
+                if (r.right - (band.left + band.right) / 2.0).abs() < 0.1 {
+                    r.right = band.left;
+                }
+            }
+            Axis::Vertical if r.left < band.right && r.right > band.left => {
+                if (r.top - (band.top + band.bottom) / 2.0).abs() < 0.1 {
+                    r.top = band.bottom;
+                }
+                if (r.bottom - (band.top + band.bottom) / 2.0).abs() < 0.1 {
+                    r.bottom = band.top;
+                }
+            }
+            _ => {}
+        }
+    }
+    r
+}
+fn cell_zones(r: UiRect, side: impl Fn(Direction) -> Placement, centre: Placement) -> Vec<Zone> {
+    let ew = EDGE_BAND.min(r.width() * 0.26);
+    let eh = EDGE_BAND.min(r.height() * 0.26);
+    vec![
+        zone(
+            UiRect::new(r.left, r.top, r.left + ew, r.bottom),
+            side(Direction::Left),
+            false,
+        ),
+        zone(
+            UiRect::new(r.right - ew, r.top, r.right, r.bottom),
+            side(Direction::Right),
+            false,
+        ),
+        zone(
+            UiRect::new(r.left + ew, r.top, r.right - ew, r.top + eh),
+            side(Direction::Up),
+            false,
+        ),
+        zone(
+            UiRect::new(r.left + ew, r.bottom - eh, r.right - ew, r.bottom),
+            side(Direction::Down),
+            false,
+        ),
+        zone(
+            UiRect::new(r.left + ew, r.top + eh, r.right - ew, r.bottom - eh),
+            centre,
+            true,
+        ),
+    ]
+}
 impl MapScene {
     pub fn hit(&self, point: Point) -> Option<usize> {
         self.zones.iter().position(|z| contains(z.rect, point))
@@ -193,154 +324,30 @@ impl MapScene {
             .min((height - 2.0 * OUTER_BAND).max(1.0) / viewport.height().max(1.0));
         let left = (viewport.left + viewport.right - viewport.width() * scale) / 2.0;
         let top = (viewport.top + viewport.bottom - viewport.height() * scale) / 2.0;
-        let project = |r: UiRect| {
-            UiRect::new(
-                left + (r.left - viewport.left) * scale,
-                top + (r.top - viewport.top) * scale,
-                left + (r.right - viewport.left) * scale,
-                top + (r.bottom - viewport.top) * scale,
-            )
+        let project = Projection {
+            viewport,
+            left,
+            top,
+            scale,
         };
-        let silhouette = project(viewport);
-        let mut zones = vec![];
+        let silhouette = project.rect(viewport);
         // Internal boundaries reserve a gutter, ordered by smaller scope.
         let mut dividers = snapshot.dividers.clone();
         dividers.sort_by(|a, b| {
             (a.parent.width() * a.parent.height())
                 .total_cmp(&(b.parent.width() * b.parent.height()))
         });
-        let mut divider_rects = vec![];
-        for divider in &dividers {
-            let scope = project(divider.parent.into());
-            let r = match divider.axis {
-                Axis::Horizontal => {
-                    let x = left + (divider.position - viewport.left) * scale;
-                    UiRect::new(x - DIVIDER_HALF, scope.top, x + DIVIDER_HALF, scope.bottom)
-                }
-                Axis::Vertical => {
-                    let y = top + (divider.position - viewport.top) * scale;
-                    UiRect::new(scope.left, y - DIVIDER_HALF, scope.right, y + DIVIDER_HALF)
-                }
-            };
-            divider_rects.push((divider.axis, r));
-            zones.push(Zone {
-                rect: r,
-                placement: Placement::Between {
-                    split: divider.split,
-                    before: divider.before,
-                    after: divider.after,
-                },
-                center: false,
-                plan: None,
-            });
-        }
-        for (dir, r) in [
-            (
-                Direction::Left,
-                UiRect::new(
-                    silhouette.left - OUTER_BAND,
-                    silhouette.top,
-                    silhouette.left,
-                    silhouette.bottom,
-                ),
-            ),
-            (
-                Direction::Right,
-                UiRect::new(
-                    silhouette.right,
-                    silhouette.top,
-                    silhouette.right + OUTER_BAND,
-                    silhouette.bottom,
-                ),
-            ),
-            (
-                Direction::Up,
-                UiRect::new(
-                    silhouette.left,
-                    silhouette.top - OUTER_BAND,
-                    silhouette.right,
-                    silhouette.top,
-                ),
-            ),
-            (
-                Direction::Down,
-                UiRect::new(
-                    silhouette.left,
-                    silhouette.bottom,
-                    silhouette.right,
-                    silhouette.bottom + OUTER_BAND,
-                ),
-            ),
-        ] {
-            zones.push(Zone {
-                rect: r,
-                placement: Placement::Outer(dir),
-                center: false,
-                plan: None,
-            });
-        }
+        let (mut zones, divider_rects) = divider_zones(&dividers, &project);
+        zones.extend(outer_zones(silhouette));
         let mut cells = vec![];
         for (id, content, real) in snapshot.regions {
-            let mut r = project(real.into());
-            // The cell cannot claim its neighbour's divider band.
-            for (axis, band) in &divider_rects {
-                match axis {
-                    Axis::Horizontal if r.top < band.bottom && r.bottom > band.top => {
-                        if (r.left - (band.left + band.right) / 2.0).abs() < 0.1 {
-                            r.left = band.right;
-                        }
-                        if (r.right - (band.left + band.right) / 2.0).abs() < 0.1 {
-                            r.right = band.left;
-                        }
-                    }
-                    Axis::Vertical if r.left < band.right && r.right > band.left => {
-                        if (r.top - (band.top + band.bottom) / 2.0).abs() < 0.1 {
-                            r.top = band.bottom;
-                        }
-                        if (r.bottom - (band.top + band.bottom) / 2.0).abs() < 0.1 {
-                            r.bottom = band.top;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            let ew = EDGE_BAND.min(r.width() * 0.26);
-            let eh = EDGE_BAND.min(r.height() * 0.26);
-            for (dir, zone) in [
-                (
-                    Direction::Left,
-                    UiRect::new(r.left, r.top, r.left + ew, r.bottom),
-                ),
-                (
-                    Direction::Right,
-                    UiRect::new(r.right - ew, r.top, r.right, r.bottom),
-                ),
-                (
-                    Direction::Up,
-                    UiRect::new(r.left + ew, r.top, r.right - ew, r.top + eh),
-                ),
-                (
-                    Direction::Down,
-                    UiRect::new(r.left + ew, r.bottom - eh, r.right - ew, r.bottom),
-                ),
-            ] {
-                zones.push(Zone {
-                    rect: zone,
-                    placement: Placement::Side(id, dir),
-                    center: false,
-                    plan: None,
-                });
-            }
-            zones.push(Zone {
-                rect: UiRect::new(r.left + ew, r.top + eh, r.right - ew, r.bottom - eh),
-                placement: if matches!(content, Content::Terminal { .. }) {
-                    Placement::Tabs(id)
-                } else {
-                    Placement::Side(id, Direction::Right)
-                },
-                center: true,
-                plan: None,
-            });
+            let r = clear_dividers(project.rect(real.into()), &divider_rects);
+            let centre = if matches!(content, Content::Terminal { .. }) {
+                Placement::Tabs(id)
+            } else {
+                Placement::Side(id, Direction::Right)
+            };
+            zones.extend(cell_zones(r, |dir| Placement::Side(id, dir), centre));
             cells.push((id, content, r));
         }
         for zone in &mut zones {
@@ -522,26 +529,107 @@ pub(crate) fn binding(
     map: &MapStore,
     tabs: &crate::app::terminal_binding::TerminalStore,
 ) -> crate::ui::terminal::layout_binding::MapBinding {
-    use crate::ui::terminal::layout_binding::{MapBinding, MapCommand, MapOutcome};
+    use crate::ui::terminal::layout_binding::MapBinding;
     let inspect = map.clone();
     let observed = map.clone();
-    let operated = map.clone();
-    let target = state.clone();
-    let sessions = tabs.clone();
+    let ports = Ports {
+        operated: map.clone(),
+        target: state.clone(),
+        sessions: tabs.clone(),
+    };
     let sash = state.clone();
     MapBinding::new(
         move |read| inspect.with(read),
         move || observed.observable(),
         map.0.pointer_x.clone(),
-        move |command| {
-            let ids = || {
-                sessions
-                    .get()
-                    .tabs()
-                    .iter()
-                    .map(|tab| tab.id)
-                    .collect::<Vec<_>>()
-            };
+        move |command| ports.run(command),
+        move |divider| {
+            sash.get()
+                .layout
+                .application_sash_drag
+                .as_ref()
+                .is_some_and(|d| {
+                    d.split == divider.split
+                        && d.before == divider.before
+                        && d.after == divider.after
+                })
+        },
+    )
+}
+fn drag_divider(app: &mut AppState, point: Point) -> bool {
+    let Some(drag) = &app.layout.application_sash_drag else {
+        return false;
+    };
+    let visible = visibility(app);
+    let Some(layout) = &mut app.layout.application_layout else {
+        return false;
+    };
+    layout.resize(
+        drag,
+        match drag.axis {
+            Axis::Horizontal => point.x,
+            Axis::Vertical => point.y,
+        },
+        visible,
+    )
+}
+struct Ports {
+    operated: MapStore,
+    target: AppContext,
+    sessions: crate::app::terminal_binding::TerminalStore,
+}
+impl Ports {
+    fn ids(&self) -> Vec<u64> {
+        self.sessions
+            .get()
+            .tabs()
+            .iter()
+            .map(|tab| tab.id)
+            .collect()
+    }
+    /// `Err` is a finished outcome; `Ok` still needs the shared focus step.
+    fn release(&self, point: Point, viewport: UiRect) -> Result<(bool, Option<u64>), MapOutcome> {
+        let Self {
+            operated,
+            target,
+            sessions,
+        } = self;
+        let ids = || self.ids();
+        if operated.is_active() {
+            operated.update(|drag| {
+                if let Some(drag) = drag {
+                    drag.release = Some(point);
+                }
+                true
+            });
+            Ok((true, None))
+        } else if operated.with(|d| d.is_some_and(|d| d.reorder.is_some())) {
+            // A reorder changes the layout, so it must invalidate the app.
+            let mut result = (true, None);
+            target.update(|app| {
+                result = finish(app, operated, point, viewport, &ids());
+            });
+            if let Some(id) = result.1 {
+                sessions.update(|tabs| tabs.select(id));
+            }
+            Err(MapOutcome {
+                consumed: result.0,
+                focus: result.1.is_some(),
+            })
+        } else {
+            Ok(with_app(target, |app| {
+                finish(app, operated, point, viewport, &ids())
+            }))
+        }
+    }
+    fn run(&self, command: MapCommand) -> MapOutcome {
+        let Self {
+            operated,
+            target,
+            sessions,
+        } = self;
+        {
+            let ids = || self.ids();
             let result = match command {
                 MapCommand::Cancel => {
                     return MapOutcome {
@@ -572,34 +660,10 @@ pub(crate) fn binding(
                         focus: false,
                     };
                 }
-                MapCommand::Release { point, viewport } => {
-                    if operated.is_active() {
-                        operated.update(|drag| {
-                            if let Some(drag) = drag {
-                                drag.release = Some(point);
-                            }
-                            true
-                        });
-                        (true, None)
-                    } else if operated.with(|d| d.is_some_and(|d| d.reorder.is_some())) {
-                        // A reorder changes the layout, so it must invalidate the app.
-                        let mut result = (true, None);
-                        target.update(|app| {
-                            result = finish(app, &operated, point, viewport, &ids());
-                        });
-                        if let Some(id) = result.1 {
-                            sessions.update(|tabs| tabs.select(id));
-                        }
-                        return MapOutcome {
-                            consumed: result.0,
-                            focus: result.1.is_some(),
-                        };
-                    } else {
-                        with_app(&target, |app| {
-                            finish(app, &operated, point, viewport, &ids())
-                        })
-                    }
-                }
+                MapCommand::Release { point, viewport } => match self.release(point, viewport) {
+                    Ok(result) => result,
+                    Err(outcome) => return outcome,
+                },
                 MapCommand::Finish {
                     point,
                     viewport,
@@ -623,23 +687,7 @@ pub(crate) fn binding(
                     return MapOutcome::default();
                 }
                 MapCommand::DividerDrag(point) => {
-                    target.try_update(|app| {
-                        let Some(drag) = &app.layout.application_sash_drag else {
-                            return false;
-                        };
-                        let visible = visibility(app);
-                        let Some(layout) = &mut app.layout.application_layout else {
-                            return false;
-                        };
-                        layout.resize(
-                            drag,
-                            match drag.axis {
-                                Axis::Horizontal => point.x,
-                                Axis::Vertical => point.y,
-                            },
-                            visible,
-                        )
-                    });
+                    target.try_update(|app| drag_divider(app, point));
                     return MapOutcome::default();
                 }
                 MapCommand::DividerEnd => {
@@ -659,19 +707,8 @@ pub(crate) fn binding(
                 consumed: result.0,
                 focus: result.1.is_some(),
             }
-        },
-        move |divider| {
-            sash.get()
-                .layout
-                .application_sash_drag
-                .as_ref()
-                .is_some_and(|d| {
-                    d.split == divider.split
-                        && d.before == divider.before
-                        && d.after == divider.after
-                })
-        },
-    )
+        }
+    }
 }
 pub(crate) fn attach(
     root: Element,

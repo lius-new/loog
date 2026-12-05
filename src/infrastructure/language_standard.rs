@@ -102,19 +102,7 @@ pub(super) fn from_json(root: &Path, json: &str) -> Result<Installed, String> {
     let id = document.grammars[0].name.clone();
     let available: BTreeSet<_> = document.grammars.iter().map(|g| g.name.as_str()).collect();
     for grammar in &document.grammars {
-        if !name(&grammar.name) || grammar.name == "plaintext" {
-            return Err(format!("invalid grammar name {}", grammar.name));
-        }
-        relative(grammar.directory())?;
-        for file in ["highlights.scm", "injections.scm"] {
-            let paths = grammar.queries(file);
-            if paths.len() > 128 {
-                return Err("too many query files".into());
-            }
-            for path in paths {
-                relative(&path)?;
-            }
-        }
+        check_grammar(grammar)?;
         if grammars
             .insert(grammar.name.clone(), grammar.clone())
             .is_some()
@@ -129,45 +117,7 @@ pub(super) fn from_json(root: &Path, json: &str) -> Result<Installed, String> {
         {
             continue;
         }
-        let known = defaults["languages"].as_array().unwrap().iter().find(|d| {
-            d["variants"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|v| v["grammar"].as_str() == Some(&grammar.name))
-        });
-        let mut descriptor = known.cloned().unwrap_or_else(|| json!({
-            "name":grammar.name, "display_name":grammar.title.as_deref().or(grammar.camelcase.as_deref()).unwrap_or(&grammar.name),
-            "badge":grammar.name.chars().take(4).collect::<String>().to_ascii_uppercase(),
-            "variants":[{"id":grammar.name,"grammar":grammar.name}], "files":[]
-        }));
-        descriptor["variants"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|v| available.contains(v["grammar"].as_str().unwrap()));
-        descriptor["files"] = json!([]);
-        let key = descriptor["name"].as_str().unwrap().to_owned();
-        let descriptor = languages.entry(key).or_insert(descriptor);
-        if let Some(types) = &grammar.file_types {
-            if types.len() > 512 {
-                return Err("too many file-types".into());
-            }
-            if !types.is_empty() {
-                // Preserve the standard suffix semantics, including whole file
-                // names and compound suffixes; do not guess extensions.
-                let variant = descriptor["variants"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|v| v["grammar"].as_str() == Some(&grammar.name))
-                    .unwrap()["id"]
-                    .clone();
-                descriptor["files"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"suffixes":types,"variant":variant}));
-            }
-        }
+        add_language(&mut languages, &defaults, &available, grammar)?;
     }
     let languages: Vec<Value> = languages.into_values().collect();
     let manifest = Manifest {
@@ -192,6 +142,73 @@ pub(super) fn from_json(root: &Path, json: &str) -> Result<Installed, String> {
     };
     registry(&BTreeMap::from([(id, installed.clone())]))?;
     Ok(installed)
+}
+
+/// A grammar's name, directory and query files must be plain relative names.
+fn check_grammar(grammar: &Grammar) -> Result<(), String> {
+    if !name(&grammar.name) || grammar.name == "plaintext" {
+        return Err(format!("invalid grammar name {}", grammar.name));
+    }
+    relative(grammar.directory())?;
+    for file in ["highlights.scm", "injections.scm"] {
+        let paths = grammar.queries(file);
+        if paths.len() > 128 {
+            return Err("too many query files".into());
+        }
+        for path in paths {
+            relative(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// The language the grammar serves: the application's defaults for it, or one made from its name, with its file types.
+fn add_language(
+    languages: &mut BTreeMap<String, Value>,
+    defaults: &Value,
+    available: &BTreeSet<&str>,
+    grammar: &Grammar,
+) -> Result<(), String> {
+    let known = defaults["languages"].as_array().unwrap().iter().find(|d| {
+        d["variants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["grammar"].as_str() == Some(&grammar.name))
+    });
+    let mut descriptor = known.cloned().unwrap_or_else(|| json!({
+            "name":grammar.name, "display_name":grammar.title.as_deref().or(grammar.camelcase.as_deref()).unwrap_or(&grammar.name),
+            "badge":grammar.name.chars().take(4).collect::<String>().to_ascii_uppercase(),
+            "variants":[{"id":grammar.name,"grammar":grammar.name}], "files":[]
+        }));
+    descriptor["variants"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|v| available.contains(v["grammar"].as_str().unwrap()));
+    descriptor["files"] = json!([]);
+    let key = descriptor["name"].as_str().unwrap().to_owned();
+    let descriptor = languages.entry(key).or_insert(descriptor);
+    if let Some(types) = &grammar.file_types {
+        if types.len() > 512 {
+            return Err("too many file-types".into());
+        }
+        if !types.is_empty() {
+            // Preserve the standard suffix semantics, including whole file
+            // names and compound suffixes; do not guess extensions.
+            let variant = descriptor["variants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["grammar"].as_str() == Some(&grammar.name))
+                .unwrap()["id"]
+                .clone();
+            descriptor["files"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"suffixes":types,"variant":variant}));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn module_path(root: &Path, name: &str, grammar_path: &str) -> PathBuf {

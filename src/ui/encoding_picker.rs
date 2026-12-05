@@ -1,6 +1,6 @@
 //! Compact encoding menu anchored above the status bar encoding item.
 use crate::domain::encoding::{Charset, TextFormat};
-use crate::ui::chrome::encoding_binding::{Binding, Command};
+use crate::ui::chrome::encoding_binding::{Binding, Command, Frame};
 use crate::ui::theme;
 use lgui::core::{
     CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiEventKind, UiEventPayload, UiId,
@@ -107,70 +107,75 @@ pub fn render(viewport: UiRect, anchor: Option<UiRect>, state: Binding) -> Eleme
             ));
             top += separator_h;
         }
-        let format = picker.formats[index];
-        let suggested = picker.suggested == Some(format);
-        let row = UiRect::new(card.left + 1.0, top, card.right - 1.0, top + ITEM_H);
-        let hovered = picker.hovered == Some(index);
-        let color = if hovered {
-            theme::c().text_bright
-        } else {
-            theme::c().text_soft
-        };
-        let hover = state.clone();
-        let choose = state.clone();
-        let mut item = panel(
-            row,
-            if hovered {
-                VisualStyle::filled(theme::c().selection)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .semantics(Semantics::new(SemanticRole::MenuItem).name(if suggested {
-            format!("{}, Suggested", encoding_label(format))
-        } else {
-            encoding_label(format)
-        }))
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            hover.run(Command::Hover(Some(index)));
-        })
-        .on_click(move || choose.run(Command::Select(format)));
-        if picker.current == Some(format) {
-            item = item.child(crate::ui::tabs::icon(
-                UiId::new("encoding.menu.check"),
-                "check",
-                UiRect::new(
-                    row.left + 10.0,
-                    row.top + 5.0,
-                    row.left + 22.0,
-                    row.top + 17.0,
-                ),
-                color,
-            ));
-        }
-        if suggested {
-            let mut style = theme::sans(theme::c().text_dim, 11.0);
-            style.align = TextAlign::Right;
-            item = item.child(text(
-                UiRect::new(row.right - 70.0, row.top, row.right - 10.0, row.bottom),
-                "Suggested",
-                style,
-            ));
-        }
-        contents = contents.child(item.child(text(
-            UiRect::new(
-                row.left + 10.0 + CHECK_W,
-                row.top,
-                row.right - if suggested { 76.0 } else { 10.0 },
-                row.bottom,
-            ),
-            encoding_label(format),
-            theme::mono(color, theme::UI_SIZE),
-        )));
+        contents = contents.child(format_row(&picker, &state, card, index, top));
         top += ITEM_H;
     }
     surface = surface.child(contents);
     overlay.child(surface)
+}
+
+/// One encoding of the list: a check for the current one, a tag for the suggested one.
+fn format_row(picker: &Frame, state: &Binding, card: UiRect, index: usize, top: f32) -> Element {
+    let format = picker.formats[index];
+    let suggested = picker.suggested == Some(format);
+    let row = UiRect::new(card.left + 1.0, top, card.right - 1.0, top + ITEM_H);
+    let hovered = picker.hovered == Some(index);
+    let color = if hovered {
+        theme::c().text_bright
+    } else {
+        theme::c().text_soft
+    };
+    let hover = state.clone();
+    let choose = state.clone();
+    let mut item = panel(
+        row,
+        if hovered {
+            VisualStyle::filled(theme::c().selection)
+        } else {
+            VisualStyle::default()
+        },
+    )
+    .event_policy(EventPolicy::INTERACTIVE)
+    .cursor(CursorIcon::Pointer)
+    .semantics(Semantics::new(SemanticRole::MenuItem).name(if suggested {
+        format!("{}, Suggested", encoding_label(format))
+    } else {
+        encoding_label(format)
+    }))
+    .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+        hover.run(Command::Hover(Some(index)));
+    })
+    .on_click(move || choose.run(Command::Select(format)));
+    if picker.current == Some(format) {
+        item = item.child(crate::ui::tabs::icon(
+            UiId::new("encoding.menu.check"),
+            "check",
+            UiRect::new(
+                row.left + 10.0,
+                row.top + 5.0,
+                row.left + 22.0,
+                row.top + 17.0,
+            ),
+            color,
+        ));
+    }
+    if suggested {
+        let mut style = theme::sans(theme::c().text_dim, 11.0);
+        style.align = TextAlign::Right;
+        item = item.child(text(
+            UiRect::new(row.right - 70.0, row.top, row.right - 10.0, row.bottom),
+            "Suggested",
+            style,
+        ));
+    }
+    item.child(text(
+        UiRect::new(
+            row.left + 10.0 + CHECK_W,
+            row.top,
+            row.right - if suggested { 76.0 } else { 10.0 },
+            row.bottom,
+        ),
+        encoding_label(format),
+        theme::mono(color, theme::UI_SIZE),
+    ))
 }

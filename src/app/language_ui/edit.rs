@@ -10,8 +10,8 @@ use crate::domain::document::DocumentStamp;
 use crate::domain::identity::FileId;
 use crate::features::language_service::reply::{Change, DocumentEdit, WorkspaceEdit};
 use crate::features::language_service::uri;
-use loog_editor_core::text::{Edit, EditKind, Selection, TextBuffer};
 use lgui::prelude::UiRect;
+use loog_editor_core::text::{Edit, EditKind, Selection, TextBuffer};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -491,13 +491,59 @@ fn open_spelling(app: &AppState, path: PathBuf) -> PathBuf {
         .unwrap_or(path)
 }
 
-fn plan(
+/// The text every touched path would have, and the file it came from.
+type Virtual = HashMap<PathBuf, (std::sync::Arc<String>, Option<PathBuf>)>;
+
+/// Applies one document's edits to its planned text, checked before anything is written.
+fn plan_text(
     app: &AppState,
     request: &Request,
-    loaded: &HashMap<PathBuf, String>,
-) -> Result<Plan, String> {
-    let mut plan = Plan::default();
-    let mut virtual_docs: HashMap<PathBuf, (std::sync::Arc<String>, Option<PathBuf>)> = loaded
+    document: &DocumentEdit,
+    virtual_docs: &mut Virtual,
+) -> Result<Planned, String> {
+    // A URI spells the path the way servers do, but an open document may
+    // carry another spelling of it (the file tree opens `\\?\D:\dir\a.rs`).
+    // `unopened` already matches them; so must the plan.
+    let path = open_spelling(app, path_of(&document.uri)?);
+    let (text, origin) = virtual_docs
+        .get(&path)
+        .cloned()
+        .ok_or("a file was not read or was deleted earlier in this edit")?;
+    if let Some(origin) = &origin {
+        check_stamps(app, request, origin)?;
+    }
+    let ending = origin
+        .as_ref()
+        .and_then(|p| {
+            app.workspace
+                .documents
+                .values()
+                .find(|d| d.meta.local_path() == Some(p.as_path()))
+        })
+        .map(|d| d.buffer.line_ending())
+        .unwrap_or_else(|| if text.contains("\r\n") { "\r\n" } else { "\n" });
+    let edits: Vec<Edit> = document
+        .edits
+        .iter()
+        .map(|e| {
+            Edit::replace(
+                e.span.bytes(&text),
+                loog_editor_core::text::normalize_endings(&e.new_text, ending),
+            )
+        })
+        .collect();
+    let mut preview = TextBuffer::new(text.as_ref().clone());
+    let mut selection = Selection::default();
+    loog_editor_core::text::EditorMut::new(&mut preview, &mut selection, Vec::new())
+        .edit(EditKind::Other, edits.clone(), |_, _| Selection::default())
+        .map_err(|e| format!("the edits do not fit the file: {e}"))?;
+    virtual_docs.insert(path.clone(), (preview.text_snapshot(), origin));
+    Ok(Planned { path, edits, text })
+}
+
+/// Files read for the edit, overridden by the text of open documents.
+fn virtual_documents(app: &AppState, loaded: &HashMap<PathBuf, String>) -> Virtual {
+    let mut docs: Virtual = loaded
         .iter()
         .map(|(p, t)| (p.clone(), (std::sync::Arc::new(t.clone()), Some(p.clone()))))
         .collect();
@@ -505,55 +551,29 @@ fn plan(
         let Some(path) = d.meta.local_path() else {
             continue;
         };
-        virtual_docs.insert(
+        docs.insert(
             path.to_path_buf(),
             (d.buffer.text_snapshot(), Some(path.to_path_buf())),
         );
     }
+    docs
+}
+
+fn plan(
+    app: &AppState,
+    request: &Request,
+    loaded: &HashMap<PathBuf, String>,
+) -> Result<Plan, String> {
+    let mut plan = Plan::default();
+    let mut virtual_docs = virtual_documents(app, loaded);
     for change in &request.edit.changes {
         match change {
             Change::ResourceText(_) => {
                 return Err("Resource text edits require the asynchronous resource reader".into());
             }
             Change::Edit(document) => {
-                // A URI spells the path the way servers do, but an open document may
-                // carry another spelling of it (the file tree opens `\\?\D:\dir\a.rs`).
-                // `unopened` already matches them; so must the plan.
-                let path = open_spelling(app, path_of(&document.uri)?);
-                let (text, origin) = virtual_docs
-                    .get(&path)
-                    .cloned()
-                    .ok_or("a file was not read or was deleted earlier in this edit")?;
-                if let Some(origin) = &origin {
-                    check_stamps(app, request, origin)?;
-                }
-                let ending = origin
-                    .as_ref()
-                    .and_then(|p| {
-                        app.workspace
-                            .documents
-                            .values()
-                            .find(|d| d.meta.local_path() == Some(p.as_path()))
-                    })
-                    .map(|d| d.buffer.line_ending())
-                    .unwrap_or_else(|| if text.contains("\r\n") { "\r\n" } else { "\n" });
-                let edits: Vec<Edit> = document
-                    .edits
-                    .iter()
-                    .map(|e| {
-                        Edit::replace(
-                            e.span.bytes(&text),
-                            loog_editor_core::text::normalize_endings(&e.new_text, ending),
-                        )
-                    })
-                    .collect();
-                let mut preview = TextBuffer::new(text.as_ref().clone());
-                let mut selection = Selection::default();
-                loog_editor_core::text::EditorMut::new(&mut preview, &mut selection, Vec::new())
-                    .edit(EditKind::Other, edits.clone(), |_, _| Selection::default())
-                    .map_err(|e| format!("the edits do not fit the file: {e}"))?;
-                virtual_docs.insert(path.clone(), (preview.text_snapshot(), origin));
-                plan.steps.push(Step::Text(Planned { path, edits, text }));
+                let planned = plan_text(app, request, document, &mut virtual_docs)?;
+                plan.steps.push(Step::Text(planned));
             }
             Change::Create {
                 uri,

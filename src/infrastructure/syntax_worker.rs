@@ -189,6 +189,13 @@ fn keep_for_drawing(state: &mut State) {
     state.bytes = 0;
 }
 
+/// What the worker does after looking for work.
+enum Next {
+    Stop,
+    Again,
+    Run(Request, Vec<Window>, Arc<AtomicBool>),
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
@@ -270,6 +277,39 @@ impl Worker {
         before_prepare: impl Fn() + Send + 'static,
         engine: impl FnOnce(Arc<dyn Resources>) -> Box<dyn SpanProvider> + Send + 'static,
     ) -> Self {
+        let changed = Self::changed_handler(&shared);
+        resources.subscribe(changed.clone());
+        let background = shared.clone();
+        thread::Builder::new()
+            .name("loog-syntax".into())
+            .spawn(move || {
+                let mut trees = engine(resources);
+                loop {
+                    let (request, windows, cancel) =
+                        match Self::next_job(&background, trees.as_mut()) {
+                            Next::Stop => break,
+                            Next::Again => continue,
+                            Next::Run(request, windows, cancel) => (request, windows, cancel),
+                        };
+                    if Self::finish_job(
+                        &background,
+                        trees.as_mut(),
+                        &ready,
+                        request,
+                        windows,
+                        cancel,
+                        &before_prepare,
+                    ) {
+                        break;
+                    }
+                }
+            })
+            .expect("could not start syntax worker");
+        Self(Arc::new(Owner(shared, changed)))
+    }
+
+    /// What the resources do when they change: every document is prepared again.
+    fn changed_handler(shared: &Arc<Shared>) -> Arc<dyn Fn() + Send + Sync> {
         let weak = Arc::downgrade(&shared);
         let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let Some(shared) = weak.upgrade() else {
@@ -292,143 +332,146 @@ impl Worker {
             }
             shared.wake.notify_all();
         });
-        resources.subscribe(changed.clone());
-        let background = shared.clone();
-        thread::Builder::new()
-            .name("loog-syntax".into())
-            .spawn(move || {
-                let mut trees = engine(resources);
-                loop {
-                    let job = {
-                        let mut state = background.state.lock().unwrap();
-                        while state.pending.is_empty()
-                            && state.prune.is_none()
-                            && state.forget.is_empty()
-                            && !background.stopped.load(Ordering::Acquire)
-                        {
-                            state = background.wake.wait(state).unwrap();
-                        }
-                        if background.stopped.load(Ordering::Acquire) {
-                            break;
-                        }
-                        if !state.forget.is_empty() {
-                            let forgotten = std::mem::take(&mut state.forget);
-                            drop(state);
-                            for id in forgotten {
-                                trees.forget(id);
-                            }
-                            background.state.lock().unwrap().tree_stats = trees.stats();
-                            continue;
-                        }
-                        if let Some(open) = state.prune.take() {
-                            drop(state);
-                            trees.retain(&open);
-                            let mut state = background.state.lock().unwrap();
-                            state.tree_stats = trees.stats();
-                            continue;
-                        }
-                        let document = state.pending.pop_front().unwrap();
-                        let Some(epoch) = state.epochs.get(&document) else {
-                            continue;
-                        };
-                        let Some(request) = state
-                            .targets
-                            .values()
-                            .find(|r| r.document == document && epoch.matches(r))
-                            .cloned()
-                        else {
-                            continue;
-                        };
-                        let mut windows = Vec::new();
-                        for target in state
-                            .targets
-                            .values()
-                            .filter(|r| r.document == document && epoch.matches(r))
-                        {
-                            for window in &target.windows {
-                                if !windows.contains(window)
-                                    && !state.ready.contains_key(&Key::new(target, window))
-                                {
-                                    windows.push(window.clone());
-                                }
-                            }
-                        }
-                        if windows.is_empty() {
-                            continue;
-                        }
-                        let cancel = epoch.cancel.clone();
-                        state.running = Some((request.clone(), windows.clone(), cancel.clone()));
-                        (request, windows, cancel)
-                    };
-                    let (request, windows, cancel) = job;
-                    before_prepare();
-                    let result = trees.prepare(
-                        request.document,
-                        request.source.clone(),
-                        request.lang.clone(),
-                        &windows,
-                        &cancel,
-                    );
-                    let structural = trees.folding(request.document, &request.source, &cancel);
-                    let mut state = background.state.lock().unwrap();
-                    state.running = None;
-                    state.tree_stats = trees.stats();
-                    if background.stopped.load(Ordering::Acquire) {
-                        break;
-                    }
-                    if cancel.load(Ordering::Acquire)
-                        || !state.epochs.get(&request.document).is_some_and(|epoch| {
-                            epoch.matches(&request) && Arc::ptr_eq(&epoch.cancel, &cancel)
-                        })
-                    {
-                        continue;
-                    }
-                    let Some(result) = result else {
-                        continue;
-                    };
-                    if let Some(ranges) = structural {
-                        state
-                            .structural
-                            .insert(request.document, (request.stamp, ranges));
-                    } else {
-                        state.structural.remove(&request.document);
-                    }
-                    for (window, tokens) in windows.iter().zip(result) {
-                        let key = Key::new(&request, window);
-                        let bytes = std::mem::size_of::<Cached>()
-                            + tokens.spans.len()
-                                * std::mem::size_of::<crate::features::syntax::TokenSpan>();
-                        state.clock += 1;
-                        let used = state.clock;
-                        if let Some(old) = state.ready.insert(
-                            key,
-                            Cached {
-                                window: tokens,
-                                used,
-                                bytes,
-                            },
-                        ) {
-                            state.bytes -= old.bytes;
-                        }
-                        state.bytes += bytes;
-                    }
-                    while state.bytes > WINDOW_BUDGET || state.ready.len() > 2048 {
-                        let key = state
-                            .ready
-                            .iter()
-                            .min_by_key(|(_, entry)| entry.used)
-                            .unwrap()
-                            .0
-                            .clone();
-                        state.bytes -= state.ready.remove(&key).unwrap().bytes;
-                        state.evictions += 1;
-                    }
-                    drop(state);
-                    ready(request.stamp);
+        changed
+    }
+
+    /// Waits for work: forgets and prunes trees, then picks the next document with windows to prepare.
+    fn next_job(background: &Shared, trees: &mut dyn SpanProvider) -> Next {
+        let mut state = background.state.lock().unwrap();
+        while state.pending.is_empty()
+            && state.prune.is_none()
+            && state.forget.is_empty()
+            && !background.stopped.load(Ordering::Acquire)
+        {
+            state = background.wake.wait(state).unwrap();
+        }
+        if background.stopped.load(Ordering::Acquire) {
+            return Next::Stop;
+        }
+        if !state.forget.is_empty() {
+            let forgotten = std::mem::take(&mut state.forget);
+            drop(state);
+            for id in forgotten {
+                trees.forget(id);
+            }
+            background.state.lock().unwrap().tree_stats = trees.stats();
+            return Next::Again;
+        }
+        if let Some(open) = state.prune.take() {
+            drop(state);
+            trees.retain(&open);
+            let mut state = background.state.lock().unwrap();
+            state.tree_stats = trees.stats();
+            return Next::Again;
+        }
+        let document = state.pending.pop_front().unwrap();
+        let Some(epoch) = state.epochs.get(&document) else {
+            return Next::Again;
+        };
+        let Some(request) = state
+            .targets
+            .values()
+            .find(|r| r.document == document && epoch.matches(r))
+            .cloned()
+        else {
+            return Next::Again;
+        };
+        let mut windows = Vec::new();
+        for target in state
+            .targets
+            .values()
+            .filter(|r| r.document == document && epoch.matches(r))
+        {
+            for window in &target.windows {
+                if !windows.contains(window) && !state.ready.contains_key(&Key::new(target, window))
+                {
+                    windows.push(window.clone());
                 }
-            })
-            .expect("could not start syntax worker");
-        Self(Arc::new(Owner(shared, changed)))
+            }
+        }
+        if windows.is_empty() {
+            return Next::Again;
+        }
+        let cancel = epoch.cancel.clone();
+        state.running = Some((request.clone(), windows.clone(), cancel.clone()));
+        Next::Run(request, windows, cancel)
+    }
+
+    /// Prepares the windows, files the result unless it went stale, and tells the owner. True when the worker was stopped.
+    fn finish_job(
+        background: &Shared,
+        trees: &mut dyn SpanProvider,
+        ready: &dyn Fn(DocumentStamp),
+        request: Request,
+        windows: Vec<Window>,
+        cancel: Arc<AtomicBool>,
+        before_prepare: &dyn Fn(),
+    ) -> bool {
+        before_prepare();
+        let result = trees.prepare(
+            request.document,
+            request.source.clone(),
+            request.lang.clone(),
+            &windows,
+            &cancel,
+        );
+        let structural = trees.folding(request.document, &request.source, &cancel);
+        let mut state = background.state.lock().unwrap();
+        state.running = None;
+        state.tree_stats = trees.stats();
+        if background.stopped.load(Ordering::Acquire) {
+            return true;
+        }
+        if cancel.load(Ordering::Acquire)
+            || !state
+                .epochs
+                .get(&request.document)
+                .is_some_and(|epoch| epoch.matches(&request) && Arc::ptr_eq(&epoch.cancel, &cancel))
+        {
+            return false;
+        }
+        let Some(result) = result else {
+            return false;
+        };
+        if let Some(ranges) = structural {
+            state
+                .structural
+                .insert(request.document, (request.stamp, ranges));
+        } else {
+            state.structural.remove(&request.document);
+        }
+        for (window, tokens) in windows.iter().zip(result) {
+            let key = Key::new(&request, window);
+            let bytes = std::mem::size_of::<Cached>()
+                + tokens.spans.len() * std::mem::size_of::<crate::features::syntax::TokenSpan>();
+            state.clock += 1;
+            let used = state.clock;
+            if let Some(old) = state.ready.insert(
+                key,
+                Cached {
+                    window: tokens,
+                    used,
+                    bytes,
+                },
+            ) {
+                state.bytes -= old.bytes;
+            }
+            state.bytes += bytes;
+        }
+        while state.bytes > WINDOW_BUDGET || state.ready.len() > 2048 {
+            let key = state
+                .ready
+                .iter()
+                .min_by_key(|(_, entry)| entry.used)
+                .unwrap()
+                .0
+                .clone();
+            state.bytes -= state.ready.remove(&key).unwrap().bytes;
+            state.evictions += 1;
+        }
+        drop(state);
+        ready(request.stamp);
+        false
     }
     pub fn shutdown(&self) {
         stop(&self.0.0);
@@ -459,55 +502,9 @@ impl Worker {
         {
             // Plain rendering needs no source, epoch, or asynchronous viewport
             // request. In particular it must not force a copy on the next edit.
-            let previous = state.targets.remove(&pane);
-            if let Some(previous) = previous
-                && previous.document != document
-                && !state
-                    .targets
-                    .values()
-                    .any(|r| r.document == previous.document)
-                && let Some(epoch) = state.epochs.get(&previous.document)
-            {
-                epoch.cancel.store(true, Ordering::Release);
-            }
-            state.targets.retain(|_, r| r.document != document);
-            let old_epoch = state.epochs.remove(&document);
-            if let Some(epoch) = &old_epoch {
-                epoch.cancel.store(true, Ordering::Release);
-            }
-            state.pending.retain(|id| *id != document);
-            state.ready.retain(|key, _| key.document != document);
-            state.structural.remove(&document);
-            state.retained.forget(document);
-            state.bytes = state.ready.values().map(|entry| entry.bytes).sum();
-            // The worker owns parsed trees outside the mutex. Dispose of any
-            // older tree there, including a parse cancelled by this query.
-            if old_epoch.is_some() && !state.forget.contains(&document) {
-                state.forget.push(document);
-                shared.wake.notify_one();
-            }
-            // Text no grammar covers still gets the generic highlighter, which
-            // reads one line and keeps nothing between requests.
-            let rules = generic::Rules::for_language(lang.definition());
-            return windows
-                .into_iter()
-                .filter(|window| window.range.end <= source.text.len())
-                .map(|window| {
-                    let spans = if lang.name() == PLAIN_TEXT {
-                        if window.range.is_empty() {
-                            Vec::new()
-                        } else {
-                            vec![TokenSpan {
-                                range: window.range.clone(),
-                                class: None,
-                            }]
-                        }
-                    } else {
-                        generic::highlight(&source.text, &window.line, &window.range, &rules)
-                    };
-                    WindowTokens::fresh(window.range, spans)
-                })
-                .collect();
+            return Self::plain_windows(
+                shared, &mut state, pane, document, &lang, &source, windows,
+            );
         }
         let request = Request {
             stamp,
@@ -516,6 +513,197 @@ impl Worker {
             lang: lang.clone(),
             windows: Vec::new(),
         };
+        Self::refresh_epoch(&mut state, &request, &lang, document);
+        let mut result = Vec::new();
+        let mut missing = false;
+        let mut request = request;
+        for window in windows {
+            if window.range.is_empty() {
+                result.push(WindowTokens::fresh(window.range, Vec::new()));
+                continue;
+            }
+            let blocks = pages(&request.source, &window);
+            let (complete, mut found, exact, mut spans) =
+                Self::lookup_pages(&mut state, &mut request, &window, &blocks);
+            missing |= !complete;
+            Self::borrow_spans(
+                &mut state, &request, document, &lang, &window, complete, &mut found, &mut spans,
+            );
+            Self::push_window(
+                &mut result,
+                &mut state,
+                &request,
+                &lang,
+                document,
+                window,
+                exact,
+                found,
+                spans,
+            );
+        }
+        let in_flight = state
+            .running
+            .as_ref()
+            .is_some_and(|(running, windows, cancel)| {
+                !cancel.load(Ordering::Acquire)
+                    && running.document == document
+                    && running.source.same(&request.source)
+                    && running.lang == lang
+                    && request.windows.iter().all(|window| {
+                        state.ready.contains_key(&Key::new(&request, window))
+                            || windows.contains(window)
+                    })
+            });
+        let previous = state.targets.insert(pane, request);
+        if let Some(previous) = previous
+            && previous.document != document
+            && !state
+                .targets
+                .values()
+                .any(|r| r.document == previous.document)
+        {
+            if let Some(epoch) = state.epochs.get(&previous.document) {
+                epoch.cancel.store(true, Ordering::Release);
+            }
+        }
+        if missing && !in_flight && !state.pending.contains(&document) {
+            state.pending.push_front(document);
+            shared.wake.notify_one();
+        }
+        result
+    }
+
+    /// The window's tokens: the exact page, the spans found, the previous colours moved across the edits, or the generic highlighter.
+    fn push_window(
+        result: &mut Vec<WindowTokens>,
+        state: &mut State,
+        request: &Request,
+        lang: &ResolvedLanguage,
+        document: FileId,
+        window: Window,
+        exact: Option<WindowTokens>,
+        found: bool,
+        mut spans: Vec<TokenSpan>,
+    ) {
+        if let Some(exact) = exact {
+            result.push(exact);
+        } else if found {
+            spans.sort_unstable_by_key(|span| (span.range.start, span.range.end));
+            spans.dedup();
+            let mut covered = window.range.start;
+            for span in &spans {
+                if span.range.start > covered {
+                    break;
+                }
+                covered = covered.max(span.range.end);
+            }
+            let complete = covered >= window.range.end;
+            result.push(WindowTokens {
+                range: window.range,
+                spans: spans.into(),
+                complete,
+                freshness: Freshness::Fresh,
+            });
+        } else if let Some(provisional) = state.retained.provisional(
+            document,
+            &request.source,
+            request.stamp.incarnation,
+            request.stamp.language_generation,
+            &lang,
+            &window,
+        ) {
+            // Nothing is ready for this version yet: draw the previous
+            // colours, moved across the edits, instead of plain text.
+            result.push(provisional);
+        } else {
+            // A file just opened has neither a parse nor earlier colours. The
+            // generic highlighter reads one line at a time and needs no
+            // grammar, so the first frames are coloured by it, not drawn
+            // plain, until the parse replaces them.
+            let rules = generic::Rules::for_language(lang.definition());
+            result.push(WindowTokens {
+                range: window.range.clone(),
+                spans: generic::highlight(
+                    &request.source.text,
+                    &window.line,
+                    &window.range,
+                    &rules,
+                )
+                .into(),
+                complete: false,
+                freshness: Freshness::Provisional,
+            });
+        }
+    }
+
+    /// Text no grammar covers: forget the document's syntax state and use the generic highlighter.
+    fn plain_windows(
+        shared: &Shared,
+        state: &mut State,
+        pane: PaneId,
+        document: FileId,
+        lang: &ResolvedLanguage,
+        source: &Source,
+        windows: Vec<Window>,
+    ) -> Vec<WindowTokens> {
+        let previous = state.targets.remove(&pane);
+        if let Some(previous) = previous
+            && previous.document != document
+            && !state
+                .targets
+                .values()
+                .any(|r| r.document == previous.document)
+            && let Some(epoch) = state.epochs.get(&previous.document)
+        {
+            epoch.cancel.store(true, Ordering::Release);
+        }
+        state.targets.retain(|_, r| r.document != document);
+        let old_epoch = state.epochs.remove(&document);
+        if let Some(epoch) = &old_epoch {
+            epoch.cancel.store(true, Ordering::Release);
+        }
+        state.pending.retain(|id| *id != document);
+        state.ready.retain(|key, _| key.document != document);
+        state.structural.remove(&document);
+        state.retained.forget(document);
+        state.bytes = state.ready.values().map(|entry| entry.bytes).sum();
+        // The worker owns parsed trees outside the mutex. Dispose of any
+        // older tree there, including a parse cancelled by this query.
+        if old_epoch.is_some() && !state.forget.contains(&document) {
+            state.forget.push(document);
+            shared.wake.notify_one();
+        }
+        // Text no grammar covers still gets the generic highlighter, which
+        // reads one line and keeps nothing between requests.
+        let rules = generic::Rules::for_language(lang.definition());
+        windows
+            .into_iter()
+            .filter(|window| window.range.end <= source.text.len())
+            .map(|window| {
+                let spans = if lang.name() == PLAIN_TEXT {
+                    if window.range.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![TokenSpan {
+                            range: window.range.clone(),
+                            class: None,
+                        }]
+                    }
+                } else {
+                    generic::highlight(&source.text, &window.line, &window.range, &rules)
+                };
+                WindowTokens::fresh(window.range, spans)
+            })
+            .collect()
+    }
+
+    /// A new version or language starts a new epoch; the spans ready before it are kept for drawing when they still say something.
+    fn refresh_epoch(
+        state: &mut State,
+        request: &Request,
+        lang: &ResolvedLanguage,
+        document: FileId,
+    ) {
         let changed_data = !state
             .epochs
             .get(&document)
@@ -578,148 +766,81 @@ impl Worker {
                 state.bytes = state.ready.values().map(|entry| entry.bytes).sum();
             }
         }
-        let mut result = Vec::new();
-        let mut missing = false;
-        let mut request = request;
-        for window in windows {
-            if window.range.is_empty() {
-                result.push(WindowTokens::fresh(window.range, Vec::new()));
-                continue;
+    }
+
+    /// What is ready for each page of the window: an exact hit, or spans clipped to the window.
+    fn lookup_pages(
+        state: &mut State,
+        request: &mut Request,
+        window: &Window,
+        blocks: &[Window],
+    ) -> (bool, bool, Option<WindowTokens>, Vec<TokenSpan>) {
+        let mut complete = true;
+        let mut found = false;
+        let mut exact = None;
+        let mut spans = Vec::new();
+        for block in blocks {
+            if !request.windows.contains(block) {
+                request.windows.push(block.clone());
             }
-            let blocks = pages(&request.source, &window);
-            let mut complete = true;
-            let mut found = false;
-            let mut exact = None;
-            let mut spans = Vec::new();
-            for block in &blocks {
-                if !request.windows.contains(block) {
-                    request.windows.push(block.clone());
-                }
-                state.clock += 1;
-                let used = state.clock;
-                if let Some(entry) = state.ready.get_mut(&Key::new(&request, block)) {
-                    entry.used = used;
-                    found = true;
-                    if block.range == window.range {
-                        exact = Some(entry.window.clone());
-                    } else {
-                        // Each ready page speaks for its own part of the window, so a
-                        // long token seen from one page cannot mask what the next one
-                        // found inside it.
-                        let own = block.range.start.max(window.range.start)
-                            ..block.range.end.min(window.range.end);
-                        spans.extend(entry.clipped(&own));
-                    }
-                    state.hits += 1;
+            state.clock += 1;
+            let used = state.clock;
+            if let Some(entry) = state.ready.get_mut(&Key::new(&request, block)) {
+                entry.used = used;
+                found = true;
+                if block.range == window.range {
+                    exact = Some(entry.window.clone());
                 } else {
-                    complete = false;
+                    // Each ready page speaks for its own part of the window, so a
+                    // long token seen from one page cannot mask what the next one
+                    // found inside it.
+                    let own = block.range.start.max(window.range.start)
+                        ..block.range.end.min(window.range.end);
+                    spans.extend(entry.clipped(&own));
                 }
-            }
-            missing |= !complete;
-            if !complete {
-                // A token may span several pages (strings, comments, names).
-                // Its full semantic range stays valid beyond the page that
-                // first published it, even while the next page is pending.
-                state.clock += 1;
-                let used = state.clock;
-                for (key, entry) in &mut state.ready {
-                    if key.document != document
-                        || key.incarnation != request.stamp.incarnation
-                        || key.language_generation != request.stamp.language_generation
-                        || key.identity != request.source.identity()
-                        || key.version != request.source.version
-                        || key.lang != lang
-                    {
-                        continue;
-                    }
-                    let available = entry.intersecting(&window.range);
-                    if !available.is_empty() {
-                        found = true;
-                        spans.extend_from_slice(available);
-                        entry.used = used;
-                    }
-                }
-            }
-            if let Some(exact) = exact {
-                result.push(exact);
-            } else if found {
-                spans.sort_unstable_by_key(|span| (span.range.start, span.range.end));
-                spans.dedup();
-                let mut covered = window.range.start;
-                for span in &spans {
-                    if span.range.start > covered {
-                        break;
-                    }
-                    covered = covered.max(span.range.end);
-                }
-                complete = covered >= window.range.end;
-                result.push(WindowTokens {
-                    range: window.range,
-                    spans: spans.into(),
-                    complete,
-                    freshness: Freshness::Fresh,
-                });
-            } else if let Some(provisional) = state.retained.provisional(
-                document,
-                &request.source,
-                request.stamp.incarnation,
-                request.stamp.language_generation,
-                &lang,
-                &window,
-            ) {
-                // Nothing is ready for this version yet: draw the previous
-                // colours, moved across the edits, instead of plain text.
-                result.push(provisional);
+                state.hits += 1;
             } else {
-                // A file just opened has neither a parse nor earlier colours. The
-                // generic highlighter reads one line at a time and needs no
-                // grammar, so the first frames are coloured by it, not drawn
-                // plain, until the parse replaces them.
-                let rules = generic::Rules::for_language(lang.definition());
-                result.push(WindowTokens {
-                    range: window.range.clone(),
-                    spans: generic::highlight(
-                        &request.source.text,
-                        &window.line,
-                        &window.range,
-                        &rules,
-                    )
-                    .into(),
-                    complete: false,
-                    freshness: Freshness::Provisional,
-                });
+                complete = false;
             }
         }
-        let in_flight = state
-            .running
-            .as_ref()
-            .is_some_and(|(running, windows, cancel)| {
-                !cancel.load(Ordering::Acquire)
-                    && running.document == document
-                    && running.source.same(&request.source)
-                    && running.lang == lang
-                    && request.windows.iter().all(|window| {
-                        state.ready.contains_key(&Key::new(&request, window))
-                            || windows.contains(window)
-                    })
-            });
-        let previous = state.targets.insert(pane, request);
-        if let Some(previous) = previous
-            && previous.document != document
-            && !state
-                .targets
-                .values()
-                .any(|r| r.document == previous.document)
-        {
-            if let Some(epoch) = state.epochs.get(&previous.document) {
-                epoch.cancel.store(true, Ordering::Release);
+        (complete, found, exact, spans)
+    }
+
+    /// A token may span several pages: spans another page published stay valid beyond it.
+    fn borrow_spans(
+        state: &mut State,
+        request: &Request,
+        document: FileId,
+        lang: &ResolvedLanguage,
+        window: &Window,
+        complete: bool,
+        found: &mut bool,
+        spans: &mut Vec<TokenSpan>,
+    ) {
+        if !complete {
+            // A token may span several pages (strings, comments, names).
+            // Its full semantic range stays valid beyond the page that
+            // first published it, even while the next page is pending.
+            state.clock += 1;
+            let used = state.clock;
+            for (key, entry) in &mut state.ready {
+                if key.document != document
+                    || key.incarnation != request.stamp.incarnation
+                    || key.language_generation != request.stamp.language_generation
+                    || key.identity != request.source.identity()
+                    || key.version != request.source.version
+                    || key.lang != *lang
+                {
+                    continue;
+                }
+                let available = entry.intersecting(&window.range);
+                if !available.is_empty() {
+                    *found = true;
+                    spans.extend_from_slice(available);
+                    entry.used = used;
+                }
             }
         }
-        if missing && !in_flight && !state.pending.contains(&document) {
-            state.pending.push_front(document);
-            shared.wake.notify_one();
-        }
-        result
     }
     pub fn retain(&self, open: Vec<FileId>) {
         let mut state = self.0.0.state.lock().unwrap();

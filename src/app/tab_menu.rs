@@ -122,6 +122,17 @@ pub fn execute(
         workspace_actions::request_close_tabs(state, pane, target, scope);
         return;
     }
+    perform(state, pane, target, action, &resource, cx);
+}
+
+fn perform(
+    state: &AppContext,
+    pane: PaneId,
+    target: ViewId,
+    action: Action,
+    resource: &loog_workspace_api::ResourceRef,
+    cx: &mut UiEventContext,
+) {
     match action {
         Action::ToggleSource => crate::app::file_preview::toggle_source(state, target),
         Action::ToggleSvg => {
@@ -172,7 +183,7 @@ pub fn execute(
             });
         }
         Action::CopyPath | Action::CopyRelativePath => {
-            if let loog_workspace_api::ResourceRef::Provided { path, .. } = &resource {
+            if let loog_workspace_api::ResourceRef::Provided { path, .. } = resource {
                 match cx.application().clipboard().write_text(path.as_str()) {
                     Ok(()) => state.update(|app| app.show_success("Copied path.")),
                     Err(error) => state.update(|app| app.show_error(format!("Clipboard: {error}"))),

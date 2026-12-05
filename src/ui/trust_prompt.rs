@@ -53,6 +53,13 @@ pub fn render(
         1.0,
     ));
 
+    root = card_text(root, card, folder);
+
+    choice_buttons(root, card, &answer, &editor_focus)
+}
+
+/// The question, the folder and what trust means.
+fn card_text(mut root: Element, card: UiRect, folder: String) -> Element {
     let line = |top: f32, bottom: f32| {
         UiRect::new(
             card.left + 22.0,
@@ -81,7 +88,18 @@ pub fn render(
         "Without trust you can still open and edit files; those programs stay off.",
         theme::sans(theme::c().text_dim, theme::SMALL),
     ));
+    root
+}
 
+/// Don't Trust and Trust along the card's bottom.
+fn choice_buttons(
+    mut root: Element,
+    card: UiRect,
+    answer: &Answer,
+    editor_focus: &UiFocusHandle,
+) -> Element {
+    let answer = answer.clone();
+    let editor_focus = editor_focus.clone();
     let button_top = card.bottom - 46.0;
     let decline_rect = UiRect::new(
         card.right - 226.0,

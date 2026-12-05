@@ -94,57 +94,8 @@ pub fn vim_context(app: &ContextFacts) -> KeyContext {
 
 /// The context stack from the root to the focused element.
 pub fn context_stack(app: &ContextFacts) -> Vec<KeyContext> {
-    // Modal dialogs are roots of their own, so workspace bindings never reach
-    // through them. The trust question comes first: it can appear while a file
-    // is still open, and nothing may be typed into the folder before it is answered.
-    if app.trust {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(TRUST_PROMPT);
-        return vec![dialog];
-    }
-    if app.close {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(CLOSE_CONFIRMATION);
-        return vec![dialog];
-    }
-    if app.clone {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(CLONE_REPOSITORY);
-        return vec![dialog];
-    }
-    if app.stash {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(STASH_SWITCH);
-        return vec![dialog];
-    }
-    if app.confirm {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(GIT_CONFIRM);
-        return vec![dialog];
-    }
-    // The highlight panel's filter takes typing, so workspace shortcuts stay out.
-    if app.highlight_menu {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(HIGHLIGHT_MENU);
-        return vec![dialog];
-    }
-    // The language services panel has no field, but it is a menu over the code.
-    if app.language_services_menu {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(LANGUAGE_SERVICES_MENU);
-        return vec![dialog];
-    }
-    // The palette's filter takes typing, so workspace shortcuts stay out.
-    if app.palette {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(COMMAND_PALETTE);
-        return vec![dialog];
-    }
-    // The picker's filter takes typing, so workspace shortcuts stay out.
-    if app.branch {
-        let mut dialog = KeyContext::new(DIALOG);
-        dialog.add(BRANCH_PICKER);
-        return vec![dialog];
+    if let Some(dialog) = dialog_stack(app) {
+        return dialog;
     }
 
     let mut stack = vec![workspace_context(app)];
@@ -197,6 +148,63 @@ pub fn context_stack(app: &ContextFacts) -> Vec<KeyContext> {
         stack.push(KeyContext::new(MENU));
     }
     stack
+}
+
+/// The stack of the modal dialog or panel that owns the keys, if one is open.
+fn dialog_stack(app: &ContextFacts) -> Option<Vec<KeyContext>> {
+    // Modal dialogs are roots of their own, so workspace bindings never reach
+    // through them. The trust question comes first: it can appear while a file
+    // is still open, and nothing may be typed into the folder before it is answered.
+    if app.trust {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(TRUST_PROMPT);
+        return Some(vec![dialog]);
+    }
+    if app.close {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(CLOSE_CONFIRMATION);
+        return Some(vec![dialog]);
+    }
+    if app.clone {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(CLONE_REPOSITORY);
+        return Some(vec![dialog]);
+    }
+    if app.stash {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(STASH_SWITCH);
+        return Some(vec![dialog]);
+    }
+    if app.confirm {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(GIT_CONFIRM);
+        return Some(vec![dialog]);
+    }
+    // The highlight panel's filter takes typing, so workspace shortcuts stay out.
+    if app.highlight_menu {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(HIGHLIGHT_MENU);
+        return Some(vec![dialog]);
+    }
+    // The language services panel has no field, but it is a menu over the code.
+    if app.language_services_menu {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(LANGUAGE_SERVICES_MENU);
+        return Some(vec![dialog]);
+    }
+    // The palette's filter takes typing, so workspace shortcuts stay out.
+    if app.palette {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(COMMAND_PALETTE);
+        return Some(vec![dialog]);
+    }
+    // The picker's filter takes typing, so workspace shortcuts stay out.
+    if app.branch {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(BRANCH_PICKER);
+        return Some(vec![dialog]);
+    }
+    None
 }
 
 /// Contexts joined for display, e.g. `Workspace os=windows > Editor`.

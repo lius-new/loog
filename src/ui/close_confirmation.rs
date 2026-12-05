@@ -60,6 +60,13 @@ pub fn render(
         1.0,
     ));
 
+    root = card_text(root, card, message, busy);
+
+    choice_buttons(root, card, busy, buttons, &state, &editor_focus)
+}
+
+/// The question and what the choice costs.
+fn card_text(mut root: Element, card: UiRect, message: String, busy: bool) -> Element {
     root = root.child(text(
         UiRect::new(
             card.left + 22.0,
@@ -94,7 +101,19 @@ pub fn render(
         },
         theme::sans(theme::c().text_dim, theme::SMALL),
     ));
+    root
+}
 
+/// Don't Save, Cancel and Save along the card's bottom.
+fn choice_buttons(
+    mut root: Element,
+    card: UiRect,
+    busy: bool,
+    policy: EventPolicy,
+    state: &CloseBinding,
+    editor_focus: &UiFocusHandle,
+) -> Element {
+    let buttons = policy;
     let button_top = card.bottom - 46.0;
     let discard_rect = UiRect::new(
         card.left + 22.0,
@@ -149,7 +168,8 @@ pub fn render(
             )),
     );
 
-    let save_state = state;
+    let save_state = state.clone();
+    let save_focus = editor_focus.clone();
     root.child(
         panel(
             save_rect,
@@ -159,7 +179,7 @@ pub fn render(
         .cursor(CursorIcon::Pointer)
         .on_click(move |cx: &mut UiEventContext| {
             let outcome = save_state.run(CloseCommand::Save);
-            finish(cx, &editor_focus, outcome);
+            finish(cx, &save_focus, outcome);
         })
         .child(text(
             save_rect,

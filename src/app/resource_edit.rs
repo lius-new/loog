@@ -55,6 +55,52 @@ struct Change {
     tracked: Vec<ProviderPath>,
 }
 
+/// The open resources of `environment`, which the operation must keep in step.
+/// `None` (after saying why) when the operation cannot start safely now.
+fn open_paths(
+    app: &mut AppState,
+    environment: &EnvironmentKey,
+    deleting: bool,
+) -> Option<Vec<ProviderPath>> {
+    let same_environment = |doc: &crate::domain::workspace::OpenDocument| {
+        doc.meta.resource.environment() == Some(environment)
+    };
+    if app
+        .workspace
+        .documents
+        .iter()
+        .any(|(id, doc)| same_environment(doc) && app.editor.saving.resource_pending(*id))
+    {
+        app.show_error("Wait for pending resource saves before changing files");
+        return None;
+    }
+    if deleting
+        && app
+            .workspace
+            .documents
+            .iter()
+            .any(|(id, doc)| same_environment(doc) && app.workspace.is_dirty(*id))
+    {
+        app.show_error("Save or close modified files in this environment before deleting.");
+        return None;
+    }
+    let tracked: Vec<_> = app
+        .workspace
+        .documents
+        .values()
+        .filter(|doc| same_environment(doc))
+        .filter_map(|doc| match &doc.meta.resource {
+            ResourceRef::Provided { path, .. } => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    if tracked.len() > 1024 {
+        app.show_error("Too many open resources for this file operation");
+        return None;
+    }
+    Some(tracked)
+}
+
 pub(crate) fn submit(state: &AppContext) {
     let Some(host) = state.services().and_then(|r| r.extensions()) else {
         return;
@@ -90,42 +136,9 @@ pub(crate) fn submit(state: &AppContext) {
         let Some(environment) = root.descriptor.resource.environment().cloned() else {
             return;
         };
-        let same_environment = |doc: &crate::domain::workspace::OpenDocument| {
-            doc.meta.resource.environment() == Some(&environment)
+        let Some(tracked) = open_paths(app, &environment, edit.kind == EditKind::Delete) else {
+            return;
         };
-        if app
-            .workspace
-            .documents
-            .iter()
-            .any(|(id, doc)| same_environment(doc) && app.editor.saving.resource_pending(*id))
-        {
-            app.show_error("Wait for pending resource saves before changing files");
-            return;
-        }
-        if edit.kind == EditKind::Delete
-            && app
-                .workspace
-                .documents
-                .iter()
-                .any(|(id, doc)| same_environment(doc) && app.workspace.is_dirty(*id))
-        {
-            app.show_error("Save or close modified files in this environment before deleting.");
-            return;
-        }
-        let tracked: Vec<_> = app
-            .workspace
-            .documents
-            .values()
-            .filter(|doc| same_environment(doc))
-            .filter_map(|doc| match &doc.meta.resource {
-                ResourceRef::Provided { path, .. } => Some(path.clone()),
-                _ => None,
-            })
-            .collect();
-        if tracked.len() > 1024 {
-            app.show_error("Too many open resources for this file operation");
-            return;
-        }
         let parent = if edit.kind == EditKind::Rename {
             edit.target.parent.clone()
         } else {

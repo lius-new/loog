@@ -384,95 +384,12 @@ fn collect_defaults(
     resolve: &dyn Fn(&str) -> Option<String>,
 ) -> bool {
     let mut definitions = std::collections::HashMap::new();
-    fn gather(nodes: &[Node], out: &mut std::collections::HashMap<u32, Node>) {
-        for node in nodes {
-            match node {
-                node @ (Node::Stop { index, .. } | Node::Transform { index, .. }) => {
-                    let children = match node {
-                        Node::Stop { children, .. } => children.as_slice(),
-                        _ => &[],
-                    };
-                    if !children.is_empty() {
-                        out.entry(*index).or_insert_with(|| node.clone());
-                    }
-                    gather(children, out);
-                }
-                Node::Choice { index, .. } => {
-                    out.entry(*index).or_insert_with(|| node.clone());
-                }
-                Node::Variable { children, .. } => gather(children, out),
-                _ => {}
-            }
-        }
-    }
-    fn expand(
-        nodes: &[Node],
-        definitions: &std::collections::HashMap<u32, Node>,
-        resolve: &dyn Fn(&str) -> Option<String>,
-        seen: &mut std::collections::HashSet<u32>,
-        out: &mut String,
-        budget: &mut usize,
-    ) {
-        for node in nodes {
-            if *budget == 0 || out.len() > 64 * 1024 {
-                return;
-            }
-            *budget -= 1;
-            match node {
-                Node::Text(t) => out.push_str(t),
-                node @ (Node::Stop { index, .. } | Node::Transform { index, .. }) => {
-                    let children = match node {
-                        Node::Stop { children, .. } => children.as_slice(),
-                        _ => &[],
-                    };
-                    if seen.len() >= 64 || !seen.insert(*index) {
-                        continue;
-                    }
-                    if !children.is_empty() {
-                        expand(children, definitions, resolve, seen, out, budget);
-                    } else if let Some(node) = definitions.get(index) {
-                        match node {
-                            Node::Stop { children, .. } => {
-                                expand(children, definitions, resolve, seen, out, budget)
-                            }
-                            Node::Choice { options, .. } => {
-                                out.push_str(options.first().map_or("", String::as_str))
-                            }
-                            _ => {}
-                        }
-                    }
-                    seen.remove(index);
-                }
-                Node::Choice { options, .. } => {
-                    out.push_str(options.first().map_or("", String::as_str))
-                }
-                Node::Variable { name, children } => {
-                    if let Some(value) = resolve(name) {
-                        out.push_str(&value);
-                    } else if children.is_empty() && !known_variable(name) {
-                        out.push_str(name);
-                    } else {
-                        expand(children, definitions, resolve, seen, out, budget);
-                    }
-                }
-                Node::VariableTransform { name, transform } => {
-                    if let Some(value) = resolve(name) {
-                        out.push_str(&transform.apply(&value));
-                    } else if known_variable(name) {
-                        out.push_str(&transform.apply(""));
-                    } else {
-                        out.push_str(name);
-                    }
-                }
-            }
-        }
-    }
-    gather(nodes, &mut definitions);
+    gather_definitions(nodes, &mut definitions);
     let mut budget = 65_536;
     let mut bytes = 0;
     for (index, node) in &definitions {
         let mut text = String::new();
-        expand(
+        expand_definition(
             std::slice::from_ref(node),
             &definitions,
             resolve,
@@ -487,6 +404,90 @@ fn collect_defaults(
         defaults.insert(*index, text);
     }
     true
+}
+
+fn gather_definitions(nodes: &[Node], out: &mut std::collections::HashMap<u32, Node>) {
+    for node in nodes {
+        match node {
+            node @ (Node::Stop { index, .. } | Node::Transform { index, .. }) => {
+                let children = match node {
+                    Node::Stop { children, .. } => children.as_slice(),
+                    _ => &[],
+                };
+                if !children.is_empty() {
+                    out.entry(*index).or_insert_with(|| node.clone());
+                }
+                gather_definitions(children, out);
+            }
+            Node::Choice { index, .. } => {
+                out.entry(*index).or_insert_with(|| node.clone());
+            }
+            Node::Variable { children, .. } => gather_definitions(children, out),
+            _ => {}
+        }
+    }
+}
+fn expand_definition(
+    nodes: &[Node],
+    definitions: &std::collections::HashMap<u32, Node>,
+    resolve: &dyn Fn(&str) -> Option<String>,
+    seen: &mut std::collections::HashSet<u32>,
+    out: &mut String,
+    budget: &mut usize,
+) {
+    for node in nodes {
+        if *budget == 0 || out.len() > 64 * 1024 {
+            return;
+        }
+        *budget -= 1;
+        match node {
+            Node::Text(t) => out.push_str(t),
+            node @ (Node::Stop { index, .. } | Node::Transform { index, .. }) => {
+                let children = match node {
+                    Node::Stop { children, .. } => children.as_slice(),
+                    _ => &[],
+                };
+                if seen.len() >= 64 || !seen.insert(*index) {
+                    continue;
+                }
+                if !children.is_empty() {
+                    expand_definition(children, definitions, resolve, seen, out, budget);
+                } else if let Some(node) = definitions.get(index) {
+                    match node {
+                        Node::Stop { children, .. } => {
+                            expand_definition(children, definitions, resolve, seen, out, budget)
+                        }
+                        Node::Choice { options, .. } => {
+                            out.push_str(options.first().map_or("", String::as_str))
+                        }
+                        _ => {}
+                    }
+                }
+                seen.remove(index);
+            }
+            Node::Choice { options, .. } => {
+                out.push_str(options.first().map_or("", String::as_str))
+            }
+            Node::Variable { name, children } => {
+                if let Some(value) = resolve(name) {
+                    out.push_str(&value);
+                } else if children.is_empty() && !known_variable(name) {
+                    out.push_str(name);
+                } else {
+                    expand_definition(children, definitions, resolve, seen, out, budget);
+                }
+            }
+            Node::VariableTransform { name, transform } => {
+                if let Some(value) = resolve(name) {
+                    out.push_str(&transform.apply(&value));
+                } else if known_variable(name) {
+                    out.push_str(&transform.apply(""));
+                } else {
+                    out.push_str(name);
+                }
+            }
+        }
+    }
 }
 
 fn known_variable(name: &str) -> bool {

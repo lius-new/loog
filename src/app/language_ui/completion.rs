@@ -140,47 +140,8 @@ pub fn observe(ctx: &AppContext, app: &mut AppState, typed: Option<char>) {
         // typed identifier schedules a fresh, debounced request below.
         close_words(&mut app.editor.language);
     }
-    let committing = typed.filter(|c| {
-        app.editor
-            .language
-            .completion
-            .as_ref()
-            .is_some_and(|session| {
-                session.last_version.checked_add(1) == Some(t.stamp.version)
-                    && session.last_cursor.checked_add(c.len_utf8()) == Some(t.cursor)
-                    && t.text
-                        .get(session.last_cursor..t.cursor)
-                        .is_some_and(|text| text.chars().eq([*c]))
-                    && session
-                        .selected_entry()
-                        .is_some_and(|entry| commits(entry, *c))
-                    && session.shown.get(session.selected).is_some_and(|shown| {
-                        starts_a_word(
-                            &session.data.entries[shown.entry].item.label,
-                            &shown.positions,
-                        )
-                    })
-            })
-    });
-    let mut ended = false;
-    let mut refresh_incomplete = false;
-    if let Some(session) = &app.editor.language.completion {
-        if session.document != t.document
-            || session.view != t.view
-            || session.input_generation != t.input_generation
-            || session.incarnation != t.stamp.incarnation
-            || session.language_generation != t.stamp.language_generation
-        {
-            ended = true;
-        } else if session.last_version != t.stamp.version || session.last_cursor != t.cursor {
-            refresh_incomplete = typed.is_none() && session.data.incomplete;
-            let mut followed = t.clone();
-            if let Some(c) = committing {
-                followed.cursor -= c.len_utf8();
-            }
-            ended = !follow(app, &followed);
-        }
-    }
+    let committing = typed.filter(|c| commit_character(app, &t, *c));
+    let (ended, refresh_incomplete) = follow_session(app, &t, typed, committing);
     if ended {
         app.editor.language.completion = None;
     } else if refresh_incomplete {
@@ -221,6 +182,61 @@ pub fn observe(ctx: &AppContext, app: &mut AppState, typed: Option<char>) {
     {
         schedule(ctx, app, is_trigger.then_some(c));
     }
+}
+
+/// Whether the typed `c` is exactly the next character after the session's last
+/// cursor, commits the highlighted entry, and that entry starts a word.
+fn commit_character(app: &AppState, t: &Target, c: char) -> bool {
+    app.editor
+        .language
+        .completion
+        .as_ref()
+        .is_some_and(|session| {
+            session.last_version.checked_add(1) == Some(t.stamp.version)
+                && session.last_cursor.checked_add(c.len_utf8()) == Some(t.cursor)
+                && t.text
+                    .get(session.last_cursor..t.cursor)
+                    .is_some_and(|text| text.chars().eq([c]))
+                && session
+                    .selected_entry()
+                    .is_some_and(|entry| commits(entry, c))
+                && session.shown.get(session.selected).is_some_and(|shown| {
+                    starts_a_word(
+                        &session.data.entries[shown.entry].item.label,
+                        &shown.positions,
+                    )
+                })
+        })
+}
+
+/// Keeps the open session in step with the document. Returns whether it ended
+/// and whether an incomplete list should be asked for again.
+fn follow_session(
+    app: &mut AppState,
+    t: &Target,
+    typed: Option<char>,
+    committing: Option<char>,
+) -> (bool, bool) {
+    let mut ended = false;
+    let mut refresh_incomplete = false;
+    if let Some(session) = &app.editor.language.completion {
+        if session.document != t.document
+            || session.view != t.view
+            || session.input_generation != t.input_generation
+            || session.incarnation != t.stamp.incarnation
+            || session.language_generation != t.stamp.language_generation
+        {
+            ended = true;
+        } else if session.last_version != t.stamp.version || session.last_cursor != t.cursor {
+            refresh_incomplete = typed.is_none() && session.data.incomplete;
+            let mut followed = t.clone();
+            if let Some(c) = committing {
+                followed.cursor -= c.len_utf8();
+            }
+            ended = !follow(app, &followed);
+        }
+    }
+    (ended, refresh_incomplete)
 }
 
 fn flush_commands(ctx: &AppContext, app: &mut AppState) {
@@ -547,8 +563,8 @@ pub fn words_of(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-/// Asks the servers now. `manual` is the person pressing the key.
-pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Option<char>) {
+/// Settles the editor for a request; false when completion must not start.
+fn begin_request(app: &mut AppState, manual: bool) -> bool {
     close_words(&mut app.editor.language);
     if manual {
         if crate::app::editor_vim::is_active(app) && !app.editor.vim.is_inserting() {
@@ -560,10 +576,15 @@ pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Opti
         .active_editor()
         .is_some_and(|e| !e.secondary().is_empty())
     {
-        return;
+        return false;
     }
     app.editor.language.completion_timer = None;
-    if !manual && snippet_session::choice_visible(app) {
+    manual || !snippet_session::choice_visible(app)
+}
+
+/// Asks the servers now. `manual` is the person pressing the key.
+pub fn request(ctx: &AppContext, app: &mut AppState, manual: bool, trigger: Option<char>) {
+    if !begin_request(app, manual) {
         return;
     }
     let pane = app.workspace.active_pane();
@@ -1222,6 +1243,34 @@ pub fn kind_badge(kind: Option<u32>) -> &'static str {
     }
 }
 
+/// The snippet an accepted item inserts, with variables resolved and lines
+/// indented and ended the way the document does. `place` is the cursor, the
+/// line's indent and the line ending.
+fn parse_insertion(
+    app: &AppState,
+    t: &Target,
+    plan: &crate::features::language_service::completion::Insertion,
+    entry: &Entry,
+    place: (usize, &str, &str),
+) -> snippet::Snippet {
+    let (cursor, indent, ending) = place;
+    let resolve = snippet::resource_insertion_variables(
+        &t.resource,
+        &app.workspace.documents[&t.document].meta.name,
+        t.selection
+            .as_ref()
+            .map_or("", |range| &t.text[range.clone()]),
+        &t.text,
+        cursor,
+    );
+    let mut parsed = snippet::parse(&plan.text, &resolve);
+    if !entry.item.as_is {
+        snippet::indent_lines(&mut parsed, indent);
+    }
+    snippet::normalize_endings(&mut parsed, ending);
+    parsed
+}
+
 /// Accepts the highlighted item. `then` is a character typed to commit it; it is
 /// inserted after the item.
 pub fn accept(app: &mut AppState, then: Option<char>) -> bool {
@@ -1258,23 +1307,9 @@ pub fn accept(app: &mut AppState, then: Option<char>) -> bool {
         .map(|e| e.line_ending())
         .unwrap_or("\n");
     let indent = line_indent(&t.text, plan.range.start);
-    let mut snippet = plan.snippet.then(|| {
-        let resolve = snippet::resource_insertion_variables(
-            &t.resource,
-            &app.workspace.documents[&t.document].meta.name,
-            t.selection
-                .as_ref()
-                .map_or("", |range| &t.text[range.clone()]),
-            &t.text,
-            cursor,
-        );
-        let mut parsed = snippet::parse(&plan.text, &resolve);
-        if !entry.item.as_is {
-            snippet::indent_lines(&mut parsed, &indent);
-        }
-        snippet::normalize_endings(&mut parsed, ending);
-        parsed
-    });
+    let mut snippet = plan
+        .snippet
+        .then(|| parse_insertion(app, &t, &plan, &entry, (cursor, &indent, ending)));
     let text = snippet.as_ref().map_or_else(
         || loog_editor_core::text::normalize_endings(&plan.text, ending),
         |s| s.text.clone(),

@@ -386,28 +386,10 @@ pub fn render(
     let card = UiRect::new(left, top, left + card_w, top + card_h);
 
     // Invisible backdrop: a press outside the card closes the panel.
-    let close = state.clone();
-    let overlay = panel(viewport, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, pointer, _button| {
-            if !card.contains(pointer.point) {
-                close.run(Command::Close);
-            }
-        });
+    let overlay = backdrop(viewport, card, &state);
 
     // A pointer over the card but not over a badge ends the name in the footer.
-    let leave = state.clone();
-    let mut surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(palette.shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            leave.run(Command::Hover(None));
-        });
+    let mut surface = card_surface(card, &state);
 
     let mut y = card.top + 1.0;
 
@@ -452,6 +434,71 @@ pub fn render(
     // The rest of the registry, with a filter.
     surface = surface.child(divider(card, y));
     y += 1.0;
+    surface = more_header(surface, card, y, &frame, &state);
+
+    // The filter: a bordered field with a search mark, like the one of the Extensions page.
+    surface = filter_field(surface, card, y, &state, input_id, input_focus);
+
+    if shown(&frame) {
+        let list_top = y + MORE_HEADER_H;
+        let rows = &frame.more[..frame.more.len().min(MAX_ROWS)];
+        surface = surface.child(offer_rows(card, list_top, rows, &state));
+        if let Some(note) = more_note(&frame) {
+            let at = list_top + rows.len() as f32 * ROW_H;
+            surface = surface.child(text(
+                UiRect::new(card.left + PAD_X, at, card.right - PAD_X, at + NOTE_H),
+                note,
+                theme::mono(palette.text_dim, theme::SMALL + 1.0),
+            ));
+        }
+    }
+    y += more_height(&frame);
+
+    // Footer: the name of the badge under the pointer, else the keys; and a way on.
+    surface = menu_footer(surface, card, y, &frame, &state);
+    overlay.child(surface)
+}
+
+/// Invisible backdrop: a press outside the card closes the panel.
+fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
+    let close = state.clone();
+    let overlay = panel(viewport, VisualStyle::default())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_pointer_down_with_button(move |_cx, pointer, _button| {
+            if !card.contains(pointer.point) {
+                close.run(Command::Close);
+            }
+        });
+    overlay
+}
+
+/// The card; a pointer over it but not over a badge ends the name in the footer.
+fn card_surface(card: UiRect, state: &Binding) -> Element {
+    let palette = theme::c();
+    let leave = state.clone();
+    let surface = theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
+        .shadow(
+            ShadowStyle::new(Color::BLACK)
+                .alpha(palette.shadow_alpha)
+                .offset(0.0, 2.0)
+                .blur(3.0),
+        )
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+            leave.run(Command::Hover(None));
+        });
+    surface
+}
+
+/// The toggle of the rest of the registry, with its count.
+fn more_header(
+    mut surface: Element,
+    card: UiRect,
+    y: f32,
+    frame: &Frame,
+    state: &Binding,
+) -> Element {
+    let palette = theme::c();
     let label = format!("MORE · {}", frame.more_total);
     let label_w = measure(&label, theme::SMALL, 700) + 22.0;
     let toggle = UiRect::new(
@@ -493,8 +540,19 @@ pub fn render(
         label,
         theme::mono_bold(palette.text_faint, theme::SMALL).tracking(0.8),
     ));
+    surface
+}
 
-    // The filter: a bordered field with a search mark, like the one of the Extensions page.
+/// The filter: a bordered field with a search mark, like the one of the Extensions page.
+fn filter_field(
+    mut surface: Element,
+    card: UiRect,
+    y: f32,
+    state: &Binding,
+    input_id: UiId,
+    input_focus: UiFocusHandle,
+) -> Element {
+    let palette = theme::c();
     let field = UiRect::new(
         card.right - PAD_X - FILTER_W,
         y + (MORE_HEADER_H - FILTER_H) / 2.0,
@@ -538,23 +596,18 @@ pub fn render(
                 on_blur: None,
             },
         ));
+    surface
+}
 
-    if shown(&frame) {
-        let list_top = y + MORE_HEADER_H;
-        let rows = &frame.more[..frame.more.len().min(MAX_ROWS)];
-        surface = surface.child(offer_rows(card, list_top, rows, &state));
-        if let Some(note) = more_note(&frame) {
-            let at = list_top + rows.len() as f32 * ROW_H;
-            surface = surface.child(text(
-                UiRect::new(card.left + PAD_X, at, card.right - PAD_X, at + NOTE_H),
-                note,
-                theme::mono(palette.text_dim, theme::SMALL + 1.0),
-            ));
-        }
-    }
-    y += more_height(&frame);
-
-    // Footer: the name of the badge under the pointer, else the keys; and a way on.
+/// Footer: the name of the badge under the pointer, else the keys; and a way on.
+fn menu_footer(
+    mut surface: Element,
+    card: UiRect,
+    y: f32,
+    frame: &Frame,
+    state: &Binding,
+) -> Element {
+    let palette = theme::c();
     let foot = UiRect::new(card.left + 1.0, y, card.right - 1.0, card.bottom - 1.0);
     surface = surface.child(divider(card, foot.top));
     let more_state = state.clone();
@@ -599,7 +652,7 @@ pub fn render(
                 theme::mono(palette.accent, theme::SMALL),
             )),
         );
-    overlay.child(surface)
+    surface
 }
 
 #[cfg(test)]

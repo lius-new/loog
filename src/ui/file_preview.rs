@@ -26,6 +26,42 @@ pub(crate) fn render(
     send: SendInput,
 ) -> Element {
     let pixels_id = UiId::owned(format!("{}.pixels", id.as_str()));
+    let root = preview_root(rect, id, focus, viewport, text_input, cursor, send);
+    let Some(frame) = frame else {
+        let mut style = theme::sans(theme::c().text_muted, theme::UI_SIZE);
+        style.align = TextAlign::Center;
+        let center = rect.top + rect.height() / 2.0;
+        return root.child(text(
+            UiRect::new(rect.left, center - 12.0, rect.right, center + 12.0),
+            "Opening preview…",
+            style,
+        ));
+    };
+    let source = UiImageSource::pixels(
+        pixels_key,
+        revision,
+        PhysicalSize::new(frame.viewport.width as i32, frame.viewport.height as i32),
+        frame.bgra.clone(),
+    )
+    .expect("preview transport validated the framebuffer");
+    let request = crate::ui::image_rendering::image(source)
+        .cache_policy(lgui::memory::ImageCachePolicy::WhileVisible)
+        .namespace("file-preview");
+    root.child(Element::new(move |_| {
+        UiElement::requested_image(pixels_id, rect, request, ImageFit::Fill)
+    }))
+}
+
+/// The surface: pointer, wheel and key events go to the preview as input events.
+fn preview_root(
+    rect: UiRect,
+    id: UiId,
+    focus: UiFocusHandle,
+    viewport: Viewport,
+    text_input: Option<TextInputBinding>,
+    cursor: CursorStyle,
+    send: SendInput,
+) -> Element {
     let input = move |point: lgui::core::Point, button, phase| Event::Pointer {
         x: (point.x - rect.left) * viewport.width as f32 / rect.width(),
         y: (point.y - rect.top) * viewport.height as f32 / rect.height(),
@@ -115,27 +151,5 @@ pub(crate) fn render(
         Some(binding) => binding.bind(root),
         None => root,
     };
-    let Some(frame) = frame else {
-        let mut style = theme::sans(theme::c().text_muted, theme::UI_SIZE);
-        style.align = TextAlign::Center;
-        let center = rect.top + rect.height() / 2.0;
-        return root.child(text(
-            UiRect::new(rect.left, center - 12.0, rect.right, center + 12.0),
-            "Opening preview…",
-            style,
-        ));
-    };
-    let source = UiImageSource::pixels(
-        pixels_key,
-        revision,
-        PhysicalSize::new(frame.viewport.width as i32, frame.viewport.height as i32),
-        frame.bgra.clone(),
-    )
-    .expect("preview transport validated the framebuffer");
-    let request = crate::ui::image_rendering::image(source)
-        .cache_policy(lgui::memory::ImageCachePolicy::WhileVisible)
-        .namespace("file-preview");
-    root.child(Element::new(move |_| {
-        UiElement::requested_image(pixels_id, rect, request, ImageFit::Fill)
-    }))
+    root
 }

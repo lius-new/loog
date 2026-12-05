@@ -414,13 +414,18 @@ fn restore_editor_layout_with(
             }
         }
     }
-    for &pane in &panes {
+    settle_panes(app, &panes, layout.active_pane);
+}
+
+/// Drops the panes nothing could be restored into and focuses the saved one.
+fn settle_panes(app: &mut AppState, panes: &[crate::domain::identity::PaneId], active: usize) {
+    for &pane in panes {
         if app.workspace.pane(pane).is_some_and(|pane| pane.is_empty()) {
             app.workspace.close_pane(pane);
         }
     }
     let focus = panes
-        .get(layout.active_pane)
+        .get(active)
         .copied()
         .filter(|pane| app.workspace.pane(*pane).is_some())
         .unwrap_or_else(|| app.workspace.pane_ids()[0]);

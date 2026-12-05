@@ -162,7 +162,7 @@ fn select(app: &mut AppState, range: Range<usize>, rect: UiRect) {
 /// remembers where the person was. `remember` is false when going back or forward.
 pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
     let app = state.get();
-    let origin = here(&app);
+    let origin = remember.then_some(here(&app)).flatten();
     let source = super::target(&app, app.workspace.active_pane());
     let open_generation = app.explorer.resources.open_generation;
     let mut revision = 0;
@@ -176,7 +176,7 @@ pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
         .file_id_for_resource(&place.resource)
         .is_some_and(|id| app.workspace.open_error(id).is_none())
     {
-        state.update(|app| arrive(app, &place, rect, remember.then_some(origin).flatten()));
+        state.update(|app| arrive(app, &place, rect, origin));
         return;
     }
     if place.resource.environment().is_some() {
@@ -195,7 +195,7 @@ pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
                             prepared,
                             crate::app::workspace::OpenMode::Permanent,
                         );
-                        arrive(app, &place, rect, remember.then_some(origin).flatten());
+                        arrive(app, &place, rect, origin);
                     }
                     Err(error) => app.show_error(format!(
                         "Could not open {}: {error}",
@@ -206,6 +206,37 @@ pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
         );
         return;
     }
+    let journey = Journey {
+        place,
+        rect,
+        origin,
+        revision,
+        open_generation,
+        source,
+    };
+    go_local(state, journey);
+}
+
+/// A navigation to a file on disk, remembered until its read finishes.
+struct Journey {
+    place: Place,
+    rect: UiRect,
+    origin: Option<Mark>,
+    revision: u64,
+    open_generation: u64,
+    source: Option<super::Target>,
+}
+
+/// Reads a local file off the UI thread, then arrives if the person stayed.
+fn go_local(state: &AppContext, journey: Journey) {
+    let Journey {
+        place,
+        rect,
+        origin,
+        revision,
+        open_generation,
+        source,
+    } = journey;
     let path = place.resource.local_path().unwrap().to_path_buf();
     let size_ok = std::fs::metadata(&path)
         .map(|meta| meta.len() <= MAX_FILE)
@@ -247,7 +278,7 @@ pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
                                 prepared,
                                 crate::app::workspace::OpenMode::Permanent,
                             );
-                            arrive(app, &place, rect, remember.then_some(origin).flatten());
+                            arrive(app, &place, rect, origin);
                             app.chrome.toast = None;
                         }
                         Err(error) => {

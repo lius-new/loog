@@ -267,6 +267,130 @@ fn save_document(
     submit(state, vec![saved], done)
 }
 
+type Reviewed = Vec<(
+    FileId,
+    crate::domain::document::DocumentStamp,
+    loog_workspace_api::ResourceRef,
+)>;
+
+/// Discarding is only valid while nothing changed since the user reviewed it.
+fn settle_discard(
+    app: &mut super::state::AppState,
+    request: &super::state::CloseRequest,
+    reviewed: &Reviewed,
+) -> Option<CloseContinuation> {
+    let changed = reviewed.iter().any(|(id, stamp, path)| {
+        app.workspace
+            .documents
+            .get(id)
+            .is_some_and(|d| d.stamp(*id) != *stamp || d.meta.resource != *path)
+    }) || request.continuation == CloseContinuation::ExitApplication
+        && app
+            .workspace
+            .dirty_file_ids()
+            .iter()
+            .any(|id| !reviewed.iter().any(|(expected, _, _)| expected == id));
+    if changed {
+        app.show_error("Files changed while waiting for saves. Review the changes before closing.");
+        return None;
+    }
+    super::workspace_commands::discard_close_request_in(app)
+}
+
+/// Completes a close once its saves succeeded and nothing became dirty again.
+fn settle_saved(
+    app: &mut super::state::AppState,
+    request: &super::state::CloseRequest,
+) -> Option<CloseContinuation> {
+    let conflicted = |app: &super::state::AppState, id| {
+        app.workspace
+            .documents
+            .get(&id)
+            .is_some_and(|d| d.disk_conflict)
+    };
+    let still_dirty = if request.continuation == CloseContinuation::ExitApplication {
+        !app.workspace.dirty_file_ids().is_empty()
+            || app
+                .workspace
+                .documents
+                .keys()
+                .any(|id| conflicted(app, *id))
+    } else {
+        app.workspace
+            .released_by(&request.targets)
+            .into_iter()
+            .any(|id| app.workspace.is_dirty(id) || conflicted(app, id))
+    };
+    if still_dirty {
+        app.show_error("Files changed while saving. Review the remaining changes before closing.");
+        return None;
+    }
+    if request.continuation == CloseContinuation::CloseTabs {
+        for (pane, view) in &request.targets {
+            app.workspace.close_item(*pane, *view);
+        }
+    }
+    app.editor.close_request = None;
+    Some(request.continuation)
+}
+
+/// What the user reviewed, and which of it must be written before closing.
+fn close_plan(
+    app: &super::state::AppState,
+    request: &super::state::CloseRequest,
+    save: bool,
+) -> (Reviewed, Vec<FileId>) {
+    let released = app.workspace.released_by(&request.targets);
+    let reviewed = released
+        .iter()
+        .filter_map(|id| {
+            app.workspace
+                .documents
+                .get(id)
+                .map(|d| (*id, d.stamp(*id), d.meta.resource.clone()))
+        })
+        .collect();
+    let ids = if save {
+        released
+            .into_iter()
+            .filter(|id| app.workspace.is_dirty(*id))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (reviewed, ids)
+}
+
+/// Runs once every save finished: settles the close request and continues it.
+fn close_finisher(
+    request: super::state::CloseRequest,
+    reviewed: Reviewed,
+    save: bool,
+    failures: u64,
+    done: impl FnOnce(&AppContext, CloseContinuation) + Send + 'static,
+) -> impl FnOnce(&AppContext, bool) + Send + 'static {
+    move |state, success| {
+        let mut continuation = None;
+        state.update(|app| {
+            app.editor.saving.closing = false;
+            if app.editor.close_request.as_ref() != Some(&request)
+                || !success
+                || save && app.editor.saving.failures != failures
+            {
+                return;
+            }
+            continuation = if save {
+                settle_saved(app, &request)
+            } else {
+                settle_discard(app, &request, &reviewed)
+            };
+        });
+        if let Some(next) = continuation {
+            done(state, next);
+        }
+    }
+}
+
 /// The batch is also a barrier behind earlier saves, including when no files need writing.
 pub(crate) fn close(
     state: &AppContext,
@@ -288,106 +412,18 @@ pub(crate) fn close(
         return false;
     };
     let failures = app.editor.saving.failures;
-    let reviewed = app
-        .workspace
-        .released_by(&request.targets)
-        .into_iter()
-        .filter_map(|id| {
-            app.workspace
-                .documents
-                .get(&id)
-                .map(|d| (id, d.stamp(id), d.meta.resource.clone()))
-        })
-        .collect::<Vec<_>>();
-    let ids: Vec<FileId> = if save {
-        app.workspace
-            .released_by(&request.targets)
-            .into_iter()
-            .filter(|id| app.workspace.is_dirty(*id))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let files = if save {
-        app.workspace
-            .released_by(&request.targets)
-            .into_iter()
-            .filter(|id| app.workspace.is_dirty(*id))
-            .filter_map(|id| app.workspace.shared_save_snapshot(id))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let (reviewed, ids) = close_plan(&app, &request, save);
+    let files = ids
+        .iter()
+        .filter_map(|id| app.workspace.shared_save_snapshot(*id))
+        .collect();
     drop(app);
     let provided: Vec<_> = ids
         .iter()
         .copied()
         .filter(|id| state.get().workspace.resource_save_snapshot(*id).is_some())
         .collect();
-    let finish = move |state: &AppContext, success: bool| {
-        let mut continuation = None;
-        state.update(|app| {
-            app.editor.saving.closing = false;
-            if app.editor.close_request.as_ref() != Some(&request)
-                || !success
-                || save && app.editor.saving.failures != failures
-            {
-                return;
-            }
-            if !save {
-                let changed = reviewed.iter().any(|(id, stamp, path)| {
-                    app.workspace
-                        .documents
-                        .get(id)
-                        .is_some_and(|d| d.stamp(*id) != *stamp || d.meta.resource != *path)
-                }) || request.continuation == CloseContinuation::ExitApplication
-                    && app
-                        .workspace
-                        .dirty_file_ids()
-                        .iter()
-                        .any(|id| !reviewed.iter().any(|(expected, _, _)| expected == id));
-                if changed {
-                    app.show_error(
-                        "Files changed while waiting for saves. Review the changes before closing.",
-                    );
-                    return;
-                }
-                continuation = super::workspace_commands::discard_close_request_in(app);
-                return;
-            }
-            let conflicted = |id| {
-                app.workspace
-                    .documents
-                    .get(&id)
-                    .is_some_and(|d| d.disk_conflict)
-            };
-            let still_dirty = if request.continuation == CloseContinuation::ExitApplication {
-                !app.workspace.dirty_file_ids().is_empty()
-                    || app.workspace.documents.keys().any(|id| conflicted(*id))
-            } else {
-                app.workspace
-                    .released_by(&request.targets)
-                    .into_iter()
-                    .any(|id| app.workspace.is_dirty(id) || conflicted(id))
-            };
-            if still_dirty {
-                app.show_error(
-                    "Files changed while saving. Review the remaining changes before closing.",
-                );
-                return;
-            }
-            if request.continuation == CloseContinuation::CloseTabs {
-                for (pane, view) in &request.targets {
-                    app.workspace.close_item(*pane, *view);
-                }
-            }
-            app.editor.close_request = None;
-            continuation = Some(request.continuation);
-        });
-        if let Some(next) = continuation {
-            done(state, next);
-        }
-    };
+    let finish = close_finisher(request, reviewed, save, failures, done);
     let finish = move |state: &AppContext, success: bool| {
         if success && !provided.is_empty() {
             resource_batch(state, provided, Box::new(finish));
@@ -476,51 +512,106 @@ fn resource_batch(state: &AppContext, mut ids: Vec<FileId>, done: ResourceDone) 
     });
 }
 
+type Completion = Arc<std::sync::Mutex<Option<ResourceDone>>>;
+
+type PreparedSave = (
+    crate::domain::document::ResourceSaveSnapshot,
+    Arc<super::runtime::AppRuntime>,
+    Arc<super::extensions::host::ExtensionHost>,
+    lgui::ApplicationHandle,
+);
+
+fn prepare_resource_save(state: &AppContext, id: FileId) -> Result<PreparedSave, String> {
+    let app = state.get();
+    if app.editor.saving.provided.contains(&id) {
+        return Err("This resource is already being saved".to_owned());
+    }
+    let saved = app
+        .workspace
+        .resource_save_snapshot(id)
+        .ok_or("Resource is offline. Connect its provider and open the file again.")?;
+    if app.explorer.resources.busy.contains(&saved.scope) {
+        return Err("Wait for the current resource operation before saving".into());
+    }
+    if app
+        .workspace
+        .documents
+        .get(&id)
+        .is_some_and(|d| d.disk_conflict)
+    {
+        return Err("This resource has a conflict or an unconfirmed save. Reconcile it before saving again.".into());
+    }
+    if !app
+        .explorer
+        .resources
+        .root(saved.scope)
+        .is_some_and(|root| {
+            root.descriptor
+                .capabilities
+                .contains(&loog_workspace_api::Capability::FilesWrite)
+        })
+    {
+        return Err("Resource is disconnected or read-only".into());
+    }
+    let runtime = state.services().ok_or("File saver is not available")?;
+    let host = runtime
+        .extensions()
+        .ok_or("Resource provider is not available")?;
+    let application = runtime.application().ok_or("File saver is not available")?;
+    Ok((saved, runtime, host, application))
+}
+
+/// Records the provider's answer for a resource save and completes it once.
+fn resource_receipt(
+    state: AppContext,
+    id: FileId,
+    saved: crate::domain::document::ResourceSaveSnapshot,
+    application: lgui::ApplicationHandle,
+    completion: Completion,
+) -> super::extensions::host::ResourceContinuation {
+    Box::new(move |app, result| {
+        use loog_workspace_api::Answer;
+        app.editor.saving.pending -= 1;
+        app.editor.saving.provided.remove(&id);
+        let success = match result {
+            Ok(Answer::Written { revision }) => app.workspace.mark_resource_saved(&saved, revision),
+            Err(error) => {
+                app.editor.saving.failures += 1;
+                if matches!(
+                    error.kind,
+                    loog_workspace_api::FailureKind::Conflict
+                        | loog_workspace_api::FailureKind::UnknownOutcome
+                ) && let Some(doc) = app
+                    .workspace
+                    .documents
+                    .get_mut(&id)
+                    .filter(|d| d.incarnation == saved.stamp.incarnation)
+                {
+                    doc.disk_conflict = true;
+                }
+                app.show_error(format!(
+                    "Could not save {}: {error}",
+                    saved.resource.display()
+                ));
+                false
+            }
+            _ => false,
+        };
+        application.post(move || {
+            if let Some(done) = completion.lock().unwrap().take() {
+                done(&state, success);
+            }
+            super::resources::reconnect_active(&state);
+        });
+    })
+}
+
 fn resource_document(
     state: &AppContext,
     id: FileId,
     done: impl FnOnce(&AppContext, bool) + Send + 'static,
 ) -> bool {
-    let prepared = (|| {
-        let app = state.get();
-        if app.editor.saving.provided.contains(&id) {
-            return Err("This resource is already being saved".to_owned());
-        }
-        let saved = app
-            .workspace
-            .resource_save_snapshot(id)
-            .ok_or("Resource is offline. Connect its provider and open the file again.")?;
-        if app.explorer.resources.busy.contains(&saved.scope) {
-            return Err("Wait for the current resource operation before saving".into());
-        }
-        if app
-            .workspace
-            .documents
-            .get(&id)
-            .is_some_and(|d| d.disk_conflict)
-        {
-            return Err("This resource has a conflict or an unconfirmed save. Reconcile it before saving again.".into());
-        }
-        if !app
-            .explorer
-            .resources
-            .root(saved.scope)
-            .is_some_and(|root| {
-                root.descriptor
-                    .capabilities
-                    .contains(&loog_workspace_api::Capability::FilesWrite)
-            })
-        {
-            return Err("Resource is disconnected or read-only".into());
-        }
-        let runtime = state.services().ok_or("File saver is not available")?;
-        let host = runtime
-            .extensions()
-            .ok_or("Resource provider is not available")?;
-        let application = runtime.application().ok_or("File saver is not available")?;
-        Ok((saved, runtime, host, application))
-    })();
-    let (saved, runtime, host, application) = match prepared {
+    let (saved, runtime, host, application) = match prepare_resource_save(state, id) {
         Ok(prepared) => prepared,
         Err(error) => {
             state.update(|app| app.show_error(error));
@@ -547,48 +638,13 @@ fn resource_document(
         let callback_application = application.clone();
         application.post(move || {
             let completion = worker_done;
-            let callback_done = completion.clone();
-            let callback_state = ready.clone();
-            let callback_saved = saved.clone();
-            let callback: super::extensions::host::ResourceContinuation =
-                Box::new(move |app, result| {
-                    use loog_workspace_api::Answer;
-                    app.editor.saving.pending -= 1;
-                    app.editor.saving.provided.remove(&id);
-                    let success = match result {
-                        Ok(Answer::Written { revision }) => {
-                            app.workspace.mark_resource_saved(&callback_saved, revision)
-                        }
-                        Err(error) => {
-                            app.editor.saving.failures += 1;
-                            if matches!(
-                                error.kind,
-                                loog_workspace_api::FailureKind::Conflict
-                                    | loog_workspace_api::FailureKind::UnknownOutcome
-                            ) {
-                                if let Some(doc) =
-                                    app.workspace.documents.get_mut(&id).filter(|d| {
-                                        d.incarnation == callback_saved.stamp.incarnation
-                                    })
-                                {
-                                    doc.disk_conflict = true;
-                                }
-                            }
-                            app.show_error(format!(
-                                "Could not save {}: {error}",
-                                callback_saved.resource.display()
-                            ));
-                            false
-                        }
-                        _ => false,
-                    };
-                    callback_application.post(move || {
-                        if let Some(done) = callback_done.lock().unwrap().take() {
-                            done(&callback_state, success);
-                        }
-                        super::resources::reconnect_active(&callback_state);
-                    });
-                });
+            let callback = resource_receipt(
+                ready.clone(),
+                id,
+                saved.clone(),
+                callback_application,
+                completion.clone(),
+            );
             let operation = bytes.and_then(|bytes| {
                 let loog_workspace_api::ResourceRef::Provided { path, .. } = saved.resource else {
                     return Err("Invalid resource identity".into());

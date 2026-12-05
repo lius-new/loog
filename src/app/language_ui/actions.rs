@@ -6,7 +6,7 @@ use super::{AppContext, AppState, Target, services, target};
 use crate::features::language_service::reply::{self, Location, Symbol};
 use crate::features::language_service::request::Feature;
 use crate::features::language_service::uri;
-use crate::features::providers::{Failure, RequestHandle, RequestSpec};
+use crate::features::providers::{Failure, Progress, RequestHandle, RequestSpec};
 use lgui::prelude::UiRect;
 use serde_json::json;
 use std::sync::Arc;
@@ -216,57 +216,62 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
                 );
             }
         }
-        Wanted::DocumentSymbols => {
-            let mut items = Vec::new();
-            for part in progress.usable(Feature::DocumentSymbol) {
-                let symbols = reply::symbols(&part.value, part.encoding);
-                // COMPAT(native-symbol-navigation): The existing symbol list
-                // navigates native paths. Use resource locations after that
-                // consumer migrates; no removal version is scheduled.
-                if let Some(path) = target.resource.local_path() {
-                    flatten(&symbols, 0, path, &mut items);
-                }
-            }
-            if items.is_empty() {
-                app.show_toast(why_nothing(pending.wanted, progress.failure.as_ref()));
-            } else if same_document {
-                app.editor.language.popup = Some(
-                    Popup::new(
-                        Kind::DocumentSymbols,
-                        target.pane,
-                        target.stamp,
-                        None,
-                        items,
-                    )
-                    .with_field()
-                    .titled("Go to symbol in file"),
-                );
-            }
+        Wanted::DocumentSymbols => document_symbols(app, &pending, &progress, same_document),
+        Wanted::WorkspaceSymbols => workspace_symbols(app, target, &progress),
+    }
+    effects
+}
+
+fn document_symbols(app: &mut AppState, pending: &Pending, progress: &Progress, same: bool) {
+    let target = &pending.target;
+    let mut items = Vec::new();
+    for part in progress.usable(Feature::DocumentSymbol) {
+        let symbols = reply::symbols(&part.value, part.encoding);
+        // COMPAT(native-symbol-navigation): The existing symbol list
+        // navigates native paths. Use resource locations after that
+        // consumer migrates; no removal version is scheduled.
+        if let Some(path) = target.resource.local_path() {
+            flatten(&symbols, 0, path, &mut items);
         }
-        Wanted::WorkspaceSymbols => {
-            let mut items = Vec::new();
-            for part in &progress.parts {
-                for symbol in reply::symbols(&part.value, part.encoding) {
-                    if let Some(path) = target.resource.local_path()
-                        && let Some(item) = symbol_item(&symbol, 0, path)
-                    {
-                        items.push(item);
-                    }
-                }
-            }
-            // The popup is already open: only its rows change.
-            if let Some(popup) = app
-                .editor
-                .language
-                .popup
-                .as_mut()
-                .filter(|p| p.kind == Kind::WorkspaceSymbols)
+    }
+    if items.is_empty() {
+        app.show_toast(why_nothing(pending.wanted, progress.failure.as_ref()));
+    } else if same {
+        app.editor.language.popup = Some(
+            Popup::new(
+                Kind::DocumentSymbols,
+                target.pane,
+                target.stamp,
+                None,
+                items,
+            )
+            .with_field()
+            .titled("Go to symbol in file"),
+        );
+    }
+}
+
+fn workspace_symbols(app: &mut AppState, target: &Target, progress: &Progress) {
+    let mut items = Vec::new();
+    for part in &progress.parts {
+        for symbol in reply::symbols(&part.value, part.encoding) {
+            if let Some(path) = target.resource.local_path()
+                && let Some(item) = symbol_item(&symbol, 0, path)
             {
-                popup.set_items_keeping_order(items);
+                items.push(item);
             }
         }
     }
-    effects
+    // The popup is already open: only its rows change.
+    if let Some(popup) = app
+        .editor
+        .language
+        .popup
+        .as_mut()
+        .filter(|p| p.kind == Kind::WorkspaceSymbols)
+    {
+        popup.set_items_keeping_order(items);
+    }
 }
 
 /// One row for a symbol.
