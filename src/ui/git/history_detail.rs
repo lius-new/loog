@@ -186,6 +186,12 @@ impl Subject<'_> {
 
 type Files = Option<Result<Vec<(ChangeKind, PathBuf)>, String>>;
 
+/// The files list's scroll offset and the folders folded away.
+pub(crate) struct Scrolled<'a> {
+    pub scroll: f32,
+    pub collapsed: &'a HashSet<String>,
+}
+
 pub(crate) fn render(
     rect: UiRect,
     subject: Option<(Subject<'_>, &Files)>,
@@ -193,9 +199,9 @@ pub(crate) fn render(
     repository: &Path,
     state: &Binding,
     editor_focus: &UiFocusHandle,
-    scroll: f32,
-    collapsed: &HashSet<String>,
+    scrolled: Scrolled<'_>,
 ) -> Element {
+    let Scrolled { scroll, collapsed } = scrolled;
     let root = panel(rect, VisualStyle::default()).key("git-history-detail");
     let left = rect.left + PAD;
     let right = (rect.right - PAD).max(left);
@@ -225,9 +231,11 @@ pub(crate) fn render(
             repository,
             state,
             editor_focus,
-            scroll,
-            grouped,
-            collapsed,
+            ListView {
+                scroll,
+                grouped,
+                collapsed,
+            },
         ));
     }
     let summary_viewport = summary_rect(rect, summary_height);
@@ -573,6 +581,13 @@ fn items(files: &[(ChangeKind, PathBuf)], grouped: bool, collapsed: &HashSet<Str
 }
 
 /// Changed files scroll under the header, with folders pinned in tree mode.
+/// How the file list is shown: its scroll offset, grouping by folder and the folders folded away.
+struct ListView<'a> {
+    scroll: f32,
+    grouped: bool,
+    collapsed: &'a HashSet<String>,
+}
+
 fn file_list(
     body: UiRect,
     files: &[(ChangeKind, PathBuf)],
@@ -580,10 +595,13 @@ fn file_list(
     repository: &Path,
     state: &Binding,
     editor_focus: &UiFocusHandle,
-    scroll: f32,
-    grouped: bool,
-    collapsed: &HashSet<String>,
+    view: ListView<'_>,
 ) -> Element {
+    let ListView {
+        scroll,
+        grouped,
+        collapsed,
+    } = view;
     let rows = items(files, grouped, collapsed);
     let mut tops = Vec::with_capacity(rows.len());
     let mut y = body.top;
@@ -617,11 +635,13 @@ fn file_list(
         } => folder_row(row, key, name, depth, expanded, count, state),
         Item::File { kind, path, depth } => file_row(
             row,
-            oid,
-            kind,
-            &path,
-            depth,
-            !grouped,
+            FileEntry {
+                oid,
+                kind,
+                path: &path,
+                depth,
+                show_folder: !grouped,
+            },
             repository,
             state,
             editor_focus,
@@ -729,17 +749,29 @@ fn folder_row(
     ))
 }
 
-fn file_row(
-    rect: UiRect,
-    oid: &str,
+/// A changed file of the commit: what its row shows.
+struct FileEntry<'a> {
+    oid: &'a str,
     kind: ChangeKind,
-    path: &Path,
+    path: &'a Path,
     depth: usize,
     show_folder: bool,
+}
+
+fn file_row(
+    rect: UiRect,
+    entry: FileEntry<'_>,
     repository: &Path,
     state: &Binding,
     editor_focus: &UiFocusHandle,
 ) -> Element {
+    let FileEntry {
+        oid,
+        kind,
+        path,
+        depth,
+        show_folder,
+    } = entry;
     let color = change_color(kind);
     let (state, focus) = (state.clone(), editor_focus.clone());
     let (root, oid_owned, open_path) =

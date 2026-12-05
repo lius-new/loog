@@ -12,9 +12,9 @@ use crate::features::git::{CommitSummary, RepositorySnapshot};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::history_detail::Subject;
 use crate::ui::git::panel::{
-    GitHover, HISTORY, HistoryRow, ROW_H, STASHES, ScrollRegion, TAGS, WORKTREES, history_row,
-    history_rows_matching, scroll_region, stash_row, tag_row, visible_rows, visible_worktree_rows,
-    worktree_row,
+    GitHover, HISTORY, HistoryHost, HistoryRow, ROW_H, STASHES, ScrollRegion, TAGS, WORKTREES,
+    history_row, history_rows_matching, scroll_region, stash_row, tag_row, visible_rows,
+    visible_worktree_rows, worktree_row,
 };
 use crate::ui::git::state::{GitPanelState, HistoryPane};
 use crate::ui::git::{history_branches, history_detail};
@@ -426,7 +426,6 @@ impl BodyRows<'_> {
                 hovered,
                 self.idle,
                 self.state.clone(),
-                self.store.clone(),
             ));
         }
     }
@@ -488,9 +487,11 @@ impl BodyRows<'_> {
                 hovered,
                 columns,
                 graph.render(index, row_rect, row, hovered),
-                &self.repository.worktree_root,
-                self.state,
-                editor_focus,
+                HistoryHost {
+                    repository: &self.repository.worktree_root,
+                    state: self.state,
+                    editor_focus,
+                },
             ));
         }
     }
@@ -828,14 +829,18 @@ impl SidePanes<'_> {
                 ),
                 repository,
                 branches,
-                scope,
-                app.ui.history_stash.as_deref(),
-                selected
-                    .map(|commit| commit.oid.as_str())
-                    .or(repository.head_oid.as_deref()),
-                app.ui.history_nav,
-                &app.ui.history_collapsed,
-                app.ui.history_branch_scroll,
+                history_branches::Marks {
+                    scope,
+                    stash: app.ui.history_stash.as_deref(),
+                    tag_target: selected
+                        .map(|commit| commit.oid.as_str())
+                        .or(repository.head_oid.as_deref()),
+                },
+                history_branches::Listing {
+                    view: app.ui.history_nav,
+                    collapsed: &app.ui.history_collapsed,
+                    scroll: app.ui.history_branch_scroll,
+                },
                 self.state,
                 self.store,
             ));
@@ -850,8 +855,10 @@ impl SidePanes<'_> {
                 &repository.worktree_root,
                 self.state,
                 self.editor_focus,
-                app.ui.history_files_scroll,
-                &app.ui.history_collapsed,
+                history_detail::Scrolled {
+                    scroll: app.ui.history_files_scroll,
+                    collapsed: &app.ui.history_collapsed,
+                },
             ));
         }
         for (shown, pane, x) in [

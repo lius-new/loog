@@ -430,15 +430,17 @@ impl ChangeListCx<'_> {
                 pinned_guides.pinned(
                     panel(row_rect, VisualStyle::filled(theme::c().sidebar)).child(folder_row(
                         row_rect,
-                        CHANGES,
-                        actions,
-                        path,
-                        label,
-                        *depth,
-                        *expanded,
-                        files.clone(),
-                        false,
-                        true,
+                        FolderSpec {
+                            filter: CHANGES,
+                            actions: actions,
+                            path: path,
+                            label: label,
+                            depth: *depth,
+                            expanded: *expanded,
+                            files: files.clone(),
+                            hovered: false,
+                            sticky: true,
+                        },
                         self.state,
                         self.store,
                     )),
@@ -463,15 +465,17 @@ impl ChangeListCx<'_> {
                 out.hover_targets.push((row_rect, hover));
                 out.content.push(folder_row(
                     row_rect,
-                    CHANGES,
-                    self.folder_actions(files),
-                    path,
-                    label,
-                    *depth,
-                    *expanded,
-                    files.clone(),
-                    hovered,
-                    false,
+                    FolderSpec {
+                        filter: CHANGES,
+                        actions: self.folder_actions(files),
+                        path: path,
+                        label: label,
+                        depth: *depth,
+                        expanded: *expanded,
+                        files: files.clone(),
+                        hovered: hovered,
+                        sticky: false,
+                    },
                     self.state,
                     self.store,
                 ));
@@ -1324,21 +1328,37 @@ pub(crate) fn group_buttons(
 }
 
 /// A folder of a grouped section, with the section's actions for its files.
+/// A folder row of a change list: what it shows and which buttons it offers.
+pub(crate) struct FolderSpec<'a> {
+    pub filter: u8,
+    pub actions: u8,
+    pub path: &'a std::path::Path,
+    pub label: &'a str,
+    pub depth: usize,
+    pub expanded: bool,
+    pub files: Vec<PathBuf>,
+    pub hovered: bool,
+    // Drawn pinned over the scrolled rows, so it needs ids of its own.
+    pub sticky: bool,
+}
+
 pub(crate) fn folder_row(
     rect: UiRect,
-    filter: u8,
-    actions: u8,
-    path: &std::path::Path,
-    label: &str,
-    depth: usize,
-    expanded: bool,
-    files: Vec<PathBuf>,
-    hovered: bool,
-    // Drawn pinned over the scrolled rows, so it needs ids of its own.
-    sticky: bool,
+    folder: FolderSpec<'_>,
     state: &Binding,
     store: &Snapshot,
 ) -> Element {
+    let FolderSpec {
+        filter,
+        actions,
+        path,
+        label,
+        depth,
+        expanded,
+        files,
+        hovered,
+        sticky,
+    } = folder;
     let key = if sticky {
         format!("sticky-folder-{}", path.display())
     } else {
@@ -1864,7 +1884,6 @@ pub(crate) fn worktree_row(
     hovered: bool,
     enabled: bool,
     state: Binding,
-    _store: Snapshot,
 ) -> Element {
     let current = worktree.path == repository.worktree_root;
     let buttons = if hovered && enabled && !worktree.bare {

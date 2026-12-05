@@ -324,12 +324,14 @@ impl NavRows<'_> {
                 holds_selection,
             } => folder_row(
                 row,
-                key,
-                name,
-                depth,
-                expanded,
-                count,
-                holds_selection,
+                FolderEntry {
+                    key,
+                    name,
+                    depth,
+                    expanded,
+                    count,
+                    holds_selection,
+                },
                 state,
             ),
             Entry::Branch {
@@ -427,19 +429,39 @@ fn visible_content(
     content
 }
 
+/// What the list marks: the branch scoping the history, the stash chosen and the commit a new tag goes on.
+pub(crate) struct Marks<'a> {
+    pub scope: Option<&'a str>,
+    pub stash: Option<&'a str>,
+    pub tag_target: Option<&'a str>,
+}
+
+/// How the list is arranged: the navigator view, folded folders and scroll offset.
+pub(crate) struct Listing<'a> {
+    pub view: NavView,
+    pub collapsed: &'a HashSet<String>,
+    pub scroll: f32,
+}
+
 pub(crate) fn render(
     rect: UiRect,
     repository: &RepositorySnapshot,
     branches: &[BranchInfo],
-    scope: Option<&str>,
-    stash: Option<&str>,
-    tag_target: Option<&str>,
-    view: NavView,
-    collapsed: &HashSet<String>,
-    scroll: f32,
+    marks: Marks<'_>,
+    listing: Listing<'_>,
     state: &Binding,
     store: &Snapshot,
 ) -> Element {
+    let Marks {
+        scope,
+        stash,
+        tag_target,
+    } = marks;
+    let Listing {
+        view,
+        collapsed,
+        scroll,
+    } = listing;
     let list = UiRect::new(rect.left + RAIL_W, rect.top, rect.right, rect.bottom);
     // The title and its create button stay put; only what is below them scrolls.
     let heading = UiRect::new(
@@ -805,16 +827,25 @@ fn stash_row(
 }
 
 /// A branch folder: click to fold or unfold what is inside it.
-fn folder_row(
-    rect: UiRect,
+/// A folder of the branch tree: what its row shows.
+struct FolderEntry {
     key: String,
     name: String,
     depth: usize,
     expanded: bool,
     count: usize,
     holds_selection: bool,
-    state: &Binding,
-) -> Element {
+}
+
+fn folder_row(rect: UiRect, folder: FolderEntry, state: &Binding) -> Element {
+    let FolderEntry {
+        key,
+        name,
+        depth,
+        expanded,
+        count,
+        holds_selection,
+    } = folder;
     let inner = inner(rect);
     let left = inner.left + depth as f32 * INDENT;
     let toggle = state.clone();

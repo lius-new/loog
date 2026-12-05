@@ -41,16 +41,26 @@ pub(super) struct HistoryRowFrame<'a> {
     pub(super) state: &'a Binding,
 }
 
+/// What a history row acts through: the repository, the state binding and the editor's focus.
+pub(crate) struct HistoryHost<'a> {
+    pub repository: &'a std::path::Path,
+    pub state: &'a Binding,
+    pub editor_focus: &'a UiFocusHandle,
+}
+
 pub(crate) fn history_row(
     rect: UiRect,
     row: &HistoryRow,
     hovered: bool,
     columns: bool,
     graph: crate::ui::git::history_graph::RenderedRow,
-    repository: &std::path::Path,
-    state: &Binding,
-    editor_focus: &UiFocusHandle,
+    host: HistoryHost<'_>,
 ) -> Element {
+    let HistoryHost {
+        repository,
+        state,
+        editor_focus,
+    } = host;
     let content = UiRect::new(
         rect.left + graph.width + 6.0,
         rect.top,

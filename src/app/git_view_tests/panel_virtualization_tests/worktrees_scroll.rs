@@ -58,7 +58,6 @@ fn worktree_delete_button_only_requests_confirmation() {
             true,
             true,
             crate::app::git_view::binding(&state, &store),
-            store.clone().into(),
         ))
     });
     let mut session = UiSession::new();
