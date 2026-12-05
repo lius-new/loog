@@ -953,6 +953,8 @@ mod findings;
 mod guest_events;
 #[path = "tests/guest_operations.rs"]
 mod guest_operations;
+#[path = "tests/host_tasks.rs"]
+mod host_tasks;
 #[path = "tests/kept_palette.rs"]
 mod kept_palette;
 #[path = "tests/lifecycle.rs"]
@@ -975,5 +977,3 @@ mod save_participants;
 mod startup;
 #[path = "tests/storage_network.rs"]
 mod storage_network;
-#[path = "tests/host_tasks.rs"]
-mod host_tasks;

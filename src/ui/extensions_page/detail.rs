@@ -341,7 +341,13 @@ fn header_title(
 
 /// The box listing what installing would let the extension do. Returns the
 /// element and the bottom of the box.
-fn install_asks(mut root: Element, y: f32, left: f32, right: f32, asks: &[String]) -> (Element, f32) {
+fn install_asks(
+    mut root: Element,
+    y: f32,
+    left: f32,
+    right: f32,
+    asks: &[String],
+) -> (Element, f32) {
     let c = theme::c();
     let title = "Installing this lets it:";
     let mut lines = vec![line(

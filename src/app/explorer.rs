@@ -11,12 +11,12 @@ use lgui::dialogs::{FileDialogOptions, system_file_dialogs};
 use crate::app::state::{AppState, TabDrop};
 use crate::app::workspace_commands::read_text_file;
 use crate::app::workspace_session as workspace_persistence;
+use crate::domain::document::FileId;
 use crate::features::explorer::model::Reveal;
 use crate::features::explorer::ports::FileOpsPort;
 use crate::features::explorer::{ExplorerContextTarget, ExplorerCreateKind, ExplorerTargetKind};
 use crate::features::explorer::{edit, roots};
 use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;
-use crate::domain::document::FileId;
 use crate::ui::explorer::state::{ExplorerReveal, SelectedDirectory};
 
 /// Shared Explorer click policy for local and provided files.

@@ -19,10 +19,10 @@ use crate::app::workspace_session::saved_editor_layout;
 pub(crate) use crate::app::workspace_session::{
     hydrate_editor_layout, save_editor_session, saved_app_editor_layout,
 };
+use crate::domain::document::FileId;
 use crate::domain::identity::{PaneId, ViewId};
 #[cfg(test)]
 use crate::domain::workspace_session::{EditorLayout, SavedAxis, SavedChild, SavedPaneNode};
-use crate::domain::document::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabCloseScope {

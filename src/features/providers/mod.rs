@@ -6,8 +6,8 @@ pub(crate) mod position;
 pub use position::PositionEncoding;
 mod results;
 pub(crate) use request::{
-    Cancellation, EXTERNAL_RANK, EXTERNAL_SOURCE, Failure, Part, PartSink, Progress,
-    RequestHandle, RequestSpec,
+    Cancellation, EXTERNAL_RANK, EXTERNAL_SOURCE, Failure, Part, PartSink, Progress, RequestHandle,
+    RequestSpec,
 };
 pub(crate) use results::{CodeActionContext, DocumentResults, ResultStore};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
