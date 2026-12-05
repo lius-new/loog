@@ -638,23 +638,39 @@ pub(super) fn workspace_edit(edit: loog_extension_host::WireWorkspaceEdit) -> Op
     Some(json!({"documentChanges":changes}))
 }
 /// The selection-range chain: parents precede their children and must enclose them.
-fn selection_ranges(text: &str, items: Vec<loog_extension_host::WireSelectionRange>) -> Option<Value> {
-    if items.len()>256 {return None;}
+fn selection_ranges(
+    text: &str,
+    items: Vec<loog_extension_host::WireSelectionRange>,
+) -> Option<Value> {
+    if items.len() > 256 {
+        return None;
+    }
     let mut ranges: Vec<Value> = Vec::new();
-    let mut bounds:Vec<(loog_extension_host::ByteRange,usize)>=Vec::new();
-    for (i,r) in items.into_iter().enumerate() {
-        let (parent,depth) = match r.parent {
+    let mut bounds: Vec<(loog_extension_host::ByteRange, usize)> = Vec::new();
+    for (i, r) in items.into_iter().enumerate() {
+        let (parent, depth) = match r.parent {
             Some(p) if (p as usize) < i => {
-                let (outer,depth)=bounds[p as usize];if depth>=64 || outer.start>r.range.start || outer.end<r.range.end {return None;}
-                (Some(ranges[p as usize].clone()),depth+1)
+                let (outer, depth) = bounds[p as usize];
+                if depth >= 64 || outer.start > r.range.start || outer.end < r.range.end {
+                    return None;
+                }
+                (Some(ranges[p as usize].clone()), depth + 1)
             }
-            Some(_)=>return None,None=>(None,1)
+            Some(_) => return None,
+            None => (None, 1),
         };
-        bounds.push((r.range,depth));
+        bounds.push((r.range, depth));
         ranges.push(json!({"range":bytes(text,r.range)?,"parent":parent}));
     }
     // The requested selection is the last item; ancestors precede it.
-    Some(ranges.last().cloned().into_iter().collect::<Vec<_>>().into())
+    Some(
+        ranges
+            .last()
+            .cloned()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .into(),
+    )
 }
 pub(super) fn answer(
     text: &str,
