@@ -544,17 +544,23 @@ struct Placer<'a, B> {
     images: &'a std::collections::HashMap<NodeId, ImageState>,
     lines: usize,
 }
+/// Where a paragraph goes: its left edge, top and width.
+#[derive(Clone, Copy)]
+struct Spot {
+    x: f32,
+    y: f32,
+    width: f32,
+}
 impl<B: ParagraphBackend> Placer<'_, B> {
     fn paragraph(
         &mut self,
         id: NodeId,
         range: DisplayRange,
-        x: f32,
-        y: f32,
-        width: f32,
+        spot: Spot,
         wrap: bool,
         alignment: ColumnAlignment,
     ) -> Result<usize, LayoutFailure> {
+        let Spot { x, y, width } = spot;
         let fail = |reason| LayoutFailure { node: id, reason };
         let text = self.out.document.text(range.clone()).unwrap_or("");
         if text.len() > self.limits.paragraph_bytes
@@ -641,7 +647,7 @@ impl<B: ParagraphBackend> Placer<'_, B> {
         alignment: ColumnAlignment,
     ) -> Result<f32, LayoutFailure> {
         let begin = self.out.paragraphs.len();
-        let index = self.paragraph(id, range, x, y, width, true, alignment)?;
+        let index = self.paragraph(id, range, Spot { x, y, width }, true, alignment)?;
         let height = self.out.paragraphs[index]
             .summary
             .height
@@ -748,9 +754,11 @@ impl<B: ParagraphBackend> Placer<'_, B> {
                 let paragraph = self.paragraph(
                     cell,
                     range,
-                    x + column as f32 * cell_width + padding,
-                    y + pad_y,
-                    cell_width - padding * 2.0,
+                    Spot {
+                        x: x + column as f32 * cell_width + padding,
+                        y: y + pad_y,
+                        width: cell_width - padding * 2.0,
+                    },
                     true,
                     columns
                         .get(column)
@@ -1186,9 +1194,11 @@ impl<B: ParagraphBackend> Placer<'_, B> {
         let index = self.paragraph(
             id,
             range,
-            x + pad,
-            y + pad_y,
-            (width - pad * 2.0).max(1.0),
+            Spot {
+                x: x + pad,
+                y: y + pad_y,
+                width: (width - pad * 2.0).max(1.0),
+            },
             !code,
             alignment,
         )?;

@@ -349,16 +349,27 @@ impl Model {
             generation,
             ..Default::default()
         };
-        fn build(
-            node: &FlatNode,
-            flat: &[FlatNode],
-            owner: &Arc<str>,
+        /// What every node of one report is built against.
+        struct Build<'a> {
+            flat: &'a [FlatNode],
+            owner: &'a Arc<str>,
             session: u64,
             generation: u64,
-            previous: &Owner,
+            previous: &'a Owner,
+        }
+        fn build(
+            node: &FlatNode,
+            shared: &Build<'_>,
             next: &mut Owner,
             parent_visible: bool,
         ) -> Arc<Node> {
+            let Build {
+                flat,
+                owner,
+                session,
+                generation,
+                previous,
+            } = *shared;
             let origin = Origin {
                 owner: owner.clone(),
                 session,
@@ -370,11 +381,7 @@ impl Model {
             let children = flat
                 .iter()
                 .filter(|child| child.parent == Some(node.node))
-                .map(|child| {
-                    build(
-                        child, flat, owner, session, generation, previous, next, visible,
-                    )
-                })
+                .map(|child| build(child, shared, next, visible))
                 .collect();
             let model = Node {
                 origin,
@@ -393,10 +400,15 @@ impl Model {
             next.visible.insert(node.node, visible);
             shared
         }
+        let shared = Build {
+            flat: &nodes,
+            owner: &owner,
+            session,
+            generation,
+            previous: &previous,
+        };
         for root in nodes.iter().filter(|node| node.parent.is_none()) {
-            let root = build(
-                root, &nodes, &owner, session, generation, &previous, &mut next, true,
-            );
+            let root = build(root, &shared, &mut next, true);
             next.roots.push(root);
         }
         let mut events = vec![];

@@ -527,14 +527,12 @@ impl Worker {
                 Self::lookup_pages(&mut state, &mut request, &window, &blocks);
             missing |= !complete;
             Self::borrow_spans(
-                &mut state, &request, document, &lang, &window, complete, &mut found, &mut spans,
+                &mut state, &request, &window, complete, &mut found, &mut spans,
             );
             Self::push_window(
                 &mut result,
                 &mut state,
                 &request,
-                &lang,
-                document,
                 window,
                 exact,
                 found,
@@ -578,13 +576,12 @@ impl Worker {
         result: &mut Vec<WindowTokens>,
         state: &mut State,
         request: &Request,
-        lang: &ResolvedLanguage,
-        document: FileId,
         window: Window,
         exact: Option<WindowTokens>,
         found: bool,
         mut spans: Vec<TokenSpan>,
     ) {
+        let (document, lang) = (request.document, &request.lang);
         if let Some(exact) = exact {
             result.push(exact);
         } else if found {
@@ -810,13 +807,12 @@ impl Worker {
     fn borrow_spans(
         state: &mut State,
         request: &Request,
-        document: FileId,
-        lang: &ResolvedLanguage,
         window: &Window,
         complete: bool,
         found: &mut bool,
         spans: &mut Vec<TokenSpan>,
     ) {
+        let (document, lang) = (request.document, &request.lang);
         if !complete {
             // A token may span several pages (strings, comments, names).
             // Its full semantic range stays valid beyond the page that

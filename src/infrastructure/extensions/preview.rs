@@ -143,10 +143,12 @@ impl Session {
                         &renderer,
                         &input.source,
                         viewport,
-                        &pending,
-                        receive,
-                        &pending_motion,
-                        &stopped,
+                        &Inputs {
+                            events: &pending,
+                            motion: &pending_motion,
+                            stopped: &stopped,
+                            ready: &receive,
+                        },
                         &publish,
                         &clipboard,
                         target.as_deref(),
@@ -213,14 +215,12 @@ fn run(
     renderer: &Renderer,
     source: &Source,
     mut viewport: Viewport,
-    events: &Mutex<VecDeque<Event>>,
-    ready: mpsc::Receiver<()>,
-    motion: &Mutex<Option<Event>>,
-    stopped: &AtomicBool,
+    inputs: &Inputs<'_>,
     publish: &impl Fn(Result<Reply, String>),
     clipboard: &impl Fn() -> String,
     target: Option<&str>,
 ) -> Result<(), String> {
+    let stopped = inputs.stopped;
     let mut child = tasks::command(&renderer.tool)
         .stdin(Stdio::piped())
         .spawn()
@@ -265,18 +265,8 @@ fn run(
                 };
                 wake_at = wait.wake_at;
                 paste_wanted = wait.paste;
-                let Some(event) = next_event(
-                    &Inputs {
-                        events,
-                        motion,
-                        stopped,
-                        ready: &ready,
-                    },
-                    clipboard,
-                    &mut child,
-                    &mut paste_wanted,
-                    wake_at,
-                )?
+                let Some(event) =
+                    next_event(inputs, clipboard, &mut child, &mut paste_wanted, wake_at)?
                 else {
                     return Ok(());
                 };

@@ -219,16 +219,14 @@ impl ApplicationLayout {
         };
         let old = Rect::new(rect.left, rect.top, rect.left + old_width, rect.bottom);
         let resized = previous > 0.0 && (previous - rect.width()).abs() >= 0.01;
-        let changed = hold(
-            &self.root,
-            &mut self.sizes,
-            &self.drawer_widths,
-            &mut self.drawer_squeeze,
+        let changed = Hold {
+            sizes: &mut self.sizes,
+            wanted: &self.drawer_widths,
+            squeeze: &mut self.drawer_squeeze,
             resized,
-            old,
-            rect,
-            visible,
-        );
+            v: visible,
+        }
+        .hold(&self.root, old, rect);
         if changed {
             self.version += 1;
         }
