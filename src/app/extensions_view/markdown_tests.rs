@@ -169,10 +169,7 @@ fn extension_markdown_preserves_formatting_images_copy_and_anchor_navigation() {
         session::UiSession,
     };
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     let state = harness.ui.state.clone();
     let view: AppView = Arc::new(move |cx| {
         let search = cx.use_stable_id();

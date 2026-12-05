@@ -6,6 +6,16 @@ use std::time::Duration;
 
 pub(crate) mod language;
 
+/// Installs the Skia text system for a headless test.
+///
+/// Every test that lays out or renders text goes through this one function, so the
+/// application depends on lgui's text-environment hooks in a single place.
+pub(crate) fn install_text_environment(
+    context: &lgui::application::ApplicationContext,
+) -> impl Sized + use<> {
+    lgui::backend::install_text_environment(context, lgui::render_skia::skia_text_system_handle())
+}
+
 type Task = Box<dyn FnOnce() + Send + 'static>;
 
 #[derive(Clone, Default)]

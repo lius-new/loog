@@ -94,10 +94,7 @@ fn large_repository_prepare_and_panel_frame() {
         .provide(lgui::icons::IconRegistration(Arc::new(
             crate::app::svg_icons(),
         )));
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     let mut session = UiSession::new();
     let mut frames = Vec::new();
     for round in 0..105 {

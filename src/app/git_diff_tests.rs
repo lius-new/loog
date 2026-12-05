@@ -241,10 +241,7 @@ impl Harness {
 #[test]
 fn progressive_diff_shows_selected_code_and_retains_headers_and_controls() {
     let context = ApplicationContext::empty(Default::default());
-    let _text = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _text = crate::app::test_support::install_text_environment(&context);
     for split in [false, true] {
         let mut harness = Harness::new("repo".into(), None);
         harness.state.update(|app| {
@@ -317,10 +314,7 @@ fn progressive_diff_actual_open_publishes_selected_file_before_completion() {
         .worktree_root
         .clone();
     let context = ApplicationContext::empty(Default::default());
-    let _text = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _text = crate::app::test_support::install_text_environment(&context);
     let mut harness = Harness::new(root.clone(), None);
     let selected = DiffRequest {
         repository_root: root,
@@ -366,10 +360,7 @@ fn progressive_diff_first_visible_benchmark() {
     let snapshot = service.refresh(std::slice::from_ref(&root), None).unwrap();
     let files = service.backend().commit_files(&root, &oid).unwrap();
     let context = ApplicationContext::empty(Default::default());
-    let _text = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _text = crate::app::test_support::install_text_environment(&context);
     let mut samples = Vec::new();
     for round in 0..6 {
         for commit in if round % 2 == 0 {
@@ -452,10 +443,7 @@ fn progressive_diff_unreadable_selected_file_does_not_block_other_files() {
         .clone();
     std::fs::remove_file(root.join("a.txt")).unwrap();
     let context = ApplicationContext::empty(Default::default());
-    let _text = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _text = crate::app::test_support::install_text_environment(&context);
     let mut harness = Harness::new(root.clone(), None);
     let selected = DiffRequest {
         repository_root: root,

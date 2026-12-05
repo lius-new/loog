@@ -436,10 +436,7 @@ fn encoding_picker_real_click_selects_without_writing_and_keyboard_can_cancel() 
         root
     });
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     let mut session = UiSession::new();
     session.render_view(&view, rect, UiScale::ONE);
     let status = session

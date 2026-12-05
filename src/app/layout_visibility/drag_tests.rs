@@ -227,10 +227,7 @@ fn center(rect: UiRect) -> Point {
 #[test]
 fn regions_float_and_swap_in_an_animated_private_draft_until_drop() {
     let mut h = Harness::new();
-    let _fonts = lgui::backend::install_text_environment(
-        &h.context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&h.context);
     let original = h.layout();
     let tabs = h
         .tabs

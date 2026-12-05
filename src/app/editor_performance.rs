@@ -126,10 +126,7 @@ fn editor_navigation_highlight_continuity() {
         cases.push((PathBuf::from(path), source));
     }
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     for (path, source) in cases {
         let bytes = source.len();
         let mut app = AppState::new();
@@ -259,10 +256,7 @@ fn editor_viewport_benchmark() {
         );
     }
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     for (name, source) in cases {
         view::clear_layout_cache();
         let bytes = source.len();
@@ -434,10 +428,7 @@ fn large_file_scroll_and_typing_benchmark() {
         std::env::var_os("LOOG_LARGE_FILE_BENCH").expect("set LOOG_LARGE_FILE_BENCH"),
     );
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     view::clear_layout_cache();
     let opening = Instant::now();
     let prepared = crate::app::encoding::prepare(&path).expect("open the file");

@@ -289,10 +289,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         let (_, store) = {
             session.render_view(&view, viewport, UiScale::ONE);
@@ -385,10 +382,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         for section in ["COMMITS", "TAGS", "STASHES", "WORKTREES"] {
@@ -460,10 +454,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for (tracking, ahead, behind, busy, expected) in [
             (false, 0, 0, false, vec![("Publish branch", "push", None)]),
             (true, 0, 0, false, vec![]),
@@ -662,10 +653,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         // The same path is added in the index and deleted in the working tree.
         let split = FileState {
             index: ChangeKind::Added,
@@ -1179,10 +1167,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         save_drawer_preview(&session, &context, viewport, "git-commit-view");
@@ -1322,10 +1307,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, store) = exposed.lock().unwrap().clone().unwrap();
@@ -1518,10 +1500,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, _) = exposed.lock().unwrap().clone().unwrap();
@@ -1718,10 +1697,7 @@ mod panel_virtualization_tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         assert!(named(&session, "History").is_some());
@@ -1778,10 +1754,7 @@ mod panel_virtualization_tests {
                 exposed.clone(),
             );
             let context = ApplicationContext::empty(Default::default());
-            let _fonts = lgui::backend::install_text_environment(
-                &context,
-                lgui::render_skia::skia_text_system_handle(),
-            );
+            let _fonts = crate::app::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let (state, _) = exposed.lock().unwrap().clone().unwrap();
@@ -1956,10 +1929,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let (state, tabs, store) = exposed.lock().unwrap().clone().unwrap();
@@ -2074,10 +2044,7 @@ mod panel_virtualization_tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {
@@ -2561,10 +2528,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -2814,10 +2778,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -3096,10 +3057,7 @@ mod panel_virtualization_tests {
             root
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();
@@ -3915,10 +3873,7 @@ mod branch_picker_tests {
             }
         });
         let context = ApplicationContext::empty(Default::default());
-        let _text = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _text = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, viewport, UiScale::ONE);
         let state = exposed.lock().unwrap().clone().unwrap();
@@ -4283,10 +4238,7 @@ mod confirm_tests {
                 }
             });
             let context = ApplicationContext::empty(Default::default());
-            let _text = lgui::backend::install_text_environment(
-                &context,
-                lgui::render_skia::skia_text_system_handle(),
-            );
+            let _text = crate::app::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, viewport, UiScale::ONE);
             let find = |name: &str| {

@@ -816,10 +816,7 @@ mod tests {
                     ))
             });
             let context = ApplicationContext::empty(Default::default());
-            let _fonts = lgui::backend::install_text_environment(
-                &context,
-                lgui::render_skia::skia_text_system_handle(),
-            );
+            let _fonts = crate::app::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, rect, UiScale::ONE);
             let bounds = |id: &str| session.tree().public_node(id).map(|node| node.bounds);
@@ -918,10 +915,7 @@ mod tests {
                 ))
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut session = UiSession::new();
         session.render_view(&view, rect, UiScale::ONE);
         let bounds = session.tree().public_node(&public_id).unwrap().bounds;
@@ -1042,10 +1036,7 @@ mod tests {
                     ))
             });
             let context = ApplicationContext::empty(Default::default());
-            let _fonts = lgui::backend::install_text_environment(
-                &context,
-                lgui::render_skia::skia_text_system_handle(),
-            );
+            let _fonts = crate::app::test_support::install_text_environment(&context);
             let mut session = UiSession::new();
             session.render_view(&view, rect, UiScale::ONE);
             let cursor = session
@@ -1288,10 +1279,7 @@ mod tests {
         };
         let binding = StatusBinding::new(move || frame.clone(), |_| {});
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         // The widths of the text and of the whole block in a bar `width` wide.
         let widths = |width: f32, words: &str| {
             let rect = UiRect::new(0.0, 0.0, width, 28.0);
@@ -1502,10 +1490,7 @@ mod tests {
             })
         });
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         context
             .resources()
             .provide(lgui::icons::IconRegistration(Arc::new(
@@ -1671,10 +1656,7 @@ mod tests {
     fn the_problem_counts_show_at_the_left_and_open_the_problems_panel() {
         use crate::ui::chrome::ProblemCounts;
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 700.0, 28.0);
         let frame = StatusFrame {
             extension_widgets: Vec::new(),
@@ -1741,10 +1723,7 @@ mod tests {
     fn the_language_services_item_shows_the_shared_state_and_opens_the_panel() {
         use crate::features::language_services_menu::State;
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 700.0, 28.0);
         for (state, label) in [
             (State::Ready, "Language Services: Ready"),

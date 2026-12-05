@@ -2403,10 +2403,7 @@ mod tests {
     fn fractional_history_boundary_stays_opaque() {
         let viewport = UiRect::new(0.0, 0.0, 160.0, 128.0);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for factor in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {

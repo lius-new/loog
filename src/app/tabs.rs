@@ -619,10 +619,7 @@ mod tests {
             .provide(lgui::icons::IconRegistration(Arc::new(
                 crate::app::svg_icons(),
             )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for factor in [0.75, 0.8, 0.85, 0.875, 0.9, 0.96, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             let mut session = UiSession::new();
@@ -1075,10 +1072,7 @@ mod tests {
         let strip = UiRect::new(0.0, 50.3, 900.0, 50.3 + theme::TABS_H);
         let scale = UiScale::new(1.25);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let renders = Arc::new(AtomicUsize::new(0));
         let exposed_state = Arc::new(Mutex::new(None));
         let capture = exposed_state.clone();

@@ -8,8 +8,8 @@
 
 | 阶段 | 内容 | 状态 | 完成度 | 阶段 G2 |
 |---|---|---|---|---|
-| 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 进行中 | 6/6，待跑 G2 | 未跑 |
-| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 待办 | 0/0（阶段 0 后拆任务） | 未跑 |
+| 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
+| 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 进行中 | 5/10 | 未跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 待办 | 0/0 | 未跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 待办 | 0/0 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
@@ -28,6 +28,23 @@
 | 0.4 | 盘点全部 `COMPAT(...)` 标记与临时探针/原型代码 | 完成 | | inventory §2 |
 | 0.5 | 盘点 loog 对 lgui 的所有使用点，标出越界使用 | 完成（统计引用，越界判断归阶段 1） | | inventory §3 |
 | 0.6 | 巨型文件与高复杂度函数清单（按宪法 §4 上限） | 完成（圈复杂度待工具） | | inventory §4 |
+
+## 阶段 1 任务
+
+设计与依据见 [lgui-boundary.md](lgui-boundary.md)。
+
+| # | 任务 | 状态 | 提交 | 验证/产出 |
+|---|---|---|---|---|
+| 1.1 | 梳理 lgui 公开面 | 完成 | | boundary §1 |
+| 1.2 | 判断 loog 对 render_skia/backend 的使用 | 完成 | | boundary §2：生产代码干净，越界在测试脚手架 |
+| 1.3 | 判断 lgui::core 暴露 | 完成 | | boundary §3 |
+| 1.4 | 设计收敛方案 | 完成 | | boundary §4（步骤 A–E） |
+| 1.5 | 步骤 A：把 93 处文字环境样板收敛为一个测试助手 | 完成 | 见下方日志 | 编译通过；聚焦测试 46 通过 |
+| 1.6 | 步骤 B：收敛 SkiaSoftwareSurface 的约 38 处使用 | 待办 | | |
+| 1.7 | 步骤 C：lgui 提供公开的无窗口测试支持接口，loog 同批改用 | 待办 | | 升 lgui 版本，写迁移说明 |
+| 1.8 | 步骤 D：lgui 门面去掉整包 glob 重导出、不再整体暴露 render_skia | 待办 | | 需先给你保留/移除清单（停止条件 2） |
+| 1.9 | 步骤 E：lgui 公开面与依赖方向检查；loog 检查禁用 doc(hidden) 项 | 待办 | | |
+| 1.10 | 阶段 1 的 G2 | 待办 | | 开始前先备份 workspace.json |
 
 ## 阻塞与待决
 

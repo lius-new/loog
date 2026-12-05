@@ -1684,10 +1684,7 @@ mod tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let viewport = UiRect::new(0.0, 0.0, width, height + 40.0);
         let dock = UiRect::new(0.0, 40.0, width, height + 40.0);
         let view: AppView = Arc::new(move |cx| {
@@ -1815,10 +1812,7 @@ mod tests {
         use lgui::renderer::{FrameInfo, FrameReason};
         use lgui::session::UiSession;
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let viewport = UiRect::new(0.0, 0.0, 600.0, 140.0);
         let dock = UiRect::new(0.0, 40.0, 600.0, 140.0);
         let view: AppView = Arc::new(move |cx| {
@@ -1922,10 +1916,7 @@ mod tests {
         use lgui::application::ApplicationContext;
         use lgui::text::{self as shaping, TextLayoutRequest};
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let style = theme::mono(theme::c().text, theme::SMALL);
         assert_eq!(
             style.height,

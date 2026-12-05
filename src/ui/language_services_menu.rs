@@ -467,10 +467,7 @@ mod tests {
             )
         });
         let context = ApplicationContext::empty(Default::default());
-        let fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let fonts = crate::app::test_support::install_text_environment(&context);
         std::mem::forget(fonts);
         let mut session = UiSession::new();
         session.render_view(&view, rect, UiScale::ONE);

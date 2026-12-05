@@ -1058,10 +1058,7 @@ mod tests {
         app.explorer.ui.hovered = true;
         let mut h = harness(app);
         // Real paragraph shaping catches truncation that a stored text string cannot.
-        let _fonts = lgui::backend::install_text_environment(
-            &h.services.application,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&h.services.application);
         h.render();
         assert!(
             h.session
@@ -1194,10 +1191,7 @@ mod tests {
                 .set_expanded(&parent.to_string_lossy(), true);
         }
         let mut h = harness(app);
-        let _fonts = lgui::backend::install_text_environment(
-            &h.services.application,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&h.services.application);
         h.render();
         // Alternate rows and depths rather than following their display order.
         for path in [

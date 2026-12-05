@@ -34,10 +34,7 @@ mod tests {
     fn only_runs_that_miss_the_grid_are_drawn_cell_by_cell() {
         use lgui::text::{TextLayoutRequest, layout};
         let context = lgui::application::ApplicationContext::empty(Default::default());
-        let _text = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _text = crate::app::test_support::install_text_environment(&context);
         let prompt = r"PS D:\Documents\cprojects>";
         let columns = prompt.chars().count() as u16;
         let drifts = |family: &str| {
@@ -107,10 +104,7 @@ mod tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let _metrics = fonts::override_terminal(fonts::Metrics {
             char_w: 7.2,
             line_h: 19.0,
@@ -217,10 +211,7 @@ mod tests {
         use lgui::session::UiSession;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
             let scale = UiScale::new(factor);
             for fraction in [0.0, 0.25, 0.5, 0.75] {
@@ -322,10 +313,7 @@ mod tests {
         use lgui::session::UiSession;
         let previous = theme::current();
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         for theme_id in theme::ThemeId::all() {
             theme::set(theme_id);
             for factor in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {

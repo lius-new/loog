@@ -206,10 +206,7 @@ mod tests {
     #[test]
     fn every_tab_and_extension_renders() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let frame = FRAME.clone();
         let tabs = [
             DetailTab::Details,
@@ -275,10 +272,7 @@ mod tests {
     #[test]
     fn available_extensions_offer_installing_and_say_what_it_asks_for() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let mut frame = FRAME.clone();
         let mut offered = frame.installed[0].clone();
         offered.id = "loog.lsp.pyright".into();
@@ -341,10 +335,7 @@ mod tests {
     #[test]
     fn an_installed_extension_can_be_pinned_and_sent_back() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1280.0, 800.0);
         let shown = |pinned: bool, previous: Option<&str>, bundled: bool| {
             let mut frame = FRAME.clone();
@@ -391,10 +382,7 @@ mod tests {
     #[test]
     fn an_empty_page_invites_a_search_and_an_unread_registry_says_so() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1000.0, 700.0);
         let shown = |query: &'static str, frame: Frame| {
             let view: AppView = Arc::new(move |cx| {
@@ -443,10 +431,7 @@ mod tests {
         context.resources().provide(IconRegistration(Arc::new(
             crate::app::bootstrap::svg_icons(),
         )));
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let (width, height) = (1280.0_f32, 800.0_f32);
         let rect = UiRect::new(0.0, 0.0, width, height);
         let mut packages = crate::app::extensions::ExtensionService::new(
@@ -590,10 +575,7 @@ mod tests {
             .unwrap();
         let key = format!("extension-icon-{:016x}", image.identity);
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1280.0, 800.0);
         let view: AppView = Arc::new(move |cx| {
             let ui = cx.state_with(|| ExtensionsUiState {
@@ -643,10 +625,7 @@ mod tests {
     #[test]
     fn an_extension_with_an_update_says_so_on_its_row() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1280.0, 800.0);
         let view: AppView = Arc::new(move |cx| {
             let ui = cx.state_with(ExtensionsUiState::default);
@@ -665,10 +644,7 @@ mod tests {
     #[test]
     fn an_empty_install_invites_importing() {
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 900.0, 600.0);
         let view: AppView = Arc::new(move |cx| {
             let ui = cx.state_with(ExtensionsUiState::default);
@@ -692,10 +668,7 @@ mod tests {
         use std::sync::Mutex;
 
         let context = ApplicationContext::empty(Default::default());
-        let _fonts = lgui::backend::install_text_environment(
-            &context,
-            lgui::render_skia::skia_text_system_handle(),
-        );
+        let _fonts = crate::app::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 900.0, 600.0);
         for empty in [false, true] {
             let commands = Arc::new(Mutex::new(Vec::new()));

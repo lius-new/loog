@@ -152,10 +152,7 @@ fn compact_search_keeps_the_complete_text_line_inside_its_clip() {
         session::UiSession,
     };
     let context = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &context,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&context);
     for query in ["", "rust gyp", "\u{4e2d}\u{6587}\u{6269}\u{5c55}"] {
         let view: AppView = Arc::new(move |cx| {
             let ui = cx.state_with(move || {
@@ -265,10 +262,7 @@ fn search_keeps_focus_and_edits_selection_ime_and_long_queries() {
         render(cx.viewport(), binding, id, focus)
     });
     let application = ApplicationContext::empty(Default::default());
-    let _fonts = lgui::backend::install_text_environment(
-        &application,
-        lgui::render_skia::skia_text_system_handle(),
-    );
+    let _fonts = crate::app::test_support::install_text_environment(&application);
     let viewport = UiRect::new(0.0, 0.0, 1000.0, 500.0);
     let mut session = UiSession::new();
     session.render_view(&view, viewport, UiScale::ONE);
