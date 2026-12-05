@@ -32,10 +32,8 @@ const SKIPPED = new Set(['.git', 'node_modules', '.DS_Store', 'Thumbs.db', '.loo
 const VERSION = /^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]*)?$/;
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+$/;
 
-// COMPAT(manifest-engine-ranges): Older recipes use exact host versions; keep
-// those alongside the comparator ranges supported by the importer. New recipes
-// should state their supported range. Drop exact versions only when the host
-// stops accepting them; no removal version is scheduled.
+// Accepts the same range grammar as the host (src/features/extensions/range.rs):
+// space-separated comparators, where a bare version such as `1.4.0` is exact.
 function validEngineRange(value) {
   if (typeof value !== 'string' || !value.trim()) return false;
   return value.trim().split(/\s+/).every(word => {

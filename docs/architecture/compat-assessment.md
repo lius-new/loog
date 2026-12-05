@@ -49,3 +49,7 @@
 
 - **`manifest-engine-ranges`：没有可删的代码。** `pack.mjs` 的 `validEngineRange` 和宿主的 `features/extensions/range.rs` 用的是同一套区间语法，裸版本 `1.4.0` 是这套语法里的一种比较子写法（`range.rs` 文档明确列出），不存在单独的“精确版本”分支。仓库内所有清单（5 个）都已用区间 `>=0.1.8 <0.3`。若要“删除”，等于让文档化的语法拒绝裸版本，是行为变更，而且收益为零。这个标记描述的并不是一个兼容分支，更准确的处理是把它改成普通注释；是否改，等你回答上面第 3 点的口径问题。
 - **`shared-ansi-theme-palette`：不可删。** 那行 `palette.ansi_backgrounds = [None; 16]` 是语义而非遗留：内置主题自带背景色，不重置的话，所有没写 `ansi_backgrounds` 的外部主题会继承内置主题的背景。仓库内只有 3 个夹具主题写了该字段，不能代表外部主题。
+
+## 处置（2026-12-05，你同意）
+
+`manifest-engine-ranges`、`legacy-vt-keys`、`shared-ansi-theme-palette` 三处不是兼容分支，已把 `COMPAT` 标记改写成普通注释，代码不变。COMPAT 标记由 38 处减为 35 处（28 个稳定原因）。`local-only-*` 是本地存盘格式兼容（C2），保留标记。

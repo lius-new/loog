@@ -181,12 +181,8 @@ fn apply_ansi(palette: &mut Palette, root: &Map<String, Value>) -> Result<(), St
             palette.ansi[at] = color(value, &format!("ansi[{at}]"))?;
         }
     }
-    // COMPAT(shared-ansi-theme-palette): Existing themes use one ANSI palette
-    // for foregrounds and backgrounds. Keep that rendering when no override is
-    // supplied, rather than inheriting the built-in theme's background choices.
-    // New themes can use ansi_backgrounds for independent background colors.
-    // Remove this reset when support for shared-only theme palettes ends;
-    // no removal version has been scheduled.
+    // A theme without `ansi_backgrounds` draws backgrounds with the shared ANSI
+    // palette, so reset any override inherited from the built-in theme.
     palette.ansi_backgrounds = [None; 16];
     if let Some(backgrounds) = root.get("ansi_backgrounds") {
         for (index, value) in object(backgrounds, "\"ansi_backgrounds\"")? {

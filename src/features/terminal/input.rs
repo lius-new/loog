@@ -53,10 +53,8 @@ pub(crate) fn key_bytes(
     modifiers: Modifiers,
     application_cursor: bool,
 ) -> Option<Vec<u8>> {
-    // COMPAT(legacy-vt-keys): Sessions without a negotiated richer input mode
-    // still need traditional VT control bytes and xterm key sequences. Prefer
-    // the requested protocol when available; retain this fallback while legacy
-    // shells are supported. No removal version is scheduled.
+    // Traditional VT control bytes and xterm key sequences: the encoding every
+    // shell understands, used when no richer input mode was negotiated.
     let shift = modifiers.shift();
     let alt = modifiers.alt();
     let ctrl = modifiers.ctrl();
