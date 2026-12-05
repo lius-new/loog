@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::extensions_binding::ExtensionsUiState;
 
 fn entry(id: &str, enabled: bool, update: bool) -> Entry {
     use crate::ui::extensions_binding::{Installed, Update};

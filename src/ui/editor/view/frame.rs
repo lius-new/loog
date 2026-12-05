@@ -146,9 +146,11 @@ pub(super) fn document_layers(mut root: Element, f: &Frame) -> Element {
         &f.buffer,
         &s.conflicts,
         &f.visible_lines,
-        f.rect,
-        f.code_top,
-        f.scroll_y,
+        ConflictFrame {
+            rect: f.rect,
+            code_top: f.code_top,
+            scroll_y: f.scroll_y,
+        },
         f.pane,
         f.state,
     ));

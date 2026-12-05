@@ -576,11 +576,15 @@ pub(super) fn render(
         id,
         focus,
         viewport,
-        &key,
-        revision,
-        publication.and_then(|current| current.frame.as_ref()),
-        text_input,
-        publication.map_or(CursorStyle::default(), |current| current.cursor),
+        crate::ui::file_preview::Pixels {
+            key: &key,
+            revision,
+            frame: publication.and_then(|current| current.frame.as_ref()),
+        },
+        crate::ui::file_preview::Pointing {
+            text_input,
+            cursor: publication.map_or(CursorStyle::default(), |current| current.cursor),
+        },
         Arc::new(move |mut event| {
             if let Some(runtime) = state.services() {
                 if let Event::Pointer {

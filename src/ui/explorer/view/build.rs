@@ -84,9 +84,11 @@ pub(super) fn build_tree(
             elements.push(dir_row(
                 tree,
                 entry,
-                indent,
-                *y,
-                0.0,
+                RowPlace {
+                    indent,
+                    y: *y,
+                    content_offset_x: 0.0,
+                },
                 expanded,
                 false,
                 tree.frame.hover.get().as_deref() == Some(entry.key.as_str()),

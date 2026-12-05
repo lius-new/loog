@@ -272,12 +272,14 @@ fn row_element(
         };
         node = row_trail(
             node,
-            row,
-            middle,
+            RowLook {
+                row,
+                middle,
+                text_left,
+                label_color,
+                lifted,
+            },
             &item,
-            text_left,
-            label_color,
-            lifted,
             &id,
         );
         node
@@ -358,16 +360,28 @@ fn row_lead(
 }
 
 /// The label, the hint left of the chevron and the chevron of a submenu.
-fn row_trail(
-    mut node: UiElement,
+/// Where and how a row's trailing content is drawn.
+struct RowLook {
     row: UiRect,
     middle: f32,
-    item: &Item,
     text_left: f32,
     label_color: lgui::prelude::Color,
     lifted: bool,
+}
+
+fn row_trail(
+    mut node: UiElement,
+    look: RowLook,
+    item: &Item,
     id: &dyn Fn(&str) -> UiId,
 ) -> UiElement {
+    let RowLook {
+        row,
+        middle,
+        text_left,
+        label_color,
+        lifted,
+    } = look;
     let palette = theme::c();
     let hint_width = item.hint.as_ref().map_or(0.0, |hint| {
         crate::ui::tabs::measure(hint, theme::SMALL, 400) + 8.0

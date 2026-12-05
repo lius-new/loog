@@ -13,18 +13,34 @@ use std::sync::Arc;
 
 type SendInput = Arc<dyn Fn(Event) -> bool + Send + Sync>;
 
+/// The framebuffer the preview shows: its cache key, revision and latest frame.
+pub(crate) struct Pixels<'a> {
+    pub key: &'a str,
+    pub revision: u64,
+    pub frame: Option<&'a Frame>,
+}
+
+/// How the pointer and text selection reach the preview.
+pub(crate) struct Pointing {
+    pub text_input: Option<TextInputBinding>,
+    pub cursor: CursorStyle,
+}
+
 pub(crate) fn render(
     rect: UiRect,
     id: UiId,
     focus: UiFocusHandle,
     viewport: Viewport,
-    pixels_key: &str,
-    revision: u64,
-    frame: Option<&Frame>,
-    text_input: Option<TextInputBinding>,
-    cursor: CursorStyle,
+    pixels: Pixels<'_>,
+    pointing: Pointing,
     send: SendInput,
 ) -> Element {
+    let Pixels {
+        key: pixels_key,
+        revision,
+        frame,
+    } = pixels;
+    let Pointing { text_input, cursor } = pointing;
     let pixels_id = UiId::owned(format!("{}.pixels", id.as_str()));
     let root = preview_root(rect, id, focus, viewport, text_input, cursor, send);
     let Some(frame) = frame else {

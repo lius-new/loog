@@ -127,13 +127,13 @@ impl Flow {
     fn notice(
         &mut self,
         ids: &mut Ids,
-        tone: Tone,
-        icon_key: &'static str,
+        look: NoticeLook,
         notice: &Notice,
         action: Option<(&str, Command, bool)>,
         key: &str,
         state: &Binding,
     ) {
+        let NoticeLook { tone, icon_key } = look;
         let c = theme::c();
         let (fill, border, ink) = match tone {
             Tone::Bad => (
@@ -760,6 +760,12 @@ fn tab_blocks(
 /// How far one wheel notch of lines scrolls the detail, per line.
 const ROW_LINE: f32 = 20.0;
 
+/// How a notice looks: its tone and the icon it shows.
+struct NoticeLook {
+    tone: Tone,
+    icon_key: &'static str,
+}
+
 fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
     let Some(installed) = &body.entry.installed else {
         return;
@@ -772,8 +778,10 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
         };
         main.notice(
             ids,
-            Tone::Quiet,
-            "update-available",
+            NoticeLook {
+                tone: Tone::Quiet,
+                icon_key: "update-available",
+            },
             &notice,
             None,
             &format!("update.{id}"),
@@ -783,8 +791,10 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
     if let (true, Some(error)) = (installed.enabled, &installed.error) {
         main.notice(
             ids,
-            Tone::Bad,
-            "warning",
+            NoticeLook {
+                tone: Tone::Bad,
+                icon_key: "warning",
+            },
             error,
             None,
             &format!("error.{id}"),
@@ -794,8 +804,10 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
     if let (true, Some(warning)) = (installed.enabled, &installed.warning) {
         main.notice(
             ids,
-            Tone::Quiet,
-            "warning",
+            NoticeLook {
+                tone: Tone::Quiet,
+                icon_key: "warning",
+            },
             warning,
             None,
             &format!("warning.{id}"),
@@ -809,8 +821,10 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
         };
         main.notice(
             ids,
-            Tone::Quiet,
-            "warning",
+            NoticeLook {
+                tone: Tone::Quiet,
+                icon_key: "warning",
+            },
             &notice,
             None,
             &format!("disabled.{id}"),

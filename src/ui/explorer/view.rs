@@ -163,9 +163,11 @@ fn sticky_headers(
         bar = bar.child(dir_row(
             tree,
             &directory.entry,
-            indent,
-            sticky.top,
-            -scroll_x,
+            RowPlace {
+                indent,
+                y: sticky.top,
+                content_offset_x: -scroll_x,
+            },
             directory.is_expanded,
             true,
             false,

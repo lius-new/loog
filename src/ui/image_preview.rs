@@ -456,8 +456,7 @@ pub fn menu(
         card,
         rows,
         (start, count, separator),
-        selected,
-        hovered,
+        Marked { selected, hovered },
         position,
         &send,
     );
@@ -481,17 +480,23 @@ fn menu_backdrop(viewport: UiRect, card: UiRect, send: &Send) -> Element {
     overlay
 }
 
+/// Which menu row is current and which one the pointer is over.
+struct Marked {
+    selected: usize,
+    hovered: Option<usize>,
+}
+
 /// The visible rows of the menu: a check for the current one, a rule under the first.
 fn menu_rows(
     mut contents: Element,
     card: UiRect,
     rows: Vec<(&'static str, Command)>,
     window: (usize, usize, f32),
-    selected: usize,
-    hovered: Option<usize>,
+    marked: Marked,
     position: Position,
     send: &Send,
 ) -> Element {
+    let Marked { selected, hovered } = marked;
     let (start, count, separator) = window;
     for (slot, (i, (label, command))) in rows
         .into_iter()

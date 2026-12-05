@@ -68,17 +68,27 @@ pub(super) fn dir_row_paint(
     (fixed, style)
 }
 
+/// Where a directory row sits: its indent, top and horizontal shift.
+pub(super) struct RowPlace {
+    pub indent: f32,
+    pub y: f32,
+    pub content_offset_x: f32,
+}
+
 pub(super) fn dir_row(
     tree: &TreeContext<'_>,
     entry: &Entry,
-    indent: f32,
-    y: f32,
-    content_offset_x: f32,
+    place: RowPlace,
     is_expanded: bool,
     sticky: bool,
     hovered: bool,
     label_color: Color,
 ) -> Element {
+    let RowPlace {
+        indent,
+        y,
+        content_offset_x,
+    } = place;
     let key = &entry.key;
     let name = &entry.name;
     let rect = tree.rect;

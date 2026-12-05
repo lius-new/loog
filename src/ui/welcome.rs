@@ -194,23 +194,24 @@ pub fn render(
     let (next, name_top) = brand_block(welcome, rect, top, &brand);
     welcome = next;
     // ---- Start ----------------------------------------------------------------------------
+    let home = Home {
+        snapshot: &snapshot,
+        hover_of: &hover_of,
+        state: &state,
+    };
+    let edges = Edges { left, right };
     let (next, row_top) = start_section(
         welcome,
         name_top + NAME_H,
-        left,
-        right,
+        edges,
         &brand,
-        &snapshot,
-        &hover_of,
-        &state,
+        &home,
         &editor_focus,
     );
     welcome = next;
 
     // ---- Recent: only when there is something to list ---------------------------------------
-    welcome = recent_section(
-        welcome, rect, left, right, row_top, &snapshot, &hover_of, &state,
-    );
+    welcome = recent_section(welcome, rect, edges, row_top, &home);
 
     clip(rect, 0.0, 0.0).child(welcome)
 }
@@ -254,18 +255,36 @@ fn brand_block(mut welcome: Element, rect: UiRect, top: f32, brand: &Brand) -> (
     (welcome, name_top)
 }
 
+/// The left and right edges of the welcome column.
+#[derive(Clone, Copy)]
+struct Edges {
+    left: f32,
+    right: f32,
+}
+
+/// What the sections read: the home frame, how a row is hovered and the binding to act through.
+#[derive(Clone, Copy)]
+struct Home<'a> {
+    snapshot: &'a crate::ui::chrome::HomeFrame,
+    hover_of: &'a dyn Fn(usize) -> Hover,
+    state: &'a HomeBinding,
+}
+
 /// Start: the actions, each with its shortcut.
 fn start_section(
     mut welcome: Element,
     name_bottom: f32,
-    left: f32,
-    right: f32,
+    edges: Edges,
     brand: &Brand,
-    snapshot: &crate::ui::chrome::HomeFrame,
-    hover_of: &dyn Fn(usize) -> Hover,
-    state: &HomeBinding,
+    home: &Home<'_>,
     editor_focus: &UiFocusHandle,
 ) -> (Element, f32) {
+    let Edges { left, right } = edges;
+    let Home {
+        snapshot,
+        hover_of,
+        state,
+    } = *home;
     let start_top = name_bottom + brand.after;
     welcome = welcome.child(section_title(
         UiRect::new(left, start_top, right, start_top + SECTION_TITLE_H),
@@ -291,13 +310,16 @@ fn start_section(
 fn recent_section(
     mut welcome: Element,
     rect: UiRect,
-    left: f32,
-    right: f32,
+    edges: Edges,
     row_top: f32,
-    snapshot: &crate::ui::chrome::HomeFrame,
-    hover_of: &dyn Fn(usize) -> Hover,
-    state: &HomeBinding,
+    home: &Home<'_>,
 ) -> Element {
+    let Edges { left, right } = edges;
+    let Home {
+        snapshot,
+        hover_of,
+        state,
+    } = *home;
     if !snapshot.paths.is_empty() {
         let section_top = row_top - ROW_GAP + GROUP_GAP;
         welcome = welcome.child(section_title(

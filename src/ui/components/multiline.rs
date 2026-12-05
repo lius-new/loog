@@ -119,10 +119,12 @@ pub fn render<T: Clone + Send + 'static>(
         root,
         &snapshot,
         &measured,
-        display,
-        options.placeholder,
-        (style, placeholder_style),
-        (options.style.selection, options.style.caret),
+        Paint {
+            display,
+            placeholder: options.placeholder,
+            styles: (style, placeholder_style),
+            colors: (options.style.selection, options.style.caret),
+        },
         content,
         scroll,
         caret,
@@ -309,18 +311,29 @@ fn view_events<T: Clone + Send + 'static>(
 }
 
 /// The selection, the text or its placeholder, the composition and the caret.
-fn input_layer(
-    root: Element,
-    snapshot: &InputState,
-    measured: &TextLayout,
+/// What the input draws: its text or placeholder, their styles and the selection and caret colours.
+struct Paint {
     display: String,
     placeholder: &'static str,
     styles: (TextStyle, TextStyle),
     colors: (Color, Color),
+}
+
+fn input_layer(
+    root: Element,
+    snapshot: &InputState,
+    measured: &TextLayout,
+    paint: Paint,
     content: UiRect,
     scroll: f32,
     caret: UiRect,
 ) -> Element {
+    let Paint {
+        display,
+        placeholder,
+        styles,
+        colors,
+    } = paint;
     let (style, placeholder_style) = styles;
     let (selection_color, caret_color) = colors;
     let cursor = snapshot.selection.cursor;

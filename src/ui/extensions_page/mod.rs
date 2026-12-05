@@ -16,9 +16,7 @@ use std::sync::Arc;
 use self::widgets::{Ids, Kind, Look, line};
 use crate::ui::components::input::InputBinding;
 use crate::ui::components::search_field;
-use crate::ui::extensions_binding::{
-    Binding, Command, Entry, ExtensionsUiState, Frame, RegistryStatus,
-};
+use crate::ui::extensions_binding::{Binding, Command, Entry, Frame, RegistryStatus};
 use crate::ui::tabs::{ellipsize_sans, icon, measure, measure_sans};
 use crate::ui::theme;
 
@@ -87,14 +85,15 @@ pub fn render(
         |list| {
             list_column(
                 list,
-                &ui,
                 &query,
                 &entries,
                 selected.map(|entry| entry.id.as_str()),
                 &frame.registry,
                 &state,
-                search_id,
-                search_focus,
+                SearchBox {
+                    id: search_id,
+                    focus: search_focus,
+                },
             )
         },
         |detail_area| match selected {
@@ -178,18 +177,25 @@ fn nothing_selected(area: UiRect) -> Element {
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The search field above the list: its id and focus handle.
+struct SearchBox {
+    id: UiId,
+    focus: UiFocusHandle,
+}
+
 fn list_column(
     area: UiRect,
-    ui: &ExtensionsUiState,
     query: &str,
     entries: &[&Entry],
     selected: Option<&str>,
     registry: &RegistryStatus,
     state: &Binding,
-    search_id: UiId,
-    search_focus: UiFocusHandle,
+    search: SearchBox,
 ) -> Element {
+    let SearchBox {
+        id: search_id,
+        focus: search_focus,
+    } = search;
     let c = theme::c();
     let mut ids = Ids::new("ext.list");
     let mut column = panel(area, VisualStyle::filled(c.sidebar));
@@ -236,7 +242,7 @@ fn list_column(
     // Rows.
     let viewport = UiRect::new(area.left, y, area.right, area.bottom);
     column = column.child(rows(
-        &mut ids, viewport, ui, query, entries, selected, registry, state,
+        &mut ids, viewport, query, entries, selected, registry, state,
     ));
     column.child(widgets::rule(UiRect::new(
         area.right - 1.0,
@@ -250,7 +256,6 @@ fn list_column(
 fn rows(
     ids: &mut Ids,
     viewport: UiRect,
-    _ui: &ExtensionsUiState,
     query: &str,
     entries: &[&Entry],
     selected: Option<&str>,

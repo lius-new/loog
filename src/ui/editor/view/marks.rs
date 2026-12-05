@@ -31,17 +31,26 @@ pub(super) const CONFLICT_ACTION_GAP: f32 = 4.0;
 
 /// The buttons that keep one side of each conflict, on its opening line at the
 /// right edge where the marker text rarely reaches.
+pub(super) struct ConflictFrame {
+    pub rect: UiRect,
+    pub code_top: f32,
+    pub scroll_y: f32,
+}
+
 pub(super) fn conflict_actions(
     projection: &loog_editor_core::text::DisplayMap,
     buffer: &TextBuffer,
     regions: &[ConflictRegion],
     visible: &Range<usize>,
-    rect: UiRect,
-    code_top: f32,
-    scroll_y: f32,
+    frame: ConflictFrame,
     pane: PaneId,
     state: &Binding,
 ) -> Element {
+    let ConflictFrame {
+        rect,
+        code_top,
+        scroll_y,
+    } = frame;
     let mut bar = group(rect);
     let widths: Vec<f32> = CONFLICT_ACTIONS
         .iter()
