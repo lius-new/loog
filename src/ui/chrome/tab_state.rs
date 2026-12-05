@@ -88,4 +88,6 @@ pub struct UiState {
     pub tab_hovered: Option<(PaneId, ViewId)>,
     pub tab_scroll: HashMap<PaneId, f32>,
     pub last_tab_click: Option<(Instant, ViewId, f32, f32, u8)>,
+    /// The last press on empty strip space, to recognise a double click.
+    pub last_strip_click: Option<(Instant, PaneId, f32, f32, u8)>,
 }

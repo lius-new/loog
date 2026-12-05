@@ -87,6 +87,11 @@ pub enum ResourceRef {
         environment: EnvironmentKey,
         path: ProviderPath,
     },
+    /// A buffer that has never been saved. It has no location on any
+    /// filesystem; `number` only distinguishes it from other such buffers.
+    Untitled {
+        number: u32,
+    },
 }
 // Conversions only enter the resource domain. There is deliberately no inverse
 // conversion: a provider identity must never become a client filesystem path.
@@ -121,6 +126,7 @@ impl ResourceRef {
                     ResourceRef::Provided { environment, path } => {
                         write!(f, "{} · {}", environment.instance(), path.as_str())
                     }
+                    ResourceRef::Untitled { number } => write!(f, "Untitled-{number}"),
                 }
             }
         }
@@ -135,15 +141,21 @@ impl ResourceRef {
             path: ProviderPath::new(path)?,
         })
     }
+    pub fn untitled(number: u32) -> Self {
+        Self::Untitled { number }
+    }
+    pub fn is_untitled(&self) -> bool {
+        matches!(self, Self::Untitled { .. })
+    }
     pub fn local_path(&self) -> Option<&Path> {
         match self {
             Self::Local { path } => Some(path),
-            Self::Provided { .. } => None,
+            Self::Provided { .. } | Self::Untitled { .. } => None,
         }
     }
     pub fn environment(&self) -> Option<&EnvironmentKey> {
         match self {
-            Self::Local { .. } => None,
+            Self::Local { .. } | Self::Untitled { .. } => None,
             Self::Provided { environment, .. } => Some(environment),
         }
     }
@@ -161,7 +173,9 @@ impl ResourceRef {
                 }
                 result
             }
-            Self::Provided { .. } => serde_json::to_string(self).expect("validated strings"),
+            Self::Provided { .. } | Self::Untitled { .. } => {
+                serde_json::to_string(self).expect("validated strings")
+            }
         }
     }
 }

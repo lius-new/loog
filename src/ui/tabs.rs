@@ -1162,6 +1162,23 @@ pub fn render(pane: PaneId, rect: UiRect, state: Binding, editor_focus: UiFocusH
     );
     let mut tab_layer = clip(tab_viewport, -layout.scroll_x, 0.0);
 
+    // Tabs stop their own presses, so only empty strip space reaches the bar.
+    let press_state = state.clone();
+    let press_focus = editor_focus.clone();
+    bar = bar
+        .event_policy(EventPolicy {
+            focus: false,
+            ..EventPolicy::INTERACTIVE
+        })
+        .on_pointer_down_with_button(move |cx, pointer, button| {
+            if button != PointerButton::Left {
+                return;
+            }
+            press_state.run(Command::StripPress(pane, pointer.point));
+            press_focus.focus();
+            cx.stop_propagation();
+        });
+
     if layout.max_scroll_x > 0.0 {
         bar = scroll_on_wheel(bar, &state, pane, layout.max_scroll_x);
     }

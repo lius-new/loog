@@ -36,6 +36,8 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
                     ResourceRef::Provided { environment, path } => {
                         vec![environment.instance().to_owned(), path.as_str().to_owned()]
                     }
+                    // Untitled names carry their own number, so they never collide.
+                    ResourceRef::Untitled { .. } => Vec::new(),
                 })
                 .collect::<Vec<_>>();
             for (index, (id, _)) in documents.iter().enumerate() {

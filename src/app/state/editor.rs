@@ -135,6 +135,15 @@ impl EditorState {
         next_click_count(&mut self.last_tree_click, path.into(), x, y)
     }
 
+    pub fn strip_click_count(
+        &mut self,
+        pane: crate::domain::identity::PaneId,
+        x: f32,
+        y: f32,
+    ) -> u8 {
+        next_click_count(&mut self.tabs.last_strip_click, pane, x, y)
+    }
+
     pub fn tab_click_count(&mut self, document: ViewId, x: f32, y: f32) -> u8 {
         next_click_count(&mut self.tabs.last_tab_click, document, x, y)
     }

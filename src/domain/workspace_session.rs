@@ -660,7 +660,7 @@ fn save_leaf<D: Clone, K: Clone + Ord>(
     active_pane: &mut Option<usize>,
 ) -> Option<SavedPaneNode> {
     let pane = workspace.pane(id)?;
-    let restorable = |view: ViewId| workspace.is_file(view);
+    let restorable = |view: ViewId| workspace.is_restorable(view);
     let mut items = pane
         .items()
         .iter()
@@ -678,7 +678,7 @@ fn save_leaf<D: Clone, K: Clone + Ord>(
             pane.items()
                 .iter()
                 .take(index)
-                .filter(|file| workspace.is_file(**file))
+                .filter(|file| workspace.is_restorable(**file))
                 .count()
         } else {
             items.len()
@@ -962,7 +962,7 @@ fn source_reference<D: Clone, K: Clone + Ord>(
         .filter(|pane| {
             workspace
                 .pane(*pane)
-                .is_some_and(|pane| pane.items().iter().any(|id| workspace.is_file(*id)))
+                .is_some_and(|pane| pane.items().iter().any(|id| workspace.is_restorable(*id)))
                 || pending.is_some_and(|p| p.pane == *pane)
         })
         .collect::<Vec<_>>();
@@ -971,7 +971,7 @@ fn source_reference<D: Clone, K: Clone + Ord>(
     let mut item = actual
         .items()
         .iter()
-        .filter(|id| workspace.is_file(**id))
+        .filter(|id| workspace.is_restorable(**id))
         .position(|id| *id == source)?;
     if let Some(pending) = pending.filter(|pending| {
         pending.pane == source_pane
@@ -986,7 +986,7 @@ fn source_reference<D: Clone, K: Clone + Ord>(
                 .items()
                 .iter()
                 .take(before)
-                .filter(|id| workspace.is_file(**id))
+                .filter(|id| workspace.is_restorable(**id))
                 .count()
         });
         if insertion <= item {

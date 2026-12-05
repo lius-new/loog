@@ -371,4 +371,11 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
     pub fn is_file(&self, id: ViewId) -> bool {
         self.view_document(id).is_some()
     }
+
+    /// A document view a later run can reopen. A buffer that never had a file
+    /// has nothing to reopen; closing the window asks to save it first.
+    pub fn is_restorable(&self, id: ViewId) -> bool {
+        self.view_document(id)
+            .is_some_and(|document| !self.is_untitled(document))
+    }
 }

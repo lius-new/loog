@@ -45,6 +45,8 @@ pub enum Command {
     Menu(PaneId, ViewId, (f32, f32)),
     Close(PaneId, ViewId),
     CancelPending(u64),
+    /// A press on empty strip space; the second of a double click opens a new file.
+    StripPress(PaneId, Point),
 }
 #[derive(Clone)]
 pub struct Binding {

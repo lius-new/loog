@@ -489,3 +489,33 @@ mod associations {
         assert_eq!(workspace.documents.len(), 1);
     }
 }
+
+#[test]
+fn untitled_buffers_are_numbered_named_once_and_never_restored() {
+    let mut workspace = PureWorkspace::new();
+    let first = workspace.open_untitled();
+    let second = workspace.open_untitled();
+    assert_eq!(workspace.meta(first).unwrap().name, "Untitled-1");
+    assert_eq!(workspace.meta(second).unwrap().name, "Untitled-2");
+    assert!(workspace.is_untitled(first));
+    assert!(!workspace.is_dirty(first), "an empty buffer needs no save");
+    assert!(workspace.dirty_paths().is_empty());
+    let view = workspace.active().unwrap();
+    assert!(!workspace.is_restorable(view));
+
+    let taken = open(&mut workspace, "taken.rs", "fn a() {}");
+    assert!(!workspace.name_untitled(first, "taken.rs".into()));
+    assert!(workspace.is_untitled(first));
+
+    assert!(workspace.name_untitled(first, "notes.rs".into()));
+    assert!(!workspace.is_untitled(first));
+    assert_eq!(workspace.meta(first).unwrap().name, "notes.rs");
+    assert_eq!(
+        workspace.file_id_for_path(std::path::Path::new("notes.rs")),
+        Some(first)
+    );
+    // A freed number is reused.
+    let third = workspace.open_untitled();
+    assert_eq!(workspace.meta(third).unwrap().name, "Untitled-1");
+    let _ = taken;
+}

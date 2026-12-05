@@ -110,6 +110,21 @@ pub fn run(state: &AppContext, command: Command) {
                 crate::app::file_loading::cancel(app);
             }
         }
+        Command::StripPress(pane, point) => {
+            if app.workspace.pane(pane).is_none()
+                || app.editor.strip_click_count(pane, point.x, point.y) < 2
+            {
+                return;
+            }
+            // A double click on empty strip space opens an untitled buffer in
+            // that pane, like the same gesture in other editors.
+            crate::app::file_loading::cancel(app);
+            app.workspace.activate_pane(pane);
+            app.workspace.open_untitled();
+            app.editor.focused = true;
+            app.editor.tabs.tab_context_menu = None;
+            app.editor.tabs.tab_drag = None;
+        }
         Command::Close(..) => {}
     });
 }

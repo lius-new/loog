@@ -213,12 +213,50 @@ fn participants(
     host.participates(&state.get(), files).then_some(host)
 }
 
+/// Ask where each untitled buffer among `ids` should be written and bind it to
+/// that file. Returns false when the user cancels or the file cannot be used,
+/// leaving the remaining buffers untitled.
+pub(crate) fn name_untitled(state: &AppContext, ids: &[FileId]) -> bool {
+    for id in ids {
+        let (untitled, name) = {
+            let app = state.get();
+            (
+                app.workspace.is_untitled(*id),
+                app.workspace.meta(*id).map(|meta| meta.name.clone()),
+            )
+        };
+        let Some(name) = name.filter(|_| untitled) else {
+            continue;
+        };
+        let directory = state.get().explorer.model.roots().first().cloned();
+        let Some(path) =
+            crate::infrastructure::file_dialogs::pick_save_path(directory, &format!("{name}.txt"))
+        else {
+            return false;
+        };
+        let mut named = false;
+        state.update(|app| {
+            named = app.workspace.name_untitled(*id, path.clone());
+            if !named {
+                app.show_error(format!("{} is already open in another tab", path.display()));
+            }
+        });
+        if !named {
+            return false;
+        }
+    }
+    true
+}
+
 fn save_document(
     state: &AppContext,
     id: FileId,
     skip: bool,
     done: impl FnOnce(&AppContext, bool) + Send + 'static,
 ) -> bool {
+    if !name_untitled(state, &[id]) {
+        return false;
+    }
     if state.get().workspace.is_file_backed(id) {
         return save_file_backed(state, id, done);
     }
@@ -412,6 +450,14 @@ pub(crate) fn close(
         return false;
     };
     let failures = app.editor.saving.failures;
+    let (_, ids) = close_plan(&app, &request, save);
+    drop(app);
+    // Untitled buffers need a file first; cancelling keeps the close request open.
+    if !name_untitled(state, &ids) {
+        return false;
+    }
+    let app = state.get();
+    // Naming changed the resources the user reviewed, so plan again.
     let (reviewed, ids) = close_plan(&app, &request, save);
     let files = ids
         .iter()

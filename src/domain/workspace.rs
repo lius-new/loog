@@ -641,7 +641,50 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         new_path: PathBuf,
         disk: DiskState,
     ) -> bool {
-        let Some(id) = self.paths.remove(&ResourceRef::local(old_path)) else {
+        self.retarget_resource(&ResourceRef::local(old_path), new_path, disk)
+    }
+
+    /// Open an empty buffer that has no file yet, numbered after the ones in use.
+    pub fn open_untitled(&mut self) -> FileId {
+        let number = (1..)
+            .find(|number| !self.paths.contains_key(&ResourceRef::untitled(*number)))
+            .expect("an unused untitled number");
+        let prepared = PreparedTextFile::with_resource(
+            ResourceRef::untitled(number),
+            format!("Untitled-{number}"),
+            String::new(),
+            DiskState::from_contents(""),
+        );
+        self.open_prepared_text(prepared, OpenMode::Permanent)
+    }
+
+    /// Whether `id` is a buffer that has never been given a file.
+    pub fn is_untitled(&self, id: FileId) -> bool {
+        self.documents
+            .get(&id)
+            .is_some_and(|document| document.meta.resource.is_untitled())
+    }
+
+    /// Give an untitled buffer its file. Views, history and edits stay; the
+    /// text is still unsaved until the write that follows is acknowledged.
+    pub fn name_untitled(&mut self, id: FileId, path: PathBuf) -> bool {
+        let Some(resource) = self
+            .documents
+            .get(&id)
+            .map(|document| document.meta.resource.clone())
+            .filter(ResourceRef::is_untitled)
+        else {
+            return false;
+        };
+        // Another open document already owns that file.
+        if self.file_id_for_path(&path).is_some() {
+            return false;
+        }
+        self.retarget_resource(&resource, path, DiskState::from_contents(""))
+    }
+
+    fn retarget_resource(&mut self, old: &ResourceRef, new_path: PathBuf, disk: DiskState) -> bool {
+        let Some(id) = self.paths.remove(old) else {
             return false;
         };
         let language = self.language_for(&new_path);
