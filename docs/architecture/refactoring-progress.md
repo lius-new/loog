@@ -119,7 +119,7 @@
 | 5.4 | 仓库临时物：`Cargo.toml` 的 `exclude` 里的 `.tmp/lgui`；`.cargo/config.toml.off`；git stash `local lgui patch Cargo.lock`；4 个旧分支（`backup-before-author-fix` 领先 main 22 个提交，其余各 1–2 个）；vendored 的 `vendor/tree-sitter/Cargo.toml.orig`（上游文件，倾向保留） | 大部分完成 | | 已删：stash、4 个旧分支、`.cargo/config.toml.off`、Cargo.toml 的 `.tmp/lgui` exclude（c68d390）。`vendor/tree-sitter/Cargo.toml.orig` 保留（上游文件） |
 | 5.5 | `.tmp/` 清理（3.1 GB，不入库）：只删你确认的条目；`appdata-loog-backup-20261119` 默认保留 | 被权限分类器拦住 | | 命令已给你，保留数据备份、csv-samples、两份 patch、hover 笔记；`lgui-work` 已核实无独有提交 | 先给逐项清单与大小 |
 | 5.6 | 原型：11 个 `docs/prototypes/*/index.html` 与 lgui 根目录的 `BLUR_DESIGN_DRAFT.md`（202 行）、`MEMORY_GOVERNANCE_PLAN.md`（852 行，均 2026-09-19 后未改）逐个决定保留、移到 `docs/archive/` 或删除 | 待办 | | 我不替你判断哪些还要；你选，我执行 |
-| 5.7 | 阶段 5 的 G2 | 完成 | | 本次提交 | loog 全 workspace 测试通过（主程序 2216，editor-core 114，domain 100），fmt 检查通过，架构门禁通过（770 个文件）。workspace.json、settings.json 已备份并还原，三个 Cargo.lock 已还原。clippy 只跑了 `too_many_arguments` 一条，零告警，未跑全量 clippy。待你手动验证：本阶段改过签名的界面（终端标签与面板、git 面板与分支选择器、diff 视图、悬停卡片、欢迎页、扩展页、资源管理器） ||
+| 5.7 | 阶段 5 的 G2 | 完成 | `fff1737` | loog 全 workspace 测试通过（主程序 2216，editor-core 114，domain 100），fmt 检查通过，架构门禁通过（770 个文件）。workspace.json、settings.json 已备份并还原，三个 Cargo.lock 已还原。clippy 只跑了 `too_many_arguments` 一条，零告警，未跑全量 clippy。待你手动验证：本阶段改过签名的界面（终端标签与面板、git 面板与分支选择器、diff 视图、悬停卡片、欢迎页、扩展页、资源管理器） ||
 
 不在阶段 5 范围：sticky seam 文本泄漏（`project_sticky_seam_text_leak`）是行为缺陷，不是清债，修复要改 lgui 的投影或绘制，违反“只搬代码”。建议作为阶段 6 的专项或单独任务，由你决定。
 
