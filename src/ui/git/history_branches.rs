@@ -289,66 +289,28 @@ pub(crate) fn body_rect(rect: UiRect) -> UiRect {
     )
 }
 
-pub(crate) fn render(
-    rect: UiRect,
-    repository: &RepositorySnapshot,
-    branches: &[BranchInfo],
-    scope: Option<&str>,
-    stash: Option<&str>,
-    tag_target: Option<&str>,
-    view: NavView,
-    collapsed: &HashSet<String>,
-    scroll: f32,
-    state: &Binding,
-    store: &Snapshot,
-) -> Element {
-    let list = UiRect::new(rect.left + RAIL_W, rect.top, rect.right, rect.bottom);
-    // The title and its create button stay put; only what is below them scrolls.
-    let heading = UiRect::new(
-        list.left,
-        list.top + PAD,
-        list.right,
-        list.top + PAD + HEADING_H,
-    );
-    let body = UiRect::new(list.left, heading.bottom, list.right, list.bottom);
-    let current = branches
-        .iter()
-        .find(|branch| branch.current)
-        .map(|branch| branch.name.as_str());
-    // Choosing a stash leaves the history on its branch, which stops being the
-    // selection; the stash is.
-    let selected = scope.or(current).filter(|_| stash.is_none());
-    let mut title = None;
-    let mut rows = Vec::new();
-    for entry in entries(branches, repository, collapsed, selected, view) {
-        if let Entry::Heading(name, create) = entry {
-            title = Some(heading_row(
-                heading, name, create, repository, tag_target, state, store,
-            ));
-        } else {
-            rows.push(entry);
-        }
-    }
-    // Row tops in content space, before scrolling.
-    let mut tops = Vec::with_capacity(rows.len());
-    let mut y = body.top;
-    for row in &rows {
-        tops.push(y);
-        y += row.height();
-    }
-    let rows_bottom = y;
-    let content_bottom = rows_bottom + PAD;
-    let max_scroll = (content_bottom - body.bottom).max(0.0);
-    let scroll = scroll.clamp(0.0, max_scroll);
-    let (view_top, view_bottom) = (body.top + scroll, body.bottom + scroll);
-    let visible = tops.partition_point(|&top| top + ROW_H < view_top)
-        ..tops.partition_point(|&top| top <= view_bottom);
+/// What the navigator's rows read to draw themselves.
+struct NavRows<'a> {
+    repository: &'a RepositorySnapshot,
+    scope: Option<&'a str>,
+    stash: Option<&'a str>,
+    tag_target: Option<&'a str>,
+    selected: Option<&'a str>,
+    state: &'a Binding,
+    store: &'a Snapshot,
+}
 
-    // A folder scrolled past the top stays pinned there, below the folders
-    // that contain it, for as long as its contents are in view.
-    let pinned = pinned_folders(&rows, &tops, rows_bottom, view_top);
-
-    let build = |entry: Entry<'_>, row: UiRect| -> Element {
+impl NavRows<'_> {
+    fn build(&self, entry: Entry<'_>, row: UiRect) -> Element {
+        let Self {
+            repository,
+            scope,
+            stash,
+            tag_target,
+            selected,
+            state,
+            store,
+        } = *self;
         match entry {
             Entry::Heading(title, create) => {
                 heading_row(row, title, create, repository, tag_target, state, store)
@@ -405,8 +367,30 @@ pub(crate) fn render(
             )
             .into(),
         }
-    };
+    }
+}
 
+/// Row tops in content space, before scrolling, and where the last row ends.
+fn row_tops(rows: &[Entry<'_>], start: f32) -> (Vec<f32>, f32) {
+    let mut tops = Vec::with_capacity(rows.len());
+    let mut y = start;
+    for row in rows {
+        tops.push(y);
+        y += row.height();
+    }
+    (tops, y)
+}
+
+/// The rows in sight with their tree guides, then the pinned folders on top.
+fn visible_content(
+    rows: &[Entry<'_>],
+    tops: &[f32],
+    visible: std::ops::Range<usize>,
+    pinned: Vec<(usize, f32)>,
+    rows_bottom: f32,
+    (list, body, scroll): (UiRect, UiRect, f32),
+    build: &dyn Fn(Entry<'_>, UiRect) -> Element,
+) -> Vec<Element> {
     let mut content = Vec::new();
     for index in visible.clone() {
         let entry = &rows[index];
@@ -440,6 +424,81 @@ pub(crate) fn render(
             ),
         );
     }
+    content
+}
+
+pub(crate) fn render(
+    rect: UiRect,
+    repository: &RepositorySnapshot,
+    branches: &[BranchInfo],
+    scope: Option<&str>,
+    stash: Option<&str>,
+    tag_target: Option<&str>,
+    view: NavView,
+    collapsed: &HashSet<String>,
+    scroll: f32,
+    state: &Binding,
+    store: &Snapshot,
+) -> Element {
+    let list = UiRect::new(rect.left + RAIL_W, rect.top, rect.right, rect.bottom);
+    // The title and its create button stay put; only what is below them scrolls.
+    let heading = UiRect::new(
+        list.left,
+        list.top + PAD,
+        list.right,
+        list.top + PAD + HEADING_H,
+    );
+    let body = UiRect::new(list.left, heading.bottom, list.right, list.bottom);
+    let current = branches
+        .iter()
+        .find(|branch| branch.current)
+        .map(|branch| branch.name.as_str());
+    // Choosing a stash leaves the history on its branch, which stops being the
+    // selection; the stash is.
+    let selected = scope.or(current).filter(|_| stash.is_none());
+    let mut title = None;
+    let mut rows = Vec::new();
+    for entry in entries(branches, repository, collapsed, selected, view) {
+        if let Entry::Heading(name, create) = entry {
+            title = Some(heading_row(
+                heading, name, create, repository, tag_target, state, store,
+            ));
+        } else {
+            rows.push(entry);
+        }
+    }
+    let (tops, rows_bottom) = row_tops(&rows, body.top);
+    let content_bottom = rows_bottom + PAD;
+    let max_scroll = (content_bottom - body.bottom).max(0.0);
+    let scroll = scroll.clamp(0.0, max_scroll);
+    let (view_top, view_bottom) = (body.top + scroll, body.bottom + scroll);
+    let visible = tops.partition_point(|&top| top + ROW_H < view_top)
+        ..tops.partition_point(|&top| top <= view_bottom);
+
+    // A folder scrolled past the top stays pinned there, below the folders
+    // that contain it, for as long as its contents are in view.
+    let pinned = pinned_folders(&rows, &tops, rows_bottom, view_top);
+
+    let nav = NavRows {
+        repository,
+        scope,
+        stash,
+        tag_target,
+        selected,
+        state,
+        store,
+    };
+    let build = |entry: Entry<'_>, row: UiRect| nav.build(entry, row);
+
+    let content = visible_content(
+        &rows,
+        &tops,
+        visible,
+        pinned,
+        rows_bottom,
+        (list, body, scroll),
+        &build,
+    );
     panel(rect, VisualStyle::default())
         .key("git-history-branches")
         .child(rail(
@@ -544,6 +603,81 @@ fn inner(rect: UiRect) -> UiRect {
     UiRect::new(rect.left + 6.0, rect.top, rect.right - 7.0, rect.bottom)
 }
 
+/// Opens the checkout menu of `branch` at a window point, if it still exists.
+fn branch_menu_opener(
+    state: &Binding,
+    root: &std::path::Path,
+    branch: &BranchInfo,
+) -> impl Fn(f32, f32) + Clone + Send + Sync + 'static {
+    let state = state.clone();
+    let repository = root.to_path_buf();
+
+    let name = branch.name.clone();
+    let remote = branch.remote;
+    move |x: f32, y: f32| {
+        state.try_update(|app| {
+            let Some((_, branches)) = app
+                .ui
+                .history_branches
+                .as_ref()
+                .filter(|(root, _)| *root == repository)
+            else {
+                return false;
+            };
+            let Some(branch) = branches
+                .iter()
+                .find(|branch| branch.name == name && branch.remote == remote)
+            else {
+                return false;
+            };
+            let checkout = crate::ui::git::branch_picker::checkout_branch(branch, branches);
+            app.ui.clear_hover_cards();
+            app.ui.menu = Some(GitMenu {
+                pos: (x, y),
+                target: GitMenuTarget::Branch {
+                    repository: repository.clone(),
+                    checkout,
+                },
+                hover: None,
+            });
+            true
+        });
+    }
+}
+
+/// The folder button of a branch that is checked out in another worktree.
+fn worktree_button(
+    inner: UiRect,
+    branch: &BranchInfo,
+    open_menu: impl Fn(f32, f32) + Send + Sync + 'static,
+) -> Element {
+    let icon_rect = UiRect::new(
+        inner.right - 20.0,
+        inner.top + 2.0,
+        inner.right - 2.0,
+        inner.bottom - 2.0,
+    );
+    panel(icon_rect, VisualStyle::default().radius(3.0))
+        .key(format!("git-history-worktree-{}", branch.name))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .animation(HOVER_FRAME)
+        .semantics(
+            Semantics::new(SemanticRole::Button).name(format!("Worktree of {}", branch.name)),
+        )
+        .cursor(CursorIcon::Pointer)
+        .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
+            let at = cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
+            open_menu(at.x, at.y)
+        })
+        .child(crate::ui::drawer::drawer_icon(
+            UiId::owned(format!("git-history-worktree-icon-{}", branch.name)),
+            "folder",
+            theme::icon_rect(icon_rect),
+            theme::c().text_faint,
+        ))
+        .into()
+}
+
 fn branch_row(
     rect: UiRect,
     repository: &RepositorySnapshot,
@@ -577,41 +711,7 @@ fn branch_row(
         selected,
         if has_worktree { 18.0 } else { 0.0 },
     );
-    let open_menu = {
-        let state = state.clone();
-        let repository = root.clone();
-        let name = branch.name.clone();
-        let remote = branch.remote;
-        move |x: f32, y: f32| {
-            state.try_update(|app| {
-                let Some((_, branches)) = app
-                    .ui
-                    .history_branches
-                    .as_ref()
-                    .filter(|(root, _)| *root == repository)
-                else {
-                    return false;
-                };
-                let Some(branch) = branches
-                    .iter()
-                    .find(|branch| branch.name == name && branch.remote == remote)
-                else {
-                    return false;
-                };
-                let checkout = crate::ui::git::branch_picker::checkout_branch(branch, branches);
-                app.ui.clear_hover_cards();
-                app.ui.menu = Some(GitMenu {
-                    pos: (x, y),
-                    target: GitMenuTarget::Branch {
-                        repository: repository.clone(),
-                        checkout,
-                    },
-                    hover: None,
-                });
-                true
-            });
-        }
-    };
+    let open_menu = branch_menu_opener(state, &root, branch);
     let worktree_menu = has_worktree.then(|| open_menu.clone());
     let mut element = row(
         format!("git-history-branch-{}", branch.name),
@@ -635,34 +735,7 @@ fn branch_row(
     .child(icon)
     .child(text_element);
     if let Some(open_menu) = worktree_menu {
-        let icon_rect = UiRect::new(
-            inner.right - 20.0,
-            inner.top + 2.0,
-            inner.right - 2.0,
-            inner.bottom - 2.0,
-        );
-        element = element.child(
-            panel(icon_rect, VisualStyle::default().radius(3.0))
-                .key(format!("git-history-worktree-{}", branch.name))
-                .event_policy(EventPolicy::INTERACTIVE)
-                .animation(HOVER_FRAME)
-                .semantics(
-                    Semantics::new(SemanticRole::Button)
-                        .name(format!("Worktree of {}", branch.name)),
-                )
-                .cursor(CursorIcon::Pointer)
-                .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
-                    let at =
-                        cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
-                    open_menu(at.x, at.y)
-                })
-                .child(crate::ui::drawer::drawer_icon(
-                    UiId::owned(format!("git-history-worktree-icon-{}", branch.name)),
-                    "folder",
-                    theme::icon_rect(icon_rect),
-                    theme::c().text_faint,
-                )),
-        );
+        element = element.child(worktree_button(inner, branch, open_menu));
     }
     element
 }

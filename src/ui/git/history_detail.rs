@@ -213,42 +213,9 @@ pub(crate) fn render(
     let grouped = !is_commit || app.ui.history_files_tree;
     let show_toggle = is_commit && matches!(files, Some(Ok(files)) if !files.is_empty());
     let layout = layout(rect, subject, details);
-    let heading = match files {
-        None => String::new(),
-        Some(Err(error)) => error.clone(),
-        Some(Ok(files)) => plural(files.len(), "changed file"),
-    };
-    let heading_right = if show_toggle {
-        (right - 24.0).max(left)
-    } else {
-        right
-    };
-    let mut root = root.child(text(
-        UiRect::new(left, rect.top + 12.0, heading_right, rect.top + FILES_TOP),
-        heading,
-        theme::mono(theme::c().text_ghost, theme::SMALL),
-    ));
-    if show_toggle {
-        let (icon, action) = if grouped {
-            ("list-flat", "View as List")
-        } else {
-            ("list-tree", "Group by Folder")
-        };
-        let toggle = state.clone();
-        root = root.child(
-            icon_button(
-                UiRect::new(right - ROW_H, rect.top + 12.0, right, rect.top + FILES_TOP),
-                icon,
-                action,
-                move || {
-                    toggle.update(|app| {
-                        app.ui.history_files_tree = !app.ui.history_files_tree;
-                        app.ui.history_files_scroll = 0.0;
-                    });
-                },
-            )
-            .key("git-history-detail-file-layout"),
-        );
+    let mut root = root;
+    for element in files_heading(rect, files, show_toggle, grouped, state) {
+        root = root.child(element);
     }
     if let Some(Ok(files)) = files {
         root = root.child(file_list(
@@ -266,6 +233,84 @@ pub(crate) fn render(
     let summary_viewport = summary_rect(rect, summary_height);
     let summary_top = summary_viewport.top - 1.0;
     root = root.child(summary_handle(rect, summary_top, left, right, state));
+    let (summary, y) = summary_panel(summary_viewport, subject, &layout, left, right, state);
+    let content_bottom = y + 8.0;
+    let max_scroll = (content_bottom - summary_viewport.bottom).max(0.0);
+    let scroll = state.get().ui.history_summary_scroll.clamp(0.0, max_scroll);
+    root = root.child(scroll_region(
+        summary_viewport,
+        vec![summary],
+        content_bottom,
+        scroll,
+        max_scroll,
+        state.clone(),
+        ScrollRegion::CommitSummary,
+    ));
+    clip(rect, 0.0, 0.0).child(root)
+}
+
+/// "N changed files" and the toggle between the folder tree and the flat list.
+fn files_heading(
+    rect: UiRect,
+    files: &Files,
+    show_toggle: bool,
+    grouped: bool,
+    state: &Binding,
+) -> Vec<Element> {
+    let left = rect.left + PAD;
+    let right = (rect.right - PAD).max(left);
+    let heading = match files {
+        None => String::new(),
+        Some(Err(error)) => error.clone(),
+        Some(Ok(files)) => plural(files.len(), "changed file"),
+    };
+    let heading_right = if show_toggle {
+        (right - 24.0).max(left)
+    } else {
+        right
+    };
+    let mut out: Vec<Element> = vec![
+        text(
+            UiRect::new(left, rect.top + 12.0, heading_right, rect.top + FILES_TOP),
+            heading,
+            theme::mono(theme::c().text_ghost, theme::SMALL),
+        )
+        .into(),
+    ];
+    if show_toggle {
+        let (icon, action) = if grouped {
+            ("list-flat", "View as List")
+        } else {
+            ("list-tree", "Group by Folder")
+        };
+        let toggle = state.clone();
+        out.push(
+            icon_button(
+                UiRect::new(right - ROW_H, rect.top + 12.0, right, rect.top + FILES_TOP),
+                icon,
+                action,
+                move || {
+                    toggle.update(|app| {
+                        app.ui.history_files_tree = !app.ui.history_files_tree;
+                        app.ui.history_files_scroll = 0.0;
+                    });
+                },
+            )
+            .key("git-history-detail-file-layout"),
+        );
+    }
+    out
+}
+
+/// The commit or stash header and its message lines, and where they end.
+fn summary_panel(
+    summary_viewport: UiRect,
+    subject: Subject<'_>,
+    layout: &Layout,
+    left: f32,
+    right: f32,
+    state: &Binding,
+) -> (Element, f32) {
     let mut y = summary_viewport.top + 8.0;
     let (oid, hash) = match subject {
         Subject::Commit(commit) => (
@@ -316,30 +361,9 @@ pub(crate) fn render(
             )),
         );
     if let Subject::Stash(stash) = subject {
-        let buttons = [
-            ("git-stash-apply", "Apply Stash", false),
-            ("git-stash-pop", "Pop Stash", true),
-        ];
-        for (index, (icon, name, pop)) in buttons.into_iter().enumerate() {
-            let rect = UiRect::new(
-                copy_rect.left - 66.0 + index as f32 * 22.0,
-                y,
-                copy_rect.left - 46.0 + index as f32 * 22.0,
-                y + 20.0,
-            );
-            let (state, oid) = (state.clone(), stash.oid.clone());
-            summary = summary.child(icon_button(rect, icon, name, move || {
-                state.dispatch(Command::ApplyStash {
-                    oid: oid.clone(),
-                    pop,
-                });
-            }));
+        for button in stash_buttons(stash, copy_rect, y, state) {
+            summary = summary.child(button);
         }
-        let rect = UiRect::new(copy_rect.left - 22.0, y, copy_rect.left - 2.0, y + 20.0);
-        let (state, oid) = (state.clone(), stash.oid.clone());
-        summary = summary.child(icon_button(rect, "trash", "Drop Stash", move || {
-            state.dispatch(Command::RequestDropStash { oid: oid.clone() });
-        }));
     }
     y += TOP_ROW_H;
     for line in &layout.lines {
@@ -357,19 +381,37 @@ pub(crate) fn render(
         }
         y += line.height();
     }
-    let content_bottom = y + 8.0;
-    let max_scroll = (content_bottom - summary_viewport.bottom).max(0.0);
-    let scroll = state.get().ui.history_summary_scroll.clamp(0.0, max_scroll);
-    root = root.child(scroll_region(
-        summary_viewport,
-        vec![summary],
-        content_bottom,
-        scroll,
-        max_scroll,
-        state.clone(),
-        ScrollRegion::CommitSummary,
-    ));
-    clip(rect, 0.0, 0.0).child(root)
+    (summary, y)
+}
+
+/// Apply, pop and drop, left of the copy button.
+fn stash_buttons(stash: &StashInfo, copy_rect: UiRect, y: f32, state: &Binding) -> Vec<Element> {
+    let mut out = Vec::new();
+    let buttons = [
+        ("git-stash-apply", "Apply Stash", false),
+        ("git-stash-pop", "Pop Stash", true),
+    ];
+    for (index, (icon, name, pop)) in buttons.into_iter().enumerate() {
+        let rect = UiRect::new(
+            copy_rect.left - 66.0 + index as f32 * 22.0,
+            y,
+            copy_rect.left - 46.0 + index as f32 * 22.0,
+            y + 20.0,
+        );
+        let (state, oid) = (state.clone(), stash.oid.clone());
+        out.push(icon_button(rect, icon, name, move || {
+            state.dispatch(Command::ApplyStash {
+                oid: oid.clone(),
+                pop,
+            });
+        }));
+    }
+    let rect = UiRect::new(copy_rect.left - 22.0, y, copy_rect.left - 2.0, y + 20.0);
+    let (state, oid) = (state.clone(), stash.oid.clone());
+    out.push(icon_button(rect, "trash", "Drop Stash", move || {
+        state.dispatch(Command::RequestDropStash { oid: oid.clone() });
+    }));
+    out
 }
 
 /// The rule above the summary; dragging it resizes the summary.
