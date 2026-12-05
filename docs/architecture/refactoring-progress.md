@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
-| 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 待办 | 0/0 | 未跑 |
+| 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 进行中 | 2/8 | 未跑 |
 | 3 loog 底层 | text-core、editor-core、workspace-api、domain | 待办 | 0/0 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
@@ -46,11 +46,27 @@
 | 1.9 | 步骤 E：lgui 公开面与依赖方向检查；loog 检查禁用 doc(hidden) 项 | loog 侧完成 | 见日志 | 架构检查新增“`lgui::backend` 是隐藏接口”规则，登记 1 个例外（`app/explorer_view.rs` 的 `session_memory_usage`）；检查自测 68 通过。lgui 侧检查待步骤 D 之后设计 |
 | 1.10 | 阶段 1 的 G2 | 完成（含 1 项已登记的已知失败） | 见日志 | loog：全量测试 2617 通过 0 失败，clippy 零告警，fmt 干净，架构检查与脚本自测（111）通过。lgui：400 通过 1 失败，失败项 `portable_skia_contains_no_window_system_adapter_code` 是早就存在的真实问题，已列为阶段 2 首项 |
 
+## 阶段 2 任务
+
+设计依据见 [lgui-visibility-audit.md](lgui-visibility-audit.md)。lgui 提交在 `../lgui`。
+
+| # | 任务 | 状态 | 提交 | 验证/产出 |
+|---|---|---|---|---|
+| 2.1 | 把 render-skia 里的 Win32 字体平滑查询移到平台层，经 `install_system_rasterization_source` 注入 | 完成 | lgui `001cb64` | 修好 `portable_skia_contains_no_window_system_adapter_code`；lgui 402 通过 0 失败；render-skia 去掉 windows-sys |
+| 2.2 | 给 `UiSession` 增加 `dispatch_input`/`dispatch_output`，loog 测试改用 | 完成 | lgui `1718006`，loog `37076a1` | 82 处调用改写，2 处观察上下文的保留；loog 主程序测试 2216 通过 |
+| 2.3 | 公开面审计：lgui-core 136 项、其余 crate 见文档 | 完成（审计），**处置待你确认** | 见 audit 文档 | 分 A/B/C 三类建议 |
+| 2.4 | 按 2.3 确认后的处置收紧 lgui-core 可见性 | 待办（等确认） | | 若降为 `pub(crate)` 属破坏性变更，升 lgui 版本并写迁移说明 |
+| 2.5 | 拆 lgui-core 最长函数：`project_command`（315）已拆；其余 `commit_projection`（312）、`command_signature_part`（265）、`translate_command_with_policy`（256）、`handle_input`（234）、`update_projection`（205）、`reconcile_scene`（200） | 进行中（1/7） | lgui `82c30ea` | 纯分发表（每个枚举变体一个分支）的函数允许超 100 行，但每个分支要短，并在此登记为例外 |
+| 2.6 | 拆 render-skia、platform-winit 的长函数：`draw_command`（212）、`create_window`（210）、`handle_event`（241）、`render`（209）、`draw_and_present`（155）；检查 `unsafe` 范围 | 待办 | | |
+| 2.7 | 拆 widgets 长函数：`text_input.rs` 的 `from`（473）、`select/render.rs` 两个渲染函数 | 待办 | | |
+| 2.8 | services、router、store、assets 的长函数与可见性 | 待办 | | |
+| 2.9 | 阶段 2 的 G2 | 待办 | | 跑前先备份 workspace.json、settings.json |
+
 ## 阻塞与待决
 
 - **推送顺序：** loog 的 `Cargo.toml` 现在钉着 lgui `e6aebe3`，该提交只在本机。要让别人和 CI 能构建 loog，必须先推送 lgui，再推送 loog。推送需要你同意。
 - **`TextRasterization`（生产越界）：** loog 的 `ui/markdown/native.rs` 直接用 `lgui::render_skia::TextRasterization`。loog 本身也直接依赖 skia-safe，所以 `render_skia` 可能本来就是有意公开的集成点，不一定要隐藏。这影响步骤 D 的取舍，见下。
-- **步骤 D（去掉整包 glob 重导出）需要你选方案**，见最终汇报。
+- **2.3 的处置**：lgui-core 里 136 个“外部从未引用”的公开项，建议 A 类（运行时内部结构）标 `#[doc(hidden)]`，B 类（后端作者接口）保持公开并归到带文档的模块，C 类（产品 API 冷门部分）保持不变。详见 audit 文档；需要你同意后再做 2.4。
 
 
 ## 日志
@@ -64,3 +80,4 @@
 - 2026-12-04：步骤 E（loog 侧）：架构检查禁止未登记地使用隐藏的 `lgui::backend`。
 - 2026-12-04：步骤 D 采用方案 3，并入阶段 2。
 - 2026-12-04：阶段 1 G2。loog 测试 2617 通过；顺带修复 3 处早就存在的 clippy 问题和 7 个文件的 fmt 差异（各自单独提交）。lgui 的 `portable_skia_contains_no_window_system_adapter_code` 仍失败：render-skia 里的 `system_rasterization` 直接调用 Win32 的 `SystemParametersInfoW`，属于平台适配代码，应移到平台层并通过注入提供。这是阶段 2 的第一个任务。
+- 2026-12-04：阶段 2 前三项完成；2.5 拆了 `project_command`。lgui 提交 `e6aebe3`、`001cb64`、`1718006`、`82c30ea` 都只在本机；loog 当前钉在 lgui `1718006`。
