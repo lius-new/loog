@@ -10,8 +10,8 @@
 |---|---|---|---|---|
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
-| 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 进行中 | 4/9 | 未跑 |
-| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 待办 | 0/0 | 未跑 |
+| 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
+| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 清单待确认 | 0/6 | 未跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
@@ -62,6 +62,21 @@
 | 2.8 | services、router、store、assets 的长函数与可见性 | 完成 | lgui `a0c21fc` | 这几个 crate 里超 100 行的只有 `async_image_cache`（141），已拆出缓存状态操作；services、router、store、diagnostics、render-api 没有超 100 行的函数。可见性已在 2.3 的审计里处理 |
 | 2.8a | 余下超 100 行的非测试函数（原 33 个，含 2 个分发表）全部拆到 100 行以内 | 完成 | lgui `ffad17d`…`6f442be` | 用 `fnlen` 脚本复测：非测试函数无一超过 100 行。core、widgets、render-skia、winit、assets 的测试通过；winit 的 `vulkan`、`window`、`renderer`、`application`、`accessibility`、`event_loop` 无法在无头环境运行，只验证编译（默认特性和全部特性），需要你在 2.9 手动验证窗口行为 |
 | 2.9 | 阶段 2 的 G2 | 完成（待你手动验证） | loog `342522b` 之后 | lgui 全 workspace 测试通过；loog 全 workspace 测试通过（主程序 2216）；两边 fmt 检查通过；架构门禁通过；clippy 无错误，只有已有警告（collapsible if、参数过多等，非本阶段新增）。workspace.json、settings.json 已备份并在测试后还原，`rust-guest/Cargo.lock` 已还原。待你手动验证：窗口事件（拖动、缩放、点击、滚轮）、空窗口内存、冷启动、2 GB 文件打开 |
+
+## 阶段 3 任务（清单待你确认）
+
+现状（2026-12-04 实测）：text-core 37 个函数、无超 100 行；workspace-api 无超 100 行的非测试函数；editor-core 7 个非测试函数超 100 行；domain 5 个。COMPAT 标记只有 2 处。最大的文件：`domain/workspace.rs` 2622 行、`editor-core/vim/exec.rs` 2100 行、`domain/application_layout.rs` 1969 行、`editor-core/text/buffer.rs` 1524 行。
+
+| # | 任务 | 状态 | 提交 | 备注 |
+|---|---|---|---|---|
+| 3.1 | 依赖方向与可见性审计：domain 不依赖 ui/app/infrastructure；四个目标的公开项里没人用的收紧为 `pub(crate)`；2 处 COMPAT 复核 | 待办 | | 先出审计清单，A/B/C 分类沿用 lgui 的做法 |
+| 3.2 | editor-core 长函数拆到 100 行：`eval_motion`（310）、`simple`（159）、`scan_changed`（152）、`multiple::lines`（133）、`normal::lines`（129）、`search::compile`（123）、`brackets::index`（103） | 待办 | | 先补特征测试再拆（C6）；vim 部分已有 697 行测试，`scan_changed` 要先补 |
+| 3.3 | domain 长函数拆到 100 行：`from_sources`（150）、`validate`（146）、`save_pane_node`（131）、`plan`（123）、`hold`（110） | 待办 | | 先补特征测试再拆 |
+| 3.4 | 拆大文件：`domain/workspace.rs`（2622）、`application_layout.rs`（1969）按职责分子模块；`vim/exec.rs`（2100）、`text/buffer.rs`（1524）同理 | 待办 | | 只搬代码不改行为，编译和该 crate 测试验证 |
+| 3.5 | workspace-api 与 text-core：只做 3.1 的收紧，不拆分（没有超限函数） | 待办 | | 并入 3.1 |
+| 3.6 | 阶段 3 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
+
+确认前我不会动代码。可调整的是范围（比如是否做 3.4 的大文件拆分）和顺序。
 
 ## 阻塞与待决
 
