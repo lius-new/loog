@@ -98,7 +98,12 @@ pub(crate) fn resolve(state: &Binding, confirmed: bool) {
     if !confirmed {
         return;
     }
-    match confirm.action {
+    dispatch_confirmed(confirm.action, name, state);
+}
+
+/// The command a confirmed dialog stands for.
+fn dispatch_confirmed(action: GitConfirmAction, name: String, state: &Binding) {
+    match action {
         GitConfirmAction::CreateTag {
             repository, target, ..
         } => {
@@ -186,6 +191,18 @@ pub(crate) fn centered(mut style: TextStyle) -> TextStyle {
     style
 }
 
+fn card_rect(viewport: UiRect, card_h: f32) -> UiRect {
+    let card_w = CARD_W.min((viewport.width() - 32.0).max(0.0));
+    let center_x = viewport.left + viewport.width() / 2.0;
+    let top = viewport.top + (viewport.height() - card_h) * 0.36;
+    UiRect::new(
+        center_x - card_w / 2.0,
+        top,
+        center_x + card_w / 2.0,
+        top + card_h,
+    )
+}
+
 pub fn render(
     viewport: UiRect,
     confirm: &GitConfirm,
@@ -206,15 +223,7 @@ pub fn render(
     } else {
         CARD_H
     };
-    let card_w = CARD_W.min((viewport.width() - 32.0).max(0.0));
-    let center_x = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - card_h) * 0.36;
-    let card = UiRect::new(
-        center_x - card_w / 2.0,
-        top,
-        center_x + card_w / 2.0,
-        top + card_h,
-    );
+    let card = card_rect(viewport, card_h);
 
     // The overlay owns keyboard focus while open (see `app.rs`); Enter and
     // Esc arrive as `dialog::` actions and every other key stops here.
@@ -268,6 +277,24 @@ pub fn render(
         ));
     }
 
+    let enabled = store.get().operation.is_none()
+        && (!create_tag
+            || crate::features::git::actions::valid_tag_name(
+                state.get().ui.tag_input.text().trim(),
+            ));
+    for button in dialog_buttons(card, confirm, enabled, state) {
+        root = root.child(button);
+    }
+    root
+}
+
+/// Cancel, and the button that confirms, which is dimmed while it cannot act.
+fn dialog_buttons(
+    card: UiRect,
+    confirm: &GitConfirm,
+    enabled: bool,
+    state: Binding,
+) -> [Element; 2] {
     let button_top = card.bottom - 46.0;
     let confirm_w = crate::ui::tabs::measure(confirm.confirm_label, theme::UI_SIZE, 600) + 36.0;
     let confirm_rect = UiRect::new(
@@ -284,53 +311,96 @@ pub fn render(
     );
 
     let cancel_state = state.clone();
-    root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name("Cancel"))
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || resolve(&cancel_state, false))
-            .child(text(
-                cancel_rect,
-                "Cancel",
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
-    );
+    let cancel = theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name("Cancel"))
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || resolve(&cancel_state, false))
+        .child(text(
+            cancel_rect,
+            "Cancel",
+            centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
+        ));
     let (fill, label) = if confirm.destructive {
         (theme::c().error, theme::c().on_accent)
     } else {
         (theme::c().accent, theme::c().on_accent)
     };
-    let enabled = store.get().operation.is_none()
-        && (!create_tag
-            || crate::features::git::actions::valid_tag_name(
-                state.get().ui.tag_input.text().trim(),
-            ));
     let fill = if enabled { fill } else { theme::c().surface };
     let label = if enabled {
         label
     } else {
         theme::c().text_ghost
     };
-    root.child(
-        panel(confirm_rect, VisualStyle::filled(fill).radius(4.0))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(confirm.confirm_label))
-            .cursor(if enabled {
-                CursorIcon::Pointer
-            } else {
-                CursorIcon::NotAllowed
-            })
-            .on_click(move || {
-                if enabled {
-                    resolve(&state, true);
-                }
-            })
-            .child(text(
-                confirm_rect,
-                confirm.confirm_label,
-                centered(theme::sans_semibold(label, theme::UI_SIZE)),
-            )),
+    let accept = panel(confirm_rect, VisualStyle::filled(fill).radius(4.0))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name(confirm.confirm_label))
+        .cursor(if enabled {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::NotAllowed
+        })
+        .on_click(move || {
+            if enabled {
+                resolve(&state, true);
+            }
+        })
+        .child(text(
+            confirm_rect,
+            confirm.confirm_label,
+            centered(theme::sans_semibold(label, theme::UI_SIZE)),
+        ));
+    [cancel.into(), accept.into()]
+}
+
+/// The frame of the tag name box, red while the name is invalid.
+fn tag_input_frame(field: UiRect, invalid: bool) -> Element {
+    theme::bordered(
+        field,
+        theme::c().bg,
+        if invalid {
+            theme::c().error
+        } else {
+            theme::c().accent
+        },
+        4.0,
+        1.0,
+    )
+}
+
+/// The tag name input: Enter creates, Esc cancels.
+fn tag_input(field: UiRect, state: &Binding, focus: UiFocusHandle) -> Element {
+    use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
+    use std::sync::Arc;
+    let submit = state.clone();
+    let cancel = state.clone();
+    input::render_access(
+        UiRect::new(
+            field.left + 1.0,
+            field.top + 1.0,
+            field.right - 1.0,
+            field.bottom - 1.0,
+        ),
+        UiId::new(TAG_INPUT_ID),
+        focus,
+        InputBinding::new_access(
+            state.panel.clone(),
+            |app| &app.ui.tag_input,
+            |app| &mut app.ui.tag_input,
+        ),
+        AccessInputOptions {
+            label: "Tag name",
+            placeholder: "e.g. v1.0.0",
+            style: InputStyle {
+                text: theme::mono(theme::c().text, theme::UI_SIZE),
+                placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
+                caret: theme::c().text,
+                selection: theme::c().selection,
+            },
+            on_submit: Some(Arc::new(move || resolve(&submit, true))),
+            on_cancel: Some(Arc::new(move || resolve(&cancel, false))),
+            on_blur: None,
+        },
     )
 }
 
@@ -342,16 +412,12 @@ fn tag_form(
     state: Binding,
     focus: UiFocusHandle,
 ) -> Element {
-    use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
-    use std::sync::Arc;
     let field = UiRect::new(
         card.left + 22.0,
         card.top + 138.0,
         card.right - 22.0,
         card.top + 170.0,
     );
-    let submit = state.clone();
-    let cancel = state.clone();
     let name = state.get().ui.tag_input.text().trim().to_owned();
     let invalid = !name.is_empty() && !crate::features::git::actions::valid_tag_name(&name);
     panel(card, VisualStyle::default())
@@ -399,45 +465,8 @@ fn tag_form(
             "Tag name",
             theme::sans(theme::c().text_muted, theme::SMALL),
         ))
-        .child(theme::bordered(
-            field,
-            theme::c().bg,
-            if invalid {
-                theme::c().error
-            } else {
-                theme::c().accent
-            },
-            4.0,
-            1.0,
-        ))
-        .child(input::render_access(
-            UiRect::new(
-                field.left + 1.0,
-                field.top + 1.0,
-                field.right - 1.0,
-                field.bottom - 1.0,
-            ),
-            UiId::new(TAG_INPUT_ID),
-            focus,
-            InputBinding::new_access(
-                state.panel.clone(),
-                |app| &app.ui.tag_input,
-                |app| &mut app.ui.tag_input,
-            ),
-            AccessInputOptions {
-                label: "Tag name",
-                placeholder: "e.g. v1.0.0",
-                style: InputStyle {
-                    text: theme::mono(theme::c().text, theme::UI_SIZE),
-                    placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                    caret: theme::c().text,
-                    selection: theme::c().selection,
-                },
-                on_submit: Some(Arc::new(move || resolve(&submit, true))),
-                on_cancel: Some(Arc::new(move || resolve(&cancel, false))),
-                on_blur: None,
-            },
-        ))
+        .child(tag_input_frame(field, invalid))
+        .child(tag_input(field, &state, focus))
         .child(text(
             UiRect::new(
                 field.left,
@@ -461,6 +490,28 @@ fn tag_form(
         ))
 }
 
+fn worktree_close_button(card: UiRect, state: &Binding) -> Element {
+    let close = UiRect::new(
+        card.right - 38.0,
+        card.top + 12.0,
+        card.right - 12.0,
+        card.top + 38.0,
+    );
+    let close_state = state.clone();
+    panel(close, VisualStyle::default().radius(4.0))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name("Close"))
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || resolve(&close_state, false))
+        .child(crate::ui::drawer::drawer_icon(
+            "worktree-dialog.close",
+            "close",
+            theme::icon_rect(close),
+            theme::c().text_dim,
+        ))
+        .into()
+}
+
 pub(crate) fn worktree_form(
     card: UiRect,
     path: &std::path::Path,
@@ -476,12 +527,6 @@ pub(crate) fn worktree_form(
     let location = UiRect::new(left, browse.top, browse.left - 8.0, browse.bottom);
     let full_path = crate::ui::display_path(path);
     let path_label = location_label(&full_path, (location.width() - 20.0).max(0.0));
-    let close = UiRect::new(
-        card.right - 38.0,
-        card.top + 12.0,
-        card.right - 12.0,
-        card.top + 38.0,
-    );
     let close_state = state.clone();
     let location_state = state.clone();
     let mut form = panel(card, VisualStyle::default())
@@ -547,19 +592,7 @@ pub(crate) fn worktree_form(
             "Added to the current workspace after creation.",
             theme::sans(theme::c().text_dim, theme::SMALL),
         ));
-    form = form.child(
-        panel(close, VisualStyle::default().radius(4.0))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name("Close"))
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || resolve(&close_state, false))
-            .child(crate::ui::drawer::drawer_icon(
-                "worktree-dialog.close",
-                "close",
-                theme::icon_rect(close),
-                theme::c().text_dim,
-            )),
-    );
+    form = form.child(worktree_close_button(card, &close_state));
     form
 }
 
