@@ -11,7 +11,7 @@
 | 0 基线 | 性能内存基线、热点剖析、模块地图、COMPAT 与探针盘点、跨 lgui/loog 使用点盘点 | 完成 | 6/6 | 已跑（仅工具自测，无 Rust 改动） | 未跑 |
 | 1 边界 | lgui 公开 API 梳理，loog 使用收敛，依赖方向检查入 CI | 完成 | 10/10（步骤 D 并入阶段 2） | 已跑 |
 | 2 lgui 内部 | render-api → core → render-skia/platform → widgets → services/router/store | 完成（待手动验证） | 9/9 | 已跑 |
-| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 进行中 | 5/6 | 未跑 |
+| 3 loog 底层 | text-core、editor-core、workspace-api、domain | 完成 | 6/6 | 已跑 |
 | 4 loog 应用层 | git 相关、extensions、shell、diff_view、editor/view 及各测试文件 | 待办 | 0/0 | 未跑 |
 | 5 清债 | COMPAT、探针、临时文件、脚本冗余 | 待办 | 0/0 | 未跑 |
 | 6 收尾 | 全量验证、性能复测与专项优化、文档、发布演练 | 待办 | 0/0 | 未跑 |
@@ -74,7 +74,7 @@
 | 3.3 | domain 长函数拆到 100 行：`Registry::from_sources`、`EditorLayout::validate`、`save_pane_node`、`plan`、`hold` | 完成 | loog 本次提交 | 现有 domain 100 个测试加 layout 相关测试已覆盖这些函数（语言注册表冲突、布局校验、会话保存、拖放计划、抽屉宽度），未新增测试；domain 非测试函数无超 100 行 |
 | 3.4 | 拆大文件：`domain/workspace.rs`、`application_layout.rs`、`vim/exec.rs`、`text/buffer.rs` | 完成 | loog `824d9b1`、`3296cc1` 及之后两个提交 | 按原有章节拆成子模块，只搬代码：workspace 拆出 panes/tabs/editor/documents/opening/disk（2622→824 行）；application_layout 拆出 regions/sessions/drop/measure/geometry 并把内联测试移到 tests.rs（1969→247 行）；Vim 执行拆出 motions/operators/commands/changes/marks（2100→428 行）；TextBuffer 拆出 characters/lines/columns/words 并移出测试（1524→551 行）。注意：domain 要同时被 `workspace-tests` 以另一路径挂载，子模块里不能用 `pub(in crate::domain::…)` 或 `super`（架构门禁也禁），统一用 `pub(crate)` 和 `crate::domain::…::*`。editor-core 114 个测试、domain 100 个测试、workspace-tests、架构门禁通过 |
 | 3.5 | workspace-api 与 text-core：只做 3.1 的收紧，不拆分（没有超限函数） | 完成 | 同 3.1 | 审计结果是无需收紧 |
-| 3.6 | 阶段 3 的 G2 | 待办 | | 备份 workspace.json、settings.json 后跑全量 |
+| 3.6 | 阶段 3 的 G2 | 完成 | loog 本次提交 | loog 全 workspace 测试通过（主程序 2216），fmt 检查通过，架构门禁通过（672 个文件）；clippy 无错误，只有警告，其中“参数过多(8/7)”从 14 个增到 16 个，来自拆分时新增的 `hold_drawers` 等函数，留给阶段 5 统一处理。workspace.json、settings.json 已备份并还原，`rust-guest/Cargo.lock` 已还原 |
 
 确认前我不会动代码。可调整的是范围（比如是否做 3.4 的大文件拆分）和顺序。
 
