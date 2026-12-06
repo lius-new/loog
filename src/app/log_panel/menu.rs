@@ -164,6 +164,7 @@ pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -
     let card = UiRect::new(left, top, left + width, top + height);
     let dismiss = state.clone();
     let escape = state.clone();
+    let clear_state = state.clone();
     let overlay = Element::new(move |cx| {
         UiElement::panel(cx.id, viewport, VisualStyle::default())
             .auto_focus()
@@ -186,6 +187,8 @@ pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -
         cx.prevent_default();
         cx.stop_propagation();
     });
+    let overlay = clear_row_hover_on_move(overlay, &clear_state);
+    let hover = panel_state.row_hover.clone();
     let c = theme::c();
     let mut surface = theme::bordered(card, c.surface, c.border, 6.0, 1.0).shadow(
         ShadowStyle::new(Color::BLACK)
@@ -214,8 +217,9 @@ pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -
         let node_id = UiId::owned(key.clone());
         let highlight = UiRect::new(row.left + 4.0, row.top, row.right - 4.0, row.bottom);
         let run = item.run;
+        let hovered = hover.as_deref() == Some(key.as_str());
+        let hover_key = key.clone();
         let mut button = Element::new(move |cx| {
-            let hovered = cx.context.interaction_flags(&node_id).hovered;
             UiElement::panel(
                 node_id.clone(),
                 highlight,
@@ -240,7 +244,7 @@ pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -
         if let Some(run) = run {
             button = button.on_click(move || run());
         }
-        surface = surface.child(button);
+        surface = surface.child(track_row(button, state, hover_key));
     }
     Some(overlay.child(surface))
 }

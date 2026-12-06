@@ -12,6 +12,7 @@ const HEADER: f32 = 64.0;
 
 pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> Element {
     let frame = state.get();
+    let hover = frame.ui.terminal_menu_hover.clone();
     let Some(picker) = frame.ui.terminal_workspace_picker else {
         return lgui::prelude::group(viewport);
     };
@@ -47,6 +48,7 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
         cx.prevent_default();
         cx.stop_propagation();
     });
+    let overlay = super::menu::clear_hover_on_move(overlay, &state);
     let wheel = state.clone();
     let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
         .event_policy(EventPolicy::INTERACTIVE)
@@ -81,7 +83,17 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
         let row_top = top + HEADER + (index - scroll) as f32 * ROW;
         let row = UiRect::new(left + 8.0, row_top, card.right - 8.0, row_top + ROW);
         let selected = index == picker.selected;
-        surface = surface.child(workspace_row(row, index, root, selected, &state, &focus));
+        surface = surface.child(workspace_row(
+            row,
+            WorkspaceRow {
+                index,
+                root,
+                selected,
+                hovered: hover.as_deref() == Some(&workspace_key(index)),
+            },
+            &state,
+            &focus,
+        ));
     }
     overlay.child(surface)
 }
@@ -127,21 +139,36 @@ fn picker_key(keys: &Binding, key: &LogicalKey, visible: usize, keyboard_focus: 
     }
 }
 
+fn workspace_key(index: usize) -> String {
+    format!("terminal-workspace-{index}")
+}
+
+/// What one workspace row shows.
+struct WorkspaceRow<'a> {
+    index: usize,
+    root: &'a std::path::Path,
+    selected: bool,
+    hovered: bool,
+}
+
 /// One workspace root in the picker list.
 fn workspace_row(
     row: UiRect,
-    index: usize,
-    root: &std::path::Path,
-    selected: bool,
+    entry: WorkspaceRow<'_>,
     state: &Binding,
     focus: &UiFocusHandle,
 ) -> Element {
+    let WorkspaceRow {
+        index,
+        root,
+        selected,
+        hovered,
+    } = entry;
     let choose = state.clone();
     let chosen = root.to_path_buf();
     let row_focus = focus.clone();
     let label = crate::ui::display_path(root);
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+    let item = Element::new(move |cx| {
         UiElement::panel(
             cx.id,
             row,
@@ -153,7 +180,7 @@ fn workspace_row(
         )
         .children(cx.children)
     })
-    .key(format!("terminal-workspace-{index}"))
+    .key(workspace_key(index))
     .event_policy(EventPolicy::INTERACTIVE)
     .cursor(CursorIcon::Pointer)
     .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
@@ -166,5 +193,6 @@ fn workspace_row(
         UiRect::new(row.left + 8.0, row.top, row.right - 8.0, row.bottom),
         ellipsize(&label, (row.width() - 16.0).max(0.0), theme::SMALL, 400),
         theme::mono(theme::c().text, theme::SMALL),
-    ))
+    ));
+    super::menu::track_row(item, state, workspace_key(index), true)
 }

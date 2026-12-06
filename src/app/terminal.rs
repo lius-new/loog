@@ -207,6 +207,7 @@ fn request_new(
             app.keymap.clear_pending();
             app.terminal.ui.terminal_shell_menu = false;
             app.terminal.ui.terminal_tab_context_menu = None;
+            app.terminal.ui.terminal_menu_hover = None;
             app.terminal.ui.terminal_workspace_picker =
                 Some(crate::ui::terminal::state::WorkspacePicker {
                     target,

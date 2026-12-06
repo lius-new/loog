@@ -59,6 +59,8 @@ pub struct LogPanel {
     pub menu: Option<Menu>,
     /// The pointer is over the list, so its scrollbar shows more strongly.
     pub hovered: bool,
+    /// Key of the menu or problems row under the pointer.
+    pub row_hover: Option<String>,
     /// While the thumb is dragged: where in the thumb it was taken hold of.
     pub scrollbar_drag: Option<f32>,
 }
@@ -79,6 +81,7 @@ impl Default for LogPanel {
             problems_scroll: 0.0,
             menu: None,
             hovered: false,
+            row_hover: None,
             scrollbar_drag: None,
         }
     }

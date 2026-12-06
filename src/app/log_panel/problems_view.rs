@@ -208,6 +208,7 @@ pub(super) fn file_row(
     path: &Path,
     count: usize,
     collapsed: bool,
+    hover: Option<&str>,
 ) -> Element {
     let c = theme::c();
     let name = path
@@ -224,6 +225,7 @@ pub(super) fn file_row(
     data_row(
         format!("problems-file-{index}"),
         rect,
+        (state, hover),
         DataRow {
             icon: (
                 if collapsed {
@@ -259,6 +261,7 @@ pub(super) fn item_row(
     (index, rect): (usize, UiRect),
     path: &Path,
     problem: &problems::Problem,
+    hover: Option<&str>,
 ) -> Element {
     let jump = state.clone();
     let focus = editor_focus.clone();
@@ -278,6 +281,7 @@ pub(super) fn item_row(
     data_row(
         format!("problems-item-{index}"),
         rect,
+        (state, hover),
         DataRow {
             icon: (
                 severity_icon(problem.severity),
@@ -339,6 +343,7 @@ pub(super) fn problems_body(
     let last = (first + (body.height() / ROW_H).ceil() as usize + 2).min(rows.len());
     let mut content = clip(body, 0.0, -scroll);
     let roots = state.get().explorer.model.roots().to_vec();
+    let hover = panel_state.row_hover.as_deref();
     for (index, row) in rows.iter().enumerate().take(last).skip(first) {
         let top = body.top + PAD_Y + index as f32 * ROW_H;
         let rect = UiRect::new(body.left, top, body.right, top + ROW_H);
@@ -347,16 +352,30 @@ pub(super) fn problems_body(
                 path,
                 count,
                 collapsed,
-            } => file_row(state, &roots, (index, rect), path, *count, *collapsed),
-            Row::Item { path, problem } => {
-                item_row(state, editor_focus, editor, (index, rect), path, problem)
-            }
+            } => file_row(
+                state,
+                &roots,
+                (index, rect),
+                path,
+                *count,
+                *collapsed,
+                hover,
+            ),
+            Row::Item { path, problem } => item_row(
+                state,
+                editor_focus,
+                editor,
+                (index, rect),
+                path,
+                problem,
+                hover,
+            ),
         });
     }
     let wheel_state = state.clone();
-    let viewport = backdrop
-        .child(content)
-        .on_event(UiEventKind::Wheel, move |cx, payload| {
+    let viewport = clear_row_hover_on_move(backdrop.child(content), state).on_event(
+        UiEventKind::Wheel,
+        move |cx, payload| {
             if let UiEventPayload::Wheel { delta } = payload {
                 let step = match delta.unit {
                     WheelUnit::Lines => delta.y * ROW_H * 3.0,
@@ -367,7 +386,8 @@ pub(super) fn problems_body(
                 });
                 cx.stop_propagation();
             }
-        });
+        },
+    );
     viewport.child(scrollbar(
         body,
         state,
@@ -393,6 +413,7 @@ pub(super) struct DataRow<'a> {
 pub(super) fn data_row(
     key: String,
     rect: UiRect,
+    (state, hover): (&AppContext, Option<&str>),
     row: DataRow<'_>,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
@@ -407,8 +428,9 @@ pub(super) fn data_row(
     let c = theme::c();
     let icon_key = format!("{key}-icon");
     let node_id = UiId::owned(key.clone());
+    let hovered = hover == Some(key.as_str());
+    let hover_key = key.clone();
     let mut row = Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&node_id).hovered;
         UiElement::panel(
             node_id.clone(),
             rect,
@@ -468,7 +490,7 @@ pub(super) fn data_row(
     }
     let mut note_style = theme::mono(c.text_muted, theme::SMALL);
     note_style.align = TextAlign::Right;
-    row.child(text(
+    let row = row.child(text(
         // Over the scrollbar's lane: it overlays the row and takes no room.
         UiRect::new(
             rect.right - note_w - 8.0,
@@ -478,7 +500,8 @@ pub(super) fn data_row(
         ),
         note,
         note_style,
-    ))
+    ));
+    track_row(row, state, hover_key)
 }
 
 // ---- Menus -------------------------------------------------------------------

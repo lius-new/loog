@@ -73,7 +73,43 @@ pub(super) fn toolbar_root(bar: UiRect, key: &'static str) -> Element {
 }
 
 pub(super) fn set(state: &AppContext, change: impl FnOnce(&mut LogPanel) + Send + 'static) {
-    state.model().update(move |app| change(&mut app.log_panel));
+    state.model().update(move |app| {
+        let menu = app.log_panel.menu;
+        change(&mut app.log_panel);
+        // A menu that opens or closes starts with nothing highlighted.
+        if app.log_panel.menu != menu {
+            app.log_panel.row_hover = None;
+        }
+    });
+}
+
+/// Writes the hovered row only when it changes, so moving within a row costs nothing.
+pub(super) fn set_row_hover(state: &AppContext, next: Option<String>) {
+    state.model().try_update(move |app| {
+        if app.log_panel.row_hover == next {
+            return false;
+        }
+        app.log_panel.row_hover = next;
+        true
+    });
+}
+
+/// Highlights `key` while the pointer is over `row`. The move stops here, so the
+/// surrounding pane clears the highlight only for moves over no row.
+pub(super) fn track_row(row: Element, state: &AppContext, key: String) -> Element {
+    let state = state.clone();
+    row.on_event(UiEventKind::PointerMove, move |cx, _| {
+        set_row_hover(&state, Some(key.clone()));
+        cx.stop_propagation();
+    })
+}
+
+/// Drops the highlight when the pointer moves over the pane but not over a row.
+pub(super) fn clear_row_hover_on_move(pane: Element, state: &AppContext) -> Element {
+    let state = state.clone();
+    pane.on_event(UiEventKind::PointerMove, move |_, _| {
+        set_row_hover(&state, None)
+    })
 }
 
 // ---- Output ------------------------------------------------------------------
