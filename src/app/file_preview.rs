@@ -320,7 +320,7 @@ fn register_view(
     source: Source,
     error: Option<String>,
 ) {
-    state.model().try_update(|app| {
+    state.try_update(|app| {
         app.editor.previews.insert(
             view,
             View {
@@ -378,7 +378,7 @@ impl Sessions {
         // The place a link named, taken once, by the session it was meant for.
         let mut wanted = None;
         if let Some(path) = doc.meta.local_path() {
-            state.model().try_update(|app| {
+            state.try_update(|app| {
                 wanted = app.editor.deeplinks.take_target(path);
                 wanted.is_some()
             });

@@ -80,7 +80,7 @@ fn editor_keys_after_explorer_edit(provided: bool) {
                 input_id.clone(),
                 cx.focus_handle(input_id),
                 InputBinding::new_access(
-                    (*state).clone().into(),
+                    state.model().into(),
                     |app| &app.explorer.ui.create_input,
                     |app| &mut app.explorer.ui.create_input,
                 ),

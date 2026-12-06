@@ -73,7 +73,7 @@ pub(super) fn toolbar_root(bar: UiRect, key: &'static str) -> Element {
 }
 
 pub(super) fn set(state: &AppContext, change: impl FnOnce(&mut LogPanel) + Send + 'static) {
-    state.model().update(move |app| {
+    state.update(move |app| {
         let menu = app.log_panel.menu;
         change(&mut app.log_panel);
         // A menu that opens or closes starts with nothing highlighted.
@@ -85,7 +85,7 @@ pub(super) fn set(state: &AppContext, change: impl FnOnce(&mut LogPanel) + Send 
 
 /// Writes the hovered row only when it changes, so moving within a row costs nothing.
 pub(super) fn set_row_hover(state: &AppContext, next: Option<String>) {
-    state.model().try_update(move |app| {
+    state.try_update(move |app| {
         if app.log_panel.row_hover == next {
             return false;
         }
@@ -525,7 +525,7 @@ pub(crate) fn track_hover(root: Element, state: &AppContext, body: Option<UiRect
     root.on_event_capture(UiEventKind::PointerMove, move |_, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
             let hovered = body.contains(pointer.point);
-            state.model().try_update(|app| {
+            state.try_update(|app| {
                 let changed = app.log_panel.hovered != hovered;
                 app.log_panel.hovered = hovered;
                 changed

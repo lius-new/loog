@@ -1,9 +1,6 @@
 //! Explicit application command context. Reactive values contain no service handles.
 use super::{runtime::AppRuntime, state::AppState};
-use std::{
-    ops::Deref,
-    sync::{Arc, Weak},
-};
+use std::sync::{Arc, Weak};
 #[derive(Clone)]
 pub(crate) struct AppContext {
     model: lgui::prelude::State<AppState>,
@@ -108,17 +105,15 @@ impl AppContext {
             changed
         })
     }
+    /// The raw state, for what binds a part of it to a widget (`StateAccess::project`,
+    /// `InputBinding`) and for bookkeeping that must not invalidate anything. A write
+    /// through it skips everything `update` and `try_update` do afterwards (see
+    /// `settle`), so a change that other state or a service follows goes through them.
     pub(crate) fn model(&self) -> lgui::prelude::State<AppState> {
         self.model.clone()
     }
     pub(crate) fn services(&self) -> Option<Arc<AppRuntime>> {
         self.runtime.upgrade()
-    }
-}
-impl Deref for AppContext {
-    type Target = lgui::prelude::State<AppState>;
-    fn deref(&self) -> &Self::Target {
-        &self.model
     }
 }
 
