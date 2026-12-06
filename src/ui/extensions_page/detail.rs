@@ -368,7 +368,8 @@ fn install_asks(
         lines.extend(text);
         inner += height + 2.0;
     }
-    let box_rect = UiRect::new(left, y, right, inner + 8.0);
+    let bottom = inner + 8.0;
+    let box_rect = UiRect::new(left, y, right, bottom);
     root = root.child(theme::bordered(
         box_rect,
         widgets::blend(c.bg, c.accent, 0.06),
@@ -379,5 +380,5 @@ fn install_asks(
     for element in lines {
         root = root.child(element);
     }
-    (root, y)
+    (root, bottom)
 }
