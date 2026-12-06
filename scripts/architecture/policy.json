@@ -1219,6 +1219,10 @@
     "last_tab_click": {
       "owner": "ui/chrome/tab_state UiState",
       "migrated_in": "R8.4"
+    },
+    "last_strip_click": {
+      "owner": "ui/chrome/tab_state UiState",
+      "migrated_in": "R8.4"
     }
   },
   "framework_runtime_access": [
