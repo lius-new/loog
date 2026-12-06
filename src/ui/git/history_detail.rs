@@ -15,6 +15,7 @@ use lgui::prelude::Color;
 use crate::features::git::{ChangeKind, CommitDetails, CommitSummary, StashInfo};
 use crate::ui::git::commands::{Binding, Command};
 use crate::ui::git::history_branches::pin_slots;
+use crate::ui::git::hover;
 use crate::ui::git::panel::{
     ROW_H, ScrollRegion, change_color, change_path_label, relative_time, scroll_region,
     wrap_text_sized,
@@ -217,10 +218,11 @@ pub(crate) fn render(
     let summary_height = app.ui.history_summary_height;
     let is_commit = matches!(subject, Subject::Commit(_));
     let grouped = !is_commit || app.ui.history_files_tree;
+    let hover = app.ui.control_hover.as_deref();
     let show_toggle = is_commit && matches!(files, Some(Ok(files)) if !files.is_empty());
     let layout = layout(rect, subject, details);
     let mut root = root;
-    for element in files_heading(rect, files, show_toggle, grouped, state) {
+    for element in files_heading(rect, files, show_toggle, grouped, state, hover) {
         root = root.child(element);
     }
     if let Some(Ok(files)) = files {
@@ -235,13 +237,22 @@ pub(crate) fn render(
                 scroll,
                 grouped,
                 collapsed,
+                hover,
             },
         ));
     }
     let summary_viewport = summary_rect(rect, summary_height);
     let summary_top = summary_viewport.top - 1.0;
     root = root.child(summary_handle(rect, summary_top, left, right, state));
-    let (summary, y) = summary_panel(summary_viewport, subject, &layout, left, right, state);
+    let (summary, y) = summary_panel(
+        summary_viewport,
+        subject,
+        &layout,
+        left,
+        right,
+        state,
+        hover,
+    );
     let content_bottom = y + 8.0;
     let max_scroll = (content_bottom - summary_viewport.bottom).max(0.0);
     let scroll = state.get().ui.history_summary_scroll.clamp(0.0, max_scroll);
@@ -264,6 +275,7 @@ fn files_heading(
     show_toggle: bool,
     grouped: bool,
     state: &Binding,
+    hover: Option<&str>,
 ) -> Vec<Element> {
     let left = rect.left + PAD;
     let right = (rect.right - PAD).max(left);
@@ -297,6 +309,7 @@ fn files_heading(
                 UiRect::new(right - ROW_H, rect.top + 12.0, right, rect.top + FILES_TOP),
                 icon,
                 action,
+                (state, hover),
                 move || {
                     toggle.update(|app| {
                         app.ui.history_files_tree = !app.ui.history_files_tree;
@@ -318,6 +331,7 @@ fn summary_panel(
     left: f32,
     right: f32,
     state: &Binding,
+    hover: Option<&str>,
 ) -> (Element, f32) {
     let mut y = summary_viewport.top + 8.0;
     let (oid, hash) = match subject {
@@ -334,15 +348,16 @@ fn summary_panel(
     } else {
         0.0
     };
+    let copy_hovered = hover::is(hover, "git-history-detail-copy");
     let mut summary = panel(summary_viewport, VisualStyle::default())
         .child(text(
             UiRect::new(left, y, copy_rect.left - actions_w, y + 20.0),
             hash,
             theme::mono(theme::c().accent, theme::SMALL + 1.0),
         ))
-        .child(
+        .child(hover::track(
             Element::new(move |cx| {
-                let hovered = cx.context.interaction_flags(&cx.id).hovered;
+                let hovered = copy_hovered;
                 UiElement::panel(
                     cx.id,
                     copy_rect,
@@ -367,9 +382,11 @@ fn summary_panel(
                 theme::icon_rect(copy_rect),
                 theme::c().text_faint,
             )),
-        );
+            state,
+            "git-history-detail-copy".into(),
+        ));
     if let Subject::Stash(stash) = subject {
-        for button in stash_buttons(stash, copy_rect, y, state) {
+        for button in stash_buttons(stash, copy_rect, y, (state, hover)) {
             summary = summary.child(button);
         }
     }
@@ -393,7 +410,12 @@ fn summary_panel(
 }
 
 /// Apply, pop and drop, left of the copy button.
-fn stash_buttons(stash: &StashInfo, copy_rect: UiRect, y: f32, state: &Binding) -> Vec<Element> {
+fn stash_buttons(
+    stash: &StashInfo,
+    copy_rect: UiRect,
+    y: f32,
+    (state, hover): (&Binding, Option<&str>),
+) -> Vec<Element> {
     let mut out = Vec::new();
     let buttons = [
         ("git-stash-apply", "Apply Stash", false),
@@ -406,8 +428,9 @@ fn stash_buttons(stash: &StashInfo, copy_rect: UiRect, y: f32, state: &Binding) 
             copy_rect.left - 46.0 + index as f32 * 22.0,
             y + 20.0,
         );
-        let (state, oid) = (state.clone(), stash.oid.clone());
-        out.push(icon_button(rect, icon, name, move || {
+        let (tracker, oid) = (state, stash.oid.clone());
+        let state = state.clone();
+        out.push(icon_button(rect, icon, name, (tracker, hover), move || {
             state.dispatch(Command::ApplyStash {
                 oid: oid.clone(),
                 pop,
@@ -415,10 +438,17 @@ fn stash_buttons(stash: &StashInfo, copy_rect: UiRect, y: f32, state: &Binding) 
         }));
     }
     let rect = UiRect::new(copy_rect.left - 22.0, y, copy_rect.left - 2.0, y + 20.0);
-    let (state, oid) = (state.clone(), stash.oid.clone());
-    out.push(icon_button(rect, "trash", "Drop Stash", move || {
-        state.dispatch(Command::RequestDropStash { oid: oid.clone() });
-    }));
+    let (tracker, oid) = (state, stash.oid.clone());
+    let state = state.clone();
+    out.push(icon_button(
+        rect,
+        "trash",
+        "Drop Stash",
+        (tracker, hover),
+        move || {
+            state.dispatch(Command::RequestDropStash { oid: oid.clone() });
+        },
+    ));
     out
 }
 
@@ -586,6 +616,8 @@ struct ListView<'a> {
     scroll: f32,
     grouped: bool,
     collapsed: &'a HashSet<String>,
+    /// Key of the row under the pointer.
+    hover: Option<&'a str>,
 }
 
 fn file_list(
@@ -601,6 +633,7 @@ fn file_list(
         scroll,
         grouped,
         collapsed,
+        hover,
     } = view;
     let rows = items(files, grouped, collapsed);
     let mut tops = Vec::with_capacity(rows.len());
@@ -632,7 +665,21 @@ fn file_list(
             depth,
             expanded,
             count,
-        } => folder_row(row, key, name, depth, expanded, count, state),
+        } => {
+            let hovered = hover == Some(folder_hover_key(&key).as_str());
+            folder_row(
+                row,
+                FolderEntry {
+                    key,
+                    name,
+                    depth,
+                    expanded,
+                    count,
+                    hovered,
+                },
+                state,
+            )
+        }
         Item::File { kind, path, depth } => file_row(
             row,
             FileEntry {
@@ -641,6 +688,7 @@ fn file_list(
                 path: &path,
                 depth,
                 show_folder: !grouped,
+                hovered: hover == Some(file_hover_key(oid, &path).as_str()),
             },
             repository,
             state,
@@ -689,22 +737,41 @@ fn file_list(
     )
 }
 
-/// A folder of the file tree: click to fold or unfold it.
-fn folder_row(
-    rect: UiRect,
+fn folder_hover_key(key: &str) -> String {
+    format!("git-history-detail-folder-{key}")
+}
+
+fn file_hover_key(oid: &str, path: &Path) -> String {
+    format!("git-history-detail-{oid}-{}", path.display())
+}
+
+/// A folder of the file tree: what its row shows.
+struct FolderEntry {
     key: String,
     name: String,
     depth: usize,
     expanded: bool,
     count: usize,
-    state: &Binding,
-) -> Element {
+    hovered: bool,
+}
+
+/// A folder of the file tree: click to fold or unfold it.
+fn folder_row(rect: UiRect, entry: FolderEntry, state: &Binding) -> Element {
+    let FolderEntry {
+        key,
+        name,
+        depth,
+        expanded,
+        count,
+        hovered,
+    } = entry;
+    let hover_state = state.clone();
+    let hover_key = folder_hover_key(&key);
     let left = rect.left + depth as f32 * INDENT;
     let toggle = state.clone();
     let id = key.clone();
     let label = format!("{name}  {count}");
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+    let row = Element::new(move |cx| {
         UiElement::panel(
             cx.id,
             rect,
@@ -716,7 +783,7 @@ fn folder_row(
         )
         .children(cx.children)
     })
-    .key(format!("git-history-detail-folder-{key}"))
+    .key(hover_key.clone())
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics(Semantics::new(SemanticRole::Button).name(format!("{name} folder")))
     .cursor(CursorIcon::Pointer)
@@ -746,7 +813,8 @@ fn folder_row(
         UiRect::new(left + 18.0, rect.top, rect.right - 4.0, rect.bottom),
         tabs::ellipsize(&label, rect.right - left - 22.0, theme::SMALL, 400),
         theme::mono(theme::c().text_muted, theme::SMALL),
-    ))
+    ));
+    hover::track(row, &hover_state, hover_key)
 }
 
 /// A changed file of the commit: what its row shows.
@@ -756,6 +824,7 @@ struct FileEntry<'a> {
     path: &'a Path,
     depth: usize,
     show_folder: bool,
+    hovered: bool,
 }
 
 fn file_row(
@@ -771,16 +840,18 @@ fn file_row(
         path,
         depth,
         show_folder,
+        hovered,
     } = entry;
     let color = change_color(kind);
     let (state, focus) = (state.clone(), editor_focus.clone());
+    let hover_state = state.clone();
     let (root, oid_owned, open_path) =
         (repository.to_path_buf(), oid.to_owned(), path.to_path_buf());
-    let key = format!("git-history-detail-{oid}-{}", path.display());
+    let key = file_hover_key(oid, path);
+    let hover_key = key.clone();
     let label = path.to_path_buf();
     let indent = depth as f32 * INDENT;
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+    let row = Element::new(move |cx| {
         UiElement::panel(
             cx.id,
             rect,
@@ -824,17 +895,21 @@ fn file_row(
         path,
         show_folder,
         kind,
-    ))
+    ));
+    hover::track(row, &hover_state, hover_key)
 }
 
 fn icon_button(
     rect: UiRect,
     icon: &'static str,
     name: &'static str,
+    (state, hover): (&Binding, Option<&str>),
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+    let key = format!("git-history-detail-{icon}");
+    let hovered = hover::is(hover, &key);
+    let tracked = state.clone();
+    let control = Element::new(move |cx| {
         UiElement::panel(
             cx.id,
             rect,
@@ -846,7 +921,7 @@ fn icon_button(
         )
         .children(cx.children)
     })
-    .key(format!("git-history-detail-{icon}"))
+    .key(key.clone())
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics(Semantics::new(SemanticRole::Button).name(name))
     .cursor(CursorIcon::Pointer)
@@ -856,7 +931,8 @@ fn icon_button(
         icon,
         theme::icon_rect(rect),
         theme::c().text_muted,
-    ))
+    ));
+    hover::track(control, &tracked, key)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 use crate::features::git::{CommitSummary, RepositorySnapshot};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::history_detail::Subject;
+use crate::ui::git::hover;
 use crate::ui::git::panel::{
     GitHover, HISTORY, HistoryHost, HistoryRow, ROW_H, STASHES, ScrollRegion, TAGS, WORKTREES,
     history_row, history_rows_matching, scroll_region, stash_row, tag_row, visible_rows,
@@ -238,6 +239,10 @@ pub fn render(
             tab,
             label,
             expanded && panel_tab == tab,
+            hover::is(
+                app.ui.control_hover.as_deref(),
+                &format!("git-panel-tab-{tab}"),
+            ),
             state.clone(),
         ));
     }
@@ -686,6 +691,8 @@ fn render_body(
         scroll,
         hover_targets,
     );
+    // Controls stop the moves they handle, so this clears only between them.
+    root = hover::clear_on_move(root, &state);
     if columns {
         root = root.child(columns_header(UiRect::new(
             body.left,
@@ -834,6 +841,7 @@ impl SidePanes<'_> {
                     tag_target: selected
                         .map(|commit| commit.oid.as_str())
                         .or(repository.head_oid.as_deref()),
+                    hover: app.ui.control_hover.as_deref(),
                 },
                 history_branches::Listing {
                     view: app.ui.history_nav,
@@ -1009,10 +1017,18 @@ fn header_bottom_rule(
     })
 }
 
-fn tab_button(rect: UiRect, tab: u8, label: String, active: bool, state: Binding) -> Element {
-    Element::new(move |cx| {
+fn tab_button(
+    rect: UiRect,
+    tab: u8,
+    label: String,
+    active: bool,
+    hovered: bool,
+    state: Binding,
+) -> Element {
+    let key = format!("git-panel-tab-{tab}");
+    let tracked = state.clone();
+    let button = Element::new(move |cx| {
         let c = theme::c();
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
         let fill = if hovered && !active {
             VisualStyle::filled(c.active_line).radius(3.0)
         } else {
@@ -1047,7 +1063,7 @@ fn tab_button(rect: UiRect, tab: u8, label: String, active: bool, state: Binding
             style,
         ))
     })
-    .key(format!("git-panel-tab-{tab}"))
+    .key(key.clone())
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics({
         let mut semantics = Semantics::new(SemanticRole::Button).name(match tab {
@@ -1069,7 +1085,8 @@ fn tab_button(rect: UiRect, tab: u8, label: String, active: bool, state: Binding
                 app.ui.select_panel_tab(tab);
             }
         });
-    })
+    });
+    hover::track(button, &tracked, key)
 }
 
 fn tab_scroll_button(

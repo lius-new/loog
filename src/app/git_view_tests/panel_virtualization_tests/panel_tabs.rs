@@ -146,6 +146,28 @@ fn the_git_panel_switches_between_history_stashes_worktrees_and_tags() {
     );
     assert!(!has_thumb(&session, ScrollRegion::CommitSummary));
     assert!(has_thumb(&session, ScrollRegion::CommitFiles));
+    // A changed-file row follows the pointer through one hover key, written on the
+    // move itself, and the highlight drops when the pointer leaves the list.
+    assert!(
+        state
+            .get()
+            .git
+            .ui
+            .control_hover
+            .as_deref()
+            .is_some_and(|key| key.starts_with("git-history-detail-abc00000-src/file-")),
+        "{:?}",
+        state.get().git.ui.control_hover
+    );
+    send(
+        &mut session,
+        InputEvent::PointerMove(PointerData::mouse(summary_point)),
+    );
+    assert_eq!(state.get().git.ui.control_hover, None);
+    send(
+        &mut session,
+        InputEvent::PointerMove(PointerData::mouse(files_point)),
+    );
     send(
         &mut session,
         InputEvent::Wheel {

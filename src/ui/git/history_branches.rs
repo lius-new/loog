@@ -11,6 +11,7 @@ use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::{BranchInfo, RepositorySnapshot, StashInfo, TagInfo};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
+use crate::ui::git::hover;
 use crate::ui::git::menu::{GitMenu, GitMenuTarget};
 use crate::ui::git::panel::{ScrollRegion, scroll_region};
 use crate::ui::git::state::NavView;
@@ -26,7 +27,7 @@ const PAD: f32 = 8.0;
 const INDENT: f32 = 12.0;
 
 // Native windows schedule hover redraws through animation bindings. The fill
-// reads the hover flag directly, so it changes on the next frame without a fade.
+// follows the hover key in the Git UI state, so it changes on the next frame without a fade.
 const HOVER_FRAME: AnimationBinding =
     AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0).duration(1.0, 1.0);
 
@@ -296,6 +297,7 @@ struct NavRows<'a> {
     stash: Option<&'a str>,
     tag_target: Option<&'a str>,
     selected: Option<&'a str>,
+    hover: Option<&'a str>,
     state: &'a Binding,
     store: &'a Snapshot,
 }
@@ -308,13 +310,19 @@ impl NavRows<'_> {
             stash,
             tag_target,
             selected,
+            hover,
             state,
             store,
         } = *self;
         match entry {
-            Entry::Heading(title, create) => {
-                heading_row(row, title, create, repository, tag_target, state, store)
-            }
+            Entry::Heading(title, create) => heading_row(
+                row,
+                title,
+                create,
+                (repository, tag_target),
+                (state, hover),
+                store,
+            ),
             Entry::Folder {
                 key,
                 name,
@@ -332,7 +340,7 @@ impl NavRows<'_> {
                     count,
                     holds_selection,
                 },
-                state,
+                (state, hover),
             ),
             Entry::Branch {
                 info,
@@ -344,22 +352,32 @@ impl NavRows<'_> {
                 info,
                 &display,
                 depth,
-                selected == Some(info.name.as_str()),
+                Mark {
+                    selected: selected == Some(info.name.as_str()),
+                    hover,
+                },
                 state,
             ),
             Entry::Tag(tag) => tag_row(
                 row,
                 repository,
                 tag,
-                scope.and_then(|scope| scope.strip_prefix(TAG_PREFIX)) == Some(tag.name.as_str())
-                    && stash.is_none(),
+                Mark {
+                    selected: scope.and_then(|scope| scope.strip_prefix(TAG_PREFIX))
+                        == Some(tag.name.as_str())
+                        && stash.is_none(),
+                    hover,
+                },
                 state,
             ),
             Entry::Stash(info) => stash_row(
                 row,
                 repository,
                 info,
-                stash == Some(info.oid.as_str()),
+                Mark {
+                    selected: stash == Some(info.oid.as_str()),
+                    hover,
+                },
                 state,
             ),
             Entry::Empty(message) => text(
@@ -434,6 +452,8 @@ pub(crate) struct Marks<'a> {
     pub scope: Option<&'a str>,
     pub stash: Option<&'a str>,
     pub tag_target: Option<&'a str>,
+    /// Key of the control under the pointer.
+    pub hover: Option<&'a str>,
 }
 
 /// How the list is arranged: the navigator view, folded folders and scroll offset.
@@ -456,6 +476,7 @@ pub(crate) fn render(
         scope,
         stash,
         tag_target,
+        hover,
     } = marks;
     let Listing {
         view,
@@ -483,7 +504,12 @@ pub(crate) fn render(
     for entry in entries(branches, repository, collapsed, selected, view) {
         if let Entry::Heading(name, create) = entry {
             title = Some(heading_row(
-                heading, name, create, repository, tag_target, state, store,
+                heading,
+                name,
+                create,
+                (repository, tag_target),
+                (state, hover),
+                store,
             ));
         } else {
             rows.push(entry);
@@ -507,6 +533,7 @@ pub(crate) fn render(
         stash,
         tag_target,
         selected,
+        hover,
         state,
         store,
     };
@@ -531,7 +558,7 @@ pub(crate) fn render(
                 repository.tags.len(),
                 repository.stashes.len(),
             ],
-            state,
+            (state, hover),
         ))
         .child(scroll_region(
             body,
@@ -545,22 +572,28 @@ pub(crate) fn render(
         .children(title)
 }
 
+/// What colors a row: whether it is selected and which control is under the pointer.
+#[derive(Clone, Copy)]
+struct Mark<'a> {
+    selected: bool,
+    hover: Option<&'a str>,
+}
+
 /// A selectable row: its background follows the selection and the pointer.
 fn row(
     key: String,
     rect: UiRect,
-    selected: bool,
+    mark: Mark<'_>,
     name: String,
+    state: &Binding,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+    let Mark { selected, hover } = mark;
     let mut semantics = Semantics::new(SemanticRole::Button).name(name);
     semantics.state.selected = selected;
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered
-            || cx.children.iter().any(|child| {
-                let node = child.node();
-                node.event_policy.hover && cx.context.interaction_flags(&node.id).hovered
-            });
+    let hovered = hover::is(hover, &key);
+    let hover_key = key.clone();
+    let element = Element::new(move |cx| {
         UiElement::panel(cx.id, rect, hover_fill(hovered, selected).radius(3.0))
             .children(cx.children)
     })
@@ -569,7 +602,8 @@ fn row(
     .animation(HOVER_FRAME)
     .semantics(semantics)
     .cursor(CursorIcon::Pointer)
-    .on_click(on_click)
+    .on_click(on_click);
+    hover::track(element, state, hover_key)
 }
 
 fn hover_fill(hovered: bool, selected: bool) -> VisualStyle {
@@ -705,9 +739,10 @@ fn branch_row(
     branch: &BranchInfo,
     display: &str,
     depth: usize,
-    selected: bool,
+    mark: Mark<'_>,
     state: &Binding,
 ) -> Element {
+    let selected = mark.selected;
     let inner = inner(rect);
     let root = repository.worktree_root.clone();
     // The current branch is HEAD, which needs no scope of its own.
@@ -737,8 +772,9 @@ fn branch_row(
     let mut element = row(
         format!("git-history-branch-{}", branch.name),
         inner,
-        selected,
+        mark,
         format!("Show commits of {}", branch.name),
+        state,
         move || {
             click_state.dispatch(Command::SelectHistoryBranch {
                 root: root.clone(),
@@ -765,9 +801,10 @@ fn tag_row(
     rect: UiRect,
     repository: &RepositorySnapshot,
     tag: &TagInfo,
-    selected: bool,
+    mark: Mark<'_>,
     state: &Binding,
 ) -> Element {
+    let selected = mark.selected;
     let inner = inner(rect);
     let root = repository.worktree_root.clone();
     let name = format!("{TAG_PREFIX}{}", tag.name);
@@ -777,8 +814,9 @@ fn tag_row(
     let element = row(
         format!("git-history-tag-{}", tag.name),
         inner,
-        selected,
+        mark,
         format!("Show commits of tag {}", tag.name),
+        state,
         move || {
             click_state.dispatch(Command::SelectHistoryBranch {
                 root: click_root.clone(),
@@ -795,9 +833,10 @@ fn stash_row(
     rect: UiRect,
     repository: &RepositorySnapshot,
     stash: &StashInfo,
-    selected: bool,
+    mark: Mark<'_>,
     state: &Binding,
 ) -> Element {
+    let selected = mark.selected;
     let inner = inner(rect);
     let (oid, root) = (stash.oid.clone(), repository.worktree_root.clone());
     let click_state = state.clone();
@@ -812,8 +851,9 @@ fn stash_row(
     row(
         format!("git-history-stash-{}", stash.oid),
         inner,
-        selected,
+        mark,
         format!("Show stash {}", stash.message),
+        state,
         move || {
             click_state.dispatch(Command::SelectHistoryStash {
                 root: root.clone(),
@@ -836,7 +876,11 @@ struct FolderEntry {
     holds_selection: bool,
 }
 
-fn folder_row(rect: UiRect, folder: FolderEntry, state: &Binding) -> Element {
+fn folder_row(
+    rect: UiRect,
+    folder: FolderEntry,
+    (state, hover): (&Binding, Option<&str>),
+) -> Element {
     let FolderEntry {
         key,
         name,
@@ -853,8 +897,12 @@ fn folder_row(rect: UiRect, folder: FolderEntry, state: &Binding) -> Element {
     row(
         format!("git-history-folder-{key}"),
         inner,
-        false,
+        Mark {
+            selected: false,
+            hover,
+        },
         format!("{name} folder"),
+        state,
         move || {
             toggle.update(|app| {
                 if !app.ui.history_collapsed.remove(&id) {
@@ -901,12 +949,11 @@ fn heading_row(
     rect: UiRect,
     title: &'static str,
     create: Option<Create>,
-    repository: &RepositorySnapshot,
-    tag_target: Option<&str>,
-    state: &Binding,
+    (repository, tag_target): (&RepositorySnapshot, Option<&str>),
+    (state, hover): (&Binding, Option<&str>),
     store: &Snapshot,
 ) -> Element {
-    let mut heading = panel(rect, VisualStyle::default()).child(text(
+    let heading = panel(rect, VisualStyle::default()).child(text(
         UiRect::new(rect.left + 14.0, rect.top, rect.right - 30.0, rect.bottom),
         title,
         theme::mono(theme::c().text_ghost, theme::SMALL),
@@ -931,67 +978,72 @@ fn heading_row(
     let target = tag_target.map(str::to_owned);
     let mut semantics = Semantics::new(SemanticRole::Button).name(name);
     semantics.state.disabled = !enabled;
-    heading = heading.child(
-        Element::new(move |cx| {
-            let hovered = enabled && cx.context.interaction_flags(&cx.id).hovered;
-            UiElement::panel(
-                cx.id,
-                button,
-                if hovered {
-                    VisualStyle::filled(theme::c().surface).radius(3.0)
-                } else {
-                    VisualStyle::default().radius(3.0)
-                },
-            )
-            .children(cx.children)
-        })
-        .key(format!("git-history-create-{title}"))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .animation(HOVER_FRAME)
-        .semantics(semantics)
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        })
-        .on_click(move || {
-            if !enabled {
-                return;
-            }
-            match create {
-                Create::Branch => {
-                    crate::ui::git::branch_picker::open(&state, &store, rect.left);
-                }
-                Create::Tag => {
-                    if let Some(target) = &target {
-                        state.dispatch(Command::RequestCreateTag {
-                            root: root.clone(),
-                            branch: None,
-                            target: target.clone(),
-                        });
-                    }
-                }
-                Create::Stash => {
-                    state.dispatch(Command::StashAll);
-                }
-            }
-        })
-        .child(crate::ui::drawer::drawer_icon(
-            UiId::owned(format!("git-history-create-icon-{title}")),
-            "plus",
-            theme::icon_rect(button),
-            if enabled {
-                theme::c().text_muted
+    let create_key = format!("git-history-create-{title}");
+    let hovered = enabled && hover::is(hover, &create_key);
+    let tracked = state.clone();
+    let create_button = Element::new(move |cx| {
+        UiElement::panel(
+            cx.id,
+            button,
+            if hovered {
+                VisualStyle::filled(theme::c().surface).radius(3.0)
             } else {
-                theme::c().text_ghost
+                VisualStyle::default().radius(3.0)
             },
-        )),
-    );
-    heading
+        )
+        .children(cx.children)
+    })
+    .key(create_key.clone())
+    .event_policy(EventPolicy::INTERACTIVE)
+    .animation(HOVER_FRAME)
+    .semantics(semantics)
+    .cursor(if enabled {
+        CursorIcon::Pointer
+    } else {
+        CursorIcon::Default
+    })
+    .on_click(move || {
+        if !enabled {
+            return;
+        }
+        match create {
+            Create::Branch => {
+                crate::ui::git::branch_picker::open(&state, &store, rect.left);
+            }
+            Create::Tag => {
+                if let Some(target) = &target {
+                    state.dispatch(Command::RequestCreateTag {
+                        root: root.clone(),
+                        branch: None,
+                        target: target.clone(),
+                    });
+                }
+            }
+            Create::Stash => {
+                state.dispatch(Command::StashAll);
+            }
+        }
+    })
+    .child(crate::ui::drawer::drawer_icon(
+        UiId::owned(format!("git-history-create-icon-{title}")),
+        "plus",
+        theme::icon_rect(button),
+        if enabled {
+            theme::c().text_muted
+        } else {
+            theme::c().text_ghost
+        },
+    ));
+    heading.child(hover::track(create_button, &tracked, create_key))
 }
 
 /// The icon strip that picks which kind of reference the navigator lists.
-fn rail(rect: UiRect, view: NavView, counts: [usize; 3], state: &Binding) -> Element {
+fn rail(
+    rect: UiRect,
+    view: NavView,
+    counts: [usize; 3],
+    (state, hover): (&Binding, Option<&str>),
+) -> Element {
     let views = [
         (NavView::Branches, "git-branch", "Branches"),
         (NavView::Tags, "git-ref-tag", "Tags"),
@@ -1012,30 +1064,31 @@ fn rail(rect: UiRect, view: NavView, counts: [usize; 3], state: &Binding) -> Ele
         let click_state = state.clone();
         let mut semantics = Semantics::new(SemanticRole::Button).name(format!("{name} ({count})"));
         semantics.state.selected = selected;
-        rail = rail.child(
-            Element::new(move |cx| {
-                let hovered = cx.context.interaction_flags(&cx.id).hovered;
-                UiElement::panel(cx.id, button, hover_fill(hovered, selected).radius(4.0))
-                    .children(cx.children)
-            })
-            .key(format!("git-history-nav-{name}"))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .animation(HOVER_FRAME)
-            .semantics(semantics)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || {
-                click_state.update(|app| {
-                    app.ui.history_nav = nav;
-                    app.ui.history_branch_scroll = 0.0;
-                });
-            })
-            .child(crate::ui::drawer::drawer_icon(
-                UiId::owned(format!("git-history-nav-icon-{name}")),
-                icon,
-                theme::icon_rect(button),
-                color,
-            )),
-        );
+        let nav_key = format!("git-history-nav-{name}");
+        let hovered = hover::is(hover, &nav_key);
+        let tracked = state.clone();
+        let control = Element::new(move |cx| {
+            UiElement::panel(cx.id, button, hover_fill(hovered, selected).radius(4.0))
+                .children(cx.children)
+        })
+        .key(nav_key.clone())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .animation(HOVER_FRAME)
+        .semantics(semantics)
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || {
+            click_state.update(|app| {
+                app.ui.history_nav = nav;
+                app.ui.history_branch_scroll = 0.0;
+            });
+        })
+        .child(crate::ui::drawer::drawer_icon(
+            UiId::owned(format!("git-history-nav-icon-{name}")),
+            icon,
+            theme::icon_rect(button),
+            color,
+        ));
+        rail = rail.child(hover::track(control, &tracked, nav_key));
     }
     rail
 }

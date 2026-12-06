@@ -10,6 +10,7 @@ pub(crate) mod history_badges;
 pub(crate) mod history_branches;
 pub(crate) mod history_detail;
 pub(crate) mod history_graph;
+pub(crate) mod hover;
 pub mod hunk_peek;
 pub mod menu;
 pub mod panel;

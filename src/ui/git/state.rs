@@ -38,6 +38,8 @@ pub struct GitUiState {
     pub scroll_hover: Option<crate::ui::git::panel::ScrollRegion>,
     /// The drawer row under the pointer, which shows its action buttons.
     pub hover: Option<GitHover>,
+    /// Key of the row under the pointer in the history's changed-file list.
+    pub control_hover: Option<String>,
     pub scroll: f32,
     /// Scroll of the Git panel's list.
     pub details_scroll: f32,
@@ -144,6 +146,7 @@ impl Default for GitUiState {
             hovered: false,
             scroll_hover: None,
             hover: None,
+            control_hover: None,
             scroll: 0.0,
             details_scroll: 0.0,
             panel_open: true,
