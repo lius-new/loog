@@ -62,26 +62,39 @@ impl AppContext {
             super::perf::stage("extensions.observe", || extensions.observe(app));
         }
     }
-    pub(crate) fn update(&self, change: impl FnOnce(&mut AppState)) {
-        self.model.update(|app| {
-            let started = std::time::Instant::now();
-            let before = app.editor.pending_file.as_ref().map(|p| p.generation);
-            super::perf::stage("change", || change(app));
-            super::perf::stage("extension-resources", || self.sync_extension_resources(app));
+    /// What follows every change of the state, the same for `update` and
+    /// `try_update`: derived data and services catch up. `changed` says whether the
+    /// change may have touched what the Markdown views and their sources derive from;
+    /// a change that reports none (pointer geometry, say) skips that work. Returns
+    /// whether the state changed, counting what the extensions published.
+    fn settle(&self, app: &mut AppState, before: Option<u64>, changed: bool) -> bool {
+        let changed =
+            super::perf::stage("extension-resources", || self.sync_extension_resources(app))
+                || changed;
+        if changed {
             super::perf::stage("markdown-sources", || {
                 super::markdown_view::sync_sources(app)
             });
             app.editor
                 .markdown_views
                 .retain(|id, _| app.workspace.views.contains_key(id));
-            super::image_preview::cleanup(app);
-            super::file_preview::cleanup(self, app);
-            self.invalidate_cancelled(before, app);
-            super::perf::stage("trust", || self.sync_trust(app));
-            self.sync_document_services(app);
-            super::perf::stage("language-ui.observe", || {
-                super::language_ui::observe(self, app)
-            });
+        }
+        super::image_preview::cleanup(app);
+        super::file_preview::cleanup(self, app);
+        self.invalidate_cancelled(before, app);
+        super::perf::stage("trust", || self.sync_trust(app));
+        self.sync_document_services(app);
+        super::perf::stage("language-ui.observe", || {
+            super::language_ui::observe(self, app)
+        });
+        changed
+    }
+    pub(crate) fn update(&self, change: impl FnOnce(&mut AppState)) {
+        self.model.update(|app| {
+            let started = std::time::Instant::now();
+            let before = app.editor.pending_file.as_ref().map(|p| p.generation);
+            super::perf::stage("change", || change(app));
+            self.settle(app, before, true);
             super::perf::finish("update", started.elapsed());
         });
     }
@@ -90,22 +103,7 @@ impl AppContext {
             let started = std::time::Instant::now();
             let before = app.editor.pending_file.as_ref().map(|p| p.generation);
             let changed = super::perf::stage("change", || change(app));
-            let changed =
-                super::perf::stage("extension-resources", || self.sync_extension_resources(app))
-                    || changed;
-            super::image_preview::cleanup(app);
-            super::file_preview::cleanup(self, app);
-            if changed {
-                super::perf::stage("markdown-sources", || {
-                    super::markdown_view::sync_sources(app)
-                });
-            }
-            self.invalidate_cancelled(before, app);
-            super::perf::stage("trust", || self.sync_trust(app));
-            self.sync_document_services(app);
-            super::perf::stage("language-ui.observe", || {
-                super::language_ui::observe(self, app)
-            });
+            let changed = self.settle(app, before, changed);
             super::perf::finish("try_update", started.elapsed());
             changed
         })
@@ -121,5 +119,65 @@ impl Deref for AppContext {
     type Target = lgui::prelude::State<AppState>;
     fn deref(&self) -> &Self::Target {
         &self.model
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lgui::{
+        application::{AppView, ApplicationContext},
+        core::{UiRect, UiScale},
+        session::UiSession,
+    };
+    use std::sync::{Arc, Mutex};
+
+    fn context_with(app: AppState) -> AppContext {
+        let exposed = Arc::new(Mutex::new(None::<AppContext>));
+        let output = exposed.clone();
+        let app = Mutex::new(Some(app));
+        let view: AppView = Arc::new(move |cx| {
+            let app = app.lock().unwrap().take();
+            let state = AppContext::detached(cx.state_with(|| app.unwrap_or_else(AppState::new)));
+            *output.lock().unwrap() = Some(state);
+            lgui::prelude::group(UiRect::new(0.0, 0.0, 10.0, 10.0))
+        });
+        let context = ApplicationContext::empty(Default::default());
+        let _text = crate::ui::test_support::install_text_environment(&context);
+        UiSession::new().render_view(&view, UiRect::new(0.0, 0.0, 10.0, 10.0), UiScale::ONE);
+        let state = exposed.lock().unwrap().clone();
+        state.unwrap()
+    }
+
+    /// `update` and `try_update` leave the state in the same shape: the Markdown state
+    /// of a view that is gone is dropped by either, once the change reports a change.
+    #[test]
+    fn both_updates_drop_markdown_state_of_closed_views() {
+        let mut app = AppState::new();
+        app.workspace
+            .open_path(std::path::PathBuf::from("C:/p/a.md"), "# a\n".into());
+        let view = *app.workspace.views.keys().next().unwrap();
+        app.editor.markdown_views.insert(view, Default::default());
+        let state = context_with(app);
+
+        assert!(!state.try_update(|app| {
+            app.workspace.views.remove(&view);
+            false
+        }));
+        assert!(
+            state.get().editor.markdown_views.contains_key(&view),
+            "a change that reports none is not looked at"
+        );
+        assert!(state.try_update(|_| true));
+        assert!(
+            !state.get().editor.markdown_views.contains_key(&view),
+            "try_update left the Markdown state of a closed view behind"
+        );
+
+        let mut app = state.get();
+        app.editor.markdown_views.insert(view, Default::default());
+        let state = context_with(app);
+        state.update(|_| {});
+        assert!(!state.get().editor.markdown_views.contains_key(&view));
     }
 }
