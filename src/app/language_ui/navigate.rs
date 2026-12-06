@@ -268,12 +268,32 @@ fn go_local(state: &AppContext, journey: Journey) {
                         crate::app::workspace::PreparedTextFile::with_encoding(path, decoded, disk)
                     });
             application.post(move || {
+                let trusted = place.resource.local_path().is_some_and(|path| {
+                    worker_state
+                        .services()
+                        .is_some_and(|runtime| runtime.trust().is_trusted(path))
+                });
                 worker_state.update(|app| {
                     if !current(app, revision, open_generation, source.as_ref()) {
                         return;
                     }
                     match read {
                         Ok(prepared) => {
+                            // Source outside every open folder that nobody has trusted is
+                            // shown to be read, not asked about.
+                            let external = place.resource.local_path().is_some_and(|path| {
+                                !app.explorer
+                                    .model
+                                    .roots()
+                                    .iter()
+                                    .any(|root| path.starts_with(root))
+                                    && !trusted
+                            });
+                            let prepared = if external {
+                                prepared.read_only()
+                            } else {
+                                prepared
+                            };
                             app.workspace.open_prepared_text(
                                 prepared,
                                 crate::app::workspace::OpenMode::Permanent,

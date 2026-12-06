@@ -47,6 +47,10 @@ fn loose_directory(
 ) -> Option<PathBuf> {
     let id = app.workspace.active_document()?;
     let document = app.workspace.documents.get(&id).filter(|d| d.is_text())?;
+    // A file only being read is never asked about: nothing runs for it.
+    if document.meta.read_only {
+        return None;
+    }
     let path = document.meta.local_path()?;
     if app
         .explorer
@@ -373,6 +377,36 @@ mod tests {
         // The same folders on the next start are not asked about again.
         sync(&mut app, &trust, |_| false);
         assert_eq!(app.chrome.trust_prompt, None);
+    }
+
+    #[test]
+    fn a_read_only_file_outside_every_folder_is_not_asked_about() {
+        let base = std::env::temp_dir().join(format!("loog-prompt-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("lib.rs");
+        std::fs::write(&file, "fn f() {}").unwrap();
+        let trust = store("read-only");
+        let prepared = |read_only: bool| {
+            let (decoded, disk) =
+                crate::infrastructure::document_filesystem::read_encoded(&file, None, 1 << 20)
+                    .unwrap();
+            let prepared =
+                crate::app::workspace::PreparedTextFile::with_encoding(file.clone(), decoded, disk);
+            if read_only {
+                prepared.read_only()
+            } else {
+                prepared
+            }
+        };
+        for (read_only, asked) in [(false, true), (true, false)] {
+            let mut app = AppState::new();
+            app.workspace.open_prepared_text(
+                prepared(read_only),
+                crate::app::workspace::OpenMode::Permanent,
+            );
+            sync(&mut app, &trust, |_| true);
+            assert_eq!(app.chrome.trust_prompt.is_some(), asked, "{read_only}");
+        }
     }
 
     #[test]

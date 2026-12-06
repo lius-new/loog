@@ -121,7 +121,11 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         id: FileId,
         view: ViewId,
     ) -> Option<EditorMut<'_>> {
-        let document = self.documents.get_mut(&id).filter(|d| d.is_text())?;
+        // A read-only document has no mutable editor, so no edit path can change it.
+        let document = self
+            .documents
+            .get_mut(&id)
+            .filter(|d| d.is_text() && !d.meta.read_only)?;
         let mut own = None;
         let mut extra = None;
         let mut peers = Vec::new();

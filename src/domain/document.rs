@@ -22,6 +22,9 @@ pub struct FileMeta {
     pub provider_relative: Option<Vec<String>>,
     pub encoding_source: crate::domain::encoding::EncodingSource,
     pub read_override: Option<crate::domain::encoding::TextFormat>,
+    /// Opened only to be read, such as the source of a dependency reached by a jump from
+    /// an open folder. It takes no edits, is never saved, and is not asked about for trust.
+    pub read_only: bool,
 }
 
 /// Everything that decides whether a derived result still describes a document:
@@ -150,6 +153,7 @@ impl FileMeta {
             resource: ResourceRef::local(path),
             provider_root: None,
             provider_relative: None,
+            read_only: false,
         }
     }
 
@@ -193,6 +197,7 @@ impl FileMeta {
             language_generation: 0,
             provider_root: None,
             provider_relative: None,
+            read_only: false,
         }
     }
 }

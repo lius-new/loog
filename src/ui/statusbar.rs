@@ -477,6 +477,12 @@ fn status_items(s: &StatusFrame) -> Items {
         items.push((note.text.clone(), style));
     }
     if let Some(file) = &s.file {
+        if file.read_only {
+            items.push((
+                "Read-Only".into(),
+                theme::mono_bold(theme::c().accent, theme::SMALL),
+            ));
+        }
         if file.missing {
             items.push((
                 "Deleted on Disk — Save Recreates".into(),

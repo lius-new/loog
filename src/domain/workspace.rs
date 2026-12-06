@@ -253,6 +253,10 @@ impl PreparedTextFile {
         self.0.meta.provider_root = root;
         self
     }
+    pub(crate) fn read_only(mut self) -> Self {
+        self.0.meta.read_only = true;
+        self
+    }
     pub(crate) fn with_read_override(
         mut self,
         format: Option<crate::domain::encoding::TextFormat>,

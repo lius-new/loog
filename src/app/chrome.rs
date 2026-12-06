@@ -327,6 +327,10 @@ fn file_status(
             .workspace
             .view_document(id)
             .is_some_and(|id| app.workspace.has_disk_conflict(id)),
+        read_only: app
+            .workspace
+            .view_meta(id)
+            .is_some_and(|meta| meta.read_only),
         cursor: app
             .workspace
             .active_editor()

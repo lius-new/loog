@@ -178,6 +178,8 @@ pub struct FileStatus {
     pub lang: crate::domain::document::ResolvedLanguage,
     pub missing: bool,
     pub conflict: bool,
+    /// Opened only to be read.
+    pub read_only: bool,
     pub cursor: Option<(usize, usize)>,
     pub is_diff: bool,
     pub show_language_badge: bool,
