@@ -125,7 +125,7 @@ pub(crate) fn attach(root: Element, viewport: UiRect, anchor: UiRect, binding: B
                 | UiEventPayload::PointerDrag { pointer } = payload
                     && moving.dragging()
                 {
-                    moving.run(Command::Move(pointer.point));
+                    moving.run(Command::Move(cx.window_point(pointer.point)));
                     cx.stop_propagation();
                 }
             });
@@ -134,26 +134,30 @@ pub(crate) fn attach(root: Element, viewport: UiRect, anchor: UiRect, binding: B
         if let UiEventPayload::PointerUp { pointer } = payload
             && released.dragging()
         {
-            released.run(Command::Release(pointer.point));
-            if !rect.contains(pointer.point) {
+            let point = cx.window_point(pointer.point);
+            released.run(Command::Release(point));
+            if !rect.contains(point) {
                 released.run(Command::Close);
             }
             cx.prevent_default();
             cx.stop_propagation();
         }
     });
-    root.on_event_capture(UiEventKind::PointerMove, move |_, payload| {
+    root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
             let frame = hover.frame();
             let open = frame.open;
             if hover.dragging() {
                 return;
             }
-            if anchor.contains(pointer.point) {
+            // A move over a node inside a local space (the docked Changes panel) reaches
+            // every ancestor in that space's coordinates; the popup geometry is in the window's.
+            let point = cx.window_point(pointer.point);
+            if anchor.contains(point) {
                 if !open {
                     hover.run(Command::Open);
                 }
-            } else if open && !rect.contains(pointer.point) && !bridge.contains(pointer.point) {
+            } else if open && !rect.contains(point) && !bridge.contains(point) {
                 hover.run(Command::Close);
             }
         }
@@ -172,11 +176,12 @@ pub(crate) fn attach(root: Element, viewport: UiRect, anchor: UiRect, binding: B
             cx.stop_propagation();
         }
     })
-    .on_event_capture(UiEventKind::PointerDown, move |_, payload| {
+    .on_event_capture(UiEventKind::PointerDown, move |cx, payload| {
         if let UiEventPayload::PointerDown { pointer, .. } = payload
             && binding.frame().open
-            && !rect.contains(pointer.point)
-            && !anchor.contains(pointer.point)
+            && let point = cx.window_point(pointer.point)
+            && !rect.contains(point)
+            && !anchor.contains(point)
         {
             binding.run(Command::Close);
         }
