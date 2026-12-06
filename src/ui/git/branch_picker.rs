@@ -1166,6 +1166,8 @@ fn branch_item_icons(
 }
 
 pub(crate) fn select_hovered(state: &Binding, index: usize) {
+    // Moves over a row button stop at the button, so this one is over the row itself.
+    super::hover::set(state, None);
     state.try_update(move |app| {
         let query = app.ui.branch_picker_input.text().to_owned();
         let Some(picker) = app.ui.branch_picker.as_mut() else {
@@ -1356,6 +1358,7 @@ fn worktree_buttons(
     state: &Binding,
 ) -> Vec<Element> {
     let mut out = Vec::new();
+    let hover = state.get().ui.control_hover;
     for (slot, (action, key, label)) in actions.into_iter().enumerate() {
         let left = buttons_left + slot as f32 * 20.0;
         let action_rect = UiRect::new(left, rect.top + 2.0, left + 20.0, rect.bottom - 2.0);
@@ -1363,45 +1366,47 @@ fn worktree_buttons(
 
         let source = repository.to_path_buf();
         let path = worktree.path.clone();
-        out.push(
-            Element::new(move |cx| {
-                let style = if cx.context.interaction_flags(&cx.id).hovered {
-                    VisualStyle::filled(theme::c().surface).radius(3.0)
-                } else {
-                    VisualStyle::default()
-                };
-                UiElement::panel(cx.id, action_rect, style).children(cx.children)
-            })
-            .key(format!("branch-picker.worktree-{index}-{slot}"))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(label))
-            .cursor(CursorIcon::Pointer)
-            .on_click(move |cx: &mut UiEventContext| {
-                cx.stop_propagation();
-                action_state.update(|app| app.ui.branch_picker = None);
-                match action {
-                    WorktreeAction::Open => {
-                        action_state.dispatch(Command::OpenWorktree { path: path.clone() });
-                    }
-                    WorktreeAction::Add => {
-                        action_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
-                    }
-                    WorktreeAction::Delete => {
-                        action_state.dispatch(Command::RequestRemoveWorktree {
-                            repository: source.clone(),
-                            path: path.clone(),
-                            force: false,
-                        });
-                    }
+        let button_key = format!("branch-picker.worktree-{index}-{slot}");
+        let hovered = super::hover::is(hover.as_deref(), &button_key);
+        let tracked = state.clone();
+        let control = Element::new(move |cx| {
+            let style = if hovered {
+                VisualStyle::filled(theme::c().surface).radius(3.0)
+            } else {
+                VisualStyle::default()
+            };
+            UiElement::panel(cx.id, action_rect, style).children(cx.children)
+        })
+        .key(button_key.clone())
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name(label))
+        .cursor(CursorIcon::Pointer)
+        .on_click(move |cx: &mut UiEventContext| {
+            cx.stop_propagation();
+            action_state.update(|app| app.ui.branch_picker = None);
+            match action {
+                WorktreeAction::Open => {
+                    action_state.dispatch(Command::OpenWorktree { path: path.clone() });
                 }
-            })
-            .child(icon(
-                UiId::owned(format!("branch-picker.worktree-action-{index}-{slot}")),
-                key,
-                theme::icon_rect(action_rect),
-                theme::c().text_muted,
-            )),
-        );
+                WorktreeAction::Add => {
+                    action_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
+                }
+                WorktreeAction::Delete => {
+                    action_state.dispatch(Command::RequestRemoveWorktree {
+                        repository: source.clone(),
+                        path: path.clone(),
+                        force: false,
+                    });
+                }
+            }
+        })
+        .child(icon(
+            UiId::owned(format!("branch-picker.worktree-action-{index}-{slot}")),
+            key,
+            theme::icon_rect(action_rect),
+            theme::c().text_muted,
+        ));
+        out.push(super::hover::track(control, &tracked, button_key));
     }
     out
 }

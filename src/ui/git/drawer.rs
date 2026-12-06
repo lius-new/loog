@@ -181,7 +181,8 @@ pub fn composer(
     // Ease the height and the message box between idle and open.
     let e = t * t * (3.0 - 2.0 * t);
     let c = theme::c();
-    let root = panel(rect, VisualStyle::filled(c.sidebar));
+    let root =
+        crate::ui::git::hover::clear_on_move(panel(rect, VisualStyle::filled(c.sidebar)), &state);
     let inner = UiRect::new(
         rect.left + 10.0,
         rect.top + 8.0,
@@ -261,8 +262,11 @@ fn operation_composer(
         .values()
         .filter(|file| file.conflict.is_some())
         .count();
-    let root = panel(rect, VisualStyle::filled(theme::c().sidebar))
-        .child(crate::ui::components::divider::top(rect));
+    let root = crate::ui::git::hover::clear_on_move(
+        panel(rect, VisualStyle::filled(theme::c().sidebar)),
+        &state,
+    )
+    .child(crate::ui::components::divider::top(rect));
     let inner = UiRect::new(
         rect.left + 12.0,
         rect.top + 10.0,

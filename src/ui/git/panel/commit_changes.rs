@@ -258,7 +258,8 @@ pub(super) fn track_commit_hover(
     list: UiRect,
     hover_targets: Vec<(UiRect, GitHover)>,
 ) -> Element {
-    root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
+    let clear_state = state.clone();
+    let root = root.on_event_capture(UiEventKind::PointerMove, move |_cx, payload| {
         let UiEventPayload::PointerMove { pointer } = payload else {
             return;
         };
@@ -282,7 +283,9 @@ pub(super) fn track_commit_hover(
             app.ui.scroll_hover = region;
             changed
         });
-    })
+    });
+    // Row buttons stop the moves they handle, so this clears only between them.
+    crate::ui::git::hover::clear_on_move(root, &clear_state)
 }
 
 /// The left panel while a commit's diff is on screen: that commit's files, to

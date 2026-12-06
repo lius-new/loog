@@ -97,8 +97,10 @@ pub(crate) fn commit_button(rect: UiRect, state: Binding, store: Snapshot) -> El
     let reason = crate::ui::git::drawer::commit_reason(&app, &store.get());
     let amend = app.ui.commit_amend;
     let click_state = state.clone();
+    let hovered = crate::ui::git::hover::is(app.ui.control_hover.as_deref(), "git-commit-button");
     primary_button(
         rect,
+        (&state, hovered),
         PrimaryButton {
             key: "git-commit-button",
             label: if amend { "Amend" } else { "Commit" },
@@ -124,8 +126,14 @@ pub(crate) fn operation_button(
     continues: bool,
     reason: Option<&'static str>,
 ) -> Element {
+    let hovered = crate::ui::git::hover::is(
+        state.get().ui.control_hover.as_deref(),
+        "git-operation-button",
+    );
+    let tracked = state.clone();
     primary_button(
         rect,
+        (&tracked, hovered),
         PrimaryButton {
             key: "git-operation-button",
             label,
@@ -152,6 +160,7 @@ pub(crate) struct PrimaryButton {
 
 pub(super) fn primary_button(
     rect: UiRect,
+    (state, hovered): (&Binding, bool),
     button: PrimaryButton,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
@@ -167,8 +176,9 @@ pub(super) fn primary_button(
     if let Some(reason) = reason {
         semantics = semantics.description(reason);
     }
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
+    let hover_key = key.to_owned();
+    let tracked = state.clone();
+    let button = Element::new(move |cx| {
         let fill = if enabled {
             if hovered {
                 theme::c().accent_hover
@@ -210,7 +220,8 @@ pub(super) fn primary_button(
             12.0,
         )
         .centered(),
-    ))
+    ));
+    crate::ui::git::hover::track(button, &tracked, hover_key)
 }
 
 /// Change-section indices in `RepositoryPresentation::sections`, plus stable

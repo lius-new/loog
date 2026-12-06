@@ -95,7 +95,7 @@ pub(crate) fn folder_row(
     );
     if hovered {
         let buttons = group_buttons(actions, files, &key, state, store);
-        row = row_buttons(row, rect, rect.right - 8.0, buttons);
+        row = row_buttons(row, rect, rect.right - 8.0, buttons, state);
     }
     row
 }

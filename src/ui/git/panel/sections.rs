@@ -12,6 +12,7 @@ pub(crate) fn section_header(
     count: usize,
     state: Binding,
 ) -> Element {
+    let buttons_state = state.clone();
     let visual_title = match filter {
         CONFLICTS => "Conflicts",
         STAGED => "Staged",
@@ -87,7 +88,7 @@ pub(crate) fn section_header(
     if buttons.is_empty() {
         section
     } else {
-        row_buttons(section, rect, rect.right - 12.0, buttons)
+        row_buttons(section, rect, rect.right - 12.0, buttons, &buttons_state)
     }
 }
 
@@ -193,7 +194,7 @@ pub(crate) fn worktree_row(
         theme::SMALL,
         400,
     );
-    let open_state = state;
+    let open_state = state.clone();
     let path = worktree.path.clone();
     let bare = worktree.bare;
     let mut row = panel(
@@ -237,7 +238,7 @@ pub(crate) fn worktree_row(
         detail_label,
         theme::mono(theme::c().text_dim, theme::SMALL),
     ));
-    row = row_buttons(row, rect, rect.right - 8.0, buttons);
+    row = row_buttons(row, rect, rect.right - 8.0, buttons, &state);
     row
 }
 
@@ -335,7 +336,7 @@ pub(crate) fn stash_row(
         }
     })
     .collect();
-    row = row_buttons(row, rect, rect.right - 8.0, buttons);
+    row = row_buttons(row, rect, rect.right - 8.0, buttons, &state);
     row
 }
 

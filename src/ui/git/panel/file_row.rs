@@ -1,6 +1,7 @@
 //! A changed file's row: its actions, buttons and press handling.
 
 use super::*;
+use crate::ui::git::hover;
 
 /// Buttons on a section header, left to right.
 pub(crate) fn section_actions(section: u8) -> &'static [RowAction] {
@@ -116,46 +117,51 @@ pub(crate) fn row_buttons(
     rect: UiRect,
     right: f32,
     buttons: Vec<RowButton>,
+    state: &Binding,
 ) -> Element {
+    // One read for the whole row; its buttons exist only while it is hovered.
+    let hover = state.get().ui.control_hover;
     let mut left = right - BUTTON_W * buttons.len() as f32;
     for button in buttons {
         let slot = UiRect::new(left, rect.top + 1.0, left + BUTTON_W, rect.bottom - 1.0);
         let on_click = button.on_click;
         let icon_key = button.key.clone();
-        row = row.child(
-            Element::new(move |cx| {
-                let style = if cx.context.interaction_flags(&cx.id).hovered {
-                    VisualStyle::filled(theme::c().active_line).radius(3.0)
-                } else {
-                    VisualStyle::default()
-                };
-                UiElement::panel(cx.id, slot, style).children(cx.children)
-            })
-            .key(button.key)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(button.name))
-            .cursor(CursorIcon::Pointer)
-            .on_pointer_down_with_button(move |cx, _pointer, button| {
-                if button == PointerButton::Left {
-                    cx.stop_propagation();
-                }
-            })
-            .on_click(move |cx: &mut UiEventContext| {
-                on_click();
+        let hovered = hover::is(hover.as_deref(), &button.key);
+        let tracked = state.clone();
+        let hover_key = button.key.clone();
+        let control = Element::new(move |cx| {
+            let style = if hovered {
+                VisualStyle::filled(theme::c().active_line).radius(3.0)
+            } else {
+                VisualStyle::default()
+            };
+            UiElement::panel(cx.id, slot, style).children(cx.children)
+        })
+        .key(button.key)
+        .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Button).name(button.name))
+        .cursor(CursorIcon::Pointer)
+        .on_pointer_down_with_button(move |cx, _pointer, button| {
+            if button == PointerButton::Left {
                 cx.stop_propagation();
-            })
-            .child(crate::ui::drawer::drawer_icon(
-                lgui::core::UiId::owned(format!("{icon_key}-icon")),
-                button.icon,
-                UiRect::new(
-                    slot.left + 3.0,
-                    slot.top + (slot.height() - 14.0) / 2.0,
-                    slot.left + 17.0,
-                    slot.top + (slot.height() + 14.0) / 2.0,
-                ),
-                theme::c().text_muted,
-            )),
-        );
+            }
+        })
+        .on_click(move |cx: &mut UiEventContext| {
+            on_click();
+            cx.stop_propagation();
+        })
+        .child(crate::ui::drawer::drawer_icon(
+            lgui::core::UiId::owned(format!("{icon_key}-icon")),
+            button.icon,
+            UiRect::new(
+                slot.left + 3.0,
+                slot.top + (slot.height() - 14.0) / 2.0,
+                slot.left + 17.0,
+                slot.top + (slot.height() + 14.0) / 2.0,
+            ),
+            theme::c().text_muted,
+        ));
+        row = row.child(hover::track(control, &tracked, hover_key));
         left += BUTTON_W;
     }
     row
@@ -436,7 +442,7 @@ pub(crate) fn file_row(
         ));
     }
     let buttons = file_action_buttons(&actions, &row_key, &press, &store, &editor_focus);
-    row_buttons(row, rect, rect.right - 30.0, buttons)
+    row_buttons(row, rect, rect.right - 30.0, buttons, &state)
 }
 
 /// Which section's folder actions suit files of these kinds: unstaging when all

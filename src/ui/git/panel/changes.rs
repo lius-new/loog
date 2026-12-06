@@ -352,7 +352,8 @@ pub(super) fn track_change_hover(
     scroll: f32,
     targets: Vec<(UiRect, GitHover)>,
 ) -> Element {
-    root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
+    let clear_state = state.clone();
+    let root = root.on_event_capture(UiEventKind::PointerMove, move |cx, payload| {
         let UiEventPayload::PointerMove { pointer } = payload else {
             return;
         };
@@ -404,7 +405,9 @@ pub(super) fn track_change_hover(
                 _ => {}
             }
         }
-    })
+    });
+    // Row buttons stop the moves they handle, so this clears only between them.
+    crate::ui::git::hover::clear_on_move(root, &clear_state)
 }
 
 /// The Changes header stays put; only the rows below it scroll.
