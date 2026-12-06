@@ -638,6 +638,11 @@
       "migrated_in": "Git history branches",
       "reason": "The scrollable region under the pointer"
     },
+    "control_hover": {
+      "owner": "ui/git/state",
+      "migrated_in": "Git history branches",
+      "reason": "Key of the history control under the pointer, written only when it changes"
+    },
     "history_files_tree": {
       "owner": "ui/git/state",
       "migrated_in": "Git history branches",

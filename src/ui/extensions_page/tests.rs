@@ -506,7 +506,7 @@ fn a_pad_follows_the_pointer_through_one_hover_key_and_the_page_clears_it_betwee
     session.render_view(&view, viewport, UiScale::ONE);
     let application = ApplicationContext::empty(Default::default());
     let hover = || exposed.lock().unwrap().clone().unwrap().get().hover;
-    let mut move_to = |session: &mut UiSession, point: Point| {
+    let move_to = |session: &mut UiSession, point: Point| {
         let output = session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
         session.dispatch_output(
             output,
