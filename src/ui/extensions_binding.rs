@@ -31,6 +31,8 @@ pub struct ExtensionsUiState {
     pub list: ScrollState,
     pub detail: ScrollState,
     pub aside: ScrollState,
+    /// Key of the pad under the pointer.
+    pub hover: Option<String>,
 }
 
 /// How far one scrolling area is scrolled, and the thumb drag in progress. The

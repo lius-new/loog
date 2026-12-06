@@ -77,6 +77,7 @@ pub fn render(
     let entries = visible(&frame, &query);
     let selected = current(&entries, ui.selected.as_deref());
 
+    let hover = widgets::Hover::read(&state);
     let page = page.child(lgui::split(
         rect,
         lgui::core::Axis::Horizontal,
@@ -113,13 +114,13 @@ pub fn render(
             None => nothing_selected(detail_area),
         },
     ));
-    clip(rect, 0.0, 0.0).child(page)
+    clip(rect, 0.0, 0.0).child(hover.clear_on_move(page))
 }
 
 /// No extension is installed: the whole page invites finding one.
 fn empty(rect: UiRect, state: &Binding) -> Element {
     let c = theme::c();
-    let mut ids = Ids::new("ext.empty");
+    let mut ids = Ids::new("ext.empty", state);
     let middle = (rect.left + rect.right) / 2.0;
     let top = rect.top + (rect.height() * 0.28).max(40.0);
     let mut root = panel(rect, VisualStyle::default());
@@ -197,7 +198,7 @@ fn list_column(
         focus: search_focus,
     } = search;
     let c = theme::c();
-    let mut ids = Ids::new("ext.list");
+    let mut ids = Ids::new("ext.list", state);
     let mut column = panel(area, VisualStyle::filled(c.sidebar));
 
     // Search.
@@ -265,6 +266,7 @@ fn rows(
     if entries.is_empty() {
         return message(ids, viewport, query, registry, state);
     }
+    let hover = widgets::Hover::read(state);
     let owner = query.to_owned();
     let reader = state.ui.clone();
     let writer = state.ui.clone();
@@ -284,7 +286,7 @@ fn rows(
         offset,
         |index, rect| {
             let entry = entries[index];
-            let mut ids = Ids::new(format!("ext.row.{}", entry.id));
+            let mut ids = Ids::shared(format!("ext.row.{}", entry.id), hover.clone());
             row(
                 &mut ids,
                 UiRect::new(
@@ -406,11 +408,16 @@ fn row(
         let id = entry.id.clone();
         move || run.run(Command::Select(id.clone()))
     };
-    let mut row = widgets::pad(format!("ext.row.{}", entry.id), rect, row_look(selected))
-        .semantics(
-            lgui::core::Semantics::new(lgui::core::SemanticRole::Button).name(entry.name.clone()),
-        )
-        .on_click(select);
+    let mut row = widgets::pad(
+        format!("ext.row.{}", entry.id),
+        rect,
+        row_look(selected),
+        &ids.hover,
+    )
+    .semantics(
+        lgui::core::Semantics::new(lgui::core::SemanticRole::Button).name(entry.name.clone()),
+    )
+    .on_click(select);
 
     let tile = UiRect::new(
         rect.left + 10.0,

@@ -475,3 +475,55 @@ fn assert_search_caret_is_visible(session: &lgui::session::UiSession) {
         .unwrap();
     }
 }
+
+#[test]
+fn a_pad_follows_the_pointer_through_one_hover_key_and_the_page_clears_it_between_pads() {
+    use lgui::{
+        application::{AppView, ApplicationContext},
+        core::{InputEvent, Point, PointerData, UiScale},
+        session::UiSession,
+    };
+    use std::sync::Mutex;
+    let data = Frame {
+        installed: (0..3)
+            .map(|i| entry(&format!("entry.{i}"), true, false))
+            .collect(),
+        ..Default::default()
+    };
+    let exposed = Arc::new(Mutex::new(None));
+    let output = exposed.clone();
+    let view: AppView = Arc::new(move |cx| {
+        let ui = cx.state_with(ExtensionsUiState::default);
+        *output.lock().unwrap() = Some(ui.clone());
+        let data = data.clone();
+        let binding = Binding::new(ui.into(), move || data.clone(), |_| {});
+        let id = cx.use_stable_id();
+        let focus = cx.focus_handle(id.clone());
+        render(cx.viewport(), binding, id, focus)
+    });
+    let viewport = UiRect::new(0.0, 0.0, 1000.0, 700.0);
+    let mut session = UiSession::new();
+    session.render_view(&view, viewport, UiScale::ONE);
+    let application = ApplicationContext::empty(Default::default());
+    let hover = || exposed.lock().unwrap().clone().unwrap().get().hover;
+    let mut move_to = |session: &mut UiSession, point: Point| {
+        let output = session.handle_input(InputEvent::PointerMove(PointerData::mouse(point)));
+        session.dispatch_output(
+            output,
+            &application,
+            &lgui::window::WindowId::new("extension-hover"),
+        );
+        session.render_view(&view, viewport, UiScale::ONE);
+    };
+    assert_eq!(hover(), None);
+    // The second row of the list.
+    move_to(&mut session, Point::new(100.0, 140.0));
+    assert!(
+        hover().is_some_and(|key| key.starts_with("ext.row.")),
+        "{:?}",
+        hover()
+    );
+    // Over the page but not over a pad.
+    move_to(&mut session, Point::new(900.0, 650.0));
+    assert_eq!(hover(), None);
+}

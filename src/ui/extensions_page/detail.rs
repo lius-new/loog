@@ -206,7 +206,7 @@ pub(super) fn render(
     state: &Binding,
 ) -> Element {
     let c = theme::c();
-    let mut ids = Ids::new("ext.detail");
+    let mut ids = Ids::new("ext.detail", state);
     let mut root = panel(area, VisualStyle::filled(c.bg));
     let top = area.top + PAD_TOP;
     let tile_rect = UiRect::new(area.left + PAD_X, top, area.left + PAD_X + TILE, top + TILE);
