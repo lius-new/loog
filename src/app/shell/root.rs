@@ -121,8 +121,9 @@ pub(super) fn track_hovers(
     // overlays hides its scrollbar immediately.
     let st_hover = state.clone();
     let st_hover_row = explorer_hover.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             let hovered = show_drawer && explorer_tree_rect.contains(pointer.point);
             if !hovered {
                 st_hover_row.set(None);
@@ -138,8 +139,9 @@ pub(super) fn track_hovers(
     // The Outline section shows its scrollbar on the same terms.
     let outline_drawer = show_drawer && s.drawer.outline_open;
     let st_outline_hover = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             let inside = outline_drawer && outline_rect.contains(pointer.point);
             st_outline_hover.try_update(move |app| {
                 let ui = &mut app.editor.language.outline;
@@ -169,8 +171,9 @@ pub(super) fn track_git_and_editor_hover(
     // it is visible while the pointer is inside the drawer or while its thumb
     // is being dragged.
     let st_git_hover = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             let hovered = (source_control_left && source_control_rect.contains(pointer.point))
                 || git_panel_rect.is_some_and(|rect| rect.contains(pointer.point));
             st_git_hover.try_update(move |app| {
@@ -193,8 +196,9 @@ pub(super) fn track_git_and_editor_hover(
 
     let st_editor_hover = state.clone();
     let hover_bodies = bodies.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             let hovered = hover_bodies
                 .iter()
                 .find(|(_, rect)| rect.contains(pointer.point))
@@ -252,8 +256,9 @@ pub(super) fn track_presses(
     // keep focus where it is: their actions target the pane they opened for.
     let st_pane_focus = state.clone();
     let focus_panes = pane_rects.clone();
-    root = root.on_event_capture(UiEventKind::PointerDown, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerDown, move |ctx, payload| {
         if let UiEventPayload::PointerDown { pointer, .. } = payload
+            && let pointer = in_window(ctx, pointer)
             && let Some(pane) = focus_panes
                 .iter()
                 .find(|(_, rect)| rect.contains(pointer.point))
@@ -295,8 +300,9 @@ pub(super) fn track_presses(
     // its release either opens it like a click or drops it on a pane.
     let st_file_drag = state.clone();
     let file_drag_regions = regions.clone();
-    root = root.on_event_capture(UiEventKind::PointerDrag, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerDrag, move |ctx, payload| {
         if let UiEventPayload::PointerDrag { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             st_file_drag.try_update(|app| {
                 crate::app::tabs::update_file_drag(
                     app,
@@ -325,8 +331,9 @@ pub(super) fn track_drags(mut root: Element, core: &Core, arr: &Arrangement) -> 
     // window. Relying only on the narrow thumb/track as the drag source makes
     // the interaction fragile once the pointer leaves that hit region.
     let st_editor_scrollbar_drag = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerMove, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             st_editor_scrollbar_drag.try_update(|app| {
                 if app.editor.images.drag.is_some() {
                     return crate::app::image_preview::drag(app, pointer.point.x, pointer.point.y);
@@ -354,8 +361,9 @@ pub(super) fn track_drags(mut root: Element, core: &Core, arr: &Arrangement) -> 
     // A plain move is only reported over an element that takes hover, while a drag is
     // reported for as long as the press lasts, wherever the pointer is.
     let st_preview_move = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerDrag, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerDrag, move |ctx, payload| {
         if let UiEventPayload::PointerDrag { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
             crate::app::file_preview::follow_press(
                 &st_preview_move,
                 pointer.point.x,
@@ -365,10 +373,13 @@ pub(super) fn track_drags(mut root: Element, core: &Core, arr: &Arrangement) -> 
         }
     });
     let st_preview_up = state.clone();
-    root = root.on_event_capture(UiEventKind::PointerUp, move |_ctx, payload| {
+    root = root.on_event_capture(UiEventKind::PointerUp, move |ctx, payload| {
         // Whatever the button, the press ends; where the pointer is comes from the last move.
         let (x, y) = match payload {
-            UiEventPayload::PointerUp { pointer, .. } => (pointer.point.x, pointer.point.y),
+            UiEventPayload::PointerUp { pointer, .. } => {
+                let point = ctx.window_point(pointer.point);
+                (point.x, point.y)
+            }
             _ => return,
         };
         crate::app::file_preview::follow_press(&st_preview_up, x, y, true);
@@ -381,4 +392,16 @@ pub(super) fn track_drags(mut root: Element, core: &Core, arr: &Arrangement) -> 
         });
     });
     root
+}
+
+/// The pointer in window space. The tree hands every handler on the way to the element under the
+/// pointer that element's local-space point, so inside a scrolled list a handler on the root would
+/// read list coordinates; the window-level handlers here compare against window rectangles.
+fn in_window(
+    ctx: &lgui::core::UiEventContext,
+    pointer: &lgui::core::PointerData,
+) -> lgui::core::PointerData {
+    let mut pointer = *pointer;
+    pointer.point = ctx.window_point(pointer.point);
+    pointer
 }
