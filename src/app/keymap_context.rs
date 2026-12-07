@@ -48,6 +48,7 @@ pub fn facts(app: &AppState) -> ContextFacts {
             || (app.keymap_ui.search.focused && app.main_surface() == MainSurface::Keymap)
             || (app.extensions_ui.search.focused && app.main_surface() == MainSurface::Extensions),
         terminal: app.terminal.ui.terminal_focused,
+        output_selection: crate::app::log_panel::has_selection(app),
         editor: app.editor.focused
             && matches!(
                 app.main_surface(),

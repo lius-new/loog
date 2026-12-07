@@ -23,6 +23,8 @@ pub struct ContextFacts {
     pub search_results: bool,
     pub other_input: bool,
     pub terminal: bool,
+    /// Text is selected in the Output list.
+    pub output_selection: bool,
     pub editor: bool,
     pub vim_active: bool,
     pub menu: bool,
@@ -115,6 +117,8 @@ pub fn context_stack(app: &ContextFacts) -> Vec<KeyContext> {
         stack.push(KeyContext::new(INPUT));
     } else if app.terminal {
         stack.push(KeyContext::new(TERMINAL));
+    } else if app.output_selection {
+        stack.push(KeyContext::new("Output"));
     } else if app.surface == "markdown" && app.editor {
         stack.push(KeyContext::new("Markdown"));
     } else if app.surface == "diff" && app.editor {

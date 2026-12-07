@@ -287,6 +287,11 @@ pub(super) fn track_presses(
     });
 
     root = crate::app::tabs::track_pointer(root, &state, &regions, tab_drag_x.clone());
+    // A press starts a new selection in the Output list, or leaves the old one behind.
+    let st_output_selection = state.clone();
+    root = root.on_event_capture(UiEventKind::PointerDown, move |_ctx, _payload| {
+        st_output_selection.try_update(|app| app.log_panel.selection.take().is_some());
+    });
 
     // A release that never arrived must not drop a stale file on the next
     // click; a file row press records a fresh drag after this runs.

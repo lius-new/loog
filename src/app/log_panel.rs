@@ -63,6 +63,8 @@ pub struct LogPanel {
     pub row_hover: Option<String>,
     /// While the thumb is dragged: where in the thumb it was taken hold of.
     pub scrollbar_drag: Option<f32>,
+    /// Text selected in the Output list.
+    pub selection: Option<Selection>,
 }
 
 impl Default for LogPanel {
@@ -83,6 +85,7 @@ impl Default for LogPanel {
             hovered: false,
             row_hover: None,
             scrollbar_drag: None,
+            selection: None,
         }
     }
 }
@@ -361,6 +364,8 @@ pub(crate) fn render(
 // ---- Shared widgets ----------------------------------------------------------
 
 mod output_view;
+mod selection;
+pub(crate) use self::selection::{Selection, has_selection, key_action};
 #[cfg(test)]
 mod tests;
 pub(crate) use self::output_view::*;

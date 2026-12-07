@@ -65,6 +65,14 @@
     }
   },
   {
+    "context": "Output",
+    "bindings": {
+      "secondary-a": "editor::SelectAll",
+      "secondary-c": "editor::Copy",
+      "escape": "editor::Cancel"
+    }
+  },
+  {
     "context": "Diff",
     "bindings": {
       "secondary-a": "editor::SelectAll",

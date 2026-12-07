@@ -704,7 +704,8 @@ fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
                 } else {
                     format!(" {}", hunk.header)
                 }
-            ).into(),
+            )
+            .into(),
             kind: DiffRowKind::Hunk,
         });
     }

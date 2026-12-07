@@ -314,9 +314,48 @@ pub(super) fn output_body(
 
     let time_w = if panel_state.show_time { 74.0 } else { 0.0 };
     let level_w = 44.0;
+    let message_x = body.left
+        + 12.0
+        + if panel_state.show_time {
+            time_w + 6.0
+        } else {
+            0.0
+        }
+        + level_w
+        + 6.0;
+    let char_w = (theme::UI_SIZE - 1.0) * 0.6;
+    let range = panel_state
+        .selection
+        .as_ref()
+        .filter(|s| !s.is_empty() && s.is_for(&id, level, panel_state.needle()))
+        .map(|s| s.ordered());
     let mut content = clip(body, 0.0, -scroll);
     for (offset, line) in lines.iter().enumerate() {
         let top = body.top + PAD_Y + (first + offset) as f32 * ROW_H;
+        if let Some((from, to)) = range
+            && (from.0..=to.0).contains(&(first + offset))
+        {
+            let row = first + offset;
+            let length = line.text.chars().count();
+            let start = if row == from.0 { from.1.min(length) } else { 0 };
+            let end = if row == to.0 {
+                to.1.min(length)
+            } else {
+                length
+            };
+            let left = message_x + selection::cells_before(&line.text, start) as f32 * char_w;
+            let mut right = message_x + selection::cells_before(&line.text, end) as f32 * char_w;
+            if row != to.0 {
+                // The selected line break shows as a little extra width.
+                right += 4.0;
+            }
+            if right > left {
+                content = content.child(panel(
+                    UiRect::new(left, top, right.min(body.right), top + ROW_H),
+                    VisualStyle::filled(c.selection),
+                ));
+            }
+        }
         let mut x = body.left + 12.0;
         if panel_state.show_time {
             content = content.child(text(
@@ -344,9 +383,98 @@ pub(super) fn output_body(
             theme::mono(message, theme::UI_SIZE - 1.0),
         ));
     }
+    // The position under a window point, or none when the list is empty.
+    let position_at = {
+        let id = id.clone();
+        let needle = panel_state.needle().to_owned();
+        move |point: lgui::core::Point| -> Option<selection::Position> {
+            if total == 0 {
+                return None;
+            }
+            let row = ((point.y - body.top - PAD_Y + scroll) / ROW_H)
+                .floor()
+                .clamp(0.0, (total - 1) as f32) as usize;
+            let (_, rows) = output::hub().window(&id, level, &needle, row, 1);
+            let text = rows.first().map(|l| l.text.to_string()).unwrap_or_default();
+            Some((
+                row,
+                selection::index_at_cell(&text, (point.x - message_x) / char_w),
+            ))
+        }
+    };
+    let find_open = panel_state.find_open;
+    let press_state = state.clone();
+    let press_position = position_at.clone();
+    let press_id = id.clone();
+    let press_needle = panel_state.needle().to_owned();
+    let drag_state = state.clone();
+    let up_state = state.clone();
     let wheel_state = state.clone();
     let mut viewport = backdrop
         .child(content)
+        .event_policy(BAR_POLICY)
+        .on_pointer_down_with_button(move |cx, pointer, button| {
+            let point = cx.window_point(pointer.point);
+            let find_card = find_open.then(|| find_rects(body).0);
+            if button != PointerButton::Left || find_card.is_some_and(|card| card.contains(point)) {
+                return;
+            }
+            let Some(at) = press_position(point) else {
+                return;
+            };
+            let (id, needle) = (press_id.clone(), press_needle.clone());
+            press_state.update(move |app| {
+                app.log_panel.selection = Some(Selection {
+                    channel: id,
+                    level,
+                    needle,
+                    anchor: at,
+                    head: at,
+                });
+            });
+        })
+        .on_pointer_drag(move |cx, pointer| {
+            let point = cx.window_point(pointer.point);
+            if drag_state.get().log_panel.selection.is_none() {
+                return;
+            }
+            let Some(head) = position_at(point) else {
+                return;
+            };
+            // Past an edge the list keeps moving, so a selection can grow beyond the screen.
+            let step = if point.y < body.top {
+                -ROW_H / 2.0
+            } else if point.y > body.bottom {
+                ROW_H / 2.0
+            } else {
+                0.0
+            };
+            drag_state.update(move |app| {
+                if let Some(s) = app.log_panel.selection.as_mut() {
+                    s.head = head;
+                }
+                if step != 0.0 {
+                    let next = (scroll + step).clamp(0.0, max_scroll);
+                    app.log_panel.scroll = next;
+                    app.log_panel.follow = next >= max_scroll - 1.0;
+                }
+            });
+            cx.stop_propagation();
+        })
+        .on_pointer_up(move |_, _| {
+            // A press without a drag selects nothing.
+            up_state.try_update(|app| {
+                let empty = app
+                    .log_panel
+                    .selection
+                    .as_ref()
+                    .is_some_and(|s| s.is_empty());
+                if empty {
+                    app.log_panel.selection = None;
+                }
+                empty
+            });
+        })
         .on_event(UiEventKind::Wheel, move |cx, payload| {
             if let UiEventPayload::Wheel { delta } = payload {
                 let step = match delta.unit {

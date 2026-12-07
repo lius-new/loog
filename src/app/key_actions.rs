@@ -366,6 +366,9 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
     if crate::app::markdown_view::key_action(&env.state, action, env.application.clipboard()) {
         return true;
     }
+    if crate::app::log_panel::key_action(&env.state, action, env.application.clipboard()) {
+        return true;
+    }
     if crate::app::diff_view::key_action(&env.state, action, env.application.clipboard()) {
         return true;
     }

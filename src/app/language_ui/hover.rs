@@ -550,7 +550,10 @@ pub const fn filter(self) -> Self"
     fn leaving_a_pane_drops_its_card_but_not_while_over_it() {
         let mut app = AppState::new();
         app.editor.language.hover = resting(1);
-        assert!(!leave(&mut app, Some(PaneId::new(1))), "still over the pane");
+        assert!(
+            !leave(&mut app, Some(PaneId::new(1))),
+            "still over the pane"
+        );
         assert!(!app.editor.language.hover.is_idle());
         assert!(leave(&mut app, Some(PaneId::new(2))), "another pane");
         assert!(app.editor.language.hover.is_idle());

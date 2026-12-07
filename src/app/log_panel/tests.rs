@@ -514,11 +514,18 @@ fn the_scrollbar_overlays_fades_with_the_pointer_and_drags_beyond_the_list() {
             .find(|node| node.layout_rect == thumb(session).unwrap())
             .map(|node| node.style.fill_alpha)
     };
-    assert_eq!(alpha(&session), Some(0), "hidden until the pointer is over the list");
+    assert_eq!(
+        alpha(&session),
+        Some(0),
+        "hidden until the pointer is over the list"
+    );
     let inside = PointerData::mouse(Point::new(300.0, body_top + 40.0));
     send(&mut session, InputEvent::PointerMove(inside));
     assert!(state.get().log_panel.hovered);
-    assert!(alpha(&session).is_some_and(|alpha| alpha > 0), "shown over the list");
+    assert!(
+        alpha(&session).is_some_and(|alpha| alpha > 0),
+        "shown over the list"
+    );
     send(
         &mut session,
         InputEvent::PointerMove(PointerData::mouse(Point::new(300.0, 10.0))),
@@ -534,7 +541,10 @@ fn the_scrollbar_overlays_fades_with_the_pointer_and_drags_beyond_the_list() {
     ));
     // The pointer is over the list before it presses, as with a real mouse.
     send(&mut session, InputEvent::PointerMove(grab));
-    assert!(state.get().log_panel.hovered, "pointer over the thumb at {grab:?}");
+    assert!(
+        state.get().log_panel.hovered,
+        "pointer over the thumb at {grab:?}"
+    );
     assert!(alpha(&session).is_some_and(|a| a > 0), "thumb shown");
     send(
         &mut session,
