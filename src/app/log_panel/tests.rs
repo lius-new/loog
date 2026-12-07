@@ -505,15 +505,26 @@ fn the_scrollbar_overlays_fades_with_the_pointer_and_drags_beyond_the_list() {
     assert!(at_bottom.bottom > 330.0, "{at_bottom:?}");
     assert!(!state.get().log_panel.hovered);
 
-    // The scrollbar is stronger while the pointer is over the list.
+    // The scrollbar is only drawn while the pointer is over the list or holds the thumb.
+    let alpha = |session: &UiSession| {
+        session
+            .tree()
+            .nodes()
+            .iter()
+            .find(|node| node.layout_rect == thumb(session).unwrap())
+            .map(|node| node.style.fill_alpha)
+    };
+    assert_eq!(alpha(&session), Some(0), "hidden until the pointer is over the list");
     let inside = PointerData::mouse(Point::new(300.0, body_top + 40.0));
     send(&mut session, InputEvent::PointerMove(inside));
     assert!(state.get().log_panel.hovered);
+    assert!(alpha(&session).is_some_and(|alpha| alpha > 0), "shown over the list");
     send(
         &mut session,
         InputEvent::PointerMove(PointerData::mouse(Point::new(300.0, 10.0))),
     );
     assert!(!state.get().log_panel.hovered, "leaving the list fades it");
+    assert_eq!(alpha(&session), Some(0), "and hides it again");
 
     // Taking hold of the thumb and dragging above the list scrolls to the top
     // and stops following; the drag survives the pointer leaving the list.
@@ -521,6 +532,10 @@ fn the_scrollbar_overlays_fades_with_the_pointer_and_drags_beyond_the_list() {
         (at_bottom.left + at_bottom.right) * 0.5,
         at_bottom.top + 4.0,
     ));
+    // The pointer is over the list before it presses, as with a real mouse.
+    send(&mut session, InputEvent::PointerMove(grab));
+    assert!(state.get().log_panel.hovered, "pointer over the thumb at {grab:?}");
+    assert!(alpha(&session).is_some_and(|a| a > 0), "thumb shown");
     send(
         &mut session,
         InputEvent::PointerDown {

@@ -487,6 +487,9 @@ pub(super) fn scrollbar(
             cx.stop_propagation();
         }
     };
+    // As in the Git lists the thumb stays mounted and only fades, so leaving the list repaints it
+    // in one step. It shows while the pointer is over the list or a drag holds it.
+    let shown = panel_state.hovered || dragging;
     let policy = BAR_POLICY;
     let (track_press, track_drag, track_release) = (press.clone(), drag.clone(), release.clone());
     let track_hit = bar::track(track)
@@ -499,9 +502,17 @@ pub(super) fn scrollbar(
         })
         .on_pointer_drag(move |cx, pointer| track_drag(cx, pointer.point.y))
         .on_pointer_up(move |cx, _| track_release(cx));
-    let thumb = bar::thumb(thumb_rect)
+    let thumb = bar::thumb_shown(thumb_rect, shown)
         .key("log-scrollbar-thumb")
-        .event_policy(policy)
+        .event_policy(if shown {
+            policy
+        } else {
+            // Still under the pointer, so that reaching the lane brings the thumb back.
+            EventPolicy {
+                press: false,
+                ..policy
+            }
+        })
         .on_pointer_down_with_button(move |cx, pointer, button| {
             if button == PointerButton::Left {
                 press(cx, pointer.point.y, pointer.point.y - geometry.start, false);
@@ -522,9 +533,10 @@ pub(crate) fn track_hover(root: Element, state: &AppContext, body: Option<UiRect
         return root;
     };
     let state = state.clone();
-    root.on_event_capture(UiEventKind::PointerMove, move |_, payload| {
+    root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
         if let UiEventPayload::PointerMove { pointer } = payload {
-            let hovered = body.contains(pointer.point);
+            // The window point: over a list in a local space the tree reports its own coordinates.
+            let hovered = body.contains(ctx.window_point(pointer.point));
             state.try_update(|app| {
                 let changed = app.log_panel.hovered != hovered;
                 app.log_panel.hovered = hovered;
