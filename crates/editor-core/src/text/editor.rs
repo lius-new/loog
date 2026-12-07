@@ -96,6 +96,7 @@ pub struct EditorMut<'a> {
     peers: Vec<&'a mut Selection>,
     secondary: Option<&'a mut Vec<Selection>>,
     anchors: Vec<(&'a mut usize, Assoc)>,
+    read_only: bool,
 }
 
 impl Deref for EditorMut<'_> {
@@ -117,7 +118,14 @@ impl<'a> EditorMut<'a> {
             peers,
             secondary: None,
             anchors: Vec::new(),
+            read_only: false,
         }
+    }
+
+    /// Keep selection and cursor movement but refuse every change to the text.
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
     }
 
     pub fn with_secondary(mut self, secondary: &'a mut Vec<Selection>) -> Self {
@@ -296,6 +304,9 @@ impl<'a> EditorMut<'a> {
         edits: Vec<Edit>,
         select: impl FnOnce(&ChangeSet, &TextBuffer) -> Selection,
     ) -> Result<ChangeSet, EditError> {
+        if self.read_only {
+            return Err(EditError::ReadOnly);
+        }
         let before = *self.selection;
         let secondary_before = self.secondary.as_deref().cloned().unwrap_or_default();
         let pairs = self.buffer.pairs.clone();
@@ -348,6 +359,9 @@ impl<'a> EditorMut<'a> {
 
     /// Convert only newline spans, mapping all view positions through the edit.
     pub fn set_line_ending(&mut self, ending: super::options::LineEnding) -> Result<(), EditError> {
+        if self.read_only {
+            return Err(EditError::ReadOnly);
+        }
         self.buffer.history_mut().close_groups();
         let before = self.buffer.metadata();
         let after = (before & !super::options::ENDING_MASK) | ending.code();
@@ -390,6 +404,9 @@ impl<'a> EditorMut<'a> {
 
     /// Replace a document interpretation and its metadata as one undo step.
     pub fn replace_with_metadata(&mut self, text: &str, metadata: u32) -> Result<(), EditError> {
+        if self.read_only {
+            return Err(EditError::ReadOnly);
+        }
         if self.buffer.text() == text {
             self.buffer.set_metadata(metadata);
             return Ok(());
@@ -469,6 +486,9 @@ impl<'a> EditorMut<'a> {
     /// restored text.
     #[inline]
     pub fn undo(&mut self) -> Option<Range<usize>> {
+        if self.read_only {
+            return None;
+        }
         let entry = self.buffer.history_mut().pop_undo()?;
         let reverse = entry.changes.iter().rev().map(ChangeSet::inverse).collect();
         let extent = self.replay(reverse)?;
@@ -496,6 +516,9 @@ impl<'a> EditorMut<'a> {
 
     /// Redo the last undone step. This view gets the selection from after it.
     pub fn redo(&mut self) -> Option<Range<usize>> {
+        if self.read_only {
+            return None;
+        }
         let entry = self.buffer.history_mut().pop_redo()?;
         let forward = entry.changes.iter().map(ChangeSet::forward).collect();
         let extent = self.replay(forward)?;
@@ -688,5 +711,21 @@ mod tests {
         assert_eq!(ed.text(), "ab");
         ed.undo();
         assert_eq!(ed.text(), "");
+    }
+
+    #[test]
+    fn a_read_only_editor_moves_the_selection_but_refuses_every_change() {
+        let mut buffer = TextBuffer::new("abc");
+        let mut selection = Selection::default();
+        let mut ed = EditorMut::new(&mut buffer, &mut selection, Vec::new()).with_read_only(true);
+        ed.set_cursor(2);
+        ed.select_all();
+        assert_eq!(ed.selection(), Some(0..3));
+        assert!(matches!(
+            ed.replace_selection("x", EditKind::Typing),
+            Err(EditError::ReadOnly)
+        ));
+        assert_eq!((ed.undo(), ed.redo()), (None, None));
+        assert_eq!(ed.text(), "abc");
     }
 }

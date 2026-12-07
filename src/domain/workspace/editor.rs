@@ -121,11 +121,10 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         id: FileId,
         view: ViewId,
     ) -> Option<EditorMut<'_>> {
-        // A read-only document has no mutable editor, so no edit path can change it.
-        let document = self
-            .documents
-            .get_mut(&id)
-            .filter(|d| d.is_text() && !d.meta.read_only)?;
+        // A read-only document still moves its selection and scrolls, but its editor
+        // refuses every change to the text.
+        let document = self.documents.get_mut(&id).filter(|d| d.is_text())?;
+        let read_only = document.meta.read_only;
         let mut own = None;
         let mut extra = None;
         let mut peers = Vec::new();
@@ -146,7 +145,8 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         Some(
             EditorMut::new(&mut document.buffer, own?, peers)
                 .with_secondary(extra?)
-                .with_anchors(readers),
+                .with_anchors(readers)
+                .with_read_only(read_only),
         )
     }
 

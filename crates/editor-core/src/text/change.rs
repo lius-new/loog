@@ -38,6 +38,8 @@ pub enum EditError {
     Overlapping(Range<usize>, Range<usize>),
     /// An edit removes more text than undo can keep.
     TooLarge,
+    /// The document is open only to be read.
+    ReadOnly,
 }
 
 impl fmt::Display for EditError {
@@ -51,6 +53,7 @@ impl fmt::Display for EditError {
             }
             Self::Overlapping(a, b) => write!(f, "edit ranges {a:?} and {b:?} overlap"),
             Self::TooLarge => write!(f, "the edit removes too much text to undo"),
+            Self::ReadOnly => write!(f, "the document is read-only"),
         }
     }
 }
