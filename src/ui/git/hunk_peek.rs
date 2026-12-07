@@ -498,7 +498,7 @@ mod tests {
         let (block, rows) = hunk_at(&document, 2).unwrap();
         assert_eq!(block_lines(&block), 2..=2);
         assert_eq!(
-            rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(),
+            rows.iter().map(|row| &*row.text).collect::<Vec<_>>(),
             ["2", "two"]
         );
         assert_eq!(block_lines(&hunk_at(&document, 5).unwrap().0), 5..=5);

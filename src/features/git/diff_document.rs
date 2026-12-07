@@ -17,19 +17,21 @@ pub enum DiffRowKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// One line of a diff. The text is shared with the side-by-side rows built from it, so a
+/// large diff holds each line once.
 pub struct DiffRow {
     pub old_line: Option<usize>,
     pub new_line: Option<usize>,
-    pub text: String,
+    pub text: std::sync::Arc<str>,
     pub kind: DiffRowKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SplitDiffRow {
     pub old_line: Option<usize>,
-    pub old_text: Option<String>,
+    pub old_text: Option<std::sync::Arc<str>>,
     pub new_line: Option<usize>,
-    pub new_text: Option<String>,
+    pub new_text: Option<std::sync::Arc<str>>,
     pub hunk: Option<String>,
     pub changed: bool,
 }
@@ -351,7 +353,7 @@ impl DiffDocument {
                 rows.push(DiffRow {
                     old_line: None,
                     new_line: None,
-                    text: change,
+                    text: change.into(),
                     kind: DiffRowKind::Hunk,
                 });
             }
@@ -421,7 +423,7 @@ impl DiffDocument {
             .map(|(index, text)| DiffRow {
                 old_line: None,
                 new_line: Some(index + 1),
-                text: text.to_owned(),
+                text: text.into(),
                 kind: DiffRowKind::Addition,
             })
             .collect();
@@ -642,7 +644,7 @@ fn build_split_rows(rows: &[DiffRow]) -> Vec<SplitDiffRow> {
                     old_text: None,
                     new_line: None,
                     new_text: None,
-                    hunk: Some(rows[index].text.clone()),
+                    hunk: Some(rows[index].text.to_string()),
                     changed: false,
                 });
                 index += 1;
@@ -702,7 +704,7 @@ fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
                 } else {
                     format!(" {}", hunk.header)
                 }
-            ),
+            ).into(),
             kind: DiffRowKind::Hunk,
         });
     }
@@ -714,7 +716,7 @@ fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
                 rows.push(DiffRow {
                     old_line: line_number(old_line),
                     new_line: line_number(new_line),
-                    text,
+                    text: text.into(),
                     kind: DiffRowKind::Context,
                 });
                 old_line += 1;
@@ -724,7 +726,7 @@ fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
                 rows.push(DiffRow {
                     old_line: None,
                     new_line: line_number(new_line),
-                    text,
+                    text: text.into(),
                     kind: DiffRowKind::Addition,
                 });
                 new_line += 1;
@@ -733,7 +735,7 @@ fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
                 rows.push(DiffRow {
                     old_line: line_number(old_line),
                     new_line: None,
-                    text,
+                    text: text.into(),
                     kind: DiffRowKind::Deletion,
                 });
                 old_line += 1;
@@ -859,7 +861,7 @@ mod tests {
         );
         assert_eq!(document.longest_line(false), 13);
         assert_eq!(document.longest_line(true), 13);
-        assert_eq!(document.rows[0].text, "\t\t<div>");
+        assert_eq!(document.rows[0].text.as_ref(), "\t\t<div>");
         assert_eq!(document.split_rows[0].new_text.as_deref(), Some("a\t中\tb"));
 
         let added = DiffDocument::added(
@@ -870,7 +872,7 @@ mod tests {
         );
         assert_eq!(added.longest_line(false), 9);
         assert_eq!(added.longest_line(true), 9);
-        assert_eq!(added.rows[0].text, "a\t中\tb");
+        assert_eq!(added.rows[0].text.as_ref(), "a\t中\tb");
     }
 
     #[test]

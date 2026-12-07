@@ -255,7 +255,7 @@ fn diff_drop_async_reads_preserve_comparison_and_ignore_failed_or_stale_destinat
             assert!(
                 diff.rows
                     .iter()
-                    .any(|row| row.kind == DiffRowKind::Addition && row.text == scenario)
+                    .any(|row| row.kind == DiffRowKind::Addition && &*row.text == scenario)
             );
         }
     }

@@ -57,7 +57,7 @@ pub(crate) fn render_inline(
         if row.kind == DiffRowKind::Hunk {
             body = body.child(text(
                 UiRect::new(rect.left + 10.0, top, rect.right - 10.0, top + row_h()),
-                row.text.clone(),
+                row.text.to_string(),
                 theme::mono(theme::c().text_dim, theme::SMALL),
             ));
             continue;

@@ -741,7 +741,7 @@ fn repository_changes_keep_both_sides_and_refresh_new_and_removed_files() {
             .document
             .rows
             .iter()
-            .any(|row| row.text == "working")
+            .any(|row| &*row.text == "working")
     );
     assert_eq!(
         file("drafts/中文.txt", ChangeGroup::Untracked)
@@ -933,7 +933,7 @@ fn commit_changes_list_every_file_of_the_commit() {
             .document
             .rows
             .iter()
-            .any(|row| row.text == "two")
+            .any(|row| &*row.text == "two")
     );
     assert_eq!(file("gone.txt").document.deletions(), 1);
     assert!(file("binary.dat").document.binary);

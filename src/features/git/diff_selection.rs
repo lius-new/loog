@@ -67,7 +67,7 @@ pub fn row_text(
         }
     } else {
         let row = document.rows.get(row)?;
-        (row.kind != DiffRowKind::Hunk).then_some(row.text.as_str())
+        (row.kind != DiffRowKind::Hunk).then_some(&*row.text)
     }
 }
 
