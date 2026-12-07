@@ -362,6 +362,8 @@ impl Sessions {
             }
             return;
         }
+        // Updating the application state runs the preview cleanup, which takes this lock.
+        drop(running);
         let Some(runtime) = state.services() else {
             return;
         };
@@ -419,7 +421,7 @@ impl Sessions {
             Err(error) => (None, Some(error)),
         };
         register_view(state, view, generation, source, error);
-        running.insert(
+        self.running.lock().unwrap().insert(
             view,
             Running {
                 generation,
