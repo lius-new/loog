@@ -261,13 +261,17 @@ pub fn hover_commit(state: &AppContext, root: PathBuf, oid: String, anchor: lgui
         return;
     };
     let hovered = crate::ui::git::panel::GitHover::Commit(oid.clone());
+    // Each new hover starts its own wait: a timer left over from an earlier hover of the same
+    // commit must not show the card early.
+    let sequence = state.get().git.ui.hover_sequence;
     let worker_state = state.clone();
     let _ = thread::Builder::new()
         .name("loog-git-commit-card".into())
         .spawn(move || {
             thread::sleep(COMMIT_CARD_DELAY);
             let app = worker_state.get();
-            if app.git.ui.hover.as_ref() != Some(&hovered) {
+            if app.git.ui.hover_sequence != sequence || app.git.ui.hover.as_ref() != Some(&hovered)
+            {
                 return;
             }
             let cached = app.git.model.commit_detail(&oid).cloned();
@@ -282,7 +286,9 @@ pub fn hover_commit(state: &AppContext, root: PathBuf, oid: String, anchor: lgui
                     app.git
                         .model
                         .cache_commit_detail(oid.clone(), details.clone());
-                    if app.git.ui.hover.as_ref() == Some(&hovered) {
+                    if app.git.ui.hover_sequence == sequence
+                        && app.git.ui.hover.as_ref() == Some(&hovered)
+                    {
                         app.git.ui.commit_card = Some(crate::ui::git::panel::CommitCard {
                             oid,
                             anchor,
