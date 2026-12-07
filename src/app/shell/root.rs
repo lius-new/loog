@@ -228,6 +228,8 @@ pub(super) fn track_git_and_editor_hover(
                     app.editor.editor_diagnostic_hover = None;
                     changed = true;
                 }
+                // The code card belongs to the pane it opened in; the pane never sees this move.
+                changed |= crate::app::language_ui::hover::leave(app, hovered);
                 if hovered.is_none() {
                     app.chrome.welcome_hover = None;
                     app.chrome.workspace_home_hover = None;

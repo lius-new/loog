@@ -141,6 +141,26 @@ pub fn clear(app: &mut AppState) -> bool {
     changed
 }
 
+/// The pointer left the text it rested on for `hovered`: another pane, nothing, or the window.
+/// The card and any request for it go, unless a selection started in the card is still
+/// being dragged. Moves outside a pane never reach its own handlers, so this runs from the
+/// window-level ones.
+pub fn leave(app: &mut AppState, hovered: Option<PaneId>) -> bool {
+    let hover = &app.editor.language.hover;
+    if hover.pressing || hover.is_idle() {
+        return false;
+    }
+    let pane = hover
+        .card
+        .as_ref()
+        .map(|card| card.rest.pane)
+        .or_else(|| hover.rest.as_ref().map(|rest| rest.pane));
+    if pane.is_some() && pane == hovered {
+        return false;
+    }
+    clear(app)
+}
+
 /// The pointer is over `offset` of `pane`'s text, or over nothing (`None`).
 /// Returns the word to arm the timer for, when it is a new one.
 pub fn pointer_over(app: &mut AppState, pane: PaneId, offset: Option<usize>) -> Option<Rest> {
@@ -505,5 +525,48 @@ pub const fn filter(self) -> Self"
         assert_eq!(word_at("x", 9), None);
         assert_eq!(word_at("变量名 x", "变量".len()), Some(0.."变量名".len()));
         assert_eq!(word_at("变量", 1), None, "inside a character");
+    }
+
+    fn resting(pane: u64) -> Hover {
+        let rest = Rest {
+            pane: PaneId::new(pane),
+            view: ViewId::new(1),
+            input_generation: 0,
+            word: 0..3,
+            stamp: DocumentStamp::new(
+                crate::domain::identity::FileId::new(1),
+                1,
+                0,
+                &loog_editor_core::text::TextBuffer::new(""),
+            ),
+        };
+        Hover {
+            rest: Some(rest),
+            ..Hover::default()
+        }
+    }
+
+    #[test]
+    fn leaving_a_pane_drops_its_card_but_not_while_over_it() {
+        let mut app = AppState::new();
+        app.editor.language.hover = resting(1);
+        assert!(!leave(&mut app, Some(PaneId::new(1))), "still over the pane");
+        assert!(!app.editor.language.hover.is_idle());
+        assert!(leave(&mut app, Some(PaneId::new(2))), "another pane");
+        assert!(app.editor.language.hover.is_idle());
+
+        app.editor.language.hover = resting(1);
+        assert!(leave(&mut app, None), "outside every pane or the window");
+        assert!(app.editor.language.hover.is_idle());
+        assert!(!leave(&mut app, None), "nothing left to drop");
+    }
+
+    #[test]
+    fn a_selection_dragged_out_of_the_card_keeps_it() {
+        let mut app = AppState::new();
+        app.editor.language.hover = resting(1);
+        app.editor.language.hover.pressing = true;
+        assert!(!leave(&mut app, None));
+        assert!(!app.editor.language.hover.is_idle());
     }
 }

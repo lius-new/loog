@@ -294,6 +294,11 @@ pub(super) fn pointer_leave_events(cx: &mut RenderCx<'_, '_>, core: &Core) {
                 changed |= app.git.ui.scroll_hover.take().is_some();
                 changed |= app.git.ui.hover.take().is_some();
                 changed |= app.editor.editor_hovered.take().is_some();
+                changed |= crate::app::language_ui::hover::leave(app, None);
+                if !app.editor.language.hover.pressing {
+                    changed |= app.editor.editor_diagnostic_hover.take().is_some();
+                }
+                changed |= app.layout.visibility_popup.take().is_some();
                 changed |= std::mem::take(&mut app.log_panel.hovered);
                 changed |= app.terminal.ui.hovered_terminal.take().is_some();
                 let outline = &mut app.editor.language.outline;
