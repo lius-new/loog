@@ -40,6 +40,16 @@ pub enum Menu {
     Channels((f32, f32)),
     Level((f32, f32)),
     More((f32, f32)),
+    /// The menu of a right-clicked problem, which `LogPanel::problem_menu` describes.
+    Problem((f32, f32)),
+}
+
+/// What the menu of a problem copies.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProblemText {
+    pub message: String,
+    /// The message led by `path:line:column:`.
+    pub located: String,
 }
 
 #[derive(Clone)]
@@ -65,6 +75,8 @@ pub struct LogPanel {
     pub scrollbar_drag: Option<f32>,
     /// Text selected in the Output list.
     pub selection: Option<Selection>,
+    /// The problem a `Menu::Problem` was opened for.
+    pub problem_menu: Option<ProblemText>,
 }
 
 impl Default for LogPanel {
@@ -86,6 +98,7 @@ impl Default for LogPanel {
             row_hover: None,
             scrollbar_drag: None,
             selection: None,
+            problem_menu: None,
         }
     }
 }

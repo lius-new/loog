@@ -21,8 +21,33 @@ pub(super) fn items(
         Menu::Channels(_) => channel_items(state, panel_state, &mut out),
         Menu::Level(_) => level_items(state, panel_state, &mut out),
         Menu::More(_) => more_items(state, panel_state, narrow, &mut out),
+        Menu::Problem(_) => problem_items(state, panel_state, &mut out),
     }
     out
+}
+
+pub(super) fn problem_items(state: &AppContext, panel_state: &LogPanel, out: &mut Vec<Item>) {
+    let Some(text) = panel_state.problem_menu.clone() else {
+        return;
+    };
+    for (label, value) in [
+        ("Copy message", text.message),
+        ("Copy with location", text.located),
+    ] {
+        let state = state.clone();
+        out.push(Item {
+            label: label.into(),
+            checked: false,
+            heading: false,
+            run: Some(Arc::new(move || {
+                match lgui::services::clipboard::write_text(&value) {
+                    Ok(()) => {}
+                    Err(error) => state.update(|app| app.show_error(format!("Clipboard: {error}"))),
+                }
+                set(&state, |p| p.menu = None);
+            })),
+        });
+    }
 }
 
 pub(super) fn level_items(state: &AppContext, panel_state: &LogPanel, out: &mut Vec<Item>) {
@@ -148,13 +173,14 @@ pub(super) fn more_items(
 pub(crate) fn menu_overlay(viewport: UiRect, state: &AppContext, narrow: bool) -> Option<Element> {
     let panel_state = state.get().log_panel;
     let menu = panel_state.menu?;
-    let (Menu::Channels(anchor) | Menu::Level(anchor) | Menu::More(anchor)) = menu;
+    let (Menu::Channels(anchor) | Menu::Level(anchor) | Menu::More(anchor) | Menu::Problem(anchor)) =
+        menu;
     let list = items(state, &panel_state, menu, narrow);
     let height = MENU_PAD * 2.0 + MENU_ITEM_H * list.len() as f32;
     let width = MENU_W.min(viewport.width().max(0.0));
-    // Channels hang from their button's left edge; the others from its right.
+    // Channels and a problem's menu hang from their anchor's left edge; the others from its right.
     let left = match menu {
-        Menu::Channels(_) => anchor.0,
+        Menu::Channels(_) | Menu::Problem(_) => anchor.0,
         _ => anchor.0 - width,
     }
     .clamp(viewport.left, (viewport.right - width).max(viewport.left));

@@ -278,6 +278,30 @@ pub(super) fn item_row(
             None => format!("{message}  {source}"),
         };
     }
+    let roots = state.get().explorer.model.roots().to_vec();
+    let copy = ProblemText {
+        message: problem.message.clone(),
+        located: format!(
+            "{}:{}:{}: {}",
+            readable_path(&roots, &path),
+            problem.line,
+            problem.column,
+            problem.message
+        ),
+    };
+    let go: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let place = match span {
+            // A file that is not open: go there in the service's own terms.
+            Some(span) => {
+                super::super::language_ui::navigate::Place::span(open_spelling(&jump, &path), span)
+            }
+            None => super::super::language_ui::navigate::Place::bytes(path.clone(), offset..offset),
+        };
+        super::super::language_ui::navigate::go(&jump, place, editor, true);
+        // The caret shows only in the focused editor.
+        focus.focus();
+    });
+    let (click, secondary, menu_state) = (go.clone(), go, state.clone());
     data_row(
         format!("problems-item-{index}"),
         rect,
@@ -293,22 +317,22 @@ pub(super) fn item_row(
             tint: theme::c().text,
             bold: false,
         },
-        move || {
-            let place = match span {
-                // A file that is not open: go there in the service's own terms.
-                Some(span) => super::super::language_ui::navigate::Place::span(
-                    open_spelling(&jump, &path),
-                    span,
-                ),
-                None => {
-                    super::super::language_ui::navigate::Place::bytes(path.clone(), offset..offset)
-                }
-            };
-            super::super::language_ui::navigate::go(&jump, place, editor, true);
-            // The caret shows only in the focused editor.
-            focus.focus();
-        },
+        move || click(),
     )
+    // A right press does what a left press does, then opens the row's menu.
+    .on_pointer_down_with_button(move |cx, pointer, button| {
+        if button != PointerButton::Right {
+            return;
+        }
+        secondary();
+        let point = cx.window_point(pointer.point);
+        let copy = copy.clone();
+        set(&menu_state, move |p| {
+            p.problem_menu = Some(copy);
+            p.menu = Some(Menu::Problem((point.x, point.y)));
+        });
+        cx.stop_propagation();
+    })
 }
 
 pub(super) fn problems_body(

@@ -634,3 +634,69 @@ fn the_find_text_only_filters_while_the_box_is_open() {
     panel.find_open = true;
     assert_eq!(panel.needle(), "boom");
 }
+
+#[test]
+fn a_right_press_on_a_problem_opens_its_menu_like_the_left_press_acts_on_it() {
+    use crate::app::state::AppState;
+    use lgui::application::{AppView, ApplicationContext};
+    use lgui::core::{InputEvent, Point, PointerData, UiScale};
+    use lgui::session::UiSession;
+    let exposed = Arc::new(std::sync::Mutex::new(None::<AppContext>));
+    let output = exposed.clone();
+    let viewport = UiRect::new(0.0, 0.0, 600.0, 200.0);
+    let groups = vec![FileProblems {
+        path: PathBuf::from("a.rs"),
+        items: vec![problems::Problem {
+            severity: Severity::Error,
+            message: "first\nsecond".into(),
+            source: None,
+            code: None,
+            line: 3,
+            column: 7,
+            offset: 0,
+            span: None,
+        }],
+    }];
+    let view: AppView = Arc::new(move |cx| {
+        let state = AppContext::detached(cx.state_with(AppState::new));
+        *output.lock().unwrap() = Some(state.clone());
+        let id = cx.use_stable_id();
+        let focus = cx.focus_handle(id);
+        let panel_state = state.get().log_panel;
+        lgui::prelude::group(viewport).child(problems_body(
+            viewport,
+            viewport,
+            &state,
+            &focus,
+            &panel_state,
+            &groups,
+        ))
+    });
+    let mut session = UiSession::new();
+    session.render_view(&view, viewport, UiScale::ONE);
+    let state = exposed.lock().unwrap().clone().unwrap();
+    let context = ApplicationContext::empty(Default::default());
+    // Row 0 is the file heading and row 1 the problem.
+    let at = Point::new(100.0, PAD_Y + ROW_H * 1.5);
+    let events = session.handle_input(InputEvent::PointerMove(PointerData::mouse(at)));
+    session.dispatch_output(
+        events,
+        &context,
+        &lgui::window::WindowId::new("problems-menu"),
+    );
+    session.render_view(&view, viewport, UiScale::ONE);
+    let events = session.handle_input(InputEvent::PointerDown {
+        pointer: PointerData::mouse(at),
+        button: PointerButton::Right,
+    });
+    session.dispatch_output(
+        events,
+        &context,
+        &lgui::window::WindowId::new("problems-menu"),
+    );
+    let panel = state.get().log_panel;
+    assert_eq!(panel.menu, Some(Menu::Problem((at.x, at.y))));
+    let copy = panel.problem_menu.expect("the menu knows its problem");
+    assert_eq!(copy.message, "first\nsecond");
+    assert_eq!(copy.located, "a.rs:3:7: first\nsecond");
+}
