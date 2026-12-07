@@ -86,10 +86,22 @@ pub fn render(
     height: f32,
     interaction: Option<&Interaction>,
 ) -> Element {
+    render_with_gutter(layout, (left, top, height), 0.0, interaction)
+}
+
+/// As `render`, with `gutter` of room right of the reading column for the scrollbar, so it
+/// sits beside the document rather than over its text.
+pub fn render_with_gutter(
+    layout: &Layout,
+    (left, top, height): (f32, f32, f32),
+    gutter: f32,
+    interaction: Option<&Interaction>,
+) -> Element {
     let document = layout.document.clone();
     let interaction = interaction.cloned().unwrap_or_default();
     let rect = UiRect::new(left, top, left + layout.width, top + height.max(1.0));
-    lgui::prelude::component(rect, move |cx, _| {
+    let area = UiRect::new(rect.left, rect.top, rect.right + gutter, rect.bottom);
+    lgui::prelude::component(area, move |cx, _| {
         let id = cx.use_stable_id();
         let focus = cx.focus_handle(id.clone());
         // Until the document is ready the card stays empty. A parse usually takes a
@@ -128,6 +140,6 @@ pub fn render(
             move |frame, index, bounds, clip| paint(frame, index, bounds, clip),
         )
         .with_images(move |frame, image, bounds| paint_image(frame, image, bounds));
-        reader::render(id, rect, binding, focus)
+        reader::render_in(id, area, rect, VisualStyle::default(), binding, focus)
     })
 }

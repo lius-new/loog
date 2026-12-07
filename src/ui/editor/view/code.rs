@@ -326,7 +326,7 @@ impl<'a> Row<'a> {
         let (buffer, layout, line, y) = (&f.buffer, &self.layout, &self.line, self.y);
         let (document, line_hints) = (f.document, &self.line_hints);
         let (state, editor_focus, id) = (f.state, f.editor_focus, f.document.id);
-        let (code_left, metrics) = (f.code_left, f.metrics);
+        let code_left = f.code_left;
         let (line_left, line_index, window) = (self.line_left, self.line_index, &self.window);
         // Hints are drawn in the room the layout left for them.
         for (n, (_, hint)) in line_hints.iter().enumerate() {
@@ -351,9 +351,9 @@ impl<'a> Row<'a> {
             let glyph = format!(" ⋯ {count} lines ");
             let width = glyph.chars().count() as f32 * fonts::editor().char_w;
             let edge = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
-            let left = (edge + 4.0)
-                .min(code_left + metrics.viewport_w - width)
-                .max(code_left);
+            // It follows the end of the text. Pulling it back into the viewport put it on
+            // top of the code whenever the line ran past the right edge.
+            let left = (edge + 4.0).max(code_left);
             code = code.child(crate::ui::editor::fold::button(
                 UiRect::new(left, y, left + width, y + fonts::editor().line_h),
                 "Expand folded lines".into(),

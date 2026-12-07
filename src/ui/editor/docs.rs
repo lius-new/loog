@@ -40,6 +40,16 @@ pub(crate) fn render(
 ) -> Element {
     card::render(layout, left, top, height, interaction)
 }
+/// As `render`, with the scrollbar in the `PAD` the card leaves right of the text.
+pub(crate) fn render_beside(
+    layout: &Layout,
+    left: f32,
+    top: f32,
+    interaction: Option<&Interaction>,
+    height: f32,
+) -> Element {
+    card::render_with_gutter(layout, (left, top, height), PAD, interaction)
+}
 pub(crate) fn inset(card: UiRect) -> UiRect {
     UiRect::new(
         card.left + PAD,

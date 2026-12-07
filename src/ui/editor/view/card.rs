@@ -415,7 +415,11 @@ impl<'a> CardPlan<'a> {
         let (body, head_h) = (self.body, self.head_h);
         let (binding, documentation, separator) =
             (&self.binding, &self.documentation, self.separator);
-        let mut content = clip(body, 0.0, 0.0);
+        let mut content = clip(
+            UiRect::new(body.left, body.top, body.right + CARD_PAD, body.bottom),
+            0.0,
+            0.0,
+        );
         // The selectable text of the card, in reading order: the diagnostics, then the docs.
         let mut texts: Vec<Element> = Vec::new();
         let mut y = body.top;
@@ -444,7 +448,7 @@ impl<'a> CardPlan<'a> {
                 ));
                 y += separator;
             }
-            let documentation = crate::ui::editor::docs::render(
+            let documentation = crate::ui::editor::docs::render_beside(
                 layout,
                 body.left,
                 y,
@@ -455,7 +459,12 @@ impl<'a> CardPlan<'a> {
         }
         // Metadata uses its own text selection; the shared reader controls the
         // documentation selection, links and copy independently.
-        let mut layers = clip(body, 0.0, 0.0);
+        // The documentation scrollbar sits in the padding right of the body.
+        let mut layers = clip(
+            UiRect::new(body.left, body.top, body.right + CARD_PAD, body.bottom),
+            0.0,
+            0.0,
+        );
         match on_select {
             Some(on_select) => {
                 layers = layers.child(
