@@ -59,9 +59,20 @@ pub fn square_thumb(rect: UiRect) -> Element {
     thumb_with_radius(rect, 0.0)
 }
 
+/// A thumb that stays mounted while hidden, so it leaves in one repaint.
+pub fn thumb_shown(rect: UiRect, shown: bool) -> Element {
+    thumb_with_radius_shown(rect, 2.0, shown)
+}
+
 fn thumb_with_radius(rect: UiRect, radius: f32) -> Element {
+    thumb_with_radius_shown(rect, radius, true)
+}
+
+fn thumb_with_radius_shown(rect: UiRect, radius: f32, shown: bool) -> Element {
     Element::new(move |cx| {
-        let alpha = if cx.context.interaction_flags(&cx.id).pressed {
+        let alpha = if !shown {
+            0
+        } else if cx.context.interaction_flags(&cx.id).pressed {
             THUMB_PRESSED_ALPHA
         } else {
             THUMB_ALPHA

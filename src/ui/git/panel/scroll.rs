@@ -200,11 +200,14 @@ pub(crate) fn scroll_region(
         });
     let app = state.get();
     // Only the region under the pointer shows its bar, not every one in the drawer and panel.
-    if max_scroll > 0.0 && (app.ui.scroll_hover == Some(region) || region.drag(&app).0) {
-        viewport = viewport.child(git_vertical_scrollbar(
+    // The thumb stays mounted and only fades, so leaving the region repaints it in one step;
+    // mounting and unmounting it left stale blocks of it on screen.
+    if max_scroll > 0.0 {
+        let shown = app.ui.scroll_hover == Some(region) || region.drag(&app).0;
+        viewport = viewport.child(git_scrollbar(
             rect,
-            content_bottom,
-            scroll,
+            (content_bottom, scroll),
+            shown,
             state,
             region,
         ));
@@ -249,6 +252,16 @@ pub(crate) fn git_vertical_scrollbar(
     state: Binding,
     region: ScrollRegion,
 ) -> Element {
+    git_scrollbar(rect, (content_bottom, scroll), true, state, region)
+}
+
+fn git_scrollbar(
+    rect: UiRect,
+    (content_bottom, scroll): (f32, f32),
+    shown: bool,
+    state: Binding,
+    region: ScrollRegion,
+) -> Element {
     let content_h = (content_bottom - rect.top).max(1.0);
     let viewport_h = rect.height();
     let max_scroll = (content_bottom - rect.bottom).max(0.0);
@@ -274,14 +287,21 @@ pub(crate) fn git_vertical_scrollbar(
     let drag_start = state.clone();
     let drag_move = state.clone();
     let drag_end = state;
-    scrollbar::thumb(UiRect::new(
-        track.left + scrollbar::INSET,
-        thumb_top,
-        track.right - scrollbar::INSET,
-        thumb_top + thumb_h,
-    ))
+    scrollbar::thumb_shown(
+        UiRect::new(
+            track.left + scrollbar::INSET,
+            thumb_top,
+            track.right - scrollbar::INSET,
+            thumb_top + thumb_h,
+        ),
+        shown,
+    )
     .key(format!("{}-scrollbar-thumb", region.key()))
-    .event_policy(EventPolicy::INTERACTIVE)
+    .event_policy(if shown {
+        EventPolicy::INTERACTIVE
+    } else {
+        EventPolicy::NONE
+    })
     .on_pointer_down(move |_cx, pointer| {
         drag_start.update(move |app| {
             region.set_drag(app, true, pointer.point.y - thumb_top);
