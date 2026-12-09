@@ -136,10 +136,20 @@ fn request_close_tabs_in(app: &mut AppState, targets: Vec<(PaneId, ViewId)>) {
             continuation: CloseContinuation::CloseTabs,
         });
     } else {
-        for (pane, id) in existing {
-            app.workspace.close_item(pane, id);
-        }
+        close_tabs_keeping_focus(app, existing);
     }
+}
+
+/// Closes tabs and keeps the editor focused on whatever is shown next.
+///
+/// The shared surface can retain native focus across the switch, so the new
+/// view will not receive another focus event; a closing Markdown reader also
+/// reports focus lost on its way out.
+pub(crate) fn close_tabs_keeping_focus(app: &mut AppState, targets: Vec<(PaneId, ViewId)>) {
+    for (pane, id) in targets {
+        app.workspace.close_item(pane, id);
+    }
+    app.editor.focused = true;
 }
 
 pub fn cancel_close_request(state: &AppContext) {
@@ -176,9 +186,7 @@ pub(super) fn discard_close_request_in(app: &mut AppState) -> Option<CloseContin
         }
     }
     if request.continuation == CloseContinuation::CloseTabs {
-        for (pane, id) in request.targets {
-            app.workspace.close_item(pane, id);
-        }
+        close_tabs_keeping_focus(app, request.targets);
     }
     Some(request.continuation)
 }
@@ -490,6 +498,26 @@ mod tests {
             ),
             tabs(&app, &[first, second, third, fourth])
         );
+    }
+
+    #[test]
+    fn closing_a_tab_restores_editor_focus() {
+        let mut app = AppState::new();
+        let first = app
+            .workspace
+            .test_open_view(PathBuf::from("first.rs"), String::new());
+        let second = app
+            .workspace
+            .test_open_view(PathBuf::from("second.md"), String::new());
+        // A closing reader reports focus lost before the next view appears.
+        app.editor.focused = false;
+
+        let targets = tabs(&app, &[second]);
+        request_close_tabs_in(&mut app, targets);
+
+        assert!(app.workspace.view_meta(second).is_none());
+        assert!(app.workspace.view_meta(first).is_some());
+        assert!(app.editor.focused);
     }
 
     #[test]

@@ -364,9 +364,7 @@ fn settle_saved(
         return None;
     }
     if request.continuation == CloseContinuation::CloseTabs {
-        for (pane, view) in &request.targets {
-            app.workspace.close_item(*pane, *view);
-        }
+        super::workspace_commands::close_tabs_keeping_focus(app, request.targets.clone());
     }
     app.editor.close_request = None;
     Some(request.continuation)
