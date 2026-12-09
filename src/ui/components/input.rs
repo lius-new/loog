@@ -730,7 +730,11 @@ fn input_content(
     }
     root = root.child(clip(content, -scroll, 0.0).child(content_group));
     if snapshot.focused {
-        root = root.child(panel(caret_rect, VisualStyle::filled(style.caret)));
+        root = root.child(lgui::widgets::blinking_caret(
+            caret_rect,
+            VisualStyle::filled(style.caret),
+            lgui::widgets::caret_activity(caret_rect),
+        ));
     }
     root
 }
