@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::diff::{DiffHunk, DiffLine, UnifiedDiff};
+use super::diff_rows::{DiffRows, RowsBuilder, SplitRows, Stats};
 use super::{ChangeGroup, DiffContent, DiffRequest, DiffTarget, LineChange};
-use loog_editor_core::text::display_width;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +41,7 @@ pub struct DiffDocument {
     pub repository_root: PathBuf,
     pub path: PathBuf,
     pub target: DiffTarget,
-    pub rows: Vec<DiffRow>,
-    pub split_rows: Vec<SplitDiffRow>,
+    pub rows: DiffRows,
     pub binary: bool,
     /// The commit of a `DiffTarget::Commit` diff.
     pub revision: Option<String>,
@@ -95,6 +94,40 @@ pub struct ChangesLayout {
     pub starts: Arc<Vec<usize>>,
 }
 
+/// One file's diff turned into rows, ready to become a document. Built as soon as the file is
+/// read, so the line-by-line parse is never kept for many files at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedDiff {
+    rows: DiffRows,
+    stats: Stats,
+    binary: bool,
+    /// Whether single changes of it can be applied back as patches.
+    plain: bool,
+}
+
+/// The rows of the first file of `diff`.
+pub fn prepare<P>(diff: UnifiedDiff<P>) -> PreparedDiff {
+    let mut builder = RowsBuilder::new();
+    let (mut binary, mut encoded) = (false, false);
+    if let Some(file) = diff.files.into_iter().next() {
+        encoded = file.encoded;
+        binary = file.binary;
+        if let Some(change) = file.format_change {
+            builder.push(DiffRowKind::Hunk, &change, None, None);
+        }
+        for (hunk_index, hunk) in file.hunks.into_iter().enumerate() {
+            push_hunk_rows(&mut builder, hunk_index, hunk);
+        }
+    }
+    let (rows, stats) = builder.finish();
+    PreparedDiff {
+        rows,
+        stats,
+        binary,
+        plain: !binary && !encoded,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DiffMetrics {
     split_projection: super::split_layout::Projection,
@@ -111,91 +144,19 @@ struct DiffMetrics {
     split_marks: Arc<Vec<(usize, usize, LineChange)>>,
 }
 
-/// The runs of changed rows of a side-by-side diff, each with what the row changes.
-fn split_change_marks(split_rows: &[SplitDiffRow]) -> Vec<(usize, usize, LineChange)> {
-    let mut marks: Vec<(usize, usize, LineChange)> = Vec::new();
-    for (index, row) in split_rows.iter().enumerate() {
-        if !row.changed {
-            continue;
-        }
-        let change = match (row.old_text.is_some(), row.new_text.is_some()) {
-            (true, true) => LineChange::Modified,
-            (false, true) => LineChange::Added,
-            (true, false) => LineChange::Deleted,
-            (false, false) => continue,
-        };
-        match marks.last_mut() {
-            Some((first, lines, previous)) if *previous == change && *first + *lines == index => {
-                *lines += 1;
-            }
-            _ => marks.push((index, 1, change)),
-        }
-    }
-    marks
-}
-
 impl DiffMetrics {
-    fn new(rows: &[DiffRow], split_rows: &[SplitDiffRow]) -> Self {
-        let mut inline_marks: Vec<(usize, usize, LineChange)> = Vec::new();
-        let (mut longest_inline, mut longest_split) = (0, 0);
-        for (index, row) in rows.iter().enumerate() {
-            let width = display_width(&row.text);
-            longest_inline = longest_inline.max(width);
-            // Split reuses these same code strings; its hunk headings do not
-            // occupy either code column. Measure the text only once.
-            if row.kind != DiffRowKind::Hunk {
-                longest_split = longest_split.max(width);
-            }
-            let change = match row.kind {
-                DiffRowKind::Addition => LineChange::Added,
-                DiffRowKind::Deletion => LineChange::Deleted,
-                _ => continue,
-            };
-            match inline_marks.last_mut() {
-                Some((first, lines, previous))
-                    if *previous == change && *first + *lines == index =>
-                {
-                    *lines += 1;
-                }
-                _ => inline_marks.push((index, 1, change)),
-            }
-        }
+    /// What the rows learned while they were written, kept as the document's answers.
+    fn new(rows: &DiffRows, stats: Stats) -> Self {
         Self {
-            split_projection: super::split_layout::Projection::new(split_rows),
-            inline_marks: inline_marks.into(),
-            split_marks: split_change_marks(split_rows).into(),
-            additions: rows
-                .iter()
-                .filter(|row| row.kind == DiffRowKind::Addition)
-                .count(),
-            deletions: rows
-                .iter()
-                .filter(|row| row.kind == DiffRowKind::Deletion)
-                .count(),
-            longest_inline,
-            longest_split,
-            inline_starts: rows
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| {
-                    let changed = matches!(row.kind, DiffRowKind::Addition | DiffRowKind::Deletion);
-                    let previous = index > 0
-                        && matches!(
-                            rows[index - 1].kind,
-                            DiffRowKind::Addition | DiffRowKind::Deletion
-                        );
-                    (changed && !previous).then_some(index)
-                })
-                .collect::<Vec<_>>()
-                .into(),
-            split_starts: split_rows
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| {
-                    (row.changed && (index == 0 || !split_rows[index - 1].changed)).then_some(index)
-                })
-                .collect::<Vec<_>>()
-                .into(),
+            split_projection: super::split_layout::Projection::new(rows.clone(), stats.changes),
+            additions: stats.additions,
+            deletions: stats.deletions,
+            longest_inline: stats.longest_inline,
+            longest_split: stats.longest_split,
+            inline_starts: stats.inline_starts.into(),
+            split_starts: stats.split_starts.into(),
+            inline_marks: stats.inline_marks.into(),
+            split_marks: stats.split_marks.into(),
         }
     }
 }
@@ -209,6 +170,9 @@ impl DiffDocument {
         match content {
             DiffContent::Unified(diff) => {
                 Self::from_unified(request.repository_root, request.path, request.target, diff)
+            }
+            DiffContent::Prepared(prepared) => {
+                Self::from_prepared(request.repository_root, request.path, request.target, prepared)
             }
             DiffContent::Untracked(contents) => Self::added(
                 request.repository_root,
@@ -303,7 +267,7 @@ impl DiffDocument {
                 0
             } else {
                 let rows = if split {
-                    section.document.split_rows.len()
+                    section.document.split_rows().len()
                 } else {
                     section.document.rows.len()
                 };
@@ -343,46 +307,53 @@ impl DiffDocument {
         target: DiffTarget,
         diff: UnifiedDiff<P>,
     ) -> Self {
-        let mut rows = Vec::new();
-        let mut binary = false;
+        Self::from_prepared(repository_root, path, target, prepare(diff))
+    }
 
-        let mut encoded = false;
-        if let Some(file) = diff.files.into_iter().next() {
-            encoded = file.encoded;
-            if let Some(change) = file.format_change {
-                rows.push(DiffRow {
-                    old_line: None,
-                    new_line: None,
-                    text: change.into(),
-                    kind: DiffRowKind::Hunk,
-                });
-            }
-            binary = file.binary;
-            for (hunk_index, hunk) in file.hunks.into_iter().enumerate() {
-                push_hunk_rows(&mut rows, hunk_index, hunk);
-            }
-        }
-
-        let split_rows = build_split_rows(&rows);
-        let metrics = DiffMetrics::new(&rows, &split_rows);
+    fn from_prepared(
+        repository_root: PathBuf,
+        path: PathBuf,
+        target: DiffTarget,
+        prepared: PreparedDiff,
+    ) -> Self {
         // Only the index and worktree can take a single change back, and the
         // commit chooses blocks of the change against HEAD.
-        let blocks = if !binary
-            && !encoded
+        let stageable = prepared.plain
             && matches!(
                 target,
                 DiffTarget::HeadToIndex | DiffTarget::IndexToWorktree | DiffTarget::HeadToWorktree
-            ) {
-            change_blocks(&rows)
+            );
+        Self::assemble(
+            repository_root,
+            path,
+            target,
+            prepared.binary,
+            prepared.rows,
+            prepared.stats,
+            stageable,
+        )
+    }
+
+    fn assemble(
+        repository_root: PathBuf,
+        path: PathBuf,
+        target: DiffTarget,
+        binary: bool,
+        rows: DiffRows,
+        mut stats: Stats,
+        stageable: bool,
+    ) -> Self {
+        let blocks = if stageable {
+            std::mem::take(&mut stats.blocks)
         } else {
             Vec::new()
         };
+        let metrics = DiffMetrics::new(&rows, stats);
         Self {
             repository_root,
             path,
             target,
             rows,
-            split_rows,
             binary,
             revision: None,
             blocks,
@@ -390,6 +361,11 @@ impl DiffDocument {
             loading: None,
             metrics,
         }
+    }
+
+    /// The rows of the side-by-side view.
+    pub fn split_rows(&self) -> SplitRows<'_> {
+        self.rows.split()
     }
 
     /// The diff of `path` in commit `revision`.
@@ -417,31 +393,12 @@ impl DiffDocument {
         target: DiffTarget,
         contents: &str,
     ) -> Self {
-        let rows: Vec<DiffRow> = contents
-            .lines()
-            .enumerate()
-            .map(|(index, text)| DiffRow {
-                old_line: None,
-                new_line: Some(index + 1),
-                text: text.into(),
-                kind: DiffRowKind::Addition,
-            })
-            .collect();
-        let split_rows = build_split_rows(&rows);
-        let metrics = DiffMetrics::new(&rows, &split_rows);
-        Self {
-            repository_root,
-            path,
-            target,
-            rows,
-            split_rows,
-            binary: false,
-            revision: None,
-            blocks: Vec::new(),
-            sections: None,
-            loading: None,
-            metrics,
+        let mut builder = RowsBuilder::new();
+        for (index, text) in contents.lines().enumerate() {
+            builder.push(DiffRowKind::Addition, text, None, Some(index + 1));
         }
+        let (rows, stats) = builder.finish();
+        Self::assemble(repository_root, path, target, false, rows, stats, false)
     }
 
     /// The file this document compares: a provided resource for a repository in an
@@ -572,179 +529,196 @@ pub struct ChangeBlock {
     pub new_lines: usize,
 }
 
-/// The change blocks of `rows`, in the order `change_starts` lists them.
-fn change_blocks(rows: &[DiffRow]) -> Vec<ChangeBlock> {
-    let mut blocks = Vec::new();
-    let (mut last_old, mut last_new) = (0, 0);
-    let mut index = 0;
-    while index < rows.len() {
-        let row = &rows[index];
-        if !matches!(row.kind, DiffRowKind::Addition | DiffRowKind::Deletion) {
-            last_old = row.old_line.unwrap_or(last_old);
-            last_new = row.new_line.unwrap_or(last_new);
-            index += 1;
-            continue;
-        }
-        let mut block = ChangeBlock {
-            old_start: last_old,
-            old_lines: 0,
-            new_start: last_new,
-            new_lines: 0,
-        };
-        while let Some(row) = rows
-            .get(index)
-            .filter(|row| matches!(row.kind, DiffRowKind::Addition | DiffRowKind::Deletion))
-        {
-            if let Some(line) = row.old_line {
-                if block.old_lines == 0 {
-                    block.old_start = line;
-                }
-                block.old_lines += 1;
-                last_old = line;
-            }
-            if let Some(line) = row.new_line {
-                if block.new_lines == 0 {
-                    block.new_start = line;
-                }
-                block.new_lines += 1;
-                last_new = line;
-            }
-            index += 1;
-        }
-        blocks.push(block);
-    }
-    blocks
-}
-
 /// The abbreviated commit id shown in titles.
 pub fn short_oid(oid: &str) -> &str {
     &oid[..oid.len().min(8)]
 }
 
-fn build_split_rows(rows: &[DiffRow]) -> Vec<SplitDiffRow> {
-    let mut result = Vec::new();
-    let mut index = 0;
-    while index < rows.len() {
-        match rows[index].kind {
-            DiffRowKind::Context => {
-                let row = &rows[index];
-                result.push(SplitDiffRow {
-                    old_line: row.old_line,
-                    old_text: Some(row.text.clone()),
-                    new_line: row.new_line,
-                    new_text: Some(row.text.clone()),
-                    hunk: None,
-                    changed: false,
-                });
-                index += 1;
+/// The line numbers the next row of a hunk has on each side.
+struct Numbering {
+    old: usize,
+    new: usize,
+}
+
+/// Appends a hunk's `@@` header row (omitted for a first hunk that starts at the top) and starts
+/// numbering its lines.
+fn push_hunk_header(builder: &mut RowsBuilder, hunk_index: usize, hunk: &DiffHunk) -> Numbering {
+    if hunk_index > 0 || hunk.old_start > 1 || hunk.new_start > 1 {
+        let header = format!(
+            "@@ -{},{} +{},{} @@{}",
+            hunk.old_start,
+            hunk.old_lines,
+            hunk.new_start,
+            hunk.new_lines,
+            if hunk.header.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", hunk.header)
             }
-            DiffRowKind::Hunk => {
-                result.push(SplitDiffRow {
-                    old_line: None,
-                    old_text: None,
-                    new_line: None,
-                    new_text: None,
-                    hunk: Some(rows[index].text.to_string()),
-                    changed: false,
-                });
-                index += 1;
-            }
-            DiffRowKind::Addition | DiffRowKind::Deletion => {
-                let block_start = index;
-                while index < rows.len()
-                    && matches!(
-                        rows[index].kind,
-                        DiffRowKind::Addition | DiffRowKind::Deletion
-                    )
-                {
-                    index += 1;
-                }
-                let block = &rows[block_start..index];
-                let deletions = block
-                    .iter()
-                    .filter(|row| row.kind == DiffRowKind::Deletion)
-                    .collect::<Vec<_>>();
-                let additions = block
-                    .iter()
-                    .filter(|row| row.kind == DiffRowKind::Addition)
-                    .collect::<Vec<_>>();
-                for offset in 0..deletions.len().max(additions.len()) {
-                    let old = deletions.get(offset).copied();
-                    let new = additions.get(offset).copied();
-                    result.push(SplitDiffRow {
-                        old_line: old.and_then(|row| row.old_line),
-                        old_text: old.map(|row| row.text.clone()),
-                        new_line: new.and_then(|row| row.new_line),
-                        new_text: new.map(|row| row.text.clone()),
-                        hunk: None,
-                        changed: true,
-                    });
-                }
-            }
-        }
+        );
+        builder.push(DiffRowKind::Hunk, &header, None, None);
     }
-    result
+    Numbering {
+        old: hunk.old_start,
+        new: hunk.new_start,
+    }
+}
+
+/// Appends a row for `line`, numbered on each side.
+fn push_hunk_line(builder: &mut RowsBuilder, numbering: &mut Numbering, line: DiffLine) {
+    match line {
+        DiffLine::Context(text) => {
+            builder.push(
+                DiffRowKind::Context,
+                &text,
+                line_number(numbering.old),
+                line_number(numbering.new),
+            );
+            numbering.old += 1;
+            numbering.new += 1;
+        }
+        DiffLine::Addition(text) => {
+            builder.push(DiffRowKind::Addition, &text, None, line_number(numbering.new));
+            numbering.new += 1;
+        }
+        DiffLine::Deletion(text) => {
+            builder.push(DiffRowKind::Deletion, &text, line_number(numbering.old), None);
+            numbering.old += 1;
+        }
+        DiffLine::NoNewline => {}
+    }
 }
 
 /// Appends one hunk's rows: its `@@` header (omitted for a first hunk that
 /// starts at the top) and a row per line, numbered on each side.
-fn push_hunk_rows(rows: &mut Vec<DiffRow>, hunk_index: usize, hunk: DiffHunk) {
-    if hunk_index > 0 || hunk.old_start > 1 || hunk.new_start > 1 {
-        rows.push(DiffRow {
-            old_line: None,
-            new_line: None,
-            text: format!(
-                "@@ -{},{} +{},{} @@{}",
-                hunk.old_start,
-                hunk.old_lines,
-                hunk.new_start,
-                hunk.new_lines,
-                if hunk.header.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {}", hunk.header)
-                }
-            )
-            .into(),
-            kind: DiffRowKind::Hunk,
-        });
-    }
-    let mut old_line = hunk.old_start;
-    let mut new_line = hunk.new_start;
+fn push_hunk_rows(builder: &mut RowsBuilder, hunk_index: usize, hunk: DiffHunk) {
+    let mut numbering = push_hunk_header(builder, hunk_index, &hunk);
     for line in hunk.lines {
-        match line {
-            DiffLine::Context(text) => {
-                rows.push(DiffRow {
-                    old_line: line_number(old_line),
-                    new_line: line_number(new_line),
-                    text: text.into(),
-                    kind: DiffRowKind::Context,
-                });
-                old_line += 1;
-                new_line += 1;
+        push_hunk_line(builder, &mut numbering, line);
+    }
+}
+
+/// One file read from a streamed diff.
+pub struct StreamedFile {
+    pub old_path: Option<PathBuf>,
+    pub new_path: Option<PathBuf>,
+    pub diff: PreparedDiff,
+    /// Text that needs no object-aware reading: not binary, no byte-order mark, no bytes that
+    /// are not text.
+    pub plain: bool,
+}
+
+/// Turns a unified diff, as it arrives, into one `StreamedFile` per file. Only the file being
+/// read has its rows in progress; the lines themselves are never kept.
+pub struct DiffStreamReader {
+    parser: super::diff::DiffParser<PathBuf>,
+    open: Option<OpenFile>,
+    files: Vec<StreamedFile>,
+}
+
+struct OpenFile {
+    builder: RowsBuilder,
+    old_path: Option<PathBuf>,
+    new_path: Option<PathBuf>,
+    binary: bool,
+    unusual: bool,
+    hunks: usize,
+    numbering: Option<Numbering>,
+}
+
+impl DiffStreamReader {
+    pub fn new() -> Self {
+        Self {
+            parser: super::diff::DiffParser::new(),
+            open: None,
+            files: Vec::new(),
+        }
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) -> super::GitResult<()> {
+        let Self {
+            parser,
+            open,
+            files,
+        } = self;
+        parser.feed(bytes, &mut |event| apply(open, files, event))
+    }
+
+    pub fn finish(mut self) -> super::GitResult<Vec<StreamedFile>> {
+        let Self {
+            parser,
+            open,
+            files,
+        } = &mut self;
+        parser.finish(&mut |event| apply(open, files, event))?;
+        close(open, files);
+        Ok(self.files)
+    }
+}
+
+fn close(open: &mut Option<OpenFile>, files: &mut Vec<StreamedFile>) {
+    let Some(file) = open.take() else {
+        return;
+    };
+    let (rows, stats) = file.builder.finish();
+    files.push(StreamedFile {
+        old_path: file.old_path,
+        new_path: file.new_path,
+        plain: !file.binary && !file.unusual,
+        diff: PreparedDiff {
+            rows,
+            stats,
+            binary: file.binary,
+            plain: !file.binary,
+        },
+    });
+}
+
+fn apply(
+    open: &mut Option<OpenFile>,
+    files: &mut Vec<StreamedFile>,
+    event: super::diff::DiffEvent<PathBuf>,
+) {
+    use super::diff::DiffEvent;
+    if matches!(event, DiffEvent::File) {
+        close(open, files);
+        *open = Some(OpenFile {
+            builder: RowsBuilder::new(),
+            old_path: None,
+            new_path: None,
+            binary: false,
+            unusual: false,
+            hunks: 0,
+            numbering: None,
+        });
+        return;
+    }
+    let Some(file) = open else {
+        return;
+    };
+    match event {
+        DiffEvent::File => {}
+        DiffEvent::OldPath(path) => file.old_path = path,
+        DiffEvent::NewPath(path) => file.new_path = path,
+        DiffEvent::Binary => file.binary = true,
+        DiffEvent::Hunk(hunk) => {
+            file.numbering = Some(push_hunk_header(&mut file.builder, file.hunks, &hunk));
+            file.hunks += 1;
+        }
+        DiffEvent::Line(line) => {
+            if let DiffLine::Context(text) | DiffLine::Addition(text) | DiffLine::Deletion(text) =
+                &line
+                && (text.contains('\u{feff}') || text.contains('\u{fffd}'))
+            {
+                file.unusual = true;
             }
-            DiffLine::Addition(text) => {
-                rows.push(DiffRow {
-                    old_line: None,
-                    new_line: line_number(new_line),
-                    text: text.into(),
-                    kind: DiffRowKind::Addition,
-                });
-                new_line += 1;
+            if let Some(numbering) = &mut file.numbering {
+                push_hunk_line(&mut file.builder, numbering, line);
             }
-            DiffLine::Deletion(text) => {
-                rows.push(DiffRow {
-                    old_line: line_number(old_line),
-                    new_line: None,
-                    text: text.into(),
-                    kind: DiffRowKind::Deletion,
-                });
-                old_line += 1;
-            }
-            DiffLine::NoNewline => {}
         }
     }
 }
+
 
 fn line_number(value: usize) -> Option<usize> {
     (value > 0).then_some(value)
@@ -827,16 +801,12 @@ mod tests {
         );
         // Every mark covers rows that change, and together they cover all of them.
         for &(first, lines, _) in marks {
-            assert!(
-                document.split_rows[first..first + lines]
-                    .iter()
-                    .all(|row| row.changed)
-            );
+            assert!((first..first + lines).all(|row| document.split_rows().get(row).unwrap().changed));
         }
         let marked: usize = marks.iter().map(|mark| mark.1).sum();
         assert_eq!(
             marked,
-            document.split_rows.iter().filter(|row| row.changed).count()
+            document.split_rows().iter().filter(|row| row.changed).count()
         );
         // A file that is only added is one run of added rows.
         let added = DiffDocument::added(
@@ -862,8 +832,8 @@ mod tests {
         );
         assert_eq!(document.longest_line(false), 13);
         assert_eq!(document.longest_line(true), 13);
-        assert_eq!(document.rows[0].text.as_ref(), "\t\t<div>");
-        assert_eq!(document.split_rows[0].new_text.as_deref(), Some("a\t中\tb"));
+        assert_eq!(document.rows.get(0).unwrap().text.as_ref(), "\t\t<div>");
+        assert_eq!(document.split_rows().get(0).unwrap().new_text.as_deref(), Some("a\t中\tb"));
 
         let added = DiffDocument::added(
             "repo".into(),
@@ -873,7 +843,7 @@ mod tests {
         );
         assert_eq!(added.longest_line(false), 9);
         assert_eq!(added.longest_line(true), 9);
-        assert_eq!(added.rows[0].text.as_ref(), "a\t中\tb");
+        assert_eq!(added.rows.get(0).unwrap().text.as_ref(), "a\t中\tb");
     }
 
     #[test]
@@ -900,19 +870,58 @@ mod tests {
         );
 
         assert_eq!(document.rows.len(), 4);
-        assert_eq!(document.rows[0].old_line, Some(1));
-        assert_eq!(document.rows[0].new_line, Some(1));
-        assert_eq!(document.rows[1].kind, DiffRowKind::Deletion);
-        assert_eq!(document.rows[1].new_line, None);
-        assert_eq!(document.rows[2].kind, DiffRowKind::Addition);
-        assert_eq!(document.rows[2].new_line, Some(2));
-        assert_eq!(document.split_rows.len(), 3);
-        assert_eq!(document.split_rows[1].old_text.as_deref(), Some("old"));
-        assert_eq!(document.split_rows[1].new_text.as_deref(), Some("new"));
-        assert_eq!(document.split_rows[2].old_text, None);
-        assert_eq!(document.split_rows[2].new_text.as_deref(), Some("more"));
+        assert_eq!(document.rows.get(0).unwrap().old_line, Some(1));
+        assert_eq!(document.rows.get(0).unwrap().new_line, Some(1));
+        assert_eq!(document.rows.get(1).unwrap().kind, DiffRowKind::Deletion);
+        assert_eq!(document.rows.get(1).unwrap().new_line, None);
+        assert_eq!(document.rows.get(2).unwrap().kind, DiffRowKind::Addition);
+        assert_eq!(document.rows.get(2).unwrap().new_line, Some(2));
+        assert_eq!(document.split_rows().len(), 3);
+        assert_eq!(document.split_rows().get(1).unwrap().old_text.as_deref(), Some("old"));
+        assert_eq!(document.split_rows().get(1).unwrap().new_text.as_deref(), Some("new"));
+        assert_eq!(document.split_rows().get(2).unwrap().old_text, None);
+        assert_eq!(document.split_rows().get(2).unwrap().new_text.as_deref(), Some("more"));
         assert_eq!(document.change_starts(false).as_slice(), &[1]);
         assert_eq!(document.change_starts(true).as_slice(), &[1]);
         assert_eq!(document.title(), "a.txt (Working Tree)");
+    }
+}
+
+#[cfg(test)]
+mod streaming_tests {
+    use super::*;
+    use crate::features::git::diff::parse_unified;
+
+    const PATCH: &str = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,4 @@ fn\n same\r\n-old\n+new\n+中文\n\\ No newline at end of file\n@@ -20,1 +21,1 @@\n-x\n+y\ndiff --git a/b.bin b/b.bin\nBinary files a/b.bin and b/b.bin differ\ndiff --git a/c.txt b/c.txt\nnew file mode 100644\n--- /dev/null\n+++ b/c.txt\n@@ -0,0 +1,2 @@\n+\u{feff}one\n+two";
+
+    fn streamed(chunk: usize) -> Vec<StreamedFile> {
+        let mut reader = DiffStreamReader::new();
+        for piece in PATCH.as_bytes().chunks(chunk) {
+            reader.feed(piece).unwrap();
+        }
+        reader.finish().unwrap()
+    }
+
+    #[test]
+    fn a_streamed_diff_is_the_same_whatever_the_chunks() {
+        let whole = parse_unified(PATCH).unwrap();
+        for chunk in [1, 2, 3, 7, 64, PATCH.len()] {
+            let files = streamed(chunk);
+            assert_eq!(files.len(), whole.files.len(), "chunk {chunk}");
+            for (streamed, parsed) in files.into_iter().zip(whole.files.clone()) {
+                assert_eq!(streamed.old_path, parsed.old_path);
+                assert_eq!(streamed.new_path, parsed.new_path);
+                let expected = prepare(UnifiedDiff {
+                    files: vec![parsed],
+                });
+                assert_eq!(streamed.diff, expected, "chunk {chunk}");
+            }
+        }
+    }
+
+    #[test]
+    fn binary_files_and_byte_order_marks_are_not_plain() {
+        let plain: Vec<bool> = streamed(16).iter().map(|file| file.plain).collect();
+        assert_eq!(plain, [true, false, false]);
     }
 }

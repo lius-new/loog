@@ -323,7 +323,7 @@ fn scroll_limits(app: &AppState, pane: PaneId, body: UiRect) -> (f32, f32) {
     let rows = layout.map_or_else(
         || {
             if split {
-                document.split_rows.len()
+                document.split_rows().len()
             } else {
                 document.rows.len()
             }
@@ -444,7 +444,7 @@ pub(crate) fn drag_scrollbars(app: &mut AppState, rect: UiRect, x: f32, y: f32) 
             )
             .row_count
     } else if split {
-        document.split_rows.len()
+        document.split_rows().len()
     } else {
         document.rows.len()
     };

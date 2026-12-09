@@ -32,7 +32,7 @@ pub(super) fn toolbar_button(rect: UiRect, label: &'static str, active: bool) ->
 
 pub(crate) fn render_inline(
     rect: UiRect,
-    rows: &[DiffRow],
+    rows: &crate::features::git::diff_rows::DiffRows,
     scroll_x: f32,
     scroll_y: f32,
 ) -> Element {
@@ -42,7 +42,9 @@ pub(crate) fn render_inline(
     let end = (((scroll_y + rect.height()) / row_h()).ceil() as usize + 1).min(rows.len());
     let mut body = clip(rect, 0.0, 0.0);
 
-    for (index, row) in rows.iter().enumerate().take(end).skip(start) {
+    // Only the rows on screen are read from the diff.
+    let start = start.min(end);
+    for (index, row) in (start..).zip(rows.range(start..end)) {
         let top = rect.top + index as f32 * row_h() - scroll_y;
         let row_rect = UiRect::new(rect.left, top, rect.right, top + row_h());
         let (background, foreground, marker) = match row.kind {

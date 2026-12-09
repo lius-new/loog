@@ -1,5 +1,6 @@
 //! Compact side-by-side rows and their mapping to the shared diff scroll range.
-use super::diff_document::{ChangesLayout, DiffDocument, SplitDiffRow};
+use super::diff_document::{ChangesLayout, DiffDocument};
+use super::diff_rows::DiffRows;
 use super::diff_selection::DiffSide;
 use std::ops::Range;
 
@@ -10,53 +11,77 @@ pub fn side_index(side: DiffSide) -> usize {
     }
 }
 
+fn side_of(index: usize) -> DiffSide {
+    if index == 0 {
+        DiffSide::Old
+    } else {
+        DiffSide::New
+    }
+}
+
+/// Maps the shared side-by-side rows of one document onto what each side scrolls through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
-    rows: [Vec<usize>; 2],
-    prefix: [Vec<usize>; 2],
+    rows: DiffRows,
     pub changes: Vec<Range<usize>>,
 }
 
 impl Projection {
-    pub fn new(rows: &[SplitDiffRow]) -> Self {
-        let mut out = Self {
-            rows: Default::default(),
-            prefix: [vec![0], vec![0]],
-            changes: Vec::new(),
-        };
-        for (index, row) in rows.iter().enumerate() {
-            for (side, present) in [row.old_text.is_some(), row.new_text.is_some()]
-                .into_iter()
-                .enumerate()
-            {
-                if present || row.hunk.is_some() {
-                    out.rows[side].push(index);
-                }
-                out.prefix[side].push(out.rows[side].len());
-            }
-            if row.changed {
-                if let Some(last) = out.changes.last_mut().filter(|last| last.end == index) {
-                    last.end += 1;
-                } else {
-                    out.changes.push(index..index + 1);
-                }
-            }
-        }
-        out
+    pub(super) fn new(rows: DiffRows, changes: Vec<Range<usize>>) -> Self {
+        Self { rows, changes }
     }
 
-    pub fn rows(&self, side: DiffSide) -> &[usize] {
-        &self.rows[side_index(side)]
+    /// The shared rows that have text on `side`, in order.
+    pub fn rows(&self, side: DiffSide) -> SideRows<'_> {
+        SideRows {
+            rows: &self.rows,
+            side: side_index(side),
+        }
     }
 
     /// Fractional shared rows map continuously, including a side's empty ranges.
     pub fn position(&self, side: DiffSide, row: f32) -> f32 {
-        let prefix = &self.prefix[side_index(side)];
-        let end = prefix.len() - 1;
-        let row = row.clamp(0.0, end as f32);
-        let index = (row.floor() as usize).min(end);
-        let next = (index + 1).min(end);
-        prefix[index] as f32 + (prefix[next] - prefix[index]) as f32 * row.fract()
+        self.rows.position(side_index(side), row)
+    }
+}
+
+/// The compact rows of one side: its shared rows with text, as a sequence that is not stored.
+#[derive(Clone, Copy)]
+pub struct SideRows<'a> {
+    rows: &'a DiffRows,
+    side: usize,
+}
+
+impl SideRows<'_> {
+    pub fn len(&self) -> usize {
+        self.rows.side_len(self.side)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The shared row of the `compact`th row of the side.
+    pub fn get(&self, compact: usize) -> Option<usize> {
+        self.rows.shared_row(self.side, compact)
+    }
+
+    pub fn first(&self) -> Option<usize> {
+        self.get(0)
+    }
+
+    pub fn last(&self) -> Option<usize> {
+        self.len().checked_sub(1).and_then(|last| self.get(last))
+    }
+
+    /// `(compact, shared)` for the compact rows in `range`.
+    pub fn range(&self, range: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let end = range.end.min(self.len());
+        (range.start..end).filter_map(|compact| Some((compact, self.get(compact)?)))
+    }
+
+    pub fn to_vec(&self) -> Vec<usize> {
+        self.range(0..self.len()).map(|(_, shared)| shared).collect()
     }
 }
 
@@ -95,10 +120,10 @@ impl<'a> Layout<'a> {
                     body[side]
                         + if closed {
                             0
-                        } else if doc.split_rows.is_empty() {
+                        } else if doc.split_rows().is_empty() {
                             1
                         } else {
-                            doc.split_projection().rows[side].len()
+                            doc.split_projection().rows(side_of(side)).len()
                         }
                 });
                 out.sections.push(Section {
@@ -116,8 +141,8 @@ impl<'a> Layout<'a> {
             }
             out.shared_rows = overview.row_count;
         } else {
-            let rows = std::array::from_fn(|side| document.split_projection().rows[side].len());
-            out.shared_rows = document.split_rows.len();
+            let rows = std::array::from_fn(|side| document.split_projection().rows(side_of(side)).len());
+            out.shared_rows = document.split_rows().len();
             out.rows = rows;
             out.sections.push(Section {
                 index: 0,
@@ -147,7 +172,7 @@ impl<'a> Layout<'a> {
         }
         let local = shared - item.shared_body as f32;
         item.body[index] as f32
-            + if item.document.split_rows.is_empty() {
+            + if item.document.split_rows().is_empty() {
                 local.min(1.0)
             } else {
                 item.document.split_projection().position(side, local)
@@ -173,16 +198,16 @@ impl<'a> Layout<'a> {
                 continue;
             }
             let rows = item.document.split_projection().rows(side);
-            let Some(&first) = rows.first() else {
+            let Some(first) = rows.first() else {
                 continue;
             };
             if row < item.body[index] {
                 return Some((item.index, first, false));
             }
             if row < item.end[index] {
-                return Some((item.index, rows[row - item.body[index]], true));
+                return Some((item.index, rows.get(row - item.body[index])?, true));
             }
-            last = Some((item.index, *rows.last().unwrap(), false));
+            last = Some((item.index, rows.last()?, false));
         }
         last
     }
@@ -201,8 +226,8 @@ mod tests {
     #[test]
     fn compact_rows_keep_the_original_selection_indices() {
         let doc = document();
-        assert_eq!(doc.split_projection().rows(DiffSide::Old), [0, 1, 4]);
-        assert_eq!(doc.split_projection().rows(DiffSide::New), [0, 1, 2, 3, 4]);
+        assert_eq!(doc.split_projection().rows(DiffSide::Old).to_vec(), [0, 1, 4]);
+        assert_eq!(doc.split_projection().rows(DiffSide::New).to_vec(), [0, 1, 2, 3, 4]);
         let layout = Layout::new(&doc, None);
         assert_eq!(layout.locate(DiffSide::Old, 2), Some((0, 4, true)));
         assert_eq!(layout.locate(DiffSide::New, 3), Some((0, 3, true)));

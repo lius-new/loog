@@ -108,7 +108,7 @@ pub fn point_at(
     let column = match (clamp, text) {
         (_, None) | (Clamp::Before, _) => 0,
         (Clamp::After, Some(text)) => text.chars().count(),
-        (Clamp::Inside, Some(text)) => fallback_hit_column(text, x - geometry.text_origin(side)),
+        (Clamp::Inside, Some(text)) => fallback_hit_column(&text, x - geometry.text_origin(side)),
     };
     let point = DiffPoint {
         section,
@@ -158,8 +158,8 @@ pub fn layer(
         };
         let top = body.top + row as f32 * height - geometry.scroll_y;
         let char_w = fonts::editor().char_w;
-        let left = (origin + display_columns(text, range.start) as f32 * char_w).max(area_left);
-        let right = (origin + display_columns(text, range.end) as f32 * char_w).min(area_right);
+        let left = (origin + display_columns(&text, range.start) as f32 * char_w).max(area_left);
+        let right = (origin + display_columns(&text, range.end) as f32 * char_w).min(area_right);
         if right > left {
             out = out.child(panel(
                 UiRect::new(left, top, right, top + height),
@@ -232,7 +232,7 @@ fn split_point_at(
                 0
             }
         } else {
-            fallback_hit_column(value, x - geometry.text_origin(side))
+            fallback_hit_column(&value, x - geometry.text_origin(side))
         }
     });
     let (left, right) = geometry.code_area(side);
@@ -329,7 +329,7 @@ fn split_file_layer(
         let rows = item.document.split_projection().rows(side);
         let from = first.saturating_sub(item.body[index]);
         let to = (last + 1).saturating_sub(item.body[index]).min(rows.len());
-        for (compact, &shared) in rows.iter().enumerate().take(to).skip(from) {
+        for (compact, shared) in rows.range(from..to) {
             let Some(range) = selection.span(selection_document, true, section, shared) else {
                 continue;
             };
@@ -338,10 +338,10 @@ fn split_file_layer(
             };
             let top = code.top + (item.body[index] as f32 + compact as f32 - offset) * height;
             let left = (origin
-                + display_columns(value, range.start) as f32 * fonts::editor().char_w)
+                + display_columns(&value, range.start) as f32 * fonts::editor().char_w)
                 .max(code.left);
             let right = (origin
-                + display_columns(value, range.end) as f32 * fonts::editor().char_w)
+                + display_columns(&value, range.end) as f32 * fonts::editor().char_w)
                 .min(code.right);
             if right > left {
                 out = out.child(panel(

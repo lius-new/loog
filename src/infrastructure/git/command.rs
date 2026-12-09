@@ -25,6 +25,9 @@ impl CancellationToken {
     }
 }
 
+/// How much of a streamed output is handed over at once.
+const STREAM_CHUNK: usize = 64 * 1024;
+
 /// Generous enough for `status` or `blame` in a large repository.
 const READ_ONLY_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -203,6 +206,97 @@ impl GitCommandRunner {
         Ok(GitOutput {
             code: status.code(),
             stdout,
+            stderr,
+        })
+    }
+
+    /// Runs `command`, handing its standard output to `on_stdout` as it arrives instead of
+    /// collecting it; the returned output has an empty `stdout`. Once `on_stdout` fails the rest
+    /// is discarded and the failure returned. A repository in a provider environment returns its
+    /// whole output at once, which is then handed over in pieces.
+    pub fn run_streaming(
+        &self,
+        command: GitCommand,
+        cancellation: &CancellationToken,
+        on_stdout: &mut dyn FnMut(&[u8]) -> GitResult<()>,
+    ) -> GitResult<GitOutput> {
+        if cancellation.is_cancelled() {
+            return Err(GitError::new(
+                GitErrorKind::Cancelled,
+                "Git operation was cancelled.",
+            ));
+        }
+        if let Some(path) = command.cwd.as_ref().and_then(ResourceRef::local_path)
+            && let Some(target) = super::remote::locate(path)
+        {
+            let mut output = super::remote::run(&target?, &command, cancellation)?;
+            for piece in std::mem::take(&mut output.stdout).chunks(STREAM_CHUNK) {
+                on_stdout(piece)?;
+            }
+            return Ok(output);
+        }
+        let mut process = self.build_process(&command)?;
+        let mut child = process.spawn().map_err(|error| {
+            GitError::new(
+                GitErrorKind::RuntimeUnavailable,
+                format!("Could not start Git: {error}"),
+            )
+        })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&command.stdin)?;
+        }
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (status, stderr, consumed) = thread::scope(|scope| {
+            let stderr_reader = scope.spawn(move || read_all(stderr));
+            let waiter = scope.spawn(|| wait_for_exit(&mut child, &command, cancellation));
+            let mut failure = None;
+            let mut read_error = None;
+            if let Some(mut stdout) = stdout {
+                let mut buffer = vec![0; STREAM_CHUNK];
+                loop {
+                    match stdout.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            if failure.is_none()
+                                && let Err(error) = on_stdout(&buffer[..count])
+                            {
+                                failure = Some(error);
+                            }
+                        }
+                        Err(error) => {
+                            read_error = Some(error);
+                            break;
+                        }
+                    }
+                }
+            }
+            let status = waiter
+                .join()
+                .unwrap_or_else(|_| Err(GitError::new(GitErrorKind::Io, "Git wait failed.")));
+            let stderr = stderr_reader.join().unwrap_or_else(|_| {
+                Err(GitError::new(GitErrorKind::Io, "Git stderr reader failed."))
+            });
+            let consumed = match (failure, read_error) {
+                (Some(error), _) => Err(error),
+                (None, Some(error)) => Err(error.into()),
+                (None, None) => Ok(()),
+            };
+            (status, stderr, consumed)
+        });
+        let status = status?;
+        let stderr = stderr?;
+        if !status.success()
+            && !status
+                .code()
+                .is_some_and(|code| command.accepted_exit_codes.contains(&code))
+        {
+            return Err(GitError::from_stderr(&stderr, status.code()));
+        }
+        consumed?;
+        Ok(GitOutput {
+            code: status.code(),
+            stdout: Vec::new(),
             stderr,
         })
     }

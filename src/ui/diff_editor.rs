@@ -11,7 +11,7 @@ use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
 use crate::domain::pane_layout::PaneId;
 use crate::features::git::DiffTarget;
 use crate::features::git::actions::BlockAction;
-use crate::features::git::diff_document::{ChangesLayout, DiffDocument, DiffRow, DiffRowKind};
+use crate::features::git::diff_document::{ChangesLayout, DiffDocument, DiffRowKind};
 use crate::ui::chrome::diff_binding::{Binding, Command};
 use crate::ui::diff_selection::Geometry;
 use crate::ui::diff_split::Interaction as SplitInteraction;
@@ -188,7 +188,7 @@ fn visible_rows(document: &DiffDocument, overview: Option<&ChangesLayout>, split
     if let Some(overview) = overview {
         overview.row_count
     } else if split {
-        document.split_rows.len()
+        document.split_rows().len()
     } else {
         document.rows.len()
     }

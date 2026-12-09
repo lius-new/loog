@@ -68,10 +68,10 @@ pub(crate) fn hunk_at(document: &DiffDocument, line: usize) -> Option<(ChangeBlo
         .zip(starts.iter())
         .find(|(block, _)| block_lines(block).contains(&line))
         .map(|(block, &start)| {
-            let rows = document.rows[start..]
-                .iter()
+            let rows = document
+                .rows
+                .iter_from(start)
                 .take_while(|row| matches!(row.kind, DiffRowKind::Addition | DiffRowKind::Deletion))
-                .cloned()
                 .collect();
             (*block, rows)
         })

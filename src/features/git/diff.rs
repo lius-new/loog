@@ -40,44 +40,149 @@ pub fn parse_unified(input: &str) -> GitResult<UnifiedDiff> {
     parse_unified_with(input, |value| Ok(super::parser::bytes_to_path(value)))
 }
 
-fn parse_unified_with<P: Default>(
-    input: &str,
-    mut path: impl FnMut(&[u8]) -> GitResult<P>,
-) -> GitResult<UnifiedDiff<P>> {
-    let mut result = UnifiedDiff::default();
-    let mut file = None::<FileDiff<P>>;
-    let mut hunk = None::<DiffHunk>;
-    for line in input.lines() {
-        if line.starts_with("diff --git ") {
-            finish_hunk(&mut file, &mut hunk);
-            if let Some(previous) = file.take() {
-                result.files.push(previous);
+/// What one line of a unified diff means, in the order the lines come.
+pub enum DiffEvent<P> {
+    /// A new file starts; the events up to the next `File` describe it.
+    File,
+    OldPath(Option<P>),
+    NewPath(Option<P>),
+    Binary,
+    /// A hunk header; its `lines` are empty and follow as `Line` events.
+    Hunk(DiffHunk),
+    Line(DiffLine),
+}
+
+/// Reads a unified diff a line at a time, so a file never has to be held whole.
+pub struct DiffParser<P> {
+    path: Box<dyn FnMut(&[u8]) -> GitResult<P>>,
+    in_file: bool,
+    in_hunk: bool,
+    /// The bytes of a line that has not ended yet.
+    carry: Vec<u8>,
+    /// Whether some line was not valid UTF-8 and was read with replacement characters.
+    pub lossy: bool,
+}
+
+impl DiffParser<PathBuf> {
+    pub fn new() -> Self {
+        Self::with_path(|value| Ok(super::parser::bytes_to_path(value)))
+    }
+}
+
+impl<P> DiffParser<P> {
+    pub fn with_path(path: impl FnMut(&[u8]) -> GitResult<P> + 'static) -> Self {
+        Self {
+            path: Box::new(path),
+            in_file: false,
+            in_hunk: false,
+            carry: Vec::new(),
+            lossy: false,
+        }
+    }
+
+    /// Reads `bytes`, which may end in the middle of a line.
+    pub fn feed(&mut self, bytes: &[u8], emit: &mut dyn FnMut(DiffEvent<P>)) -> GitResult<()> {
+        let mut rest = bytes;
+        while let Some(end) = rest.iter().position(|&byte| byte == b'\n') {
+            let (line, tail) = rest.split_at(end);
+            rest = &tail[1..];
+            if self.carry.is_empty() {
+                self.bytes_line(line, emit)?;
+            } else {
+                self.carry.extend_from_slice(line);
+                let whole = std::mem::take(&mut self.carry);
+                self.bytes_line(&whole, emit)?;
             }
-            file = Some(FileDiff::default());
+        }
+        self.carry.extend_from_slice(rest);
+        Ok(())
+    }
+
+    /// The end of the input.
+    pub fn finish(&mut self, emit: &mut dyn FnMut(DiffEvent<P>)) -> GitResult<()> {
+        if !self.carry.is_empty() {
+            let whole = std::mem::take(&mut self.carry);
+            self.bytes_line(&whole, emit)?;
+        }
+        Ok(())
+    }
+
+    fn bytes_line(&mut self, line: &[u8], emit: &mut dyn FnMut(DiffEvent<P>)) -> GitResult<()> {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        match std::str::from_utf8(line) {
+            Ok(line) => self.line(line, emit),
+            Err(_) => {
+                self.lossy = true;
+                self.line(&String::from_utf8_lossy(line), emit)
+            }
+        }
+    }
+
+    fn line(&mut self, line: &str, emit: &mut dyn FnMut(DiffEvent<P>)) -> GitResult<()> {
+        if line.starts_with("diff --git ") {
+            self.in_hunk = false;
+            self.in_file = true;
+            emit(DiffEvent::File);
         } else if let Some(name) = line.strip_prefix("--- ") {
-            file.get_or_insert_with(FileDiff::default).old_path = parse_diff_path(name, &mut path)?;
+            let value = parse_diff_path(name, &mut self.path)?;
+            self.ensure_file(emit);
+            emit(DiffEvent::OldPath(value));
         } else if let Some(name) = line.strip_prefix("+++ ") {
-            file.get_or_insert_with(FileDiff::default).new_path = parse_diff_path(name, &mut path)?;
+            let value = parse_diff_path(name, &mut self.path)?;
+            self.ensure_file(emit);
+            emit(DiffEvent::NewPath(value));
         } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
-            file.get_or_insert_with(FileDiff::default).binary = true;
+            self.ensure_file(emit);
+            emit(DiffEvent::Binary);
         } else if line.starts_with("@@ ") {
-            finish_hunk(&mut file, &mut hunk);
-            hunk = Some(parse_hunk_header(line)?);
-        } else if let Some(current) = hunk.as_mut() {
-            let parsed = match line.as_bytes().first() {
+            let hunk = parse_hunk_header(line)?;
+            self.ensure_file(emit);
+            self.in_hunk = true;
+            emit(DiffEvent::Hunk(hunk));
+        } else if self.in_hunk {
+            emit(DiffEvent::Line(match line.as_bytes().first() {
                 Some(b'+') => DiffLine::Addition(line[1..].to_owned()),
                 Some(b'-') => DiffLine::Deletion(line[1..].to_owned()),
                 Some(b' ') => DiffLine::Context(line[1..].to_owned()),
                 Some(b'\\') => DiffLine::NoNewline,
                 _ => DiffLine::Context(line.to_owned()),
-            };
-            current.lines.push(parsed);
+            }));
+        }
+        Ok(())
+    }
+
+    fn ensure_file(&mut self, emit: &mut dyn FnMut(DiffEvent<P>)) {
+        if !self.in_file {
+            self.in_file = true;
+            emit(DiffEvent::File);
         }
     }
-    finish_hunk(&mut file, &mut hunk);
-    if let Some(file) = file {
-        result.files.push(file);
-    }
+}
+
+fn parse_unified_with<P: Default + 'static>(
+    input: &str,
+    path: impl FnMut(&[u8]) -> GitResult<P> + 'static,
+) -> GitResult<UnifiedDiff<P>> {
+    let mut result = UnifiedDiff::<P>::default();
+    let mut parser = DiffParser::with_path(path);
+    let mut collect = |event: DiffEvent<P>| match event {
+        DiffEvent::File => result.files.push(FileDiff::default()),
+        DiffEvent::OldPath(value) => result.files.last_mut().unwrap().old_path = value,
+        DiffEvent::NewPath(value) => result.files.last_mut().unwrap().new_path = value,
+        DiffEvent::Binary => result.files.last_mut().unwrap().binary = true,
+        DiffEvent::Hunk(hunk) => result.files.last_mut().unwrap().hunks.push(hunk),
+        DiffEvent::Line(line) => result
+            .files
+            .last_mut()
+            .unwrap()
+            .hunks
+            .last_mut()
+            .unwrap()
+            .lines
+            .push(line),
+    };
+    parser.feed(input.as_bytes(), &mut collect)?;
+    parser.finish(&mut collect)?;
     Ok(result)
 }
 
@@ -138,12 +243,6 @@ pub fn split_raw_diff(input: &str) -> GitResult<RawFileDiff> {
         }
     }
     Ok(result)
-}
-
-fn finish_hunk<P: Default>(file: &mut Option<FileDiff<P>>, hunk: &mut Option<DiffHunk>) {
-    if let Some(hunk) = hunk.take() {
-        file.get_or_insert_with(FileDiff::default).hunks.push(hunk);
-    }
 }
 
 fn parse_diff_path<P>(

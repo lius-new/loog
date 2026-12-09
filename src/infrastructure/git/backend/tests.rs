@@ -960,7 +960,6 @@ fn commit_changes_list_every_file_of_the_commit() {
 #[test]
 fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
     use crate::features::git::PollTarget;
-    use crate::features::git::diff::DiffLine;
     use crate::infrastructure::git::{GitService, PollControl};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let Some((root, backend)) = repository() else {
@@ -993,19 +992,19 @@ fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
     let phase = AtomicUsize::new(0);
     let stopped = AtomicBool::new(false);
     let has_addition = |content: &GitResult<DiffContent>, text: &str| {
-        let DiffContent::Unified(diff) = content.as_ref().unwrap() else {
-            panic!("expected a tracked diff")
-        };
-        diff.files
-            .iter()
-            .flat_map(|file| &file.hunks)
-            .flat_map(|hunk| &hunk.lines)
-            .any(|line| matches!(line, DiffLine::Addition(value) if value == text))
+        let document = crate::features::git::diff_document::DiffDocument::from_content(
+            worktree.clone(),
+            content.as_ref().unwrap().clone(),
+        );
+        document.rows.iter().any(|row| {
+            row.kind == crate::features::git::diff_document::DiffRowKind::Addition
+                && row.text.as_ref() == text
+        })
     };
     let empty = |content: &GitResult<DiffContent>| {
         assert_eq!(
             content.as_ref().unwrap(),
-            &DiffContent::Unified(UnifiedDiff::default())
+            &DiffContent::Prepared(crate::features::git::diff_document::prepare(UnifiedDiff::<std::path::PathBuf>::default()))
         );
     };
     service.poll(
@@ -1108,4 +1107,92 @@ fn read_only_commands_time_out_by_default() {
         GitCommand::new().timeout(explicit).read_only().timeout,
         Some(explicit)
     );
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "peak memory probe"]
+fn peak_probe_streamed_versus_whole_text_overview() {
+    crate::infrastructure::diff_spool::install();
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    fn heap() -> usize {
+        use windows_sys::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapSummary};
+        let mut allocated = 0;
+        unsafe {
+            let mut heaps =
+                vec![std::ptr::null_mut(); GetProcessHeaps(0, std::ptr::null_mut()) as usize];
+            let count = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) as usize;
+            for heap in heaps.into_iter().take(count) {
+                let mut summary = HEAP_SUMMARY {
+                    cb: std::mem::size_of::<HEAP_SUMMARY>() as u32,
+                    ..Default::default()
+                };
+                if HeapSummary(heap, 0, &mut summary) != 0 {
+                    allocated += summary.cbAllocated;
+                }
+            }
+        }
+        allocated
+    }
+    fn peak_of<T>(work: impl FnOnce() -> T) -> (T, usize, usize) {
+        let base = heap();
+        let peak = std::sync::Arc::new(AtomicUsize::new(base));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let sampler = {
+            let (peak, stop) = (peak.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    peak.fetch_max(heap(), Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            })
+        };
+        let value = work();
+        let kept = heap().saturating_sub(base);
+        stop.store(true, Ordering::Relaxed);
+        sampler.join().unwrap();
+        (value, peak.load(Ordering::Relaxed).saturating_sub(base), kept)
+    }
+    let Some((root, backend)) = repository() else {
+        return;
+    };
+    let body = |tag: &str, file: usize, lines: usize| {
+        (0..lines)
+            .map(|row| format!("{tag}|file-{file:02}|row-{row:06}|{}\n", "synthetic-data-".repeat(4)))
+            .collect::<String>()
+    };
+    let mut paths = Vec::new();
+    for file in 0..24 {
+        let name = format!("f{file:02}.txt");
+        std::fs::write(root.join(&name), body("before", file, 36_000)).unwrap();
+        paths.push(PathBuf::from(name));
+    }
+    backend.stage(&root, &paths).unwrap();
+    backend.commit(&root, "initial", false, false).unwrap();
+    for (file, name) in paths.iter().enumerate() {
+        std::fs::write(root.join(name), body("after", file, 36_000)).unwrap();
+    }
+    let mib = |bytes: usize| bytes as f64 / 1048576.0;
+    let (files, peak, kept) = peak_of(|| {
+        backend
+            .parsed_diff(&root, DiffTarget::HeadToWorktree, &[])
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|file| {
+                crate::features::git::diff_document::prepare(
+                    crate::features::git::diff::UnifiedDiff { files: vec![file] },
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    eprintln!("whole text: peak {:.1} MiB, kept {:.1} MiB ({} files)", mib(peak), mib(kept), files.len());
+    drop(files);
+    let (files, peak, kept) = peak_of(|| {
+        backend
+            .streamed_diff(&root, DiffTarget::HeadToWorktree, &[], None)
+            .unwrap()
+            .unwrap()
+    });
+    eprintln!("streamed:   peak {:.1} MiB, kept {:.1} MiB ({} files)", mib(peak), mib(kept), files.len());
 }

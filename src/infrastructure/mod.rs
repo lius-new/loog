@@ -4,6 +4,7 @@ pub(crate) mod ui_dispatch;
 pub(crate) mod edit_journal;
 pub(crate) mod explorer_filesystem;
 pub(crate) mod extensions;
+pub mod diff_spool;
 pub mod file_text;
 pub(crate) mod git;
 pub(crate) mod search_filesystem;

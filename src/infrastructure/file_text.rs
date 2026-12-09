@@ -25,6 +25,8 @@ pub struct FileText {
     skip: usize,
     index: FileIndex,
     cache: Mutex<VecDeque<(usize, Arc<Vec<u8>>)>>,
+    /// How many blocks the cache keeps.
+    cached_blocks: usize,
 }
 
 #[cfg(windows)]
@@ -119,7 +121,23 @@ impl FileText {
             skip,
             index,
             cache: Mutex::default(),
+            cached_blocks: CACHED_BLOCKS,
         }
+    }
+
+    /// An open file whose text starts at its first byte and whose lines are known from writing
+    /// it, read through a cache of `cached_blocks` blocks. An error means the file is not the
+    /// size the index says.
+    pub fn from_file(file: File, index: FileIndex, cached_blocks: usize) -> io::Result<Self> {
+        if file.metadata()?.len() as usize != index.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the file is not what was written",
+            ));
+        }
+        let mut text = Self::assemble(file, 0, index);
+        text.cached_blocks = cached_blocks.max(1);
+        Ok(text)
     }
 
     /// The text of `range`. The file was checked to be UTF-8 when it was opened, so a range on
@@ -146,7 +164,7 @@ impl FileText {
         read_exact_at(&self.file, &mut bytes, (self.skip + start) as u64)?;
         let block = Arc::new(bytes);
         cache.push_front((index, block.clone()));
-        cache.truncate(CACHED_BLOCKS);
+        cache.truncate(self.cached_blocks);
         Ok(block)
     }
 }

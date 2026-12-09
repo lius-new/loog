@@ -54,27 +54,27 @@ pub fn row_text(
     section: usize,
     row: usize,
     side: DiffSide,
-) -> Option<&str> {
+) -> Option<std::sync::Arc<str>> {
     let document = section_document(document, section)?;
     if split {
-        let row = document.split_rows.get(row)?;
+        let row = document.split_rows().get(row)?;
         if row.hunk.is_some() {
             return None;
         }
         match side {
-            DiffSide::Old => row.old_text.as_deref(),
-            DiffSide::New => row.new_text.as_deref(),
+            DiffSide::Old => row.old_text,
+            DiffSide::New => row.new_text,
         }
     } else {
         let row = document.rows.get(row)?;
-        (row.kind != DiffRowKind::Hunk).then_some(&*row.text)
+        (row.kind != DiffRowKind::Hunk).then_some(row.text)
     }
 }
 
 pub fn row_count(document: &DiffDocument, split: bool, section: usize) -> usize {
     section_document(document, section).map_or(0, |item| {
         if split {
-            item.split_rows.len()
+            item.split_rows().len()
         } else {
             item.rows.len()
         }
@@ -148,10 +148,10 @@ fn unit_range(
     point: DiffPoint,
     unit: SelectionUnit,
 ) -> (DiffPoint, DiffPoint) {
-    let text = row_text(document, split, point.section, point.row, side).unwrap_or("");
+    let text = row_text(document, split, point.section, point.row, side).unwrap_or_default();
     let range = match unit {
         SelectionUnit::Character => return (point, point),
-        SelectionUnit::Word => word_range(text, point.column),
+        SelectionUnit::Word => word_range(&text, point.column),
         SelectionUnit::Line => 0..text.chars().count(),
     };
     (
@@ -223,27 +223,30 @@ impl DiffSelection {
         hidden: &std::collections::BTreeSet<super::DiffRequest>,
     ) -> Option<Self> {
         let side = DiffSide::New;
-        let mut first = None;
-        let mut last = None;
-        for section in 0..section_count(document) {
-            if collapsed(document, section, hidden) {
-                continue;
-            }
-            for row in 0..row_count(document, split, section) {
-                if let Some(text) = row_text(document, split, section, row, side) {
-                    first.get_or_insert(DiffPoint {
-                        section,
-                        row,
-                        column: 0,
-                    });
-                    last = Some(DiffPoint {
-                        section,
-                        row,
-                        column: text.chars().count(),
-                    });
-                }
-            }
-        }
+        // Only the two ends matter, so the rows between them are never read.
+        let sections: Vec<usize> = (0..section_count(document))
+            .filter(|&section| !collapsed(document, section, hidden))
+            .collect();
+        let rows = |section: usize| row_count(document, split, section);
+        let text = |section: usize, row: usize| row_text(document, split, section, row, side);
+        let first = sections.iter().find_map(|&section| {
+            (0..rows(section))
+                .find(|&row| text(section, row).is_some())
+                .map(|row| DiffPoint {
+                    section,
+                    row,
+                    column: 0,
+                })
+        });
+        let last = sections.iter().rev().find_map(|&section| {
+            (0..rows(section)).rev().find_map(|row| {
+                text(section, row).map(|text| DiffPoint {
+                    section,
+                    row,
+                    column: text.chars().count(),
+                })
+            })
+        });
         let (anchor, head) = (first?, last?);
         Some(Self {
             pane,
@@ -328,7 +331,7 @@ impl DiffSelection {
                     self.span(document, split, section, row),
                     row_text(document, split, section, row, self.side),
                 ) {
-                    lines.push(slice_chars(text, range));
+                    lines.push(slice_chars(&text, range).to_owned());
                 }
             }
         }

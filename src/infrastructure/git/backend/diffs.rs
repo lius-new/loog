@@ -31,6 +31,17 @@ impl CliGitBackend {
         paths: &[PathBuf],
         context: Option<usize>,
     ) -> GitResult<String> {
+        self.runner
+            .run(Self::diff_command(repository, target, paths, context)?)?
+            .stdout_text()
+    }
+
+    fn diff_command(
+        repository: &Path,
+        target: DiffTarget,
+        paths: &[PathBuf],
+        context: Option<usize>,
+    ) -> GitResult<GitCommand> {
         let mut args = vec![OsString::from("diff"), OsString::from("--no-ext-diff")];
         if let Some(context) = context {
             args.push(OsString::from(format!("--unified={context}")));
@@ -48,9 +59,51 @@ impl CliGitBackend {
         }
         args.push("--".into());
         args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
-        self.runner
-            .run(GitCommand::new().cwd(repository).args(args).read_only())?
-            .stdout_text()
+        Ok(GitCommand::new().cwd(repository).args(args).read_only())
+    }
+
+    /// The files of a diff, read as the output arrives. `None` when some file is binary or
+    /// needs an object-aware read, which the whole-text route decides.
+    pub fn streamed_diff(
+        &self,
+        repository: &Path,
+        target: DiffTarget,
+        paths: &[PathBuf],
+        context: Option<usize>,
+    ) -> GitResult<Option<Vec<crate::features::git::diff_document::StreamedFile>>> {
+        let files = self.stream(Self::diff_command(repository, target, paths, context)?)?;
+        Ok(files.iter().all(|file| file.plain).then_some(files))
+    }
+
+    /// The text files of `commit`'s diff against its first parent, read as the output arrives.
+    /// Files that need an object-aware read are marked, not plain.
+    pub fn streamed_commit_diff(
+        &self,
+        repository: &Path,
+        commit: &str,
+    ) -> GitResult<Vec<crate::features::git::diff_document::StreamedFile>> {
+        validate_ref(commit)?;
+        self.stream(
+            GitCommand::new()
+                .cwd(repository)
+                .args(["show", "--format=", "--no-ext-diff", "-m", "--first-parent"])
+                .arg(commit)
+                .arg("--")
+                .read_only(),
+        )
+    }
+
+    fn stream(
+        &self,
+        command: GitCommand,
+    ) -> GitResult<Vec<crate::features::git::diff_document::StreamedFile>> {
+        let mut reader = crate::features::git::diff_document::DiffStreamReader::new();
+        self.runner.run_streaming(
+            command,
+            &super::super::command::CancellationToken::default(),
+            &mut |bytes| reader.feed(bytes),
+        )?;
+        reader.finish()
     }
 
     /// The conflicts of each of the unmerged `paths`, read from one combined

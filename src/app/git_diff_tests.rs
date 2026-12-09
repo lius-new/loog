@@ -329,7 +329,7 @@ fn progressive_diff_actual_open_publishes_selected_file_before_completion() {
     let sections = doc.sections.as_ref().unwrap();
     assert_eq!(sections.len(), 2);
     assert!(!sections[0].loading && sections[1].loading);
-    assert_eq!(sections[0].document.rows[1].text.as_ref(), "after");
+    assert_eq!(sections[0].document.rows.get(1).unwrap().text.as_ref(), "after");
     harness.wait(|app| {
         app.workspace
             .active_diff()

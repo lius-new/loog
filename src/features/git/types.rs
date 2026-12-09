@@ -443,6 +443,8 @@ pub struct DiffRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiffContent {
     Unified(super::diff::UnifiedDiff),
+    /// A file already turned into rows.
+    Prepared(super::diff_document::PreparedDiff),
     Untracked(String),
     Changes(Vec<ChangeDiff>),
 }

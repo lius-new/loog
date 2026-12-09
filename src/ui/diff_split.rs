@@ -264,7 +264,11 @@ fn paint(
 
 /// Fill and border colours of a change, by whether it modifies or only adds/removes.
 fn block_colors(document: &DiffDocument, change: &std::ops::Range<usize>) -> (Color, Color) {
-    let side = if document.split_rows[change.start].new_text.is_some() {
+    let side = if document
+        .split_rows()
+        .get(change.start)
+        .is_some_and(|row| row.new_text.is_some())
+    {
         DiffSide::New
     } else {
         DiffSide::Old
@@ -584,7 +588,7 @@ fn side_column(ctx: &Paint<'_>, side: DiffSide, preview: Option<usize>) -> (Elem
             continue;
         }
         let rows = item.document.split_projection().rows(side);
-        if rows.is_empty() && item.document.split_rows.is_empty() {
+        if rows.is_empty() && item.document.split_rows().is_empty() {
             let top = rect.top + (item.body[index] as f32 - offsets[index]) * row_h();
             let message = layout_message(item);
             lines = lines.child(text(
@@ -595,8 +599,10 @@ fn side_column(ctx: &Paint<'_>, side: DiffSide, preview: Option<usize>) -> (Elem
         }
         let from = first.saturating_sub(item.body[index]);
         let to = (last + 1).saturating_sub(item.body[index]).min(rows.len());
-        for (compact, &shared) in rows.iter().enumerate().take(to).skip(from) {
-            let row = &item.document.split_rows[shared];
+        for (compact, shared) in rows.range(from..to) {
+            let Some(row) = item.document.split_rows().get(shared) else {
+                continue;
+            };
             let top =
                 rect.top + (item.body[index] as f32 + compact as f32 - offsets[index]) * row_h();
             let row_rect = UiRect::new(code.left, top, code.right, top + row_h());

@@ -441,7 +441,7 @@ impl GitService {
                 return read_untracked(&request.repository_root.join(&request.path));
             }
         }
-        Ok(DiffContent::Unified(diff))
+        Ok(prepared(diff))
     }
 
     /// Read tracked changes in two batches with normal diff context. Full-file
@@ -464,15 +464,7 @@ impl GitService {
                 continue;
             }
             let mut batch = if matches!(group, ChangeGroup::Staged | ChangeGroup::Unstaged) {
-                Some(self.backend.parsed_diff(root, target, &[]).map(|diff| {
-                    diff.files
-                        .into_iter()
-                        .filter_map(|file| {
-                            let path = file.new_path.clone().or_else(|| file.old_path.clone())?;
-                            Some((path, file))
-                        })
-                        .collect::<BTreeMap<_, _>>()
-                }))
+                Some(self.worktree_batch(root, target))
             } else {
                 None
             };
@@ -483,18 +475,16 @@ impl GitService {
                     ChangeGroup::Conflicts => self
                         .backend
                         .parsed_diff(root, target, std::slice::from_ref(&path))
-                        .map(DiffContent::Unified),
+                        .map(prepared),
                     _ => match batch.as_mut().unwrap() {
                         Ok(batch) => match batch.remove(&path) {
-                            Some(file) => Ok(DiffContent::Unified(
-                                crate::features::git::diff::UnifiedDiff { files: vec![file] },
-                            )),
+                            Some(file) => Ok(DiffContent::Prepared(file)),
                             // Renames without hunks and binary patches may have no
                             // ---/+++ paths. Query these individually.
                             None => self
                                 .backend
                                 .parsed_diff(root, target, std::slice::from_ref(&path))
-                                .map(DiffContent::Unified),
+                                .map(prepared),
                         },
                         Err(error) => Err(error.clone()),
                     },
@@ -514,33 +504,34 @@ impl GitService {
     /// context, in `git show --name-status` order.
     pub fn commit_changes(&self, root: &Path, commit: &str) -> GitResult<DiffContent> {
         let paths = self.backend.commit_files(root, commit)?;
+        // Text files come from one streamed read; the others are read one by one below.
         let mut batch: BTreeMap<_, _> = self
             .backend
-            .commit_diff(root, commit, &[], None)?
-            .files
+            .streamed_commit_diff(root, commit)?
             .into_iter()
+            .filter(|file| file.plain)
             .filter_map(|file| {
-                let path = file.new_path.clone().or_else(|| file.old_path.clone())?;
-                Some((path, file))
+                let path = file.new_path.or(file.old_path)?;
+                Some((path, file.diff))
             })
             .collect();
         let files = paths
             .into_iter()
             .map(|(_, path)| {
                 let content = match batch.remove(&path) {
-                    Some(file) => Ok(crate::features::git::diff::UnifiedDiff { files: vec![file] }),
+                    Some(file) => Ok(DiffContent::Prepared(file)),
                     // Renames without hunks and binary patches may have no
                     // ---/+++ paths. Query these individually.
-                    None => {
-                        self.backend
-                            .commit_diff(root, commit, std::slice::from_ref(&path), None)
-                    }
+                    None => self
+                        .backend
+                        .commit_diff(root, commit, std::slice::from_ref(&path), None)
+                        .map(prepared),
                 };
                 ChangeDiff {
                     path,
                     target: DiffTarget::Commit,
                     group: ChangeGroup::Commit,
-                    content: content.map(DiffContent::Unified),
+                    content,
                 }
             })
             .collect();
@@ -681,5 +672,38 @@ mod tests {
         stopped.store(true, Ordering::Release);
         control.notify();
         assert!(!waiter.join().unwrap());
+    }
+}
+
+/// A parsed file as the rows a document keeps, so a batch does not hold every file's lines.
+fn prepared(diff: crate::features::git::diff::UnifiedDiff) -> DiffContent {
+    DiffContent::Prepared(crate::features::git::diff_document::prepare(diff))
+}
+
+impl GitService {
+    /// The text files of a worktree diff keyed by path, from one streamed read. Binary files and
+    /// ones that need an object-aware read send the whole batch through the whole-text route.
+    fn worktree_batch(
+        &self,
+        root: &Path,
+        target: DiffTarget,
+    ) -> GitResult<BTreeMap<PathBuf, crate::features::git::diff_document::PreparedDiff>> {
+        if let Some(files) = self.backend.streamed_diff(root, target, &[], None)? {
+            return Ok(files
+                .into_iter()
+                .filter_map(|file| Some((file.new_path.or(file.old_path)?, file.diff)))
+                .collect());
+        }
+        Ok(self
+            .backend
+            .parsed_diff(root, target, &[])?
+            .files
+            .into_iter()
+            .filter_map(|file| {
+                let path = file.new_path.clone().or_else(|| file.old_path.clone())?;
+                let diff = crate::features::git::diff::UnifiedDiff { files: vec![file] };
+                Some((path, crate::features::git::diff_document::prepare(diff)))
+            })
+            .collect())
     }
 }

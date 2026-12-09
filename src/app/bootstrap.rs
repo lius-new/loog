@@ -14,6 +14,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     crate::infrastructure::language_packs::initialize();
+    crate::infrastructure::diff_spool::install();
     let native_window_options = native_window_options()?;
     let settings = crate::infrastructure::settings_filesystem::load();
     let window_options = window_geometry::restore_options(
