@@ -38,19 +38,10 @@ pub(super) fn changes_header(
         });
     let section = panel(rect, VisualStyle::filled(c.sidebar))
         .child(collapse)
-        .child(crate::ui::drawer::drawer_icon(
+        .child(crate::ui::drawer::section_chevron(
             "git-section-changes-chevron",
-            if collapsed {
-                "chevron-right"
-            } else {
-                "chevron-down"
-            },
-            theme::icon_rect(UiRect::new(
-                rect.left + 6.0,
-                rect.top + 7.0,
-                rect.left + 18.0,
-                rect.top + 19.0,
-            )),
+            UiRect::new(rect.left + 6.0, rect.top, rect.left + 18.0, rect.bottom),
+            !collapsed,
             c.text_ghost,
         ))
         .child(crate::ui::git::drawer::check_box(
@@ -79,7 +70,7 @@ pub(super) fn changes_header(
         .child(text(
             UiRect::new(rect.left + 24.0, rect.top, rect.right - 52.0, rect.bottom),
             "Changes",
-            theme::sans(c.text_soft, 12.0),
+            theme::sans(c.text_soft, 12.0).vertical_align(lgui::text::TextVerticalAlign::XCenter),
         ));
     // Repository operations live beside the branch in the title bar.
     let toggle = UiRect::new(
