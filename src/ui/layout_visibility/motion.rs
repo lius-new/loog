@@ -7,10 +7,19 @@ use lgui::prelude::{Element, UiRect};
 use std::time::Instant;
 
 pub(super) fn slide(id: u64, target: UiRect, child: Element) -> Element {
-    animated_compositing_layer(target, move |motion: &mut Slide| motion.retarget(target))
-        .key(format!("layout-region-motion-{id}"))
-        .event_policy(EventPolicy::NONE)
-        .child(child)
+    Element::new(move |cx| {
+        let scale = cx.context.scale();
+        // Rasterize and place the region on the same device pixel grid.
+        let target = scale.logical_rect(scale.physical_rect(target));
+        cx.compile(animated_compositing_layer(
+            target,
+            move |motion: &mut Slide| motion.retarget(target),
+        ))
+        .children(cx.children)
+    })
+    .key(format!("layout-region-motion-{id}"))
+    .event_policy(EventPolicy::NONE)
+    .child(child)
 }
 
 pub(super) fn floating(
