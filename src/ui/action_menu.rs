@@ -594,12 +594,7 @@ pub fn render_cascade(
         let wheel = send.clone();
         let mut menu = theme::bordered(card, palette.surface, palette.border, CARD_RADIUS, 1.0)
             .key(format!("chrome.action-menu.card.{depth}"))
-            .shadow(
-                ShadowStyle::new(Color::BLACK)
-                    .alpha(palette.shadow_alpha)
-                    .offset(0.0, 6.0)
-                    .blur(14.0),
-            )
+            .shadow(theme::compact_menu_shadow())
             .event_policy(EventPolicy {
                 focus: false,
                 ..EventPolicy::INTERACTIVE

@@ -6,7 +6,9 @@
 use std::cell::Cell;
 
 use crate::features::highlighting::{HighlightId, HighlightModifiers, HighlightStyle, StyleTable};
-use lgui::prelude::{Color, Element, Stroke, TextAlign, TextStyle, UiRect, VisualStyle, panel};
+use lgui::prelude::{
+    Color, Element, ShadowStyle, Stroke, TextAlign, TextStyle, UiRect, VisualStyle, panel,
+};
 
 /// Bridge the current application palette into portable widget defaults.
 pub fn widget_theme() -> lgui::ThemeContext {
@@ -439,6 +441,13 @@ pub fn hairline(color: Color) -> Stroke {
 }
 
 // ---- Surfaces ----------------------------------------------------------
+
+pub fn compact_menu_shadow() -> ShadowStyle {
+    ShadowStyle::new(Color::BLACK)
+        .alpha(c().shadow_alpha)
+        .offset(0.0, 2.0)
+        .blur(3.0)
+}
 
 /// A panel with a crisp `width`-px border, drawn as a filled ring.
 ///
