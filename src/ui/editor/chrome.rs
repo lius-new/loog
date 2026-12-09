@@ -27,6 +27,11 @@ pub(crate) fn copy_label() -> &'static str {
     copy_label_at(std::time::Instant::now())
 }
 
+/// What a copy button that idles as `idle` says now: "Copied" for a moment after any copy.
+pub(crate) fn copy_label_for(idle: &'static str) -> &'static str {
+    if copy_label() == "Copied" { "Copied" } else { idle }
+}
+
 fn copy_label_at(now: std::time::Instant) -> &'static str {
     match COPIED_AT.get() {
         Some(at) if now.saturating_duration_since(at) < COPIED_FOR => "Copied",

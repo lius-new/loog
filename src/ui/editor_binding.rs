@@ -161,6 +161,8 @@ pub(crate) enum Event {
     HoverAction(HoverAction),
     /// Copy the signature in the hover card.
     HoverCopy(lgui::services::ClipboardHandle),
+    /// Copy the messages of the diagnostics in the hover card.
+    DiagnosticCopy(lgui::services::ClipboardHandle, String),
     /// A button in the footer of the signature card was clicked.
     SignatureAction(HoverAction),
     /// Copy the signature in the signature card.

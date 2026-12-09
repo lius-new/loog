@@ -306,3 +306,28 @@ export class Box{i} {{
         let _ = std::fs::remove_dir_all(project);
     }
 }
+
+/// Draws the card of a diagnostic under the pointer to a PNG:
+/// `LOOG_HOVER_PREVIEW_DIR=<dir> cargo test -p loog diagnostic_card_preview -- --ignored`.
+#[test]
+#[ignore = "writes a PNG for looking at the card; needs LOOG_HOVER_PREVIEW_DIR"]
+fn diagnostic_card_preview() {
+    let dir = std::env::var_os("LOOG_HOVER_PREVIEW_DIR").expect("LOOG_HOVER_PREVIEW_DIR");
+    let mut h = LanguageHarness::new(
+        "fn alpha() {}\n\n\n\nlast line\n",
+        &["--features", "hover", "--diagnostics"],
+    );
+    h.until_ready();
+    let (x, y) = h.point_at(0, 1);
+    h.move_to(x, y);
+    h.state.update(|app| {
+        let pane = app.workspace.active_pane();
+        app.editor.editor_diagnostic_hover = Some((pane, 0..2));
+    });
+    for _ in 0..80 {
+        h.render();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    eprintln!("hover = {:?}", h.state.get().editor.editor_diagnostic_hover);
+    h.save_png(&dir, "diagnostic-card");
+}

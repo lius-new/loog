@@ -821,6 +821,9 @@ fn language_event(dispatcher: &AppContext, pane: PaneId, rect: UiRect, event: Ev
                 .and_then(|card| super::language_ui::hover::signature(&card.documentation.text));
             copy_signature(dispatcher, &clipboard, text);
         }
+        Event::DiagnosticCopy(clipboard, messages) => {
+            copy_signature(dispatcher, &clipboard, Some(messages));
+        }
         Event::HoverAction(action) => super::language_ui::hover::run(dispatcher, action, rect),
         Event::SignatureCopy(clipboard) => {
             let text = super::language_ui::signature::active_label(&dispatcher.get(), pane);
@@ -948,6 +951,7 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
         | Event::OpenLink(_)
         | Event::HoverAction(_)
         | Event::HoverCopy(_)
+        | Event::DiagnosticCopy(..)
         | Event::SignatureAction(_)
         | Event::SignatureCopy(_)
         | Event::HoverSelect(_)

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog diagnostic card prototype</title>
+<style>
+  /* Issue #6: the diagnostic card and the documentation card should read as one family.
+     Colours follow src/ui/theme.rs (Aura Dark). Card measures follow src/ui/editor/view/card.rs:
+     12px padding, 18px rows, 28px footer. The strip on top and the notes are prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: rgba(255,255,255,.06);
+    --accent: #818cf8; --accent-h: #6366f1; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --hint: #a1a1aa;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+
+  .proto { position: sticky; top: 0; z-index: 9; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; font-size: 12px; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 10px; }
+  .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; }
+  .proto button.on { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 22px 20px 60px; }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); }
+  .lede { color: var(--t3); margin: 0 0 18px; max-width: 760px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  /* ---------- editor mock ---------- */
+  .ed { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 0 22px; font-family: var(--mono); font-size: 13px; position: relative; min-height: 410px; }
+  .ln { display: flex; height: 22px; align-items: center; white-space: pre; color: #c9ccd6; }
+  .ln i { width: 46px; text-align: right; padding-right: 16px; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #c792ea; } .fn { color: #82aaff; } .ty { color: #ffcb6b; } .st { color: #c3e88d; } .cm { color: #5c6370; }
+  .sq { text-decoration: underline wavy; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .sq.error { text-decoration-color: var(--error); } .sq.warning { text-decoration-color: var(--warn); }
+  .sq.information { text-decoration-color: var(--accent); } .sq.hint { text-decoration-color: var(--hint); text-decoration-style: dotted; }
+  .anchor { position: relative; }
+
+  /* ---------- card (shared by both kinds) ---------- */
+  .card { position: absolute; z-index: 3; left: 0; top: 28px; width: 440px; background: #181b21; border: 1px solid #2c303c; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.45); font-family: var(--sans); font-size: 12.5px; color: var(--t1); overflow: hidden; white-space: normal; }
+  .card .body { padding: 12px; }
+  .card code { font-family: var(--mono); font-size: 11.5px; background: rgba(255,255,255,.07); border-radius: 3px; padding: 0 4px; color: #d8dbe6; }
+  .card .code { color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .card .code:hover { text-decoration: underline; }
+  .card .src-faint { color: var(--t5); white-space: nowrap; }
+  .entry { display: flex; align-items: baseline; gap: 10px; min-height: 18px; }
+  .entry .msg { flex: 1; }
+  .entry + .entry { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+  .glyph { width: 14px; height: 14px; flex: none; align-self: flex-start; margin-top: 2px; }
+  .glyph.error { color: var(--error); } .glyph.warning { color: var(--warn); } .glyph.information { color: var(--accent); } .glyph.hint { color: var(--hint); }
+
+  /* quick fixes: same row look as footer buttons */
+  .fixes { border-top: 1px solid var(--line); padding: 4px 6px; }
+  .fix { display: flex; align-items: center; gap: 8px; width: 100%; height: 24px; padding: 0 8px; border-radius: 5px; color: var(--accent); }
+  .fix:hover { background: var(--hover); }
+  .fix svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* footer, as in the documentation card */
+  .foot { height: 28px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 10px; gap: 4px; }
+  .foot .btn { white-space: nowrap; height: 22px; padding: 0 8px; border-radius: 5px; color: var(--t3); display: inline-flex; align-items: center; }
+  .foot .btn:hover { background: var(--hover); color: var(--t1); }
+  .foot .note { white-space: nowrap; margin-left: auto; color: var(--t5); font-size: 11px; }
+  .foot .note b { font-weight: 600; }
+  .foot .note .sevname.error { color: var(--error-t); } .foot .note .sevname.warning { color: var(--warn); }
+  .foot .note .sevname.information { color: var(--accent); } .foot .note .sevname.hint { color: var(--hint); }
+
+  /* documentation card (unchanged reference) */
+  .head { display: flex; align-items: center; gap: 8px; height: 20px; }
+  .chipfn { width: 20px; height: 18px; border-radius: 4px; display: grid; place-items: center; font: 600 10px var(--mono); color: var(--accent); background: rgba(129,140,248,.16); }
+  .head .nm { font: 700 12.5px var(--mono); color: var(--bright); }
+  .head .kind { margin-left: auto; color: var(--t5); font-size: 11px; }
+  .path { font-family: var(--mono); color: var(--t5); margin: 6px 0 8px; font-size: 12px; }
+  .sig { background: #101216; border-radius: 6px; padding: 8px 10px; font: 12px var(--mono); color: #f4a3b8; }
+  .sig span { color: #ffcb6b; }
+
+  /* ---------- concept B: header chips ---------- */
+  .hdr { display: flex; align-items: center; gap: 6px; height: 20px; margin-bottom: 9px; }
+  .pill { height: 18px; padding: 0 7px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; font: 600 10px var(--mono); letter-spacing: .04em; }
+  .pill.error { color: var(--error-t); background: rgba(244,63,94,.16); } .pill.warning { color: var(--warn); background: rgba(251,191,36,.14); }
+  .pill.information { color: var(--accent); background: rgba(129,140,248,.16); } .pill.hint { color: var(--hint); background: rgba(161,161,170,.14); }
+  .hdr .right { margin-left: auto; color: var(--t5); font-size: 11px; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; align-self: flex-start; margin-top: 5px; }
+  .dot.error { background: var(--error); } .dot.warning { background: var(--warn); } .dot.information { background: var(--accent); } .dot.hint { background: var(--hint); }
+
+  /* ---------- concept C: edge rail ---------- */
+  .rail { position: relative; padding-left: 12px; }
+  .rail::before { content: ""; position: absolute; left: 0; top: 1px; bottom: 1px; width: 3px; border-radius: 2px; }
+  .rail.error::before { background: var(--error); } .rail.warning::before { background: var(--warn); }
+  .rail.information::before { background: var(--accent); } .rail.hint::before { background: var(--hint); }
+  .group { font: 600 10px var(--mono); letter-spacing: .06em; margin: 0 0 6px 12px; }
+  .group.error { color: var(--error-t); } .group.warning { color: var(--warn); } .group.information { color: var(--accent); } .group.hint { color: var(--hint); }
+  .group:not(:first-child) { margin-top: 10px; }
+
+  .side h2 { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t4); margin: 0 0 8px; }
+  .side p, .side li { color: var(--t3); margin: 0 0 8px; }
+  .side ul { padding-left: 16px; margin: 0 0 14px; }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .legend div { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 6px; padding: 6px 8px; color: var(--t1); }
+  .ref { margin-top: 26px; position: relative; height: 150px; }
+  .ref .card { top: 0; position: absolute; }
+  .reflabel { color: var(--t4); font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; margin: 16px 0 6px; }
+</style>
+</head>
+<body>
+<div class="proto" id="strip"></div>
+<div class="wrap">
+  <h1>Diagnostic card — issue #6</h1>
+  <p class="lede">The diagnostic card and the documentation card already share one builder, so padding and type are the same. What differs is structure: the documentation card has a head, a body and a footer bar, the diagnostic card only a flat list. Three ways to give the diagnostic card the same skeleton and still tell error, warning, information and hint apart.</p>
+  <div class="grid">
+    <div>
+      <div class="ed" id="ed"></div>
+      <div class="reflabel">Documentation card, for comparison (unchanged)</div>
+      <div class="ed" style="min-height:0;padding:0;height:196px"><div class="card" style="top:14px;left:46px;width:520px" id="docref"></div></div>
+    </div>
+    <div class="side" id="side"></div>
+  </div>
+</div>
+
+<script>
+const SVG = {
+  error: '<svg class="glyph error" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="5.6"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1"/></svg>',
+  warning: '<svg class="glyph warning" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.8L12.6 11.6H1.4z"/><path d="M7 5.6v2.8M7 10.1v.1"/></svg>',
+  information: '<svg class="glyph information" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="5.6"/><path d="M7 6.4v3.4M7 4.3v.1"/></svg>',
+  hint: '<svg class="glyph hint" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="5.6" stroke-dasharray="1.6 2.2"/><circle cx="7" cy="7" r="1.1" fill="currentColor"/></svg>'
+};
+const FIX = '<svg viewBox="0 0 12 12"><path d="M2 6.5l2.6 2.6L10 3.4"/></svg>';
+const NAMES = { error: 'Error', warning: 'Warning', information: 'Info', hint: 'Hint' };
+const ORDER = ['error', 'warning', 'information', 'hint'];
+
+const SCENARIOS = {
+  'Error': { anchor: ['fn main() { ', 'rn', '(); }'], underline: 'error',
+    items: [{ sev: 'error', msg: 'cannot find function `rn` in module `app`', code: 'E0425', src: 'rustc' }], fixes: ['Change spelling to `run`'] },
+  'Warning': { anchor: ['    let ', 'x', ' = 5;'], underline: 'warning',
+    items: [{ sev: 'warning', msg: 'unused variable: `x`', code: 'unused_variables', src: 'rustc' }], fixes: ['Prefix with an underscore: `_x`', 'Remove unused variable'] },
+  'Info': { anchor: ['    match ', 'value', ' { Some(v) => v, _ => () }'], underline: 'information',
+    items: [{ sev: 'information', msg: 'you seem to be trying to use `match` for destructuring a single pattern', code: 'single_match', src: 'clippy' }], fixes: ['Replace with `if let`'] },
+  'Hint': { anchor: ['    let ', 'names', ' = collect();'], underline: 'hint',
+    items: [{ sev: 'hint', msg: 'inferred type: `Vec<String>`', src: 'rust-analyzer' }], fixes: [] },
+  'Mixed': { anchor: ['fn main() { ', 'rn', '(); }'], underline: 'error',
+    items: [{ sev: 'error', msg: 'cannot find function `rn` in module `app`', code: 'E0425', src: 'rustc' },
+            { sev: 'hint', msg: 'a function with a similar name exists: `run`', code: 'E0425', src: 'rustc' }], fixes: ['Change spelling to `run`'] },
+};
+
+let concept = 'A', scenario = 'Mixed';
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const codeLink = it => it.code ? '<span class="code">' + (it.src === 'rustc' ? 'rustc(' + it.code + ')' : it.code) + '</span>' : '';
+const top = items => ORDER.find(s => items.some(i => i.sev === s));
+const sources = items => [...new Set(items.map(i => i.src))].join(', ');
+
+function entry(it, lead) {
+  return '<div class="entry">' + (lead || '') + '<span class="msg">' + md(it.msg) + '</span>' + codeLink(it) + '</div>';
+}
+function footer(data, noteHtml) {
+  const copy = '<button class="btn">Copy message</button>';
+  return '<div class="foot">' + copy + '<span class="note">' + noteHtml + '</span></div>';
+}
+function fixes(list) {
+  if (!list.length) return '';
+  return '<div class="fixes">' + list.map(f => '<button class="fix">' + FIX + md(f) + '</button>').join('') + '</div>';
+}
+
+function cardA(d) {
+  const sev = top(d.items);
+  const note = d.items.length > 1 || true ? '<b class="sevname ' + sev + '">' + NAMES[sev] + '</b> · ' + sources(d.items) : '';
+  return '<div class="body">' + d.items.map(i => entry(i, SVG[i.sev])).join('') + '</div>' + fixes(d.fixes) + footer(d, note);
+}
+function cardB(d) {
+  const counts = ORDER.map(s => [s, d.items.filter(i => i.sev === s).length]).filter(x => x[1]);
+  const pills = counts.map(([s, n]) => '<span class="pill ' + s + '">' + NAMES[s].toUpperCase() + (d.items.length > 1 ? ' ' + n : '') + '</span>').join('');
+  const mixed = counts.length > 1;
+  const head = '<div class="hdr">' + pills + '<span class="right">' + (d.items.length > 1 ? d.items.length + ' problems' : '') + '</span></div>';
+  return '<div class="body">' + head + d.items.map(i => entry(i, mixed ? '<span class="dot ' + i.sev + '"></span>' : '')).join('') + '</div>' + fixes(d.fixes) + footer(d, sources(d.items));
+}
+function cardC(d) {
+  let html = '';
+  const mixed = new Set(d.items.map(i => i.sev)).size > 1;
+  ORDER.forEach(s => {
+    const list = d.items.filter(i => i.sev === s);
+    if (!list.length) return;
+    if (mixed) html += '<div class="group ' + s + '">' + NAMES[s].toUpperCase() + '</div>';
+    html += list.map(i => '<div class="rail ' + s + '" style="margin-bottom:8px">' + entry(i) + '</div>').join('');
+  });
+  return '<div class="body" style="padding-bottom:4px">' + html + '</div>' + fixes(d.fixes) + footer(d, sources(d.items));
+}
+
+function render() {
+  const d = SCENARIOS[scenario];
+  const cards = { A: cardA, B: cardB, C: cardC };
+  const [before, word, after] = d.anchor;
+  const lines = [
+    ['1', '<span class="cm">// src/app/bootstrap.rs</span>'],
+    ['2', '<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">start</span>() {'],
+    ['3', '    <span class="cm">// ...</span>'],
+    ['4', '<span class="anchor">' + esc(before) + '<span class="sq ' + d.underline + '">' + esc(word) + '</span>' + esc(after) +
+          '<div class="card" style="left:' + (46 + 8) + 'px">' + cards[concept](d) + '</div></span>'],
+  ];
+  const ed = document.getElementById('ed');
+  ed.innerHTML = lines.map(([n, html], i) => '<div class="ln" style="' + (i === 3 ? 'position:relative' : '') + '"><i>' + n + '</i><span>' + html + '</span></div>').join('') +
+    '<div style="height:' + (d.fixes.length * 24 + d.items.length * 40 + 130) + 'px"></div>';
+  ed.querySelector('.card').style.left = '0px';
+  ed.querySelector('.anchor .card').style.left = '0px';
+  document.getElementById('docref').innerHTML =
+    '<div class="body"><div class="head"><span class="chipfn">fn</span><span class="nm">run</span><span class="kind">FUNCTION</span></div>' +
+    '<div class="path">Loog::app::bootstrap</div><div class="sig"><span>pub(crate)</span> fn run() -> Result&lt;(), Box&lt;dyn Error&gt;&gt;</div></div>' +
+    '<div class="foot"><button class="btn">Go to definition</button><button class="btn">References</button><button class="btn">Copy signature</button><span class="note">loog.lsp.rust-analyzer.hover</span></div>';
+  document.getElementById('side').innerHTML = NOTES[concept] +
+    '<h2>Four kinds</h2><div class="legend">' + ORDER.map(s => '<div>' + SVG[s].replace('class="glyph', 'class="glyph') + NAMES[s] + '</div>').join('') + '</div>';
+}
+
+const NOTES = {
+  A: '<h2>A · Glyph and footer name</h2><p>Keeps the card as flat as it is today, adds only what the documentation card has: a rule and a footer.</p><ul><li>Each kind has its own <b>shape</b>, not just a colour: cross circle, triangle, info circle, dotted ring. Information and hint no longer share a look.</li><li>The footer note names the most severe kind and the tool: <i>Error · rustc</i>.</li><li>Quick fixes sit above the footer as rows with the same hover as footer buttons.</li></ul><p><b>Cost:</b> smallest. Height grows only by the footer (28px).</p>',
+  B: '<h2>B · Header chips</h2><p>Mirrors the documentation card head: a chip on the left, a faint label on the right.</p><ul><li><b>ERROR</b>, <b>WARNING</b>, <b>INFO</b>, <b>HINT</b> chips in the kind\'s colour, with a count when there are several.</li><li>With one kind, entries need no marker. With mixed kinds each keeps a small coloured square.</li><li>The footer holds only the tool name.</li></ul><p><b>Cost:</b> one extra 20px row, so the card is no longer as compact as today.</p>',
+  C: '<h2>C · Rail and groups</h2><p>Groups entries by kind, like the problems list does, and marks each with a coloured edge.</p><ul><li>A 3px rail in the kind\'s colour at the left of every entry.</li><li>When kinds are mixed, small group labels (ERROR, HINT) order them, most severe first. A single kind has no label.</li><li>The footer holds the tool name.</li></ul><p><b>Cost:</b> mixed cards get taller. A single-kind card stays the most compact of the three.</p>'
+};
+
+function strip() {
+  const s = document.getElementById('strip');
+  s.innerHTML = '<b>Concept</b>' + ['A', 'B', 'C'].map(c => '<button data-c="' + c + '" class="' + (c === concept ? 'on' : '') + '">' + c + '</button>').join('') +
+    '<b>Case</b>' + Object.keys(SCENARIOS).map(k => '<button data-s="' + k + '" class="' + (k === scenario ? 'on' : '') + '">' + k + '</button>').join('');
+  s.querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.c) concept = b.dataset.c; if (b.dataset.s) scenario = b.dataset.s; strip(); render(); });
+}
+strip(); render();
+</script>
+</body>
+</html>

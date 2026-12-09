@@ -15,7 +15,14 @@ pub(super) struct MessageRow {
     height: f32,
     wrapped: bool,
     origin_below: bool,
+    /// The width the message wraps in: the row less the column the origin takes at the right.
+    message_w: f32,
 }
+
+/// The space between a message and the origin at the right edge of its row.
+const ORIGIN_GAP: f32 = 12.0;
+/// The least width a message keeps beside its origin; with less, the origin takes a row below.
+const MIN_MESSAGE_W: f32 = 120.0;
 
 /// Where a `width` × `height` hover card for `anchor` opens: below the
 /// underline, or above it when the space below is too short; starting at the
@@ -97,6 +104,67 @@ pub(super) fn card_measure(s: &str) -> f32 {
 
 pub(super) type CardAction<'a> = (Option<HoverAction>, &'a str, Option<&'a str>);
 
+/// The height of a quick fix row, as a button of the footer.
+const FIX_ROW_H: f32 = 24.0;
+
+/// The head of a card that holds only diagnostics, as the title is for documentation: a chip
+/// for each kind of message, and how many there are.
+pub(super) struct Header {
+    /// The kind's label, its tint and the chip's width.
+    chips: Vec<(String, Color, f32)>,
+    right: Option<String>,
+}
+
+const CHIP_GAP: f32 = 6.0;
+
+/// What a kind of diagnostic is called on its chip.
+fn kind_label(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "ERROR",
+        Severity::Warning => "WARNING",
+        Severity::Information => "INFO",
+        Severity::Hint => "HINT",
+    }
+}
+
+/// A kind's colour on the card. A hint is quieter than an information, though the editor draws
+/// both underlines in the accent colour.
+fn kind_tint(severity: Severity) -> Color {
+    match severity {
+        Severity::Hint => theme::c().text_dim,
+        other => severity_colour(other),
+    }
+}
+
+impl Header {
+    /// `found` is sorted by severity and `kinds` lists each severity in it once.
+    fn new(found: &[&Diagnostic], kinds: &[Severity]) -> Self {
+        let chips = kinds
+            .iter()
+            .map(|&kind| {
+                let count = found.iter().filter(|d| d.severity == kind).count();
+                let label = if found.len() > 1 {
+                    format!("{} {count}", kind_label(kind))
+                } else {
+                    kind_label(kind).to_owned()
+                };
+                let width = label.chars().count() as f32 * 6.4 + 14.0;
+                (label, kind_tint(kind), width)
+            })
+            .collect();
+        Self {
+            chips,
+            right: (found.len() > 1).then(|| format!("{} problems", found.len())),
+        }
+    }
+
+    /// The width the chips and the count need.
+    fn width(&self) -> f32 {
+        let chips: f32 = self.chips.iter().map(|chip| chip.2 + CHIP_GAP).sum();
+        chips + self.right.as_deref().map_or(0.0, |right| card_measure(right) + 16.0)
+    }
+}
+
 /// A hover card measured: what it holds and how much room each part takes.
 pub(super) struct CardPlan<'a> {
     found: Vec<&'a Diagnostic>,
@@ -118,8 +186,20 @@ pub(super) struct CardPlan<'a> {
     actions: Vec<CardAction<'a>>,
     foot_h: f32,
     bottom_pad: f32,
-    server: Option<&'a str>,
+    note: Option<String>,
+    /// Set on a card that holds only diagnostics: a chip per kind above the messages.
+    header: Option<Header>,
+    /// The messages the footer's copy button takes, on a card of diagnostics only.
+    message_copy: Option<String>,
+    /// The height of the quick fixes section above the footer of such a card.
+    fix_block_h: f32,
     editor_focus: Option<UiFocusHandle>,
+}
+
+/// `style` with its text against the right edge of its box.
+fn right_aligned(mut style: lgui::prelude::TextStyle) -> lgui::prelude::TextStyle {
+    style.align = lgui::prelude::TextAlign::Right;
+    style
 }
 
 pub(super) fn diagnostic_entries<'a>(
@@ -153,7 +233,7 @@ pub(super) fn natural_width(
             if i + 1 == lines.len()
                 && let Some(origin) = origin
             {
-                w += 8.0 + measure(origin);
+                w += ORIGIN_GAP + measure(origin);
             }
             natural = natural.max(w);
         }
@@ -283,24 +363,30 @@ pub(super) fn message_rows(
                     let origin_w = origin
                         .as_ref()
                         .filter(|_| i + 1 == lines.len())
-                        .map_or(0.0, |origin| 8.0 + measure(origin));
-                    if line_w > text_w {
+                        .map_or(0.0, |origin| ORIGIN_GAP + measure(origin));
+                    // The origin is a column at the right; the message wraps in what is left. An
+                    // origin too wide to leave a readable column goes on a row of its own.
+                    let origin_below = origin_w > 0.0 && text_w - origin_w < MIN_MESSAGE_W;
+                    let message_w = if origin_below { text_w } else { text_w - origin_w };
+                    if line_w > message_w {
                         let height = text::layout(&TextLayoutRequest::for_style(
                             line,
-                            UiRect::new(0.0, 0.0, text_w, 10_000.0),
+                            UiRect::new(0.0, 0.0, message_w, 10_000.0),
                             &wrapped_style,
                         ))
                         .map_or(CARD_ROW, |laid_out| laid_out.height.max(CARD_ROW));
                         MessageRow {
                             height,
                             wrapped: true,
-                            origin_below: origin_w > 0.0,
+                            origin_below,
+                            message_w,
                         }
                     } else {
                         MessageRow {
                             height: CARD_ROW,
                             wrapped: false,
-                            origin_below: line_w + origin_w > text_w && origin_w > 0.0,
+                            origin_below,
+                            message_w,
                         }
                     }
                 })
@@ -334,10 +420,33 @@ impl<'a> CardPlan<'a> {
         let mut found = found.to_vec();
         found.sort_by_key(|d| d.severity);
         let size = theme::UI_SIZE;
-        let mark_w = 14.0;
-        let entries = diagnostic_entries(&found);
+        let diagnostics_only = docs.is_none() && name.is_none();
+        let mut kinds: Vec<Severity> = found.iter().map(|d| d.severity).collect();
+        kinds.dedup();
+        // With one kind the header says it for every message; a mix keeps a mark on each.
+        let mark_w = if diagnostics_only && kinds.len() < 2 {
+            0.0
+        } else {
+            14.0
+        };
+        let header = diagnostics_only.then(|| Header::new(&found, &kinds));
+        let mut entries = diagnostic_entries(&found);
+        if header.is_some() {
+            // The footer names the tools; a message keeps only its code.
+            for (entry, d) in entries.iter_mut().zip(&found) {
+                entry.2 = d.code.clone();
+            }
+        }
         let fixes = fixes.filter(|v| found.iter().any(|d| d.range == v.range));
         let natural = natural_width(&entries, fixes);
+        let natural = if header.is_some() {
+            // The quick fixes are rows of the section above the footer, inset like its buttons.
+            natural.max(fixes.map_or(0.0, |v| {
+                v.labels.iter().map(|label| card_measure(label)).fold(0.0, f32::max) + 36.0
+            }))
+        } else {
+            natural
+        };
         let diagnostics_w = if entries.is_empty() {
             0.0
         } else {
@@ -355,13 +464,41 @@ impl<'a> CardPlan<'a> {
             return None;
         }
         let title = card_title(name, kind);
-        let head_h = if title.is_some() { 26.0 } else { 0.0 };
+        let head_h = if title.is_some() || header.is_some() {
+            26.0
+        } else {
+            0.0
+        };
         let actions = card_actions(name, binding.is_some());
-        let (foot_h, bottom_pad) = footer_sizes(&actions);
-        let foot_w = footer_width(&actions, server);
+        let message_copy = (header.is_some() && binding.is_some()).then(|| {
+            found
+                .iter()
+                .map(|d| d.message.trim())
+                .collect::<Vec<_>>()
+                .join("
+")
+        });
+        let note = server.map(str::to_owned).or_else(|| {
+            header.as_ref()?;
+            let mut sources: Vec<&str> = found.iter().filter_map(|d| d.source.as_deref()).collect();
+            sources.dedup();
+            (!sources.is_empty()).then(|| sources.join(", "))
+        });
+        let (foot_h, bottom_pad) = if message_copy.is_some() {
+            (crate::ui::editor::chrome::FOOTER_H, CARD_PAD)
+        } else {
+            footer_sizes(&actions)
+        };
+        let mut sized = actions.clone();
+        if message_copy.is_some() {
+            sized.push((None, "Copy message", None));
+        }
+        let foot_w = footer_width(&sized, note.as_deref());
+        let header_w = header.as_ref().map_or(0.0, Header::width);
         let width = (diagnostics_w
             .max(documentation.as_ref().map_or(0.0, |l| l.width))
             .max(title.map_or(0.0, |(_, w)| w))
+            .max(header_w)
             .max(foot_w)
             + 2.0 * CARD_PAD)
             .min(max_width);
@@ -377,6 +514,13 @@ impl<'a> CardPlan<'a> {
         };
         let docs_h = documentation.as_ref().map_or(0.0, |l| l.height);
         let fixes_h = fixes.map_or(0.0, |v| v.labels.len() as f32 * CARD_ROW + 9.0);
+        // On a card of diagnostics only the fixes are a section between the messages and the footer.
+        let (fixes_h, fix_block_h) = if header.is_some() {
+            (0.0, fixes.map_or(0.0, |v| v.labels.len() as f32 * FIX_ROW_H + 9.0))
+        } else {
+            (fixes_h, 0.0)
+        };
+        let foot_total = foot_h + fix_block_h;
         let height = (head_h
             + diagnostics_h
             + separator
@@ -384,9 +528,9 @@ impl<'a> CardPlan<'a> {
             + fixes_h
             + CARD_PAD
             + bottom_pad
-            + foot_h)
+            + foot_total)
             .min((area.height() * 0.7).max(CARD_ROW * 3.0));
-        let (card_rect, body) = card_placement(anchor, area, (width, height), (bottom_pad, foot_h));
+        let (card_rect, body) = card_placement(anchor, area, (width, height), (bottom_pad, foot_total));
         Some(Self {
             found,
             entries,
@@ -406,7 +550,10 @@ impl<'a> CardPlan<'a> {
             actions,
             foot_h,
             bottom_pad,
-            server,
+            note,
+            header,
+            message_copy,
+            fix_block_h,
             editor_focus,
         })
     }
@@ -425,6 +572,10 @@ impl<'a> CardPlan<'a> {
         let mut y = body.top;
         if let Some((name, _)) = self.title {
             content = self.title_row(content, name, y);
+            y += head_h;
+        }
+        if let Some(header) = &self.header {
+            content = self.header_row(content, header, y);
             y += head_h;
         }
         (content, y) = self.entry_rows(content, &mut texts, y);
@@ -520,19 +671,43 @@ impl<'a> CardPlan<'a> {
         content
     }
 
+    /// The kind chips and the count above the messages.
+    fn header_row(&self, mut content: Element, header: &Header, y: f32) -> Element {
+        let body = self.body;
+        let mut left = body.left;
+        for (label, tint, width) in &header.chips {
+            let chip = UiRect::new(left, y + 1.0, left + width, y + 19.0);
+            let mut style = theme::mono(*tint, theme::SMALL);
+            style.align = lgui::prelude::TextAlign::Center;
+            content = content.child(
+                panel(
+                    chip,
+                    VisualStyle::filled(crate::ui::palette::mix(theme::c().surface, *tint, 0.16))
+                        .radius(4.0),
+                )
+                .child(text(chip, label.clone(), style)),
+            );
+            left += width + CHIP_GAP;
+        }
+        if let Some(right) = &header.right {
+            let mut style = theme::sans(theme::c().text_faint, theme::SMALL);
+            style.align = lgui::prelude::TextAlign::Right;
+            content = content.child(text(
+                UiRect::new(left, y, body.right, y + 20.0),
+                right.clone(),
+                style,
+            ));
+        }
+        content
+    }
+
     fn entry_rows(
         &self,
         mut content: Element,
         texts: &mut Vec<Element>,
         mut y: f32,
     ) -> (Element, f32) {
-        let (entries, rows, body, text_w, mark_w) = (
-            &self.entries,
-            &self.rows,
-            self.body,
-            self.text_w,
-            self.mark_w,
-        );
+        let (entries, rows, body, mark_w) = (&self.entries, &self.rows, self.body, self.mark_w);
         let measure = card_measure;
         let message_style = theme::sans(theme::c().text_bright, self.size);
         let wrapped_style = message_style
@@ -546,17 +721,19 @@ impl<'a> CardPlan<'a> {
                 ));
                 y += 9.0;
             }
-            let dot_top = y + (CARD_ROW - 8.0) / 2.0;
-            content = content.child(panel(
-                UiRect::new(body.left, dot_top, body.left + 8.0, dot_top + 8.0),
-                VisualStyle::filled(severity_colour(*severity)).radius(2.0),
-            ));
+            if mark_w > 0.0 {
+                let dot_top = y + (CARD_ROW - 8.0) / 2.0;
+                content = content.child(panel(
+                    UiRect::new(body.left, dot_top, body.left + 8.0, dot_top + 8.0),
+                    VisualStyle::filled(kind_tint(*severity)).radius(2.0),
+                ));
+            }
             let text_left = body.left + mark_w;
             for (i, line) in lines.iter().enumerate() {
                 let row = &rows[index][i];
                 texts.push(if row.wrapped {
                     text(
-                        UiRect::new(text_left, y, text_left + text_w, y + row.height),
+                        UiRect::new(text_left, y, text_left + row.message_w, y + row.height),
                         (*line).to_owned(),
                         wrapped_style,
                     )
@@ -572,18 +749,10 @@ impl<'a> CardPlan<'a> {
                 if i + 1 == lines.len()
                     && let Some(origin) = origin
                 {
-                    // After the line, or on a row of its own when the line leaves no room.
-                    let (after, origin_top) = if row.origin_below {
-                        (text_left, y + row.height)
-                    } else {
-                        (text_left + measure(line) + 8.0, y)
-                    };
-                    let r = UiRect::new(
-                        after,
-                        origin_top,
-                        body.right.max(after),
-                        origin_top + CARD_ROW,
-                    );
+                    // At the right edge of the row, or on a row of its own when the message leaves no room.
+                    let origin_top = if row.origin_below { y + row.height } else { y };
+                    let left = (body.right - measure(origin) - 6.0).max(text_left);
+                    let r = UiRect::new(left, origin_top, body.right, origin_top + CARD_ROW);
                     content = self.origin_label(content, index, r, origin);
                 }
                 y += row.height + if row.origin_below { CARD_ROW } else { 0.0 };
@@ -623,14 +792,14 @@ impl<'a> CardPlan<'a> {
                     .child(text(
                         r,
                         origin.to_owned(),
-                        theme::sans(theme::c().accent, size),
+                        right_aligned(theme::sans(theme::c().accent, size)),
                     )),
             );
         } else {
             content = content.child(text(
                 r,
                 origin.to_owned(),
-                theme::sans(theme::c().text_faint, size),
+                right_aligned(theme::sans(theme::c().text_faint, size)),
             ));
         }
         content
@@ -639,6 +808,7 @@ impl<'a> CardPlan<'a> {
     fn fix_rows(&self, mut content: Element, mut y: f32) -> (Element, f32) {
         let (body, size, fixes, binding) = (self.body, self.size, self.fixes, &self.binding);
         if let Some(fixes) = fixes
+            && self.header.is_none()
             && let Some(binding) = binding.clone()
         {
             y += 9.0;
@@ -670,16 +840,76 @@ impl<'a> CardPlan<'a> {
         (content, y)
     }
 
+    /// The quick fixes of a card of diagnostics only: a rule and a row each, as buttons of the
+    /// footer under them.
+    fn fix_section(&self, mut card: Element, binding: Binding) -> Element {
+        let (Some(fixes), Some(_)) = (self.fixes, &self.header) else {
+            return card;
+        };
+        if fixes.labels.is_empty() {
+            return card;
+        }
+        let rect = self.card_rect;
+        let top = rect.bottom - 1.0 - self.foot_h - self.fix_block_h;
+        card = card.child(panel(
+            UiRect::new(rect.left + 1.0, top, rect.right - 1.0, top + 1.0),
+            VisualStyle::filled(theme::c().border),
+        ));
+        let mut y = top + 1.0 + 4.0;
+        for (index, label) in fixes.labels.iter().enumerate() {
+            let r = UiRect::new(rect.left + 7.0, y, rect.right - 7.0, y + FIX_ROW_H);
+            let send = binding.clone();
+            let revision = fixes.revision;
+            card = card.child(
+                panel(r, VisualStyle::default().radius(5.0))
+                    .event_policy(EventPolicy {
+                        focus: false,
+                        ..EventPolicy::INTERACTIVE
+                    })
+                    .cursor(CursorIcon::Pointer)
+                    .semantics(
+                        Semantics::new(SemanticRole::Button).name(format!("Quick fix: {label}")),
+                    )
+                    .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
+                    .on_click(move |cx: &mut lgui::core::UiEventContext| {
+                        cx.stop_propagation();
+                        send.send(Event::QuickFix { revision, index });
+                    })
+                    .child(text(
+                        UiRect::new(r.left + 8.0, r.top, r.right, r.bottom),
+                        label.clone(),
+                        theme::sans(theme::c().accent, self.size),
+                    )),
+            );
+            y += FIX_ROW_H;
+        }
+        card
+    }
+
     /// The buttons under a server's card.
     fn footer(&self, layers: Element) -> Element {
         let card_rect = self.card_rect;
-        let (actions, server, foot_h) = (&self.actions, self.server, self.foot_h);
+        let (actions, foot_h) = (&self.actions, self.foot_h);
         let (editor_focus, binding) = (&self.editor_focus, &self.binding);
         let mut card = crate::ui::editor::chrome::surface(card_rect)
             .key("language-hover-card")
             .child(layers);
         if let Some(binding) = binding.clone().filter(|_| foot_h > 0.0) {
+            card = self.fix_section(card, binding.clone());
             let mut bar = crate::ui::editor::chrome::Footer::new(card_rect);
+            if let Some(messages) = &self.message_copy {
+                let (send, messages) = (binding.clone(), messages.clone());
+                bar = bar.button(
+                    crate::ui::editor::chrome::copy_label_for("Copy message"),
+                    None,
+                    move |cx| {
+                        send.send(Event::DiagnosticCopy(
+                            cx.application().clipboard(),
+                            messages.clone(),
+                        ))
+                    },
+                );
+            }
             for (action, label, key) in actions.iter().cloned() {
                 let send = binding.clone();
                 let focus = editor_focus.clone();
@@ -699,11 +929,110 @@ impl<'a> CardPlan<'a> {
                     None => send.send(Event::HoverCopy(cx.application().clipboard())),
                 });
             }
-            if let Some(server) = server {
-                bar = bar.note(server);
+            if let Some(note) = &self.note {
+                bar = bar.note(note);
             }
             card = bar.attach(card);
         }
         card
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    fn diagnostic(severity: Severity, source: Option<&str>) -> Diagnostic {
+        Diagnostic {
+            range: 0..2,
+            severity,
+            message: "cannot find `rn`".into(),
+            source: source.map(str::to_owned),
+            code: None,
+            documentation_url: None,
+        }
+    }
+
+    fn plan<'a>(found: &'a [&'a Diagnostic], name: Option<&'a str>) -> CardPlan<'a> {
+        let content = CardContent {
+            found,
+            docs: None,
+            fixes: None,
+            name,
+            kind: None,
+            server: None,
+        };
+        let area = UiRect::new(0.0, 0.0, 800.0, 600.0);
+        let anchor = UiRect::new(100.0, 100.0, 120.0, 118.0);
+        CardPlan::new(content, anchor, area, None, None).expect("a card")
+    }
+
+    #[test]
+    fn a_card_of_one_kind_names_it_once_and_marks_no_message() {
+        let error = diagnostic(Severity::Error, Some("rustc"));
+        let found = [&error];
+        let plan = plan(&found, None);
+        let header = plan.header.as_ref().expect("a header");
+        let labels: Vec<_> = header.chips.iter().map(|chip| chip.0.as_str()).collect();
+        assert_eq!(labels, ["ERROR"]);
+        assert_eq!(header.right, None);
+        assert_eq!(plan.mark_w, 0.0);
+        assert_eq!(plan.note.as_deref(), Some("rustc"));
+    }
+
+    #[test]
+    fn a_mix_counts_each_kind_and_keeps_a_mark_on_every_message() {
+        let (error, hint) = (
+            diagnostic(Severity::Error, Some("rustc")),
+            diagnostic(Severity::Hint, Some("rustc")),
+        );
+        let found = [&hint, &error];
+        let plan = plan(&found, None);
+        let header = plan.header.as_ref().expect("a header");
+        let labels: Vec<_> = header.chips.iter().map(|chip| chip.0.as_str()).collect();
+        assert_eq!(labels, ["ERROR 1", "HINT 1"], "the most severe first");
+        assert_eq!(header.right.as_deref(), Some("2 problems"));
+        assert_eq!(plan.mark_w, 14.0);
+        assert_eq!(plan.note.as_deref(), Some("rustc"), "one source, named once");
+    }
+
+    #[test]
+    fn the_origin_is_a_column_at_the_right_and_the_message_wraps_beside_it() {
+        let entry = |message: &'static str, origin: &str| {
+            vec![(Severity::Error, vec![message], Some(origin.to_owned()))]
+        };
+        let short = message_rows(&entry("short", "E0425"), 400.0);
+        let row = &short[0][0];
+        assert!(!row.wrapped && !row.origin_below, "it fits beside the origin");
+        assert!(row.message_w < 400.0, "the origin keeps a column of its own");
+
+        let long = "a message long enough that it cannot stay on one line beside its origin";
+        let wrapped = message_rows(&entry(long, "E0425"), 300.0);
+        let row = &wrapped[0][0];
+        assert!(row.wrapped && !row.origin_below, "the message wraps, the origin stays at the right");
+        assert!(row.message_w < 300.0);
+
+        let wide = message_rows(&entry(long, "rust-analyzer(some-very-long-diagnostic-code)"), 300.0);
+        assert!(wide[0][0].origin_below, "no room for a readable column");
+        assert_eq!(wide[0][0].message_w, 300.0);
+    }
+
+    #[test]
+    fn a_hint_is_quieter_than_an_information() {
+        assert_ne!(
+            kind_tint(Severity::Hint),
+            kind_tint(Severity::Information),
+            "the two no longer share a colour"
+        );
+        assert_eq!(kind_tint(Severity::Error), severity_colour(Severity::Error));
+    }
+
+    #[test]
+    fn a_card_that_names_a_symbol_has_no_diagnostic_header() {
+        let warning = diagnostic(Severity::Warning, None);
+        let found = [&warning];
+        let plan = plan(&found, Some("run"));
+        assert!(plan.header.is_none());
+        assert_eq!(plan.mark_w, 14.0);
     }
 }
