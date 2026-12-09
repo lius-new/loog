@@ -3,6 +3,7 @@ mod caret;
 pub(crate) mod chrome;
 pub(crate) mod docs;
 pub(crate) mod field;
+pub(crate) mod find;
 mod gutter;
 pub(crate) mod hints;
 mod indent;

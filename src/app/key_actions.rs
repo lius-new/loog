@@ -435,6 +435,16 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             crate::app::file_preview::toggle_source(&env.state, view);
             true
         }
+        Action::Find | Action::FindReplace | Action::FindNext | Action::FindPrevious => {
+            env.state.update(|app| match action {
+                Action::FindNext | Action::FindPrevious if app.editor.find.open => {
+                    let direction = if action == Action::FindNext { 1 } else { -1 };
+                    super::editor_find::step(app, direction, env.editor_rect);
+                }
+                _ => super::editor_find::open(app, action == Action::FindReplace),
+            });
+            true
+        }
         _ => perform_search(env, action),
     }
 }

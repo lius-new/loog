@@ -25,6 +25,8 @@ pub use crate::ui::chrome::diff_binding::DiffSplit;
 
 #[derive(Clone, Default)]
 pub struct EditorState {
+    /// The find and replace box over the active editor.
+    pub find: crate::ui::editor::find::FindState,
     pub saving: crate::app::saving::State,
     /// What a link or launch asked for that waits for the window.
     pub(crate) deeplinks: crate::app::deeplink::State,

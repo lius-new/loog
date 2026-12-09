@@ -396,6 +396,11 @@ pub(crate) fn snapshot(
         .map(|doc| {
             let mut found = search_matches(state, doc, &visible_lines);
             found.extend(workspace_matches(&app, doc, &visible_lines));
+            found.extend(super::editor_find::highlights(
+                &app,
+                doc.stamp.document,
+                &visible_lines,
+            ));
             found
         })
         .unwrap_or_default();

@@ -64,6 +64,7 @@ pub(crate) use bootstrap::run;
 #[cfg(test)]
 pub(crate) use bootstrap::svg_icons;
 
+pub(crate) mod editor_find;
 mod git_clone;
 mod git_conflict;
 mod git_peek;

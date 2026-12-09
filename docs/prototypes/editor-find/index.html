@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog editor find and replace prototype</title>
+<style>
+  /* Find and replace floating over the top right of the editor (issue #17), after the terminal’s find box
+     (src/ui/terminal/find.rs: 340px wide, 30px tall, 8px from the top, 14px from the right, 22px buttons). */
+  :root { color-scheme:dark;
+    --page:#0b0c0f; --bg:#14161b; --side:#111216; --card:#1a1d26; --line:#262a35; --hover:#232733; --sel:#1f232d;
+    --accent:#818cf8; --accent-soft:#c7ccff; --on-accent:#101223; --warn:#fbbf24; --err:#f43f5e;
+    --t1:#d4d4d8; --t2:#a1a1aa; --t3:#71717a; --t4:#52525b;
+    --mono:"JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace; --sans:"Inter",system-ui,"Segoe UI",sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--t1); font:14px/1.55 var(--sans); padding:32px 16px 64px; }
+  main { max-width:900px; margin:0 auto; display:grid; gap:30px; }
+  h1 { font:600 22px/1.3 var(--sans); margin:0 0 6px; } h2 { font:600 15px/1.3 var(--sans); margin:0 0 4px; }
+  p { margin:0; color:var(--t2); max-width:80ch; } .why { color:var(--t3); font-size:12px; margin-top:6px; }
+  kbd { font:11px var(--mono); border:1px solid var(--line); border-radius:3px; padding:0 4px; color:var(--t2); }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; background:transparent; padding:0; }
+  input { font:inherit; color:var(--t1); background:transparent; border:0; outline:0; min-width:0; }
+  svg.i { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  :focus-visible { outline:1.5px solid var(--accent); outline-offset:-1.5px; }
+
+  .editor { position:relative; height:290px; background:var(--bg); border:1px solid var(--line); border-radius:6px; overflow:hidden; font:13px/20px var(--mono); }
+  .tabs { height:28px; background:var(--side); border-bottom:1px solid var(--line); display:flex; align-items:stretch; font:12px var(--mono); }
+  .tab { display:flex; align-items:center; padding:0 14px; color:var(--t1); background:var(--bg); box-shadow:inset 0 -2px var(--accent); }
+  .tabs .r { margin-left:auto; display:flex; align-items:center; gap:2px; padding-right:6px; color:var(--t3); }
+  .code { padding:6px 0; height:calc(100% - 28px); overflow:hidden; }
+  .ln { display:flex; height:20px; white-space:pre; } .ln i { font-style:normal; width:44px; text-align:right; padding-right:16px; color:var(--t4); font-size:11px; flex:none; }
+  .ln span.t { color:var(--t1); }
+  .hit { background:rgba(251,191,36,.22); border-radius:2px; box-shadow:0 0 0 1px rgba(251,191,36,.35) inset; }
+  .hit.cur { background:rgba(251,191,36,.55); box-shadow:0 0 0 1px var(--warn) inset; color:#fff; }
+  .kw { color:#c4a7e7; } .st { color:#9ccfd8; } .cm { color:var(--t4); }
+
+  /* the card */
+  .find { position:absolute; top:36px; right:14px; background:var(--card); border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.45); font:12px/1 var(--mono); z-index:2; }
+  .find .row { height:30px; display:flex; align-items:center; gap:2px; padding:0 4px 0 8px; }
+  .find .row + .row { border-top:1px solid rgba(255,255,255,.04); }
+  .find input { flex:1; font:12px var(--mono); }
+  .find input::placeholder { color:var(--t4); }
+  .find .row:focus-within .grow { }
+  .b { width:22px; height:22px; display:grid; place-items:center; border-radius:4px; color:var(--t2); flex:none; }
+  .b:hover { background:var(--hover); color:var(--t1); } .b.on { background:rgba(129,140,248,.22); color:var(--accent-soft); } .b[disabled] { opacity:.35; pointer-events:none; }
+  .b.txt { width:auto; padding:0 7px; font:600 11px var(--sans); }
+  .cnt { min-width:52px; text-align:right; color:var(--t3); font-size:11px; padding-right:4px; white-space:nowrap; } .cnt.none { color:var(--err); }
+  .tog { width:14px; height:22px; margin-left:-6px; margin-right:-2px; display:grid; place-items:center; color:var(--t3); border-radius:3px; flex:none; } .tog:hover { background:var(--hover); color:var(--t1); }
+  .tog svg { transition:transform .1s; } .tog.open svg { transform:rotate(90deg); }
+  .sep { width:1px; height:14px; background:var(--line); margin:0 3px; flex:none; }
+  .hint { color:var(--t4); font:11px var(--sans); }
+  .opener { position:absolute; top:36px; right:14px; z-index:1; font:12px var(--sans); color:var(--t3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Editor find and replace — three cards</h1>
+    <p>A card floating over the editor's top right, sized and placed like the terminal’s find box (340px, 8px below the tab strip). Every card is live: type to mark all matches in the document (the current one is stronger), <kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> step, <kbd>Esc</kbd> closes, <kbd>Ctrl+F</kbd> opens it again after the editor has focus. Try <code>.*</code> with the query <code>(\w+)_id</code> and replacement <code>$1Id</code>.</p>
+  </header>
+  <section id="s0"></section><section id="s1"></section><section id="s2"></section>
+  <section>
+    <h2>Shared by all three</h2>
+    <p>The count reads <code>3/7</code>, or “No results” in red when the query is not empty and nothing matches; an invalid regular expression turns the count into “Invalid pattern”. The query is seeded from the selection when opened. Replace works on the current match and on the whole document, as one undo step; replaced text moves the current match on to the next hit. The sidebar's case, whole-word and regex options and these are separate: this card remembers its own.</p>
+  </section>
+</main>
+<script>
+const SRC = `// Resolves a user and its session.
+fn load_user(user_id: u64) -> User {
+    let session = sessions.get(user_id);
+    let user_name = session.user_name.clone();
+    log::info!("user_id = {}", user_id);
+    User { id: user_id, name: user_name }
+}
+
+fn drop_user(user_id: u64) {
+    sessions.remove(user_id);
+    // user_id is gone from here on
+}`.split('\n');
+const I = {
+  chev:'<svg class="i" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  up:'<svg class="i" viewBox="0 0 16 16"><path d="M3.5 10 8 5.5l4.5 4.5"/></svg>', down:'<svg class="i" viewBox="0 0 16 16"><path d="M3.5 6 8 10.5 12.5 6"/></svg>',
+  x:'<svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
+  one:'<svg class="i" viewBox="0 0 16 16"><path d="M2.5 4.5h8M8 2l2.5 2.5L8 7M13.5 11.5h-8M8 9l-2.5 2.5L8 14"/></svg>',
+  all:'<svg class="i" viewBox="0 0 16 16"><path d="M2 3.5h7M7 1.5 9 3.5 7 5.5M14 9.5H7M9 7.5 7 9.5l2 2M2 12.5h5"/></svg>',
+  swap:'<svg class="i" viewBox="0 0 16 16"><path d="M2.5 5.5h9M9 3l2.5 2.5L9 8M13.5 10.5h-9M7 8l-2.5 2.5L7 13"/></svg>',
+  find:'<svg class="i" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="3.8"/><path d="m9.5 9.5 4 4"/></svg>',
+  Aa:'<span style="font:600 11px var(--sans)">Aa</span>', ab:'<span style="font:600 11px var(--sans);text-decoration:underline">ab</span>', re:'<span style="font:700 12px var(--mono)">.*</span>'
+};
+const esc = s => s.replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const mk = layout => ({ layout, lines:[...SRC], open:true, rep:layout!=='A'?false:false, q:'user_id', r:'account_id', Aa:false, ab:false, re:false, cur:0, bad:false });
+
+function regexOf(s){ s.bad=false; if(!s.q) return null; let p = s.re ? s.q : s.q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); if(s.ab) p='\\b(?:'+p+')\\b';
+  try { return new RegExp(p, s.Aa?'g':'gi'); } catch(e){ s.bad=true; return null; } }
+function matches(s){ const re=regexOf(s), out=[]; if(!re) return out;
+  s.lines.forEach((t,li)=>{ re.lastIndex=0; let m; while((m=re.exec(t))){ if(m[0]==='') {re.lastIndex++; continue;} out.push({li,start:m.index,end:m.index+m[0].length,m}); } }); return out; }
+
+function codeHtml(s, ms){
+  return s.lines.map((t,li)=>{
+    const here = ms.map((m,i)=>({...m,i})).filter(m=>m.li===li); let out='', at=0;
+    for(const m of here){ out+=esc(t.slice(at,m.start))+`<span class="hit ${m.i===s.cur?'cur':''}">${esc(t.slice(m.start,m.end))}</span>`; at=m.end; }
+    out+=esc(t.slice(at));
+    out=out.replace(/(^|\W)(fn|let|log)(?=\W)/g,'$1<span class="kw">$2</span>');
+    if(/^\s*\/\//.test(t)) out=`<span class="cm">${out}</span>`;
+    return `<div class="ln"><i>${li+1}</i><span class="t">${out}</span></div>`; }).join('');
+}
+const opts = (k,s)=>['Aa','ab','re'].map(o=>`<button class="b ${s[o]?'on':''}" title="${{Aa:'Match case',ab:'Whole word',re:'Regular expression'}[o]}" data-k="${k}" data-a="opt" data-o="${o}">${I[o]}</button>`).join('');
+const nav = (k,s,n)=>`<button class="b" title="Previous match (Shift+Enter)" data-k="${k}" data-a="step" data-d="-1" ${n?'':'disabled'}>${I.up}</button><button class="b" title="Next match (Enter)" data-k="${k}" data-a="step" data-d="1" ${n?'':'disabled'}>${I.down}</button><button class="b" title="Close (Esc)" data-k="${k}" data-a="close">${I.x}</button>`;
+const count = (s,n)=> s.bad?'<span class="cnt none">Invalid pattern</span>' : !s.q?'<span class="cnt"></span>' : n===0?'<span class="cnt none">No results</span>' : `<span class="cnt">${s.cur+1}/${n}</span>`;
+const field = (k,id,ph,val,label)=>`<input id="${k}-${id}" data-k="${k}" data-f="${id}" placeholder="${ph}" aria-label="${label}" value="${esc(val)}" spellcheck="false">`;
+
+function card(k,s,n){
+  if(s.layout==='A') return `<div class="find" style="width:340px">
+    <div class="row"><button class="tog ${s.rep?'open':''}" title="Toggle replace" data-k="${k}" data-a="rep">${I.chev}</button>${field(k,'q','Find',s.q,'Find in document')}${opts(k,s)}<span class="sep"></span>${count(s,n)}${nav(k,s,n)}</div>
+    ${s.rep?`<div class="row"><span style="width:14px"></span>${field(k,'r','Replace',s.r,'Replace with')}<button class="b" title="Replace" data-k="${k}" data-a="one" ${n?'':'disabled'}>${I.one}</button><button class="b" title="Replace all" data-k="${k}" data-a="all" ${n?'':'disabled'}>${I.all}</button></div>`:''}</div>`;
+  if(s.layout==='B') return `<div class="find" style="width:340px">
+    <div class="row">${field(k,'q','Find',s.q,'Find in document')}${count(s,n)}${nav(k,s,n)}</div>
+    <div class="row" style="height:28px;gap:2px"><span style="display:inline-flex">${opts(k,s)}</span><button class="b ${s.rep?'on':''}" title="Replace" data-k="${k}" data-a="rep" style="margin-left:auto;width:auto;padding:0 8px;gap:5px;font:12px var(--sans);display:inline-flex;align-items:center">${I.swap} Replace</button></div>
+    ${s.rep?`<div class="row">${field(k,'r','Replace with',s.r,'Replace with')}<button class="b txt" data-k="${k}" data-a="one" ${n?'':'disabled'}>Replace</button><button class="b txt" data-k="${k}" data-a="all" ${n?'':'disabled'}>All</button></div>`:''}</div>`;
+  return `<div class="find" style="width:${s.rep?520:340}px">
+    <div class="row">${field(k,'q','Find',s.q,'Find in document')}${s.rep?'<span class="sep"></span>'+field(k,'r','Replace with',s.r,'Replace with'):''}</div>
+    <div class="row" style="height:28px">${opts(k,s)}<span class="sep"></span><button class="b ${s.rep?'on':''}" title="Show replace" data-k="${k}" data-a="rep">${I.swap}</button>${s.rep?`<button class="b txt" data-k="${k}" data-a="one" ${n?'':'disabled'}>Replace</button><button class="b txt" data-k="${k}" data-a="all" ${n?'':'disabled'}>All</button>`:''}<span style="margin-left:auto;display:flex;align-items:center">${count(s,n)}${nav(k,s,n)}</span></div></div>`;
+}
+const TITLES = [
+ ['A · Chevron, two rows (the sidebar\'s idea)','One row like the terminal’s, with the options and count in it. A chevron at the left opens the replace row beneath, with an icon each for the current match and for all. Matches Search in the drawer, so one habit serves both.','Densest; the icons need a tooltip to be told apart.'],
+ ['B · Terminal’s row, options and Replace on a second line','The first row is the terminal’s box exactly: field, count, up, down, close. A thin second row holds the three options and a labelled Replace toggle that adds the replace field with text buttons “Replace” and “All”.','Clearest labels, always two rows tall (58px) even when not replacing.'],
+ ['C · One wide row','Find alone is the terminal’s size. Turning Replace on widens the card to 520px and puts the two fields side by side, with options, text buttons and navigation on the line below.','Fewest rows when replacing, but the card changes width and may cover more code.'],
+];
+const S = ['A','B','C'].map(mk);
+function paint(i, keep){
+  const s=S[i], k=i, ms=matches(s); if(s.cur>=ms.length) s.cur=Math.max(0,ms.length-1);
+  const el=document.getElementById('s'+i); const focused=document.activeElement && document.activeElement.dataset ? [document.activeElement.dataset.k, document.activeElement.dataset.f, document.activeElement.selectionStart] : null;
+  el.innerHTML = `<h2>${TITLES[i][0]}</h2><p>${TITLES[i][1]}</p><div class="editor" tabindex="0" data-k="${k}" data-a="editor"><div class="tabs"><div class="tab">session.rs</div><div class="r">${I.find}</div></div><div class="code">${codeHtml(s,ms)}</div>${s.open?card(k,s,ms.length):`<div class="opener">Press <kbd>Ctrl+F</kbd> to find</div>`}</div><div class="why">${TITLES[i][2]}</div>`;
+  if(focused && String(focused[0])===String(k) && focused[1]){ const f=document.getElementById(k+'-'+focused[1]); if(f){ f.focus(); try{f.setSelectionRange(focused[2],focused[2]);}catch(e){} } }
+}
+function go(s,d,n){ if(n) s.cur=(s.cur+d+n)%n; }
+function replaceOne(s){ const ms=matches(s); if(!ms.length) return; const m=ms[s.cur]; const re=regexOf(s); re.lastIndex=m.start; const t=s.lines[m.li];
+  const rep = s.re ? m.m[0].replace(new RegExp(re.source, re.flags.replace('g','')), s.r) : s.r;
+  s.lines[m.li]=t.slice(0,m.start)+rep+t.slice(m.end); }
+function replaceAll(s){ const re=regexOf(s); if(!re) return; s.lines=s.lines.map(t=>t.replace(re, s.re ? s.r : ()=>s.r)); s.cur=0; }
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(!b||b.disabled) return; const i=+b.dataset.k, s=S[i], a=b.dataset.a, n=matches(s).length;
+  if(a==='opt') s[b.dataset.o]=!s[b.dataset.o]; if(a==='rep') s.rep=!s.rep; if(a==='close') s.open=false;
+  if(a==='step') go(s,+b.dataset.d,n); if(a==='one') replaceOne(s); if(a==='all') replaceAll(s);
+  if(a==='editor'&&e.target.closest('.find')) return; paint(i);
+  if(a==='editor'&&!s.open){ document.querySelector(`.editor[data-k="${i}"]`).focus(); } });
+document.addEventListener('input',e=>{ const f=e.target.dataset&&e.target.dataset.f; if(!f) return; const i=+e.target.dataset.k, s=S[i]; s[f]=e.target.value; if(f==='q') s.cur=0; paint(i); });
+document.addEventListener('keydown',e=>{ const t=e.target, i=t.dataset&&t.dataset.k; if(i===undefined) return; const s=S[+i];
+  if((e.ctrlKey||e.metaKey)&&e.key==='f'){ e.preventDefault(); s.open=true; paint(+i); document.getElementById(i+'-q').focus(); document.getElementById(i+'-q').select(); return; }
+  if(t.dataset.f&&e.key==='Enter'){ e.preventDefault(); const n=matches(s).length; if(t.dataset.f==='r') { replaceOne(s); } else go(s,e.shiftKey?-1:1,n); paint(+i); return; }
+  if(e.key==='Escape'&&s.open){ s.open=false; paint(+i); document.querySelector(`.editor[data-k="${i}"]`).focus(); } });
+S.forEach((_,i)=>paint(i));
+</script>
+</body>
+</html>

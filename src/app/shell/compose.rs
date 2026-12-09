@@ -1038,13 +1038,29 @@ pub(super) fn pane_surface(
             surface_id,
             editor_focus.clone(),
         ),
-        MainSurface::Editor => editor_view::render(
-            pane,
-            body,
-            crate::app::editor_view::binding(state.clone(), git_store.clone(), pane, body),
-            surface_id,
-            editor_focus.clone(),
-        ),
+        MainSurface::Editor => {
+            let editor = editor_view::render(
+                pane,
+                body,
+                crate::app::editor_view::binding(state.clone(), git_store.clone(), pane, body),
+                surface_id,
+                editor_focus.clone(),
+            );
+            if s.editor.find.open && s.workspace.active_pane() == pane {
+                // A sibling of the editor, not its child: the editor takes the keyboard on any
+                // focus, press or key that reaches it from below, and so would act on what is
+                // typed or dragged in the box.
+                lgui::prelude::panel(body, VisualStyle::default())
+                    .child(editor)
+                    .child(crate::app::editor_find::render(
+                        body,
+                        state.clone(),
+                        editor_focus.clone(),
+                    ))
+            } else {
+                editor
+            }
+        }
         MainSurface::Empty => {
             if let Some(error) = s.workspace.pane_open_error(pane) {
                 let activate = state.clone();

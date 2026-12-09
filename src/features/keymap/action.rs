@@ -226,6 +226,10 @@ actions! {
     GoToTypeDefinition => "editor::GoToTypeDefinition", "Go to the type of the symbol at the cursor";
     GoToImplementation => "editor::GoToImplementation", "Go to the implementations of the symbol at the cursor";
     FindAllReferences => "editor::FindAllReferences", "List the references to the symbol at the cursor";
+    Find => "editor::Find", "Find in the current file";
+    FindReplace => "editor::Replace", "Find and replace in the current file";
+    FindNext => "editor::FindNext", "Select the next match of the find box";
+    FindPrevious => "editor::FindPrevious", "Select the previous match of the find box";
     ShowHover => "editor::Hover", "Show what the language servers say about the symbol at the cursor";
     GoToDiagnostic => "editor::GoToDiagnostic", "Go to the next problem in the file";
     GoToPreviousDiagnostic => "editor::GoToPreviousDiagnostic", "Go to the previous problem in the file";
