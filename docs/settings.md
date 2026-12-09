@@ -323,11 +323,19 @@ project defaults. Settings JSON accepts:
 Both objects are allowed in `.loog/settings.json`. Widths accept 1–16.
 Effective precedence, highest first: a temporary document choice; project
 language overrides; project editor overrides; matching `.editorconfig` rules;
-user language overrides; user editor defaults. Unspecified fields inherit.
+what the file itself shows (below); user language overrides; user editor defaults.
+Unspecified fields inherit.
 EditorConfig supports directory inheritance with `root=true`, file globs,
 `indent_style`, `indent_size` (including `tab`), `tab_width`, `end_of_line`
 (`lf`/`crlf`) and `unset`. Changes inside watched workspace folders refresh in
 the background. Reopen files outside a watched folder to reread their rules.
+
+Opening a file detects its indentation from its first 2000 lines: tabs when most
+indented lines start with one, otherwise spaces with the step most often seen
+between levels (2, 4 and so on). The status bar shows the result. A file with
+fewer than four indented lines, or spaces with no repeated step, keeps the
+configured defaults for what it does not show. The guess is made once and does
+not follow later edits; reopen the file to judge it again.
 
 Enter carries indentation and opens an indented middle line between brackets;
 typing a closer on an indented empty line removes one indentation step. Tab and

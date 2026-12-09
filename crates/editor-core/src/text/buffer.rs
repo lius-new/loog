@@ -115,6 +115,8 @@ pub struct TextBuffer {
     bracket_index: Arc<std::sync::OnceLock<Vec<(usize, usize)>>>,
     options: super::options::EditingOptions,
     file_options: super::options::FileOptions,
+    /// What the first lines say about indentation, judged once when first asked.
+    detected_indent: Arc<std::sync::OnceLock<Option<super::indent_style::DetectedIndent>>>,
     /// A text that stays in its file and is read in ranges; `text` and `lines` are then empty.
     /// Such a buffer is read only.
     file: Option<super::pieces::PieceText>,
@@ -180,6 +182,7 @@ impl TextBuffer {
             bracket_index: Arc::default(),
             options: Default::default(),
             file_options: Default::default(),
+            detected_indent: Arc::default(),
             file: None,
         }
     }

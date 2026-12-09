@@ -173,6 +173,15 @@ impl TextBuffer {
     pub fn file_options(&self) -> crate::text::options::FileOptions {
         self.file_options
     }
+    /// The indentation the document's own lines show, if they show one. It is judged from the
+    /// lines the document had when first asked and does not follow later edits.
+    pub fn detected_indent(&self) -> Option<crate::text::indent_style::DetectedIndent> {
+        *self.detected_indent.get_or_init(|| {
+            let count = self.line_count().min(crate::text::indent_style::SAMPLE_LINES);
+            let lines: Vec<_> = (0..count).map(|line| self.line_text(line)).collect();
+            crate::text::indent_style::detect(lines.iter().map(|line| &**line))
+        })
+    }
     pub fn initialize_file_options(&mut self, options: crate::text::options::FileOptions) {
         self.file_options = options;
     }

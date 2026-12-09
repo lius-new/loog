@@ -36,6 +36,16 @@ pub fn effective(app: &AppState, id: FileId) -> EditorSettings {
     if let Some(overrides) = app.preferences.values().editor_languages.get(language) {
         overrides.apply(&mut settings);
     }
+    // What the file already does beats the user's defaults; any rule written down for the file
+    // (EditorConfig, project, a choice in the status bar), below, beats what it does.
+    if let Some(detected) = doc.buffer.detected_indent() {
+        EditorOverrides {
+            use_tabs: Some(detected.use_tabs),
+            indent_size: detected.indent_size,
+            ..Default::default()
+        }
+        .apply(&mut settings);
+    }
     let FileOptions {
         indent_size_from_tab,
         indent_size,
@@ -415,6 +425,38 @@ mod tests {
         assert_eq!(app.workspace.active_editor().unwrap().text(), "{}");
         configure_all(&mut app);
         assert!(!configure_all(&mut app));
+    }
+
+    #[test]
+    fn a_files_own_indentation_beats_user_defaults_but_not_written_rules() {
+        let mut app = AppState::new();
+        app.preferences.values_mut().editor.indent_size = 8;
+        app.preferences.values_mut().editor.use_tabs = true;
+        let four = "a {\n    b {\n        c\n    }\n    d\n}\n";
+        let view = app.workspace.test_open_view("a.txt".into(), four.into());
+        let id = app.workspace.view_document(view).unwrap();
+        let settings = effective(&app, id);
+        assert!(!settings.use_tabs, "the file uses spaces");
+        assert_eq!(settings.indent_size, 4);
+
+        let tabs = "a {\n\tb {\n\t\tc\n\t}\n\td\n}\n";
+        let view = app.workspace.test_open_view("b.txt".into(), tabs.into());
+        let tab_id = app.workspace.view_document(view).unwrap();
+        app.preferences.values_mut().editor.use_tabs = false;
+        assert!(effective(&app, tab_id).use_tabs, "the file uses tabs");
+
+        let short = app.workspace.test_open_view("c.txt".into(), "a\n  b\n".into());
+        let short_id = app.workspace.view_document(short).unwrap();
+        assert_eq!(effective(&app, short_id).indent_size, 8, "too little to judge");
+
+        app.editor.editing.manual.insert(
+            id,
+            EditorOverrides {
+                indent_size: Some(2),
+                ..Default::default()
+            },
+        );
+        assert_eq!(effective(&app, id).indent_size, 2, "a status bar choice wins");
     }
 
     #[test]
