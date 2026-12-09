@@ -556,30 +556,11 @@ pub(super) fn peek_overlay(mut root: Element, f: &Frame) -> Element {
     root
 }
 
-/// The thin marks along the right edge: the active block, other
-/// occurrences, Git changes and conflicts, diagnostics.
+/// The thin marks under the scrollbar: occurrences, Git changes and conflicts, diagnostics.
 pub(super) fn rulers(mut root: Element, f: &Frame) -> Element {
-    let (s, rect, id) = (f.s, f.rect, f.document.id);
+    let (s, rect) = (f.s, f.rect);
     let (buffer, projection, metrics) = (&f.buffer, &f.projection, f.metrics);
-    let (cursor_line, has_horizontal) = (f.cursor_line, f.has_horizontal);
-    if buffer.options().indent_guides
-        && let Some(lines) = indent::block_span(buffer, id, cursor_line)
-    {
-        let (first, rows) = displayed_span(
-            buffer,
-            projection,
-            *lines.start(),
-            lines.end() - lines.start() + 1,
-        );
-        root = root.child(active_block_ruler(
-            rect,
-            metrics,
-            has_horizontal,
-            fonts::editor().line_h,
-            first,
-            rows,
-        ));
-    }
+    let has_horizontal = f.has_horizontal;
     if !s.occurrence_lines.is_empty() {
         root = root.child(occurrence_ruler(
             rect,
@@ -663,6 +644,26 @@ pub(super) fn scrollbars(mut root: Element, f: &Frame) -> Element {
     }
     if has_vertical && has_horizontal && show_scrollbars {
         root = root.child(scrollbar_corner(pane, rect));
+    }
+    // Paint the active block over the thumb so it stays visible while dragging.
+    let buffer = &f.buffer;
+    if buffer.options().indent_guides
+        && let Some(lines) = indent::block_span(buffer, f.document.id, f.cursor_line)
+    {
+        let (first, rows) = displayed_span(
+            buffer,
+            &f.projection,
+            *lines.start(),
+            lines.end() - lines.start() + 1,
+        );
+        root = root.child(active_block_ruler(
+            rect,
+            metrics,
+            has_horizontal,
+            fonts::editor().line_h,
+            first,
+            rows,
+        ));
     }
     root
 }

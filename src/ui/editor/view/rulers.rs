@@ -2,6 +2,9 @@
 
 use super::*;
 
+const ACTIVE_BLOCK_STRIP_WIDTH: f32 = 2.0;
+const ACTIVE_BLOCK_STRIP_COLOR: Color = Color(0x8399b3);
+
 /// Git change marks along the editor's right edge, independent of the
 /// scrollbar, which draws over them. Lines map to the ruler as they do to
 /// the scroll range, so a file that fits shows each mark beside its line.
@@ -89,7 +92,7 @@ pub(super) fn diagnostic_ruler(
     let lane = UiRect::new(
         rect.right - 5.0,
         rect.top,
-        rect.right - 1.0,
+        rect.right - ACTIVE_BLOCK_STRIP_WIDTH,
         rect.bottom - corner,
     );
     let scale = lane.height() / metrics.content_h.max(metrics.viewport_h);
@@ -118,8 +121,8 @@ pub(super) fn guide_color(active: bool) -> lgui::prelude::Color {
     }
 }
 
-/// The block the cursor is in, as a faint band across the overview ruler, under
-/// the marks. `first` and `rows` are in displayed rows.
+/// The block the cursor is in, as a thin strip inside the scrollbar's right edge.
+/// `first` and `rows` are in displayed rows.
 pub(super) fn active_block_ruler(
     rect: UiRect,
     metrics: ScrollMetrics,
@@ -130,9 +133,9 @@ pub(super) fn active_block_ruler(
 ) -> Element {
     let corner = if has_horizontal { SCROLLBAR_SIZE } else { 0.0 };
     let lane = UiRect::new(
-        rect.right - SCROLLBAR_SIZE + 1.0,
+        (rect.right - ACTIVE_BLOCK_STRIP_WIDTH).max(rect.left),
         rect.top,
-        rect.right - 1.0,
+        rect.right,
         rect.bottom - corner,
     );
     let scale = lane.height() / metrics.content_h.max(metrics.viewport_h);
@@ -140,12 +143,9 @@ pub(super) fn active_block_ruler(
     let bottom = (lane.top + (first + rows) as f32 * row_height * scale).max(top + MIN_MARK_LENGTH);
     group(lane).child(panel(
         UiRect::new(lane.left, top, lane.right, bottom.min(lane.bottom)),
-        VisualStyle::filled(theme::c().text_ghost).alpha(ACTIVE_BLOCK_RULER_ALPHA),
+        VisualStyle::filled(ACTIVE_BLOCK_STRIP_COLOR),
     ))
 }
-
-/// Opacity of the active block's band on the overview ruler.
-pub(super) const ACTIVE_BLOCK_RULER_ALPHA: u8 = 110;
 
 /// Where the selected text, or the caret's word, appears elsewhere: a tick per
 /// displayed row across the overview ruler, under the Git and diagnostic marks.
