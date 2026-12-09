@@ -492,6 +492,43 @@ fn finish(app: &mut AppState, generation: u64, prepared: Result<PreparedTextFile
 mod tests {
     use super::*;
     #[test]
+    fn quick_preview_load_over_a_preview_tab_shows_no_extra_tab() {
+        let mut app = AppState::new();
+        app.workspace.preview_path("a.txt".into(), "a".into());
+        let pane = app.workspace.active_pane();
+        let pending = |mode, indicator| PendingFile {
+            generation: 1,
+            path: "b.txt".into(),
+            pane,
+            mode,
+            drop: None,
+            markdown: false,
+            markdown_fragment: None,
+            toggle_svg: false,
+            indicator,
+            started: Instant::now(),
+            active: None,
+            input_generation: None,
+            origin_pane: pane,
+            folders: Vec::new(),
+            remaining: Vec::new(),
+            replaces: None,
+            switch: None,
+            source: false,
+        };
+        let visible = |app: &AppState| crate::app::tabs::visible_pending(app).is_some();
+
+        app.editor.pending_file = Some(pending(OpenMode::Preview, false));
+        assert!(!visible(&app));
+        // A slow load still shows its spinner tab.
+        app.editor.pending_file = Some(pending(OpenMode::Preview, true));
+        assert!(visible(&app));
+        // A permanent open adds a tab, so it shows at once.
+        app.editor.pending_file = Some(pending(OpenMode::Permanent, false));
+        assert!(visible(&app));
+    }
+
+    #[test]
     fn svg_tree_menu_request_switches_the_completed_tab_to_source() {
         let mut app = AppState::new();
         app.workspace.open_path("seed.txt".into(), "keep".into());

@@ -14,17 +14,32 @@ use lgui::core::{Point, Signal, UiEventKind, UiEventPayload, UiFocusHandle};
 use lgui::prelude::{Element, UiRect};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+/// The load the tab strip shows as a tab of its own. A quick preview load that
+/// takes over the pane's preview tab shows nothing: its tab would appear for a
+/// frame and vanish when the preview is replaced. A slow one still shows.
+pub(crate) fn visible_pending(app: &AppState) -> Option<Pending> {
+    let p = app.editor.pending_file.as_ref()?;
+    if !p.indicator
+        && app
+            .workspace
+            .core
+            .replaces_clean_preview(p.pane, p.mode)
+    {
+        return None;
+    }
+    Some(Pending {
+        pane: p.pane,
+        path: p.path.clone(),
+        indicator: p.indicator,
+        generation: p.generation,
+    })
+}
 pub fn frame(app: &AppState) -> Frame<'_> {
     Frame {
         workspace: &app.workspace.core,
         editor: EditorFrame {
             tabs: &app.editor.tabs,
-            pending_file: app.editor.pending_file.as_ref().map(|p| Pending {
-                pane: p.pane,
-                path: p.path.clone(),
-                indicator: p.indicator,
-                generation: p.generation,
-            }),
+            pending_file: visible_pending(app),
         },
     }
 }
@@ -34,15 +49,11 @@ pub fn binding(state: &AppContext) -> Binding {
     Binding::new(
         move || {
             let app = reader.get();
+            let pending = visible_pending(&app);
             Snapshot {
                 core: app.workspace.core,
                 tabs: app.editor.tabs,
-                pending: app.editor.pending_file.map(|p| Pending {
-                    pane: p.pane,
-                    path: p.path,
-                    indicator: p.indicator,
-                    generation: p.generation,
-                }),
+                pending,
             }
         },
         move |command| run(&writer, command),

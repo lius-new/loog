@@ -225,6 +225,17 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
         self.attach_text_tab(id, mode)
     }
 
+    /// Whether opening in `mode` takes over the pane's clean preview tab, so the
+    /// pane ends up with the same number of tabs.
+    pub(crate) fn replaces_clean_preview(&self, pane: PaneId, mode: OpenMode) -> bool {
+        mode == OpenMode::Preview
+            && self
+                .panes
+                .get(&pane)
+                .and_then(|pane| pane.preview)
+                .is_some_and(|preview| !self.is_view_dirty(preview))
+    }
+
     /// Where a new preview tab goes: in place of the pane's clean preview.
     pub(crate) fn preview_replacement_index(
         &mut self,
