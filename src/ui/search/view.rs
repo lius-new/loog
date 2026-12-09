@@ -75,8 +75,8 @@ fn file_labels(file: &FileMatches, multiple_roots: bool) -> (String, String) {
 
 #[derive(Clone)]
 pub struct Inputs {
-    pub ids: [UiId; 3],
-    pub focus: [UiFocusHandle; 3],
+    pub ids: [UiId; 4],
+    pub focus: [UiFocusHandle; 4],
     pub results_id: UiId,
     pub results_focus: UiFocusHandle,
 }
@@ -252,7 +252,43 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     let inputs = f.inputs;
     let left = f.left;
     let right = f.right;
-    let query = UiRect::new(left, top, right, top + INPUT_H);
+    // The chevron column at the left opens the replacement beneath the query.
+    let toggle = state.clone();
+    let replace_focus = inputs.focus[3].clone();
+    root = root.child(
+        control_panel(UiRect::new(left, top, left + 16.0, top + INPUT_H), false)
+            .key("search-replace-toggle")
+            .semantics({
+                let mut semantics = Semantics::new(SemanticRole::Button).name("Toggle replace");
+                semantics.state.expanded = Some(search.replace_open);
+                semantics
+            })
+            .on_click(move || {
+                let opening = !toggle.get().replace_open;
+                toggle.update(|app| {
+                    app.ui.replace_open = opening;
+                    if !opening {
+                        app.ui.replace.focused = false;
+                        app.ui.replace.preedit.clear();
+                        app.ui.replace.preedit_cursor = None;
+                    }
+                });
+                if opening {
+                    replace_focus.focus();
+                }
+            })
+            .child(drawer_icon(
+                "search-replace-chevron",
+                if search.replace_open {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+                UiRect::new(left + 2.0, top + 6.0, left + 14.0, top + 18.0),
+                theme::c().text_muted,
+            )),
+    );
+    let query = UiRect::new(left + 18.0, top, right, top + INPUT_H);
     let options = query_option_rects(query);
     let input_right = options
         .as_ref()
@@ -262,7 +298,7 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     let mut field_options = search_field::Options::new("Search workspace");
     field_options.trailing_width = query.right - input_right;
     field_options.invalid = search.model.status().error.is_some();
-    field_options.on_submit = Some(Arc::new(move || submit.dispatch(Command::Refresh)));
+    field_options.on_submit = Some(Arc::new(move || submit.dispatch(Command::Submit)));
     field_options.on_cancel = Some(Arc::new(move || cancel.dispatch(Command::Cancel)));
     root = root.child(search_field::render(
         query,
@@ -301,6 +337,58 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
                 });
             }));
         }
+    }
+    root
+}
+
+/// The replacement text with its Replace All button.
+fn replace_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
+    let field = UiRect::new(f.left + 18.0, top, f.right, top + INPUT_H);
+    let button = UiRect::new(
+        field.right - 26.0,
+        field.top + 2.0,
+        field.right - 2.0,
+        field.bottom - 2.0,
+    );
+    let ready = f.has_roots
+        && !f.search.model.status().running
+        && f.search.model.status().error.is_none()
+        && f.search.model.status().results.matches > 0;
+    root = root.child(
+        theme::bordered(
+            field,
+            theme::c().surface,
+            if f.search.replace.focused {
+                theme::c().accent
+            } else {
+                theme::c().border
+            },
+            4.0,
+            1.0,
+        )
+        .child(search_input(
+            UiRect::new(
+                field.left + 2.0,
+                field.top + 1.0,
+                (button.left - 2.0).max(field.left + 2.0),
+                field.bottom - 1.0,
+            ),
+            f.state.clone(),
+            f.commands.clone(),
+            f.inputs.ids[3].clone(),
+            f.inputs.focus[3].clone(),
+            3,
+        )),
+    );
+    if ready {
+        let commands = f.commands.clone();
+        root = root.child(icon_button(
+            button,
+            "search-replace-all",
+            "Replace all",
+            false,
+            move || commands.dispatch(Command::ReplaceAll),
+        ));
     }
     root
 }
@@ -608,6 +696,11 @@ pub fn render(
     let mut top = header.bottom + 8.0;
     root = query_row(root, &frame, top);
     top += INPUT_H;
+    if search.replace_open {
+        top += 4.0;
+        root = replace_row(root, &frame, top);
+        top += INPUT_H;
+    }
     root = filters_row(root, &frame, top);
     top += 28.0;
     if search.filters_open {
@@ -723,6 +816,7 @@ fn search_input(
     let (read, write): (Reader, Writer) = match index {
         1 => (|app| &app.ui.include, |app| &mut app.ui.include),
         2 => (|app| &app.ui.exclude, |app| &mut app.ui.exclude),
+        3 => (|app| &app.ui.replace, |app| &mut app.ui.replace),
         _ => (|app| &app.ui.query, |app| &mut app.ui.query),
     };
     let submit = commands.clone();
@@ -735,11 +829,13 @@ fn search_input(
             label: match index {
                 1 => "Files to include",
                 2 => "Files to exclude",
+                3 => "Replace with",
                 _ => "Search workspace",
             },
             placeholder: match index {
                 1 => "src/**, *.rs",
                 2 => "target/**, *.lock",
+                3 => "Replace",
                 _ => "Search",
             },
             style: InputStyle {
@@ -748,7 +844,14 @@ fn search_input(
                 caret: theme::c().accent,
                 selection: theme::c().accent,
             },
-            on_submit: Some(Arc::new(move || submit.dispatch(Command::Refresh))),
+            on_submit: Some(Arc::new(move || {
+                // Enter in the replacement replaces the selected match, as in the editor.
+                submit.dispatch(if index == 3 {
+                    Command::ReplaceSelected
+                } else {
+                    Command::Submit
+                })
+            })),
             on_cancel: Some(Arc::new(move || commands.dispatch(Command::Cancel))),
             on_blur: None,
         },
@@ -1145,7 +1248,10 @@ fn results(
                     inputs.results_focus.clone(),
                     file.clone(),
                     index,
-                    app.ui.selected.as_ref() == Some(&(file.path.clone(), index)),
+                    (
+                        app.ui.selected.as_ref() == Some(&(file.path.clone(), index)),
+                        app.ui.replace_open,
+                    ),
                 ));
             }
         }
@@ -1227,11 +1333,31 @@ fn match_row(
     results_focus: UiFocusHandle,
     file: Arc<FileMatches>,
     index: usize,
-    selected: bool,
+    (selected, replaceable): (bool, bool),
 ) -> Element {
     let found = &file.matches[index];
+    // Only the selected row offers it, so the other previews keep their width.
+    let replaceable = replaceable && selected;
     let line_rect = UiRect::new(rect.left + 27.0, rect.top, rect.left + 52.0, rect.bottom);
-    let bounds = UiRect::new(line_rect.right + 10.0, rect.top, rect.right, rect.bottom);
+    // The replace button takes the row's right end while the replacement is open.
+    let button = UiRect::new(
+        rect.right - 22.0,
+        rect.top + 1.0,
+        rect.right - 2.0,
+        rect.bottom - 1.0,
+    );
+    let bounds = UiRect::new(
+        line_rect.right + 10.0,
+        rect.top,
+        if replaceable {
+            button.left - 2.0
+        } else {
+            rect.right
+        },
+        rect.bottom,
+    );
+    let replace_commands = commands.clone();
+    let replace_file = file.clone();
     let (measured, highlight) = match_preview(found, bounds);
     let highlight_left = measured.caret_x(highlight.start);
     let highlight_right = measured.caret_x(highlight.end).max(highlight_left + 2.0);
@@ -1272,7 +1398,7 @@ fn match_row(
         (found.line + 1).to_string(),
         theme::mono_right(theme::c().text_muted, META_SIZE),
     ));
-    row.child(
+    row = row.child(
         clip(bounds, 0.0, 0.0)
             .child(panel(
                 UiRect::new(
@@ -1284,7 +1410,37 @@ fn match_row(
                 VisualStyle::filled(theme::c().accent).alpha(30).radius(2.0),
             ))
             .child(measured.element()),
-    )
+    );
+    if replaceable {
+        // Its own press must not also select the row, so it stops the press here.
+        row = row.child(
+            control_panel(button, false)
+                .key(format!(
+                    "search-replace-{}-{index}",
+                    file.path.context_key()
+                ))
+                .semantics(Semantics::new(SemanticRole::Button).name("Replace"))
+                .on_pointer_down_with_button(move |cx, _, pressed| {
+                    if pressed == PointerButton::Left {
+                        replace_commands.dispatch(Command::ReplaceMatch {
+                            file: replace_file.clone(),
+                            index,
+                        });
+                    }
+                    cx.stop_propagation();
+                })
+                .child(drawer_icon(
+                    UiId::owned(format!(
+                        "search-replace-icon-{}-{index}",
+                        file.path.context_key()
+                    )),
+                    "search-replace",
+                    theme::icon_rect(button),
+                    theme::c().text_soft,
+                )),
+        );
+    }
+    row
 }
 
 #[cfg(test)]

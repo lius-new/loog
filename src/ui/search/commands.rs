@@ -7,6 +7,8 @@ pub const MATCH_ROW_H: f32 = 20.0;
 #[derive(Clone)]
 pub enum Command {
     Refresh,
+    /// Enter in an input: searches again only if what is shown is not what the inputs say.
+    Submit,
     Cancel,
     Clear,
     ResetFilters,
@@ -21,6 +23,15 @@ pub enum Command {
         index: usize,
         point: (f32, f32),
     },
+    /// Replace one match.
+    ReplaceMatch {
+        file: Arc<FileMatches>,
+        index: usize,
+    },
+    /// Replace the selected match, if any.
+    ReplaceSelected,
+    /// Replace every match; the first request asks for a second one.
+    ReplaceAll,
 }
 #[derive(Clone)]
 pub struct Commands(Arc<dyn Fn(Command) + Send + Sync>);

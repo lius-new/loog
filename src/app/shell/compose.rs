@@ -127,6 +127,8 @@ pub(super) fn drawer(
     let search_include_focus = focus.search_include_focus.clone();
     let search_exclude_id = focus.search_exclude_id.clone();
     let search_exclude_focus = focus.search_exclude_focus.clone();
+    let search_replace_id = focus.search_replace_id.clone();
+    let search_replace_focus = focus.search_replace_focus.clone();
     let search_results_id = focus.search_results_id.clone();
     let search_results_focus = focus.search_results_focus.clone();
     let show_drawer = arr.r.show_drawer;
@@ -165,11 +167,17 @@ pub(super) fn drawer(
             editor_focus.clone(),
             code_rect,
             crate::ui::search::view::Inputs {
-                ids: [search_query_id, search_include_id, search_exclude_id],
+                ids: [
+                    search_query_id,
+                    search_include_id,
+                    search_exclude_id,
+                    search_replace_id,
+                ],
                 focus: [
                     search_query_focus,
                     search_include_focus,
                     search_exclude_focus,
+                    search_replace_focus,
                 ],
                 results_id: search_results_id,
                 results_focus: search_results_focus,

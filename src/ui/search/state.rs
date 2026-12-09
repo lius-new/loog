@@ -10,6 +10,9 @@ pub struct SearchUiState {
     pub query: InputState,
     pub include: InputState,
     pub exclude: InputState,
+    /// What found text becomes; shown while `replace_open`.
+    pub replace: InputState,
+    pub replace_open: bool,
     pub case_sensitive: bool,
     pub whole_word: bool,
     pub regex: bool,
@@ -44,13 +47,18 @@ impl SearchUiState {
     }
 
     pub fn composing(&self) -> bool {
-        [&self.query, &self.include, &self.exclude]
+        [&self.query, &self.include, &self.exclude, &self.replace]
             .iter()
             .any(|input| !input.preedit.is_empty())
     }
 
     pub fn blur(&mut self) {
-        for input in [&mut self.query, &mut self.include, &mut self.exclude] {
+        for input in [
+            &mut self.query,
+            &mut self.include,
+            &mut self.exclude,
+            &mut self.replace,
+        ] {
             input.focused = false;
             input.preedit.clear();
             input.preedit_cursor = None;

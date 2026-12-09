@@ -68,6 +68,8 @@ pub(super) struct Focuses {
     pub(super) search_include_focus: UiFocusHandle,
     pub(super) search_exclude_id: UiId,
     pub(super) search_exclude_focus: UiFocusHandle,
+    pub(super) search_replace_id: UiId,
+    pub(super) search_replace_focus: UiFocusHandle,
     pub(super) search_results_id: UiId,
     pub(super) search_results_focus: UiFocusHandle,
     pub(super) git_tag_input_focus: UiFocusHandle,
@@ -227,6 +229,8 @@ impl Focuses {
         let search_include_focus = cx.focus_handle(search_include_id.clone());
         let search_exclude_id = cx.use_stable_id();
         let search_exclude_focus = cx.focus_handle(search_exclude_id.clone());
+        let search_replace_id = cx.use_stable_id();
+        let search_replace_focus = cx.focus_handle(search_replace_id.clone());
         let search_results_id = cx.use_stable_id();
         let search_results_focus = cx.focus_handle(search_results_id.clone());
         let history_query_focus =
@@ -269,6 +273,8 @@ impl Focuses {
             search_include_focus,
             search_exclude_id,
             search_exclude_focus,
+            search_replace_id,
+            search_replace_focus,
             search_results_id,
             search_results_focus,
             git_tag_input_focus,

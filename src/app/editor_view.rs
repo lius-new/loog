@@ -198,6 +198,72 @@ fn search_matches(
     }
 }
 
+/// Where the workspace search found its text in this document, for the lines on screen. They
+/// are marked while the results stand, not only for the result that was clicked. A document
+/// edited since the search is not marked: its results are about to be replaced, and their
+/// offsets no longer fit.
+fn workspace_matches(
+    app: &AppState,
+    doc: &ViewDocument,
+    visible_lines: &std::ops::Range<usize>,
+) -> Vec<std::ops::Range<usize>> {
+    workspace_matches_of(
+        app,
+        (&doc.meta.resource, doc.stamp.document),
+        (doc.buffer.version(), doc.buffer.len()),
+        visible_lines,
+    )
+}
+
+fn workspace_matches_of(
+    app: &AppState,
+    (resource, id): (
+        &loog_workspace_api::ResourceRef,
+        crate::domain::document::FileId,
+    ),
+    (version, len): (u64, usize),
+    visible_lines: &std::ops::Range<usize>,
+) -> Vec<std::ops::Range<usize>> {
+    let status = app.search.model.status();
+    let Some(applied) = status.applied_key.as_ref() else {
+        return Vec::new();
+    };
+    if applied.spec.query.is_empty() || status.error.is_some() {
+        return Vec::new();
+    }
+    let Some(file) = status
+        .results
+        .files
+        .iter()
+        .find(|file| file.path == *resource)
+    else {
+        return Vec::new();
+    };
+    let dirty = app
+        .workspace
+        .documents
+        .get(&id)
+        .is_some_and(|document| document.is_dirty());
+    if dirty
+        && !applied
+            .versions
+            .iter()
+            .any(|(seen, seen_version)| seen == resource && *seen_version == version)
+    {
+        return Vec::new();
+    }
+    // Matches are in line order, so the lines on screen are a slice of them.
+    let first = file
+        .matches
+        .partition_point(|found| found.line < visible_lines.start);
+    file.matches[first..]
+        .iter()
+        .take_while(|found| found.line < visible_lines.end)
+        .map(|found| found.range.clone())
+        .filter(|range| range.end <= len)
+        .collect()
+}
+
 /// Where the target appears in the whole document (the overview ruler shows
 /// them all, and a lone word is not tinted; found once per caret move or
 /// edit), and the other places it appears on screen, tinted as the symbol
@@ -327,7 +393,11 @@ pub(crate) fn snapshot(
         .unwrap_or_default();
     let search_matches = document
         .as_ref()
-        .map(|doc| search_matches(state, doc, &visible_lines))
+        .map(|doc| {
+            let mut found = search_matches(state, doc, &visible_lines);
+            found.extend(workspace_matches(&app, doc, &visible_lines));
+            found
+        })
         .unwrap_or_default();
     let (occurrence_lines, selection_occurrences) = document
         .as_ref()
@@ -1457,5 +1527,76 @@ R
         assert_eq!(app.workspace.active_editor().unwrap().text(), "ab");
         app.workspace.active_editor_mut().unwrap().undo();
         assert_eq!(app.workspace.active_editor().unwrap().text(), "");
+    }
+}
+
+#[cfg(test)]
+mod workspace_match_tests {
+    use super::*;
+    use crate::features::search::{FileMatches, Matcher, Results, SearchSpec, hash};
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+
+    fn searched(app: &mut AppState, path: &PathBuf, text: &str) -> loog_workspace_api::ResourceRef {
+        app.search.ui.query.set_text("needle");
+        let matcher = Matcher::new(&SearchSpec {
+            query: "needle".into(),
+            include: String::new(),
+            exclude: String::new(),
+            case_sensitive: true,
+            whole_word: false,
+            regex: false,
+            include_hidden: false,
+            include_ignored: false,
+        })
+        .unwrap();
+        let resource = loog_workspace_api::ResourceRef::local(path);
+        let matches = matcher.matches(text, &AtomicBool::new(false), 100);
+        let count = matches.len();
+        let key = crate::app::search::key(app);
+        let status = app.search.model.fixture_status();
+        status.results = Arc::new(Results {
+            files: vec![Arc::new(FileMatches {
+                path: resource.clone(),
+                root: PathBuf::new().into(),
+                provider: None,
+                matches,
+                content_hash: hash(text),
+            })],
+            matches: count,
+            complete: true,
+            ..Default::default()
+        });
+        status.applied_key = Some(key);
+        resource
+    }
+
+    #[test]
+    fn every_found_match_on_screen_is_marked_until_the_document_is_edited() {
+        let path = PathBuf::from("project/marked.txt");
+        let text = "needle\nplain\nneedle needle\n";
+        let mut app = AppState::new();
+        app.explorer
+            .model
+            .restore(vec![PathBuf::from("project")], Vec::new());
+        app.workspace.open_path(path.clone(), text.into());
+        let resource = searched(&mut app, &path, text);
+        let id = app.workspace.file_id_for_path(&path).unwrap();
+        let version = app.workspace.documents[&id].buffer.version();
+        let marked = |app: &AppState, lines: std::ops::Range<usize>, version| {
+            workspace_matches_of(app, (&resource, id), (version, text.len()), &lines)
+        };
+        assert_eq!(marked(&app, 0..3, version), vec![0..6, 13..19, 20..26]);
+        assert_eq!(marked(&app, 2..3, version), vec![13..19, 20..26]);
+        app.workspace
+            .document_editor_mut(id)
+            .unwrap()
+            .replace(6..6, "x", loog_editor_core::text::EditKind::Other)
+            .unwrap();
+        let edited = app.workspace.documents[&id].buffer.version();
+        assert!(marked(&app, 0..3, edited).is_empty());
+        app.search.ui.query.set_text("");
+        app.search.model.fixture_status().applied_key = Some(crate::app::search::key(&app));
+        assert!(marked(&app, 0..3, version).is_empty());
     }
 }

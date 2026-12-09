@@ -231,11 +231,13 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
                 UiId::new("search-test-query"),
                 UiId::new("search-test-include"),
                 UiId::new("search-test-exclude"),
+                UiId::new("search-test-replace"),
             ];
             let focus = [
                 cx.focus_handle(ids[0].clone()),
                 cx.focus_handle(ids[1].clone()),
                 cx.focus_handle(ids[2].clone()),
+                cx.focus_handle(ids[3].clone()),
             ];
             let results_id = UiId::new("search-test-results");
             let editor_focus = cx.focus_handle(UiId::new("search-test-editor"));

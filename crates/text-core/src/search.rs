@@ -150,6 +150,33 @@ impl Matcher {
         matches
     }
 
+    /// What `found` (a range this matcher found in `text`) becomes when replaced by `template`.
+    /// A plain query inserts the template as typed; a regular expression expands `$1`, `${name}`
+    /// and `$$` from the match's own line, as `matches` found it. `None` when no match of this
+    /// matcher lies exactly at `found`.
+    pub fn replacement(&self, text: &str, found: &Range<usize>, template: &str) -> Option<String> {
+        if !text.is_char_boundary(found.start) || !text.is_char_boundary(found.end) {
+            return None;
+        }
+        let line_start = text[..found.start].rfind('\n').map_or(0, |at| at + 1);
+        let line_end = text[found.start..]
+            .find('\n')
+            .map_or(text.len(), |at| found.start + at);
+        let line = &text[line_start..line_end];
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let local = found.start - line_start..found.end - line_start;
+        let captures = self
+            .regex
+            .captures_iter(line)
+            .find(|captures| captures.get(0).is_some_and(|whole| whole.range() == local))?;
+        if self.literal {
+            return Some(template.to_owned());
+        }
+        let mut expanded = String::new();
+        captures.expand(template, &mut expanded);
+        Some(expanded)
+    }
+
     /// Unchanged lines can move after an edit. Never select an unrelated line.
     pub fn locate(&self, text: &str, content_hash: u64, found: &Match) -> Option<Range<usize>> {
         if hash(text) == content_hash {
@@ -275,6 +302,26 @@ mod tests {
         assert!(found.preview.len() <= MAX_PREVIEW_BYTES + 6);
         assert_eq!(&text[found.range.clone()], "needle");
         assert_eq!(&found.preview[found.highlight.clone()], "needle");
+    }
+    #[test]
+    fn replacement_is_literal_for_plain_queries_and_expands_groups_for_regex() {
+        let text = "let a = 1;\r\nlet b = 22;\n";
+        let plain = Matcher::new(&spec("let")).unwrap();
+        let found = plain.matches(text, &AtomicBool::new(false), 10);
+        assert_eq!(
+            plain.replacement(text, &found[1].range, "$1"),
+            Some("$1".into())
+        );
+        let mut regex = spec(r"(\w) = (\d+)");
+        regex.regex = true;
+        let regex = Matcher::new(&regex).unwrap();
+        let found = regex.matches(text, &AtomicBool::new(false), 10);
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            regex.replacement(text, &found[1].range, "$2=$1"),
+            Some("22=b".into())
+        );
+        assert_eq!(regex.replacement(text, &(0..3), "x"), None);
     }
     #[test]
     fn navigation_fingerprints_are_stable_and_provider_offsets_are_validated() {

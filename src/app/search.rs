@@ -167,6 +167,27 @@ pub fn refresh(state: &AppContext) {
     state.update(|app| app.search.ui.refresh += 1);
 }
 
+/// Enter in an input. Typing already searches, so the same inputs must not search again; only a
+/// search that was stopped, or never applied, starts over.
+pub fn submit(state: &AppContext) {
+    state.try_update(|app| {
+        if !submit_searches(app) {
+            return false;
+        }
+        app.search.ui.refresh += 1;
+        true
+    });
+}
+
+fn submit_searches(app: &AppState) -> bool {
+    let status = app.search.model.status();
+    let current = status
+        .applied_key
+        .as_ref()
+        .is_some_and(|key| key.spec == app.search.spec());
+    !current || status.cancelled
+}
+
 pub fn cancel(state: &AppContext) {
     state.try_update(|app| {
         if !app.search.model.status().running {
@@ -457,6 +478,7 @@ pub fn render(
     let projected = StateAccess::project(state.model(), |app| &app.search, |app| &mut app.search);
     let commands = Commands::new(move |command| match command {
         Command::Refresh => refresh(&state),
+        Command::Submit => submit(&state),
         Command::Cancel => cancel(&state),
         Command::Clear => clear(&state),
         Command::ResetFilters => reset_filters(&state),
@@ -470,6 +492,20 @@ pub fn render(
             state.update(move |app| drawer_layout::drag_to(app, drawer, DrawerSection::Search, y))
         }
         Command::SplitEnd => state.update(drawer_layout::end_drag),
+        Command::ReplaceMatch { file, index } => {
+            super::search_replace::replace(&state, super::search_replace::Scope::One(file, index))
+        }
+        Command::ReplaceSelected => {
+            if let Some((file, index)) = selected(&state.get()) {
+                super::search_replace::replace(
+                    &state,
+                    super::search_replace::Scope::One(file, index),
+                );
+            }
+        }
+        Command::ReplaceAll => {
+            super::search_replace::replace(&state, super::search_replace::Scope::All)
+        }
         Command::Select { file, index, point } => {
             let mut clicks = 1;
             state.update(|app| clicks = app.editor.tree_click_count(&file.path, point.0, point.1));
@@ -506,6 +542,26 @@ mod tests {
     use crate::features::search::{Matcher, SearchSpec};
     use loog_workspace_api::ResourceRef;
     use std::time::Duration;
+    #[test]
+    fn enter_with_unchanged_inputs_does_not_search_again() {
+        let mut app = AppState::new();
+        app.explorer
+            .model
+            .restore(vec![PathBuf::from("project")], Vec::new());
+        app.search.ui.query.set_text("needle");
+        assert!(submit_searches(&app), "nothing was searched yet");
+        let expected = key(&app);
+        app.search.model.begin(expected);
+        assert!(!submit_searches(&app));
+        app.search.ui.include.set_text("*.rs");
+        assert!(submit_searches(&app), "the inputs changed");
+        let expected = key(&app);
+        app.search.model.begin(expected);
+        assert!(!submit_searches(&app));
+        app.search.model.cancel();
+        assert!(submit_searches(&app), "a stopped search starts over");
+    }
+
     #[test]
     fn selection_and_clicks_distinguish_equal_provider_paths() {
         let make = |instance: &str| {
@@ -720,6 +776,20 @@ mod tests {
         state.update(|app| app.drawer.visible = true);
         session.render_view(&view, viewport, UiScale::ONE);
         session.runtime().run_effects();
+        assert_eq!(state.get().search.model.status().generation, generation);
+        assert!(Arc::ptr_eq(
+            &state.get().search.model.status().results,
+            &result
+        ));
+        // Folding the Search section and hiding the drawer are not searches.
+        for _ in 0..2 {
+            state.update(|app| crate::app::drawer_layout::toggle(app, DrawerSection::Search));
+            session.render_view(&view, viewport, UiScale::ONE);
+            session.runtime().run_effects();
+            state.update(|app| app.apply(Action::ToggleDrawer));
+            session.render_view(&view, viewport, UiScale::ONE);
+            session.runtime().run_effects();
+        }
         assert_eq!(state.get().search.model.status().generation, generation);
         assert!(Arc::ptr_eq(
             &state.get().search.model.status().results,

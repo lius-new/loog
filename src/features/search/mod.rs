@@ -2,6 +2,7 @@
 pub mod matcher;
 pub mod model;
 pub mod ports;
+pub mod replace;
 pub mod service;
 pub mod stream;
 pub mod types;

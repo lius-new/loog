@@ -73,6 +73,7 @@ pub(crate) mod git_view;
 #[cfg(test)]
 mod git_view_tests;
 pub(crate) mod search;
+mod search_replace;
 mod search_tasks;
 pub(crate) mod workspace;
 pub(crate) mod workspace_edits;

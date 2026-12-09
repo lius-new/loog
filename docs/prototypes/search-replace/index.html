@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog search replace prototype</title>
+<style>
+  /* Three ways to put replace into the Search section of the drawer (issue #16).
+     Colors are the Aura Dark palette; sizes follow src/ui/search/view.rs (inputs 24px, rows 24/20px). */
+  :root { color-scheme: dark;
+    --page:#0b0c0f; --bg:#14161b; --side:#111216; --line:#262a35; --hover:#1a1d24; --sel:#1f232d;
+    --accent:#818cf8; --accent-soft:#c7ccff; --on-accent:#101223; --warn:#fbbf24; --ok:#34d399;
+    --t1:#d4d4d8; --t2:#a1a1aa; --t3:#71717a; --t4:#52525b;
+    --mono:"JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace; --sans:"Inter",system-ui,"Segoe UI",sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--t1); font:14px/1.55 var(--sans); padding:32px 16px 64px; }
+  main { max-width:1180px; margin:0 auto; display:grid; gap:24px; }
+  h1 { font:600 22px/1.3 var(--sans); margin:0 0 6px; } h2 { font:600 15px/1.3 var(--sans); margin:0 0 4px; }
+  p { margin:0; color:var(--t2); max-width:80ch; } code { font:12px var(--mono); }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:28px; align-items:start; }
+  .opt p { font-size:13px; margin-bottom:10px; min-height:60px; }
+  .opt .why { color:var(--t3); font-size:12px; margin-top:8px; }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; background:transparent; padding:0; text-align:left; }
+  input { font:inherit; color:var(--t1); background:transparent; border:0; outline:0; min-width:0; }
+  svg.i { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  :focus-visible { outline:1.5px solid var(--accent); outline-offset:-1.5px; }
+
+  /* the drawer */
+  .drawer { width:300px; height:520px; background:var(--side); border:1px solid var(--line); border-radius:6px; overflow:hidden; display:flex; flex-direction:column; font:12px/1.3 var(--mono); color:var(--t2); position:relative; }
+  .bar { height:28px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px 0 10px; border-bottom:1px solid var(--line); font:600 11px var(--sans); letter-spacing:.06em; text-transform:uppercase; color:var(--t3); }
+  .bar .sp { margin-left:auto; display:flex; gap:2px; }
+  .body { padding:8px 12px 0; display:flex; flex-direction:column; gap:4px; min-height:0; flex:1; }
+  .ib { width:24px; height:20px; display:grid; place-items:center; border-radius:3px; color:var(--t3); }
+  .ib:hover { background:var(--hover); color:var(--t1); } .ib.on { background:rgba(129,140,248,.2); color:var(--accent); }
+  .field { height:24px; display:flex; align-items:center; border:1px solid var(--line); border-radius:4px; background:var(--bg); padding:0 2px 0 8px; gap:2px; }
+  .field:focus-within { border-color:var(--accent); }
+  .field input { flex:1; color:var(--t1); font:12px var(--mono); }
+  .field input::placeholder { color:var(--t4); }
+  .field .ib { height:20px; }
+  .txt { font:12px var(--sans); color:var(--t2); }
+  .link { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 4px; border-radius:3px; font:12px var(--sans); color:var(--t2); }
+  .link:hover { background:var(--hover); color:var(--t1); }
+  .sum { height:24px; display:flex; align-items:center; font:12px var(--sans); color:var(--t3); gap:6px; }
+  .sum.warn { color:var(--warn); }
+  .results { flex:1; min-height:0; overflow:auto; margin:0 -12px; padding-bottom:6px; scrollbar-width:thin; scrollbar-color:#2b2f3a transparent; }
+  .file { height:24px; display:flex; align-items:center; gap:6px; padding:0 12px 0 9px; color:var(--t2); }
+  .file:hover { background:var(--hover); } .file .n { margin-left:auto; font-size:9px; padding:1px 5px; border-radius:8px; background:var(--sel); }
+  .file .dir { color:var(--t4); font-size:10px; }
+  .m { height:20px; display:flex; align-items:center; gap:10px; padding:0 8px 0 27px; position:relative; }
+  .m:hover { background:var(--hover); } .m.sel { background:var(--sel); box-shadow:inset 2px 0 var(--accent); }
+  .m .ln { width:25px; text-align:right; color:var(--t4); font-size:9px; flex:none; }
+  .m .pv { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--t2); }
+  .m mark { background:rgba(129,140,248,.2); color:var(--t1); border-radius:2px; }
+  .m mark.gone { text-decoration:line-through; color:var(--t3); background:rgba(244,63,94,.16); }
+  .m ins { text-decoration:none; background:rgba(52,211,153,.18); color:var(--t1); border-radius:2px; }
+  .m .act { display:none; } .m:hover .act, .m.sel .act { display:grid; }
+  .m .act { width:20px; height:18px; place-items:center; border-radius:3px; color:var(--t3); flex:none; }
+  .m .act:hover { background:rgba(129,140,248,.2); color:var(--accent); }
+  .foot { flex:none; border-top:1px solid var(--line); padding:8px 12px; background:var(--side); display:flex; align-items:center; gap:8px; }
+  .primary { height:24px; padding:0 10px; border-radius:4px; background:var(--accent); color:var(--on-accent); font:600 12px var(--sans); display:inline-flex; align-items:center; gap:6px; }
+  .primary:hover { filter:brightness(1.1); } .primary.danger { background:var(--warn); color:#241a02; }
+  .ghost { height:24px; padding:0 8px; border-radius:4px; font:12px var(--sans); color:var(--t2); display:inline-flex; align-items:center; }
+  .ghost:hover { background:var(--hover); color:var(--t1); }
+  .toast { position:absolute; left:12px; right:12px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-left:2px solid var(--ok); border-radius:4px; padding:7px 10px; font:12px var(--sans); color:var(--t1); box-shadow:0 6px 20px rgba(0,0,0,.4); }
+  .chev { transition:transform .1s; } .chev.open { transform:rotate(90deg); }
+  /* A: toggle column */
+  .twoCol { display:flex; gap:2px; align-items:stretch; }
+  .twoCol .tog { width:16px; flex:none; display:grid; place-items:center; border-radius:3px; color:var(--t3); }
+  .twoCol .tog:hover { background:var(--hover); color:var(--t1); }
+  .twoCol .fields { flex:1; display:flex; flex-direction:column; gap:4px; min-width:0; }
+  /* C: tabs */
+  .seg { display:inline-flex; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:1px; margin-left:8px; }
+  .seg button { height:18px; padding:0 8px; border-radius:3px; font:600 10px var(--sans); letter-spacing:.04em; color:var(--t3); text-transform:none; }
+  .seg button.on { background:var(--sel); color:var(--t1); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Search replace — three layouts</h1>
+    <p>The first build put a “Replace” disclosure beside “Filters”, a bare icon for replace-all and a click-twice confirmation hidden in the status line: three controls competing on two rows. Each option below puts one idea in one place. All three are live: toggle replace, click a row's replace icon, and try replace all.</p>
+  </header>
+  <div class="row" id="row"></div>
+  <section>
+    <h2>Shared by all three</h2>
+    <p>Per-match replace icon appears on hover and on the selected row only, so the preview keeps its width at rest. Replace all always names its scope (“12 in 4 files”) and asks once before it writes closed files. Enter in the replace field replaces the selected match. A replaced row shows the new text for a moment, then the list refreshes.</p>
+  </section>
+</main>
+<script>
+const I = {
+  chev:'<svg class="i chev" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  repl:'<svg class="i" viewBox="0 0 16 16"><path d="M2.5 4.5h8M8 2l2.5 2.5L8 7M13.5 11.5h-8M8 9l-2.5 2.5L8 14"/></svg>',
+  all:'<svg class="i" viewBox="0 0 16 16"><path d="M2 3.5h7M7 1.5 9 3.5 7 5.5M14 9.5H7M9 7.5 7 9.5l2 2M2 12.5h5"/></svg>',
+  file:'<svg class="i" viewBox="0 0 16 16"><path d="M4 1.5h5l3 3v10H4z"/></svg>',
+  Aa:'<span style="font:600 11px var(--sans)">Aa</span>', ab:'<span style="font:600 11px var(--sans);text-decoration:underline">ab</span>', re:'<span style="font:700 12px var(--mono)">.*</span>'
+};
+const DATA = [
+  {f:'domain.rs', d:'src/features', m:[[12,'pub struct ','Domain',' {'],[48,'    let ','domain',' = Domain::new();'],[51,'    ','domain',".validate()"]]},
+  {f:'settings.json', d:'.loog', m:[[7,'  "','domain','": "example.com",']]},
+  {f:'README.md', d:'', m:[[3,'The ','domain',' layer holds no UI.'],[21,'See the ','domain',' notes.']]},
+];
+const total = () => DATA.reduce((n,f)=>n+f.m.length,0);
+const st = {A:{open:false,confirm:false,toast:''},B:{open:false,confirm:false,toast:''},C:{mode:'find',confirm:false,toast:''}};
+const matchesHtml = (o, repl) => DATA.map((f,fi)=>`
+  <div class="file">${I.file}<span>${f.f}</span><span class="dir">${f.d}</span><span class="n">${f.m.length}</span></div>
+  ${f.m.map((m,mi)=>`<div class="m ${fi==0&&mi==1?'sel':''}"><span class="ln">${m[0]}</span><span class="pv">${m[1]}<mark>${m[2]||'domain'}</mark>${m[3]}</span>${repl?`<button class="act" title="Replace" data-o="${o}" data-act="one">${I.repl}</button>`:''}</div>`).join('')}`).join('');
+const opts = `<span style="display:inline-flex;flex:none"><button class="ib" title="Match case">${I.Aa}</button><button class="ib" title="Whole word">${I.ab}</button><button class="ib" title="Regex">${I.re}</button></span>`;
+const query = `<div class="field"><input value="domain" aria-label="Search">${opts}</div>`;
+const toast = t => t?`<div class="toast">${t}</div>`:'';
+
+function A(){ const s=st.A;
+  return `<div class="bar">Search<span class="sp"><button class="ib" title="Refresh">↻</button></span></div>
+  <div class="body">
+    <div class="twoCol"><button class="tog" data-o="A" data-act="toggle" title="Toggle replace" style="align-self:flex-start;height:24px">${I.chev.replace('chev"','chev '+(s.open?'open':'')+'"')}</button>
+      <div class="fields">${query}
+      ${s.open?`<div class="field"><input value="123" aria-label="Replace"><button class="ib ${s.confirm?'on':''}" title="Replace all" data-o="A" data-act="all">${I.all}</button></div>`:''}</div></div>
+    <div><button class="link">${I.chev} Filters</button></div>
+    <div class="sum ${s.confirm?'warn':''}">${s.confirm?`Click Replace all again to write ${total()} matches`:`${total()} results in ${DATA.length} files`}</div>
+    <div class="results">${matchesHtml('A',s.open)}</div>
+  </div>${toast(s.toast)}`; }
+
+function B(){ const s=st.B;
+  return `<div class="bar">Search<span class="sp"><button class="ib" title="Refresh">↻</button></span></div>
+  <div class="body">${query}
+    ${s.open?`<div class="field"><input value="123" aria-label="Replace"></div>`:''}
+    <div style="display:flex;align-items:center"><button class="link">${I.chev} Filters</button>
+      <button class="link ${s.open?'':''}" data-o="B" data-act="toggle" style="margin-left:2px;${s.open?'color:var(--accent)':''}">${I.repl} Replace</button></div>
+    <div class="sum">${total()} results in ${DATA.length} files</div>
+    <div class="results">${matchesHtml('B',s.open)}</div>
+    ${s.open?`<div class="foot" style="margin:0 -12px">${s.confirm
+      ? `<button class="primary danger" data-o="B" data-act="all">Replace ${total()} in ${DATA.length} files</button><button class="ghost" data-o="B" data-act="cancel">Cancel</button>`
+      : `<button class="primary" data-o="B" data-act="all">${I.all} Replace all</button><span class="sum" style="margin-left:auto">${total()} in ${DATA.length} files</span>`}</div>`:''}
+  </div>${toast(s.toast)}`; }
+
+function C(){ const s=st.C, rep=s.mode=='replace';
+  return `<div class="bar">Search<span class="seg"><button class="${!rep?'on':''}" data-o="C" data-act="mode" data-v="find">Find</button><button class="${rep?'on':''}" data-o="C" data-act="mode" data-v="replace">Replace</button></span><span class="sp"><button class="ib" title="Refresh">↻</button></span></div>
+  <div class="body">${query}
+    ${rep?`<div class="field"><input value="123" aria-label="Replace with"><span class="txt" style="color:var(--t4);padding-right:6px">with</span></div>`:''}
+    <div><button class="link">${I.chev} Filters</button></div>
+    <div class="sum">${total()} results in ${DATA.length} files</div>
+    <div class="results">${matchesHtml('C',rep)}</div>
+    ${rep?`<div class="foot" style="margin:0 -12px">${s.confirm
+      ? `<span class="txt" style="color:var(--warn);flex:1">Writes ${DATA.length} files. Closed files cannot be undone.</span><button class="primary danger" data-o="C" data-act="all">Replace</button><button class="ghost" data-o="C" data-act="cancel">Cancel</button>`
+      : `<button class="primary" data-o="C" data-act="all">${I.all} Replace all</button><span class="sum" style="margin-left:auto">${total()} in ${DATA.length} files</span>`}</div>`:''}
+  </div>${toast(s.toast)}`; }
+
+const META = [
+ ['A','A · Chevron column (VS Code habit)','The chevron lives where it always has, left of the query, and opens one extra field beneath it. Replace-all is an icon inside that field, and confirming turns the icon accent and rewrites the summary line.','Least new UI, but the confirm lives in a 14px icon and a sentence; easy to miss.',A],
+ ['B','B · “Replace” beside Filters + action bar','A text “Replace” disclosure beside “Filters” opens the field, and a bar pinned at the bottom carries the one dangerous button, with its scope written on it. Confirming swaps the bar to Replace 6 in 3 files / Cancel.','Clearest about the risky step, but the action bar takes 40px of the results.',B],
+ ['C','C · Find | Replace mode in the section bar','The section bar gets a Find | Replace switch. Find mode is exactly the current panel. Replace mode adds the field and the bottom bar. Nothing else on the panel moves.','Cleanest at rest, costs one extra click to start replacing and a new control in the bar.',C],
+];
+function paint(){ document.getElementById('row').innerHTML = META.map(([k,t,p,w,fn])=>`<section class="opt"><h2>${t}</h2><p>${p}</p><div class="drawer" id="d${k}">${fn()}</div><div class="why">${w}</div></section>`).join(''); }
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-act]'); if(!b) return;
+  const o=b.dataset.o, s=st[o], a=b.dataset.act;
+  if(a=='toggle'){ s.open=!s.open; s.confirm=false; }
+  if(a=='mode'){ s.mode=b.dataset.v; s.confirm=false; }
+  if(a=='cancel'){ s.confirm=false; }
+  if(a=='all'){ if(!s.confirm){ s.confirm=true; } else { s.confirm=false; s.toast=`Replaced ${total()} matches in ${DATA.length} files`; setTimeout(()=>{s.toast='';paint();},2200); } }
+  if(a=='one'){ s.toast='Replaced 1 match in domain.rs'; setTimeout(()=>{s.toast='';paint();},1800); }
+  paint();
+});
+paint();
+</script>
+</body>
+</html>

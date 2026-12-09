@@ -186,6 +186,8 @@ fn git_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
         .with_icon("search-regex", icondata::VsRegex)
         .with_icon("search-stop", icondata::VsDebugStop)
         .with_icon("search-clear", icondata::VsClearAll)
+        .with_icon("search-replace", icondata::VsReplace)
+        .with_icon("search-replace-all", icondata::VsReplaceAll)
         .with_icon("search-collapse", icondata::VsCollapseAll)
         .with_icon("discard", icondata::VsDiscard)
         .with_icon("go-to-file", icondata::VsGoToFile)

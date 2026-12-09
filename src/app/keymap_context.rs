@@ -42,6 +42,7 @@ pub fn facts(app: &AppState) -> ContextFacts {
             && (app.search.ui.query.focused
                 || app.search.ui.include.focused
                 || app.search.ui.exclude.focused
+                || app.search.ui.replace.focused
                 || app.search.ui.results_focused),
         search_results: app.search.ui.results_focused,
         other_input: app.explorer.ui.create_input.focused
