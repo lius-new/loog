@@ -104,6 +104,19 @@ pub(crate) fn render_screen(
     clip(content, 0.0, 0.0).child(screen)
 }
 
+/// A terminal cell grid shows each character on its own cell: a ligature such
+/// as `??` would reshape the characters already drawn when the next one arrives.
+pub(super) const NO_LIGATURES: &[lgui::text::TextFeature<'static>] = &[
+    lgui::text::TextFeature {
+        name: "liga",
+        value: 0,
+    },
+    lgui::text::TextFeature {
+        name: "calt",
+        value: 0,
+    },
+];
+
 /// Draws one run's glyphs (as one string or pinned per cell) and its underline.
 pub(super) fn run_text(
     mut screen: Element,
@@ -122,6 +135,7 @@ pub(super) fn run_text(
     if run.style.dim {
         style = style.alpha(0x90);
     }
+    style = style.features(NO_LIGATURES);
     // Keep a terminal run on one row even when shaping/rounding
     // makes its natural width slightly exceed the allocated cells.
     let measured = crate::ui::components::text::SingleLineText::new(
