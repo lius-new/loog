@@ -24,6 +24,20 @@ pub enum Content {
     Placeholder(String),
 }
 
+pub const PLACEHOLDER_GAP: f32 = 4.0;
+const PLACEHOLDER_PREFIX: &str = " ⋯ ";
+const PLACEHOLDER_SUFFIX: &str = " lines ";
+
+pub fn placeholder_label(count: usize) -> String {
+    format!("{PLACEHOLDER_PREFIX}{count}{PLACEHOLDER_SUFFIX}")
+}
+
+pub fn placeholder_width(count: usize) -> f32 {
+    let digits = count.checked_ilog10().unwrap_or(0) as usize + 1;
+    (PLACEHOLDER_PREFIX.chars().count() + digits + PLACEHOLDER_SUFFIX.chars().count()) as f32
+        * fonts::editor().char_w
+}
+
 /// Immutable control identities keep gutter hover local to one editor view.
 #[derive(Clone)]
 pub struct Column {

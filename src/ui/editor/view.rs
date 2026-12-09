@@ -37,7 +37,7 @@ pub(crate) use crate::ui::components::scrollbar::SIZE as SCROLLBAR_SIZE;
 use crate::ui::components::scrollbar::{
     MIN_THUMB_LENGTH, square_thumb as scrollbar_thumb, track as scrollbar_track,
 };
-const TRAILING_CODE_SPACE: f32 = 32.0;
+pub(super) const TRAILING_CODE_SPACE: f32 = 32.0;
 /// The shortest change mark on the scrollbar, so one line stays visible.
 const MIN_MARK_LENGTH: f32 = 3.0;
 
