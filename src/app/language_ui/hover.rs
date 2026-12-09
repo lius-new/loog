@@ -213,7 +213,12 @@ fn arm_for(state: &AppContext, rest: Rest, delay: Duration) {
     };
     let timed = state.clone();
     let word = rest.clone();
-    let timer = ui_timer::after(application, delay, move || fire(&timed, &word));
+    let timer = ui_timer::after(application, delay, move || {
+        // A diagnostic under the pointer is the card; the server's answer would replace it.
+        if !diagnostic_under(&timed.get(), &word) {
+            fire(&timed, &word);
+        }
+    });
     state.try_update(|app| {
         let hover = &mut app.editor.language.hover;
         if hover.rest.as_ref() == Some(&rest) {
@@ -221,6 +226,18 @@ fn arm_for(state: &AppContext, rest: Rest, delay: Duration) {
         }
         false
     });
+}
+
+/// Whether the pointer is on a diagnostic that overlaps the resting word.
+fn diagnostic_under(app: &AppState, rest: &Rest) -> bool {
+    app.editor
+        .editor_diagnostic_hover
+        .as_ref()
+        .is_some_and(|(pane, range)| {
+            *pane == rest.pane
+                && range.start < rest.word.end
+                && rest.word.start < range.end.max(range.start + 1)
+        })
 }
 
 /// The pointer rested: ask the servers, if the word is still the one under it.

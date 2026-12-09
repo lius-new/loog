@@ -58,15 +58,42 @@ fn resting_the_pointer_on_a_word_shows_what_the_server_says_about_it() {
     h.until("the new hover card", |h| h.has_text("16:2"));
     h.move_to(790.0, 390.0);
     assert!(!h.has_text("16:2"), "the card stays after the pointer left");
-    // Typing hides the card too.
-    let (x, y) = h.point_at(0, 1);
+    // Typing hides the card too. This word has no diagnostic, which would take the card instead.
+    let (x, y) = h.point_at(16, 2);
     h.move_to(x, y);
-    h.until("the card again", |h| h.has_text("0:1"));
+    h.until("the card again", |h| h.has_text("16:2"));
     h.state.update(|app| {
         crate::app::editor::insert_text(app, "x", UiRect::new(0.0, 0.0, 800.0, 400.0));
     });
     h.render();
-    assert!(!h.has_text("0:1"), "typing hides the card");
+    assert!(!h.has_text("16:2"), "typing hides the card");
+}
+
+#[test]
+fn a_diagnostic_under_the_pointer_keeps_the_server_hover_from_replacing_its_card() {
+    let source = format!("fn alpha() {{}}\n{}last line\n", "\n".repeat(15));
+    let mut h = LanguageHarness::new(&source, &["--features", "hover", "--diagnostics"]);
+    h.until_ready();
+    let (x, y) = h.point_at(0, 1);
+    h.move_to(x, y);
+    // The pointer is on an underline over "fn", as the editor reports it.
+    h.state.update(|app| {
+        let pane = app.workspace.active_pane();
+        app.editor.editor_diagnostic_hover = Some((pane, 0..2));
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < until {
+        h.render();
+        assert!(
+            !h.has_text("0:1"),
+            "the server's hover must not replace the diagnostic"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // Asking for the hover with the keyboard is still answered.
+    h.set_cursor(1);
+    crate::app::language_ui::hover::show_at_cursor(&h.state);
+    h.until("the explicit hover card", |h| h.has_text("0:1"));
 }
 
 #[test]
