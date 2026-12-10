@@ -8,7 +8,7 @@ use super::search;
 use super::{CommandLine, Host, Key, Mode, PendingSearch, Request, ViewKey, Vim};
 
 /// An Ex line range, zero-based and inclusive.
-type Lines = (usize, usize);
+pub(super) type Lines = (usize, usize);
 
 impl Vim {
     pub(super) fn command_line_key(
@@ -99,7 +99,7 @@ impl Vim {
     }
 
     /// Run an Ex command line.
-    fn ex(
+    pub(super) fn ex(
         &mut self,
         editor: &mut EditorMut<'_>,
         host: &mut dyn Host,
@@ -127,7 +127,15 @@ impl Vim {
         let args = after.trim_start_matches('!').trim();
         let current = editor.line_of(editor.cursor());
         match name {
-            "" if rest.starts_with(['s', '&']) => {}
+            "" if rest.starts_with(['>', '<']) => {
+                let shift = rest.chars().next().unwrap();
+                let width = rest.chars().take_while(|c| *c == shift).count();
+                self.ex_shift(editor, host, range.unwrap_or((current, current)), shift, width);
+            }
+            "" if rest.starts_with('&') => {
+                let keep_flags = rest.starts_with("&&");
+                self.ex_repeat_substitute(editor, range.unwrap_or((current, current)), keep_flags);
+            }
             "" => {
                 if let Some((_, last)) = range {
                     self.goto_line(editor, last);
@@ -135,7 +143,9 @@ impl Vim {
                     self.not_a_command(text);
                 }
             }
-            "w" | "write" => host.request(Request::Save),
+            _ if super::rc::is_command(name) => self.ex_rc(rest),
+            _ if self.ex_more(editor, host, name, bang, args, range, visual) => {}
+            "w" | "write" | "up" | "update" => host.request(Request::Save),
             "wq" | "x" | "xit" | "exit" => host.request(Request::SaveAndQuit),
             "q" | "quit" | "clo" | "close" => host.request(Request::Quit { force: bang }),
             "noh" | "nohlsearch" => self.highlight_search = false,
@@ -180,7 +190,7 @@ impl Vim {
         self.show_message(format!("E492: Not an editor command: {text}"), true);
     }
 
-    fn goto_line(&mut self, editor: &mut EditorMut<'_>, line: usize) {
+    pub(super) fn goto_line(&mut self, editor: &mut EditorMut<'_>, line: usize) {
         let cursor = editor.cursor();
         let line = line.min(editor.line_count() - 1);
         self.push_jump_at(cursor);
@@ -190,7 +200,7 @@ impl Vim {
     }
 
     /// `:s/pattern/replacement/flags` on `lines`.
-    fn substitute(&mut self, editor: &mut EditorMut<'_>, lines: Lines, args: &str) {
+    pub(super) fn substitute(&mut self, editor: &mut EditorMut<'_>, lines: Lines, args: &str) {
         let mut chars = args.chars();
         let delimiter = match chars.next() {
             Some(c) if !c.is_alphanumeric() && c != '\\' && c != '"' && c != '|' => c,
@@ -218,6 +228,11 @@ impl Vim {
         } else {
             pattern
         };
+        if flags.contains('c') {
+            self.show_message("The c flag (confirm each substitution) is not supported", true);
+            return;
+        }
+        self.last_substitute = Some((pattern.clone(), replacement.clone(), flags.clone()));
         let ignore_case = if flags.contains('I') {
             false
         } else {
@@ -290,21 +305,18 @@ impl Vim {
     }
 
     fn set_option(&mut self, args: &str) {
+        let mut shown = Vec::new();
         for option in args.split_whitespace() {
-            let (name, value) = match option.strip_prefix("no") {
-                Some(name) => (name, false),
-                None => (option, true),
-            };
-            match name {
-                "ignorecase" | "ic" => self.options.ignore_case = value,
-                "smartcase" | "scs" => self.options.smart_case = value,
-                "hlsearch" | "hls" => self.highlight_search = value,
-                "clipboard" => {}
-                _ => {
-                    self.show_message(format!("E518: Unknown option: {option}"), true);
+            match super::rc::parse_set_arg(option) {
+                Ok(argument) => shown.extend(self.apply_set(&argument)),
+                Err(error) => {
+                    self.show_message(error, true);
                     return;
                 }
             }
+        }
+        if !shown.is_empty() {
+            self.show_message(shown.join("  "), false);
         }
     }
 
@@ -319,7 +331,7 @@ impl Vim {
 }
 
 /// Parse a leading Ex range (`%`, `.`, `$`, numbers, `'<,'>`, `+n`, `-n`).
-fn parse_range<'a>(
+pub(super) fn parse_range<'a>(
     buffer: &TextBuffer,
     cursor_line: usize,
     text: &'a str,
@@ -348,7 +360,7 @@ fn parse_range<'a>(
 }
 
 /// One Ex address and the text after it.
-fn parse_address<'a>(
+pub(super) fn parse_address<'a>(
     buffer: &TextBuffer,
     cursor_line: usize,
     text: &'a str,
@@ -398,7 +410,7 @@ fn parse_address<'a>(
 }
 
 /// Split `text` at unescaped `delimiter`s, keeping other escapes.
-fn split_unescaped(text: &str, delimiter: char) -> Vec<String> {
+pub(super) fn split_unescaped(text: &str, delimiter: char) -> Vec<String> {
     let mut parts = vec![String::new()];
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

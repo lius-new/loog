@@ -241,7 +241,7 @@ impl AppState {
         if vim.enabled != self.editor.vim.options.enabled {
             crate::app::editor_vim::set_enabled(self, vim.enabled);
         }
-        self.editor.vim.options = vim;
+        self.editor.vim.set_options(vim);
         if shells_changed {
             self.refresh_shells();
         }

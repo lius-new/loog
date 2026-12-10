@@ -88,7 +88,7 @@ export function allowed(file, dependency) {
   const own=layer(file), root=dependency.replace('crate::','');
   if(own==='domain-verification')return ['domain','loog_editor_core','loog_text_core','loog_workspace_api','serde','serde_json'].includes(root);
   if(file.startsWith('crates/editor-core/tests/')&&root==='loog_editor_core')return true;
-  if(own==='core')return ['identity','lexical','text','normal','commands','vim','buffer','change','editor','history','lines','selection','command','ex','exec','insert','key','motion','object','register','search','regex','unicode_segmentation','unicode_width'].includes(root);
+  if(own==='core')return ['identity','lexical','text','normal','commands','vim','buffer','change','editor','history','lines','selection','command','ex','ex_more','exec','insert','key','motion','object','rc','register','search','regex','unicode_segmentation','unicode_width'].includes(root);
   if(root==='loog_editor_core')return true;
   // Pure resource identities, operations and broker contracts have no IO or GUI.
   if(root==='loog_workspace_api'&&['app','domain','features','ui','infrastructure'].includes(own))return true;
@@ -122,6 +122,7 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/launch.rs')return ['infrastructure','features','domain','std::fs'].includes(root);
   if(file==='src/infrastructure/single_instance.rs'||file.startsWith('src/infrastructure/single_instance/'))return ['infrastructure','features','domain','serde','libc','windows_sys','std::fs','std::process','std::thread'].includes(root);
   if(file==='src/infrastructure/keymap_filesystem.rs')return ['infrastructure','features','std::fs'].includes(root);
+  if(file==='src/infrastructure/vimrc_filesystem.rs')return ['infrastructure','std::fs'].includes(root);
   if(file.startsWith('src/features/settings/'))return ['features','domain','serde','serde_json'].includes(root);
   if(['src/infrastructure/settings_filesystem.rs','src/infrastructure/project_settings.rs'].includes(file))return ['infrastructure','features','domain','std::fs'].includes(root);
   if(file==='src/infrastructure/config_watcher.rs')return ['infrastructure','notify','std::fs','std::process','std::thread'].includes(root);

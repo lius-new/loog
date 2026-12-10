@@ -14,11 +14,13 @@
 
 mod command;
 mod ex;
+mod ex_more;
 mod exec;
 mod insert;
 pub mod key;
 mod motion;
 mod object;
+pub mod rc;
 mod register;
 mod search;
 #[cfg(test)]
@@ -95,7 +97,7 @@ pub enum CursorShape {
 }
 
 /// Application operations Vim asks the host to perform.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     /// A language-server command (`K`, `gd` and the like); the application
     /// decides what it does.
@@ -105,6 +107,19 @@ pub enum Request {
         force: bool,
     },
     SaveAndQuit,
+    /// `:e {path}`: open a file, relative to the active file's folder.
+    Open {
+        path: String,
+    },
+    /// `:bn` and `:bp`.
+    NextTab,
+    PreviousTab,
+    /// `:sp`, `:vs` (and `:new`, `:vnew`): split the pane, optionally
+    /// opening `path` in the new one.
+    Split {
+        vertical: bool,
+        path: Option<String>,
+    },
     Scroll(ScrollPosition),
     Fold {
         open: bool,
@@ -163,13 +178,27 @@ pub trait Host: Clipboard {
 }
 
 /// User preferences for the Vim layer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub enabled: bool,
     /// Unnamed register yanks, deletes and puts go through the clipboard.
     pub system_clipboard: bool,
     pub ignore_case: bool,
     pub smart_case: bool,
+    /// Highlight the matches of the last search (`:set hlsearch`).
+    pub hlsearch: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            system_clipboard: false,
+            ignore_case: false,
+            smart_case: false,
+            hlsearch: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -317,9 +346,83 @@ pub struct Vim {
     marks: HashMap<(FileId, char), usize>,
     jumps: Vec<(FileId, usize)>,
     jump_index: usize,
+    /// The last `:s`, for `:&` and `:&&`: pattern, replacement, flags.
+    last_substitute: Option<(String, String, String)>,
+    /// A `:g` command is running; it cannot nest.
+    in_global: bool,
+    /// The vimrc's `set` lines, applied again over settings changes.
+    rc_options: Vec<rc::SetArg>,
+    /// Leader keys for mappings typed on the command line.
+    rc_parser: rc::RcParser,
+    /// Mappings made on the command line, until the host takes them.
+    rc_changes: rc::Rc,
 }
 
 impl Vim {
+    /// Take over the leader keys and `set` lines of a vimrc. Mappings are the
+    /// host's: it turns them into key bindings.
+    pub fn apply_rc(&mut self, rc: &rc::Rc, parser: rc::RcParser) {
+        self.rc_parser = parser;
+        self.rc_options = rc.options.clone();
+        for argument in &rc.options {
+            self.apply_set(argument);
+        }
+    }
+
+    /// Replace the preferences (a change in `settings.json`). The vimrc's
+    /// `set` lines stay in force over them.
+    pub fn set_options(&mut self, options: Options) {
+        self.options = options;
+        for argument in self.rc_options.clone() {
+            self.apply_set(&argument);
+        }
+    }
+
+    /// Mappings and unmaps made with `:map` and friends since the last call.
+    pub fn take_rc_changes(&mut self) -> Option<rc::Rc> {
+        let changes = std::mem::take(&mut self.rc_changes);
+        (!changes.maps.is_empty()).then_some(changes)
+    }
+
+    /// Carry out one `:set` argument. Returns a message to show, if any.
+    pub fn apply_set(&mut self, argument: &rc::SetArg) -> Option<String> {
+        use rc::{Opt, SetArg};
+        let state = |options: &Options, option: Opt| match option {
+            Opt::IgnoreCase => options.ignore_case,
+            Opt::SmartCase => options.smart_case,
+            Opt::HlSearch => options.hlsearch,
+            Opt::Clipboard => options.system_clipboard,
+        };
+        let (option, value) = match argument {
+            SetArg::On(option) => (*option, true),
+            SetArg::Off(option) => (*option, false),
+            SetArg::Toggle(option) => (*option, !state(&self.options, *option)),
+            SetArg::Query(option) => {
+                let value = state(&self.options, *option);
+                return Some(match option {
+                    Opt::Clipboard => format!(
+                        "  clipboard={}",
+                        if value { "unnamedplus" } else { "" }
+                    ),
+                    _ => format!("{}{}", if value { "  " } else { "no" }, option.name()),
+                });
+            }
+            SetArg::Assign(option, text) => {
+                (*option, text.split(',').any(|word| word.starts_with("unnamed")))
+            }
+        };
+        match option {
+            Opt::IgnoreCase => self.options.ignore_case = value,
+            Opt::SmartCase => self.options.smart_case = value,
+            Opt::HlSearch => {
+                self.options.hlsearch = value;
+                self.highlight_search = value;
+            }
+            Opt::Clipboard => self.options.system_clipboard = value,
+        }
+        None
+    }
+
     pub fn is_enabled(&self) -> bool {
         self.options.enabled
     }
@@ -669,7 +772,11 @@ impl Vim {
 
     /// Search matches to highlight on lines `lines`, after a search.
     pub fn search_matches(&self, buffer: &TextBuffer, lines: Range<usize>) -> Vec<Range<usize>> {
-        let Some(search) = self.search.as_ref().filter(|_| self.highlight_search) else {
+        let Some(search) = self
+            .search
+            .as_ref()
+            .filter(|_| self.highlight_search && self.options.hlsearch)
+        else {
             return Vec::new();
         };
         let Ok(regex) = search::compile(

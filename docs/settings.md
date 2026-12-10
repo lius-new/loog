@@ -2,8 +2,9 @@
 
 ## Configuration files
 
-User settings (`settings.json`), key bindings (`keymap.json`) and the saved
-session (`workspace.json`) live in the user configuration folder:
+User settings (`settings.json`), key bindings (`keymap.json`), Vim options and
+mappings (`vimrc`) and the saved session (`workspace.json`) live in the user
+configuration folder:
 
 | Platform | Folder |
 | --- | --- |
@@ -257,6 +258,9 @@ compatible with ECMAScript UTF-16 semantics.
 
 In Vim's normal mode: `K` hover, `gd` definition, `gD` declaration, `gy` type
 definition, `gi` implementation, `gr` references.
+
+Vim options and key mappings are kept in a `vimrc` file in the same folder as
+`settings.json`; see [Vim mode](vim.md).
 
 ## Key bindings
 

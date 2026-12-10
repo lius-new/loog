@@ -695,3 +695,146 @@ fn vim_editor_metadata_conversion_splits_insert_history_and_count_replay() {
     h.keys("<Esc>");
     assert_eq!(h.buffer.text(), "Ax\r\ny");
 }
+
+#[test]
+fn ex_moves_copies_joins_and_sorts() {
+    check_all(&[
+        ("a\n|b\nc", ":m0<CR>", "|b\na\nc"),
+        ("|a\nb\nc", ":m$<CR>", "b\nc\n|a"),
+        ("|a\nb\nc", ":m1<CR>", "|a\nb\nc"),
+        ("|a\nb\nc", ":1m2<CR>", "b\n|a\nc"),
+        ("|a\nb\nc\nd", ":2,3m0<CR>", "b\n|c\na\nd"),
+        ("|a\nb\nc", ":1,2m$<CR>", "c\na\n|b"),
+        ("|a\nb", ":t.<CR>", "a\n|a\nb"),
+        ("a\n|b", ":1t$<CR>", "a\nb\n|a"),
+        ("|a\nb", ":t0<CR>", "|a\na\nb"),
+        ("|a\nb\nc", ":j<CR>", "a| b\nc"),
+        ("|a\nb\nc", ":1,3j<CR>", "a b| c"),
+        ("|c\na\nb", ":sort<CR>", "|a\nb\nc"),
+        ("|a\nc\nb", ":sort!<CR>", "|c\nb\na"),
+        ("|10\n9\n100", ":sort n<CR>", "|9\n10\n100"),
+        ("|b\na\nb", ":sort u<CR>", "|a\nb"),
+        ("|B\na\nC", ":sort i<CR>", "|a\nB\nC"),
+        ("|x\nc\nb\na", ":2,4sort<CR>", "x\n|a\nb\nc"),
+    ]);
+    let mut harness = Harness::new("|a\nb");
+    harness.keys(":2m0<CR>");
+    assert_eq!(harness.state(), "|b\na");
+    harness.keys(":1,2m1<CR>");
+    assert!(harness.vim.status().message.is_some());
+    harness.keys(":m 5<CR>");
+    assert!(harness.vim.status().message.is_some());
+}
+
+#[test]
+fn ex_global_and_normal() {
+    check_all(&[
+        ("|a1\nb\na2\nc", ":g/a/d<CR>", "b\n|c"),
+        ("|a1\nb\na2", ":v/a/d<CR>", "a1\n|a2"),
+        ("|x\nz\nx", ":g/x/s/x/y/<CR>", "y\nz\n|y"),
+        ("|a\nb\nc", ":g/^/m0<CR>", "|c\nb\na"),
+        ("|a\nb\na", ":g/a/t.<CR>", "a\na\nb\na\n|a"),
+        ("|a\nb\nc", ":%normal Ax<CR>", "ax\nbx\nc|x"),
+        ("|a\nb\nc", ":2normal Ax<CR>", "a\nb|x\nc"),
+        ("|ab", ":normal x<CR>", "|b"),
+        ("|a\nb\na", ":g/a/normal Ax<CR>", "ax\nb\na|x"),
+    ]);
+    let mut harness = Harness::new("|a\nb\nc");
+    harness.keys(":g/a/d<CR>u");
+    assert_eq!(harness.buffer.text(), "a\nb\nc");
+    harness.keys(":g/zzz/d<CR>");
+    assert!(
+        harness
+            .vim
+            .status()
+            .message
+            .unwrap()
+            .text
+            .starts_with("E486")
+    );
+}
+
+#[test]
+fn ex_shift_undo_marks_and_registers() {
+    let mut harness = Harness::new("|a\nb");
+    harness.keys(":%><CR>");
+    assert!(harness.buffer.text().starts_with(|c: char| c == ' ' || c == '\t'));
+    harness.keys(":%<<CR>");
+    assert_eq!(harness.buffer.text(), "a\nb");
+    check_all(&[
+        ("|ab", "x:undo<CR>", "|ab"),
+        ("|ab", "x:u<CR>:red<CR>", "|b"),
+        ("|a a\na a", ":s/a/b/g<CR>j:&&<CR>", "b b\n|b b"),
+        ("|a a\na a", ":s/a/b/<CR>j:&<CR>", "b a\n|b a"),
+    ]);
+    let mut harness = Harness::new("|a\nb\nc");
+    harness.keys(":2ka<CR>gg'a");
+    assert_eq!(harness.state(), "a\n|b\nc");
+    harness.keys(":marks<CR>");
+    assert!(harness.vim.status().message.unwrap().text.contains("'a:2"));
+    harness.keys("yy:reg<CR>");
+    assert!(harness.vim.status().message.unwrap().text.contains("\"0 b"));
+}
+
+#[test]
+fn ex_requests_and_options() {
+    let mut harness = Harness::new("|a");
+    harness.keys(":e foo.txt<CR>:bn<CR>:bp<CR>:sp<CR>:vs bar.txt<CR>");
+    assert_eq!(
+        harness.host.requests,
+        [
+            Request::Open {
+                path: "foo.txt".into()
+            },
+            Request::NextTab,
+            Request::PreviousTab,
+            Request::Split {
+                vertical: false,
+                path: None
+            },
+            Request::Split {
+                vertical: true,
+                path: Some("bar.txt".into())
+            },
+        ]
+    );
+    harness.keys(":set ic scs nohls<CR>");
+    assert!(harness.vim.options.ignore_case && harness.vim.options.smart_case);
+    assert!(!harness.vim.options.hlsearch);
+    harness.keys(":set invic clipboard=unnamedplus<CR>");
+    assert!(!harness.vim.options.ignore_case && harness.vim.options.system_clipboard);
+    harness.keys(":set hls?<CR>");
+    assert_eq!(harness.vim.status().message.unwrap().text, "nohlsearch");
+    harness.keys(":set number<CR>");
+    assert!(harness.vim.status().message.unwrap().error);
+}
+
+#[test]
+fn command_line_mappings_reach_the_host_with_the_vimrc_leader() {
+    let (rc, parser) = rc::parse("let mapleader = \",\"\nset ic\n");
+    let mut harness = Harness::new("|a");
+    harness.vim.apply_rc(&rc, parser);
+    assert!(harness.vim.options.ignore_case);
+    harness.keys(":nnoremap <leader>x dd<CR>:iunmap jk<CR>");
+    let changes = harness.vim.take_rc_changes().unwrap();
+    assert_eq!(changes.mappings().len(), 1);
+    assert_eq!(changes.mappings()[0].lhs, Key::parse(",x"));
+    assert_eq!(changes.maps.len(), 2);
+    assert!(harness.vim.take_rc_changes().is_none());
+}
+
+#[test]
+fn sentence_and_tag_objects_work_with_operators() {
+    check_all(&[
+        ("a. b|b. c.", "dis", "a. | c."),
+        ("a. b|b. c.", "das", "a. |c."),
+        ("a. b|b. c.", "cis<Esc>", "a.|  c."),
+        ("<b>|x</b>", "dit", "<b>|</b>"),
+        ("<b>|x</b>", "dat", "|"),
+        ("<a><b>|x</b></a>", "d2it", "<a>|</a>"),
+        ("x| <b>y</b>", "dit", "x| <b>y</b>"),
+    ]);
+    let mut harness = Harness::new("a. b|b. c.");
+    harness.keys("vis");
+    assert_eq!(harness.selected(), ["bb."]);
+}

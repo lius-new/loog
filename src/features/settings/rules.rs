@@ -91,7 +91,7 @@ pub struct Settings {
 }
 
 /// Preferences for Vim editing (`"vim"` in `settings.json`).
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct VimSettings {
     pub enabled: bool,
@@ -99,6 +99,14 @@ pub struct VimSettings {
     pub system_clipboard: bool,
     pub ignore_case: bool,
     pub smart_case: bool,
+    /// Highlight the matches of the last search.
+    pub hlsearch: bool,
+}
+
+impl Default for VimSettings {
+    fn default() -> Self {
+        loog_editor_core::vim::Options::default().into()
+    }
 }
 
 impl From<VimSettings> for loog_editor_core::vim::Options {
@@ -108,6 +116,7 @@ impl From<VimSettings> for loog_editor_core::vim::Options {
             system_clipboard: settings.system_clipboard,
             ignore_case: settings.ignore_case,
             smart_case: settings.smart_case,
+            hlsearch: settings.hlsearch,
         }
     }
 }
@@ -119,6 +128,7 @@ impl From<loog_editor_core::vim::Options> for VimSettings {
             system_clipboard: options.system_clipboard,
             ignore_case: options.ignore_case,
             smart_case: options.smart_case,
+            hlsearch: options.hlsearch,
         }
     }
 }

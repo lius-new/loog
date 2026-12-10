@@ -133,6 +133,14 @@ pub enum TextObject {
     Paragraph {
         around: bool,
     },
+    /// `is` and `as`.
+    Sentence {
+        around: bool,
+    },
+    /// `it` and `at`: an HTML or XML element.
+    Tag {
+        around: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,6 +481,8 @@ fn text_object(cursor: &mut Cursor<'_>, around: bool) -> Step<TextObject> {
         Key::Char('w') => TextObject::Word { around, big: false },
         Key::Char('W') => TextObject::Word { around, big: true },
         Key::Char('p') => TextObject::Paragraph { around },
+        Key::Char('s') => TextObject::Sentence { around },
+        Key::Char('t') => TextObject::Tag { around },
         Key::Char(quote @ ('"' | '\'' | '`')) => TextObject::Quote { around, quote },
         Key::Char('(' | ')' | 'b') => TextObject::Bracket {
             around,

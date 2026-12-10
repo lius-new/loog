@@ -12,6 +12,7 @@ mod editor_performance;
 pub(crate) mod editor_scrollbar;
 pub(crate) mod editor_view;
 pub(crate) mod editor_vim;
+pub(crate) mod vimrc;
 #[cfg(test)]
 mod editor_vim_integration_tests;
 pub(crate) mod encoding;

@@ -232,9 +232,186 @@ pub fn paragraph(
     })
 }
 
+/// `is` and `as`. A sentence ends at `.`, `!` or `?` (and any closing
+/// brackets or quotes after it) followed by white space, and at a blank line.
+/// The white space between sentences counts as an item for `is`.
+pub fn sentence(
+    buffer: &TextBuffer,
+    offset: usize,
+    count: usize,
+    around: bool,
+) -> Option<Selected> {
+    let blank = |line: usize| buffer.line_range(line).is_empty();
+    let line = buffer.line_of(offset);
+    if blank(line) {
+        return None;
+    }
+    let last = buffer.line_count() - 1;
+    let (mut first, mut end) = (line, line);
+    while first > 0 && !blank(first - 1) {
+        first -= 1;
+    }
+    while end < last && !blank(end + 1) {
+        end += 1;
+    }
+    let region = buffer.line_start(first)..buffer.line_range(end).end;
+    let text = &buffer.text()[region.clone()];
+    // Alternating sentences and white space, as offsets into `text`.
+    let mut items: Vec<(Range<usize>, bool)> = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((index, c)) = chars.next() {
+        if !matches!(c, '.' | '!' | '?') {
+            continue;
+        }
+        let mut stop = index + c.len_utf8();
+        while let Some(&(next, closer)) = chars.peek() {
+            if matches!(closer, ')' | ']' | '"' | '\'' | '.' | '!' | '?') {
+                stop = next + closer.len_utf8();
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        if stop == text.len() || text[stop..].starts_with(char::is_whitespace) {
+            items.push((start..stop, false));
+            let white_end = stop
+                + text[stop..]
+                    .find(|c: char| !c.is_whitespace())
+                    .unwrap_or(text.len() - stop);
+            if white_end > stop {
+                items.push((stop..white_end, true));
+            }
+            start = white_end;
+            while chars.peek().is_some_and(|&(next, _)| next < white_end) {
+                chars.next();
+            }
+        }
+    }
+    if start < text.len() {
+        items.push((start..text.len(), false));
+    }
+    let at = offset - region.start;
+    let index = items
+        .iter()
+        .position(|(range, _)| range.contains(&at))
+        .or_else(|| items.len().checked_sub(1))?;
+    let (mut first_item, mut last_item) = (index, index);
+    if around {
+        let is_white = items[index].1;
+        // On white space, `as` is the white space and the sentence after it.
+        let sentences = count;
+        let mut seen = usize::from(!is_white);
+        while seen < sentences + usize::from(is_white) && last_item + 1 < items.len() {
+            last_item += 1;
+            if !items[last_item].1 {
+                seen += 1;
+            }
+        }
+        // A sentence with no white space after it takes the white space before.
+        if !items[last_item].1
+            && first_item > 0
+            && items[first_item - 1].1
+            && last_item + 1 >= items.len()
+        {
+            first_item -= 1;
+        } else if last_item + 1 < items.len() && items[last_item + 1].1 {
+            last_item += 1;
+        }
+    } else {
+        last_item = (index + count - 1).min(items.len() - 1);
+    }
+    let range = items[first_item].0.start..items[last_item].0.end;
+    Some(Selected::chars(region.start + range.start..region.start + range.end))
+}
+
+/// `it` and `at`: the element enclosing `offset`; `count` goes outward.
+pub fn tag(buffer: &TextBuffer, offset: usize, count: usize, around: bool) -> Option<Selected> {
+    const VOID: &[&str] = &[
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+        "track", "wbr",
+    ];
+    let text = buffer.text();
+    // (name, start of `<`, end after `>`) of tags still open.
+    let mut open: Vec<(String, usize, usize)> = Vec::new();
+    // Complete elements: open tag range and close tag range.
+    let mut pairs: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    let mut at = 0;
+    while let Some(found) = text[at..].find('<') {
+        let start = at + found;
+        if text[start..].starts_with("<!--") {
+            at = text[start..].find("-->").map_or(text.len(), |end| start + end + 3);
+            continue;
+        }
+        let Some(length) = text[start..].find('>') else {
+            break;
+        };
+        let end = start + length + 1;
+        let inner = &text[start + 1..end - 1];
+        at = end;
+        let closing = inner.starts_with('/');
+        let name: String = inner
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+            .collect();
+        if name.is_empty() || inner.ends_with('/') && !closing {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if closing {
+            if let Some(position) = open.iter().rposition(|(known, ..)| *known == lower) {
+                let (_, open_start, open_end) = open[position].clone();
+                open.truncate(position);
+                pairs.push((open_start..open_end, start..end));
+            }
+        } else if !VOID.contains(&lower.as_str()) {
+            open.push((lower, start, end));
+        }
+    }
+    let mut enclosing: Vec<_> = pairs
+        .into_iter()
+        .filter(|(open, close)| open.start <= offset && offset < close.end)
+        .collect();
+    enclosing.sort_by_key(|(open, close)| close.end - open.start);
+    let (open, close) = enclosing.get(count - 1)?;
+    Some(Selected::chars(if around {
+        open.start..close.end
+    } else {
+        open.end..close.start
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentences_and_tags() {
+        let buffer = TextBuffer::new("One two.  Three four!  Five?\n\nNext.");
+        let pick = |offset, count, around| {
+            sentence(&buffer, offset, count, around).map(|s| buffer.text()[s.range].to_owned())
+        };
+        assert_eq!(pick(2, 1, false).as_deref(), Some("One two."));
+        assert_eq!(pick(2, 1, true).as_deref(), Some("One two.  "));
+        assert_eq!(pick(12, 1, false).as_deref(), Some("Three four!"));
+        assert_eq!(pick(7, 1, false).as_deref(), Some("One two."), "the full stop belongs to it");
+        assert_eq!(pick(8, 1, false).as_deref(), Some("  "), "the white space between is an item");
+        assert_eq!(pick(26, 1, true).as_deref(), Some("  Five?"), "last sentence takes leading blanks");
+        assert_eq!(pick(2, 2, true).as_deref(), Some("One two.  Three four!  "));
+        assert_eq!(pick(31, 1, false).as_deref(), Some("Next."));
+        assert_eq!(pick(29, 1, false), None, "a blank line has none");
+
+        let buffer = TextBuffer::new("<div><p class=\"a\">hi <b>there</b></p><br></div>");
+        let pick = |offset, count, around| {
+            tag(&buffer, offset, count, around).map(|s| buffer.text()[s.range].to_owned())
+        };
+        assert_eq!(pick(27, 1, false).as_deref(), Some("there"));
+        assert_eq!(pick(27, 1, true).as_deref(), Some("<b>there</b>"));
+        assert_eq!(pick(27, 2, false).as_deref(), Some("hi <b>there</b>"));
+        assert_eq!(pick(2, 1, false).as_deref(), Some("<p class=\"a\">hi <b>there</b></p><br>"));
+        assert_eq!(pick(0, 3, false), None);
+    }
 
     fn text_of(buffer: &TextBuffer, selected: Option<Selected>) -> Option<String> {
         selected.map(|selected| buffer.text()[selected.range].to_owned())

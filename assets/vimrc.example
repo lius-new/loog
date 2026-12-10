@@ -1,0 +1,47 @@
+" Loog Vim configuration (vimrc). Saved changes apply immediately.
+"
+" Loog reads the part of Vim script that sets options and key mappings, so a
+" vimrc written for Vim or Neovim mostly loads as it is. Lines Loog does not
+" support are skipped and reported. Mappings are never recursive: the keys on
+" the right are typed as if nothing were mapped, like `noremap`.
+"
+" Supported:
+"   set ignorecase smartcase hlsearch clipboard=unnamedplus (and no-, inv-, ! forms)
+"   let mapleader = " "        (also maplocalleader)
+"   map nmap vmap xmap imap    and the noremap / unmap forms (<silent> etc. are accepted)
+"
+" Key mappings in keymap.json take precedence over this file.
+
+" Search
+set ignorecase
+set smartcase
+set hlsearch
+
+" Yank, delete and put through the system clipboard
+" set clipboard=unnamedplus
+
+" The leader key
+let mapleader = " "
+
+" Leave Insert mode with jk
+inoremap jk <Esc>
+
+" Save and quit
+nnoremap <leader>w :w<CR>
+nnoremap <leader>q :q<CR>
+
+" Clear search highlighting
+nnoremap <leader>h :nohlsearch<CR>
+
+" Copy to and paste from the system clipboard
+nnoremap <leader>y "+y
+vnoremap <leader>y "+y
+nnoremap <leader>p "+p
+
+" Move through wrapped lines the way they look
+nnoremap j gj
+nnoremap k gk
+
+" Keep the selection when indenting
+vnoremap < <gv
+vnoremap > >gv

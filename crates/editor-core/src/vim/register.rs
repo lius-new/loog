@@ -115,6 +115,40 @@ impl Registers {
         }
     }
 
+    /// Non-empty registers in `:registers` order, as `(name, text)`, with
+    /// line breaks shown as `^J`.
+    pub(super) fn summary(&self) -> Vec<(char, String)> {
+        let show = |register: &Register| register.text.replace('\n', "^J");
+        let mut entries = Vec::new();
+        if let Some(register) = &self.unnamed {
+            entries.push(('"', show(register)));
+        }
+        if let Some(register) = &self.yank {
+            entries.push(('0', show(register)));
+        }
+        for (index, register) in self.numbered.iter().enumerate() {
+            entries.push((char::from(b'1' + index as u8), show(register)));
+        }
+        if let Some(register) = &self.small_delete {
+            entries.push(('-', show(register)));
+        }
+        let mut names: Vec<_> = self.named.keys().copied().collect();
+        names.sort_unstable();
+        for name in names {
+            entries.push((name, show(&self.named[&name])));
+        }
+        for (name, text) in [
+            ('.', &self.last_inserted),
+            (':', &self.last_command),
+            ('/', &self.last_search),
+        ] {
+            if let Some(text) = text {
+                entries.push((name, text.replace('\n', "^J")));
+            }
+        }
+        entries
+    }
+
     fn set(&mut self, name: char, register: Register) {
         match name {
             '0' => self.yank = Some(register),

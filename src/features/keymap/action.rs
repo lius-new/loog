@@ -100,6 +100,7 @@ actions! {
     SelectTheme => "workspace::SelectTheme", "Choose a color theme from a list";
     OpenKeymap => "workspace::OpenKeymap", "Open the Keymap page";
     OpenKeymapFile => "workspace::OpenKeymapFile", "Open the user keymap.json";
+    OpenVimConfigFile => "workspace::OpenVimConfigFile", "Open the user vimrc (Vim options and key mappings)";
     OpenExtensions => "workspace::OpenExtensions", "Open the Extensions page";
     ShowExtensions => "workspace::ShowExtensions", "Show the state of the installed extensions";
     ReloadExtensions => "workspace::ReloadExtensions", "Reload the installed extensions from disk";

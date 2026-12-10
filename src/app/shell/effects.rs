@@ -1165,6 +1165,12 @@ pub(super) fn key_effects(cx: &mut RenderCx<'_, '_>, core: &Core, arr: &Arrangem
         let watcher = key_actions::watch_user_keymap(keymap_state);
         move || drop(watcher)
     });
+    let vimrc_state = state.clone();
+    cx.use_effect((), move || {
+        crate::app::vimrc::reload(&vimrc_state);
+        let watcher = crate::app::vimrc::watch(vimrc_state);
+        move || drop(watcher)
+    });
     let project_state = state.clone();
     cx.use_effect(s.explorer.model.roots().to_vec(), move || {
         project_state.update(|app| app.refresh_project_settings());

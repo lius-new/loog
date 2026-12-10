@@ -22,6 +22,8 @@ impl Vim {
                 close,
             } => object::bracket(buffer, offset, open, close, n, around),
             TextObject::Paragraph { around } => object::paragraph(buffer, offset, n, around),
+            TextObject::Sentence { around } => object::sentence(buffer, offset, n, around),
+            TextObject::Tag { around } => object::tag(buffer, offset, n, around),
         }
     }
 

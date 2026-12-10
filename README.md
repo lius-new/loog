@@ -171,6 +171,7 @@ the first build; no system CMake or manual Skia download is required. See
 - [Text file encodings](docs/encoding.md) — detection, switching and saving
 - [Languages and syntax highlighting](docs/languages.md) — where languages come from and the highlight panel
 - [Settings and key bindings](docs/settings.md) — language providers, formatting, themes and shortcuts
+- [Vim mode](docs/vim.md) — the `vimrc` file, options, mappings, text objects and Ex commands
 - [Markdown reading](docs/markdown.md) — reading mode and live previews
 - [Workspace search](docs/search.md) and [Outline](docs/outline.md) — find text and navigate file structure
 - [Terminal](docs/terminal.md) — shells, WSL and working directories

@@ -145,6 +145,7 @@ sudo apt install build-essential \
 - [文本文件编码](docs/encoding.md) — 检测、切换和保存
 - [语言与语法高亮](docs/languages.md) — 语言的来源和高亮面板
 - [设置与按键绑定](docs/settings.md) — 语言服务、格式化、主题和快捷键
+- [Vim 模式](docs/vim.md) — `vimrc` 文件、选项、键位映射、文本对象和 Ex 命令
 - [Markdown 阅读](docs/markdown.md) — 阅读模式和实时预览
 - [工作区搜索](docs/search.md)与[大纲](docs/outline.md) — 查找文本和浏览文件结构
 - [终端](docs/terminal.md) — Shell、WSL 和工作目录

@@ -157,6 +157,9 @@ fn with_vim<R>(
     if changed {
         app.workspace.promote_active_preview();
     }
+    if let Some(changes) = app.editor.vim.take_rc_changes() {
+        super::vimrc::stash(changes);
+    }
     app.editor.menu = None;
     app.editor.drag = None;
     let mut requests = Vec::new();
@@ -391,6 +394,8 @@ fn scroll_cursor(app: &mut AppState, rect: UiRect, position: ScrollPosition) {
 
 /// Carry out what Vim asked of the application.
 fn perform(state: &AppContext, requests: Vec<Request>, rect: UiRect) {
+    // `:map` commands the key just ran take effect now.
+    super::vimrc::apply_session_changes(state);
     for request in requests {
         match request {
             Request::Save => {
@@ -427,6 +432,27 @@ fn perform(state: &AppContext, requests: Vec<Request>, rect: UiRect) {
                 )
             }
             Request::Scroll(_) => {}
+            Request::Open { path } => open_path(state, &path),
+            Request::NextTab => state.update(|app| app.workspace.next()),
+            Request::PreviousTab => state.update(|app| app.workspace.prev()),
+            Request::Split { vertical, path } => {
+                state.update(move |app| {
+                    let pane = app.workspace.active_pane();
+                    let direction = if vertical {
+                        crate::domain::pane_layout::Direction::Right
+                    } else {
+                        crate::domain::pane_layout::Direction::Down
+                    };
+                    if app.workspace.split(pane, direction).is_some() {
+                        app.editor.tabs.tab_drag = None;
+                        app.editor.drag = None;
+                        app.editor.menu = None;
+                    }
+                });
+                if let Some(path) = path {
+                    open_path(state, &path);
+                }
+            }
             Request::Fold { open, all } => {
                 use super::folding::FoldAction;
                 let action = match (open, all) {
@@ -442,6 +468,26 @@ fn perform(state: &AppContext, requests: Vec<Request>, rect: UiRect) {
             }
         }
     }
+}
+
+/// `:e {path}`: a relative path is taken from the active file's folder, or the
+/// workspace folder when no file is active.
+fn open_path(state: &AppContext, path: &str) {
+    let loader = state.services().and_then(|r| r.file_loader());
+    let given = std::path::PathBuf::from(path);
+    state.update(move |app| {
+        let full = if given.is_absolute() {
+            given
+        } else {
+            let base = app
+                .workspace
+                .active_path()
+                .and_then(|file| file.parent().map(std::path::Path::to_path_buf))
+                .or_else(|| super::key_actions::project_settings_root(app));
+            base.map_or_else(|| given.clone(), |base| base.join(&given))
+        };
+        super::explorer::open_launch_paths(app, vec![full], loader.as_ref());
+    });
 }
 
 /// `:q` closes the active tab. Unsaved changes stop it unless forced or the

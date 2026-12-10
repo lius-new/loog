@@ -534,6 +534,12 @@ fn perform_search(env: &KeyEnv, action: Action) -> bool {
             open_keymap_file(env);
             true
         }
+        Action::OpenVimConfigFile => {
+            if crate::app::vimrc::open(&env.state) {
+                env.editor_focus.focus();
+            }
+            true
+        }
         _ => perform_extensions(env, action),
     }
 }
@@ -795,7 +801,10 @@ pub fn reload_user_keymap(state: &AppContext) {
             return;
         }
     };
-    keymap::install(keymap_file::build(user));
+    // The vimrc's mappings come first, so `keymap.json` overrides them.
+    let mut bindings = crate::app::vimrc::bindings();
+    bindings.extend(user);
+    keymap::install(keymap_file::build(bindings));
     state.update(|app| app.keymap.reloaded());
 }
 

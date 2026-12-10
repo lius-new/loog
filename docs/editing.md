@@ -251,7 +251,8 @@ when Vim is enabled.
 
 ## Vim and editor enhancements
 
-Vim uses the same editor preferences and editing rules. Insert mode supports
+Supported commands, options, the `vimrc` file and key mappings are listed in
+[Vim mode](vim.md). Vim uses the same editor preferences and editing rules. Insert mode supports
 automatic delimiter pairs, generated-closer skipping, pair deletion and wrapping
 an IDE selection. Composition commits and pasted text stay literal, including
 when replayed with a count, a macro or the dot command. Replace mode overwrites
