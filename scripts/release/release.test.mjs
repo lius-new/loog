@@ -44,6 +44,18 @@ test('malformed sections cannot silently lose a migration or publish icons', () 
   }
 });
 
+test('known historical notes keep their wording without relaxing validation for new commits', () => {
+  const note = 'Moved the scrollbar of hover documentation into the padding.';
+  const body = 'Release Notes:\n- Fixed overlapping text.\n- ' + note;
+  const commit = 'b4befc0306dbce0bee4b031ae7f29c442135a4b7';
+  assert.deepEqual(parseReleaseNotes(body, commit).entries, [
+    {group: 'Fixed', text: 'Fixed overlapping text.'},
+    {group: 'Changed', text: note},
+  ]);
+  assert.throws(() => parseReleaseNotes(body), /Unsupported Release Notes entry/);
+  assert.throws(() => parseReleaseNotes('Release Notes:\n- Moved something else.', commit), /Unsupported Release Notes entry/);
+});
+
 test('generation uses reachable application tags, excludes producer tags, and reports unannotated history', t => {
   const f = fixture(t);
   f.git('checkout', '-b', 'unrelated');

@@ -8,6 +8,18 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const GROUPS = ['Added', 'Improved', 'Changed', 'Removed', 'Fixed', 'Upgrade notes'];
 
+// COMPAT(historical-release-note-entries): Keep the original wording of these
+// published commit messages when generating notes from old release tags.
+// New commits must use the supported headings. Remove these entries once no
+// supported release range includes these commits. No removal version is scheduled.
+const HISTORICAL_GROUPS = new Map([
+  ['b4befc0306dbce0bee4b031ae7f29c442135a4b7', ['Moved the scrollbar of hover documentation ', 'Changed']],
+  ['f70f03389270adb92530648afb18ab788772dbbc', ['Reduced the memory the Changes view takes ', 'Improved']],
+  ['095ee3ec1cb843f36ed19be464483f21dc6c39ab', ['The Output and Problems scrollbars now hide ', 'Changed']],
+  ['16da355cb5b02da0cec382e7c5cdda0dd999a79b', ['Loog now detects whether an opened file ', 'Added']],
+  ['6a396665b685fdec90648696a8224669b83f27f3', ['Focused text fields now show ', 'Changed']],
+]);
+
 export function validateVersion(version) {
   if (!VERSION.test(version ?? '')) throw new Error(`Invalid release version: ${version}`);
 }
@@ -20,7 +32,7 @@ export function commitId(root, ref) {
   return git(root, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
 }
 
-export function parseReleaseNotes(body) {
+export function parseReleaseNotes(body, commit) {
   const lines = body.replaceAll('\r\n', '\n').split('\n');
   let start = -1;
   let fence;
@@ -47,12 +59,16 @@ export function parseReleaseNotes(body) {
     else throw new Error(`Release Notes must contain English Added/Improved/Changed/Removed/Fixed/Upgrade bullets or - N/A: ${line}`);
   }
   if (!entries.length) throw new Error('Release Notes section is empty; use - N/A for internal changes.');
+  const historical = HISTORICAL_GROUPS.get(commit);
   return {
     present: true,
     entries: entries.filter(entry => !/^N\/A[.!]?$/i.test(entry)).map(entry => {
       if (/\p{Extended_Pictographic}/u.test(entry)) throw new Error('Release Notes must not contain icons.');
       const match = entry.match(/^(Added|Improved|Changed|Removed|Fixed|Upgrade|Breaking change)(?::\s*|\s+)(.+)$/i);
-      if (!match) throw new Error(`Unsupported Release Notes entry: ${entry}`);
+      if (!match) {
+        if (historical && entry.startsWith(historical[0])) return {group: historical[1], text: entry};
+        throw new Error(`Unsupported Release Notes entry: ${entry}`);
+      }
       const kind = match[1].toLowerCase();
       const group = GROUPS.find(group => group.toLowerCase() === kind) ?? 'Upgrade notes';
       return {group, text: group === 'Upgrade notes' ? match[2] : `${group} ${match[2]}`};
@@ -78,7 +94,7 @@ export function generateReleaseNotes({root = ROOT, version, ref = 'HEAD', repo =
     const hash = fields[i].trim();
     const body = fields[i + 1];
     let parsed;
-    try { parsed = parseReleaseNotes(body); }
+    try { parsed = parseReleaseNotes(body, hash); }
     catch (error) { throw new Error(`${hash.slice(0, 7)}: ${error.message}`); }
     if (!parsed.present) missing.push({hash, subject: body.split('\n')[0]});
     for (const entry of parsed.entries) {
