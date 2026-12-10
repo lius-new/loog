@@ -633,7 +633,7 @@ impl AppState {
                 self.layout.application_sash_drag = None;
                 if !self.git.model.cloning() {
                     self.git.ui.clone_visible = false;
-                    self.git.ui.clone_input_focused = false;
+                    self.git.ui.clone_input.focused = false;
                 }
             }
             Action::MenuCancel => self.close_menus(),

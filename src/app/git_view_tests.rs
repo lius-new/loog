@@ -15,8 +15,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 #[path = "git_view_tests/branch_picker_tests.rs"]
 mod branch_picker_tests;
-#[path = "git_view_tests/clone_tests.rs"]
-mod clone_tests;
 #[path = "git_view_tests/confirm_tests.rs"]
 mod confirm_tests;
 #[path = "git_view_tests/menu_tests.rs"]

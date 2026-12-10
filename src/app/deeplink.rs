@@ -411,7 +411,7 @@ fn prefill_clone(app: &mut AppState, url: &str) {
         app.show_toast("A clone is already running");
         return;
     }
-    app.git.ui.clone_url = url.to_owned();
+    app.git.ui.clone_input.set_text(url);
     app.git.ui.clone_visible = true;
     app.git.ui.clone_error = None;
 }
@@ -912,7 +912,10 @@ mod tests {
         let mut app = AppState::new();
         prefill_clone(&mut app, "https://example.com/team/project.git");
         assert!(app.git.ui.clone_visible);
-        assert_eq!(app.git.ui.clone_url, "https://example.com/team/project.git");
+        assert_eq!(
+            app.git.ui.clone_input.text(),
+            "https://example.com/team/project.git"
+        );
         assert!(!app.git.model.cloning());
 
         let mut app = AppState::new();
@@ -924,7 +927,7 @@ mod tests {
         ] {
             prefill_clone(&mut app, bad);
             assert!(!app.git.ui.clone_visible, "{bad}");
-            assert!(app.git.ui.clone_url.is_empty(), "{bad}");
+            assert!(app.git.ui.clone_input.text().is_empty(), "{bad}");
             assert!(toast(&app).is_some());
         }
     }

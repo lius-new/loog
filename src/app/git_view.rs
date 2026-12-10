@@ -542,7 +542,7 @@ pub(crate) fn perform_clone(state: &AppContext, action: Action) -> bool {
         Action::DialogCancel => state.update(|app| {
             if !app.git.model.cloning() {
                 app.git.ui.clone_visible = false;
-                app.git.ui.clone_input_focused = false;
+                app.git.ui.clone_input.focused = false;
                 app.git.ui.clone_error = None;
             }
         }),

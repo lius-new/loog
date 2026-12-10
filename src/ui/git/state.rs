@@ -135,9 +135,11 @@ pub struct GitUiState {
     pub branch_picker_input: InputState,
     pub stash_switch: Option<StashSwitchRequest>,
     pub clone_visible: bool,
-    pub clone_url: String,
+    /// The repository URL field of the clone dialog.
+    pub clone_input: InputState,
     pub clone_error: Option<String>,
-    pub clone_input_focused: bool,
+    /// The URL the error was raised for; the error is hidden once the text changes.
+    clone_error_url: String,
 }
 
 impl Default for GitUiState {
@@ -214,14 +216,27 @@ impl Default for GitUiState {
             branch_picker_input: InputState::default(),
             stash_switch: None,
             clone_visible: false,
-            clone_url: String::new(),
+            clone_input: InputState::default(),
             clone_error: None,
-            clone_input_focused: false,
+            clone_error_url: String::new(),
         }
     }
 }
 
 impl GitUiState {
+    /// Shows `message` under the clone URL until that URL is edited.
+    pub fn set_clone_error(&mut self, message: impl Into<String>) {
+        self.clone_error = Some(message.into());
+        self.clone_error_url = self.clone_input.text().to_owned();
+    }
+
+    /// The clone error, unless the URL changed since it was raised.
+    pub fn clone_error_shown(&self) -> Option<&str> {
+        self.clone_error
+            .as_deref()
+            .filter(|_| self.clone_error_url == self.clone_input.text())
+    }
+
     /// Expand or collapse the Git panel. Only the open tab's section counts as
     /// expanded, which is what loading history and tag cards look at.
     pub fn set_panel(&mut self, open: bool) {

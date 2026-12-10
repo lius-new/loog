@@ -4,16 +4,16 @@ use crate::features::git::clone_url::repository_directory_name;
 use lgui::dialogs::{FileDialogOptions, system_file_dialogs};
 use std::thread;
 pub fn clone_repository(state: &AppContext) -> bool {
-    let url = state.get().git.ui.clone_url.trim().to_owned();
+    let url = state.get().git.ui.clone_input.text().trim().to_owned();
     if url.is_empty() {
         state.update(|app| {
-            app.git.ui.clone_error = Some("Enter a repository URL.".to_owned());
+            app.git.ui.set_clone_error("Enter a repository URL.");
         });
         return false;
     }
     let Some(directory_name) = repository_directory_name(&url) else {
         state.update(|app| {
-            app.git.ui.clone_error = Some("The repository URL has no project name.".to_owned());
+            app.git.ui.set_clone_error("The repository URL has no project name.");
         });
         return false;
     };
@@ -28,7 +28,7 @@ pub fn clone_repository(state: &AppContext) -> bool {
     let target = parent.join(directory_name);
     if crate::infrastructure::git::repo_fs::exists(&target) {
         let message = format!("{} already exists.", target.display());
-        state.update(move |app| app.git.ui.clone_error = Some(message));
+        state.update(move |app| app.git.ui.set_clone_error(message));
         return false;
     }
 
@@ -55,12 +55,12 @@ pub fn clone_repository(state: &AppContext) -> bool {
                         app.chrome.toast = None;
                         crate::app::explorer::load_folder(app, target);
                         app.git.ui.clone_visible = false;
-                        app.git.ui.clone_url.clear();
+                        app.git.ui.clone_input.clear();
+                        app.git.ui.clone_input.focused = false;
                         app.git.ui.clone_error = None;
-                        app.git.ui.clone_input_focused = false;
                     }
                     Err(error) => {
-                        app.git.ui.clone_error = Some(error.user_message());
+                        app.git.ui.set_clone_error(error.user_message());
                     }
                 }
             });
@@ -69,7 +69,9 @@ pub fn clone_repository(state: &AppContext) -> bool {
         .unwrap_or_else(|error| {
             state.update(move |app| {
                 app.git.model.finish_clone();
-                app.git.ui.clone_error = Some(format!("Could not start git: {error}"));
+                app.git
+                    .ui
+                    .set_clone_error(format!("Could not start git: {error}"));
             });
             false
         })
