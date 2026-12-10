@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
-use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 use lgui::text::measure_width;
 use unicode_width::UnicodeWidthStr;
 
@@ -381,12 +381,7 @@ fn menu_surface(card: UiRect, state: &StateAccess<ExplorerPanelState>) -> Elemen
         6.0,
         MENU_BORDER,
     )
-    .shadow(
-        ShadowStyle::new(Color::BLACK)
-            .alpha(theme::c().shadow_alpha)
-            .offset(0.0, 2.0)
-            .blur(3.0),
-    )
+    .shadow(theme::compact_menu_shadow())
     .event_policy(EventPolicy::INTERACTIVE)
     .on_event_capture(UiEventKind::PointerMove, move |_cx, _p| {
         st_clear.try_update(|panel| {
