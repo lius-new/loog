@@ -101,11 +101,14 @@ pub(super) fn open_diff_to(
                                 app.workspace.open_prepared_file_changes(document);
                             }
                         }
-                        Err(error) => app.show_error(crate::features::output::source_error(
-                            "git",
-                            "Git",
-                            error.user_message(),
-                        )),
+                        Err(error) => {
+                            app.report_failure(
+                                "git",
+                                "Git",
+                                "Could not open the diff",
+                                error.user_message(),
+                            );
+                        }
                     }
                 });
                 crate::infrastructure::ui_dispatch::retire(result);

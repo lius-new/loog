@@ -710,4 +710,5 @@ world extension-workspace {
     import loog:palette/picker@0.1.0;
     import loog:palette/retained@0.1.0;
     import loog:deeplink/links@0.1.0;
+    import loog:notify/notifications@0.1.0;
 }

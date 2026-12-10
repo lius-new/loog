@@ -846,3 +846,65 @@ fn a_guest_that_does_not_read_its_links_cannot_make_the_host_queue_more_than_eig
             .is_err()
     );
 }
+
+#[test]
+fn a_notification_crosses_the_interface_and_what_the_person_did_comes_back() {
+    use loog_extension_host::NotificationRequest;
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance
+        .dispatch(&[command("example.tools.notify", None, vec![])])
+        .unwrap();
+    let requests = instance.take_notification_requests();
+    assert_eq!(requests.len(), 1);
+    let NotificationRequest::Raise { key, notification } = &requests[0] else {
+        panic!("a raise was asked for");
+    };
+    assert_eq!((key.as_str(), notification.title.as_str()), ("sync", "Sync failed"));
+    assert_eq!(notification.actions[0].id, "retry");
+
+    // The person ran the action, then dismissed it; the guest reads both in order.
+    instance
+        .deliver_notification_action("sync".into(), "retry".into())
+        .unwrap();
+    assert!(instance.has_notification_events());
+    instance.dispatch(&[]).unwrap();
+    assert!(!instance.has_notification_events());
+    instance
+        .deliver_notification_dismissed("sync".into())
+        .unwrap();
+    instance.dispatch(&[]).unwrap();
+    let logs: Vec<String> = instance
+        .state()
+        .logs
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert!(logs.contains(&"notification action sync retry".to_owned()), "{logs:?}");
+    assert!(logs.contains(&"notification dismissed sync".to_owned()), "{logs:?}");
+
+    // A dismissed key is no longer live: there is nothing to run an action on.
+    assert!(
+        instance
+            .deliver_notification_action("sync".into(), "retry".into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_guest_withdraws_its_notification_by_key() {
+    use loog_extension_host::NotificationRequest;
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance
+        .dispatch(&[
+            command("example.tools.notify", None, vec![]),
+            command("example.tools.unnotify", None, vec![]),
+        ])
+        .unwrap();
+    let requests = instance.take_notification_requests();
+    assert!(matches!(&requests[..], [
+        NotificationRequest::Raise { .. },
+        NotificationRequest::Withdraw { key },
+    ] if key == "sync"));
+}

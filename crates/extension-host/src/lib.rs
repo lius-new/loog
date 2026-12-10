@@ -38,6 +38,12 @@ pub use bindings::loog::extension::types::{
 pub use watches::WatchControl;
 mod deeplink;
 mod findings;
+mod notify;
+pub use bindings::loog::notify::notifications::{
+    Action as NotificationAction, Notification as ExtensionNotification, Progress as NotificationProgress,
+    Severity as NotificationSeverity,
+};
+pub use notify::Request as NotificationRequest;
 pub use deeplink::{
     Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits,
 };

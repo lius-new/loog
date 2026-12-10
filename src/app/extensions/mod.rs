@@ -131,7 +131,9 @@ pub(crate) fn start(
     ) {
         Ok(host) => host,
         Err(error) => {
-            state.update(|app| app.show_error(error));
+            state.update(|app| {
+                app.report_failure("extensions", "Extensions", "Extensions could not load", error);
+            });
             return;
         }
     };
@@ -157,7 +159,14 @@ pub(crate) fn start(
         host.restore_resources();
     }
     if !problems.is_empty() {
-        state.update(|app| app.show_error(format!("Extensions: {}", problems.join("; "))));
+        state.update(|app| {
+            app.report_failure(
+                "extensions",
+                "Extensions",
+                "Some extensions could not load",
+                format!("Extensions: {}", problems.join("; ")),
+            );
+        });
     }
 }
 
@@ -171,6 +180,18 @@ const PENDING_COMMANDS: usize = 16;
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Effect {
+    /// Notifications an extension raised or withdrew, in order. `name` is what people
+    /// know the extension by; it is the only source label the extension gets.
+    Notifications {
+        id: String,
+        generation: u64,
+        name: String,
+        requests: Vec<loog_extension_host::NotificationRequest>,
+    },
+    /// An extension stopped: what it showed goes with it.
+    ClearNotifications {
+        id: String,
+    },
     ClearLocalDiagnostics {
         source: u64,
     },

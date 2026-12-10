@@ -136,6 +136,28 @@ pub(super) fn track_hovers(
         }
     });
 
+    // The attention line stays on its notification while the pointer is over it.
+    let line_rect = s.attention_line_visible().then(|| {
+        UiRect::new(
+            0.0,
+            core.h - theme::STATUS_H - crate::ui::notifications::LINE_H,
+            core.w,
+            core.h - theme::STATUS_H,
+        )
+    });
+    let st_line_hover = state.clone();
+    root = root.on_event_capture(UiEventKind::PointerMove, move |ctx, payload| {
+        if let UiEventPayload::PointerMove { pointer } = payload {
+            let pointer = in_window(ctx, pointer);
+            let inside = line_rect.is_some_and(|rect| rect.contains(pointer.point));
+            st_line_hover.try_update(move |app| {
+                let changed = app.chrome.notification_ui.line_hovered != inside;
+                app.chrome.notification_ui.line_hovered = inside;
+                changed
+            });
+        }
+    });
+
     // The Outline section shows its scrollbar on the same terms.
     let outline_drawer = show_drawer && s.drawer.outline_open;
     let st_outline_hover = state.clone();

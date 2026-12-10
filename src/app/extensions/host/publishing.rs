@@ -173,13 +173,25 @@ impl ExtensionHost {
                     crate::app::editing::configure_all(app);
                 }
                 if !errors.is_empty() {
-                    app.show_error(format!(
-                        "Could not load some language resources. {}",
-                        errors.into_iter().take(4).collect::<Vec<_>>().join("\n")
-                    ));
+                    app.report_failure(
+                        "extensions",
+                        "Extensions",
+                        "Could not load some language resources",
+                        format!(
+                            "Could not load some language resources. {}",
+                            errors.into_iter().take(4).collect::<Vec<_>>().join("\n")
+                        ),
+                    );
                 }
             }
-            Err(error) => app.show_error(format!("Could not load language resources: {error}")),
+            Err(error) => {
+                app.report_failure(
+                    "extensions",
+                    "Extensions",
+                    "Could not load language resources",
+                    format!("Could not load language resources: {error}"),
+                );
+            }
         }
     }
 

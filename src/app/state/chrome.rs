@@ -74,6 +74,9 @@ impl Default for DrawerChrome {
 pub struct ChromeState {
     pub toast: Option<crate::domain::notification::Toast>,
     pub toast_seq: u64,
+    /// Interactive notifications; independent of the toast slot and of Output.
+    pub notifications: crate::domain::notification_center::NotificationCenter,
+    pub notification_ui: crate::app::notifications::Ui,
     pub welcome_hover: Option<usize>,
     pub workspace_home_hover: Option<usize>,
     pub encoding: Option<crate::app::encoding::Picker>,

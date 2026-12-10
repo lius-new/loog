@@ -37,6 +37,9 @@ impl ExtensionService {
         }
         // Language requests waiting on this extension are told there is no answer.
         let mut gone = self.pump_workspaces();
+        gone.push(Effect::ClearNotifications {
+            id: extension.to_owned(),
+        });
         let chains = self
             .save_calls
             .iter()

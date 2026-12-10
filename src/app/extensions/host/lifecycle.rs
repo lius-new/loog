@@ -49,10 +49,13 @@ impl ExtensionHost {
             for id in ids {
                 match service.reload(&id) {
                     Ok(effects) => self.inner.apply(app, effects),
-                    Err(error) => app.show_error(crate::features::output::extension_error(
-                        &id,
-                        format!("{id}: {error}"),
-                    )),
+                    Err(error) => {
+                        app.report_extension_failure(
+                            &id,
+                            "Could not reload the extension",
+                            format!("{id}: {error}"),
+                        );
+                    }
                 }
             }
         });
@@ -150,10 +153,13 @@ impl ExtensionHost {
                         reloaded += 1;
                         self.inner.apply(app, effects);
                     }
-                    Err(error) => app.show_error(crate::features::output::extension_error(
-                        &id,
-                        format!("{id}: {error}"),
-                    )),
+                    Err(error) => {
+                        app.report_extension_failure(
+                            &id,
+                            "Could not reload the extension",
+                            format!("{id}: {error}"),
+                        );
+                    }
                 }
             }
             drop(service);
@@ -212,21 +218,25 @@ impl ExtensionHost {
                 drop(service);
                 self.refresh_settings(app);
                 match loaded {
-                    Err(error) => app.show_error(crate::features::output::extension_error(
-                        &done.id,
-                        format!("Imported {} but could not load it: {error}", done.name),
-                    )),
+                    Err(error) => {
+                        app.report_extension_failure(
+                            &done.id,
+                            "Imported, but could not load",
+                            format!("Imported {} but could not load it: {error}", done.name),
+                        );
+                    }
                     Ok(()) => {
                         app.extensions_ui.show_installed(done.id.clone());
                         app.apply(crate::features::keymap::action::Action::OpenExtensions);
                         if !rejected.is_empty() {
-                            app.show_error(crate::features::output::extension_error(
+                            app.report_extension_failure(
                                 &done.id,
+                                "Some resources could not load",
                                 format!(
                                     "Imported {} but some resources could not load: {rejected}",
                                     done.name
                                 ),
-                            ));
+                            );
                             return;
                         }
                         app.show_success(format!(
@@ -349,10 +359,12 @@ impl ExtensionHost {
                 && bundled.join("manifest.json").is_file()
                 && let Err(error) = self.load_package(&bundled)
             {
-                return app.show_error(crate::features::output::extension_error(
+                app.report_extension_failure(
                     id,
+                    "Could not restore the bundled version",
                     format!("Could not restore the bundled version of {name}. {error}"),
-                ));
+                );
+                return;
             }
             if !unused_runtimes.is_empty() {
                 app.show_toast(format!(

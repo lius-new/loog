@@ -853,8 +853,48 @@ pub(super) fn prompts(
             palette_input_id.clone(),
         ));
     }
+    {
+        let send: crate::ui::notifications::Send = {
+            let state = state.clone();
+            std::sync::Arc::new(move |command| {
+                // A handler runs after the update, so it may update the state itself.
+                let mut handlers = Vec::new();
+                state.try_update(|app| {
+                    handlers = app.notification_command(command);
+                    true
+                });
+                for handler in handlers {
+                    handler();
+                }
+            })
+        };
+        if let Some(frame) = s.notification_line_frame() {
+            root = root.child(crate::ui::notifications::line(
+                vp,
+                vp.bottom - theme::STATUS_H,
+                frame,
+                send.clone(),
+            ));
+        }
+        if s.notification_bell_visible() {
+            root = root.child(crate::ui::notifications::bell(
+                vp,
+                s.notification_bell_frame(),
+                send.clone(),
+            ));
+        }
+        if let Some(frame) = s.notification_popover_frame() {
+            root = root.child(crate::ui::notifications::popover(vp, frame, send));
+        }
+    }
+    let lift = if s.notification_line_frame().is_some() {
+        crate::ui::notifications::LINE_H
+    } else {
+        0.0
+    };
     root = root.child(toast::render(
         vp,
+        lift,
         crate::app::presentation::toast(&state),
         crate::app::presentation::dismiss_toast(state.clone()),
     ));

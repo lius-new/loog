@@ -221,7 +221,13 @@ impl ExtensionHost {
                 } else {
                     format!("{id} may be updated again")
                 }),
-                Err(error) => app.show_error(format!("{id}: {error}")),
+                Err(error) => {
+                    app.report_extension_failure(
+                        &id,
+                        "Could not update the extension",
+                        format!("{id}: {error}"),
+                    );
+                }
             }
         });
     }
@@ -238,14 +244,28 @@ impl ExtensionHost {
         context.update(move |app| {
             let (from, to) = match state::roll_back(&root, &id) {
                 Ok(versions) => versions,
-                Err(error) => return app.show_error(format!("{id}: {error}")),
+                Err(error) => {
+                    app.report_extension_failure(
+                        &id,
+                        "Could not change the version",
+                        format!("{id}: {error}"),
+                    );
+                    return;
+                }
             };
             let _ = state::set_pinned(&root, &id, true);
             let dir = state::version_dir(&root, &id, &to);
             let adopted = host.inner.service.lock().unwrap().adopt(&dir);
             match adopted {
                 Ok((_, effects)) => host.inner.apply(app, effects),
-                Err(error) => return app.show_error(format!("{id}: {error}")),
+                Err(error) => {
+                    app.report_extension_failure(
+                        &id,
+                        "Could not change the version",
+                        format!("{id}: {error}"),
+                    );
+                    return;
+                }
             }
             host.refresh_settings(app);
             app.show_success(format!(
@@ -573,7 +593,15 @@ impl ExtensionHost {
                 return app.show_toast(format!("{id} is up to date"));
             }
             Ok(steps) => steps,
-            Err(error) => return app.show_error(format!("Cannot install {id}: {error}")),
+            Err(error) => {
+                app.report_failure(
+                    "extensions",
+                    "Extensions",
+                    "Cannot install the extension",
+                    format!("Cannot install {id}: {error}"),
+                );
+                return;
+            }
         };
         let ids: Vec<String> = steps.iter().map(|step| step.id.clone()).collect();
         {
@@ -622,7 +650,15 @@ impl ExtensionHost {
         }
         let done = match result {
             Ok(done) => done,
-            Err(error) => return app.show_error(format!("Could not install: {error}")),
+            Err(error) => {
+                app.report_failure(
+                    "extensions",
+                    "Extensions",
+                    "Could not install",
+                    format!("Could not install: {error}"),
+                );
+                return;
+            }
         };
         let mut problems = Vec::new();
         for imported in &done {
@@ -644,11 +680,17 @@ impl ExtensionHost {
         };
         app.extensions_ui.show_installed(asked.id.clone());
         if !problems.is_empty() {
-            return app.show_error(format!(
-                "Installed {} but could not load: {}",
-                asked.name,
-                problems.join("; ")
-            ));
+            app.report_failure(
+                "extensions",
+                "Extensions",
+                "Installed, but could not load",
+                format!(
+                    "Installed {} but could not load: {}",
+                    asked.name,
+                    problems.join("; ")
+                ),
+            );
+            return;
         }
         let also = done.len() - 1;
         let suggested = self.recommended_after(asked);

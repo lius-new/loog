@@ -191,6 +191,35 @@ impl ExtensionService {
                 }
                 vec![]
             }
+            Event::Notifications {
+                id,
+                generation,
+                requests,
+            } => {
+                let Some(package) = self
+                    .packages
+                    .get(&id)
+                    .filter(|package| package.lifecycle.accepts(generation))
+                else {
+                    return Ok(vec![]);
+                };
+                if !package.manifest.capabilities.iter().any(|cap| cap == "notify") {
+                    return Ok(vec![Effect::Error(format!(
+                        "{id}: raising notifications needs the notify capability"
+                    ))]);
+                }
+                let name = package
+                    .manifest
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| id.clone());
+                vec![Effect::Notifications {
+                    id,
+                    generation,
+                    name,
+                    requests,
+                }]
+            }
             Event::LinkCompleted {
                 id,
                 generation,

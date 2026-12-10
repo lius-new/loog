@@ -430,7 +430,9 @@ pub fn copy_items(state: &AppContext, paths: &[PathBuf], cut: bool) {
             };
             state.update(move |app| app.show_success(format!("{action} {name}.")));
         }
-        Err(error) => state.update(move |app| app.show_error(error)),
+        Err(error) => state.update(move |app| {
+            app.report_failure("explorer", "Explorer", "Could not change the file", error);
+        }),
     }
 }
 
@@ -462,7 +464,9 @@ pub fn delete_items(state: &AppContext, paths: Vec<PathBuf>) {
                 state.update(move |app| apply_deleted_path_state(app, &path));
             }
             Err(error) => {
-                state.update(move |app| app.show_error(error));
+                state.update(move |app| {
+                    app.report_failure("explorer", "Explorer", "Could not change the file", error);
+                });
                 break;
             }
         }

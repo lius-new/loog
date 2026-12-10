@@ -42,6 +42,18 @@ The portable `loog-text-core` crate supplies identical decoding, regex, glob,
 preview and navigation-fingerprint rules to local consumers and provider tools.
 It contains no IO, transport, environment setup or plugin selection policy.
 
+## Notifications
+
+`loog:notify/notifications@0.1.0` shows an item in Loog's notification center: a title, an
+optional summary and details, up to four actions and an optional progress. Declare the
+`notify` capability. `raise(key, notification)` creates or replaces the notification under
+`key`; raising the same key and title again folds into one notification with a count.
+`withdraw(key)` removes it. Each guest dispatch calls `poll` for `action-run` and
+`dismissed` events. Loog labels the notification with the extension's own name and draws
+it; an action runs in the extension that raised it. Limits: 16 live keys, 4 raises a
+second, 120-byte titles, 8 KiB details. See
+[notifications](../docs/architecture/notifications.md).
+
 ## Links to an extension
 
 `loog:deeplink/links@0.1.0` lets an extension answer `loog://ext/<id>/<route>` links. Declare

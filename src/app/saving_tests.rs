@@ -262,11 +262,10 @@ fn failed_close_save_keeps_tabs_and_the_previous_disk_contents() {
     assert!(!app.editor.saving.closing);
     assert!(
         app.chrome
-            .toast
-            .as_ref()
-            .unwrap()
-            .message
-            .contains("Could not save")
+            .notifications
+            .all()
+            .iter()
+            .any(|n| n.details.contains("Could not save"))
     );
     assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "before");
 }
@@ -390,11 +389,10 @@ fn an_exit_barrier_does_not_hide_failure_of_an_earlier_clean_save() {
         f.ui.state
             .get()
             .chrome
-            .toast
-            .as_ref()
-            .unwrap()
-            .message
-            .contains("Could not save")
+            .notifications
+            .all()
+            .iter()
+            .any(|n| n.details.contains("Could not save"))
     );
 }
 

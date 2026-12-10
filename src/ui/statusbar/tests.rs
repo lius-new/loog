@@ -108,6 +108,7 @@ fn an_extension_entry_with_a_mark_and_a_name_sits_clear_of_the_language() {
             language: Vec::new(),
             language_services: service,
             problems: None,
+            notification_bell: true,
         };
         let binding = StatusBinding::new(move || frame.clone(), |_| {});
         let roots = widgets.clone();
@@ -169,6 +170,7 @@ fn preview_statusbar_right_mount_lays_out_and_dispatches_native_clicks() {
         language: Vec::new(),
         language_services: None,
         problems: None,
+        notification_bell: true,
     };
     let binding = StatusBinding::new(move || frame.clone(), |_| {});
     let origin = Origin {
@@ -232,7 +234,9 @@ fn preview_statusbar_right_mount_lays_out_and_dispatches_native_clicks() {
             .is_none()
     );
     assert!(
-        bounds.width() >= 63.0 && bounds.left > 700.0 && bounds.right <= rect.right,
+        bounds.width() >= 63.0
+            && bounds.left > 650.0
+            && bounds.right <= rect.right - crate::ui::notifications::BELL_W,
         "button bounds {bounds:?}, status bar right region {:?}",
         session
             .tree()
@@ -314,6 +318,7 @@ fn native_file_controls_keep_their_click_targets() {
             }],
             language_services: None,
             problems: None,
+            notification_bell: true,
         };
         let commands = Arc::new(Mutex::new(Vec::new()));
         let seen = commands.clone();
@@ -582,6 +587,7 @@ fn an_extension_block_is_as_wide_as_its_text() {
         }],
         language_services: None,
         problems: None,
+        notification_bell: true,
     };
     let binding = StatusBinding::new(move || frame.clone(), |_| {});
     let context = ApplicationContext::empty(Default::default());
@@ -782,6 +788,7 @@ fn a_turning_icon_in_the_bar_is_drawn_whole_in_every_frame() {
         language: Vec::new(),
         language_services: None,
         problems: None,
+        notification_bell: true,
     };
     let binding = StatusBinding::new(move || frame.clone(), |_| {});
     let roots = Arc::new(Mutex::new(vec![root]));
@@ -970,6 +977,7 @@ fn the_problem_counts_show_at_the_left_and_open_the_problems_panel() {
             warnings: 12,
             infos: 0,
         }),
+        notification_bell: true,
     };
     let commands = Arc::new(Mutex::new(Vec::new()));
     let seen = commands.clone();
@@ -1050,6 +1058,7 @@ fn the_language_services_item_shows_the_shared_state_and_opens_the_panel() {
             language: Vec::new(),
             language_services: Some(state),
             problems: None,
+            notification_bell: true,
         };
         let commands = Arc::new(Mutex::new(Vec::new()));
         let seen = commands.clone();
@@ -1094,6 +1103,7 @@ fn the_language_services_item_shows_the_shared_state_and_opens_the_panel() {
         language: Vec::new(),
         language_services: None,
         problems: None,
+        notification_bell: true,
     };
     let binding = StatusBinding::new(move || frame.clone(), |_| {});
     let view: AppView = Arc::new(move |_| render(rect, binding.clone()));

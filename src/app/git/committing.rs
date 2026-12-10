@@ -139,11 +139,12 @@ pub(super) fn commit_paths(
             app.git.ui.commit_amend = false;
             app.git.ui.commit_selection.clear();
             if let Some(error) = push_error {
-                app.show_error(crate::features::output::source_error(
+                app.report_failure(
                     "git",
                     "Git",
+                    "Push failed",
                     format!("Committed locally, but push failed: {error}"),
-                ));
+                );
             }
         },
     )

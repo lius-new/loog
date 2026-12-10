@@ -28,6 +28,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:palette/picker@0.1.0",
     "loog:palette/retained@0.1.0",
     "loog:deeplink/links@0.1.0",
+    "loog:notify/notifications@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -279,6 +280,21 @@ impl Instance {
     /// How the links the extension has answered ended.
     pub fn take_link_completions(&mut self) -> Vec<LinkCompletion> {
         self.store.data_mut().links.take_completions()
+    }
+    /// What the extension asked to show or withdraw, in order.
+    pub fn take_notification_requests(&mut self) -> Vec<NotificationRequest> {
+        self.store.data_mut().notifications.take_requests()
+    }
+    /// The person ran an action of the notification under `key`.
+    pub fn deliver_notification_action(&mut self, key: String, action: String) -> Result<(), String> {
+        self.store.data_mut().notifications.deliver_action(key, action)
+    }
+    /// The person dismissed the notification under `key`.
+    pub fn deliver_notification_dismissed(&mut self, key: String) -> Result<(), String> {
+        self.store.data_mut().notifications.deliver_dismissed(key)
+    }
+    pub fn has_notification_events(&self) -> bool {
+        self.store.data().notifications.has_events()
     }
     /// Remove due timers before dispatch so callbacks may schedule replacements.
     pub fn poll_timers(&mut self) -> (Vec<Inbound>, Option<Duration>) {

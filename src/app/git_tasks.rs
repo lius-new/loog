@@ -156,7 +156,31 @@ impl GitTasks {
                 // The toast truncates long causes; keep the full text readable.
                 let message =
                     crate::features::output::source_error("git", "Git", error.user_message());
-                self.state.update(move |app| app.show_error(message));
+                // Long causes are not a toast's job: the person gets a notification with the
+                // full text and a way to Output, where it was just written.
+                let raise = crate::app::notifications::failure(
+                    "Git",
+                    &crate::features::output::ChannelId::new("app:git"),
+                    format!("{kind:?} failed"),
+                    &message,
+                );
+                // Retry runs the repository's sync plan again; other operations
+                // carry context a plain re-run cannot supply.
+                let retry: Vec<(String, crate::app::notifications::Handler)> = match kind {
+                    OperationKind::Fetch | OperationKind::Pull | OperationKind::Push => {
+                        let (state, store) = (self.state.clone(), self.store.clone());
+                        vec![(
+                            "Retry".to_owned(),
+                            std::sync::Arc::new(move || {
+                                crate::app::git::sync(&state, &store);
+                            }),
+                        )]
+                    }
+                    _ => Vec::new(),
+                };
+                self.state.update(move |app| {
+                    app.notify_with(raise, retry);
+                });
                 self.store.update(move |snapshot| {
                     snapshot.operation = None;
                     snapshot.last_error = Some(error);
@@ -304,7 +328,12 @@ mod tests {
         assert!(snapshot.operation.is_none());
         assert!(snapshot.last_error.is_some());
         assert_eq!(state.get().git.ui.commit_input.text(), "keep me");
-        assert!(state.get().chrome.toast.is_some());
+        // A failure is a notification with the whole text, not a toast.
+        let app = state.get();
+        assert!(app.chrome.toast.is_none());
+        let shown = app.attention_current().unwrap();
+        assert_eq!(shown.title, "Commit failed");
+        assert!(shown.details.contains("hook rejected"));
     }
 
     #[test]

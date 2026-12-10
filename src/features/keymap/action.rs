@@ -93,6 +93,11 @@ actions! {
     ToggleSourceControl => "workspace::ToggleSourceControl", "Show or hide the Source Control panel";
     ToggleGitPanel => "workspace::ToggleGitPanel", "Show or hide commit history in the bottom panel";
     ToggleOutput => "workspace::ToggleOutput", "Show or hide the Output panel";
+    ToggleNotifications => "workspace::ToggleNotifications", "Show or hide the notification history";
+    NextNotification => "workspace::NextNotification", "Show the next notification that needs an answer";
+    PreviousNotification => "workspace::PreviousNotification", "Show the previous notification that needs an answer";
+    DismissNotification => "workspace::DismissNotification", "Dismiss the notification on the attention line";
+    RunNotificationAction => "workspace::RunNotificationAction", "Run the default action of the notification on the attention line";
     ToggleProblemsPanel => "workspace::ToggleProblemsPanel", "Show or hide the Problems panel";
     ToggleTerminal => "workspace::ToggleTerminal", "Show or hide the terminal panel";
     OpenSettings => "workspace::OpenSettings", "Open the Settings page";

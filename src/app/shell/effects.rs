@@ -300,6 +300,7 @@ pub(super) fn pointer_leave_events(cx: &mut RenderCx<'_, '_>, core: &Core) {
                 }
                 changed |= app.layout.visibility_popup.take().is_some();
                 changed |= std::mem::take(&mut app.log_panel.hovered);
+                changed |= std::mem::take(&mut app.chrome.notification_ui.line_hovered);
                 changed |= app.terminal.ui.hovered_terminal.take().is_some();
                 let outline = &mut app.editor.language.outline;
                 changed |= std::mem::take(&mut outline.pointer_inside);

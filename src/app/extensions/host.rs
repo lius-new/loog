@@ -102,6 +102,19 @@ impl Drop for Inner {
 }
 
 impl Inner {
+    /// Tell an extension what the person did with a notification it raised: an action
+    /// when `action` is given, a dismissal otherwise.
+    fn notification_event(&self, id: &str, generation: u64, key: String, action: Option<String>) {
+        if let Some(executor) = self.executor.get() {
+            executor.submit(Job::Notification {
+                id: id.to_owned(),
+                generation,
+                key,
+                action,
+            });
+        }
+    }
+
     /// Hand what the user did in the palette to the extension it is for.
     fn palette_event(&self, id: &str, generation: u64, event: loog_extension_host::PaletteEvent) {
         if let Some(executor) = self.executor.get() {

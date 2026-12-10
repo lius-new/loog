@@ -38,6 +38,7 @@ mod tests {
             *output.lock().unwrap() = Some(state.clone());
             panel(viewport, VisualStyle::default()).child(crate::ui::toast::render(
                 viewport,
+                0.0,
                 toast(&state),
                 dismiss_toast(state),
             ))

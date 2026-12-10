@@ -82,10 +82,12 @@ fn submit(
                         Err(error) => {
                             success = false;
                             app.editor.saving.failures += 1;
-                            app.show_error(format!(
-                                "Could not save {}: {error}",
-                                saved.path.display()
-                            ));
+                            app.report_failure(
+                                "save",
+                                "Save",
+                                "Could not save",
+                                format!("Could not save {}: {error}", saved.path.display()),
+                            );
                         }
                     }
                 }
@@ -168,7 +170,12 @@ fn save_file_backed(
                     Err(error) => {
                         success = false;
                         app.editor.saving.failures += 1;
-                        app.show_error(format!("Could not save {}: {error}", saved.path.display()));
+                        app.report_failure(
+                            "save",
+                            "Save",
+                            "Could not save",
+                            format!("Could not save {}: {error}", saved.path.display()),
+                        );
                     }
                 }
             });
@@ -633,10 +640,12 @@ fn resource_receipt(
                 {
                     doc.disk_conflict = true;
                 }
-                app.show_error(format!(
-                    "Could not save {}: {error}",
-                    saved.resource.display()
-                ));
+                app.report_failure(
+                    "save",
+                    "Save",
+                    "Could not save",
+                    format!("Could not save {}: {error}", saved.resource.display()),
+                );
                 false
             }
             _ => false,

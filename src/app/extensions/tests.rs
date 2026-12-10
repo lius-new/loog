@@ -393,6 +393,8 @@ impl Fixture {
                         },
                     });
                 }
+                // Notifications are shown by the host; these tests apply only the effects they check.
+                Effect::Notifications { .. } | Effect::ClearNotifications { .. } => {}
                 Effect::ClearUi { session, owner } => {
                     self.app.extension_widgets.remove(session, &owner)
                 }

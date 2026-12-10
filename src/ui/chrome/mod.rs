@@ -197,6 +197,8 @@ pub struct StatusFrame {
     pub language_services: Option<crate::features::language_services_menu::State>,
     /// Errors, warnings and information in the open files; none hides the item.
     pub problems: Option<ProblemCounts>,
+    /// The notification bell is shown: the history has something in it.
+    pub notification_bell: bool,
 }
 /// How many findings of each severity the status bar shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

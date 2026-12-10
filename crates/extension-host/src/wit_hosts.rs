@@ -103,6 +103,29 @@ impl bindings::loog::deeplink::links::Host for HostState {
     }
 }
 
+impl bindings::loog::notify::notifications::Host for HostState {
+    fn raise(
+        &mut self,
+        key: String,
+        notification: bindings::loog::notify::notifications::Notification,
+    ) -> Result<(), String> {
+        self.unrestricted("raising a notification")
+            .map_err(|error| error.message)?;
+        self.notifications
+            .raise(key, notification, std::time::Instant::now())
+    }
+
+    fn withdraw(&mut self, key: String) -> Result<(), String> {
+        self.unrestricted("withdrawing a notification")
+            .map_err(|error| error.message)?;
+        self.notifications.withdraw(key)
+    }
+
+    fn poll(&mut self) -> Vec<bindings::loog::notify::notifications::Event> {
+        self.notifications.poll()
+    }
+}
+
 impl bindings::loog::service::findings::Host for HostState {
     fn publish(
         &mut self,

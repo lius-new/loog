@@ -635,10 +635,77 @@ impl Inner {
                     executor.submit(job);
                 }
             }
+            Effect::Notifications {
+                id,
+                generation,
+                name,
+                requests,
+            } => self.show_notifications(app, &id, generation, &name, requests),
+            Effect::ClearNotifications { id } => app.withdraw_owner(&id),
             Effect::Toast(message) => app.show_toast(message),
             Effect::Error(message) => app.show_error(message),
             other => return Some(other),
         }
         None
+    }
+}
+
+impl Inner {
+    /// An extension's notifications, in the center under its own id. The source label is
+    /// the name from its manifest; an action runs back in the extension that raised it.
+    fn show_notifications(
+        &self,
+        app: &mut AppState,
+        id: &str,
+        generation: u64,
+        name: &str,
+        requests: Vec<loog_extension_host::NotificationRequest>,
+    ) {
+        use crate::domain::notification_center::{Progress, Raise, Severity};
+        use loog_extension_host::{NotificationProgress, NotificationRequest, NotificationSeverity};
+        for request in requests {
+            match request {
+                NotificationRequest::Withdraw { key } => app.withdraw_notification(id, &key),
+                NotificationRequest::Raise { key, notification } => {
+                    let severity = match notification.severity {
+                        NotificationSeverity::Info => Severity::Info,
+                        NotificationSeverity::Success => Severity::Success,
+                        NotificationSeverity::Warning => Severity::Warning,
+                        NotificationSeverity::Error => Severity::Error,
+                    };
+                    let mut raise = Raise::new(id, name, severity, notification.title)
+                        .key(key.clone())
+                        .summary(notification.summary.unwrap_or_default())
+                        .details(notification.details.unwrap_or_default());
+                    if let Some(progress) = notification.progress {
+                        raise = raise.progress(match progress {
+                            NotificationProgress::Percent(value) => Progress::Percent(value.min(100)),
+                            NotificationProgress::Indeterminate => Progress::Indeterminate,
+                        });
+                    }
+                    let weak = self.self_ref.get().cloned();
+                    let send = |key: String, action: Option<String>| {
+                        let (weak, id) = (weak.clone(), id.to_owned());
+                        move || {
+                            if let Some(inner) = weak.as_ref().and_then(|weak| weak.upgrade()) {
+                                inner.notification_event(&id, generation, key.clone(), action.clone());
+                            }
+                        }
+                    };
+                    let handlers = notification
+                        .actions
+                        .into_iter()
+                        .map(|action| {
+                            let run: crate::app::notifications::Handler =
+                                std::sync::Arc::new(send(key.clone(), Some(action.id)));
+                            (action.label, run)
+                        })
+                        .collect();
+                    let dismissed: crate::app::notifications::Handler =
+                        std::sync::Arc::new(send(key, None));
+                    app.notify_owned(raise, handlers, Some(dismissed));
+                }
+            }
+        }
     }
 }

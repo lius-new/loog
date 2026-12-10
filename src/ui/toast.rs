@@ -33,6 +33,8 @@ fn icon(kind: ToastKind) -> (&'static str, Color) {
 
 pub fn render(
     rect: UiRect,
+    // Height of what sits above the status bar, such as the attention line.
+    lift: f32,
     toast: Option<Toast>,
     dismiss: impl Fn(u64) + Send + Sync + 'static,
 ) -> Element {
@@ -47,7 +49,7 @@ pub fn render(
     let w = (measure(&message, theme::UI_SIZE, 400) + chrome).clamp(MIN_W, max_w);
 
     let cx = rect.left + (rect.right - rect.left) / 2.0;
-    let bottom = rect.bottom - theme::STATUS_H - MARGIN;
+    let bottom = rect.bottom - theme::STATUS_H - lift - MARGIN;
     let card = UiRect::new(cx - w / 2.0, bottom - HEIGHT, cx + w / 2.0, bottom);
 
     let (glyph, glyph_color) = icon(toast.kind);
@@ -87,7 +89,7 @@ pub fn render(
         .position(lgui::core::Position::Layer {
             horizontal: lgui::core::Align::Center,
             vertical: lgui::core::Align::End,
-            offset: lgui::core::Point::new(0.0, -theme::STATUS_H - MARGIN),
+            offset: lgui::core::Point::new(0.0, -theme::STATUS_H - lift - MARGIN),
         })
         .z_index(100)
         .cursor(CursorIcon::Pointer)

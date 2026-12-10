@@ -573,6 +573,12 @@ impl AppState {
             Action::ToggleOutput => {
                 self.toggle_log_panel(crate::ui::terminal::state::PanelTab::Output)
             }
+            Action::ToggleNotifications => self.toggle_notifications(),
+            Action::NextNotification => self.attention_step(true),
+            Action::PreviousNotification => self.attention_step(false),
+            // Dismissal tells the raiser afterwards, which needs the shell: see
+            // `notifications::dismiss_current`, called from key_actions.
+            Action::DismissNotification => {}
             Action::ToggleProblemsPanel => {
                 self.toggle_log_panel(crate::ui::terminal::state::PanelTab::Problems)
             }

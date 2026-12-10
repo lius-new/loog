@@ -59,6 +59,8 @@ fn render_app(cx: &mut RenderCx<'_, '_>) -> Element {
     pointer_leave_events(cx, &core);
     close_events(cx, &core);
     // Snapshot toggles for this frame.
+    // The attention line is drawn over the bottom of the content, not out of it: the
+    // panels must not move when a notification comes and goes.
     let content_area = UiRect::new(
         0.0,
         theme::TITLEBAR_H,

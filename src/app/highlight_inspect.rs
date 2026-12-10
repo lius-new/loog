@@ -40,11 +40,14 @@ pub(crate) fn inspect_cursor(state: &AppContext) {
                 Ok(found) => app.show_toast(inspect::describe(&found, |class| {
                     format!("#{:06x}", crate::ui::theme::c().syntax_color(class).0)
                 })),
-                Err(error) => app.show_error(crate::features::output::source_error(
-                    "highlight",
-                    "Highlighting",
-                    format!("Could not inspect highlighting: {error}"),
-                )),
+                Err(error) => {
+                    app.report_failure(
+                        "highlight",
+                        "Highlighting",
+                        "Could not inspect highlighting",
+                        format!("Could not inspect highlighting: {error}"),
+                    );
+                }
             });
         });
     });
@@ -70,11 +73,7 @@ pub(crate) fn show_problems(state: &AppContext) {
         if problems.is_empty() {
             app.show_toast(message);
         } else {
-            app.show_error(crate::features::output::source_error(
-                "highlight",
-                "Highlighting",
-                message,
-            ));
+            app.report_failure("highlight", "Highlighting", "Highlighting check found problems", message);
         }
     });
 }

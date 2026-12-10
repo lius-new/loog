@@ -369,6 +369,7 @@ pub fn status_binding(state: &AppContext) -> crate::ui::chrome::StatusBinding {
                 vim: crate::app::editor_vim::is_active(&app)
                     .then(|| (app.editor.vim.mode(), app.editor.vim.status())),
                 file: app.workspace.active().map(|id| file_status(&app, id)),
+                notification_bell: app.notification_bell_visible(),
             }
         },
         move |command| match command {

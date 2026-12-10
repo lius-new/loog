@@ -373,6 +373,12 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
         return true;
     }
     match action {
+        Action::DismissNotification => {
+            return crate::app::notifications::dismiss_current(&env.state);
+        }
+        Action::RunNotificationAction => {
+            return crate::app::notifications::run_default(&env.state);
+        }
         Action::Fold => {
             super::folding::command(
                 &env.state,

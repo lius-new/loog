@@ -20,6 +20,15 @@ use crate::ui::theme;
 
 /// Padding between the bar's right edge and the last item.
 const EDGE_PAD: f32 = 12.0;
+/// The right padding, which also holds the notification bell (drawn over it by the shell)
+/// while there is something in the history to open.
+fn right_pad(bell: bool) -> f32 {
+    if bell {
+        EDGE_PAD + crate::ui::notifications::BELL_W
+    } else {
+        EDGE_PAD
+    }
+}
 /// Uniform gap between adjacent items.
 const GAP: f32 = 10.0;
 /// Extra right margin inside each text rect so the last glyph is not clipped.
@@ -51,6 +60,8 @@ struct Items {
     badge: Option<usize>,
     /// How the language services are doing: an icon and a phrase, which open their panel.
     service: Option<(usize, ServiceState)>,
+    /// The notification bell is drawn at the right end, so the items stand clear of it.
+    bell: bool,
 }
 
 impl Items {
@@ -69,7 +80,7 @@ impl Items {
     }
 
     fn left(&self, rect: UiRect) -> f32 {
-        rect.right - EDGE_PAD - self.total()
+        rect.right - right_pad(self.bell) - self.total()
     }
 }
 
@@ -130,7 +141,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
             + GAP * (entries.len() - 1) as f32
     });
     let available = (rect.width()
-        - EDGE_PAD * 2.0
+        - EDGE_PAD - right_pad(s.notification_bell)
         - vim_width
         - if vim_width > 0.0 { GAP } else { 0.0 }
         - problems_width
@@ -185,7 +196,7 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
                 .layout(LayoutSpec::Dock {
                     padding: EdgeInsets {
                         left: EDGE_PAD,
-                        right: EDGE_PAD,
+                        right: right_pad(s.notification_bell),
                         top: 0.0,
                         bottom: 0.0,
                     },
@@ -546,6 +557,7 @@ fn status_items(s: &StatusFrame) -> Items {
         indent,
         badge,
         service,
+        bell: s.notification_bell,
     }
 }
 

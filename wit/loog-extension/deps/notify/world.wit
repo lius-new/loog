@@ -1,0 +1,74 @@
+package loog:notify@0.1.0;
+
+/// Notifications an extension raises in Loog's notification center.
+///
+/// A notification is one item the person may need to answer: a title, an optional
+/// summary and details, up to four actions and an optional progress. Loog draws it
+/// on its attention line and in its history. The extension chooses neither the place
+/// nor the colors, and cannot name itself: Loog labels each notification with the
+/// extension's own name.
+///
+/// Notifications are not toasts and not a log. Write long output with `host.log`;
+/// raise a notification for what needs someone's attention. The manifest must declare
+/// the `notify` capability.
+interface notifications {
+    enum severity {
+        info,
+        success,
+        warning,
+        error,
+    }
+
+    variant progress {
+        /// 0 to 100; larger values are read as 100.
+        percent(u8),
+        indeterminate,
+    }
+
+    /// An action runs in this extension only. When the person picks it, the extension
+    /// receives `action-run` with the same `id`; Loog does not interpret the id.
+    record action {
+        /// At most 128 bytes.
+        id: string,
+        /// At most 32 bytes.
+        label: string,
+    }
+
+    record notification {
+        severity: severity,
+        /// One line, at most 120 bytes.
+        title: string,
+        /// At most 400 bytes.
+        summary: option<string>,
+        /// At most 8 KiB.
+        details: option<string>,
+        /// At most 4; more are refused.
+        actions: list<action>,
+        progress: option<progress>,
+    }
+
+    record action-run {
+        key: string,
+        action: string,
+    }
+
+    variant event {
+        /// The person ran one of the notification's actions.
+        action-run(action-run),
+        /// The person dismissed the notification. It is no longer shown.
+        dismissed(string),
+    }
+
+    /// Show a notification under `key`, or replace the one already shown under it.
+    /// Raising the same key with the same title again counts as a repeat, which Loog
+    /// folds into one notification with a count. Keys are the extension's own: at most
+    /// 128 bytes, and at most 16 are live at once. More than 4 raises in a second are
+    /// refused with an error, and so is any raise while a save participant runs.
+    raise: func(key: string, notification: notification) -> result<_, string>;
+
+    /// Remove the notification under `key`, for example because its cause went away.
+    withdraw: func(key: string) -> result<_, string>;
+
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}

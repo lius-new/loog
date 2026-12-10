@@ -83,7 +83,7 @@ pub(super) fn load_history_page(
                     if request.skip > 0
                         && let Some(error) = error
                     {
-                        app.show_error(crate::features::output::source_error("git", "Git", error));
+                        app.report_failure("git", "Git", "Could not load commits", error);
                     }
                     true
                 });
@@ -100,7 +100,7 @@ pub(super) fn load_history_page(
                 .model
                 .finish_history_page(&failed_request, Err(message.clone()));
             if accepted && failed_request.skip > 0 {
-                app.show_error(crate::features::output::source_error("git", "Git", message));
+                app.report_failure("git", "Git", "Could not load commits", message);
             }
             accepted
         });
@@ -179,11 +179,14 @@ pub fn open_commit_diff(state: &AppContext, root: PathBuf, oid: String, path: Pa
                     Ok(document) => {
                         app.workspace.open_prepared_diff(document);
                     }
-                    Err(error) => app.show_error(crate::features::output::source_error(
-                        "git",
-                        "Git",
-                        error.user_message(),
-                    )),
+                    Err(error) => {
+                        app.report_failure(
+                            "git",
+                            "Git",
+                            "Could not open the diff",
+                            error.user_message(),
+                        );
+                    }
                 });
                 crate::infrastructure::ui_dispatch::retire(result);
             });
@@ -240,11 +243,14 @@ pub fn open_commit_changes(state: &AppContext, root: PathBuf, oid: String, focus
                         Ok(document) => {
                             app.workspace.open_prepared_commit_changes(document);
                         }
-                        Err(error) => app.show_error(crate::features::output::source_error(
-                            "git",
-                            "Git",
-                            error.user_message(),
-                        )),
+                        Err(error) => {
+                            app.report_failure(
+                                "git",
+                                "Git",
+                                "Could not open the commit",
+                                error.user_message(),
+                            );
+                        }
                     }
                 });
                 crate::infrastructure::ui_dispatch::retire(result);

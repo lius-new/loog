@@ -18,7 +18,9 @@ impl ExtensionHost {
             .restore_resource(bookmark);
         self.inner.context.update(|app| match result {
             Ok(effects) => self.inner.apply(app, effects),
-            Err(error) => app.show_error(error),
+            Err(error) => {
+                app.report_failure("extensions", "Extensions", "Extension resources failed", error);
+            }
         });
     }
 

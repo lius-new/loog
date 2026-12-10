@@ -537,6 +537,25 @@ fn run(
             };
             host::log(0, &format!("op result: {message}"));
         }
+        "example.tools.notify" => {
+            let notification = loog::notify::notifications::Notification {
+                severity: loog::notify::notifications::Severity::Error,
+                title: "Sync failed".into(),
+                summary: Some("no route to host".into()),
+                details: Some("connect: no route to host\nretrying is safe".into()),
+                actions: vec![loog::notify::notifications::Action {
+                    id: "retry".into(),
+                    label: "Retry".into(),
+                }],
+                progress: None,
+            };
+            let result = loog::notify::notifications::raise("sync", &notification);
+            host::log(0, &format!("raised {result:?}"));
+        }
+        "example.tools.unnotify" => {
+            let result = loog::notify::notifications::withdraw("sync");
+            host::log(0, &format!("withdrew {result:?}"));
+        }
         "example.tools.cancel" => {
             if let Some(task) = STATE.with(|state| state.borrow().current_task) {
                 host::task_cancel(task);
@@ -548,6 +567,16 @@ fn run(
 
 impl Guest for Extension {
     fn dispatch(batch: Vec<Inbound>) -> Result<RoundStatus, HostError> {
+        for event in loog::notify::notifications::poll() {
+            match event {
+                loog::notify::notifications::Event::ActionRun(run) => {
+                    host::log(0, &format!("notification action {} {}", run.key, run.action))
+                }
+                loog::notify::notifications::Event::Dismissed(key) => {
+                    host::log(0, &format!("notification dismissed {key}"))
+                }
+            }
+        }
         for event in loog::deeplink::links::poll() {
             let loog::deeplink::links::Event::Received(request) = event;
             host::log(

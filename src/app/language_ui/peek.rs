@@ -58,10 +58,14 @@ pub fn open(ctx: &AppContext, place: Place) {
                         place,
                         prepared.text_snapshot(),
                     ),
-                    Err(error) => app.show_error(format!(
-                        "Could not preview {}: {error}",
-                        place.resource.display()
-                    )),
+                    Err(error) => {
+                        app.report_failure(
+                            "language",
+                            "Language services",
+                            "Could not preview",
+                            format!("Could not preview {}: {error}", place.resource.display()),
+                        );
+                    }
                 }),
             },
         );
@@ -96,10 +100,12 @@ pub fn open(ctx: &AppContext, place: Place) {
                         if app.editor.language.peek_revision == revision
                             && valid(app, open_generation, &origin) =>
                     {
-                        app.show_error(format!(
-                            "Could not preview {}: {e}",
-                            place.resource.display()
-                        ))
+                        app.report_failure(
+                            "language",
+                            "Language services",
+                            "Could not preview",
+                            format!("Could not preview {}: {e}", place.resource.display()),
+                        );
                     }
                     _ => {}
                 })

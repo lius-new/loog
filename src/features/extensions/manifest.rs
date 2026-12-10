@@ -437,6 +437,7 @@ pub const CAPABILITIES: &[&str] = &[
     "process.execute-local",
     "process.execute-tool",
     "deeplink",
+    "notify",
 ];
 
 pub const EVENTS: &[&str] = &[

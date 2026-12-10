@@ -43,6 +43,7 @@ pub mod terminal;
 pub(crate) mod test_support;
 pub(crate) mod text_rendering;
 pub mod titlebar;
+pub mod notifications;
 pub mod toast;
 pub mod trust_prompt;
 pub mod welcome;

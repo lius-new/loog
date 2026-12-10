@@ -143,6 +143,14 @@ pub enum Job {
         generation: u64,
         event: loog_extension_host::PaletteEvent,
     },
+    /// What the person did with a notification the extension raised: ran one of its
+    /// actions, or (without an action) dismissed it.
+    Notification {
+        id: String,
+        generation: u64,
+        key: String,
+        action: Option<String>,
+    },
     /// A link the user confirmed for this extension.
     Link {
         id: String,
@@ -281,6 +289,12 @@ pub enum Event {
         id: String,
         generation: u64,
         commands: Vec<loog_extension_host::PaletteCommand>,
+    },
+    /// What the extension asked to show or withdraw in a round.
+    Notifications {
+        id: String,
+        generation: u64,
+        requests: Vec<loog_extension_host::NotificationRequest>,
     },
     /// How links the extension answered ended; `failure` is the line to show the user.
     LinkCompleted {
@@ -641,6 +655,22 @@ impl Worker {
                     .map(Inbound::UiEvent)
                     .collect();
                 self.deliver(&id, generation, messages);
+            }
+            Job::Notification {
+                id,
+                generation,
+                key,
+                action,
+            } => {
+                let result = self.slot(&id, generation).map(|slot| match action {
+                    Some(action) => slot.instance.deliver_notification_action(key, action),
+                    None => slot.instance.deliver_notification_dismissed(key),
+                });
+                // A refused delivery (a full queue, a key that is no longer live) is the
+                // person's click arriving late; the extension is not at fault.
+                if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
             }
             Job::PaletteEvent {
                 id,
@@ -1273,7 +1303,8 @@ fn round_events(
     let status = slot.instance.dispatch(batch);
     let workspace_pending = slot.instance.has_workspace_events()
         || slot.instance.has_palette_events()
-        || slot.instance.has_link_events();
+        || slot.instance.has_link_events()
+        || slot.instance.has_notification_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);
@@ -1284,11 +1315,19 @@ fn round_events(
 fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec<Event>) {
     let workspace_submissions = slot.instance.take_workspace_submissions();
     let link_completions = slot.instance.take_link_completions();
+    let notifications = slot.instance.take_notification_requests();
     let palette_commands = slot.instance.take_palette_commands();
     let controls = slot.instance.take_process_controls();
     let watches = slot.instance.take_watch_controls();
     let configurations = slot.instance.take_provider_configurations();
     let operations = slot.instance.take_workspace_operations();
+    if !notifications.is_empty() {
+        events.push(Event::Notifications {
+            id: id.to_owned(),
+            generation,
+            requests: notifications,
+        });
+    }
     if !link_completions.is_empty() {
         events.push(Event::LinkCompleted {
             id: id.to_owned(),

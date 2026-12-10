@@ -197,10 +197,14 @@ pub fn go(state: &AppContext, place: Place, rect: UiRect, remember: bool) {
                         );
                         arrive(app, &place, rect, origin);
                     }
-                    Err(error) => app.show_error(format!(
-                        "Could not open {}: {error}",
-                        place.resource.display()
-                    )),
+                    Err(error) => {
+                        app.report_failure(
+                            "language",
+                            "Language services",
+                            "Could not open the target",
+                            format!("Could not open {}: {error}", place.resource.display()),
+                        );
+                    }
                 }),
             },
         );
