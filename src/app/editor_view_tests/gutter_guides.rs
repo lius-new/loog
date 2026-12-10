@@ -389,17 +389,27 @@ fn the_guide_of_the_cursors_block_is_brighter_than_the_others() {
 }
 
 #[test]
-fn the_active_block_is_a_band_on_the_overview_ruler() {
+fn the_active_block_strip_stays_visible_over_the_scrollbar_thumb() {
+    use crate::ui::test_support::TestSurface;
     use lgui::application::AppView;
-    use lgui::core::UiScale;
+    use lgui::core::{PhysicalRect, Point, UiScale};
+    use lgui::prelude::Color;
+    use lgui::renderer::{FrameInfo, FrameReason};
     use lgui::session::UiSession;
     use std::sync::Arc;
 
     // The cursor is on line 1, which opens a block over lines 2 to 9.
-    let code = "for (a) {\n  let v = 1;\n  for (b) {\n    v = (v & 1)\n      ? 1\n      : 2;\n  }\n\n  done[v] = v;\n}\n";
+    let code = format!(
+        "for (a) {{\n  let v = 1;\n  for (b) {{\n    v = (v & 1)\n      ? 1\n      : 2;\n  }}\n\n  done[v] = v;\n}}\n{}",
+        "next();\n".repeat(60)
+    );
     let rect = UiRect::new(0.0, 0.0, 420.0, 230.0);
     let view: AppView = Arc::new(move |cx| {
-        let state = AppContext::detached(cx.state(document(code)));
+        let state = AppContext::detached(cx.state_with(|| {
+            let mut app = document(&code);
+            app.editor.editor_hovered = Some(PaneId::new(1));
+            app
+        }));
         let git = cx.state(GitStoreSnapshot::default());
         let id = UiId::new("active-block-ruler-test");
         let focus = cx.focus_handle(id.clone());
@@ -407,22 +417,47 @@ fn the_active_block_is_a_band_on_the_overview_ruler() {
     });
     let mut session = UiSession::new();
     session.render_view(&view, rect, UiScale::ONE);
-    let band: Vec<UiRect> = session
+    let strips: Vec<UiRect> = session
         .tree()
         .nodes()
         .iter()
-        .filter(|node| {
-            node.style.fill == Some(theme::c().text_ghost)
-                && node.style.fill_alpha == 110
-                && node.layout_rect.right > rect.right - 14.0
-        })
+        .filter(|node| node.style.fill == Some(Color(0x8399b3)))
         .map(|node| node.layout_rect)
         .collect();
-    assert_eq!(band.len(), 1, "one band for the one active block");
+    assert_eq!(strips.len(), 1, "one strip for the active block");
+    let strip = strips[0];
+    let thumb_node = session
+        .tree()
+        .nodes()
+        .iter()
+        .find(|node| {
+            node.style.fill == Some(theme::c().text_dim)
+                && node.style.radius == 0.0
+                && node.layout_rect.right == rect.right
+        })
+        .expect("a visible scrollbar thumb");
+    let thumb = thumb_node.layout_rect;
+    assert_eq!(strip.width(), 2.0);
+    assert_eq!(strip.right, thumb.right);
+    let overlap_top = strip.top.max(thumb.top);
+    let overlap_bottom = strip.bottom.min(thumb.bottom);
+    assert!(overlap_top < overlap_bottom);
+    let point = Point::new(strip.right - 1.0, (overlap_top + overlap_bottom) / 2.0);
+    assert_eq!(session.tree().hit_test(point).unwrap().id, thumb_node.id);
+
+    let scale = UiScale::ONE;
+    let bounds = PhysicalRect::new(0, 0, rect.width() as i32, rect.height() as i32);
+    let frame = FrameInfo::new(bounds, &[], scale, FrameReason::SceneChange, true);
+    let mut surface = TestSurface::new_opaque(1024 * 1024);
+    surface
+        .draw(&session.tree().scene().project_to_physical(scale), &frame)
+        .unwrap();
+    let pixel = (point.y as usize * bounds.width() as usize + point.x as usize) * 4;
+    assert_eq!(&surface.pixels()[pixel..pixel + 3], &[0xb3, 0x99, 0x83]);
     // The ruler maps rows onto the track in proportion, so whatever the scale,
-    // a band that starts after one line and spans eight is eight times as tall
+    // a strip that starts after one line and spans eight is eight times as tall
     // as the distance from the top of the ruler to its start.
-    let (top, height) = (band[0].top - rect.top, band[0].height());
+    let (top, height) = (strip.top - rect.top, strip.height());
     assert!(top > 0.0);
     assert!(
         (height / top - 8.0).abs() < 0.3,
