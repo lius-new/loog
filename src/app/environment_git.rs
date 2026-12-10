@@ -267,7 +267,9 @@ pub(crate) fn open_file(context: &AppContext, resource: ResourceRef) -> bool {
                     application.post(move || super::resources::open(&next, scope, file));
                 }
             }
-            Err(error) => app.show_error(error.message),
+            Err(error) => {
+                app.show_error(crate::features::output::source_error("git", "Git", error.message))
+            }
             _ => app.show_error("Invalid file metadata"),
         }),
     )

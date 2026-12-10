@@ -204,19 +204,25 @@ impl LogHub {
     /// Creates the channel if it is new and keeps its title current.
     pub fn declare(&self, id: &ChannelId, title: &str, group: Group) {
         let mut inner = self.inner.lock().unwrap();
-        let known = inner.channels.contains_key(id);
-        let channel = inner.channels.entry(id.clone()).or_insert_with(|| Channel {
-            title: title.to_owned(),
-            group,
-            lines: VecDeque::new(),
-            bytes: 0,
-            next_seq: 0,
-            unread_error: false,
-        });
-        if known {
+        if let Some(channel) = inner.channels.get_mut(id) {
+            // Writers declare before every append; only a real change is news.
+            if channel.title == title && channel.group == group {
+                return;
+            }
             channel.title = title.to_owned();
             channel.group = group;
         } else {
+            inner.channels.insert(
+                id.clone(),
+                Channel {
+                    title: title.to_owned(),
+                    group,
+                    lines: VecDeque::new(),
+                    bytes: 0,
+                    next_seq: 0,
+                    unread_error: false,
+                },
+            );
             inner.order.push(id.clone());
         }
         inner.revision += 1;
@@ -356,6 +362,29 @@ pub(crate) fn app_log(level: Level, text: &str) {
     let id = app_channel();
     hub().declare(&id, "Application", Group::Application);
     hub().append(&id, level, text);
+}
+
+/// Writes to a named application channel, e.g. one per feature, so its lines
+/// are not mixed into the general application log.
+pub(crate) fn source_log(source: &str, title: &str, level: Level, text: &str) {
+    let id = ChannelId::new(format!("app:{source}"));
+    hub().declare(&id, title, Group::Application);
+    hub().append(&id, level, text);
+}
+
+/// Records a failure in a named application channel and hands the text back,
+/// so a caller can pass it straight on to whatever tells the user.
+pub(crate) fn source_error(source: &str, title: &str, text: impl Into<String>) -> String {
+    let text = text.into();
+    source_log(source, title, Level::Error, &text);
+    text
+}
+
+/// The same for a failure that belongs to one extension.
+pub(crate) fn extension_error(extension: &str, text: impl Into<String>) -> String {
+    let text = text.into();
+    extension_log(extension, Level::Error, &text);
+    text
 }
 
 /// The channel an extension's lifecycle and own messages go to.
@@ -523,6 +552,39 @@ mod tests {
         });
         hub.append(&id, Level::Info, "x");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn redeclaring_an_unchanged_channel_is_not_a_change() {
+        let (hub, id) = hub_with("a");
+        let before = hub.revision();
+        hub.declare(&id, "Test", Group::Extension);
+        assert_eq!(hub.revision(), before);
+        hub.declare(&id, "Renamed", Group::Extension);
+        assert_eq!(hub.revision(), before + 1);
+        assert_eq!(hub.channels().len(), 1);
+    }
+
+    #[test]
+    fn a_source_log_gets_its_own_titled_channel() {
+        source_log("test-source", "Test Source", Level::Error, "boom\nmore");
+        let id = ChannelId::new("app:test-source");
+        let lines = hub().lines(&id, Level::Trace, "");
+        assert_eq!(lines.len(), 2);
+        assert!(hub().channels().iter().any(|c| {
+            c.id == id && c.title == "Test Source" && c.group == Group::Application
+        }));
+    }
+
+    #[test]
+    fn error_helpers_record_the_text_and_hand_it_back() {
+        let text = source_error("test-err", "Test Err", "full cause\nsecond line");
+        assert_eq!(text, "full cause\nsecond line");
+        let lines = hub().lines(&ChannelId::new("app:test-err"), Level::Error, "");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(extension_error("test.ext", "broke"), "broke");
+        let ext = hub().lines(&extension_channel("test.ext"), Level::Error, "broke");
+        assert_eq!(ext.len(), 1);
     }
 
     #[test]

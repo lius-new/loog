@@ -153,7 +153,9 @@ impl GitTasks {
                 self.store.update(|current| current.operation = None);
             }
             Err(error) => {
-                let message = error.user_message();
+                // The toast truncates long causes; keep the full text readable.
+                let message =
+                    crate::features::output::source_error("git", "Git", error.user_message());
                 self.state.update(move |app| app.show_error(message));
                 self.store.update(move |snapshot| {
                     snapshot.operation = None;
