@@ -3,7 +3,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::command::{CancellationToken, GitCommand, GitCommandRunner, GitOutput, nul_pathspec};
+use super::command::{
+    CancellationToken, GitCommand, GitCommandRunner, GitOutput, OutputSink, nul_pathspec,
+};
 use super::discovery::{self, DiscoveredRepository};
 use super::remote;
 use super::repo_fs;
@@ -39,6 +41,7 @@ pub trait GitBackend: Send + Sync {
         url: &str,
         target: &Path,
         cancellation: &CancellationToken,
+        on_output: Option<OutputSink>,
     ) -> GitResult<()>;
 }
 
@@ -323,6 +326,7 @@ impl GitBackend for CliGitBackend {
         url: &str,
         target: &Path,
         cancellation: &CancellationToken,
+        on_output: Option<OutputSink>,
     ) -> GitResult<()> {
         if url.trim().is_empty() {
             return Err(GitError::new(
@@ -352,7 +356,7 @@ impl GitBackend for CliGitBackend {
         if let Some(folder) = folder {
             command = command.cwd(folder);
         }
-        self.runner.run_cancellable(command, cancellation)?;
+        self.runner.run_observed(command, cancellation, on_output)?;
         Ok(())
     }
 }

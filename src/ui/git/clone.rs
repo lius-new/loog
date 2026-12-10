@@ -43,7 +43,7 @@ pub fn render(
         ))
         .child(heading(card))
         .child(subtitle(card))
-        .child(close_button(card, &state, snapshot.model.cloning()));
+        .child(close_button(card, &state));
 
     root = root.child(url_input(input_rect, &snapshot, &state, input_focus, input_id));
     if let Some(error) = snapshot.ui.clone_error_shown() {
@@ -58,7 +58,7 @@ pub fn render(
             theme::sans(theme::c().error, theme::SMALL),
         ));
     }
-    root.child(cancel_button(card, &state, snapshot.model.cloning()))
+    root.child(cancel_button(card, &state))
         .child(clone_button(card, state, &snapshot))
 }
 
@@ -90,26 +90,16 @@ fn subtitle(card: UiRect) -> Element {
     .into()
 }
 
-/// Closes the dialog unless a clone is running.
+/// Closes the dialog. A running clone is not the dialog's: it has its own notification.
 fn dismiss(state: &Binding) {
     state.update(|app| {
-        if !app.model.cloning() {
-            app.ui.clone_visible = false;
-            app.ui.clone_input.focused = false;
-            app.ui.clone_error = None;
-        }
+        app.ui.clone_visible = false;
+        app.ui.clone_input.focused = false;
+        app.ui.clone_error = None;
     });
 }
 
-fn blocked_cursor(cloning: bool) -> CursorIcon {
-    if cloning {
-        CursorIcon::NotAllowed
-    } else {
-        CursorIcon::Pointer
-    }
-}
-
-fn close_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
+fn close_button(card: UiRect, state: &Binding) -> Element {
     let close_state = state.clone();
     panel(
         UiRect::new(
@@ -121,7 +111,7 @@ fn close_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
         VisualStyle::default().radius(4.0),
     )
     .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(blocked_cursor(cloning))
+    .cursor(CursorIcon::Pointer)
     .on_click(move || dismiss(&close_state))
     .child(crate::ui::drawer::drawer_icon(
         "clone-dialog.close",
@@ -192,11 +182,7 @@ fn url_input(
                     on_blur: None,
                 },
             )
-            .cursor(if snapshot.model.cloning() {
-                CursorIcon::NotAllowed
-            } else {
-                CursorIcon::Text
-            }),
+            .cursor(CursorIcon::Text),
         )
 }
 
@@ -208,7 +194,7 @@ fn clone_input_mut(app: &mut GitPanelState) -> &mut InputState {
     &mut app.ui.clone_input
 }
 
-fn cancel_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
+fn cancel_button(card: UiRect, state: &Binding) -> Element {
     let cancel_rect = UiRect::new(
         card.right - 190.0,
         card.bottom - 43.0,
@@ -218,7 +204,7 @@ fn cancel_button(card: UiRect, state: &Binding, cloning: bool) -> Element {
     let cancel_state = state.clone();
     theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
         .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(blocked_cursor(cloning))
+        .cursor(CursorIcon::Pointer)
         .on_click(move || dismiss(&cancel_state))
         .child(text(
             cancel_rect,
@@ -238,7 +224,7 @@ fn clone_button(
         card.right - 20.0,
         card.bottom - 13.0,
     );
-    let can_clone = !snapshot.model.cloning() && !snapshot.ui.clone_input.text().trim().is_empty();
+    let can_clone = !snapshot.ui.clone_input.text().trim().is_empty();
     panel(
         clone_rect,
         VisualStyle::filled(if can_clone {
@@ -261,11 +247,7 @@ fn clone_button(
     })
     .child(text(
         clone_rect,
-        if snapshot.model.cloning() {
-            "Cloning..."
-        } else {
-            "Clone"
-        },
+        "Clone",
         centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
     ))
 }

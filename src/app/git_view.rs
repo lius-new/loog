@@ -540,11 +540,9 @@ pub(crate) fn perform_clone(state: &AppContext, action: Action) -> bool {
             super::git_clone::clone_repository(state);
         }
         Action::DialogCancel => state.update(|app| {
-            if !app.git.model.cloning() {
-                app.git.ui.clone_visible = false;
-                app.git.ui.clone_input.focused = false;
-                app.git.ui.clone_error = None;
-            }
+            app.git.ui.clone_visible = false;
+            app.git.ui.clone_input.focused = false;
+            app.git.ui.clone_error = None;
         }),
         _ => return false,
     }

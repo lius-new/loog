@@ -25,6 +25,11 @@ impl CancellationToken {
     }
 }
 
+type OutputSinkFn = dyn Fn(&str) + Send + Sync;
+
+/// Receives lines of a running command's standard error.
+pub type OutputSink = Arc<OutputSinkFn>;
+
 /// How much of a streamed output is handed over at once.
 const STREAM_CHUNK: usize = 64 * 1024;
 
@@ -155,6 +160,18 @@ impl GitCommandRunner {
         command: GitCommand,
         cancellation: &CancellationToken,
     ) -> GitResult<GitOutput> {
+        self.run_observed(command, cancellation, None)
+    }
+
+    /// `run_cancellable`, handing each line Git writes to standard error to `on_stderr` as it
+    /// arrives, for progress. A repository in a provider environment returns its output at once,
+    /// so it reports nothing here.
+    pub fn run_observed(
+        &self,
+        command: GitCommand,
+        cancellation: &CancellationToken,
+        on_stderr: Option<OutputSink>,
+    ) -> GitResult<GitOutput> {
         if cancellation.is_cancelled() {
             return Err(GitError::new(
                 GitErrorKind::Cancelled,
@@ -181,7 +198,7 @@ impl GitCommandRunner {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let stdout_reader = thread::spawn(move || read_all(stdout));
-        let stderr_reader = thread::spawn(move || read_all(stderr));
+        let stderr_reader = thread::spawn(move || read_lines(stderr, on_stderr.as_deref()));
         let status = match wait_for_exit(&mut child, &command, cancellation) {
             Ok(status) => status,
             Err(error) => {
@@ -422,6 +439,43 @@ fn wait_for_exit(
     }
 }
 
+/// Reads everything, reporting each line to `sink`. Git redraws a progress line with `\r`, so
+/// both `\r` and `\n` end a line; the returned bytes are the stream unchanged.
+fn read_lines<R: Read>(reader: Option<R>, sink: Option<&OutputSinkFn>) -> GitResult<Vec<u8>> {
+    let Some(sink) = sink else {
+        return read_all(reader);
+    };
+    let mut output = Vec::new();
+    let Some(mut reader) = reader else {
+        return Ok(output);
+    };
+    let mut buffer = [0u8; 4096];
+    let mut line = Vec::new();
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        output.extend_from_slice(&buffer[..count]);
+        for &byte in &buffer[..count] {
+            if byte == b'\r' || byte == b'\n' {
+                report_line(&mut line, sink);
+            } else {
+                line.push(byte);
+            }
+        }
+    }
+    report_line(&mut line, sink);
+    Ok(output)
+}
+
+fn report_line(line: &mut Vec<u8>, sink: &OutputSinkFn) {
+    if !line.is_empty() {
+        sink(String::from_utf8_lossy(line).trim());
+        line.clear();
+    }
+}
+
 fn read_all<R: Read>(reader: Option<R>) -> GitResult<Vec<u8>> {
     let mut output = Vec::new();
     if let Some(mut reader) = reader {
@@ -458,4 +512,29 @@ fn os_str_bytes(value: &OsStr) -> Cow<'_, [u8]> {
 #[cfg(not(unix))]
 fn os_str_bytes(value: &OsStr) -> Cow<'_, [u8]> {
     Cow::Owned(value.to_string_lossy().as_bytes().to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[test]
+    fn stderr_lines_end_at_carriage_returns_and_keep_the_stream_intact() {
+        let stream = b"Cloning into 'x'...\nReceiving objects:  1%\rReceiving objects:  2%\rdone\n";
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorder = seen.clone();
+        let sink = move |line: &str| recorder.lock().unwrap().push(line.to_owned());
+        let output = read_lines(Some(&stream[..]), Some(&sink)).unwrap();
+        assert_eq!(output, stream);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "Cloning into 'x'...",
+                "Receiving objects:  1%",
+                "Receiving objects:  2%",
+                "done"
+            ]
+        );
+    }
 }

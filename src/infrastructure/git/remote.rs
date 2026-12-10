@@ -769,7 +769,7 @@ three
         let name = format!("{}-clone", env.local.file_name().unwrap().to_str().unwrap());
         let target = crate::features::git::location::path_for(&env.key, &format!("/{name}"));
         crate::infrastructure::git::GitService::new(backend.clone())
-            .clone_repository(&bare_url, &target, &CancellationToken::default())
+            .clone_repository(&bare_url, &target, &CancellationToken::default(), None)
             .unwrap();
         assert!(env.fake.root.join(&name).join(".git").exists());
         let _ = std::fs::remove_dir_all(env.fake.root.join(&name));

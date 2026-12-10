@@ -319,8 +319,10 @@ impl GitService {
         url: &str,
         target: &Path,
         cancellation: &CancellationToken,
+        on_output: Option<super::command::OutputSink>,
     ) -> GitResult<()> {
-        self.backend.clone_repository(url, target, cancellation)
+        self.backend
+            .clone_repository(url, target, cancellation, on_output)
     }
 
     /// Scan `roots` until stopped. The consumer compares each result with its
