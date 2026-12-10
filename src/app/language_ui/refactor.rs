@@ -415,7 +415,12 @@ fn resolved_action(
     let Some(mut action) = first else {
         match &progress.failure {
             Some(Failure::Failed(reason)) => {
-                app.report_failure("language", "Language services", format!("{title} failed"), format!("{title}: {reason}"));
+                app.report_failure(
+                    "language",
+                    "Language services",
+                    format!("{title} failed"),
+                    format!("{title}: {reason}"),
+                );
             }
             _ => app.show_toast(format!("{title}: the server gave no result")),
         }
@@ -513,12 +518,22 @@ pub fn tick(app: &mut AppState) -> Vec<Effect> {
             if edits.is_empty() {
                 app.show_toast("Nothing to format");
             } else if let Err(error) = edit::apply_text(app, target, edits, "Format") {
-                app.report_failure("language", "Language services", "Format failed", format!("Format: {error}"));
+                app.report_failure(
+                    "language",
+                    "Language services",
+                    "Format failed",
+                    format!("Format: {error}"),
+                );
             }
         }
         Wanted::Command { title } => {
             if let Some(Failure::Failed(reason)) = &progress.failure {
-                app.report_failure("language", "Language services", format!("{title} failed"), format!("{title}: {reason}"));
+                app.report_failure(
+                    "language",
+                    "Language services",
+                    format!("{title} failed"),
+                    format!("{title}: {reason}"),
+                );
             }
         }
     }

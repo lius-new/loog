@@ -662,7 +662,9 @@ impl Inner {
         requests: Vec<loog_extension_host::NotificationRequest>,
     ) {
         use crate::domain::notification_center::{Progress, Raise, Severity};
-        use loog_extension_host::{NotificationProgress, NotificationRequest, NotificationSeverity};
+        use loog_extension_host::{
+            NotificationProgress, NotificationRequest, NotificationSeverity,
+        };
         for request in requests {
             match request {
                 NotificationRequest::Withdraw { key } => app.withdraw_notification(id, &key),
@@ -679,7 +681,9 @@ impl Inner {
                         .details(notification.details.unwrap_or_default());
                     if let Some(progress) = notification.progress {
                         raise = raise.progress(match progress {
-                            NotificationProgress::Percent(value) => Progress::Percent(value.min(100)),
+                            NotificationProgress::Percent(value) => {
+                                Progress::Percent(value.min(100))
+                            }
                             NotificationProgress::Indeterminate => Progress::Indeterminate,
                         });
                     }
@@ -688,7 +692,12 @@ impl Inner {
                         let (weak, id) = (weak.clone(), id.to_owned());
                         move || {
                             if let Some(inner) = weak.as_ref().and_then(|weak| weak.upgrade()) {
-                                inner.notification_event(&id, generation, key.clone(), action.clone());
+                                inner.notification_event(
+                                    &id,
+                                    generation,
+                                    key.clone(),
+                                    action.clone(),
+                                );
                             }
                         }
                     };

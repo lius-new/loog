@@ -56,12 +56,10 @@ pub fn resolve(action: &ActionRef) -> Resolution<Resolved> {
             }
             _ => Resolution::Unavailable("No Output channel was named".into()),
         },
-        "workspace" => {
-            match Action::from_json(&serde_json::Value::String(action.id.clone())) {
-                Ok(keymap) => Resolution::Run(Resolved::Keymap(keymap)),
-                Err(_) => Resolution::Unavailable(format!("Unknown action {}", action.id)),
-            }
-        }
+        "workspace" => match Action::from_json(&serde_json::Value::String(action.id.clone())) {
+            Ok(keymap) => Resolution::Run(Resolved::Keymap(keymap)),
+            Err(_) => Resolution::Unavailable(format!("Unknown action {}", action.id)),
+        },
         _ => Resolution::Unavailable(format!("Unknown action {}", action.id)),
     }
 }
@@ -86,12 +84,7 @@ pub fn show_in_output(channel: &ChannelId) -> ActionRef {
 
 /// A failure notification for text already written to `channel`: the first line is the
 /// summary, the whole text the details, and `Show in Output` the one action.
-pub fn failure(
-    source: &str,
-    channel: &ChannelId,
-    title: impl Into<String>,
-    text: &str,
-) -> Raise {
+pub fn failure(source: &str, channel: &ChannelId, title: impl Into<String>, text: &str) -> Raise {
     use crate::domain::notification_center::Severity;
     Raise::new("app", source, Severity::Error, title)
         .summary(text.lines().next().unwrap_or_default())
@@ -236,7 +229,12 @@ impl AppState {
 
     /// Registers `handlers` under `notification::<id>::<n>`, replacing earlier ones, and
     /// sets the notification's actions: the handlers first, then `others` as secondary.
-    fn install_handlers(&mut self, id: u64, handlers: Vec<(String, Handler)>, others: Vec<ActionRef>) {
+    fn install_handlers(
+        &mut self,
+        id: u64,
+        handlers: Vec<(String, Handler)>,
+        others: Vec<ActionRef>,
+    ) {
         let prefix = format!("notification::{id}::");
         self.chrome
             .notification_ui
@@ -250,7 +248,11 @@ impl AppState {
                 .handlers
                 .insert(action_id.clone(), handler);
             let action = ActionRef::new(action_id, label);
-            actions.push(if n == 0 { action.default_action() } else { action });
+            actions.push(if n == 0 {
+                action.default_action()
+            } else {
+                action
+            });
         }
         actions.extend(others.into_iter().map(|mut a| {
             a.role = crate::domain::action::Role::Secondary;
@@ -422,7 +424,11 @@ impl AppState {
     /// Expands a row in the popover, or folds it again; opening reads it.
     pub fn expand_notification(&mut self, id: u64) {
         let ui = &mut self.chrome.notification_ui;
-        ui.expanded = if ui.expanded == Some(id) { None } else { Some(id) };
+        ui.expanded = if ui.expanded == Some(id) {
+            None
+        } else {
+            Some(id)
+        };
         if ui.expanded.is_some() {
             self.chrome.notifications.mark_read(id);
         }
@@ -537,7 +543,12 @@ fn item(ui: &Ui, n: &Notification, now: u64) -> crate::ui::notifications::Item {
 impl AppState {
     pub fn notification_line_frame(&self) -> Option<crate::ui::notifications::LineFrame> {
         let current = self.attention_current()?;
-        let ids: Vec<u64> = self.chrome.notifications.attention().map(|n| n.id).collect();
+        let ids: Vec<u64> = self
+            .chrome
+            .notifications
+            .attention()
+            .map(|n| n.id)
+            .collect();
         let at = ids.iter().position(|id| *id == current.id).unwrap_or(0) + 1;
         Some(crate::ui::notifications::LineFrame {
             item: item(&self.chrome.notification_ui, current, now_ms()),
@@ -564,7 +575,13 @@ impl AppState {
         (ui.popover_open && self.notification_bell_visible()).then(|| {
             let now = now_ms();
             crate::ui::notifications::PopoverFrame {
-                items: self.chrome.notifications.all().iter().map(|n| item(ui, n, now)).collect(),
+                items: self
+                    .chrome
+                    .notifications
+                    .all()
+                    .iter()
+                    .map(|n| item(ui, n, now))
+                    .collect(),
                 expanded: ui.expanded,
                 scroll: ui.scroll,
             }
@@ -583,7 +600,10 @@ impl AppState {
             Command::Details(id) => self.open_notification_details(id),
             Command::CloseDetails => self.close_notification_details(),
             Command::Run(id, index) => {
-                let mut hooks: Vec<Handler> = self.run_notification_action(id, index).into_iter().collect();
+                let mut hooks: Vec<Handler> = self
+                    .run_notification_action(id, index)
+                    .into_iter()
+                    .collect();
                 hooks.extend(self.take_notification_hooks());
                 return hooks;
             }
@@ -609,8 +629,16 @@ mod tests {
 
     #[test]
     fn a_failure_keeps_the_whole_text_and_offers_the_channel() {
-        let raise = super::failure("Git", &ChannelId::new("app:git"), "Pull failed", "first\nsecond");
-        assert_eq!((raise.summary.as_str(), raise.details.as_str()), ("first", "first\nsecond"));
+        let raise = super::failure(
+            "Git",
+            &ChannelId::new("app:git"),
+            "Pull failed",
+            "first\nsecond",
+        );
+        assert_eq!(
+            (raise.summary.as_str(), raise.details.as_str()),
+            ("first", "first\nsecond")
+        );
         assert_eq!(raise.actions.len(), 1);
     }
 
@@ -728,10 +756,15 @@ mod tests {
         let (retry, ran) = counter();
         let id = app.notify_with(failure("a"), vec![("Retry".into(), retry)]);
         let first = app.chrome.notifications.get(id).unwrap().actions[0].clone();
-        assert_eq!((first.label.as_str(), first.role), ("Retry", crate::domain::action::Role::Default));
+        assert_eq!(
+            (first.label.as_str(), first.role),
+            ("Retry", crate::domain::action::Role::Default)
+        );
         // The Output action stays, after the handler, as a secondary action.
         assert_eq!(app.chrome.notifications.get(id).unwrap().actions.len(), 2);
-        let handler = app.run_notification_action(id, 0).expect("a handler to run");
+        let handler = app
+            .run_notification_action(id, 0)
+            .expect("a handler to run");
         handler();
         assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1);
 
@@ -824,7 +857,10 @@ mod tests {
         assert_eq!(app.attention_current().unwrap().title, "one");
         assert_eq!(app.chrome.notifications.all()[1].title, "two");
         assert!(matches!(
-            resolve_in(&app.chrome.notification_ui, &app.chrome.notifications.all()[1].actions[0]),
+            resolve_in(
+                &app.chrome.notification_ui,
+                &app.chrome.notifications.all()[1].actions[0]
+            ),
             Resolution::Unavailable(_)
         ));
 
@@ -879,7 +915,9 @@ mod tests {
         let mut app = AppState::new();
         app.notify(failure("a"));
         assert!(app.attention_line_visible());
-        app.chrome.notifications.dismiss(app.attention_current().unwrap().id);
+        app.chrome
+            .notifications
+            .dismiss(app.attention_current().unwrap().id);
         assert!(!app.attention_line_visible());
     }
 }

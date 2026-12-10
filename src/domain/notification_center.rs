@@ -3,7 +3,7 @@
 //! Plain data with no UI, framework or Output dependency. Time is passed in by the
 //! caller as milliseconds so the rules stay deterministic.
 
-use crate::domain::action::{clip, ActionRef};
+use crate::domain::action::{ActionRef, clip};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SUMMARY: usize = 400;
@@ -122,7 +122,9 @@ impl Notification {
         }
         match (&self.key, &raise.key) {
             (Some(a), Some(b)) => a == b,
-            (None, None) => self.severity == raise.severity && self.title == clip_title(&raise.title),
+            (None, None) => {
+                self.severity == raise.severity && self.title == clip_title(&raise.title)
+            }
             _ => false,
         }
     }
@@ -301,7 +303,10 @@ mod tests {
         let mut c = NotificationCenter::default();
         c.raise(failure("Pull failed"), 1);
         c.raise(failure("Push failed"), 2);
-        c.raise(Raise::new("ext.a", "Git", Severity::Error, "Pull failed"), 3);
+        c.raise(
+            Raise::new("ext.a", "Git", Severity::Error, "Pull failed"),
+            3,
+        );
         assert_eq!(c.all().len(), 3);
     }
 

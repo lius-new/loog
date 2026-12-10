@@ -860,7 +860,10 @@ fn a_notification_crosses_the_interface_and_what_the_person_did_comes_back() {
     let NotificationRequest::Raise { key, notification } = &requests[0] else {
         panic!("a raise was asked for");
     };
-    assert_eq!((key.as_str(), notification.title.as_str()), ("sync", "Sync failed"));
+    assert_eq!(
+        (key.as_str(), notification.title.as_str()),
+        ("sync", "Sync failed")
+    );
     assert_eq!(notification.actions[0].id, "retry");
 
     // The person ran the action, then dismissed it; the guest reads both in order.
@@ -880,8 +883,14 @@ fn a_notification_crosses_the_interface_and_what_the_person_did_comes_back() {
         .iter()
         .map(|(_, text)| text.clone())
         .collect();
-    assert!(logs.contains(&"notification action sync retry".to_owned()), "{logs:?}");
-    assert!(logs.contains(&"notification dismissed sync".to_owned()), "{logs:?}");
+    assert!(
+        logs.contains(&"notification action sync retry".to_owned()),
+        "{logs:?}"
+    );
+    assert!(
+        logs.contains(&"notification dismissed sync".to_owned()),
+        "{logs:?}"
+    );
 
     // A dismissed key is no longer live: there is nothing to run an action on.
     assert!(

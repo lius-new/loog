@@ -102,13 +102,19 @@ mod tests {
 
     #[test]
     fn the_namespace_is_the_part_before_the_first_separator() {
-        assert_eq!(ActionRef::new("workspace::ToggleOutput", "x").namespace(), "workspace");
+        assert_eq!(
+            ActionRef::new("workspace::ToggleOutput", "x").namespace(),
+            "workspace"
+        );
         assert_eq!(ActionRef::new("plain", "x").namespace(), "plain");
     }
 
     #[test]
     fn a_role_defaults_to_secondary() {
         assert_eq!(Role::default(), Role::Secondary);
-        assert_eq!(ActionRef::new("a::b", "B").default_action().role, Role::Default);
+        assert_eq!(
+            ActionRef::new("a::b", "B").default_action().role,
+            Role::Default
+        );
     }
 }

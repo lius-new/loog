@@ -328,7 +328,12 @@ fn the_samples_are_packed_with_the_script_and_import_with_everything_to_show() {
     let app = ui.state.get();
     assert_eq!(app.extensions_ui.selected.as_deref(), Some("loog.midnight"));
     // The failure is a notification with the whole text, not a toast.
-    let failure = app.chrome.notifications.all().first().expect("a notification");
+    let failure = app
+        .chrome
+        .notifications
+        .all()
+        .first()
+        .expect("a notification");
     assert_eq!(
         failure.severity,
         crate::domain::notification_center::Severity::Error

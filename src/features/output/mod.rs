@@ -571,9 +571,11 @@ mod tests {
         let id = ChannelId::new("app:test-source");
         let lines = hub().lines(&id, Level::Trace, "");
         assert_eq!(lines.len(), 2);
-        assert!(hub().channels().iter().any(|c| {
-            c.id == id && c.title == "Test Source" && c.group == Group::Application
-        }));
+        assert!(
+            hub().channels().iter().any(|c| {
+                c.id == id && c.title == "Test Source" && c.group == Group::Application
+            })
+        );
     }
 
     #[test]

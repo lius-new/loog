@@ -19,8 +19,13 @@ pub const MAX_QUEUE: usize = 32;
 /// What the guest asked for, in order.
 #[derive(Clone, Debug)]
 pub enum Request {
-    Raise { key: String, notification: Notification },
-    Withdraw { key: String },
+    Raise {
+        key: String,
+        notification: Notification,
+    },
+    Withdraw {
+        key: String,
+    },
 }
 
 #[derive(Default)]

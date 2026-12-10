@@ -268,9 +268,7 @@ pub(crate) fn open_file(context: &AppContext, resource: ResourceRef) -> bool {
                 }
             }
             Err(error) => {
-                {
-                    app.report_failure("git", "Git", "Could not open the file", error.message);
-                }
+                app.report_failure("git", "Git", "Could not open the file", error.message);
             }
             _ => app.show_error("Invalid file metadata"),
         }),

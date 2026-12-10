@@ -815,7 +815,7 @@
       "migrated_in": "R6.3",
       "from": "show_clone_dialog"
     },
-    "clone_url": {
+    "clone_input": {
       "owner": "ui/git/state",
       "migrated_in": "R6.3",
       "from": "clone_repository_url"
@@ -825,10 +825,10 @@
       "migrated_in": "R6.3",
       "from": "clone_repository_error"
     },
-    "clone_input_focused": {
+    "clone_error_url": {
       "owner": "ui/git/state",
-      "migrated_in": "R6.3",
-      "from": "clone_input_focused"
+      "migrated_in": "Clone dialog shared text input",
+      "reason": "The text the clone error was reported for, so it hides once the text changes"
     },
     "history_path": {
       "owner": "features/git/model",

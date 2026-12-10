@@ -117,7 +117,11 @@ fn pressable(
 ) -> Element {
     let send = send.clone();
     panel(rect, VisualStyle::default())
-        .semantics(Semantics::new(SemanticRole::Button).name(name.to_owned()).action(SemanticAction::Click))
+        .semantics(
+            Semantics::new(SemanticRole::Button)
+                .name(name.to_owned())
+                .action(SemanticAction::Click),
+        )
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .on_click(move |_: &mut UiEventContext| send(command.clone()))
@@ -126,11 +130,18 @@ fn pressable(
 
 /// A text link: pressing it sends `command`.
 fn link(rect: UiRect, label: &str, color: Color, send: &Send, command: Command) -> Element {
-    pressable(rect, send, command, label, text(rect, label.to_owned(), theme::sans(color, theme::UI_SIZE)))
+    pressable(
+        rect,
+        send,
+        command,
+        label,
+        text(rect, label.to_owned(), theme::sans(color, theme::UI_SIZE)),
+    )
 }
 
 fn sans_weight(color: Color, size: f32, weight: i32) -> lgui::prelude::TextStyle {
-    lgui::prelude::TextStyle::new(color, size, weight).font_families(crate::ui::fonts::SANS_FAMILIES)
+    lgui::prelude::TextStyle::new(color, size, weight)
+        .font_families(crate::ui::fonts::SANS_FAMILIES)
 }
 
 fn width(label: &str, weight: i32) -> f32 {
@@ -161,7 +172,11 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
         &send,
         Command::Dismiss(item.id),
         "Dismiss notification",
-        text(close, "✕", theme::sans(c.text_muted, theme::SMALL).centered()),
+        text(
+            close,
+            "✕",
+            theme::sans(c.text_muted, theme::SMALL).centered(),
+        ),
     ));
     right = close.left - GAP;
 
@@ -170,20 +185,42 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
         let label = format!("{at}/{total}");
         let next = UiRect::new(right - 12.0, rect.top, right, rect.bottom);
         let counter_w = width(&label, 400);
-        let counter = UiRect::new(next.left - 4.0 - counter_w, rect.top, next.left - 4.0, rect.bottom);
-        let prev = UiRect::new(counter.left - 4.0 - 12.0, rect.top, counter.left - 4.0, rect.bottom);
+        let counter = UiRect::new(
+            next.left - 4.0 - counter_w,
+            rect.top,
+            next.left - 4.0,
+            rect.bottom,
+        );
+        let prev = UiRect::new(
+            counter.left - 4.0 - 12.0,
+            rect.top,
+            counter.left - 4.0,
+            rect.bottom,
+        );
         let arrow = |r: UiRect, glyph: &'static str, forward: bool| {
             pressable(
                 r,
                 &send,
                 Command::Step(forward),
-                if forward { "Next notification" } else { "Previous notification" },
-                text(r, glyph, theme::sans(c.text_muted, theme::UI_SIZE).centered()),
+                if forward {
+                    "Next notification"
+                } else {
+                    "Previous notification"
+                },
+                text(
+                    r,
+                    glyph,
+                    theme::sans(c.text_muted, theme::UI_SIZE).centered(),
+                ),
             )
         };
         root = root
             .child(arrow(prev, "‹", false))
-            .child(text(counter, label, theme::sans(c.text_muted, theme::UI_SIZE)))
+            .child(text(
+                counter,
+                label,
+                theme::sans(c.text_muted, theme::UI_SIZE),
+            ))
             .child(arrow(next, "›", true));
         right = prev.left - GAP;
     }
@@ -210,16 +247,31 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
             _ => c.text_soft,
         };
         root = if enabled {
-            root.child(link(r, &action.label, color, &send, Command::Run(item.id, index)))
+            root.child(link(
+                r,
+                &action.label,
+                color,
+                &send,
+                Command::Run(item.id, index),
+            ))
         } else {
-            root.child(text(r, action.label.clone(), theme::sans(color, theme::UI_SIZE)))
+            root.child(text(
+                r,
+                action.label.clone(),
+                theme::sans(color, theme::UI_SIZE),
+            ))
         };
         right = r.left - GAP;
     }
 
     // Glyph, title, summary take what is left.
     let (mark, mark_color) = glyph(item.severity);
-    let glyph_rect = UiRect::new(rect.left + PAD, rect.top, rect.left + PAD + 16.0, rect.bottom);
+    let glyph_rect = UiRect::new(
+        rect.left + PAD,
+        rect.top,
+        rect.left + PAD + 16.0,
+        rect.bottom,
+    );
     root = root.child(text(
         glyph_rect,
         mark,
@@ -294,7 +346,12 @@ pub fn bell(window: UiRect, frame: BellFrame, send: Send) -> Element {
             frame.unread.to_string()
         };
         root = root.child(text(
-            UiRect::new(rect.right - 12.0, rect.top + 1.0, rect.right - 1.0, rect.top + 12.0),
+            UiRect::new(
+                rect.right - 12.0,
+                rect.top + 1.0,
+                rect.right - 1.0,
+                rect.top + 12.0,
+            ),
             label,
             theme::sans_semibold(color, 9.0).centered(),
         ));
@@ -345,7 +402,12 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
         // "elsewhere": its own press toggles, so it must not close and reopen.
         .on_outside_pointer({
             let send = send.clone();
-            let bell = UiRect::new(window.right - BELL_W, window.bottom - theme::STATUS_H, window.right, window.bottom);
+            let bell = UiRect::new(
+                window.right - BELL_W,
+                window.bottom - theme::STATUS_H,
+                window.right,
+                window.bottom,
+            );
             move |_, pointer, _| {
                 if !bell.contains(pointer.point) {
                     send(Command::CloseBell);
@@ -365,19 +427,33 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
                 cx.stop_propagation();
             }
         });
-    let header = UiRect::new(rect.left + PAD, rect.top, rect.right - PAD, rect.top + HEADER_H);
+    let header = UiRect::new(
+        rect.left + PAD,
+        rect.top,
+        rect.right - PAD,
+        rect.top + HEADER_H,
+    );
     root = root.child(text(
         header,
         "Notifications",
         theme::sans_semibold(c.text_bright, theme::UI_SIZE),
     ));
-    let close = UiRect::new(rect.right - PAD - 16.0, rect.top, rect.right - PAD, rect.top + HEADER_H);
+    let close = UiRect::new(
+        rect.right - PAD - 16.0,
+        rect.top,
+        rect.right - PAD,
+        rect.top + HEADER_H,
+    );
     root = root.child(pressable(
         close,
         &send,
         Command::ToggleBell,
         "Close notifications",
-        text(close, "✕", theme::sans(c.text_muted, theme::SMALL).centered()),
+        text(
+            close,
+            "✕",
+            theme::sans(c.text_muted, theme::SMALL).centered(),
+        ),
     ));
 
     let mut top = rect.top + HEADER_H;
@@ -429,11 +505,16 @@ fn row_height(item: &Item, expanded: bool) -> f32 {
 fn row_view(row: UiRect, item: &Item, expanded: bool, send: &Send) -> Element {
     let c = theme::c();
     let head = UiRect::new(row.left, row.top, row.right, row.top + ROW_H);
-    let mut view = panel(row, VisualStyle::default()).child(crate::ui::components::divider::top(row));
+    let mut view =
+        panel(row, VisualStyle::default()).child(crate::ui::components::divider::top(row));
     let (mark, mark_color) = glyph(item.severity);
     let age = format!("{} · {}", item.source, item.age);
     let age_w = width(&age, 400);
-    let title_color = if item.unread { c.text_bright } else { c.text_soft };
+    let title_color = if item.unread {
+        c.text_bright
+    } else {
+        c.text_soft
+    };
     let weight = if item.unread { 600 } else { 400 };
     let title_room = (head.width() - PAD * 2.0 - 16.0 - 6.0 - age_w - GAP).max(0.0);
     let title = ellipsize_sans(&title_with_count(item), title_room, theme::UI_SIZE, weight);
@@ -454,17 +535,32 @@ fn row_view(row: UiRect, item: &Item, expanded: bool, send: &Send) -> Element {
                 }),
         )
         .child(text(
-            UiRect::new(head.left + PAD, head.top, head.left + PAD + 16.0, head.bottom),
+            UiRect::new(
+                head.left + PAD,
+                head.top,
+                head.left + PAD + 16.0,
+                head.bottom,
+            ),
             mark,
             theme::sans_semibold(mark_color, theme::UI_SIZE).centered(),
         ))
         .child(text(
-            UiRect::new(head.left + PAD + 22.0, head.top, head.right - PAD - age_w - GAP, head.bottom),
+            UiRect::new(
+                head.left + PAD + 22.0,
+                head.top,
+                head.right - PAD - age_w - GAP,
+                head.bottom,
+            ),
             title,
             sans_weight(title_color, theme::UI_SIZE, weight),
         ))
         .child(text(
-            UiRect::new(head.right - PAD - age_w, head.top, head.right - PAD, head.bottom),
+            UiRect::new(
+                head.right - PAD - age_w,
+                head.top,
+                head.right - PAD,
+                head.bottom,
+            ),
             age,
             theme::sans(c.text_dim, theme::SMALL),
         ));
@@ -505,7 +601,12 @@ fn row_view(row: UiRect, item: &Item, expanded: bool, send: &Send) -> Element {
     }
     let lines = detail_lines(item);
     if !lines.is_empty() {
-        let block = UiRect::new(left, y, inner_right, y + lines.len() as f32 * LINE_STEP + 6.0);
+        let block = UiRect::new(
+            left,
+            y,
+            inner_right,
+            y + lines.len() as f32 * LINE_STEP + 6.0,
+        );
         view = view.child(panel(block, VisualStyle::filled(c.bg).radius(4.0)));
         for (n, line) in lines.iter().enumerate() {
             let top = block.top + 3.0 + n as f32 * LINE_STEP;
@@ -546,7 +647,13 @@ fn row_view(row: UiRect, item: &Item, expanded: bool, send: &Send) -> Element {
     }
     if !item.details.is_empty() {
         let w = width("Copy", 400);
-        view = view.child(link(strip(x, w), "Copy", c.text_soft, send, Command::Copy(item.id)));
+        view = view.child(link(
+            strip(x, w),
+            "Copy",
+            c.text_soft,
+            send,
+            Command::Copy(item.id),
+        ));
     }
     let w = width("Dismiss", 400);
     view.child(link(

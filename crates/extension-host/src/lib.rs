@@ -40,13 +40,13 @@ mod deeplink;
 mod findings;
 mod notify;
 pub use bindings::loog::notify::notifications::{
-    Action as NotificationAction, Notification as ExtensionNotification, Progress as NotificationProgress,
-    Severity as NotificationSeverity,
+    Action as NotificationAction, Notification as ExtensionNotification,
+    Progress as NotificationProgress, Severity as NotificationSeverity,
 };
-pub use notify::Request as NotificationRequest;
 pub use deeplink::{
     Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits,
 };
+pub use notify::Request as NotificationRequest;
 mod palette;
 pub use bindings::loog::palette::picker::{
     Accepted as PaletteAccepted, Activity as PaletteActivity, Choice as PaletteChoice,

@@ -45,7 +45,13 @@ pub fn render(
         .child(subtitle(card))
         .child(close_button(card, &state));
 
-    root = root.child(url_input(input_rect, &snapshot, &state, input_focus, input_id));
+    root = root.child(url_input(
+        input_rect,
+        &snapshot,
+        &state,
+        input_focus,
+        input_id,
+    ));
     if let Some(error) = snapshot.ui.clone_error_shown() {
         root = root.child(text(
             UiRect::new(
@@ -153,13 +159,7 @@ fn url_input(
         input_rect.bottom - 1.0,
     );
     lgui::prelude::group(input_rect)
-        .child(theme::bordered(
-            input_rect,
-            theme::c().bg,
-            frame,
-            4.0,
-            1.0,
-        ))
+        .child(theme::bordered(input_rect, theme::c().bg, frame, 4.0, 1.0))
         .child(
             input::render_access(
                 field,

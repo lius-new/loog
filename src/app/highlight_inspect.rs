@@ -73,7 +73,12 @@ pub(crate) fn show_problems(state: &AppContext) {
         if problems.is_empty() {
             app.show_toast(message);
         } else {
-            app.report_failure("highlight", "Highlighting", "Highlighting check found problems", message);
+            app.report_failure(
+                "highlight",
+                "Highlighting",
+                "Highlighting check found problems",
+                message,
+            );
         }
     });
 }

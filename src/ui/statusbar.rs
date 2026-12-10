@@ -141,7 +141,8 @@ pub fn render_with(rect: UiRect, state: StatusBinding, leading: Option<Element>)
             + GAP * (entries.len() - 1) as f32
     });
     let available = (rect.width()
-        - EDGE_PAD - right_pad(s.notification_bell)
+        - EDGE_PAD
+        - right_pad(s.notification_bell)
         - vim_width
         - if vim_width > 0.0 { GAP } else { 0.0 }
         - problems_width

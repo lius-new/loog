@@ -31,18 +31,28 @@ pub fn offer_stash_pull(state: &AppContext, store: &State<GitStoreSnapshot>, tex
     state.update(move |app| {
         // The second step is raised first: the first is then the newest and comes on top.
         app.notify(
-            Raise::new(OWNER, "Git", Severity::Info, "Step 2 of 2: pull and restore")
-                .key(step_key(&root, 2))
-                .summary("Pulls, then puts your changes back.")
-                // Nothing runs this yet; it shows disabled until step 1 is done.
-                .action(ActionRef::new("git::PullAndRestore", "Pull and restore").default_action()),
+            Raise::new(
+                OWNER,
+                "Git",
+                Severity::Info,
+                "Step 2 of 2: pull and restore",
+            )
+            .key(step_key(&root, 2))
+            .summary("Pulls, then puts your changes back.")
+            // Nothing runs this yet; it shows disabled until step 1 is done.
+            .action(ActionRef::new("git::PullAndRestore", "Pull and restore").default_action()),
         );
         app.notify_with(
-            Raise::new(OWNER, "Git", Severity::Warning, "Step 1 of 2: stash your changes")
-                .key(step_key(&root, 1))
-                .summary("Pulling needs a clean working tree.")
-                .details(text)
-                .action(show_in_output(&channel)),
+            Raise::new(
+                OWNER,
+                "Git",
+                Severity::Warning,
+                "Step 1 of 2: stash your changes",
+            )
+            .key(step_key(&root, 1))
+            .summary("Pulling needs a clean working tree.")
+            .details(text)
+            .action(show_in_output(&channel)),
             vec![("Stash changes".to_owned(), first)],
         );
     });
@@ -74,9 +84,14 @@ fn stash_changes(state: &AppContext, store: &State<GitStoreSnapshot>, root: Path
                 return;
             };
             app.notify(
-                Raise::new(OWNER, "Git", Severity::Success, "Step 1 of 2: changes stashed")
-                    .key(step_key(&root, 1))
-                    .summary("Your changes are saved in a stash."),
+                Raise::new(
+                    OWNER,
+                    "Git",
+                    Severity::Success,
+                    "Step 1 of 2: changes stashed",
+                )
+                .key(step_key(&root, 1))
+                .summary("Your changes are saved in a stash."),
             );
             let second: Handler = Arc::new({
                 let root = root.clone();

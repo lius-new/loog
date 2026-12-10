@@ -641,11 +641,10 @@ mod tests {
 
         assert!(
             app.chrome
-                .toast
-                .as_ref()
-                .unwrap()
-                .message
-                .contains("Could not save")
+                .notifications
+                .all()
+                .iter()
+                .any(|n| n.details.contains("Could not save"))
         );
         assert!(app.workspace.view_meta(first).is_some());
         assert!(app.workspace.view_meta(second).is_some());

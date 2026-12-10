@@ -342,7 +342,12 @@ fn report(state: &AppContext, request: &Request, result: Result<usize, String>) 
         Ok(1) => {}
         Ok(files) => app.show_toast(format!("{title}: changed {files} files")),
         Err(error) => {
-            app.report_failure("language", "Language services", format!("{title} failed"), format!("{title}: {error}"));
+            app.report_failure(
+                "language",
+                "Language services",
+                format!("{title} failed"),
+                format!("{title}: {error}"),
+            );
         }
     });
 }

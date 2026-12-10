@@ -286,8 +286,15 @@ impl Instance {
         self.store.data_mut().notifications.take_requests()
     }
     /// The person ran an action of the notification under `key`.
-    pub fn deliver_notification_action(&mut self, key: String, action: String) -> Result<(), String> {
-        self.store.data_mut().notifications.deliver_action(key, action)
+    pub fn deliver_notification_action(
+        &mut self,
+        key: String,
+        action: String,
+    ) -> Result<(), String> {
+        self.store
+            .data_mut()
+            .notifications
+            .deliver_action(key, action)
     }
     /// The person dismissed the notification under `key`.
     pub fn deliver_notification_dismissed(&mut self, key: String) -> Result<(), String> {

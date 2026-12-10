@@ -279,10 +279,11 @@ fn encoding_status_picker_marks_dirty_and_ctrl_s_flow_writes_selected_bytes() {
         state
             .get()
             .chrome
-            .toast
-            .as_ref()
-            .unwrap()
-            .message
+            .notifications
+            .all()
+            .first()
+            .expect("a failure notification")
+            .details
             .contains("cannot represent")
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);

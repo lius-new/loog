@@ -132,7 +132,12 @@ pub(crate) fn start(
         Ok(host) => host,
         Err(error) => {
             state.update(|app| {
-                app.report_failure("extensions", "Extensions", "Extensions could not load", error);
+                app.report_failure(
+                    "extensions",
+                    "Extensions",
+                    "Extensions could not load",
+                    error,
+                );
             });
             return;
         }

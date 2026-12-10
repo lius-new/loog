@@ -45,7 +45,9 @@ pub fn clone_repository(state: &AppContext) -> bool {
     }
     let Some(directory_name) = repository_directory_name(&url) else {
         state.update(|app| {
-            app.git.ui.set_clone_error("The repository URL has no project name.");
+            app.git
+                .ui
+                .set_clone_error("The repository URL has no project name.");
         });
         return false;
     };
@@ -89,12 +91,7 @@ struct Job {
 }
 
 /// Begins a clone. The message says why it could not begin.
-fn start(
-    state: &AppContext,
-    url: String,
-    target: PathBuf,
-    name: String,
-) -> Result<(), String> {
+fn start(state: &AppContext, url: String, target: PathBuf, name: String) -> Result<(), String> {
     if state.get().git.model.cloning() {
         return Err("A clone is already running.".to_owned());
     }
@@ -232,10 +229,14 @@ impl Job {
                 };
                 let text = source_error(SOURCE, CHANNEL_TITLE, text);
                 app.notify_with(
-                    raise(Severity::Error, &self.key, format!("Could not clone {name}"))
-                        .summary(error.user_message())
-                        .details(text)
-                        .action(show_in_output(&channel())),
+                    raise(
+                        Severity::Error,
+                        &self.key,
+                        format!("Could not clone {name}"),
+                    )
+                    .summary(error.user_message())
+                    .details(text)
+                    .action(show_in_output(&channel())),
                     vec![("Retry".to_owned(), self.retry())],
                 );
             }
@@ -286,10 +287,9 @@ fn parse_progress(line: &str) -> Option<Step> {
         (0, 70, rest)
     } else if let Some(rest) = line.strip_prefix("Resolving deltas:") {
         (70, 15, rest)
-    } else if let Some(rest) = line.strip_prefix("Updating files:") {
-        (85, 15, rest)
     } else {
-        return None;
+        let rest = line.strip_prefix("Updating files:")?;
+        (85, 15, rest)
     };
     let digits = rest.trim_start().split('%').next()?;
     let own: u8 = digits.trim().parse().ok().filter(|own| *own <= 100)?;
@@ -308,19 +308,31 @@ mod tests {
         let step = |line| parse_progress(line);
         assert_eq!(
             step("Receiving objects:  50% (5/10), 1.0 MiB | 2.0 MiB/s"),
-            Some(Step { own: 50, overall: 35 })
+            Some(Step {
+                own: 50,
+                overall: 35
+            })
         );
         assert_eq!(
             step("Resolving deltas: 100% (3/3), done."),
-            Some(Step { own: 100, overall: 85 })
+            Some(Step {
+                own: 100,
+                overall: 85
+            })
         );
         assert_eq!(
             step("Updating files:  10% (1/10)"),
-            Some(Step { own: 10, overall: 86 })
+            Some(Step {
+                own: 10,
+                overall: 86
+            })
         );
         assert_eq!(
             step("remote: Receiving objects: 100% (4/4)"),
-            Some(Step { own: 100, overall: 70 })
+            Some(Step {
+                own: 100,
+                overall: 70
+            })
         );
     }
 
