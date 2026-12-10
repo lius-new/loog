@@ -348,16 +348,16 @@ impl<'a> Row<'a> {
             let count = buffer
                 .line_of(marker.end.saturating_sub(1))
                 .saturating_sub(marker.line);
-            let glyph = format!(" ⋯ {count} lines ");
-            let width = glyph.chars().count() as f32 * fonts::editor().char_w;
+            use crate::ui::editor::fold::{PLACEHOLDER_GAP, placeholder_label, placeholder_width};
+            let width = placeholder_width(count);
             let edge = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
             // It follows the end of the text. Pulling it back into the viewport put it on
             // top of the code whenever the line ran past the right edge.
-            let left = (edge + 4.0).max(code_left);
+            let left = (edge + PLACEHOLDER_GAP).max(code_left);
             code = code.child(crate::ui::editor::fold::button(
                 UiRect::new(left, y, left + width, y + fonts::editor().line_h),
                 "Expand folded lines".into(),
-                crate::ui::editor::fold::Content::Placeholder(glyph),
+                crate::ui::editor::fold::Content::Placeholder(placeholder_label(count)),
                 state.clone(),
                 editor_focus.clone(),
                 crate::ui::editor::fold::Fold {

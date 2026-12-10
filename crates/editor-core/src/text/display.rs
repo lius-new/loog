@@ -18,6 +18,7 @@ pub struct DisplayMap {
     count: usize,
     wrapped: bool,
     folded: bool,
+    visible_folds: Vec<(usize, usize)>,
 }
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ROWS: usize = 100_000;
@@ -143,6 +144,7 @@ impl DisplayMap {
             count: buffer.line_count(),
             wrapped: false,
             folded: false,
+            visible_folds: Vec::new(),
         };
         if columns.is_none() && folds.is_empty()
             || buffer.len() > MAX_BYTES
@@ -167,6 +169,7 @@ impl DisplayMap {
                 .or_insert(last);
         }
         let mut rows = Vec::new();
+        let mut visible_folds = Vec::new();
         let mut line = 0;
         while line < buffer.line_count() {
             let range = buffer.line_range(line);
@@ -204,6 +207,9 @@ impl DisplayMap {
                 column = buffer.display_column(at);
             }
             let folded = hidden.get(&line).copied();
+            if let Some(end) = folded.filter(|&end| end > line) {
+                visible_folds.push((line, end - line));
+            }
             line = folded.map_or(line + 1, |end| end.max(line) + 1);
         }
         Self {
@@ -211,6 +217,7 @@ impl DisplayMap {
             rows: Some(rows),
             wrapped: columns.is_some(),
             folded: !folds.is_empty(),
+            visible_folds,
         }
     }
     pub fn caret_row(&self, buffer: &TextBuffer, offset: usize, affinity: Assoc) -> usize {
@@ -247,6 +254,10 @@ impl DisplayMap {
     }
     pub fn wrapped(&self) -> bool {
         self.wrapped
+    }
+    /// Each displayed fold's starting line and the number of lines it hides.
+    pub fn visible_folds(&self) -> &[(usize, usize)] {
+        &self.visible_folds
     }
     pub fn row(&self, buffer: &TextBuffer, row: usize) -> DisplayRow {
         let row = row.min(self.count.saturating_sub(1));
@@ -297,6 +308,7 @@ mod tests {
         let folded_range = start..end;
         let display = DisplayMap::new(&text, Some(4), std::slice::from_ref(&folded_range));
         assert!(display.wrapped());
+        assert_eq!(display.visible_folds(), &[(1, 2)]);
         for row in 0..display.len() {
             let r = display.row(&text, row);
             assert!(text.is_grapheme_boundary(r.range.start));
@@ -306,6 +318,7 @@ mod tests {
         assert!(display.hidden(&text, text.line_start(2)));
         assert!(!display.hidden(&text, text.line_start(4)));
         let expanded = DisplayMap::new(&text, Some(4), &[]);
+        assert!(expanded.visible_folds().is_empty());
         assert!(!expanded.hidden(&text, text.line_start(2)));
         assert!(expanded.len() > display.len());
     }

@@ -1,5 +1,5 @@
 //! Shared displayed-row geometry for paint, pointer input, caret and scrolling.
-use super::{hints, view};
+use super::{fold, hints, view};
 use crate::ui::fonts;
 use lgui::prelude::UiRect;
 use loog_editor_core::text::{Assoc, DisplayMap, DisplayRow, Selection, TextBuffer};
@@ -65,7 +65,16 @@ pub fn metrics(
     let natural_w = if map.wrapped() {
         0.0
     } else {
-        buffer.max_line_display_width() as f32 * fonts::editor().char_w + 32.0
+        let char_w = fonts::editor().char_w;
+        let text_width = buffer.max_line_display_width() as f32 * char_w;
+        let width = map
+            .visible_folds()
+            .iter()
+            .fold(text_width, |width, &(line, count)| {
+                let text_end = buffer.line_display_width(line) as f32 * char_w;
+                width.max(text_end + fold::PLACEHOLDER_GAP + fold::placeholder_width(count))
+            });
+        width + view::TRAILING_CODE_SPACE
     };
     let mut viewport_w = (rect.right - left).max(1.0);
     let mut viewport_h = rect.height().max(1.0);
@@ -211,4 +220,29 @@ pub fn hit(
                 .map_or(line.len(), |(at, _)| at),
     );
     (at, map.affinity_at(buffer, row, at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrolling_to_the_end_reveals_the_whole_fold_placeholder() {
+        let source = format!(
+            "fn {} {{\n    hidden();\n}}\nnext\n",
+            "long_name_".repeat(30)
+        );
+        let buffer = TextBuffer::new(source);
+        let viewport = UiRect::new(0.0, 0.0, 280.0, 200.0);
+        let folds = [0..buffer.line_start(3)];
+        let map = DisplayMap::new(&buffer, None, &folds);
+        let metrics = metrics(viewport, 0.0, &buffer, &map);
+
+        let text_end = buffer.line_display_width(0) as f32 * fonts::editor().char_w;
+        let label_start = text_end + fold::PLACEHOLDER_GAP;
+        let label_end = label_start + fold::placeholder_width(2);
+        assert!(metrics.max_x > 0.0);
+        assert!(label_start >= metrics.max_x);
+        assert!(label_end <= metrics.max_x + metrics.viewport_w);
+    }
 }
