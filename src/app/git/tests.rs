@@ -579,6 +579,15 @@ fn lists_the_files_git_says_would_be_overwritten() {
 }
 
 #[test]
+fn a_rebase_pull_blocked_by_unstaged_changes_is_a_dirty_worktree() {
+    let error = GitError::from_stderr(
+        b"error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\n",
+        Some(1),
+    );
+    assert_eq!(error.kind, GitErrorKind::DirtyWorktree);
+}
+
+#[test]
 fn real_repository_stages_unstages_and_discards_single_changes() {
     use crate::features::git::DiffTarget;
     let Some((root, backend)) = crate::infrastructure::git::backend::tests::repository() else {

@@ -156,6 +156,10 @@ impl GitTasks {
                 // The toast truncates long causes; keep the full text readable.
                 let message =
                     crate::features::output::source_error("git", "Git", error.user_message());
+                // A pull that local changes block is offered as two steps instead.
+                let stepped = kind == OperationKind::Pull
+                    && error.kind == crate::features::git::error::GitErrorKind::DirtyWorktree
+                    && crate::app::git::offer_stash_pull(&self.state, &self.store, &message);
                 // Long causes are not a toast's job: the person gets a notification with the
                 // full text and a way to Output, where it was just written.
                 let raise = crate::app::notifications::failure(
@@ -178,9 +182,11 @@ impl GitTasks {
                     }
                     _ => Vec::new(),
                 };
-                self.state.update(move |app| {
-                    app.notify_with(raise, retry);
-                });
+                if !stepped {
+                    self.state.update(move |app| {
+                        app.notify_with(raise, retry);
+                    });
+                }
                 self.store.update(move |snapshot| {
                     snapshot.operation = None;
                     snapshot.last_error = Some(error);
@@ -334,6 +340,62 @@ mod tests {
         let shown = app.attention_current().unwrap();
         assert_eq!(shown.title, "Commit failed");
         assert!(shown.details.contains("hook rejected"));
+    }
+
+    #[test]
+    fn a_pull_blocked_by_local_changes_offers_two_ordered_steps() {
+        use crate::features::git::{HeadState, RepositoryId, RepositorySnapshot, RepositoryState};
+        let executor = Arc::new(ManualExecutor::default());
+        let (tasks, state, store, _session) = tasks(&executor);
+        let id = RepositoryId(1);
+        let repository = RepositorySnapshot {
+            id,
+            worktree_root: "repo".into(),
+            git_dir: "repo/.git".into(),
+            common_dir: "repo/.git".into(),
+            head: HeadState::Branch("main".into()),
+            upstream: None,
+            ahead: 0,
+            behind: 1,
+            files: Default::default(),
+            ignored: Default::default(),
+            repository_state: RepositoryState::Normal,
+            operation_step: None,
+            head_oid: None,
+            stashes: Default::default(),
+            tags: Default::default(),
+            worktrees: Default::default(),
+            features: Default::default(),
+            generation: 0,
+        };
+        store.update(|snapshot| {
+            Arc::make_mut(&mut snapshot.repositories).insert(id, repository);
+            snapshot.active_repository = Some(id);
+        });
+
+        assert!(tasks.run(
+            OperationKind::Pull,
+            "Pulling",
+            || Err::<(), _>(GitError::new(
+                GitErrorKind::DirtyWorktree,
+                "cannot pull with rebase: You have unstaged changes."
+            )),
+            |_, ()| panic!("must not succeed"),
+        ));
+        executor.run_work();
+        executor.run_completions();
+
+        let app = state.get();
+        let all = app.chrome.notifications.all();
+        // Step 1 is the newest, so it is first and on the attention line; step 2 waits
+        // behind it with an action nothing can run yet.
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].title, "Step 1 of 2: stash your changes");
+        assert_eq!(all[1].title, "Step 2 of 2: pull and restore");
+        assert_eq!(app.attention_current().unwrap().title, all[0].title);
+        assert!(all[0].actions[0].id.starts_with("notification::"));
+        assert_eq!(all[1].actions[0].id, "git::PullAndRestore");
+        assert!(all[0].details.contains("unstaged changes"));
     }
 
     #[test]

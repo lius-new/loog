@@ -185,6 +185,58 @@ impl AppState {
     ) -> u64 {
         let others = raise.actions.clone();
         let id = self.notify(raise);
+        self.install_handlers(id, handlers, others);
+        // `notify` judged it before its actions were set; its own actions make it need an answer.
+        let ui = &mut self.chrome.notification_ui;
+        if !ui.details_open && !ui.line_hovered {
+            ui.shown = Some(id);
+        }
+        if let Some(hook) = on_dismiss {
+            self.chrome.notification_ui.on_dismiss.insert(id, hook);
+        }
+        self.prune_handlers();
+        id
+    }
+
+    /// Gives the notification `owner`/`key` application actions in place of what it had,
+    /// and puts it on the attention line. It is not a repeat: the count and the order
+    /// stay as they are. For a step that was waiting for the one before it.
+    pub fn enable_notification_actions(
+        &mut self,
+        owner: &str,
+        key: &str,
+        handlers: Vec<(String, Handler)>,
+    ) {
+        let Some(n) = self
+            .chrome
+            .notifications
+            .all()
+            .iter()
+            .find(|n| n.owner == owner && n.key.as_deref() == Some(key))
+        else {
+            return;
+        };
+        let (id, others) = (n.id, n.actions.clone());
+        // What it carried stays, except the earlier ephemeral actions and the placeholder
+        // that stood in for these, which did not resolve.
+        let ui = &self.chrome.notification_ui;
+        let others = others
+            .into_iter()
+            .filter(|a| {
+                !a.id.starts_with("notification::")
+                    && !matches!(resolve_in(ui, a), Resolution::Unavailable(_))
+            })
+            .collect();
+        self.install_handlers(id, handlers, others);
+        let ui = &mut self.chrome.notification_ui;
+        if !ui.details_open && !ui.line_hovered {
+            ui.shown = Some(id);
+        }
+    }
+
+    /// Registers `handlers` under `notification::<id>::<n>`, replacing earlier ones, and
+    /// sets the notification's actions: the handlers first, then `others` as secondary.
+    fn install_handlers(&mut self, id: u64, handlers: Vec<(String, Handler)>, others: Vec<ActionRef>) {
         let prefix = format!("notification::{id}::");
         self.chrome
             .notification_ui
@@ -205,11 +257,6 @@ impl AppState {
             a
         }));
         self.chrome.notifications.set_actions(id, actions);
-        if let Some(hook) = on_dismiss {
-            self.chrome.notification_ui.on_dismiss.insert(id, hook);
-        }
-        self.prune_handlers();
-        id
     }
 
     /// Drops handlers whose notification is gone.
@@ -757,6 +804,40 @@ mod tests {
         app.notification_command(crate::ui::notifications::Command::CloseBell);
         let ui = &app.chrome.notification_ui;
         assert!(!ui.popover_open && ui.expanded.is_none() && ui.scroll == 0);
+    }
+
+    #[test]
+    fn a_waiting_step_gets_its_actions_in_place() {
+        let mut app = AppState::new();
+        // A step raised before it can run: its action resolves to nothing, so it is disabled.
+        app.notify(
+            Raise::new("app", "Git", Severity::Info, "two")
+                .key("k2")
+                .action(ActionRef::new("git::Later", "Do it").default_action()),
+        );
+        let first: Handler = std::sync::Arc::new(|| {});
+        app.notify_with(
+            Raise::new("app", "Git", Severity::Warning, "one").key("k1"),
+            vec![("Go".to_owned(), first)],
+        );
+        // The first raised last, so it is first in order and on the line.
+        assert_eq!(app.attention_current().unwrap().title, "one");
+        assert_eq!(app.chrome.notifications.all()[1].title, "two");
+        assert!(matches!(
+            resolve_in(&app.chrome.notification_ui, &app.chrome.notifications.all()[1].actions[0]),
+            Resolution::Unavailable(_)
+        ));
+
+        let second: Handler = std::sync::Arc::new(|| {});
+        app.enable_notification_actions("app", "k2", vec![("Do it".to_owned(), second)]);
+        let n = &app.chrome.notifications.all()[1];
+        // Not a repeat: same place, same count, one action that now runs.
+        assert_eq!((n.title.as_str(), n.count, n.actions.len()), ("two", 1, 1));
+        assert!(matches!(
+            resolve_in(&app.chrome.notification_ui, &n.actions[0]),
+            Resolution::Run(_)
+        ));
+        assert_eq!(app.attention_current().unwrap().title, "two");
     }
 
     #[test]

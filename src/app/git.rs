@@ -86,5 +86,7 @@ mod stashes;
 pub use self::stashes::*;
 mod syncing;
 pub use self::syncing::*;
+mod pull_steps;
+pub use self::pull_steps::offer_stash_pull;
 mod branches;
 pub use self::branches::*;

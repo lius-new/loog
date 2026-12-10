@@ -102,6 +102,9 @@ impl GitError {
             )
         } else if lower.contains("would be overwritten")
             || lower.contains("contains modified or untracked files")
+            // A rebase pull: "cannot pull with rebase: You have unstaged changes."
+            || lower.contains("unstaged changes")
+            || lower.contains("uncommitted changes")
             || lower.contains("local changes") && lower.contains("commit")
         {
             (
