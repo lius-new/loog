@@ -66,7 +66,11 @@ fn bindings_for(mapping: &Mapping) -> Result<Vec<Binding>, String> {
         .ok_or_else(|| {
             format!(
                 "cannot bind the keys {}",
-                mapping.lhs.iter().map(ToString::to_string).collect::<String>()
+                mapping
+                    .lhs
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<String>()
             )
         })?;
     let keys: String = mapping.rhs.iter().map(Key::notation).collect();
@@ -210,12 +214,18 @@ mod tests {
     fn mappings_become_bindings_for_their_modes() {
         let found = bindings_for(&mapping("map <C-j> dd")).unwrap();
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0].keystrokes, Keystroke::parse_sequence("ctrl-j").unwrap());
+        assert_eq!(
+            found[0].keystrokes,
+            Keystroke::parse_sequence("ctrl-j").unwrap()
+        );
         assert_eq!(found[0].context_label(), "Vim && mode == normal");
         assert_eq!(found[1].context_label(), "Vim && mode == visual");
         let found = bindings_for(&mapping("inoremap jk <Esc>")).unwrap();
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].keystrokes, Keystroke::parse_sequence("j k").unwrap());
+        assert_eq!(
+            found[0].keystrokes,
+            Keystroke::parse_sequence("j k").unwrap()
+        );
         assert_eq!(found[0].action, Action::VimKeys(VimKeys::intern("<Esc>")));
     }
 
@@ -223,7 +233,10 @@ mod tests {
     fn leader_space_and_capitals_bind_as_typed() {
         let found = bindings_for(&mapping("let mapleader = \" \"\nnnoremap <leader>G :w<CR>"));
         let found = found.unwrap();
-        assert_eq!(found[0].keystrokes, Keystroke::parse_sequence("space G").unwrap());
+        assert_eq!(
+            found[0].keystrokes,
+            Keystroke::parse_sequence("space G").unwrap()
+        );
         assert_eq!(found[0].action, Action::VimKeys(VimKeys::intern(":w<CR>")));
     }
 

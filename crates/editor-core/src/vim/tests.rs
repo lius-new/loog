@@ -758,7 +758,7 @@ fn ex_global_and_normal() {
 fn ex_shift_undo_marks_and_registers() {
     let mut harness = Harness::new("|a\nb");
     harness.keys(":%><CR>");
-    assert!(harness.buffer.text().starts_with(|c: char| c == ' ' || c == '\t'));
+    assert!(harness.buffer.text().starts_with([' ', '\t']));
     harness.keys(":%<<CR>");
     assert_eq!(harness.buffer.text(), "a\nb");
     check_all(&[

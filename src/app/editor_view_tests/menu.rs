@@ -129,11 +129,12 @@ fn diagnostics_from_a_server_are_underlined_in_the_editor() {
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    // The scrollbar's ruler marks the line too.
+    // The scrollbar's ruler marks the line inside the track.
     assert!(
         session.tree().nodes().iter().any(|node| {
             node.style == lgui::prelude::VisualStyle::filled(theme::c().error)
-                && node.layout_rect.right == rect.right - 1.0
+                && node.layout_rect.left > rect.right - crate::ui::editor::view::SCROLLBAR_SIZE
+                && node.layout_rect.right <= rect.right
         }),
         "no ruler mark for the error"
     );

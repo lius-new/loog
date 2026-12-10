@@ -32,9 +32,7 @@ pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent
         if lead.starts_with('\t') {
             tabs += 1;
             previous = 0;
-        } else if lead.is_empty() {
-            previous = 0;
-        } else if lead.contains('\t') {
+        } else if lead.is_empty() || lead.contains('\t') {
             previous = 0;
         } else if content.starts_with('*') && lead.len() % 2 == 1 {
             // The continuation of a block comment sits one space past its opener.
@@ -61,9 +59,12 @@ pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent
         .iter()
         .enumerate()
         .skip(1)
-        .fold((0, 0), |best, (step, &count)| {
-            if count > best.1 { (step, count) } else { best }
-        });
+        .fold(
+            (0, 0),
+            |best, (step, &count)| {
+                if count > best.1 { (step, count) } else { best }
+            },
+        );
     Some(DetectedIndent {
         use_tabs: false,
         indent_size: (count >= 2).then_some(step),
@@ -113,7 +114,8 @@ mod tests {
 
     #[test]
     fn block_comment_continuations_do_not_set_the_step() {
-        let text = "/**\n * doc\n * more\n */\nfn a() {\n    b();\n    if c {\n        d();\n    }\n}\n";
+        let text =
+            "/**\n * doc\n * more\n */\nfn a() {\n    b();\n    if c {\n        d();\n    }\n}\n";
         assert_eq!(detect_text(text).unwrap().indent_size, Some(4));
     }
 

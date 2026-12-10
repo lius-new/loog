@@ -327,7 +327,9 @@ impl RowsBuilder {
                 LineChange::Added
             };
             match self.stats.inline_marks.last_mut() {
-                Some((first, lines, previous)) if *previous == kind && *first + *lines == part.row => {
+                Some((first, lines, previous))
+                    if *previous == kind && *first + *lines == part.row =>
+                {
                     *lines += part.len;
                 }
                 _ => self.stats.inline_marks.push((part.row, part.len, kind)),
@@ -336,9 +338,17 @@ impl RowsBuilder {
                 continue;
             };
             let (start, lines, last) = if part.deletion {
-                (&mut change.old_start, &mut change.old_lines, &mut self.last_old)
+                (
+                    &mut change.old_start,
+                    &mut change.old_lines,
+                    &mut self.last_old,
+                )
             } else {
-                (&mut change.new_start, &mut change.new_lines, &mut self.last_new)
+                (
+                    &mut change.new_start,
+                    &mut change.new_lines,
+                    &mut self.last_new,
+                )
             };
             if *lines == 0 {
                 *start = line;
@@ -349,7 +359,9 @@ impl RowsBuilder {
         self.stats.blocks.push(change);
         self.stats.inline_starts.push(block.row);
         self.stats.split_starts.push(block.split);
-        self.stats.changes.push(block.split..block.split + split_rows);
+        self.stats
+            .changes
+            .push(block.split..block.split + split_rows);
         let both = deletions.min(additions);
         if both > 0 {
             self.stats
@@ -362,7 +374,9 @@ impl RowsBuilder {
             } else {
                 (LineChange::Added, additions - deletions)
             };
-            self.stats.split_marks.push((block.split + both, extra, kind));
+            self.stats
+                .split_marks
+                .push((block.split + both, extra, kind));
         }
         self.units.push(Unit {
             row: block.row,
@@ -589,11 +603,7 @@ impl DiffRows {
         let bytes = source.read(start..end).unwrap_or_default();
         let text = String::from_utf8(bytes)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-        let mut texts: Vec<Arc<str>> = text
-            .split('\n')
-            .take(range.len())
-            .map(Arc::from)
-            .collect();
+        let mut texts: Vec<Arc<str>> = text.split('\n').take(range.len()).map(Arc::from).collect();
         // A store that lost its text still has rows.
         texts.resize_with(range.len(), || Arc::from(""));
         texts
@@ -682,8 +692,8 @@ impl DiffRows {
             return None;
         }
         let units = &self.inner.units;
-        let at = units
-            .partition_point(|unit| unit.present_before[side] + unit.present(side) <= compact);
+        let at =
+            units.partition_point(|unit| unit.present_before[side] + unit.present(side) <= compact);
         let unit = units.get(at)?;
         Some(unit.split + (compact - unit.present_before[side]))
     }

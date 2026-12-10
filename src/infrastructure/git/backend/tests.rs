@@ -1004,7 +1004,10 @@ fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
     let empty = |content: &GitResult<DiffContent>| {
         assert_eq!(
             content.as_ref().unwrap(),
-            &DiffContent::Prepared(crate::features::git::diff_document::prepare(UnifiedDiff::<std::path::PathBuf>::default()))
+            &DiffContent::Prepared(crate::features::git::diff_document::prepare(UnifiedDiff::<
+                std::path::PathBuf,
+            >::default(
+            )))
         );
     };
     service.poll(
@@ -1151,14 +1154,23 @@ fn peak_probe_streamed_versus_whole_text_overview() {
         let kept = heap().saturating_sub(base);
         stop.store(true, Ordering::Relaxed);
         sampler.join().unwrap();
-        (value, peak.load(Ordering::Relaxed).saturating_sub(base), kept)
+        (
+            value,
+            peak.load(Ordering::Relaxed).saturating_sub(base),
+            kept,
+        )
     }
     let Some((root, backend)) = repository() else {
         return;
     };
     let body = |tag: &str, file: usize, lines: usize| {
         (0..lines)
-            .map(|row| format!("{tag}|file-{file:02}|row-{row:06}|{}\n", "synthetic-data-".repeat(4)))
+            .map(|row| {
+                format!(
+                    "{tag}|file-{file:02}|row-{row:06}|{}\n",
+                    "synthetic-data-".repeat(4)
+                )
+            })
             .collect::<String>()
     };
     let mut paths = Vec::new();
@@ -1186,7 +1198,12 @@ fn peak_probe_streamed_versus_whole_text_overview() {
             })
             .collect::<Vec<_>>()
     });
-    eprintln!("whole text: peak {:.1} MiB, kept {:.1} MiB ({} files)", mib(peak), mib(kept), files.len());
+    eprintln!(
+        "whole text: peak {:.1} MiB, kept {:.1} MiB ({} files)",
+        mib(peak),
+        mib(kept),
+        files.len()
+    );
     drop(files);
     let (files, peak, kept) = peak_of(|| {
         backend
@@ -1194,5 +1211,10 @@ fn peak_probe_streamed_versus_whole_text_overview() {
             .unwrap()
             .unwrap()
     });
-    eprintln!("streamed:   peak {:.1} MiB, kept {:.1} MiB ({} files)", mib(peak), mib(kept), files.len());
+    eprintln!(
+        "streamed:   peak {:.1} MiB, kept {:.1} MiB ({} files)",
+        mib(peak),
+        mib(kept),
+        files.len()
+    );
 }

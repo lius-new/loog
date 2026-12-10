@@ -400,16 +400,16 @@ impl Vim {
             SetArg::Query(option) => {
                 let value = state(&self.options, *option);
                 return Some(match option {
-                    Opt::Clipboard => format!(
-                        "  clipboard={}",
-                        if value { "unnamedplus" } else { "" }
-                    ),
+                    Opt::Clipboard => {
+                        format!("  clipboard={}", if value { "unnamedplus" } else { "" })
+                    }
                     _ => format!("{}{}", if value { "  " } else { "no" }, option.name()),
                 });
             }
-            SetArg::Assign(option, text) => {
-                (*option, text.split(',').any(|word| word.starts_with("unnamed")))
-            }
+            SetArg::Assign(option, text) => (
+                *option,
+                text.split(',').any(|word| word.starts_with("unnamed")),
+            ),
         };
         match option {
             Opt::IgnoreCase => self.options.ignore_case = value,

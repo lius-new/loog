@@ -445,9 +445,15 @@ mod tests {
         app.preferences.values_mut().editor.use_tabs = false;
         assert!(effective(&app, tab_id).use_tabs, "the file uses tabs");
 
-        let short = app.workspace.test_open_view("c.txt".into(), "a\n  b\n".into());
+        let short = app
+            .workspace
+            .test_open_view("c.txt".into(), "a\n  b\n".into());
         let short_id = app.workspace.view_document(short).unwrap();
-        assert_eq!(effective(&app, short_id).indent_size, 8, "too little to judge");
+        assert_eq!(
+            effective(&app, short_id).indent_size,
+            8,
+            "too little to judge"
+        );
 
         app.editor.editing.manual.insert(
             id,
@@ -456,7 +462,11 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(effective(&app, id).indent_size, 2, "a status bar choice wins");
+        assert_eq!(
+            effective(&app, id).indent_size,
+            2,
+            "a status bar choice wins"
+        );
     }
 
     #[test]

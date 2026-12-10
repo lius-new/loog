@@ -19,12 +19,7 @@ use std::sync::{Arc, Mutex};
 /// frame and vanish when the preview is replaced. A slow one still shows.
 pub(crate) fn visible_pending(app: &AppState) -> Option<Pending> {
     let p = app.editor.pending_file.as_ref()?;
-    if !p.indicator
-        && app
-            .workspace
-            .core
-            .replaces_clean_preview(p.pane, p.mode)
-    {
+    if !p.indicator && app.workspace.core.replaces_clean_preview(p.pane, p.mode) {
         return None;
     }
     Some(Pending {

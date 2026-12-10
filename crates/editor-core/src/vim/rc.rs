@@ -508,9 +508,8 @@ mod tests {
 
     #[test]
     fn unsupported_lines_warn_and_do_not_stop_the_file() {
-        let (rc, _) = parse(
-            "set number\nPlug 'tpope/vim-surround'\nomap x y\ncnoremap a b\nnnoremap a b\n",
-        );
+        let (rc, _) =
+            parse("set number\nPlug 'tpope/vim-surround'\nomap x y\ncnoremap a b\nnnoremap a b\n");
         assert_eq!(rc.mappings().len(), 1);
         assert_eq!(rc.warnings.len(), 4, "{:?}", rc.warnings);
         assert!(rc.warnings[0].starts_with("line 1:"));

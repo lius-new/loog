@@ -171,9 +171,12 @@ impl DiffDocument {
             DiffContent::Unified(diff) => {
                 Self::from_unified(request.repository_root, request.path, request.target, diff)
             }
-            DiffContent::Prepared(prepared) => {
-                Self::from_prepared(request.repository_root, request.path, request.target, prepared)
-            }
+            DiffContent::Prepared(prepared) => Self::from_prepared(
+                request.repository_root,
+                request.path,
+                request.target,
+                prepared,
+            ),
             DiffContent::Untracked(contents) => Self::added(
                 request.repository_root,
                 request.path,
@@ -578,11 +581,21 @@ fn push_hunk_line(builder: &mut RowsBuilder, numbering: &mut Numbering, line: Di
             numbering.new += 1;
         }
         DiffLine::Addition(text) => {
-            builder.push(DiffRowKind::Addition, &text, None, line_number(numbering.new));
+            builder.push(
+                DiffRowKind::Addition,
+                &text,
+                None,
+                line_number(numbering.new),
+            );
             numbering.new += 1;
         }
         DiffLine::Deletion(text) => {
-            builder.push(DiffRowKind::Deletion, &text, line_number(numbering.old), None);
+            builder.push(
+                DiffRowKind::Deletion,
+                &text,
+                line_number(numbering.old),
+                None,
+            );
             numbering.old += 1;
         }
         DiffLine::NoNewline => {}
@@ -719,7 +732,6 @@ fn apply(
     }
 }
 
-
 fn line_number(value: usize) -> Option<usize> {
     (value > 0).then_some(value)
 }
@@ -801,12 +813,18 @@ mod tests {
         );
         // Every mark covers rows that change, and together they cover all of them.
         for &(first, lines, _) in marks {
-            assert!((first..first + lines).all(|row| document.split_rows().get(row).unwrap().changed));
+            assert!(
+                (first..first + lines).all(|row| document.split_rows().get(row).unwrap().changed)
+            );
         }
         let marked: usize = marks.iter().map(|mark| mark.1).sum();
         assert_eq!(
             marked,
-            document.split_rows().iter().filter(|row| row.changed).count()
+            document
+                .split_rows()
+                .iter()
+                .filter(|row| row.changed)
+                .count()
         );
         // A file that is only added is one run of added rows.
         let added = DiffDocument::added(
@@ -833,7 +851,10 @@ mod tests {
         assert_eq!(document.longest_line(false), 13);
         assert_eq!(document.longest_line(true), 13);
         assert_eq!(document.rows.get(0).unwrap().text.as_ref(), "\t\t<div>");
-        assert_eq!(document.split_rows().get(0).unwrap().new_text.as_deref(), Some("a\t中\tb"));
+        assert_eq!(
+            document.split_rows().get(0).unwrap().new_text.as_deref(),
+            Some("a\t中\tb")
+        );
 
         let added = DiffDocument::added(
             "repo".into(),
@@ -877,10 +898,19 @@ mod tests {
         assert_eq!(document.rows.get(2).unwrap().kind, DiffRowKind::Addition);
         assert_eq!(document.rows.get(2).unwrap().new_line, Some(2));
         assert_eq!(document.split_rows().len(), 3);
-        assert_eq!(document.split_rows().get(1).unwrap().old_text.as_deref(), Some("old"));
-        assert_eq!(document.split_rows().get(1).unwrap().new_text.as_deref(), Some("new"));
+        assert_eq!(
+            document.split_rows().get(1).unwrap().old_text.as_deref(),
+            Some("old")
+        );
+        assert_eq!(
+            document.split_rows().get(1).unwrap().new_text.as_deref(),
+            Some("new")
+        );
         assert_eq!(document.split_rows().get(2).unwrap().old_text, None);
-        assert_eq!(document.split_rows().get(2).unwrap().new_text.as_deref(), Some("more"));
+        assert_eq!(
+            document.split_rows().get(2).unwrap().new_text.as_deref(),
+            Some("more")
+        );
         assert_eq!(document.change_starts(false).as_slice(), &[1]);
         assert_eq!(document.change_starts(true).as_slice(), &[1]);
         assert_eq!(document.title(), "a.txt (Working Tree)");

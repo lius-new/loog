@@ -80,8 +80,10 @@ impl SideRows<'_> {
         (range.start..end).filter_map(|compact| Some((compact, self.get(compact)?)))
     }
 
-    pub fn to_vec(&self) -> Vec<usize> {
-        self.range(0..self.len()).map(|(_, shared)| shared).collect()
+    pub fn to_vec(self) -> Vec<usize> {
+        self.range(0..self.len())
+            .map(|(_, shared)| shared)
+            .collect()
     }
 }
 
@@ -141,7 +143,8 @@ impl<'a> Layout<'a> {
             }
             out.shared_rows = overview.row_count;
         } else {
-            let rows = std::array::from_fn(|side| document.split_projection().rows(side_of(side)).len());
+            let rows =
+                std::array::from_fn(|side| document.split_projection().rows(side_of(side)).len());
             out.shared_rows = document.split_rows().len();
             out.rows = rows;
             out.sections.push(Section {
@@ -226,8 +229,14 @@ mod tests {
     #[test]
     fn compact_rows_keep_the_original_selection_indices() {
         let doc = document();
-        assert_eq!(doc.split_projection().rows(DiffSide::Old).to_vec(), [0, 1, 4]);
-        assert_eq!(doc.split_projection().rows(DiffSide::New).to_vec(), [0, 1, 2, 3, 4]);
+        assert_eq!(
+            doc.split_projection().rows(DiffSide::Old).to_vec(),
+            [0, 1, 4]
+        );
+        assert_eq!(
+            doc.split_projection().rows(DiffSide::New).to_vec(),
+            [0, 1, 2, 3, 4]
+        );
         let layout = Layout::new(&doc, None);
         assert_eq!(layout.locate(DiffSide::Old, 2), Some((0, 4, true)));
         assert_eq!(layout.locate(DiffSide::New, 3), Some((0, 3, true)));

@@ -130,7 +130,13 @@ impl Vim {
             "" if rest.starts_with(['>', '<']) => {
                 let shift = rest.chars().next().unwrap();
                 let width = rest.chars().take_while(|c| *c == shift).count();
-                self.ex_shift(editor, host, range.unwrap_or((current, current)), shift, width);
+                self.ex_shift(
+                    editor,
+                    host,
+                    range.unwrap_or((current, current)),
+                    shift,
+                    width,
+                );
             }
             "" if rest.starts_with('&') => {
                 let keep_flags = rest.starts_with("&&");
@@ -229,7 +235,10 @@ impl Vim {
             pattern
         };
         if flags.contains('c') {
-            self.show_message("The c flag (confirm each substitution) is not supported", true);
+            self.show_message(
+                "The c flag (confirm each substitution) is not supported",
+                true,
+            );
             return;
         }
         self.last_substitute = Some((pattern.clone(), replacement.clone(), flags.clone()));

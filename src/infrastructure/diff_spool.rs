@@ -6,6 +6,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,7 +20,7 @@ const CACHED_BLOCKS: usize = 2;
 
 /// Makes diffs that outgrow memory go to temporary files.
 pub fn install() {
-    install_spool(|| Ok(Box::new(FileSpool::create()?)));
+    install_spool(|| Ok(Box::new(FileSpool::create(&spool_path()?)?)));
 }
 
 struct FileSpool {
@@ -27,9 +28,9 @@ struct FileSpool {
 }
 
 impl FileSpool {
-    fn create() -> io::Result<Self> {
+    fn create(path: &Path) -> io::Result<Self> {
         Ok(Self {
-            file: BufWriter::with_capacity(64 * 1024, anonymous_file()?),
+            file: BufWriter::with_capacity(64 * 1024, anonymous_file(path)?),
         })
     }
 }
@@ -46,21 +47,24 @@ impl SpoolWriter for FileSpool {
 }
 
 /// The application's own cache directory, or the system temporary one where there is none.
-fn spool_directory() -> std::path::PathBuf {
+fn spool_directory() -> PathBuf {
     crate::infrastructure::language_packs::user_resource_directory("cache")
         .unwrap_or_else(std::env::temp_dir)
         .join("diff-spool")
 }
 
-fn anonymous_file() -> io::Result<File> {
+fn spool_path() -> io::Result<PathBuf> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let directory = spool_directory();
     std::fs::create_dir_all(&directory)?;
-    let path = directory.join(format!(
+    Ok(directory.join(format!(
         "{}-{}.spool",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    )))
+}
+
+fn anonymous_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(windows)]
@@ -69,35 +73,41 @@ fn anonymous_file() -> io::Result<File> {
         // FILE_FLAG_DELETE_ON_CLOSE, sharing read, write and delete with the one handle.
         options.share_mode(0x7).custom_flags(0x0400_0000);
     }
-    let file = options.open(&path)?;
+    let file = options.open(path)?;
     #[cfg(unix)]
-    std::fs::remove_file(&path)?;
+    std::fs::remove_file(path)?;
     Ok(file)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::git::diff_document::DiffRowKind;
-    use crate::features::git::diff_rows::RowsBuilder;
+    use loog_editor_core::text::IndexBuilder;
 
     #[test]
     fn a_large_diff_reads_back_from_its_file_and_leaves_none_behind() {
-        install();
-        let directory = spool_directory();
-        let files = || std::fs::read_dir(&directory).map_or(0, Iterator::count);
-        let before = files();
-        let mut builder = RowsBuilder::new();
+        let path = spool_path().unwrap();
+        let mut spool = Box::new(FileSpool::create(&path).unwrap());
+        let mut index = IndexBuilder::new();
         for n in 1..=20_000 {
-            builder.push(DiffRowKind::Addition, &format!("line {n} ünï中"), None, Some(n));
+            let line = format!("line {n} ünï中\n");
+            spool.write_all(line.as_bytes()).unwrap();
+            index.feed(line.as_bytes());
         }
-        let (rows, _) = builder.finish();
-        assert_eq!(files(), before + 1, "the diff is held by a file");
-        assert_eq!(rows.get(0).unwrap().text.as_ref(), "line 1 ünï中");
-        assert_eq!(rows.get(19_999).unwrap().text.as_ref(), "line 20000 ünï中");
-        assert_eq!(rows.get(7_777).unwrap().new_line, Some(7_778));
-        drop(rows);
-        assert_eq!(files(), before, "the file goes with the diff");
+        let source = spool.finish(index.finish()).unwrap();
+        #[cfg(unix)]
+        assert!(
+            !path.exists(),
+            "the file is unlinked while the diff is open"
+        );
+        for n in [1, 7_778, 20_000] {
+            let line = source
+                .read(source.line_start(n - 1)..source.line_start(n))
+                .unwrap();
+            assert_eq!(line, format!("line {n} ünï中\n").as_bytes());
+        }
+        drop(source);
+        assert!(!path.exists(), "the file goes with the diff");
     }
 }
 
@@ -146,12 +156,20 @@ mod memory_tests {
         install();
         let before = heap_allocated();
         let texts: Vec<String> = (0..24).map(|file| raw(file, lines)).collect();
-        let diffs: Vec<_> = texts.iter().map(|text| parse_unified(text).unwrap()).collect();
+        let diffs: Vec<_> = texts
+            .iter()
+            .map(|text| parse_unified(text).unwrap())
+            .collect();
         drop(texts);
         let documents: Vec<DiffDocument> = diffs
             .into_iter()
             .map(|diff| {
-                DiffDocument::from_unified("r".into(), "f".into(), DiffTarget::IndexToWorktree, diff)
+                DiffDocument::from_unified(
+                    "r".into(),
+                    "f".into(),
+                    DiffTarget::IndexToWorktree,
+                    diff,
+                )
             })
             .collect();
         let after = heap_allocated();
@@ -163,11 +181,38 @@ mod memory_tests {
 
     #[test]
     fn opening_a_huge_diff_does_not_grow_the_heap_with_its_size() {
+        const CHILD: &str = "LOOG_DIFF_SPOOL_MEMORY_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            // Windows heap counters include allocations by all test threads.
+            let test_name = concat!(
+                module_path!(),
+                "::opening_a_huge_diff_does_not_grow_the_heap_with_its_size"
+            )
+            .split_once("::")
+            .unwrap()
+            .1;
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CHILD, "1")
+                .args(["--exact", test_name, "--nocapture"])
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{stderr}"
+            );
+            return;
+        }
         let small = retained(4_000);
         let large = retained(36_000);
         let mib = |bytes: usize| bytes as f64 / 1048576.0;
         eprintln!("small {:.1} MiB, large {:.1} MiB", mib(small), mib(large));
-        assert!(large < 8 << 20, "the large diff keeps {:.1} MiB", mib(large));
+        assert!(
+            large < 8 << 20,
+            "the large diff keeps {:.1} MiB",
+            mib(large)
+        );
         assert!(
             large.abs_diff(small) < 2 << 20,
             "heap grew with size: {:.1} vs {:.1} MiB",

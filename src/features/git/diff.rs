@@ -52,9 +52,11 @@ pub enum DiffEvent<P> {
     Line(DiffLine),
 }
 
+type DiffPathParser<P> = dyn FnMut(&[u8]) -> GitResult<P>;
+
 /// Reads a unified diff a line at a time, so a file never has to be held whole.
 pub struct DiffParser<P> {
-    path: Box<dyn FnMut(&[u8]) -> GitResult<P>>,
+    path: Box<DiffPathParser<P>>,
     in_file: bool,
     in_hunk: bool,
     /// The bytes of a line that has not ended yet.

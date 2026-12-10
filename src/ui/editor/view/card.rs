@@ -161,7 +161,11 @@ impl Header {
     /// The width the chips and the count need.
     fn width(&self) -> f32 {
         let chips: f32 = self.chips.iter().map(|chip| chip.2 + CHIP_GAP).sum();
-        chips + self.right.as_deref().map_or(0.0, |right| card_measure(right) + 16.0)
+        chips
+            + self
+                .right
+                .as_deref()
+                .map_or(0.0, |right| card_measure(right) + 16.0)
     }
 }
 
@@ -367,7 +371,11 @@ pub(super) fn message_rows(
                     // The origin is a column at the right; the message wraps in what is left. An
                     // origin too wide to leave a readable column goes on a row of its own.
                     let origin_below = origin_w > 0.0 && text_w - origin_w < MIN_MESSAGE_W;
-                    let message_w = if origin_below { text_w } else { text_w - origin_w };
+                    let message_w = if origin_below {
+                        text_w
+                    } else {
+                        text_w - origin_w
+                    };
                     if line_w > message_w {
                         let height = text::layout(&TextLayoutRequest::for_style(
                             line,
@@ -442,7 +450,11 @@ impl<'a> CardPlan<'a> {
         let natural = if header.is_some() {
             // The quick fixes are rows of the section above the footer, inset like its buttons.
             natural.max(fixes.map_or(0.0, |v| {
-                v.labels.iter().map(|label| card_measure(label)).fold(0.0, f32::max) + 36.0
+                v.labels
+                    .iter()
+                    .map(|label| card_measure(label))
+                    .fold(0.0, f32::max)
+                    + 36.0
             }))
         } else {
             natural
@@ -475,8 +487,10 @@ impl<'a> CardPlan<'a> {
                 .iter()
                 .map(|d| d.message.trim())
                 .collect::<Vec<_>>()
-                .join("
-")
+                .join(
+                    "
+",
+                )
         });
         let note = server.map(str::to_owned).or_else(|| {
             header.as_ref()?;
@@ -516,7 +530,10 @@ impl<'a> CardPlan<'a> {
         let fixes_h = fixes.map_or(0.0, |v| v.labels.len() as f32 * CARD_ROW + 9.0);
         // On a card of diagnostics only the fixes are a section between the messages and the footer.
         let (fixes_h, fix_block_h) = if header.is_some() {
-            (0.0, fixes.map_or(0.0, |v| v.labels.len() as f32 * FIX_ROW_H + 9.0))
+            (
+                0.0,
+                fixes.map_or(0.0, |v| v.labels.len() as f32 * FIX_ROW_H + 9.0),
+            )
         } else {
             (fixes_h, 0.0)
         };
@@ -530,7 +547,8 @@ impl<'a> CardPlan<'a> {
             + bottom_pad
             + foot_total)
             .min((area.height() * 0.7).max(CARD_ROW * 3.0));
-        let (card_rect, body) = card_placement(anchor, area, (width, height), (bottom_pad, foot_total));
+        let (card_rect, body) =
+            card_placement(anchor, area, (width, height), (bottom_pad, foot_total));
         Some(Self {
             found,
             entries,
@@ -993,7 +1011,11 @@ mod header_tests {
         assert_eq!(labels, ["ERROR 1", "HINT 1"], "the most severe first");
         assert_eq!(header.right.as_deref(), Some("2 problems"));
         assert_eq!(plan.mark_w, 14.0);
-        assert_eq!(plan.note.as_deref(), Some("rustc"), "one source, named once");
+        assert_eq!(
+            plan.note.as_deref(),
+            Some("rustc"),
+            "one source, named once"
+        );
     }
 
     #[test]
@@ -1003,16 +1025,28 @@ mod header_tests {
         };
         let short = message_rows(&entry("short", "E0425"), 400.0);
         let row = &short[0][0];
-        assert!(!row.wrapped && !row.origin_below, "it fits beside the origin");
-        assert!(row.message_w < 400.0, "the origin keeps a column of its own");
+        assert!(
+            !row.wrapped && !row.origin_below,
+            "it fits beside the origin"
+        );
+        assert!(
+            row.message_w < 400.0,
+            "the origin keeps a column of its own"
+        );
 
         let long = "a message long enough that it cannot stay on one line beside its origin";
         let wrapped = message_rows(&entry(long, "E0425"), 300.0);
         let row = &wrapped[0][0];
-        assert!(row.wrapped && !row.origin_below, "the message wraps, the origin stays at the right");
+        assert!(
+            row.wrapped && !row.origin_below,
+            "the message wraps, the origin stays at the right"
+        );
         assert!(row.message_w < 300.0);
 
-        let wide = message_rows(&entry(long, "rust-analyzer(some-very-long-diagnostic-code)"), 300.0);
+        let wide = message_rows(
+            &entry(long, "rust-analyzer(some-very-long-diagnostic-code)"),
+            300.0,
+        );
         assert!(wide[0][0].origin_below, "no room for a readable column");
         assert_eq!(wide[0][0].message_w, 300.0);
     }

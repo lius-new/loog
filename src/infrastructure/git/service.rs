@@ -573,6 +573,39 @@ enum RefreshMode {
     Detailed,
 }
 
+/// A parsed file as the rows a document keeps, so a batch does not hold every file's lines.
+fn prepared(diff: crate::features::git::diff::UnifiedDiff) -> DiffContent {
+    DiffContent::Prepared(crate::features::git::diff_document::prepare(diff))
+}
+
+impl GitService {
+    /// The text files of a worktree diff keyed by path, from one streamed read. Binary files and
+    /// ones that need an object-aware read send the whole batch through the whole-text route.
+    fn worktree_batch(
+        &self,
+        root: &Path,
+        target: DiffTarget,
+    ) -> GitResult<BTreeMap<PathBuf, crate::features::git::diff_document::PreparedDiff>> {
+        if let Some(files) = self.backend.streamed_diff(root, target, &[], None)? {
+            return Ok(files
+                .into_iter()
+                .filter_map(|file| Some((file.new_path.or(file.old_path)?, file.diff)))
+                .collect());
+        }
+        Ok(self
+            .backend
+            .parsed_diff(root, target, &[])?
+            .files
+            .into_iter()
+            .filter_map(|file| {
+                let path = file.new_path.clone().or_else(|| file.old_path.clone())?;
+                let diff = crate::features::git::diff::UnifiedDiff { files: vec![file] };
+                Some((path, crate::features::git::diff_document::prepare(diff)))
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,38 +705,5 @@ mod tests {
         stopped.store(true, Ordering::Release);
         control.notify();
         assert!(!waiter.join().unwrap());
-    }
-}
-
-/// A parsed file as the rows a document keeps, so a batch does not hold every file's lines.
-fn prepared(diff: crate::features::git::diff::UnifiedDiff) -> DiffContent {
-    DiffContent::Prepared(crate::features::git::diff_document::prepare(diff))
-}
-
-impl GitService {
-    /// The text files of a worktree diff keyed by path, from one streamed read. Binary files and
-    /// ones that need an object-aware read send the whole batch through the whole-text route.
-    fn worktree_batch(
-        &self,
-        root: &Path,
-        target: DiffTarget,
-    ) -> GitResult<BTreeMap<PathBuf, crate::features::git::diff_document::PreparedDiff>> {
-        if let Some(files) = self.backend.streamed_diff(root, target, &[], None)? {
-            return Ok(files
-                .into_iter()
-                .filter_map(|file| Some((file.new_path.or(file.old_path)?, file.diff)))
-                .collect());
-        }
-        Ok(self
-            .backend
-            .parsed_diff(root, target, &[])?
-            .files
-            .into_iter()
-            .filter_map(|file| {
-                let path = file.new_path.clone().or_else(|| file.old_path.clone())?;
-                let diff = crate::features::git::diff::UnifiedDiff { files: vec![file] };
-                Some((path, crate::features::git::diff_document::prepare(diff)))
-            })
-            .collect())
     }
 }

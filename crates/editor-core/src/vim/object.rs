@@ -322,7 +322,9 @@ pub fn sentence(
         last_item = (index + count - 1).min(items.len() - 1);
     }
     let range = items[first_item].0.start..items[last_item].0.end;
-    Some(Selected::chars(region.start + range.start..region.start + range.end))
+    Some(Selected::chars(
+        region.start + range.start..region.start + range.end,
+    ))
 }
 
 /// `it` and `at`: the element enclosing `offset`; `count` goes outward.
@@ -340,7 +342,9 @@ pub fn tag(buffer: &TextBuffer, offset: usize, count: usize, around: bool) -> Op
     while let Some(found) = text[at..].find('<') {
         let start = at + found;
         if text[start..].starts_with("<!--") {
-            at = text[start..].find("-->").map_or(text.len(), |end| start + end + 3);
+            at = text[start..]
+                .find("-->")
+                .map_or(text.len(), |end| start + end + 3);
             continue;
         }
         let Some(length) = text[start..].find('>') else {
@@ -395,9 +399,21 @@ mod tests {
         assert_eq!(pick(2, 1, false).as_deref(), Some("One two."));
         assert_eq!(pick(2, 1, true).as_deref(), Some("One two.  "));
         assert_eq!(pick(12, 1, false).as_deref(), Some("Three four!"));
-        assert_eq!(pick(7, 1, false).as_deref(), Some("One two."), "the full stop belongs to it");
-        assert_eq!(pick(8, 1, false).as_deref(), Some("  "), "the white space between is an item");
-        assert_eq!(pick(26, 1, true).as_deref(), Some("  Five?"), "last sentence takes leading blanks");
+        assert_eq!(
+            pick(7, 1, false).as_deref(),
+            Some("One two."),
+            "the full stop belongs to it"
+        );
+        assert_eq!(
+            pick(8, 1, false).as_deref(),
+            Some("  "),
+            "the white space between is an item"
+        );
+        assert_eq!(
+            pick(26, 1, true).as_deref(),
+            Some("  Five?"),
+            "last sentence takes leading blanks"
+        );
         assert_eq!(pick(2, 2, true).as_deref(), Some("One two.  Three four!  "));
         assert_eq!(pick(31, 1, false).as_deref(), Some("Next."));
         assert_eq!(pick(29, 1, false), None, "a blank line has none");
@@ -409,7 +425,10 @@ mod tests {
         assert_eq!(pick(27, 1, false).as_deref(), Some("there"));
         assert_eq!(pick(27, 1, true).as_deref(), Some("<b>there</b>"));
         assert_eq!(pick(27, 2, false).as_deref(), Some("hi <b>there</b>"));
-        assert_eq!(pick(2, 1, false).as_deref(), Some("<p class=\"a\">hi <b>there</b></p><br>"));
+        assert_eq!(
+            pick(2, 1, false).as_deref(),
+            Some("<p class=\"a\">hi <b>there</b></p><br>")
+        );
         assert_eq!(pick(0, 3, false), None);
     }
 

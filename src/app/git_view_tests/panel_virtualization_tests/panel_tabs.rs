@@ -87,12 +87,14 @@ fn the_git_panel_switches_between_history_stashes_worktrees_and_tags() {
         );
     }
     save_drawer_preview(&session, &context, viewport, "git-history-change-labels");
-    // Ids are hashed, so find a detail-pane thumb by geometry: 8px wide, right of the
-    // history list, and below or above the summary's top edge.
+    // Hidden thumbs stay mounted with zero opacity. Use the geometry to identify
+    // visible thumbs in the summary and changed-file regions.
     let has_thumb = |session: &UiSession, region: ScrollRegion| {
         session.tree().nodes().iter().any(|node| {
             let rect = node.layout_rect;
-            rect.width() == 8.0
+            node.style.fill == Some(theme::c().text_dim)
+                && node.style.fill_alpha > 0
+                && rect.width() == 8.0
                 && rect.left > 700.0
                 && match region {
                     ScrollRegion::CommitSummary => rect.top >= summary_top,

@@ -234,8 +234,8 @@ mod tests {
         );
         let buffer = TextBuffer::new(source);
         let viewport = UiRect::new(0.0, 0.0, 280.0, 200.0);
-        let folds = [0..buffer.line_start(3)];
-        let map = DisplayMap::new(&buffer, None, &folds);
+        let fold = 0..buffer.line_start(3);
+        let map = DisplayMap::new(&buffer, None, std::slice::from_ref(&fold));
         let metrics = metrics(viewport, 0.0, &buffer, &map);
 
         let text_end = buffer.line_display_width(0) as f32 * fonts::editor().char_w;

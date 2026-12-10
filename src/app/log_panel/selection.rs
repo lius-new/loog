@@ -177,6 +177,11 @@ pub(crate) fn key_action(
     }
 }
 
+/// Whether the Output list has text selected, for the key context.
+pub(crate) fn has_selection(app: &super::super::state::AppState) -> bool {
+    current(app).is_some_and(|s| !s.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,9 +219,4 @@ mod tests {
         assert_eq!(index_at_cell("中a", 1.2), 1);
         assert_eq!(cells_before("中a", 1), 2);
     }
-}
-
-/// Whether the Output list has text selected, for the key context.
-pub(crate) fn has_selection(app: &super::super::state::AppState) -> bool {
-    current(app).is_some_and(|s| !s.is_empty())
 }

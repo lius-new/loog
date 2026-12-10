@@ -102,6 +102,10 @@
     "retired_entry_files_retained": true
   },
   "editor_state_ownership": {
+    "find": {
+      "owner": "ui/editor/find: state and match cache for the active document's find and replace box",
+      "migrated_in": "In-editor find and replace"
+    },
     "deeplinks": {
       "owner": "app/deeplink: State (the confirmation queue for links to extension routes, its input guard and the pending targets); the grammar lives in features/deeplink",
       "migrated_in": "deep links"
@@ -1231,6 +1235,7 @@
     }
   },
   "framework_runtime_access": [
+    "src/app/editor_find.rs",
     "src/app/code_action_lightbulb_tests.rs",
     "src/app/snippet_choice_tests.rs",
     "src/app/signature_help_tests.rs",

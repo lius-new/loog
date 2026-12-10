@@ -227,7 +227,14 @@ fn background_diff_refresh_preserves_tabs_focus_and_views() {
     workspace.set_active(diff_id);
     assert_eq!(workspace.active_scroll(), (12.0, 48.0));
     assert_eq!(
-        workspace.active_diff().unwrap().rows.get(0).unwrap().text.as_ref(),
+        workspace
+            .active_diff()
+            .unwrap()
+            .rows
+            .get(0)
+            .unwrap()
+            .text
+            .as_ref(),
         "updated"
     );
     assert!(!workspace.apply_git_diffs(&BTreeMap::from([(
@@ -235,7 +242,14 @@ fn background_diff_refresh_preserves_tabs_focus_and_views() {
         Err(GitError::new(GitErrorKind::Other, "read failed"))
     )])));
     assert_eq!(
-        workspace.active_diff().unwrap().rows.get(0).unwrap().text.as_ref(),
+        workspace
+            .active_diff()
+            .unwrap()
+            .rows
+            .get(0)
+            .unwrap()
+            .text
+            .as_ref(),
         "updated"
     );
     // A newly empty diff clears old rows after stage/commit or deletion.

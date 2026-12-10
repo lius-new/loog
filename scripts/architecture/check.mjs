@@ -107,6 +107,7 @@ export function allowed(file, dependency) {
   if(file.startsWith('src/features/encoding/'))return ['features','domain','encoding_rs','chardetng'].includes(root);
   if(file==='src/infrastructure/editorconfig.rs')return ['infrastructure','domain','std::fs','globset','loog_editor_core'].includes(root);
   if(file==='src/infrastructure/file_text.rs')return ['infrastructure','std::fs','std::process'].includes(root);
+  if(file==='src/infrastructure/diff_spool.rs')return ['infrastructure','features','std::fs','std::process','windows_sys'].includes(root);
   if(file==='src/pool_alloc.rs')return ['std::thread'].includes(root);
   if(file==='src/infrastructure/edit_journal.rs')return ['infrastructure','std::fs','std::process'].includes(root);
   if(file==='src/infrastructure/file_watcher.rs')return ['infrastructure','notify','std::fs','std::process','std::thread'].includes(root);
@@ -141,7 +142,7 @@ export function allowed(file, dependency) {
   if(file.startsWith('src/features/search/'))return ['features','domain','globset','regex','unicode_segmentation'].includes(root);
   if(file.startsWith('src/infrastructure/search_filesystem'))return ['infrastructure','features','domain','ignore','std::fs','std::process'].includes(root);
   if(file.startsWith('src/infrastructure/terminal/'))return ['infrastructure','features','domain','base64','ring','vt100','conpty','portable_pty','windows_sys','libc','std::fs','std::process','std::thread'].includes(root);
-  if(file.startsWith('src/infrastructure/git/'))return ['infrastructure','features','domain','serde','std::fs','std::process','std::thread'].includes(root);
+  if(file.startsWith('src/infrastructure/git/'))return ['infrastructure','features','domain','serde','std::fs','std::process','std::thread'].includes(root)||(file==='src/infrastructure/git/backend/tests.rs'&&root==='windows_sys');
   if(file==='src/infrastructure/workspace_filesystem.rs')return ['infrastructure','domain','std::fs'].includes(root);
   if(file==='src/infrastructure/session_filesystem.rs')return ['infrastructure','domain','serde','serde_json','std::fs','std::process'].includes(root);
   if(['src/ui/editor/view.rs','src/ui/components/text.rs'].includes(file)&&root==='unicode_width')return true;

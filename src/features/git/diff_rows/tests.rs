@@ -116,9 +116,10 @@ fn oracle_blocks(rows: &[DiffRow]) -> Vec<ChangeBlock> {
 }
 
 type Input = (DiffRowKind, String, Option<usize>, Option<usize>);
+type OracleProjection = ([Vec<usize>; 2], [Vec<usize>; 2], Vec<Range<usize>>);
 
 /// The old projection: for each side, the shared rows with text, and the running count of them.
-fn oracle_projection(rows: &[SplitDiffRow]) -> ([Vec<usize>; 2], [Vec<usize>; 2], Vec<Range<usize>>) {
+fn oracle_projection(rows: &[SplitDiffRow]) -> OracleProjection {
     let mut present: [Vec<usize>; 2] = Default::default();
     let mut prefix = [vec![0], vec![0]];
     let mut changes: Vec<Range<usize>> = Vec::new();
@@ -224,12 +225,22 @@ fn generate(seed: u64) -> Vec<Input> {
     for hunk in 0..=rng.below(4) {
         let (mut old, mut new) = (1 + rng.below(30), 1 + rng.below(30));
         if hunk > 0 || old > 1 || new > 1 {
-            rows.push((DiffRowKind::Hunk, format!("@@ -{old} +{new} @@"), None, None));
+            rows.push((
+                DiffRowKind::Hunk,
+                format!("@@ -{old} +{new} @@"),
+                None,
+                None,
+            ));
         }
         for _ in 0..rng.below(7) {
             if rng.below(3) == 0 {
                 for _ in 0..rng.below(5) {
-                    rows.push((DiffRowKind::Context, text("ctx", &mut rng), Some(old), Some(new)));
+                    rows.push((
+                        DiffRowKind::Context,
+                        text("ctx", &mut rng),
+                        Some(old),
+                        Some(new),
+                    ));
                     old += 1;
                     new += 1;
                 }
@@ -253,10 +264,20 @@ fn generate(seed: u64) -> Vec<Input> {
             }
             for deletion in kinds {
                 if deletion {
-                    rows.push((DiffRowKind::Deletion, text("del", &mut rng), Some(old), None));
+                    rows.push((
+                        DiffRowKind::Deletion,
+                        text("del", &mut rng),
+                        Some(old),
+                        None,
+                    ));
                     old += 1;
                 } else {
-                    rows.push((DiffRowKind::Addition, text("add", &mut rng), None, Some(new)));
+                    rows.push((
+                        DiffRowKind::Addition,
+                        text("add", &mut rng),
+                        None,
+                        Some(new),
+                    ));
                     new += 1;
                 }
             }
@@ -288,7 +309,11 @@ impl SpoolWriter for VecSpool {
         Ok(())
     }
     fn finish(self: Box<Self>, index: FileIndex) -> io::Result<Arc<dyn TextSource>> {
-        assert_eq!(index.len(), self.0.len(), "the index describes the bytes written");
+        assert_eq!(
+            index.len(),
+            self.0.len(),
+            "the index describes the bytes written"
+        );
         Ok(Arc::new(MemorySource::new(self.0)))
     }
 }
@@ -315,11 +340,19 @@ fn assert_same(inputs: &[Input], rows: &DiffRows, stats: &Stats, context: &str) 
     assert_eq!(rows.len(), expected.len(), "{context}: row count");
     assert_eq!(rows.iter().collect::<Vec<_>>(), expected, "{context}: rows");
     for (index, row) in expected.iter().enumerate() {
-        assert_eq!(rows.get(index).as_ref(), Some(row), "{context}: row {index}");
+        assert_eq!(
+            rows.get(index).as_ref(),
+            Some(row),
+            "{context}: row {index}"
+        );
     }
     assert_eq!(rows.get(expected.len()), None, "{context}: past the end");
     let len = expected.len();
-    for (from, to) in [(0, len), (len / 3, len / 2 + 1), (len.saturating_sub(2), len + 5)] {
+    for (from, to) in [
+        (0, len),
+        (len / 3, len / 2 + 1),
+        (len.saturating_sub(2), len + 5),
+    ] {
         assert_eq!(
             rows.range(from..to),
             expected[from.min(len)..to.min(len)],
@@ -329,16 +362,28 @@ fn assert_same(inputs: &[Input], rows: &DiffRows, stats: &Stats, context: &str) 
 
     assert_eq!(rows.split().len(), split.len(), "{context}: split count");
     for (index, row) in split.iter().enumerate() {
-        assert_eq!(rows.split().get(index).as_ref(), Some(row), "{context}: split {index}");
+        assert_eq!(
+            rows.split().get(index).as_ref(),
+            Some(row),
+            "{context}: split {index}"
+        );
     }
     assert_eq!(rows.split().get(split.len()), None);
 
     let (present, prefix, changes) = oracle_projection(&split);
     assert_eq!(stats.changes, changes, "{context}: change ranges");
     for side in 0..2 {
-        assert_eq!(rows.side_len(side), present[side].len(), "{context}: side {side} length");
+        assert_eq!(
+            rows.side_len(side),
+            present[side].len(),
+            "{context}: side {side} length"
+        );
         for (compact, shared) in present[side].iter().enumerate() {
-            assert_eq!(rows.shared_row(side, compact), Some(*shared), "{context}: side {side} row {compact}");
+            assert_eq!(
+                rows.shared_row(side, compact),
+                Some(*shared),
+                "{context}: side {side} row {compact}"
+            );
         }
         assert_eq!(rows.shared_row(side, present[side].len()), None);
         for step in 0..=split.len() * 4 {
@@ -349,13 +394,25 @@ fn assert_same(inputs: &[Input], rows: &DiffRows, stats: &Stats, context: &str) 
             let next = (index + 1).min(end);
             let want = prefix[side][index] as f32
                 + (prefix[side][next] - prefix[side][index]) as f32 * clamped.fract();
-            assert_eq!(rows.position(side, at), want, "{context}: position {at} side {side}");
+            assert_eq!(
+                rows.position(side, at),
+                want,
+                "{context}: position {at} side {side}"
+            );
         }
     }
 
     assert_eq!(stats.blocks, oracle_blocks(&expected), "{context}: blocks");
-    assert_eq!(stats.inline_marks, oracle_inline_marks(&expected), "{context}: inline marks");
-    assert_eq!(stats.split_marks, oracle_split_marks(&split), "{context}: split marks");
+    assert_eq!(
+        stats.inline_marks,
+        oracle_inline_marks(&expected),
+        "{context}: inline marks"
+    );
+    assert_eq!(
+        stats.split_marks,
+        oracle_split_marks(&split),
+        "{context}: split marks"
+    );
     let changed = |row: &DiffRow| matches!(row.kind, DiffRowKind::Addition | DiffRowKind::Deletion);
     assert_eq!(
         stats.inline_starts,
@@ -369,14 +426,23 @@ fn assert_same(inputs: &[Input], rows: &DiffRows, stats: &Stats, context: &str) 
     );
     assert_eq!(
         stats.additions,
-        expected.iter().filter(|row| row.kind == DiffRowKind::Addition).count()
+        expected
+            .iter()
+            .filter(|row| row.kind == DiffRowKind::Addition)
+            .count()
     );
     assert_eq!(
         stats.deletions,
-        expected.iter().filter(|row| row.kind == DiffRowKind::Deletion).count()
+        expected
+            .iter()
+            .filter(|row| row.kind == DiffRowKind::Deletion)
+            .count()
     );
     let width = |row: &&DiffRow| display_width(&row.text);
-    assert_eq!(stats.longest_inline, expected.iter().map(|r| width(&r)).max().unwrap_or(0));
+    assert_eq!(
+        stats.longest_inline,
+        expected.iter().map(|r| width(&r)).max().unwrap_or(0)
+    );
     assert_eq!(
         stats.longest_split,
         expected
@@ -406,19 +472,34 @@ fn the_index_answers_like_the_per_row_vectors_it_replaced() {
 #[test]
 fn text_moves_to_the_spool_only_once_it_is_large() {
     let inputs: Vec<Input> = (1..=200)
-        .map(|n| (DiffRowKind::Addition, format!("line {n} {}", "x".repeat(50)), None, Some(n)))
+        .map(|n| {
+            (
+                DiffRowKind::Addition,
+                format!("line {n} {}", "x".repeat(50)),
+                None,
+                Some(n),
+            )
+        })
         .collect();
     let (small, _) = build(&inputs[..3], 4096, Some(vec_spool));
     assert_eq!(small.len(), 3);
     let (large, stats) = build(&inputs, 4096, Some(vec_spool));
     assert_eq!(large.len(), 200);
     assert_eq!(stats.additions, 200);
-    assert_eq!(large.get(199).unwrap().text.as_ref(), format!("line 200 {}", "x".repeat(50)));
+    assert_eq!(
+        large.get(199).unwrap().text.as_ref(),
+        format!("line 200 {}", "x".repeat(50))
+    );
 }
 
 #[test]
 fn a_row_that_starts_with_a_byte_order_mark_keeps_it() {
-    let inputs = vec![(DiffRowKind::Context, "\u{feff}first".to_owned(), Some(1), Some(1))];
+    let inputs = vec![(
+        DiffRowKind::Context,
+        "\u{feff}first".to_owned(),
+        Some(1),
+        Some(1),
+    )];
     let (rows, _) = build(&inputs, usize::MAX, None);
     assert_eq!(rows.get(0).unwrap().text.as_ref(), "\u{feff}first");
     let (rows, _) = build(&inputs, 0, Some(vec_spool));

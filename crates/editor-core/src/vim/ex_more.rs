@@ -306,7 +306,8 @@ impl Vim {
         let mut chars = args.chars();
         match (chars.next(), chars.next(), self.view) {
             (Some(mark), None, Some(view)) if mark.is_ascii_lowercase() => {
-                self.marks.insert((view.document, mark), editor.line_start(line));
+                self.marks
+                    .insert((view.document, mark), editor.line_start(line));
             }
             _ => self.show_message("E191: Argument must be a letter", true),
         }
@@ -358,7 +359,13 @@ impl Vim {
     }
 
     /// `:[range]sort[!] [n] [i] [u]`.
-    fn ex_sort(&mut self, editor: &mut EditorMut<'_>, (first, last): Lines, reverse: bool, args: &str) {
+    fn ex_sort(
+        &mut self,
+        editor: &mut EditorMut<'_>,
+        (first, last): Lines,
+        reverse: bool,
+        args: &str,
+    ) {
         let (mut numeric, mut fold, mut unique) = (false, false, false);
         for flag in args.chars().filter(|c| !c.is_whitespace()) {
             match flag {
@@ -431,13 +438,14 @@ impl Vim {
         } else {
             pattern
         };
-        let regex = match search::compile(&pattern, self.options.ignore_case, self.options.smart_case) {
-            Ok(regex) => regex,
-            Err(error) => {
-                self.show_message(error, true);
-                return;
-            }
-        };
+        let regex =
+            match search::compile(&pattern, self.options.ignore_case, self.options.smart_case) {
+                Ok(regex) => regex,
+                Err(error) => {
+                    self.show_message(error, true);
+                    return;
+                }
+            };
         self.registers.last_search = Some(pattern.clone());
         let mut targets: Vec<usize> = (first..=last.min(editor.line_count() - 1))
             .filter(|&line| regex.is_match(&editor.text()[editor.line_range(line)]) != invert)
@@ -520,7 +528,11 @@ fn number_in(text: &str) -> Option<i128> {
         .find(|c: char| !c.is_ascii_digit())
         .map_or(text.len(), |end| start + end);
     let value: i128 = text[start..digits].parse().ok()?;
-    Some(if text[..start].ends_with('-') { -value } else { value })
+    Some(if text[..start].ends_with('-') {
+        -value
+    } else {
+        value
+    })
 }
 
 /// A register's text cut to fit the message line.

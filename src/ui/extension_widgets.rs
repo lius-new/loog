@@ -356,6 +356,8 @@ fn text_input_element(
         };
         cx.compile(
             lgui::text_input(rect, value)
+                // The caret animation uses the rendering scope's own ID.
+                .id(cx.scope.id("text-input"))
                 .label(label)
                 .clipboard(clipboard)
                 .style(panel_style, style)

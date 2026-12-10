@@ -177,7 +177,9 @@ impl TextBuffer {
     /// lines the document had when first asked and does not follow later edits.
     pub fn detected_indent(&self) -> Option<crate::text::indent_style::DetectedIndent> {
         *self.detected_indent.get_or_init(|| {
-            let count = self.line_count().min(crate::text::indent_style::SAMPLE_LINES);
+            let count = self
+                .line_count()
+                .min(crate::text::indent_style::SAMPLE_LINES);
             let lines: Vec<_> = (0..count).map(|line| self.line_text(line)).collect();
             crate::text::indent_style::detect(lines.iter().map(|line| &**line))
         })

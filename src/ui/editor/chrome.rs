@@ -29,7 +29,11 @@ pub(crate) fn copy_label() -> &'static str {
 
 /// What a copy button that idles as `idle` says now: "Copied" for a moment after any copy.
 pub(crate) fn copy_label_for(idle: &'static str) -> &'static str {
-    if copy_label() == "Copied" { "Copied" } else { idle }
+    if copy_label() == "Copied" {
+        "Copied"
+    } else {
+        idle
+    }
 }
 
 fn copy_label_at(now: std::time::Instant) -> &'static str {
