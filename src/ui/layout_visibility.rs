@@ -4,7 +4,7 @@ mod motion;
 use lgui::core::{
     AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, IconStyle, LogicalKey,
     NamedKey, Observable, Point, PointerButton, SemanticRole, Semantics, ShadowStyle, Signal,
-    Stroke, UiElement, UiEventKind, UiEventPayload, UiId,
+    UiElement, UiEventKind, UiEventPayload, UiId,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, component, group, text};
 use std::sync::Arc;
@@ -310,18 +310,31 @@ fn cell(rect: UiRect, region: Region, area: UiRect, dragging: bool, binding: Bin
         } else {
             c.border
         };
-        let style = if shown {
-            VisualStyle::filled(c.bg)
-                .stroked(Stroke::new(border, 1.0, 255))
-                .radius(2.0)
-        } else {
-            VisualStyle::filled(c.bg)
-        };
-        let node = UiElement::panel(cell_id, rect, style).children(cx.children);
+        let scale = cx.context.scale();
+        let bounds = scale.logical_rect(scale.physical_rect(rect));
+        let width = scale.logical_value(scale.physical_length(1.0));
         if shown {
-            node
+            let radius = 2.0;
+            let mut outline = UiElement::panel(
+                UiId::owned(format!("layout-visibility-outline-{region_id}")),
+                bounds,
+                VisualStyle::filled(border).radius(radius),
+            );
+            // Inset the fill by whole device pixels so each straight edge has the same width.
+            let interior = bounds.inflate(-width, -width);
+            if interior.width() > 0.0 && interior.height() > 0.0 {
+                outline = outline.child(UiElement::panel(
+                    UiId::owned(format!("layout-visibility-fill-{region_id}")),
+                    interior,
+                    VisualStyle::filled(c.bg).radius((radius - width).max(0.0)),
+                ));
+            }
+            UiElement::panel(cell_id, rect, VisualStyle::default())
+                .child(outline)
+                .children(cx.children)
         } else {
-            dashed_border(node, rect, region.id, border)
+            let node = UiElement::panel(cell_id, rect, VisualStyle::filled(c.bg));
+            dashed_border(node, bounds, region_id, border, width).children(cx.children)
         }
     })
     .key(format!("layout-visibility-cell-{}", region.id))
@@ -430,27 +443,29 @@ fn dashed_border(
     mut node: UiElement,
     rect: UiRect,
     id: u64,
-    color: lgui::core::Color,
+    color: Color,
+    width: f32,
 ) -> UiElement {
+    let width = width.min(rect.width()).min(rect.height());
     let mut index = 0;
-    for y in [rect.top, rect.bottom - 1.0] {
+    for y in [rect.top, rect.bottom - width] {
         let mut x = rect.left;
         while x < rect.right {
             node = node.child(UiElement::panel(
                 UiId::owned(format!("layout-visibility-dash-{id}-{index}")),
-                UiRect::new(x, y, (x + 3.0).min(rect.right), y + 1.0),
+                UiRect::new(x, y, (x + 3.0).min(rect.right), y + width),
                 VisualStyle::filled(color),
             ));
             x += 6.0;
             index += 1;
         }
     }
-    for x in [rect.left, rect.right - 1.0] {
+    for x in [rect.left, rect.right - width] {
         let mut y = rect.top;
         while y < rect.bottom {
             node = node.child(UiElement::panel(
                 UiId::owned(format!("layout-visibility-dash-{id}-{index}")),
-                UiRect::new(x, y, x + 1.0, (y + 3.0).min(rect.bottom)),
+                UiRect::new(x, y, x + width, (y + 3.0).min(rect.bottom)),
                 VisualStyle::filled(color),
             ));
             y += 6.0;
@@ -463,9 +478,81 @@ fn dashed_border(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_support::TestSurface;
     use lgui::application::AppView;
-    use lgui::core::{InputEvent, PointerData, UiScale};
+    use lgui::core::{InputEvent, PhysicalRect, PointerData, UiScale};
+    use lgui::renderer::{FrameInfo, FrameReason};
     use lgui::session::UiSession;
+
+    #[test]
+    fn region_borders_have_equal_opaque_edges_at_display_scales() {
+        let viewport = UiRect::new(0.0, 0.0, 128.0, 128.0);
+        let rect = UiRect::new(18.25, 21.6, 113.75, 89.2);
+        let bgra = |color: Color| {
+            let [blue, green, red, _] = color.0.to_le_bytes();
+            [blue, green, red, 255]
+        };
+        let border = bgra(theme::c().border);
+        let fill = bgra(theme::c().bg);
+        for (factor, width) in [(1.0, 1), (1.25, 1), (1.5, 2), (2.0, 2)] {
+            let scale = UiScale::new(factor);
+            let size = scale.physical_value(viewport.width());
+            let bounds = scale.physical_rect(rect);
+            let horizontal = bounds.left + scale.physical_value(8.0);
+            let vertical = bounds.top + scale.physical_value(8.0);
+            for shown in [true, false] {
+                let view: AppView = Arc::new(move |_| {
+                    let region = Region {
+                        id: 1,
+                        rect,
+                        shown,
+                        label: "Test region".into(),
+                    };
+                    let binding =
+                        Binding::new(|| unreachable!("a cell does not read the frame"), |_| {});
+                    motion::slide(1, rect, cell(rect, region, viewport, false, binding))
+                });
+                let mut session = UiSession::new();
+                session.render_view(&view, viewport, scale);
+                let frame = FrameInfo::new(
+                    PhysicalRect::new(0, 0, size, size),
+                    &[],
+                    scale,
+                    FrameReason::SceneChange,
+                    true,
+                );
+                let mut surface = TestSurface::new(1024 * 1024);
+                surface
+                    .draw(&session.tree().scene().project_to_physical(scale), &frame)
+                    .unwrap();
+                for offset in -1..=width {
+                    let expected = match offset {
+                        -1 => [0; 4],
+                        n if n == width => fill,
+                        _ => border,
+                    };
+                    for (edge, x, y) in [
+                        ("top", horizontal, bounds.top + offset),
+                        ("bottom", horizontal, bounds.bottom - 1 - offset),
+                        ("left", bounds.left + offset, vertical),
+                        ("right", bounds.right - 1 - offset, vertical),
+                    ] {
+                        let pixel = ((y * size + x) * 4) as usize;
+                        let actual = &surface.pixels()[pixel..pixel + 4];
+                        // Skia can round a color channel by one when painting the rounded fill.
+                        assert!(
+                            actual[3] == expected[3]
+                                && actual[..3]
+                                    .iter()
+                                    .zip(&expected[..3])
+                                    .all(|(actual, expected)| actual.abs_diff(*expected) <= 1),
+                            "scale={factor}, shown={shown}, edge={edge}, offset={offset}: {actual:?} != {expected:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     fn bounds(session: &UiSession, id: u64) -> UiRect {
         session
@@ -479,10 +566,10 @@ mod tests {
         for id in 1..=3 {
             let node = session
                 .tree()
-                .node(&UiId::owned(format!("layout-visibility-cell-{id}")))
+                .node(&UiId::owned(format!("layout-visibility-outline-{id}")))
                 .unwrap();
             assert_eq!(
-                node.style.stroke.unwrap().color,
+                node.style.fill.unwrap(),
                 if active == Some(id) {
                     theme::c().accent
                 } else {
