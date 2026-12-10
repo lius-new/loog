@@ -9,6 +9,7 @@ use lgui::core::{
     precompiled,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
+use lgui::text::TextVerticalAlign;
 
 use crate::ui::theme;
 
@@ -33,6 +34,26 @@ pub fn drawer_icon(
     precompiled(UiElement::icon(id.into(), rect, key).icon_style(IconStyle::new(color)))
 }
 
+pub(crate) fn section_chevron(
+    id: impl Into<UiId>,
+    slot: UiRect,
+    open: bool,
+    color: lgui::prelude::Color,
+) -> Element {
+    // The labels sit above the row center, and the down glyph sits lower in its icon box.
+    let (key, y_offset) = if open {
+        ("chevron-down", -1.5)
+    } else {
+        ("chevron-right", -1.0)
+    };
+    drawer_icon(
+        id,
+        key,
+        theme::icon_rect(slot).translate(0.0, y_offset),
+        color,
+    )
+}
+
 /// The bar of a collapsible section: a chevron and title that fold it, and an
 /// optional figure after the title. `reserved` is the width kept free on the
 /// right for the section's own buttons, which the caller adds as children; they
@@ -49,6 +70,8 @@ pub fn section_bar(
 ) -> Element {
     let target = UiRect::new(rect.left, rect.top, rect.right - reserved, rect.bottom);
     let title_left = rect.left + 25.0;
+    let title_style =
+        theme::sans(theme::c().text_muted, 11.0).vertical_align(TextVerticalAlign::XCenter);
     let mut target_element = panel(target, VisualStyle::default())
         .key(format!("{key}-section"))
         .semantics({
@@ -59,19 +82,10 @@ pub fn section_bar(
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .on_click(move || toggle())
-        .child(drawer_icon(
+        .child(section_chevron(
             UiId::owned(format!("{key}-section-chevron")),
-            if open {
-                "chevron-down"
-            } else {
-                "chevron-right"
-            },
-            theme::icon_rect(UiRect::new(
-                rect.left + 9.0,
-                rect.top + (rect.height() - 12.0) / 2.0,
-                rect.left + 21.0,
-                rect.top + (rect.height() + 12.0) / 2.0,
-            )),
+            UiRect::new(rect.left + 9.0, rect.top, rect.left + 21.0, rect.bottom),
+            open,
             theme::c().text_dim,
         ))
         .child(text(
@@ -82,13 +96,13 @@ pub fn section_bar(
                 rect.bottom,
             ),
             title,
-            theme::sans(theme::c().text_muted, 11.0),
+            title_style,
         ));
     if let Some(figure) = figure {
         let title_width = crate::ui::components::text::SingleLineText::new(
             title,
             UiRect::new(0.0, 0.0, 1000.0, rect.height()),
-            theme::sans(theme::c().text_muted, 11.0),
+            title_style,
         )
         .width();
         let left = title_left + title_width + 6.0;
@@ -148,6 +162,109 @@ mod tests {
     use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
     use lgui::session::UiSession;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[cfg(windows)]
+    #[test]
+    fn section_chevrons_align_with_painted_titles_at_windows_display_scales() {
+        use crate::ui::test_support::{TestSurface, install_text_environment};
+        use lgui::core::PhysicalRect;
+        use lgui::renderer::{FrameInfo, FrameReason};
+
+        let context = ApplicationContext::empty(Default::default());
+        let _fonts = install_text_environment(&context);
+        context
+            .resources()
+            .provide(lgui::icons::IconRegistration(Arc::new(
+                lgui::icons::SvgIconRegistry::new()
+                    .with_icon("chevron-down", icondata::VsChevronDown)
+                    .with_icon("chevron-right", icondata::VsChevronRight),
+            )));
+        let mut misaligned = Vec::new();
+        for title in ["Search", "Outline", "Changes"] {
+            let is_changes = title == "Changes";
+            let row_height = if is_changes { 26.0 } else { SECTION_H };
+            let viewport = UiRect::new(0.0, 0.0, 120.0, row_height);
+            for open in [false, true] {
+                let view: lgui::application::AppView = Arc::new(move |_| {
+                    if is_changes {
+                        let palette = theme::c();
+                        return panel(viewport, VisualStyle::filled(palette.sidebar))
+                            .child(section_chevron(
+                                "changes-test",
+                                UiRect::new(6.0, 0.0, 18.0, row_height),
+                                open,
+                                palette.text_ghost,
+                            ))
+                            .child(text(
+                                UiRect::new(24.0, 0.0, viewport.right, row_height),
+                                title,
+                                theme::sans(palette.text_soft, 12.0)
+                                    .vertical_align(TextVerticalAlign::XCenter),
+                            ));
+                    }
+                    section_bar(
+                        viewport,
+                        "alignment",
+                        title,
+                        open,
+                        None,
+                        0.0,
+                        Arc::new(|| {}),
+                    )
+                });
+                for factor in [1.0, 1.25, 1.5, 2.0] {
+                    let scale = UiScale::new(factor);
+                    let width = (viewport.width() * factor).round() as usize;
+                    let height = (viewport.height() * factor).round() as usize;
+                    let mut session = UiSession::new();
+                    session.render_view(&view, viewport, scale);
+                    let frame = FrameInfo::new(
+                        PhysicalRect::new(0, 0, width as i32, height as i32),
+                        &[],
+                        scale,
+                        FrameReason::SceneChange,
+                        true,
+                    );
+                    let mut surface = TestSurface::new(1024 * 1024);
+                    lgui::assets::backend::with_render_resources(
+                        &context,
+                        lgui::RenderResources::new(),
+                        || surface.draw(&session.tree().scene().project_to_physical(scale), &frame),
+                    )
+                    .unwrap();
+                    let ink_center = |columns: std::ops::Range<usize>| {
+                        let pixels = surface.pixels();
+                        let mut rows = (0..height).filter(|&y| {
+                            let row = &pixels[y * width * 4..(y + 1) * width * 4];
+                            columns.clone().any(|x| {
+                                row[x * 4..x * 4 + 3]
+                                    .iter()
+                                    .zip(&row[..3])
+                                    .any(|(&ink, &background)| ink.abs_diff(background) > 12)
+                            })
+                        });
+                        let first = rows.next().expect("visible ink");
+                        (first + rows.next_back().unwrap_or(first)) as f32 / 2.0
+                    };
+                    let split = (24.0 * factor).round() as usize;
+                    let arrow = ink_center(1..split);
+                    // Measure the letter bodies before the descending `g` in Changes.
+                    let label_right = if is_changes {
+                        (48.0 * factor).round() as usize
+                    } else {
+                        width
+                    };
+                    let label = ink_center(split..label_right);
+                    if (arrow - label).abs() > factor.max(1.0) {
+                        misaligned.push(format!(
+                            "{title}, open={open}, scale={factor}: arrow={arrow}, label={label}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(misaligned.is_empty(), "{}", misaligned.join("\n"));
+    }
 
     #[test]
     fn clicking_the_title_folds_but_clicking_a_button_beside_it_does_not() {
