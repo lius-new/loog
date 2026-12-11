@@ -876,7 +876,11 @@ impl AppState {
 
     /// Neutral guidance, e.g. a missing commit message.
     pub fn show_toast(&mut self, msg: impl Into<String>) {
-        self.push_toast(ToastKind::Info, msg.into());
+        let msg = msg.into();
+        self.push_toast(
+            ToastKind::Info,
+            crate::features::localization::tr_dynamic(&msg),
+        );
     }
 
     /// Confirms a completed action, e.g. a copied path.

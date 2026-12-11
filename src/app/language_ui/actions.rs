@@ -6,6 +6,7 @@ use super::{AppContext, AppState, Target, services, target};
 use crate::features::language_service::reply::{self, Location, Symbol};
 use crate::features::language_service::request::Feature;
 use crate::features::language_service::uri;
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::features::providers::{Failure, Progress, RequestHandle, RequestSpec};
 use lgui::prelude::UiRect;
 use serde_json::json;
@@ -142,12 +143,17 @@ fn why_nothing(wanted: Wanted, failure: Option<&Failure>) -> String {
     };
     match failure {
         Some(Failure::Unsupported) => {
-            format!("No language server here can find the {what}")
+            tr_with(
+                "No language server here can find the {what}",
+                &[("what", tr_dynamic(what).as_str())],
+            )
         }
-        Some(Failure::Stale) => "The text changed; try again".to_owned(),
-        Some(Failure::Busy) => "The language servers are busy".to_owned(),
-        Some(Failure::Failed(reason)) => format!("The language server failed: {reason}"),
-        None => format!("No {what} found"),
+        Some(Failure::Stale) => tr("The text changed; try again").to_owned(),
+        Some(Failure::Busy) => tr("The language servers are busy").to_owned(),
+        Some(Failure::Failed(reason)) => {
+            tr_with("The language server failed: {reason}", &[("reason", reason)])
+        }
+        None => tr_with("No {what} found", &[("what", tr_dynamic(what).as_str())]),
     }
 }
 

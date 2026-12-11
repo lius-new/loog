@@ -4,6 +4,7 @@ use super::navigate::{Place, display_path, display_resource};
 use super::popup::{Item, Kind, Payload, Popup};
 use super::{AppContext, AppState, Target, services, target};
 use crate::features::language_service::diagnostics::Severity;
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::features::language_service::reply::{self, HierarchyItem};
 use crate::features::language_service::request::Feature;
 use crate::features::language_service::uri;
@@ -38,10 +39,10 @@ impl Relation {
 
     fn title(self, of: &str) -> String {
         match self {
-            Self::Callers => format!("Callers of {of}"),
-            Self::Callees => format!("Calls made by {of}"),
-            Self::Supertypes => format!("Supertypes of {of}"),
-            Self::Subtypes => format!("Subtypes of {of}"),
+            Self::Callers => tr_with("Callers of {name}", &[("name", of)]),
+            Self::Callees => tr_with("Calls made by {name}", &[("name", of)]),
+            Self::Supertypes => tr_with("Supertypes of {name}", &[("name", of)]),
+            Self::Subtypes => tr_with("Subtypes of {name}", &[("name", of)]),
         }
     }
 }
@@ -123,10 +124,15 @@ pub fn lenses(state: &AppContext) {
 
 fn why(what: &str, failure: Option<&Failure>) -> String {
     match failure {
-        Some(Failure::Unsupported) => format!("No language server here can show {what}"),
-        Some(Failure::Stale) => "The text changed; try again".to_owned(),
-        Some(Failure::Failed(reason)) => format!("The language server failed: {reason}"),
-        _ => format!("No {what} found"),
+        Some(Failure::Unsupported) => tr_with(
+            "No language server here can show {what}",
+            &[("what", tr_dynamic(what).as_str())],
+        ),
+        Some(Failure::Stale) => tr("The text changed; try again").to_owned(),
+        Some(Failure::Failed(reason)) => {
+            tr_with("The language server failed: {reason}", &[("reason", reason)])
+        }
+        _ => tr_with("No {what} found", &[("what", tr_dynamic(what).as_str())]),
     }
 }
 
