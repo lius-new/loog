@@ -7,6 +7,8 @@ use lgui::core::{
     CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext, UiEventKind, UiFocusHandle,
 };
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
+
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use lgui::services::ServicesContextExt;
 
 use crate::features::git::actions::{Checkout, StashMode};
@@ -133,7 +135,7 @@ pub(crate) enum Entry {
 
 pub(crate) fn item(label: &str, action: MenuAction) -> Entry {
     Entry::Item {
-        label: label.into(),
+        label: tr_dynamic(label),
         checked: None,
         action,
     }
@@ -180,7 +182,7 @@ pub(crate) fn entries(
                 if crate::ui::git::drawer::commit_reason(app, git).is_none() {
                     item("Commit and Push", MenuAction::CommitAndPush)
                 } else {
-                    Entry::Message("Commit and Push".into())
+                    Entry::Message(tr_dynamic("Commit and Push"))
                 },
                 Entry::Separator,
             ];
@@ -256,12 +258,12 @@ fn file_entries(section: u8) -> Vec<Entry> {
 fn commit_options_entries(app: &GitPanelState) -> Vec<Entry> {
     vec![
         Entry::Item {
-            label: "Amend Last Commit".into(),
+            label: tr("Amend Last Commit").into(),
             checked: Some(app.ui.commit_amend),
             action: MenuAction::ToggleAmend,
         },
         Entry::Item {
-            label: "Sign Off".into(),
+            label: tr("Sign Off").into(),
             checked: Some(app.ui.commit_signoff),
             action: MenuAction::ToggleSignoff,
         },
@@ -277,10 +279,10 @@ fn branch_entries(
     git: &GitStoreSnapshot,
 ) -> Vec<Entry> {
     match checkout {
-        None => vec![Entry::Message("Switch Branch (Current Branch)".into())],
+        None => vec![Entry::Message(tr("Switch Branch (Current Branch)").into())],
         Some(Checkout::OpenWorktree { path, .. }) => {
             let mut entries = vec![
-                Entry::Message("Switch Branch (Checked Out in Worktree)".into()),
+                Entry::Message(tr("Switch Branch (Checked Out in Worktree)").into()),
                 Entry::Separator,
                 item("Open Worktree", MenuAction::OpenWorktree),
                 item("Add to Workspace", MenuAction::AddWorktree),
@@ -308,15 +310,20 @@ fn branch_entries(
 
 fn tag_remote_entries(remotes: Option<&Result<Vec<String>, String>>) -> Vec<Entry> {
     match remotes {
-        None => vec![Entry::Message("Loading remotes…".into())],
+        None => vec![Entry::Message(tr("Loading remotes…").into())],
         Some(Err(error)) => vec![Entry::Message(error.clone())],
         Some(Ok(remotes)) if remotes.is_empty() => {
-            vec![Entry::Message("No remotes configured.".into())]
+            vec![Entry::Message(tr("No remotes configured.").into())]
         }
         Some(Ok(remotes)) => remotes
             .iter()
             .enumerate()
-            .map(|(index, remote)| item(&format!("Push to {remote}"), MenuAction::PushTag(index)))
+            .map(|(index, remote)| {
+                item(
+                    &tr_with("Push to {remote}", &[("remote", remote)]),
+                    MenuAction::PushTag(index),
+                )
+            })
             .collect(),
     }
 }

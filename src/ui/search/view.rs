@@ -6,6 +6,8 @@ use lgui::core::{
     UiFocusHandle, UiId, WheelUnit, clip,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
+
+use crate::features::localization::tr;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::commands::{self as search_actions, Command, Commands, FILE_ROW_H, MATCH_ROW_H};
@@ -215,9 +217,9 @@ fn header_buttons(mut root: Element, f: &Frame<'_>) -> Element {
                 "refresh"
             },
             if search.model.status().running {
-                "Stop search"
+                tr("Stop search")
             } else {
-                "Refresh search"
+                tr("Refresh search")
             },
             false,
             move || {
@@ -234,7 +236,7 @@ fn header_buttons(mut root: Element, f: &Frame<'_>) -> Element {
     root = root.child(icon_button(
         UiRect::new(rect.right - 36.0, rect.top, rect.right - 8.0, header.bottom),
         "search-clear",
-        "Clear search",
+        tr("Clear search"),
         false,
         move || {
             clear.dispatch(Command::Clear);
@@ -259,7 +261,7 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
         control_panel(UiRect::new(left, top, left + 16.0, top + INPUT_H), false)
             .key("search-replace-toggle")
             .semantics({
-                let mut semantics = Semantics::new(SemanticRole::Button).name("Toggle replace");
+                let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Toggle replace"));
                 semantics.state.expanded = Some(search.replace_open);
                 semantics
             })
@@ -295,7 +297,7 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
         .map_or(right - 4.0, |areas| areas[0].left - 2.0);
     let submit = commands.clone();
     let cancel = commands.clone();
-    let mut field_options = search_field::Options::new("Search workspace");
+    let mut field_options = search_field::Options::new(tr("Search workspace"));
     field_options.trailing_width = query.right - input_right;
     field_options.invalid = search.model.status().error.is_some();
     field_options.on_submit = Some(Arc::new(move || submit.dispatch(Command::Submit)));
@@ -312,19 +314,19 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
             (
                 0,
                 "search-case",
-                "Match case (Alt+C)",
+                tr("Match case (Alt+C)"),
                 search.case_sensitive,
             ),
             (
                 1,
                 "search-word",
-                "Match whole word (Alt+W)",
+                tr("Match whole word (Alt+W)"),
                 search.whole_word,
             ),
             (
                 2,
                 "search-regex",
-                "Use regular expression (Alt+R)",
+                tr("Use regular expression (Alt+R)"),
                 search.regex,
             ),
         ] {
@@ -385,7 +387,7 @@ fn replace_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
         root = root.child(icon_button(
             button,
             "search-replace-all",
-            "Replace all",
+            tr("Replace all"),
             false,
             move || commands.dispatch(Command::ReplaceAll),
         ));
@@ -408,7 +410,7 @@ fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     let filter_button = control_panel(disclosure, false)
         .key("search-filter-disclosure")
         .semantics({
-            let mut semantics = Semantics::new(SemanticRole::Button).name("Filters");
+            let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Filters"));
             semantics.state.expanded = Some(search.filters_open);
             semantics
         })
@@ -432,7 +434,7 @@ fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
         ))
         .child(text(
             UiRect::new(left + 18.0, top, left + 54.0, top + 28.0),
-            "Filters",
+            tr("Filters"),
             theme::sans(theme::c().text_soft, TEXT_SIZE),
         ));
     root = root.child(filter_button);
@@ -453,7 +455,7 @@ fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
         root = root.child(icon_button(
             UiRect::new(right - 24.0, top + 2.0, right, top + 26.0),
             "search-clear",
-            "Reset filters",
+            tr("Reset filters"),
             false,
             move || reset.dispatch(Command::ResetFilters),
         ));
@@ -469,7 +471,10 @@ fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f3
     let inputs = f.inputs;
     let left = f.left;
     let right = f.right;
-    for (index, label) in [(1, "Files to include"), (2, "Files to exclude")] {
+    for (index, label) in [
+        (1, tr("Files to include")),
+        (2, tr("Files to exclude")),
+    ] {
         root = root.child(text(
             UiRect::new(left, top, right, top + 14.0),
             label,
@@ -510,8 +515,8 @@ fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f3
         top += INPUT_H + 8.0;
     }
     for (index, label, checked) in [
-        (0, "Search hidden files", search.include_hidden),
-        (1, "Search ignored files", search.include_ignored),
+        (0, tr("Search hidden files"), search.include_hidden),
+        (1, tr("Search ignored files"), search.include_ignored),
     ] {
         let toggle = state.clone();
         root = root.child(checkbox(
@@ -557,9 +562,9 @@ fn status_row(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) 
         top += 26.0;
     } else if !search.query.text().is_empty() && has_roots {
         let prefix = if search.model.status().running {
-            "Searching… "
+            tr("Searching… ")
         } else if search.model.status().cancelled {
-            "Stopped · "
+            tr("Stopped · ")
         } else {
             ""
         };
@@ -596,7 +601,7 @@ fn status_row(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) 
             root = root.child(icon_button(
                 UiRect::new(right - 24.0, top + 2.0, right, top + 26.0),
                 "search-collapse",
-                "Collapse or expand all results",
+                tr("Collapse or expand all results"),
                 false,
                 move || {
                     collapse.update(|app| {
@@ -621,7 +626,7 @@ fn status_row(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) 
         top += 28.0;
         if search.model.status().results.limit_hit {
             root = root.child(fit_text(
-                "Result limit reached. Narrow your search.",
+                tr("Result limit reached. Narrow your search."),
                 UiRect::new(left, top, right, top + 26.0),
                 theme::sans(theme::c().warning, META_SIZE),
             ));
@@ -655,7 +660,7 @@ pub fn render(
     let mut root = panel(rect, VisualStyle::filled(theme::c().sidebar)).child(section_bar(
         header,
         "search",
-        "Search",
+        tr("Search"),
         section.open,
         figure,
         if has_buttons { 76.0 } else { 0.0 },
@@ -827,16 +832,16 @@ fn search_input(
         InputBinding::new_access(state, read, write),
         input::AccessInputOptions {
             label: match index {
-                1 => "Files to include",
-                2 => "Files to exclude",
-                3 => "Replace with",
-                _ => "Search workspace",
+                1 => tr("Files to include"),
+                2 => tr("Files to exclude"),
+                3 => tr("Replace with"),
+                _ => tr("Search workspace"),
             },
             placeholder: match index {
                 1 => "src/**, *.rs",
                 2 => "target/**, *.lock",
-                3 => "Replace",
-                _ => "Search",
+                3 => tr("Replace"),
+                _ => tr("Search"),
             },
             style: InputStyle {
                 text: theme::mono(theme::c().text, TEXT_SIZE),
@@ -860,10 +865,10 @@ fn search_input(
 
 fn detail_lines(results: &Results) -> Vec<(&'static str, usize)> {
     [
-        ("Binary files", results.skipped_binary),
-        ("Files larger than 4 MiB", results.skipped_large),
-        ("Unsupported encoding", results.skipped_encoding),
-        ("Unreadable files", results.errors),
+        (tr("Binary files"), results.skipped_binary),
+        (tr("Files larger than 4 MiB"), results.skipped_large),
+        (tr("Unsupported encoding"), results.skipped_encoding),
+        (tr("Unreadable files"), results.errors),
     ]
     .into_iter()
     .filter(|(_, n)| *n > 0)
@@ -1067,15 +1072,15 @@ fn empty_results(
     results: &Results,
 ) -> Element {
     let message = if !has_roots {
-        "Open a folder to search."
+        tr("Open a folder to search.")
     } else if app.ui.query.text().is_empty() {
-        "Search across your workspace"
+        tr("Search across your workspace")
     } else if app.model.status().running {
-        "Searching workspace…"
+        tr("Searching workspace…")
     } else if app.model.status().cancelled {
-        "Search stopped."
+        tr("Search stopped.")
     } else if results.complete {
-        "No results found."
+        tr("No results found.")
     } else {
         ""
     };
