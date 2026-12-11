@@ -59,34 +59,20 @@ pub(super) fn docks(
                 editor_area,
             ));
         } else {
-            let (state, terminal_tabs, git_store, application) = (
+            root = root.child(terminal::render_commits(
+                rect,
                 state.clone(),
-                terminal_tabs.clone(),
+                terminal::DockHost {
+                    terminal_tabs: terminal_tabs.clone(),
+                    editor_focus: editor_focus.clone(),
+                    terminal_focus: terminal_focus.clone(),
+                    application: application.clone(),
+                },
                 git_store.clone(),
-                application.clone(),
-            );
-            let (editor_focus, terminal_focus, history_query_focus) = (
-                editor_focus.clone(),
-                terminal_focus.clone(),
-                history_query_focus.clone(),
-            );
-            let max_height = editor_region.height();
-            root = root.child(local_space_component(rect, move |_cx, local| {
-                terminal::render_commits(
-                    local,
-                    state,
-                    terminal::DockHost {
-                        terminal_tabs,
-                        editor_focus,
-                        terminal_focus,
-                        application,
-                    },
-                    git_store,
-                    None,
-                    max_height,
-                    history_query_focus,
-                )
-            }));
+                None,
+                editor_region.height(),
+                history_query_focus,
+            ));
         }
     }
     if source_control_left {
@@ -237,34 +223,20 @@ pub(super) fn terminal_regions(
             continue;
         }
         if s.git_panel_visible() && Some(*region) == default_terminal_region {
-            let (state, terminal_tabs, git_store, application) = (
+            root = root.child(terminal::render_commits(
+                (*rect).into(),
                 state.clone(),
-                terminal_tabs.clone(),
+                terminal::DockHost {
+                    terminal_tabs: terminal_tabs.clone(),
+                    editor_focus: editor_focus.clone(),
+                    terminal_focus: terminal_focus.clone(),
+                    application: application.clone(),
+                },
                 git_store.clone(),
-                application.clone(),
-            );
-            let (editor_focus, terminal_focus, history_query_focus) = (
-                editor_focus.clone(),
-                terminal_focus.clone(),
+                Some(*region),
+                editor_region.height(),
                 history_query_focus.clone(),
-            );
-            let (region, max_height) = (*region, editor_region.height());
-            root = root.child(local_space_component((*rect).into(), move |_cx, local| {
-                terminal::render_commits(
-                    local,
-                    state,
-                    terminal::DockHost {
-                        terminal_tabs,
-                        editor_focus,
-                        terminal_focus,
-                        application,
-                    },
-                    git_store,
-                    Some(region),
-                    max_height,
-                    history_query_focus,
-                )
-            }));
+            ));
             continue;
         }
         root = root.child(terminal::render_region(

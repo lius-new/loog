@@ -384,9 +384,11 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
     use crate::domain::application_layout::ApplicationLayout;
     use crate::ui::terminal::state::PanelTab;
     use lgui::application::{AppView, ApplicationContext};
+    use lgui::core::CursorIcon;
     use lgui::session::UiSession;
     let viewport = UiRect::new(0.0, 0.0, 1000.0, 700.0);
     let dock = UiRect::new(0.0, 300.0, 1000.0, 700.0);
+    let editor_point = Point::new(80.0, dock.top - 24.0);
     let (_, snapshot, history) = drawer_fixture();
     let exposed = Arc::new(std::sync::Mutex::new(None));
     let output = exposed.clone();
@@ -423,7 +425,7 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
         *output.lock().unwrap() = Some((state.clone(), tabs.clone(), store.clone()));
         let focus = cx.focus_handle(UiId::new("bottom-test-terminal"));
         let editor_focus = cx.focus_handle(UiId::new("bottom-test-editor"));
-        let mut root = Element::new(move |cx| {
+        let editor = Element::new(move |cx| {
             UiElement::panel(
                 UiId::new("bottom-test-editor"),
                 UiRect::new(0.0, 0.0, 1000.0, 300.0),
@@ -431,7 +433,9 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
             )
             .children(cx.children)
         })
-        .event_policy(EventPolicy::INTERACTIVE);
+        .event_policy(EventPolicy::INTERACTIVE)
+        .cursor(CursorIcon::Text);
+        let mut root = lgui::prelude::group(viewport).child(editor);
         let app = state.get();
         if !app.default_terminal_open() {
             return root;
@@ -485,11 +489,15 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
     handle.test_parser().process(b"preserved output\r\n");
     let terminal_button = session
         .tree()
-        .node(&UiId::new("bottom-panel-terminal"))
+        .hit_for_id(&UiId::new("bottom-panel-terminal"))
         .unwrap()
-        .layout_rect;
+        .rect;
     let commits_button = named(&session, "Commits").unwrap();
     assert!(named(&session, "New terminal").is_some());
+    assert_eq!(
+        session.tree().cursor_at(editor_point),
+        Some(CursorIcon::Text)
+    );
     save_drawer_preview(&session, &context, viewport, "bottom-panel-terminal");
     click(&mut session, &view, viewport, center(commits_button));
     assert_eq!(state.get().terminal.ui.panel_tab, PanelTab::Commits);
@@ -498,10 +506,14 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
     assert_eq!(
         session
             .tree()
-            .node(&UiId::new("bottom-panel-terminal"))
+            .hit_for_id(&UiId::new("bottom-panel-terminal"))
             .unwrap()
-            .layout_rect,
+            .rect,
         terminal_button
+    );
+    assert_eq!(
+        session.tree().cursor_at(editor_point),
+        Some(CursorIcon::Text)
     );
     assert_eq!(named(&session, "Commits"), Some(commits_button));
     for button in [terminal_button, commits_button] {
@@ -558,6 +570,16 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
     crate::app::terminal::select_panel(&state, &tabs, PanelTab::Commits);
     session.render_view(&view, viewport, UiScale::ONE);
     assert!(tabs.get().is_empty());
+    assert_eq!(
+        session.tree().cursor_at(editor_point),
+        Some(CursorIcon::Text)
+    );
+    assert_eq!(
+        session
+            .tree()
+            .cursor_at(Point::new(editor_point.x, dock.top - 2.0)),
+        Some(CursorIcon::ResizeVertical)
+    );
     assert!(
         text_nodes(&session)
             .iter()
@@ -566,9 +588,9 @@ fn bottom_categories_host_history_and_preserve_terminal_sessions() {
     let terminal = center(
         session
             .tree()
-            .node(&UiId::new("bottom-panel-terminal"))
+            .hit_for_id(&UiId::new("bottom-panel-terminal"))
             .unwrap()
-            .layout_rect,
+            .rect,
     );
     click(&mut session, &view, viewport, terminal);
     assert_eq!(tabs.get().tabs().len(), 1);

@@ -10,8 +10,8 @@ use crate::ui::terminal::{
     view,
 };
 use lgui::ApplicationHandle;
-use lgui::core::{UiFocusHandle, UiId};
-use lgui::prelude::{Element, UiRect};
+use lgui::core::{UiElement, UiFocusHandle, UiId};
+use lgui::prelude::{Element, UiRect, component};
 use std::sync::Arc;
 
 fn session_frame(tab: crate::app::terminal_binding::TerminalTab) -> SessionFrame {
@@ -464,46 +464,61 @@ pub(crate) fn render_commits(
     max_height: f32,
     query_focus: UiFocusHandle,
 ) -> Element {
-    let DockHost {
-        terminal_tabs,
-        editor_focus,
-        terminal_focus,
-        application,
-    } = host;
-    let body = UiRect::new(
-        rect.left,
-        rect.top + crate::ui::theme::TABS_H,
-        rect.right,
-        rect.bottom,
-    );
-    let git_binding = super::git_view::binding(&state, &git_store);
-    let git_snapshot: crate::ui::git::commands::Snapshot = git_store.into();
-    let content = crate::ui::git::workbench::render_content(
-        body,
-        git_binding.clone(),
-        git_snapshot.clone(),
-        editor_focus.clone(),
-    );
-    let (binding, _, _) = binding(&state, &terminal_tabs, &application);
-    let header = view::commits_header(
-        rect,
-        binding.clone(),
-        terminal_focus,
-        editor_focus,
-        region.is_some(),
-        |free| {
-            crate::ui::git::workbench::history_toolbar(free, git_binding, git_snapshot, query_focus)
-        },
-    );
-    let root = lgui::prelude::group(rect)
-        .key("bottom-commits-panel")
-        .child(content)
-        .child(header);
-    if region.is_some() {
-        root
-    } else {
-        view::resize_panel(root, rect, binding, max_height)
-    }
+    let local = UiRect::new(0.0, 0.0, rect.width(), rect.height());
+    Element::new(move |cx| {
+        // Keep the resize handle's overhang without covering the editor with the
+        // local-space wrapper's wider hit rectangle.
+        UiElement::local_space(cx.id, rect)
+            .hit_rect(rect)
+            .children(cx.children)
+    })
+    .child(component(local, move |_, &rect| {
+        let DockHost {
+            terminal_tabs,
+            editor_focus,
+            terminal_focus,
+            application,
+        } = host;
+        let body = UiRect::new(
+            rect.left,
+            rect.top + crate::ui::theme::TABS_H,
+            rect.right,
+            rect.bottom,
+        );
+        let git_binding = super::git_view::binding(&state, &git_store);
+        let git_snapshot: crate::ui::git::commands::Snapshot = git_store.into();
+        let content = crate::ui::git::workbench::render_content(
+            body,
+            git_binding.clone(),
+            git_snapshot.clone(),
+            editor_focus.clone(),
+        );
+        let (binding, _, _) = binding(&state, &terminal_tabs, &application);
+        let header = view::commits_header(
+            rect,
+            binding.clone(),
+            terminal_focus,
+            editor_focus,
+            region.is_some(),
+            |free| {
+                crate::ui::git::workbench::history_toolbar(
+                    free,
+                    git_binding,
+                    git_snapshot,
+                    query_focus,
+                )
+            },
+        );
+        let root = lgui::prelude::group(rect)
+            .key("bottom-commits-panel")
+            .child(content)
+            .child(header);
+        if region.is_some() {
+            root
+        } else {
+            view::resize_panel(root, rect, binding, max_height)
+        }
+    }))
 }
 pub(crate) fn menu(
     viewport: UiRect,
