@@ -6,6 +6,7 @@
 use lgui::core::{CursorIcon, EventPolicy, UiEventContext, WheelUnit, clip};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
+use crate::features::localization::tr;
 use crate::features::update::About;
 use crate::ui::components::divider;
 use crate::ui::fonts::{self, FontSettings};
@@ -98,7 +99,7 @@ const SECTIONS: [(&str, &[Setting]); 6] = [
 
 impl Setting {
     fn label(self) -> &'static str {
-        match self {
+        tr(match self {
             Self::UiScale => "Interface scale",
             Self::EditorFontFamily | Self::TerminalFontFamily => "Font family",
             Self::EditorFontSize | Self::TerminalFontSize => "Font size",
@@ -118,11 +119,11 @@ impl Setting {
             Self::VimMode => "Vim mode",
             Self::VimSystemClipboard => "Vim: use the system clipboard",
             Self::CheckForUpdates => "Check for updates",
-        }
+        })
     }
 
     fn description(self) -> &'static str {
-        match self {
+        tr(match self {
             Self::UiScale => "Scale the entire app, including tabs, panels and menus.",
             Self::EditorFontFamily => {
                 "Font for code, diffs and change previews. Tried in order, top to bottom."
@@ -158,7 +159,7 @@ impl Setting {
             Self::CheckForUpdates => {
                 "Look for a new release at startup and daily, and offer it in the title bar."
             }
-        }
+        })
     }
 
     /// Current value of an on/off setting; `None` for choice settings.
@@ -346,7 +347,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
         });
 
     let mut content = group(rect);
-    let title_w = measure("Settings", 18.0, 700);
+    let title_w = measure(tr("Settings"), 18.0, 700);
     content = content.child(text(
         UiRect::new(
             page_left,
@@ -354,7 +355,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
             page_left + title_w + TEXT_MARGIN,
             top + 26.0,
         ),
-        "Settings",
+        tr("Settings"),
         theme::mono_bold(theme::c().text_bright, 18.0),
     ));
     content = content.child(settings_file_link(
@@ -363,14 +364,20 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     ));
     content = content.child(text(
         UiRect::new(page_left, top + 28.0, page_right, top + 48.0),
-        "Changes apply immediately and are saved to settings.json.",
+        tr("Changes apply immediately and are saved to settings.json."),
         theme::sans(theme::c().text_dim, theme::UI_SIZE),
     ));
     top += HEADER_H;
 
     let mut font_rows = Vec::new();
     for (title, settings) in SECTIONS {
-        content = content.child(section_title(rect, page_left, page_right, top, title));
+        content = content.child(section_title(
+            rect,
+            page_left,
+            page_right,
+            top,
+            tr(title),
+        ));
         top += SECTION_TITLE_H;
         for &setting in settings {
             let row = UiRect::new(page_left, top, page_right, top + setting.height(&app));
@@ -383,7 +390,13 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
         top += SECTION_GAP;
     }
 
-    content = content.child(section_title(rect, page_left, page_right, top, "KEYBOARD"));
+    content = content.child(section_title(
+        rect,
+        page_left,
+        page_right,
+        top,
+        tr("KEYBOARD"),
+    ));
     top += SECTION_TITLE_H;
     content = content.child(keymap_link_row(
         UiRect::new(page_left, top, page_right, top + ROW_H),
@@ -391,7 +404,13 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     ));
     top += ROW_H + SECTION_GAP;
 
-    content = content.child(section_title(rect, page_left, page_right, top, "ABOUT"));
+    content = content.child(section_title(
+        rect,
+        page_left,
+        page_right,
+        top,
+        tr("ABOUT"),
+    ));
     top += SECTION_TITLE_H;
     content = content.child(version_row(
         UiRect::new(page_left, top, page_right, top + ROW_H),
@@ -440,7 +459,7 @@ fn section_title(
 
 /// "Edit in settings.json", right-aligned on the title row.
 fn settings_file_link(row: UiRect, state: Binding) -> Element {
-    let label = "Edit in settings.json";
+    let label = tr("Edit in settings.json");
     let width = measure(label, theme::UI_SIZE, 400) + TEXT_MARGIN;
     let link = UiRect::new(
         (row.right - width).max(row.left),
@@ -462,7 +481,7 @@ fn settings_file_link(row: UiRect, state: Binding) -> Element {
 
 /// Key bindings live on their own Keymap page; Settings links to it.
 fn keymap_link_row(row: UiRect, state: Binding) -> Element {
-    let link = "Open Keymap";
+    let link = tr("Open Keymap");
     let link_w = measure(link, theme::UI_SIZE, 400) + TEXT_MARGIN;
     let text_right = (row.right - link_w - CONTROL_GAP).max(row.left);
     let mut link_style = theme::sans(theme::c().accent, theme::UI_SIZE);
@@ -474,12 +493,12 @@ fn keymap_link_row(row: UiRect, state: Binding) -> Element {
         .on_click(move || state.run(Command::OpenKeymap))
         .child(text(
             UiRect::new(row.left, row.top + 11.0, text_right, row.top + 29.0),
-            "Keyboard shortcuts",
+            tr("Keyboard shortcuts"),
             theme::sans(theme::c().text, theme::UI_SIZE),
         ))
         .child(text(
             UiRect::new(row.left, row.top + 30.0, text_right, row.top + 48.0),
-            "View every action and its key binding, and customize them in keymap.json.",
+            tr("View every action and its key binding, and customize them in keymap.json."),
             theme::sans(theme::c().text_dim, theme::SMALL + 1.0),
         ))
         .child(text(
@@ -506,7 +525,7 @@ fn version_row(row: UiRect, about: About, state: Binding) -> Element {
     let mut element = panel(row, VisualStyle::default())
         .child(text(
             UiRect::new(row.left, row.top + 11.0, text_right, row.top + 29.0),
-            "Version",
+            tr("Version"),
             theme::sans(theme::c().text, theme::UI_SIZE),
         ))
         .child(text(
@@ -623,7 +642,7 @@ fn setting_row(row: UiRect, setting: Setting, app: &Frame, state: Binding) -> El
 fn scale_picker(rect: UiRect, percent: Option<u16>, state: Binding) -> Element {
     use crate::features::settings::scale;
     let percent = scale::clamped(percent);
-    let value = percent.map_or_else(|| "Auto".to_owned(), |value| format!("{value}%"));
+    let value = percent.map_or_else(|| tr("Auto").to_owned(), |value| format!("{value}%"));
     let stepper = UiRect::new(rect.left, rect.top, rect.left + STEPPER_W, rect.bottom);
     let mut value_style = theme::mono(theme::c().text, theme::UI_SIZE);
     value_style.align = TextAlign::Center;
@@ -689,7 +708,7 @@ fn scale_picker(rect: UiRect, percent: Option<u16>, state: Binding) -> Element {
     style.align = TextAlign::Center;
     let mut reset = panel(reset, VisualStyle::default())
         .key("settings-ui-scale-reset")
-        .child(text(reset, "Reset", style));
+        .child(text(reset, tr("Reset"), style));
     if percent.is_some() {
         reset = reset
             .event_policy(EventPolicy::INTERACTIVE)

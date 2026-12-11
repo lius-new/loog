@@ -15,6 +15,7 @@ use lgui::prelude::{
     Element, ShadowStyle, TextAlign, UiRect, VisualStyle, component, group, panel, text,
 };
 
+use crate::features::localization::{tr, tr_with};
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
@@ -47,7 +48,9 @@ const POPOVER_GAP: f32 = 4.0;
 // The window schedules a frame for hover animations, including on PointerLeave.
 const HOVER_FRAME: AnimationBinding =
     AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0).duration(1.0, 1.0);
-const FOLLOW_LABEL: &str = "Same as editor font";
+fn follow_label() -> &'static str {
+    tr("Same as editor font")
+}
 const SAMPLE: &str = "Aa 0O 1l {}";
 
 /// The stack a row shows and whether it can be edited. The terminal shows
@@ -188,13 +191,13 @@ pub fn render(row: UiRect, target: FontTarget, app: &Frame, state: Binding) -> E
     root = root
         .child(text(
             UiRect::new(row.left, row.top + 11.0, text_right, row.top + 29.0),
-            "Font family",
+            tr("Font family"),
             theme::sans(theme::c().text, theme::UI_SIZE),
         ))
         .child(text(
             UiRect::new(row.left, row.top + 30.0, text_right, row.top + 48.0),
             ellipsize(
-                "Tried in order, top to bottom. The first installed font draws each character.",
+                tr("Tried in order, top to bottom. The first installed font draws each character."),
                 (text_right - row.left).max(0.0),
                 theme::SMALL + 1.0,
                 400,
@@ -237,7 +240,7 @@ fn header_controls(
 
     // Header controls, right to left: the terminal's follow switch, then Reset.
     if target == FontTarget::Terminal {
-        let label_w = measure(FOLLOW_LABEL, theme::UI_SIZE, 400) + TEXT_MARGIN;
+        let label_w = measure(follow_label(), theme::UI_SIZE, 400) + TEXT_MARGIN;
         let area = UiRect::new(
             right - SWITCH_W - 8.0 - label_w,
             row.top + 8.0,
@@ -261,7 +264,7 @@ fn header_controls(
                         right - SWITCH_W - 8.0,
                         row.top + 29.0,
                     ),
-                    FOLLOW_LABEL,
+                    follow_label(),
                     label_style,
                 ))
                 .child(switch(
@@ -277,7 +280,7 @@ fn header_controls(
         right = area.left - 16.0;
     }
     if view.editable && !view.stack.is_empty() {
-        let width = measure("Reset", theme::UI_SIZE, 400) + TEXT_MARGIN;
+        let width = measure(tr("Reset"), theme::UI_SIZE, 400) + TEXT_MARGIN;
         let link = UiRect::new(right - width, row.top + 11.0, right, row.top + 29.0);
         let reset = state.clone();
         let mut style = theme::sans(theme::c().accent, theme::UI_SIZE);
@@ -288,7 +291,7 @@ fn header_controls(
                 .event_policy(EventPolicy::INTERACTIVE)
                 .cursor(CursorIcon::Pointer)
                 .on_click(move || reset.run(Command::FontReset(target)))
-                .child(text(link, "Reset", style)),
+                .child(text(link, tr("Reset"), style)),
         );
         right = link.left - 16.0;
     }
@@ -316,7 +319,7 @@ fn font_list(
     if view.stack.is_empty() {
         list = list.child(text(
             UiRect::new(left + 12.0, top, inner_right - 12.0, top + ROW),
-            "No custom fonts. The built-in fonts below are used.",
+            tr("No custom fonts. The built-in fonts below are used."),
             theme::sans(theme::c().text_dim, theme::UI_SIZE),
         ));
         top += ROW;
@@ -418,11 +421,11 @@ fn family_row(
     } = family;
     let (tag, tag_color) = match status {
         Status::Primary => (
-            "Primary",
+            tr("Primary"),
             mix(theme::c().accent, theme::c().text_bright, 0.55),
         ),
-        Status::Fallback => ("Fallback", theme::c().text_muted),
-        Status::Missing => ("Not installed", theme::c().warning),
+        Status::Fallback => (tr("Fallback"), theme::c().text_muted),
+        Status::Missing => (tr("Not installed"), theme::c().warning),
     };
     let actions_w = if editable {
         BUTTON * 3.0 + BUTTON_GAP * 2.0 + 8.0
@@ -609,7 +612,7 @@ fn pill(
 /// a second set of fonts in use.
 fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
     let size = theme::SMALL + 1.0;
-    let label = "Built-in fallback";
+    let label = tr("Built-in fallback");
     let lock = UiRect::new(
         row.left + 12.0,
         row.top + 9.0,
@@ -667,9 +670,9 @@ fn tail(row: UiRect, target: FontTarget, custom: bool) -> Element {
     element.child(text(
         UiRect::new(label_left, row.top + 25.0, row.right - 12.0, row.top + 41.0),
         if custom {
-            "Only used for characters the fonts above do not have."
+            tr("Only used for characters the fonts above do not have.")
         } else {
-            "Always last, so text never loses a monospace font."
+            tr("Always last, so text never loses a monospace font.")
         },
         theme::sans(theme::c().text_faint, size),
     ))
@@ -748,8 +751,8 @@ fn picker_search(
                         focus,
                         InputBinding::new_access(input_state.ui.clone(), read, write),
                         AccessInputOptions {
-                            label: "Search installed fonts",
-                            placeholder: "Search installed fonts",
+                            label: tr("Search installed fonts"),
+                            placeholder: tr("Search installed fonts"),
                             style: InputStyle {
                                 text: theme::mono(theme::c().text, theme::UI_SIZE),
                                 placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
@@ -818,8 +821,9 @@ fn picker_results(
             Some(typed) => {
                 let pick = state.clone();
                 let family = typed.clone();
-                let label = format!(
-                    "Add \u{201c}{typed}\u{201d} anyway \u{2014} it is not installed on this computer"
+                let label = tr_with(
+                    "Add \u{201c}{typed}\u{201d} anyway \u{2014} it is not installed on this computer",
+                    &[("typed", typed)],
                 );
                 root = root.child(
                     hover_row(rect)
@@ -836,7 +840,7 @@ fn picker_results(
             None => {
                 root = root.child(text(
                     UiRect::new(rect.left + 12.0, rect.top, rect.right - 12.0, rect.bottom),
-                    "No more installed fonts to add.",
+                    tr("No more installed fonts to add."),
                     theme::sans(theme::c().text_dim, theme::UI_SIZE),
                 ));
             }
@@ -871,12 +875,15 @@ fn picker_footer(
         area.bottom,
     );
     let count = if choices.filtered {
-        format!("{} matches", choices.total)
+        tr_with("{count} matches", &[("count", &choices.total.to_string())])
     } else {
-        format!("{} installed fonts", choices.total)
+        tr_with(
+            "{count} installed fonts",
+            &[("count", &choices.total.to_string())],
+        )
     };
     let count_rect = UiRect::new(foot.left + 12.0, foot.top, foot.left + 200.0, foot.bottom);
-    let cancel_w = measure("Cancel", theme::SMALL + 1.0, 400) + TEXT_MARGIN;
+    let cancel_w = measure(tr("Cancel"), theme::SMALL + 1.0, 400) + TEXT_MARGIN;
     let cancel_rect = UiRect::new(
         foot.right - 12.0 - cancel_w,
         foot.top,
@@ -901,7 +908,7 @@ fn picker_footer(
             .event_policy(EventPolicy::INTERACTIVE)
             .cursor(CursorIcon::Pointer)
             .on_click(move || cancel.run(Command::FontPicker(target)))
-            .child(text(cancel_rect, "Cancel", cancel_style)),
+            .child(text(cancel_rect, tr("Cancel"), cancel_style)),
     )
 }
 
@@ -977,22 +984,25 @@ fn status_line(rect: UiRect, stack: &[String]) -> Element {
     let missing = stack.len() - installed.len();
     let (message, color) = if installed.is_empty() {
         (
-            "None of these fonts is installed here. Text uses the built-in stack.".to_owned(),
+            tr("None of these fonts is installed here. Text uses the built-in stack.").to_owned(),
             theme::c().warning,
         )
     } else if missing == 0 {
         (
-            format!(
-                "Drawing with {}, then the built-in fonts.",
-                installed.join(", then ")
+            tr_with(
+                "Drawing with {fonts}, then the built-in fonts.",
+                &[("fonts", &installed.join(", then "))],
             ),
             theme::c().text_dim,
         )
     } else {
         (
-            format!(
-                "Drawing with {}. {missing} not installed here and skipped.",
-                installed.join(", then ")
+            tr_with(
+                "Drawing with {fonts}. {missing} not installed here and skipped.",
+                &[
+                    ("fonts", &installed.join(", then ")),
+                    ("missing", &missing.to_string()),
+                ],
             ),
             theme::c().warning,
         )

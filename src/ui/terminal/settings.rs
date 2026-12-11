@@ -1,5 +1,6 @@
 //! Terminal choices and editable user profiles on the Settings page.
 
+use crate::features::localization::{tr, tr_with};
 use crate::features::terminal::ShellKind;
 use crate::features::terminal::profiles::format_arguments;
 use crate::ui::components::divider;
@@ -21,7 +22,9 @@ const ROW: f32 = 48.0;
 const RADIO: f32 = 14.0;
 const BUTTON_H: f32 = 28.0;
 const BUTTON_PAD_X: f32 = 12.0;
-const ADD_LABEL: &str = "Add terminal";
+fn add_label() -> &'static str {
+    tr("Add terminal")
+}
 const LABEL_W: f32 = 96.0;
 const FORM_TITLE_H: f32 = 44.0;
 const FIELD_H: f32 = 30.0;
@@ -49,7 +52,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     let app = &frame;
     let ui_snapshot = state.ui.get();
     let ui = &ui_snapshot;
-    let add_w = measure(ADD_LABEL, theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
+    let add_w = measure(add_label(),theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
     let add_rect = UiRect::new(
         (rect.right - add_w).max(rect.left),
         rect.top + 14.0,
@@ -60,17 +63,20 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     let add = state.clone();
     let description = match app.project_shell.clone() {
         Some((folder, shell)) => ellipsize(
-            &format!("This is your default. {folder} uses {shell} from its .loog/settings.json."),
+            &tr_with(
+                "This is your default. {folder} uses {shell} from its .loog/settings.json.",
+                &[("folder", &folder), ("shell", &shell)],
+            ),
             (text_right - rect.left).max(0.0),
             theme::SMALL + 1.0,
             400,
         ),
-        None => "Used when a new terminal opens without picking a shell.".to_owned(),
+        None => tr("Used when a new terminal opens without picking a shell.").to_owned(),
     };
     let root = group(rect)
         .child(text(
             UiRect::new(rect.left, rect.top + 11.0, text_right, rect.top + 29.0),
-            "Default shell",
+            tr("Default shell"),
             theme::sans(theme::c().text, theme::UI_SIZE),
         ))
         .child(text(
@@ -78,7 +84,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
             description,
             theme::sans(theme::c().text_dim, theme::SMALL + 1.0),
         ))
-        .child(button(add_rect, ADD_LABEL, "shell-add", false, move || {
+        .child(button(add_rect, add_label(),"shell-add", false, move || {
             add.run(Command::Edit(None))
         }));
 
@@ -125,7 +131,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     if app.shell_options.is_empty() {
         list = list.child(text(
             UiRect::new(inner_left + 16.0, top, inner_right - 16.0, top + ROW),
-            "No shell was found. Add a terminal to get started.",
+            tr("No shell was found. Add a terminal to get started."),
             theme::sans(theme::c().text_dim, theme::UI_SIZE),
         ));
         first = false;
@@ -148,16 +154,16 @@ fn shell_status_tag(
     let active = option.kind == app.default_shell;
     if !available && active && app.effective_shell != option.kind {
         Some((
-            format!(
-                "Unavailable · using {}",
-                app.shell_name(app.effective_shell)
+            tr_with(
+                "Unavailable · using {shell}",
+                &[("shell", &app.shell_name(app.effective_shell))],
             ),
             theme::c().warning,
         ))
     } else if !available {
-        Some(("Unavailable".to_owned(), theme::c().warning))
+        Some((tr("Unavailable").to_owned(), theme::c().warning))
     } else if active {
-        Some(("Default".to_owned(), theme::c().accent))
+        Some((tr("Default").to_owned(), theme::c().accent))
     } else {
         None
     }
@@ -169,7 +175,7 @@ fn shell_detail(option: &crate::features::terminal::profiles::ShellOption) -> St
         .program
         .as_ref()
         .map(|p| crate::ui::display_path(p))
-        .unwrap_or_else(|| "Edit the executable path to use this terminal.".into());
+        .unwrap_or_else(|| tr("Edit the executable path to use this terminal.").into());
     if !option.args.is_empty() {
         detail = format!("{detail}  {}", format_arguments(&option.args));
     }
@@ -275,14 +281,14 @@ fn custom_actions(mut item: Element, row: UiRect, id: u64, state: Binding) -> El
     item = item
         .child(button(
             UiRect::new(row.right - 136.0, top, row.right - 80.0, top + BUTTON_H),
-            "Edit",
+            tr("Edit"),
             &format!("shell-edit-{id}"),
             false,
             move || edit_state.run(Command::Edit(Some(id))),
         ))
         .child(button(
             UiRect::new(row.right - 74.0, top, row.right - 12.0, top + BUTTON_H),
-            "Remove",
+            tr("Remove"),
             &format!("shell-delete-{id}"),
             false,
             move || state.run(Command::Remove(id)),
@@ -413,28 +419,28 @@ fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element 
             rect.top + 30.0,
         ),
         if editor.id.is_some() {
-            "Edit terminal"
+            tr("Edit terminal")
         } else {
-            "New terminal"
+            tr("New terminal")
         },
         theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE),
     ));
     let fields: [(&str, &'static str, Read, Write); 3] = [
         (
-            "Name",
-            "My shell",
+            tr("Name"),
+            tr("My shell"),
             |app| &app.shell_editor.as_ref().unwrap().name,
             |app| &mut app.shell_editor.as_mut().unwrap().name,
         ),
         (
-            "Executable",
-            "Path or command name, e.g. nu",
+            tr("Executable"),
+            tr("Path or command name, e.g. nu"),
             |app| &app.shell_editor.as_ref().unwrap().program,
             |app| &mut app.shell_editor.as_mut().unwrap().program,
         ),
         (
-            "Arguments",
-            "Optional, e.g. --login \"-c some command\"",
+            tr("Arguments"),
+            tr("Optional, e.g. --login \"-c some command\""),
             |app| &app.shell_editor.as_ref().unwrap().args,
             |app| &mut app.shell_editor.as_mut().unwrap().args,
         ),
@@ -492,12 +498,12 @@ fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element 
     let save = state.clone();
     root.child(button(
         cancel_rect,
-        "Cancel",
+        tr("Cancel"),
         "shell-cancel",
         false,
         move || state.run(Command::Close),
     ))
-    .child(button(save_rect, "Save", "shell-save", true, move || {
+    .child(button(save_rect, tr("Save"), "shell-save", true, move || {
         save.run(Command::Save)
     }))
 }
