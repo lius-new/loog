@@ -262,13 +262,10 @@ pub(super) fn heading_buttons(
             },
             false,
         )
-        .semantics(
-            Semantics::new(SemanticRole::Button)
-                .name(tr_with(
-                    "Open Changes for {path}",
-                    &[("path", &document.path.display().to_string())],
-                )),
-        )
+        .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+            "Open Changes for {path}",
+            &[("path", &document.path.display().to_string())],
+        )))
         .on_click(move |cx: &mut lgui::core::UiEventContext| {
             cx.stop_propagation();
             match &revision {
@@ -295,20 +292,18 @@ pub(super) fn heading_buttons(
             if compact { tr("File") } else { tr("Open File") },
             false,
         )
-        .semantics(
-            Semantics::new(SemanticRole::Button).name(tr_with(
-                "Open File {path}",
-                &[("path", &document.path.display().to_string())],
-            )),
-        )
-            .on_click(move |cx: &mut lgui::core::UiEventContext| {
-                cx.stop_propagation();
-                if file_commands.dispatch(GitCommand::OpenFile {
-                    path: file_path.clone(),
-                }) {
-                    file_focus.focus();
-                }
-            }),
+        .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+            "Open File {path}",
+            &[("path", &document.path.display().to_string())],
+        )))
+        .on_click(move |cx: &mut lgui::core::UiEventContext| {
+            cx.stop_propagation();
+            if file_commands.dispatch(GitCommand::OpenFile {
+                path: file_path.clone(),
+            }) {
+                file_focus.focus();
+            }
+        }),
     );
     file_header
 }

@@ -168,21 +168,27 @@ pub(super) fn layout_switch(
     let split_rect = take_button_rect(right, button_top, if compact { 28.0 } else { 42.0 });
     let split_state = state.clone();
     bar = bar.child(
-        toolbar_button(split_rect, if compact { tr("S") } else { tr("Split") }, split).on_click(
-            move || {
-                split_state.run(Command::Layout(pane, true));
-            },
-        ),
+        toolbar_button(
+            split_rect,
+            if compact { tr("S") } else { tr("Split") },
+            split,
+        )
+        .on_click(move || {
+            split_state.run(Command::Layout(pane, true));
+        }),
     );
 
     let inline_rect = take_button_rect(right, button_top, if compact { 28.0 } else { 46.0 });
     let inline_state = state.clone();
     bar = bar.child(
-        toolbar_button(inline_rect, if compact { tr("I") } else { tr("Inline") }, !split).on_click(
-            move || {
-                inline_state.run(Command::Layout(pane, false));
-            },
-        ),
+        toolbar_button(
+            inline_rect,
+            if compact { tr("I") } else { tr("Inline") },
+            !split,
+        )
+        .on_click(move || {
+            inline_state.run(Command::Layout(pane, false));
+        }),
     );
 
     bar
@@ -245,13 +251,16 @@ pub(super) fn toolbar(
         let open_rect = take_button_rect(&mut right, button_top, if compact { 42.0 } else { 68.0 });
         let open_state = state.clone();
         bar = bar.child(
-            toolbar_button(open_rect, if compact { tr("Open") } else { tr("Open File") }, false).on_click(
-                move || {
-                    if open_state.run(Command::OpenResource(absolute_path.clone())) {
-                        editor_focus.focus();
-                    }
-                },
-            ),
+            toolbar_button(
+                open_rect,
+                if compact { tr("Open") } else { tr("Open File") },
+                false,
+            )
+            .on_click(move || {
+                if open_state.run(Command::OpenResource(absolute_path.clone())) {
+                    editor_focus.focus();
+                }
+            }),
         );
     }
 

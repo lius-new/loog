@@ -1,8 +1,8 @@
 //! Data and operation adapters for the single Explorer tree. No layout or UI nodes.
 use super::commands::{Command, Decoration, Frame, MenuAction};
 use super::state::ExplorerPanelState;
-use crate::features::localization::{tr, tr_with};
 use crate::features::explorer::{ExplorerContextTarget, ExplorerCreateKind, ExplorerTargetKind};
+use crate::features::localization::{tr, tr_with};
 use crate::features::resource_tree::{EditKind, Target};
 use lgui::core::PointerButton;
 use loog_workspace_api::{FileInfo, FileKind, ResourceRef};

@@ -8,8 +8,8 @@ use lgui::core::{CursorIcon, EventPolicy, UiFocusHandle, UiId, WheelUnit, clip};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
 use crate::features::keymap::action::{ACTIONS, Action};
-use crate::features::localization::{tr, tr_with};
 use crate::features::keymap::bindings::Keymap;
+use crate::features::localization::{tr, tr_with};
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::keymap_binding::{Binding, Command};
 use crate::ui::tabs::{TEXT_MARGIN, measure};

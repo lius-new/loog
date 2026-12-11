@@ -801,7 +801,8 @@ impl<'a> CardPlan<'a> {
                     })
                     .cursor(CursorIcon::Pointer)
                     .semantics(
-                        Semantics::new(SemanticRole::Button).name(tr("Open diagnostic documentation")),
+                        Semantics::new(SemanticRole::Button)
+                            .name(tr("Open diagnostic documentation")),
                     )
                     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                     .on_click(move |cx: &mut lgui::core::UiEventContext| {

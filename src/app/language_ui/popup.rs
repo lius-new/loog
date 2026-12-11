@@ -183,7 +183,8 @@ impl Popup {
         self.caret = Caret::at_end(&text);
         self.query = Some(text);
         self.local_filter = false;
-        self.empty = crate::features::localization::tr("Type the new name, then press Enter").to_owned();
+        self.empty =
+            crate::features::localization::tr("Type the new name, then press Enter").to_owned();
         self.refilter();
         self
     }

@@ -1,8 +1,8 @@
 //! Controls shared by the Git drawer's filter, file rows and commit composer.
 use crate::features::git::GitStoreSnapshot;
-use crate::features::localization::tr;
 use crate::features::git::commit_selection::CheckState;
 use crate::features::git::operation::{operation_text, primary_reason, title};
+use crate::features::localization::tr;
 use crate::ui::git::{
     commands::{Binding, Snapshot},
     panel as git_panel,

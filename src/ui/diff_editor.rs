@@ -316,10 +316,7 @@ fn empty_message(b: &Body<'_>, root: Element) -> Element {
     }
     let label = format!("{} — {source_label}", document.path_label());
     let message = if document.binary {
-        crate::features::localization::tr_with(
-            "Binary file changed: {label}",
-            &[("label", &label)],
-        )
+        crate::features::localization::tr_with("Binary file changed: {label}", &[("label", &label)])
     } else if document.target == DiffTarget::HeadToWorktree {
         // Only unmerged files are compared with HEAD. An empty diff means
         // the text is the current side's, not that nothing is left to do.
@@ -328,10 +325,7 @@ fn empty_message(b: &Body<'_>, root: Element) -> Element {
             &[("label", &label)],
         )
     } else {
-        crate::features::localization::tr_with(
-            "No textual changes: {label}",
-            &[("label", &label)],
-        )
+        crate::features::localization::tr_with("No textual changes: {label}", &[("label", &label)])
     };
     root.child(text(
         UiRect::new(

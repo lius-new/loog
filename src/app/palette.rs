@@ -668,17 +668,21 @@ fn language_entries(current: Option<&str>) -> Vec<Entry> {
         },
         target: Target::Language(None),
     }];
-    entries.extend(localization::available().into_iter().map(|(tag, label)| Entry {
-        id: format!("language:{tag}"),
-        description: if chosen(&tag) {
-            current_note.clone()
-        } else {
-            tag.clone()
-        },
-        title: label,
-        category: tr("Language").to_owned(),
-        target: Target::Language(Some(tag)),
-    }));
+    entries.extend(
+        localization::available()
+            .into_iter()
+            .map(|(tag, label)| Entry {
+                id: format!("language:{tag}"),
+                description: if chosen(&tag) {
+                    current_note.clone()
+                } else {
+                    tag.clone()
+                },
+                title: label,
+                category: tr("Language").to_owned(),
+                target: Target::Language(Some(tag)),
+            }),
+    );
     entries
 }
 

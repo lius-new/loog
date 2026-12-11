@@ -60,7 +60,10 @@ struct Layout {
 
 /// `one` and `many` are catalog keys with a `{count}` placeholder.
 fn plural(count: usize, one: &'static str, many: &'static str) -> String {
-    tr_with(if count == 1 { one } else { many }, &[("count", &count.to_string())])
+    tr_with(
+        if count == 1 { one } else { many },
+        &[("count", &count.to_string())],
+    )
 }
 
 /// All summary text is retained; its compact viewport scrolls independently.
@@ -92,7 +95,10 @@ fn layout(rect: UiRect, subject: Subject<'_>, details: Details<'_>) -> Layout {
                 meta.extend(wrapped(details.date.clone(), c.text_muted));
             }
             if details.files_changed > 0 {
-                let mut stats = vec![(plural(details.files_changed, "{count} file", "{count} files"), c.text_soft)];
+                let mut stats = vec![(
+                    plural(details.files_changed, "{count} file", "{count} files"),
+                    c.text_soft,
+                )];
                 if details.insertions > 0 {
                     stats.push((format!("  +{}", details.insertions), c.git.added_text));
                 }
@@ -120,7 +126,10 @@ fn layout(rect: UiRect, subject: Subject<'_>, details: Details<'_>) -> Layout {
                 .map(|oid| oid.chars().take(7).collect::<String>())
                 .collect::<Vec<_>>()
                 .join(" ");
-            meta.extend(wrapped(tr_with("parent {parents}", &[("parents", &parents)]), c.text_dim));
+            meta.extend(wrapped(
+                tr_with("parent {parents}", &[("parents", &parents)]),
+                c.text_dim,
+            ));
         }
     }
 

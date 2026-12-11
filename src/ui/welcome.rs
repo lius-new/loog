@@ -587,13 +587,10 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
                 .key(forget_key)
                 .event_policy(EventPolicy::INTERACTIVE)
                 .cursor(CursorIcon::Pointer)
-                .semantics(
-                    Semantics::new(SemanticRole::Button)
-                        .name(tr_with(
-                            "Remove {name} from recent folders",
-                            &[("name", &name_label)],
-                        )),
-                )
+                .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+                    "Remove {name} from recent folders",
+                    &[("name", &name_label)],
+                )))
                 // The press must not reach the row, which would open the folder.
                 .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())
                 .on_click(move |cx: &mut UiEventContext| {

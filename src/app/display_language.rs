@@ -33,10 +33,15 @@ pub fn offer_new(app: &mut AppState, context: &AppContext) {
         };
         // The wording is the application's own: the language's name comes from its package.
         app.notify_with(
-            Raise::new("app", tr("Display language"), Severity::Info, tr_with(
-                "{language} is available as a display language",
-                &[("language", &label)],
-            ))
+            Raise::new(
+                "app",
+                tr("Display language"),
+                Severity::Info,
+                tr_with(
+                    "{language} is available as a display language",
+                    &[("language", &label)],
+                ),
+            )
             .key(format!("display-language:{tag}"))
             .summary(tr("Switch the interface to this language now?")),
             vec![(tr("Switch").to_owned(), apply)],

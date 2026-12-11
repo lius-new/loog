@@ -193,15 +193,13 @@ impl ExtensionHost {
             env!("CARGO_PKG_VERSION"),
         );
         context.update(|app| match imported {
-            Err(error) => {
-                app.show_error(crate::features::localization::tr_with(
-                    "Could not import {path}: {error}",
-                    &[
-                        ("path", &archive.display().to_string()),
-                        ("error", &error.to_string()),
-                    ],
-                ))
-            }
+            Err(error) => app.show_error(crate::features::localization::tr_with(
+                "Could not import {path}: {error}",
+                &[
+                    ("path", &archive.display().to_string()),
+                    ("error", &error.to_string()),
+                ],
+            )),
             Ok(done) => {
                 let mut service = self.inner.service.lock().unwrap();
                 // A new version lives in a folder of its own, so the old one is

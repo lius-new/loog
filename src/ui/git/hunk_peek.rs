@@ -128,15 +128,13 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
 
     // Header: which change, then its actions.
     let title = match (hunk.map(|hunk| hunk.target), run_index) {
-        (Some(DiffTarget::HeadToIndex), Some(index)) => {
-            tr_with(
-                "Staged change {index} of {total}",
-                &[
-                    ("index", &(index + 1).to_string()),
-                    ("total", &runs.len().to_string()),
-                ],
-            )
-        }
+        (Some(DiffTarget::HeadToIndex), Some(index)) => tr_with(
+            "Staged change {index} of {total}",
+            &[
+                ("index", &(index + 1).to_string()),
+                ("total", &runs.len().to_string()),
+            ],
+        ),
         (Some(_), Some(index)) => tr_with(
             "Change {index} of {total}",
             &[

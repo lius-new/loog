@@ -9,8 +9,8 @@ use crate::app::notifications::{Handler, show_in_output};
 use crate::app::state::AppState;
 use crate::domain::notification_center::{Progress, Raise, Severity};
 use crate::features::git::clone_url::repository_directory_name;
-use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::features::git::error::{GitError, GitErrorKind, GitResult, redact};
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::features::output::{ChannelId, Level, source_error, source_log};
 use crate::infrastructure::git::command::{CancellationToken, OutputSink};
 use lgui::dialogs::{FileDialogOptions, system_file_dialogs};
@@ -148,16 +148,23 @@ fn start(state: &AppContext, url: String, target: PathBuf, name: String) -> Resu
 impl Job {
     /// The notification while the clone runs: a progress bar and `Cancel`.
     fn running(&self, app: &mut AppState, summary: &str, percent: Option<u8>) {
-        let raise = raise(Severity::Info, &self.key, tr_with("Cloning {name}", &[("name", &self.name)]),
+        let raise = raise(
+            Severity::Info,
+            &self.key,
+            tr_with("Cloning {name}", &[("name", &self.name)]),
         )
         .summary(tr_dynamic(summary))
-            .progress(percent.map_or(Progress::Indeterminate, Progress::Percent))
-            .action(show_in_output(&channel()));
+        .progress(percent.map_or(Progress::Indeterminate, Progress::Percent))
+        .action(show_in_output(&channel()));
         let token = self.token.clone();
         let cancel: Handler = Arc::new(move || token.cancel());
         let quiet = self.quiet.clone();
         let dismissed: Handler = Arc::new(move || quiet.store(true, Ordering::Release));
-        app.notify_owned(raise, vec![(tr("Cancel").to_owned(), cancel)], Some(dismissed));
+        app.notify_owned(
+            raise,
+            vec![(tr("Cancel").to_owned(), cancel)],
+            Some(dismissed),
+        );
     }
 
     /// Git's lines go to Output; its percentages move the progress bar.
@@ -212,7 +219,7 @@ impl Job {
                         &self.key,
                         tr_with("Cloned {name}", &[("name", name)]),
                     )
-                        .summary(self.target.display().to_string()),
+                    .summary(self.target.display().to_string()),
                     Vec::new(),
                 );
                 crate::app::explorer::load_folder(app, self.target.clone());

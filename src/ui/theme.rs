@@ -159,7 +159,7 @@ const AURA_DARK: Palette = Palette {
     active_line: Color(0x1a1d24),
     active_tab: Color(0x303030),
     selection: Color(0x273449),
-    accent: Color(0x818cf8), // electric indigo
+    accent: Color(0x818cf8),       // electric indigo
     accent_hover: Color(0xa5b4fc), // lighter, so dark `on_accent` text stays readable
     on_accent: Color(0x101223),
     scrollbar: Color(0x27272a),

@@ -106,7 +106,10 @@ mod tests {
         cache.finish(key("a.rs", 1), vec![line("1234")]);
         cache.finish(key("a.rs", 2), vec![line("5678"), line("5678")]);
         assert!(cache.lines(&key("a.rs", 1)).is_none());
-        assert_eq!(cache.lines(&key("a.rs", 2)).map(|lines| lines.len()), Some(2));
+        assert_eq!(
+            cache.lines(&key("a.rs", 2)).map(|lines| lines.len()),
+            Some(2)
+        );
     }
 
     #[test]
@@ -117,12 +120,20 @@ mod tests {
         }
         assert!(cache.lines(&key("0.rs", 1)).is_none());
         assert!(cache.lines(&key("1.rs", 1)).is_some());
-        assert!(cache.lines(&key(&format!("{CACHED_FILES}.rs"), 1)).is_some());
+        assert!(
+            cache
+                .lines(&key(&format!("{CACHED_FILES}.rs"), 1))
+                .is_some()
+        );
     }
 
     #[test]
     fn the_all_zero_commit_is_not_committed_yet() {
-        assert!(is_uncommitted(&line("0000000000000000000000000000000000000000")));
-        assert!(!is_uncommitted(&line("0000000000000000000000000000000000000a00")));
+        assert!(is_uncommitted(&line(
+            "0000000000000000000000000000000000000000"
+        )));
+        assert!(!is_uncommitted(&line(
+            "0000000000000000000000000000000000000a00"
+        )));
     }
 }

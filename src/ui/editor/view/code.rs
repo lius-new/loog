@@ -390,7 +390,8 @@ impl<'a> Row<'a> {
             return code;
         }
         let char_w = fonts::editor().char_w;
-        let edge = caret_x(self.layout.as_ref(), self.line.chars().count()).unwrap_or(self.line_left);
+        let edge =
+            caret_x(self.layout.as_ref(), self.line.chars().count()).unwrap_or(self.line_left);
         let left = edge + char_w * 4.0;
         let room = ((f.code_viewport.right - left) / char_w).floor();
         if room < 8.0 {
@@ -404,7 +405,12 @@ impl<'a> Row<'a> {
         };
         let width = shown.chars().count() as f32 * char_w;
         code = code.child(text(
-            UiRect::new(left, self.y, left + width + 4.0, self.y + fonts::editor().line_h),
+            UiRect::new(
+                left,
+                self.y,
+                left + width + 4.0,
+                self.y + fonts::editor().line_h,
+            ),
             shown,
             fonts::editor().style(theme::c().text_faint),
         ));

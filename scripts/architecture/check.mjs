@@ -134,7 +134,7 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/extensions/state.rs'&&root==='serde')return true;
   if(file==='src/infrastructure/extensions/retained.rs'&&root==='serde')return true;
   if(file.startsWith('src/infrastructure/extensions/'))return ['infrastructure','features','domain','loog_extension_api','loog_extension_host','std::fs','std::thread','std::process','std::os','ignore','globset','ureq','serde_json'].filter(x=>x!=='serde_json'||file.endsWith('ports.rs')).includes(root)||(file==='src/infrastructure/extensions/trust_store.rs'&&root==='std::process')||(file==='src/infrastructure/extensions/http.rs'&&root==='std::net');
-  if(file==='src/features/palette.rs'&&root==='serde_json')return true;
+  if(file==='src/features/palette.rs'&&(root==='serde_json'||root==='std::fs'))return true; // std::fs: only the ignored key-dump test
   if(file.startsWith('src/features/extensions/'))return ['features','domain','serde','serde_json'].includes(root);
   if(file.startsWith('src/features/update/'))return ['features','domain','serde','serde_json'].includes(root);
   if(file==='src/infrastructure/update.rs')return ['infrastructure','features','domain','base64','ureq','ring','serde','serde_json','windows_sys','std::fs','std::process','std::thread'].includes(root);

@@ -76,7 +76,9 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
                 card.right - 14.0,
                 top + HEADER - 4.0,
             ),
-            crate::features::localization::tr("Remember this choice when no project file is active."),
+            crate::features::localization::tr(
+                "Remember this choice when no project file is active.",
+            ),
             theme::mono(theme::c().text_muted, theme::SMALL),
         ));
     for (index, root) in roots.iter().enumerate().skip(scroll).take(visible) {

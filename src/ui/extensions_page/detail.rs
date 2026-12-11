@@ -7,8 +7,8 @@ use lgui::core::{
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel};
 
 use super::content::{self, Body};
-use crate::features::localization::{tr, tr_with};
 use super::widgets::{self, Ids, Kind, Tone, line};
+use crate::features::localization::{tr, tr_with};
 use crate::ui::extensions_binding::{Action, Binding, Command, DetailTab, Entry, RegistryStatus};
 use crate::ui::tabs::{ellipsize_sans, measure, measure_sans};
 use crate::ui::theme;

@@ -4,11 +4,11 @@
 //! The bar is marked as a native window drag region; interactive children
 //! (the buttons) are excluded automatically by hit testing.
 
+use crate::features::localization::{tr, tr_with};
 use lgui::core::{
     AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, IconStyle, PhysicalRect,
     SemanticRole, Semantics, UiElement, UiEventContext, UiId, UiScale,
 };
-use crate::features::localization::{tr, tr_with};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::update::{Indicator, Stage};

@@ -8,11 +8,11 @@
 //! With no active file there is no cursor position or language to report, so
 //! only the universal editor settings (indent mode, encoding) remain.
 
+use crate::features::localization::{tr, tr_with};
 use lgui::core::{
     Axis, CursorIcon, Dimension, DockSide, EdgeInsets, EventPolicy, FlexItem, FlexLayout, Justify,
     LayoutSpec, Overflow, Point, Position, SemanticRole, Semantics, SizeConstraints,
 };
-use crate::features::localization::{tr, tr_with};
 use lgui::prelude::{Element, TextStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::language_services_menu::State as ServiceState;

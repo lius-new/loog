@@ -479,6 +479,11 @@
       "migrated_in": "R6.3",
       "from": "git_commit_details"
     },
+    "blame": {
+      "owner": "features/git/model",
+      "migrated_in": "Inline blame",
+      "reason": "Cache of per-line blame for the files shown in editors"
+    },
     "open_diff_sequence": {
       "owner": "features/git/model",
       "migrated_in": "R6.3",
@@ -1120,6 +1125,10 @@
     "ui_scale": {
       "owner": "features/settings/model: Values DTO",
       "migrated_in": "R8.2"
+    },
+    "ui_language": {
+      "owner": "features/settings/model: Values DTO",
+      "migrated_in": "Display language"
     },
     "default_shell": {
       "owner": "features/settings/model: Values DTO",

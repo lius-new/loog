@@ -52,7 +52,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     let app = &frame;
     let ui_snapshot = state.ui.get();
     let ui = &ui_snapshot;
-    let add_w = measure(add_label(),theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
+    let add_w = measure(add_label(), theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
     let add_rect = UiRect::new(
         (rect.right - add_w).max(rect.left),
         rect.top + 14.0,
@@ -84,9 +84,13 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
             description,
             theme::sans(theme::c().text_dim, theme::SMALL + 1.0),
         ))
-        .child(button(add_rect, add_label(),"shell-add", false, move || {
-            add.run(Command::Edit(None))
-        }));
+        .child(button(
+            add_rect,
+            add_label(),
+            "shell-add",
+            false,
+            move || add.run(Command::Edit(None)),
+        ));
 
     let card = UiRect::new(
         rect.left,
@@ -503,7 +507,11 @@ fn editor_form(rect: UiRect, state: Binding, editor: &ProfileEditor) -> Element 
         false,
         move || state.run(Command::Close),
     ))
-    .child(button(save_rect, tr("Save"), "shell-save", true, move || {
-        save.run(Command::Save)
-    }))
+    .child(button(
+        save_rect,
+        tr("Save"),
+        "shell-save",
+        true,
+        move || save.run(Command::Save),
+    ))
 }

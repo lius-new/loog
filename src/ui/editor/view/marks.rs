@@ -77,10 +77,7 @@ pub(super) fn conflict_actions(
                 tr(label),
                 tr_with(
                     "{action} for the conflict at line {line}",
-                    &[
-                        ("action", tr(label)),
-                        ("line", &region.start.to_string()),
-                    ],
+                    &[("action", tr(label)), ("line", &region.start.to_string())],
                 ),
                 move || {
                     st.send(Event::ResolveConflict {

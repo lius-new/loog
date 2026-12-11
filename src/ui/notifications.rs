@@ -11,8 +11,8 @@ use lgui::core::{
 use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
 use super::tabs::{ellipsize_sans, measure_sans};
-use crate::features::localization::{tr, tr_with};
 use crate::domain::notification_center::Severity;
+use crate::features::localization::{tr, tr_with};
 use crate::ui::theme;
 
 /// Height of the attention line.

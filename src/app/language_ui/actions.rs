@@ -142,17 +142,16 @@ fn why_nothing(wanted: Wanted, failure: Option<&Failure>) -> String {
         Wanted::DocumentSymbols | Wanted::WorkspaceSymbols => "symbols",
     };
     match failure {
-        Some(Failure::Unsupported) => {
-            tr_with(
-                "No language server here can find the {what}",
-                &[("what", tr_dynamic(what).as_str())],
-            )
-        }
+        Some(Failure::Unsupported) => tr_with(
+            "No language server here can find the {what}",
+            &[("what", tr_dynamic(what).as_str())],
+        ),
         Some(Failure::Stale) => tr("The text changed; try again").to_owned(),
         Some(Failure::Busy) => tr("The language servers are busy").to_owned(),
-        Some(Failure::Failed(reason)) => {
-            tr_with("The language server failed: {reason}", &[("reason", reason)])
-        }
+        Some(Failure::Failed(reason)) => tr_with(
+            "The language server failed: {reason}",
+            &[("reason", reason)],
+        ),
         None => tr_with("No {what} found", &[("what", tr_dynamic(what).as_str())]),
     }
 }

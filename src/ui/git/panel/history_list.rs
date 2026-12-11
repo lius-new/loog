@@ -96,7 +96,9 @@ pub(crate) fn tag_row(
         },
     )
     .key(format!("git-tag-{}", tag.name))
-    .semantics(Semantics::new(SemanticRole::Label).name(tr_with("Tag: {name}", &[("name", &tag.name)])))
+    .semantics(
+        Semantics::new(SemanticRole::Label).name(tr_with("Tag: {name}", &[("name", &tag.name)])),
+    )
     .child(crate::ui::drawer::drawer_icon(
         UiId::owned(format!("git-tag-icon-{}", tag.name)),
         "git-ref-tag",

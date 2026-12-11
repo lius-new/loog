@@ -34,9 +34,9 @@ pub struct Locale {
 pub fn valid_tag(tag: &str) -> bool {
     (2..=35).contains(&tag.len())
         && tag.starts_with(|c: char| c.is_ascii_alphabetic())
-        && tag.split('-').all(|part| {
-            !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric())
-        })
+        && tag
+            .split('-')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// Read a catalog: a JSON object whose values are all text. An entry that translates
@@ -293,7 +293,11 @@ mod tests {
         assert_eq!(tr("Open"), "Open");
         let steady = revision();
         select(Some("not-offered"));
-        assert_eq!(revision(), steady, "choosing the same thing changes nothing");
+        assert_eq!(
+            revision(),
+            steady,
+            "choosing the same thing changes nothing"
+        );
         set_available(Vec::new());
         select(None);
     }
@@ -310,7 +314,11 @@ mod tests {
         set_available(vec![locale("xx-Old", &[])]);
         assert!(take_new().is_empty());
         set_available(vec![locale("xx-Old", &[]), locale("xx-New", &[])]);
-        assert_eq!(take_new().len(), 1, "a language that returns is announced again");
+        assert_eq!(
+            take_new().len(),
+            1,
+            "a language that returns is announced again"
+        );
         set_available(Vec::new());
         STATE.write().unwrap().announced = None;
     }

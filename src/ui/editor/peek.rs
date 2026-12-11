@@ -46,13 +46,11 @@ pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
             panel(button, VisualStyle::default())
                 .event_policy(policy)
                 .cursor(CursorIcon::Pointer)
-                .semantics(
-                    Semantics::new(SemanticRole::Button).name(if open {
-                        tr("Open preview target")
-                    } else {
-                        tr("Close preview")
-                    }),
-                )
+                .semantics(Semantics::new(SemanticRole::Button).name(if open {
+                    tr("Open preview target")
+                } else {
+                    tr("Close preview")
+                }))
                 .on_click({
                     let revision = view.revision;
                     move |cx: &mut UiEventContext| {

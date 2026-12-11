@@ -508,9 +508,13 @@ fn language_package_operations_take_effect_in_the_open_editor() {
 #[test]
 fn a_display_language_package_offers_its_catalog_and_rejects_a_broken_one() {
     use crate::features::localization;
-    let _turn = localization::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = localization::TEST_TURN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let mut service = service("sample-locale");
-    let id = service.load_package(&samples().join("loog-sample-locale")).unwrap();
+    let id = service
+        .load_package(&samples().join("loog-sample-locale"))
+        .unwrap();
     let loaded = service.package(&id).unwrap();
     assert_eq!(loaded.resources.locales, ["loog.sample-locale.pirate"]);
     assert_eq!(loaded.resources.rejected.len(), 1);

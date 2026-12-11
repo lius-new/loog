@@ -222,13 +222,7 @@ fn section_row(rect: UiRect, frame: &Frame<'_>, commands: &Commands) -> Element 
             false,
             Command::CollapseAll,
         ),
-        (
-            0,
-            tr("Expand All"),
-            "expand-all",
-            false,
-            Command::ExpandAll,
-        ),
+        (0, tr("Expand All"), "expand-all", false, Command::ExpandAll),
     ] {
         let slot = UiRect::new(right - 24.0, rect.top + 3.0, right, rect.bottom - 3.0);
         right -= 26.0;

@@ -580,7 +580,9 @@ pub(crate) fn worktree_form(
         .child(
             theme::bordered(browse, theme::c().sidebar, theme::c().border, 4.0, 1.0)
                 .event_policy(EventPolicy::INTERACTIVE)
-                .semantics(Semantics::new(SemanticRole::Button).name(tr("Choose worktree location")))
+                .semantics(
+                    Semantics::new(SemanticRole::Button).name(tr("Choose worktree location")),
+                )
                 .cursor(CursorIcon::Pointer)
                 .on_click(move || {
                     state.dispatch(Command::ChooseWorktreeLocation);

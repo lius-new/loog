@@ -471,10 +471,7 @@ fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f3
     let inputs = f.inputs;
     let left = f.left;
     let right = f.right;
-    for (index, label) in [
-        (1, tr("Files to include")),
-        (2, tr("Files to exclude")),
-    ] {
+    for (index, label) in [(1, tr("Files to include")), (2, tr("Files to exclude"))] {
         root = root.child(text(
             UiRect::new(left, top, right, top + 14.0),
             label,

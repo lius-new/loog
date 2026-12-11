@@ -1,10 +1,10 @@
 //! Binds the Outline section, the lower part of the Explorer page, to
 //! application state.
 use super::context::AppContext;
-use crate::features::localization::tr;
 use super::drawer_layout;
 use super::language_ui::navigate::{self, Place};
 use super::language_ui::outline::Status;
+use crate::features::localization::tr;
 use crate::ui::drawer::DrawerSection;
 use crate::ui::outline::view::{self, Body, Command, Commands, Frame};
 use lgui::prelude::{Element, UiRect};

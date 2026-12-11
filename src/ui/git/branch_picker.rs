@@ -1203,11 +1203,7 @@ fn worktree_actions(
     let mut actions = Vec::new();
     if selected {
         actions.push((WorktreeAction::Open, "worktree-open", tr("Open Worktree")));
-        actions.push((
-            WorktreeAction::Add,
-            "plus",
-            tr("Add Worktree to Workspace"),
-        ));
+        actions.push((WorktreeAction::Add, "plus", tr("Add Worktree to Workspace")));
         if deletable {
             actions.push((WorktreeAction::Delete, "trash", tr("Delete Worktree")));
         }

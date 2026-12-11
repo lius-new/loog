@@ -371,13 +371,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
 
     let mut font_rows = Vec::new();
     for (title, settings) in SECTIONS {
-        content = content.child(section_title(
-            rect,
-            page_left,
-            page_right,
-            top,
-            tr(title),
-        ));
+        content = content.child(section_title(rect, page_left, page_right, top, tr(title)));
         top += SECTION_TITLE_H;
         for &setting in settings {
             let row = UiRect::new(page_left, top, page_right, top + setting.height(&app));
@@ -404,13 +398,7 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     ));
     top += ROW_H + SECTION_GAP;
 
-    content = content.child(section_title(
-        rect,
-        page_left,
-        page_right,
-        top,
-        tr("ABOUT"),
-    ));
+    content = content.child(section_title(rect, page_left, page_right, top, tr("ABOUT")));
     top += SECTION_TITLE_H;
     content = content.child(version_row(
         UiRect::new(page_left, top, page_right, top + ROW_H),

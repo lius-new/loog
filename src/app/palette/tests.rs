@@ -689,7 +689,10 @@ fn the_language_list_offers_english_and_each_installed_language_and_applies_a_ch
 
     let mut app = AppState::new();
     crate::app::display_language::set(&mut app, Some("xx-Test".to_owned()));
-    assert_eq!(app.preferences.values().ui_language.as_deref(), Some("xx-Test"));
+    assert_eq!(
+        app.preferences.values().ui_language.as_deref(),
+        Some("xx-Test")
+    );
     assert_eq!(loc::tr("Language"), "Sprache");
     crate::app::display_language::set(&mut app, None);
     assert_eq!(app.preferences.values().ui_language, None);

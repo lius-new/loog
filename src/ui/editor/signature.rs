@@ -1,8 +1,8 @@
 //! The signature help card: the signature of the call being typed, with the
 //! parameter the caret is on in bold.
 use super::chrome;
-use crate::features::localization::tr;
 use super::docs;
+use crate::features::localization::tr;
 use crate::ui::editor_binding::HoverAction;
 use crate::ui::markdown::card::Document;
 use crate::ui::{fonts, theme};

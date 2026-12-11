@@ -4,9 +4,9 @@
 //! line and its code with the symbol marked, and the bar of keys the completion
 //! list has. It closes with Escape or a press in the code, so it has no button.
 use super::chrome::{self, FOOTER_H};
-use crate::features::localization::tr;
 use super::popup::{Event, ROW_H, Sender, View, chip_tint};
 use super::view::card_origin;
+use crate::features::localization::tr;
 use crate::ui::palette::mix;
 use crate::ui::{tabs, theme};
 use lgui::core::{CursorIcon, EventPolicy, UiEventContext, UiId, WheelUnit, clip};

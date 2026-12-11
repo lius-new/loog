@@ -83,9 +83,7 @@ impl Count {
             Count::TooLarge => tr("Too large").into(),
             Count::NoResults => tr("No results").into(),
             Count::At { current, total } => format!("{current}/{total}"),
-            Count::Total(total) => {
-                tr_with("{count} results", &[("count", &total.to_string())])
-            }
+            Count::Total(total) => tr_with("{count} results", &[("count", &total.to_string())]),
         }
     }
 }
@@ -372,11 +370,7 @@ pub fn render(
     let mut field_right = count_rect.left - 4.0;
     if card.width() >= 300.0 {
         let names = [
-            (
-                "search-case",
-                tr("Match case (Alt+C)"),
-                find.case_sensitive,
-            ),
+            ("search-case", tr("Match case (Alt+C)"), find.case_sensitive),
             (
                 "search-word",
                 tr("Match whole word (Alt+W)"),

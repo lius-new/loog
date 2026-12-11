@@ -95,8 +95,8 @@ pub fn failure(source: &str, channel: &ChannelId, title: impl Into<String>, text
         crate::features::localization::tr_dynamic(&title),
     )
     .summary(text.lines().next().unwrap_or_default())
-        .details(text)
-        .action(show_in_output(channel).default_action())
+    .details(text)
+    .action(show_in_output(channel).default_action())
 }
 
 /// Runs the default action of the notification on the attention line. A handler runs
