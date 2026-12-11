@@ -155,13 +155,13 @@ const AURA_DARK: Palette = Palette {
     bg: Color(0x14161b),
     sidebar: Color(0x111216),
     surface: Color(0x1c1f26),
-    border: Color(0x262a35),
+    border: Color(0x2c313e),
     active_line: Color(0x1a1d24),
     active_tab: Color(0x303030),
     selection: Color(0x273449),
     accent: Color(0x818cf8), // electric indigo
-    accent_hover: Color(0x6366f1),
-    on_accent: Color(0xf4f4f5),
+    accent_hover: Color(0xa5b4fc), // lighter, so dark `on_accent` text stays readable
+    on_accent: Color(0x101223),
     scrollbar: Color(0x27272a),
     shadow_alpha: 80,
 
@@ -169,8 +169,8 @@ const AURA_DARK: Palette = Palette {
     text: Color(0xe4e4e7),
     text_soft: Color(0xd4d4d8),
     text_muted: Color(0xa1a1aa),
-    text_dim: Color(0x71717a),
-    text_faint: Color(0x52525b),
+    text_dim: Color(0x7f7f88),
+    text_faint: Color(0x64646f),
     text_ghost: Color(0x3f3f46),
 
     error: Color(0xf43f5e),
@@ -212,7 +212,7 @@ const AURA_DARK: Palette = Palette {
         modified: Color(0xeab308),
         deleted: Color(0xf43f5e),
         staged: Color(0x34d399),
-        ignored: Color(0x5f5f68),
+        ignored: Color(0x63636c),
     },
     badge: BadgeColors {
         csharp: Color(0xc084fc),
