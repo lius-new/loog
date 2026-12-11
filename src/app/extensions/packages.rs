@@ -63,7 +63,7 @@ impl ExtensionService {
             self.calls
                 .retain(|_, call| call.extension != old.manifest.id);
         }
-        let (mut resources, themes, snippets) = accept_resources(dir, &manifest);
+        let (mut resources, themes, snippets, locales) = accept_resources(dir, &manifest);
         let icon = manifest.icon.as_deref().and_then(|path| {
             match crate::infrastructure::extensions::icon::prepare(dir, path) {
                 Ok(image) => Some(std::sync::Arc::new(image)),
@@ -105,6 +105,7 @@ impl ExtensionService {
                 resource_revision: self.resources_revision,
                 themes,
                 snippets,
+                locales,
                 dir: dir.to_path_buf(),
                 identity,
                 lifecycle,
@@ -335,10 +336,11 @@ impl ExtensionService {
                 if package.resources != Accepted::default() {
                     let r = &package.resources;
                     block.push_str(&format!(
-                        "\n  resources: {} theme(s), {} highlight pack(s), {} snippet file(s)",
+                        "\n  resources: {} theme(s), {} highlight pack(s), {} snippet file(s), {} display language(s)",
                         r.themes.len(),
                         r.highlight.len(),
-                        r.snippets.len()
+                        r.snippets.len(),
+                        r.locales.len()
                     ));
                     for (id, reason) in &r.rejected {
                         block.push_str(&format!("\n  resource rejected: {id} ({reason})"));

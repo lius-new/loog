@@ -46,6 +46,10 @@ pub struct Settings {
     /// Interface scale as a percentage of OS scaling; null selects automatic scaling.
     #[serde(default)]
     pub ui_scale: Option<u16>,
+    /// Display language tag, such as `fr-CA`, of an installed language package; null
+    /// shows the application's own text.
+    #[serde(default)]
+    pub ui_language: Option<String>,
     #[serde(default)]
     pub default_shell: ShellKind,
     #[serde(default)]
@@ -141,6 +145,7 @@ impl Default for Settings {
             editor_languages: Default::default(),
             encoding: Default::default(),
             ui_scale: None,
+            ui_language: None,
             default_shell: ShellKind::default(),
             terminal_profiles: Vec::new(),
             terminal_cursor_blink: true,
@@ -333,6 +338,13 @@ fn accept(
         errors.push(format!("theme: unknown theme \"{id}\""));
         return;
     }
+    if name == "ui_language"
+        && let Some(tag) = value.as_str()
+        && !crate::features::localization::valid_tag(tag)
+    {
+        errors.push(format!("ui_language: \"{tag}\" is not a language tag"));
+        return;
+    }
     let mut merged = defaults.clone();
     overlay_map(&mut merged, &candidate);
     match serde_json::from_value::<Settings>(Value::Object(merged)) {
@@ -457,6 +469,7 @@ mod tests {
             editor_languages: Default::default(),
             encoding: Default::default(),
             ui_scale: Some(130),
+            ui_language: Some("xx-Test".to_owned()),
             default_shell: ShellKind::Bash,
             terminal_profiles: vec![crate::features::terminal::profiles::ShellProfile {
                 id: 7,

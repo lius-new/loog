@@ -127,7 +127,7 @@ impl ExtensionHost {
     /// providers. Every operation that changes the package set advances its
     /// resource revision, including replacement at the same disk path.
     pub(crate) fn publish_resources(&self, app: &mut AppState) -> bool {
-        let (themes, language_sources) = {
+        let (themes, locales, language_sources) = {
             let service = self.inner.service.lock().unwrap();
             let revision = service.resources_revision();
             if self.inner.resources_seen.swap(revision, Ordering::Relaxed) == revision {
@@ -153,9 +153,12 @@ impl ExtensionHost {
                     packages.map(|p| (p.dir.as_path(), &p.manifest)),
                 ))
             });
-            (service.themes(), sources)
+            (service.themes(), service.locales(), sources)
         };
         self.publish_themes(themes);
+        // The chosen language (`ui_language`) is kept by the localization module, so a
+        // package that loads after the setting was read is picked up here.
+        crate::features::localization::set_available(locales);
         if let Some(sources) = language_sources {
             self.publish_language_resources(app, sources);
         }

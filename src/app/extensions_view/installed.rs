@@ -117,6 +117,28 @@ fn contributions_of(package: &Package) -> Vec<Contribution> {
         );
     }
     table(
+        "Display languages",
+        "extensions",
+        ["Identifier", "Language", "Status"],
+        c.locales
+            .iter()
+            .map(|locale| {
+                let status = package
+                    .resources
+                    .rejected
+                    .iter()
+                    .find(|(id, _)| id == &locale.id)
+                    .map(|(_, error)| error.clone())
+                    .unwrap_or_else(|| "Loaded".to_owned());
+                [
+                    locale.id.clone(),
+                    format!("{} ({})", locale.label, locale.tag),
+                    status,
+                ]
+            })
+            .collect(),
+    );
+    table(
         "Highlight queries",
         "extensions",
         ["Identifier", "Grammar and file", "File"],

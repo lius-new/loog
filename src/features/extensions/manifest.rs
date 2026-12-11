@@ -95,6 +95,7 @@ pub const CATEGORIES: &[&str] = &[
     "Syntax Highlighting",
     "Language Services",
     "Snippets",
+    "Language Packs",
     "Linters",
     "Formatters",
     "Editing",
@@ -156,6 +157,9 @@ pub struct Contributes {
     pub themes: Vec<ResourceDecl>,
     #[serde(default)]
     pub snippets: Vec<ResourceDecl>,
+    /// Display languages: a catalog of replacements for the application's own text.
+    #[serde(default)]
+    pub locales: Vec<LocaleDecl>,
     /// Syntax highlighting: grammar packs (`tree-sitter.json`) and descriptions of
     /// languages the built-in highlighter colours (`language.json`).
     #[serde(default)]
@@ -328,6 +332,19 @@ pub struct ProviderDecl {
 #[serde(deny_unknown_fields)]
 pub struct ResourceDecl {
     pub id: String,
+    pub path: String,
+}
+
+/// A display language: the file holds a JSON object of English text to its replacement.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocaleDecl {
+    /// Resource id, namespaced like every other resource.
+    pub id: String,
+    /// The language tag a user selects with in `ui_language`, such as `fr-CA`.
+    pub tag: String,
+    /// The language's own name, 1 to 64 characters, shown when choosing it.
+    pub label: String,
     pub path: String,
 }
 
@@ -751,6 +768,21 @@ impl Manifest {
             self.namespaced(&resource.id)?;
             unique(&resource.id)?;
             check_package_path(&resource.path)?;
+        }
+        for locale in &c.locales {
+            self.namespaced(&locale.id)?;
+            unique(&locale.id)?;
+            check_package_path(&locale.path)?;
+            let label = locale.label.chars().count();
+            if !crate::features::localization::valid_tag(&locale.tag)
+                || !(1..=64).contains(&label)
+                || locale.label.chars().any(char::is_control)
+            {
+                return Err(ManifestError::BadMetadata(format!(
+                    "contributes.locales: {} needs a language tag and a one-line label",
+                    locale.id
+                )));
+            }
         }
         for query in &c.highlight_queries {
             self.namespaced(&query.id)?;

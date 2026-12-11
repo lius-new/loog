@@ -99,6 +99,7 @@ impl AppState {
                 crate::features::settings::model::Values {
                     theme: ThemeId::default(),
                     ui_scale: None,
+                    ui_language: None,
                     default_shell: ShellKind::default(),
                     terminal_profiles: Vec::new(),
                     shell_options: crate::infrastructure::terminal::profiles::options(&[]),
@@ -179,6 +180,7 @@ impl AppState {
             editor_languages: self.preferences.values().editor_languages.clone(),
             encoding: self.preferences.values().encoding.clone(),
             ui_scale: self.preferences.values().ui_scale,
+            ui_language: self.preferences.values().ui_language.clone(),
             default_shell: self.preferences.values().default_shell,
             terminal_profiles: self.preferences.values().terminal_profiles.clone(),
             terminal_cursor_blink: self.preferences.values().terminal_cursor_blink,
@@ -218,6 +220,8 @@ impl AppState {
         self.preferences.values_mut().editor_languages = settings.editor_languages;
         self.preferences.values_mut().ui_scale =
             crate::features::settings::scale::clamped(settings.ui_scale);
+        crate::features::localization::select(settings.ui_language.as_deref());
+        self.preferences.values_mut().ui_language = settings.ui_language;
         self.preferences.values_mut().default_shell = settings.default_shell;
         self.preferences.values_mut().terminal_profiles = settings.terminal_profiles;
         self.preferences.values_mut().terminal_cursor_blink = settings.terminal_cursor_blink;

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "loog.sample-locale",
+  "version": "0.1.0",
+  "name": "Sample Display Language",
+  "publisher": "Loog",
+  "description": "A tiny display language used to test language packages.",
+  "categories": ["Language Packs"],
+  "keywords": ["language", "locale"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "contributes": {
+    "locales": [
+      { "id": "loog.sample-locale.pirate", "tag": "xx-Sample", "label": "Sample Pirate", "path": "locales/sample.json" },
+      { "id": "loog.sample-locale.broken", "tag": "xx-Broken", "label": "Broken", "path": "locales/broken.json" }
+    ]
+  }
+}

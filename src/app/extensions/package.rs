@@ -10,6 +10,7 @@ pub struct Accepted {
     pub themes: Vec<String>,
     pub highlight: Vec<String>,
     pub snippets: Vec<String>,
+    pub locales: Vec<String>,
     /// `(resource id, why it was rejected)`
     pub rejected: Vec<(String, String)>,
 }
@@ -44,11 +45,32 @@ pub(crate) type PackageTheme = (String, String, crate::ui::theme::Palette);
 pub(super) fn accept_resources(
     dir: &Path,
     manifest: &Manifest,
-) -> (Accepted, Vec<PackageTheme>, Vec<PackageSnippets>) {
+) -> (
+    Accepted,
+    Vec<PackageTheme>,
+    Vec<PackageSnippets>,
+    Vec<crate::features::localization::Locale>,
+) {
     let mut accepted = Accepted::default();
     let mut themes = Vec::new();
     let mut snippets = Vec::new();
+    let mut locales = Vec::new();
     let c = &manifest.contributes;
+    for resource in &c.locales {
+        match read_resource(dir, &resource.path)
+            .and_then(|text| crate::features::localization::parse(&text))
+        {
+            Ok(messages) => {
+                accepted.locales.push(resource.id.clone());
+                locales.push(crate::features::localization::Locale {
+                    tag: resource.tag.clone(),
+                    label: resource.label.clone(),
+                    messages,
+                });
+            }
+            Err(reason) => accepted.rejected.push((resource.id.clone(), reason)),
+        }
+    }
     for resource in &c.themes {
         match read_resource(dir, &resource.path)
             .and_then(|text| crate::ui::theme_package::parse(&text))
@@ -90,7 +112,7 @@ pub(super) fn accept_resources(
             Err(reason) => accepted.rejected.push((resource.id.clone(), reason)),
         }
     }
-    (accepted, themes, snippets)
+    (accepted, themes, snippets, locales)
 }
 
 /// A snippet file a package contributes, under its resource id.
@@ -108,6 +130,8 @@ pub struct Package {
     pub(super) themes: Vec<PackageTheme>,
     /// The accepted snippet files.
     pub(super) snippets: Vec<PackageSnippets>,
+    /// The accepted display languages.
+    pub(super) locales: Vec<crate::features::localization::Locale>,
     pub(super) feeds: HashMap<u64, Feed>,
     pub(super) document_views: HashMap<u64, documents::ViewStamp>,
     pub(super) documents_initialized: bool,

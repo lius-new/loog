@@ -504,3 +504,34 @@ fn language_package_operations_take_effect_in_the_open_editor() {
         assert!(host.service().package(bundled_id).unwrap().is_bundled());
     }
 }
+
+#[test]
+fn a_display_language_package_offers_its_catalog_and_rejects_a_broken_one() {
+    use crate::features::localization;
+    let _turn = localization::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut service = service("sample-locale");
+    let id = service.load_package(&samples().join("loog-sample-locale")).unwrap();
+    let loaded = service.package(&id).unwrap();
+    assert_eq!(loaded.resources.locales, ["loog.sample-locale.pirate"]);
+    assert_eq!(loaded.resources.rejected.len(), 1);
+    assert_eq!(loaded.resources.rejected[0].0, "loog.sample-locale.broken");
+
+    localization::set_available(service.locales());
+    localization::select(Some("xx-sample"));
+    assert_eq!(localization::tr("Settings"), "Ye Settings");
+    assert_eq!(
+        localization::tr_with("Open {name}", &[("name", "a.txt")]),
+        "Board a.txt"
+    );
+    assert_eq!(localization::tr("Extensions"), "Extensions");
+    assert_eq!(
+        localization::available(),
+        [("xx-Sample".to_owned(), "Sample Pirate".to_owned())]
+    );
+
+    // A package that stops no longer offers its language, and the text returns.
+    service.stop(&id);
+    localization::set_available(service.locales());
+    assert_eq!(localization::tr("Settings"), "Settings");
+    localization::select(None);
+}
