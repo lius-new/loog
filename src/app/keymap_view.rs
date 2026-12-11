@@ -1,11 +1,12 @@
 //! Keymap view composition; UI does not discover configuration paths.
 use crate::app::context::AppContext;
+use crate::domain::identity::PaneId;
 use crate::features::keymap::bindings;
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::keymap_binding::{Binding, Command, Frame};
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};
-pub fn binding(state: &AppContext) -> Binding {
+pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
     let reader = state.clone();
     let writer = state.clone();
     Binding::new(
@@ -18,7 +19,7 @@ pub fn binding(state: &AppContext) -> Binding {
             let app = reader.get();
             Frame {
                 keymap: bindings::current(),
-                scroll: app.workspace.active_scroll(),
+                scroll: app.workspace.scroll(pane),
                 location: crate::infrastructure::keymap_filesystem::user_path()
                     .map(|path| {
                         format!(
@@ -32,24 +33,35 @@ pub fn binding(state: &AppContext) -> Binding {
                     }),
             }
         },
-        move |command| run(&writer, command),
+        move |command| run_in(&writer, pane, command),
     )
 }
 pub fn run(state: &AppContext, command: Command) {
+    let pane = state.get().workspace.active_pane();
+    run_in(state, pane, command);
+}
+/// A page's scroll belongs to the pane that shows it, not to the focused pane.
+fn run_in(state: &AppContext, pane: PaneId, command: Command) {
     if matches!(command, Command::OpenUserFile) {
         crate::app::key_actions::open_user_keymap(state);
         return;
     }
     state.update(|app| match command {
         Command::Scroll { delta, max } => {
-            let (x, y) = app.workspace.active_scroll();
+            let (x, y) = app.workspace.scroll(pane);
             app.workspace
-                .set_active_scroll(x, (y - delta).clamp(0.0, max));
+                .set_scroll(pane, x, (y - delta).clamp(0.0, max));
         }
         Command::ClearSearch => app.keymap_ui.search.clear(),
         Command::OpenUserFile => {}
     });
 }
-pub fn render(rect: UiRect, state: AppContext, id: UiId, focus: UiFocusHandle) -> Element {
-    crate::ui::keymap_page::render(rect, binding(&state), id, focus)
+pub fn render(
+    pane: PaneId,
+    rect: UiRect,
+    state: AppContext,
+    id: UiId,
+    focus: UiFocusHandle,
+) -> Element {
+    crate::ui::keymap_page::render(rect, binding(&state, pane), id, focus)
 }

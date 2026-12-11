@@ -1,6 +1,7 @@
 //! Application settings commands, font coordination and view composition.
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
+use crate::domain::identity::PaneId;
 use crate::features::keymap::action::Action;
 use crate::ui::components::state_access::StateAccess;
 #[cfg(test)]
@@ -12,6 +13,11 @@ use crate::ui::settings::{self, FontTarget, Setting};
 use crate::ui::settings_binding::{Binding, Command, FontView, Frame};
 use lgui::prelude::{Element, UiRect};
 pub fn frame(app: &AppState) -> Frame {
+    frame_in(app, app.workspace.active_pane())
+}
+/// The frame of the Settings page shown in `pane`; its scroll belongs to that pane's tab,
+/// not to whichever pane has focus.
+pub fn frame_in(app: &AppState, pane: PaneId) -> Frame {
     Frame {
         fonts: FontView {
             picker: app.settings_ui.font_picker,
@@ -24,7 +30,7 @@ pub fn frame(app: &AppState) -> Frame {
             terminal_custom: app.settings_ui.terminal_custom,
         },
         prefs: app.settings(),
-        scroll: app.workspace.active_scroll(),
+        scroll: app.workspace.scroll(pane),
         profile: crate::app::terminal_profiles::settings_frame(app),
         terminal_ui: app.terminal.ui.clone(),
         about: app
@@ -32,7 +38,7 @@ pub fn frame(app: &AppState) -> Frame {
             .about(&crate::features::update::Version::current()),
     }
 }
-pub fn binding(state: &AppContext) -> Binding {
+pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
     let reader = state.clone();
     let writer = state.clone();
     let updater = state.clone();
@@ -43,15 +49,19 @@ pub fn binding(state: &AppContext) -> Binding {
             |app| &mut app.settings_ui,
         ),
         crate::app::terminal_profiles::binding(state),
-        move || frame(&reader.get()),
-        move |command| run(&writer, command),
+        move || frame_in(&reader.get(), pane),
+        move |command| run_in(&writer, pane, command),
         move || crate::app::update::activate(&updater),
     )
 }
-pub fn render(rect: UiRect, state: AppContext) -> Element {
-    settings::render(rect, binding(&state))
+pub fn render(pane: PaneId, rect: UiRect, state: AppContext) -> Element {
+    settings::render(rect, binding(&state, pane))
 }
 pub fn run(state: &AppContext, command: Command) {
+    let pane = state.get().workspace.active_pane();
+    run_in(state, pane, command);
+}
+fn run_in(state: &AppContext, pane: PaneId, command: Command) {
     if matches!(command, Command::OpenUserFile) {
         crate::app::key_actions::open_user_settings(state);
         return;
@@ -119,9 +129,9 @@ pub fn run(state: &AppContext, command: Command) {
         }
         Command::FontFocus => app.terminal.ui.terminal_focused = false,
         Command::Scroll { delta, max } => {
-            let (x, y) = app.workspace.active_scroll();
+            let (x, y) = app.workspace.scroll(pane);
             app.workspace
-                .set_active_scroll(x, (y - delta).clamp(0.0, max));
+                .set_scroll(pane, x, (y - delta).clamp(0.0, max));
         }
         Command::OpenKeymap => app.apply(Action::OpenKeymap),
         Command::OpenUserFile => {}
@@ -271,7 +281,8 @@ mod tests {
             let view: AppView = Arc::new(move |cx| {
                 let state = AppContext::detached(cx.state_with(AppState::new));
                 *output.lock().unwrap() = Some(state.clone());
-                render(cx.viewport(), state)
+                let pane = state.get().workspace.active_pane();
+                render(pane, cx.viewport(), state)
             });
             let context = ApplicationContext::empty(Default::default());
             let mut session = UiSession::new();
@@ -478,6 +489,34 @@ mod tests {
         run(&state, Command::FontFollow(true));
         assert!(!state.get().settings_ui.terminal_custom);
         assert_eq!(state.get().settings().terminal_font.family, "");
+    }
+
+    #[test]
+    fn the_settings_page_scrolls_in_its_own_pane_and_leaves_the_focused_pane_alone() {
+        use crate::domain::pane_layout::Direction;
+        let state = crate::app::test_support::live(AppState::new());
+        let settings_pane = state.get().workspace.active_pane();
+        let mut editor_pane = settings_pane;
+        state.update(|app| {
+            app.workspace.open_settings();
+            editor_pane = app
+                .workspace
+                .split_empty(settings_pane, Direction::Right)
+                .expect("split");
+            app.workspace.activate_pane(editor_pane);
+        });
+        run_in(
+            &state,
+            settings_pane,
+            Command::Scroll {
+                delta: -40.0,
+                max: 1000.0,
+            },
+        );
+        let app = state.get();
+        assert_eq!(app.workspace.scroll(settings_pane).1, 40.0);
+        assert_eq!(frame_in(&app, settings_pane).scroll.1, 40.0);
+        assert_eq!(app.workspace.scroll(editor_pane).1, 0.0);
     }
 
     #[test]
