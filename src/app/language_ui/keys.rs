@@ -487,7 +487,7 @@ fn open_workspace_symbols(state: &AppContext, rect: UiRect) {
         .with_field()
         .titled("Go to symbol in workspace");
         popup.local_filter = false;
-        popup.empty = "Type to search the workspace".to_owned();
+        popup.empty = crate::features::localization::tr("Type to search the workspace").to_owned();
         app.editor.language.popup = Some(popup);
     });
     actions::begin(state, Wanted::WorkspaceSymbols, rect, Some(String::new()));

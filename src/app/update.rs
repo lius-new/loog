@@ -84,21 +84,32 @@ pub fn activate(state: &AppContext) -> bool {
                     });
                     worker.update(move |app| {
                         if let Err(error) = app.update.finish_download(result) {
-                            app.show_error(format!("Could not download the update: {error}"));
+                            app.show_error(crate::features::localization::tr_with(
+                                "Could not download the update: {error}",
+                                &[("error", &error.to_string())],
+                            ));
                         }
                     });
                 });
             if let Err(error) = spawned {
                 state.update(move |app| {
                     let _ = app.update.finish_download(Err(error.to_string()));
-                    app.show_error(format!("Could not download the update: {error}"));
+                    app.show_error(crate::features::localization::tr_with(
+                        "Could not download the update: {error}",
+                        &[("error", &error.to_string())],
+                    ));
                 });
             }
             false
         }
         Some(Intent::OpenPage(url)) => {
             if let Err(error) = update::open_page(&url) {
-                state.update(move |app| app.show_error(format!("Could not open {url}: {error}")));
+                state.update(move |app| {
+                    app.show_error(crate::features::localization::tr_with(
+                        "Could not open {url}: {error}",
+                        &[("url", &url), ("error", &error.to_string())],
+                    ))
+                });
             }
             false
         }

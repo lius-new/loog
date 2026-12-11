@@ -183,7 +183,7 @@ impl Popup {
         self.caret = Caret::at_end(&text);
         self.query = Some(text);
         self.local_filter = false;
-        self.empty = "Type the new name, then press Enter".to_owned();
+        self.empty = crate::features::localization::tr("Type the new name, then press Enter").to_owned();
         self.refilter();
         self
     }
@@ -200,7 +200,8 @@ impl Popup {
     }
 
     pub fn titled(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
+        // Fixed titles are looked up; a title that is already text passes through.
+        self.title = Some(crate::features::localization::tr_dynamic(&title.into()));
         self
     }
 

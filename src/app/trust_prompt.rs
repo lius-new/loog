@@ -220,7 +220,10 @@ pub(crate) fn decide(state: &AppContext, root: &Path, trust: bool) {
     state.update(|app| {
         app.chrome.trust_review = None;
         if let Err(error) = saved {
-            app.show_error(format!("Could not save the trust decision: {error}"));
+            app.show_error(crate::features::localization::tr_with(
+                "Could not save the trust decision: {error}",
+                &[("error", &error.to_string())],
+            ));
         }
     });
 }
@@ -239,7 +242,10 @@ fn answer(state: &AppContext, trust: bool) -> bool {
         state.update(|app| {
             app.explorer.resources.trust_review = None;
             if let Err(error) = saved {
-                app.show_error(format!("Could not save the trust decision: {error}"));
+                app.show_error(crate::features::localization::tr_with(
+                    "Could not save the trust decision: {error}",
+                    &[("error", &error.to_string())],
+                ));
             }
         });
     }
