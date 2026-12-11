@@ -12,6 +12,7 @@ use crate::app::context::AppContext;
 use crate::app::key_actions::{self, KeyEnv};
 use crate::app::state::AppState;
 use crate::features::keymap::bindings;
+use crate::features::localization::{self, tr};
 use crate::features::palette::{self, Entry, Hit, Target};
 use crate::features::settings::theme_id::ThemeId;
 use crate::ui::components::input::InputState;
@@ -652,6 +653,61 @@ pub fn open_themes(state: &AppContext) {
     });
 }
 
+/// The application's own text and every display language a package offers.
+fn language_entries(current: Option<&str>) -> Vec<Entry> {
+    let chosen = |tag: &str| current.is_some_and(|c| c.eq_ignore_ascii_case(tag));
+    let current_note = tr("Current language").to_owned();
+    let mut entries = vec![Entry {
+        id: "language:".to_owned(),
+        title: "English".to_owned(),
+        category: tr("Language").to_owned(),
+        description: if current.is_none() {
+            current_note.clone()
+        } else {
+            tr("Default").to_owned()
+        },
+        target: Target::Language(None),
+    }];
+    entries.extend(localization::available().into_iter().map(|(tag, label)| Entry {
+        id: format!("language:{tag}"),
+        description: if chosen(&tag) {
+            current_note.clone()
+        } else {
+            tag.clone()
+        },
+        title: label,
+        category: tr("Language").to_owned(),
+        target: Target::Language(Some(tag)),
+    }));
+    entries
+}
+
+/// Show the palette listing the display languages, with the current one selected.
+pub fn open_languages(state: &AppContext) {
+    state.update(|app| {
+        app.close_overlays_for_palette();
+        let restore_terminal = app.terminal.ui.terminal_focused;
+        let current = app.preferences.values().ui_language.clone();
+        let entries = language_entries(current.as_deref());
+        let selected = entries
+            .iter()
+            .position(|entry| {
+                matches!(&entry.target, Target::Language(tag)
+                    if tag.as_deref().map(str::to_ascii_lowercase)
+                        == current.as_deref().map(str::to_ascii_lowercase))
+            })
+            .unwrap_or(0);
+        let palette = &mut app.palette;
+        palette.close();
+        palette.entries = Arc::new(entries);
+        palette.placeholder = tr("Search display languages").to_owned();
+        palette.restore_terminal = restore_terminal;
+        palette.visible = true;
+        palette.selected = selected;
+        palette.move_selection(0);
+    });
+}
+
 /// Replace the field's text with the selected command's name. In a browsing session
 /// the extension decides what the row completes to, so it is asked.
 pub fn complete(state: &AppContext) -> bool {
@@ -797,8 +853,8 @@ fn take_chosen(app: &mut AppState, position: usize) -> Option<Target> {
     let hits = app.palette.hits();
     let entry = &app.palette.entries[hits.get(position)?.index];
     let chosen = (entry.id.clone(), entry.target.clone());
-    // Themes are a list of their own, not commands to come back to.
-    if !matches!(entry.target, Target::Theme(_)) {
+    // Themes and languages are lists of their own, not commands to come back to.
+    if !matches!(entry.target, Target::Theme(_) | Target::Language(_)) {
         let recent = &mut app.palette.recent;
         recent.retain(|id| *id != entry.id);
         recent.insert(0, entry.id.clone());
@@ -816,6 +872,9 @@ fn run_target(env: &KeyEnv, target: Target) {
         Target::Theme(id) => env
             .state
             .update(move |app| app.preferences.values_mut().theme = id),
+        Target::Language(tag) => env
+            .state
+            .update(move |app| crate::app::display_language::set(app, tag)),
         Target::ExtensionEntry {
             owner,
             generation,
@@ -888,6 +947,7 @@ fn item_row(
             .unwrap_or_default(),
         Target::Extension(_)
         | Target::Theme(_)
+        | Target::Language(_)
         | Target::ExtensionEntry { .. }
         | Target::RetainedEntry { .. }
         | Target::Choice(_) => Vec::new(),

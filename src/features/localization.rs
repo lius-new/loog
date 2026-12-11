@@ -73,12 +73,14 @@ pub fn parse(text: &str) -> Result<Messages, String> {
 /// catalog's content changes.
 type Table = HashMap<&'static str, &'static str>;
 
-#[derive(Default)]
 struct State {
     available: Vec<Locale>,
     wanted: Option<String>,
     source: Option<Messages>,
     table: Option<Arc<Table>>,
+    /// Lowercased tags already offered to the person; `None` until the first set of
+    /// languages arrives, which is the baseline and is never announced.
+    announced: Option<Vec<String>>,
 }
 
 static STATE: RwLock<State> = RwLock::new(State {
@@ -86,6 +88,7 @@ static STATE: RwLock<State> = RwLock::new(State {
     wanted: None,
     source: None,
     table: None,
+    announced: None,
 });
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
@@ -142,6 +145,30 @@ pub fn select(tag: Option<&str>) {
         state.wanted = tag.map(str::to_owned);
     }
     recompute(&mut state);
+}
+
+/// The languages that appeared since this was last asked, as `(tag, label)`. The first
+/// call only records what is there, so languages installed before this session are
+/// never announced; a language that disappears and returns is announced again.
+pub fn take_new() -> Vec<(String, String)> {
+    let mut state = STATE.write().unwrap_or_else(|e| e.into_inner());
+    let present: Vec<String> = state
+        .available
+        .iter()
+        .map(|locale| locale.tag.to_ascii_lowercase())
+        .collect();
+    let Some(known) = state.announced.take() else {
+        state.announced = Some(present);
+        return Vec::new();
+    };
+    let fresh = state
+        .available
+        .iter()
+        .filter(|locale| !known.contains(&locale.tag.to_ascii_lowercase()))
+        .map(|locale| (locale.tag.clone(), locale.label.clone()))
+        .collect();
+    state.announced = Some(present);
+    fresh
 }
 
 /// The languages on offer as `(tag, label)`, in the order they were given.
@@ -269,6 +296,23 @@ mod tests {
         assert_eq!(revision(), steady, "choosing the same thing changes nothing");
         set_available(Vec::new());
         select(None);
+    }
+
+    #[test]
+    fn only_languages_that_arrive_after_the_baseline_are_announced() {
+        let _turn = TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        STATE.write().unwrap().announced = None;
+        set_available(vec![locale("xx-Old", &[])]);
+        assert!(take_new().is_empty(), "the first set is the baseline");
+        set_available(vec![locale("xx-Old", &[]), locale("xx-New", &[])]);
+        assert_eq!(take_new(), [("xx-New".to_owned(), "xx-New".to_owned())]);
+        assert!(take_new().is_empty());
+        set_available(vec![locale("xx-Old", &[])]);
+        assert!(take_new().is_empty());
+        set_available(vec![locale("xx-Old", &[]), locale("xx-New", &[])]);
+        assert_eq!(take_new().len(), 1, "a language that returns is announced again");
+        set_available(Vec::new());
+        STATE.write().unwrap().announced = None;
     }
 
     #[test]

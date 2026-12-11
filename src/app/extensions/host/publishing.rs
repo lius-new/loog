@@ -159,6 +159,7 @@ impl ExtensionHost {
         // The chosen language (`ui_language`) is kept by the localization module, so a
         // package that loads after the setting was read is picked up here.
         crate::features::localization::set_available(locales);
+        crate::app::display_language::offer_new(app, &self.inner.context);
         if let Some(sources) = language_sources {
             self.publish_language_resources(app, sources);
         }

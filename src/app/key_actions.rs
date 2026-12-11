@@ -714,6 +714,10 @@ fn perform_ui(env: &KeyEnv, action: Action) -> bool {
             crate::app::palette::open_themes(&env.state);
             true
         }
+        Action::SelectDisplayLanguage => {
+            crate::app::palette::open_languages(&env.state);
+            true
+        }
         Action::MenuConfirm if crate::app::palette::is_open(env) => {
             crate::app::palette::confirm(env)
         }

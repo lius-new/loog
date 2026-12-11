@@ -668,3 +668,31 @@ fn kept_rows_are_listed_for_stopped_extensions_and_give_way_to_the_rows_a_runnin
     );
     assert!(!app.palette.published.contains_key("acme.stopped"));
 }
+
+#[test]
+fn the_language_list_offers_english_and_each_installed_language_and_applies_a_choice() {
+    use crate::features::localization::{self as loc, Locale};
+    let _turn = loc::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    loc::set_available(vec![Locale {
+        tag: "xx-Test".to_owned(),
+        label: "Testish".to_owned(),
+        messages: Arc::new([("Language".to_owned(), "Sprache".to_owned())].into()),
+    }]);
+
+    let entries = language_entries(Some("XX-test"));
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].target, Target::Language(None));
+    assert_eq!(entries[0].title, "English");
+    assert_eq!(entries[1].title, "Testish");
+    assert_eq!(entries[1].description, "Current language");
+    assert_eq!(entries[0].description, "Default");
+
+    let mut app = AppState::new();
+    crate::app::display_language::set(&mut app, Some("xx-Test".to_owned()));
+    assert_eq!(app.preferences.values().ui_language.as_deref(), Some("xx-Test"));
+    assert_eq!(loc::tr("Language"), "Sprache");
+    crate::app::display_language::set(&mut app, None);
+    assert_eq!(app.preferences.values().ui_language, None);
+    assert_eq!(loc::tr("Language"), "Language");
+    loc::set_available(Vec::new());
+}

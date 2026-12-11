@@ -13,6 +13,9 @@ pub enum Target {
     Extension(String),
     /// A color theme, listed while the palette is choosing one.
     Theme(ThemeId),
+    /// A display language, listed while the palette is choosing one; `None` is the
+    /// application's own text.
+    Language(Option<String>),
     /// An entry an extension published for the command list. The id is the
     /// extension's own and is handed back unchanged when the entry is chosen.
     ExtensionEntry {

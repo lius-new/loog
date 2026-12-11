@@ -103,6 +103,7 @@ actions! {
     OpenSettings => "workspace::OpenSettings", "Open the Settings page";
     OpenCommandPalette => "workspace::OpenCommandPalette", "Search and run any command";
     SelectTheme => "workspace::SelectTheme", "Choose a color theme from a list";
+    SelectDisplayLanguage => "workspace::SelectDisplayLanguage", "Choose the display language from a list";
     OpenKeymap => "workspace::OpenKeymap", "Open the Keymap page";
     OpenKeymapFile => "workspace::OpenKeymapFile", "Open the user keymap.json";
     OpenVimConfigFile => "workspace::OpenVimConfigFile", "Open the user vimrc (Vim options and key mappings)";
