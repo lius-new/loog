@@ -543,7 +543,13 @@ pub fn finish_rename(state: &AppContext) {
         return;
     }
     if let Err(error) = ExplorerFilesystem.rename(&request.path, &target) {
-        let message = format!("Could not rename {}: {error}", request.path.display());
+        let message = crate::features::localization::tr_with(
+            "Could not rename {path}: {error}",
+            &[
+                ("path", &request.path.display().to_string()),
+                ("error", &error.to_string()),
+            ],
+        );
         state.update(move |app| {
             app.explorer.ui.create_error = Some(message.clone());
             app.show_error(message);
@@ -614,7 +620,10 @@ pub(crate) fn reveal_item(state: &AppContext, target: &ExplorerContextTarget) {
     std::thread::spawn(move || {
         if let Err(error) = ExplorerFilesystem.reveal(&target.path, target.kind) {
             state.update(move |app| {
-                app.show_error(format!("Could not reveal item: {error}"));
+                app.show_error(crate::features::localization::tr_with(
+                    "Could not reveal item: {error}",
+                    &[("error", &error.to_string())],
+                ));
             });
         }
     });
@@ -686,7 +695,13 @@ pub fn finish_create(state: &AppContext) {
         ExplorerCreateKind::Folder => ExplorerFilesystem.create_folder(&target),
     };
     if let Err(error) = result {
-        let message = format!("Could not create {}: {error}", target.display());
+        let message = crate::features::localization::tr_with(
+            "Could not create {path}: {error}",
+            &[
+                ("path", &target.display().to_string()),
+                ("error", &error.to_string()),
+            ],
+        );
         state.update(move |app| {
             app.explorer.ui.create_error = Some(message.clone());
             app.show_error(message);
@@ -730,8 +745,9 @@ pub fn open_recent_folder(state: &AppContext, path: PathBuf) -> bool {
         state.update(move |app| {
             app.explorer.model.forget_recent(&path);
             persist_workspace(app);
-            app.show_error(format!(
-                "Workspace folder is no longer available: {display}"
+            app.show_error(crate::features::localization::tr_with(
+                "Workspace folder is no longer available: {path}",
+                &[("path", &display.to_string())],
             ));
         });
         return false;

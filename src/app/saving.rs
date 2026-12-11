@@ -245,7 +245,10 @@ pub(crate) fn name_untitled(state: &AppContext, ids: &[FileId]) -> bool {
         state.update(|app| {
             named = app.workspace.name_untitled(*id, path.clone());
             if !named {
-                app.show_error(format!("{} is already open in another tab", path.display()));
+                app.show_error(crate::features::localization::tr_with(
+                    "{path} is already open in another tab",
+                    &[("path", &path.display().to_string())],
+                ));
             }
         });
         if !named {

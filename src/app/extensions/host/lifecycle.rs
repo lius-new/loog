@@ -194,7 +194,13 @@ impl ExtensionHost {
         );
         context.update(|app| match imported {
             Err(error) => {
-                app.show_error(format!("Could not import {}: {error}", archive.display()))
+                app.show_error(crate::features::localization::tr_with(
+                    "Could not import {path}: {error}",
+                    &[
+                        ("path", &archive.display().to_string()),
+                        ("error", &error.to_string()),
+                    ],
+                ))
             }
             Ok(done) => {
                 let mut service = self.inner.service.lock().unwrap();
@@ -327,15 +333,21 @@ impl ExtensionHost {
                 != Some(id)
             {
                 let place = package.dir.display().to_string();
-                return app.show_error(format!(
-                    "{name} was not installed by Loog; delete {place} yourself"
+                return app.show_error(crate::features::localization::tr_with(
+                    "{name} was not installed by Loog; delete {place} yourself",
+                    &[("name", &name.to_string()), ("place", &place)],
                 ));
             }
             // Another extension that requires this one keeps it installed.
             let unused_runtimes =
                 match crate::infrastructure::extensions::install::removal_check(&directory, id) {
                     Ok(unused) => unused,
-                    Err(why) => return app.show_error(format!("Cannot uninstall {name}: {why}")),
+                    Err(why) => {
+                        return app.show_error(crate::features::localization::tr_with(
+                            "Cannot uninstall {name}: {error}",
+                            &[("name", &name.to_string()), ("error", &why.to_string())],
+                        ));
+                    }
                 };
             let effects = match service.uninstall(id) {
                 Ok((_, effects)) => effects,

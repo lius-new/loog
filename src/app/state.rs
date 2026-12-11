@@ -886,7 +886,13 @@ impl AppState {
 
     /// Reports a failed operation.
     pub fn show_error(&mut self, msg: impl Into<String>) {
-        self.push_toast(ToastKind::Error, msg.into());
+        // A fixed sentence is translated here; text built from a path or an
+        // error is translated by its caller before it reaches this point.
+        let msg = msg.into();
+        self.push_toast(
+            ToastKind::Error,
+            crate::features::localization::tr_dynamic(&msg),
+        );
     }
 
     fn push_toast(&mut self, kind: ToastKind, message: String) {
