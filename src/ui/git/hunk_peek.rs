@@ -1,6 +1,7 @@
 //! A Git change's inline peek, opened from its gutter bar: the lines it
 //! removed and added, with stage, unstage, discard and change navigation.
 
+use crate::features::localization::{tr, tr_with};
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -128,11 +129,23 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
     // Header: which change, then its actions.
     let title = match (hunk.map(|hunk| hunk.target), run_index) {
         (Some(DiffTarget::HeadToIndex), Some(index)) => {
-            format!("Staged change {} of {}", index + 1, runs.len())
+            tr_with(
+                "Staged change {index} of {total}",
+                &[
+                    ("index", &(index + 1).to_string()),
+                    ("total", &runs.len().to_string()),
+                ],
+            )
         }
-        (Some(_), Some(index)) => format!("Change {} of {}", index + 1, runs.len()),
-        (Some(DiffTarget::HeadToIndex), None) => "Staged change".into(),
-        _ => "Change".into(),
+        (Some(_), Some(index)) => tr_with(
+            "Change {index} of {total}",
+            &[
+                ("index", &(index + 1).to_string()),
+                ("total", &runs.len().to_string()),
+            ],
+        ),
+        (Some(DiffTarget::HeadToIndex), None) => tr("Staged change").into(),
+        _ => tr("Change").into(),
     };
     root = root.child(text(
         UiRect::new(
@@ -235,8 +248,8 @@ impl HeaderButtons {
         });
         let mut buttons = vec![close];
         for (icon, name, step) in [
-            ("arrow-down", "Next Change", 1isize),
-            ("arrow-up", "Previous Change", -1),
+            ("arrow-down", tr("Next Change"), 1isize),
+            ("arrow-up", tr("Previous Change"), -1),
         ] {
             let nav_state = state.clone();
             let target = run_index
@@ -270,7 +283,7 @@ impl HeaderButtons {
         let actions: &[(BlockAction, &'static str)] = if hunk.target == DiffTarget::HeadToIndex {
             &[]
         } else {
-            &[(BlockAction::Discard, "Discard")]
+            &[(BlockAction::Discard, tr("Discard"))]
         };
         let mut buttons = Vec::new();
         for &(action, label) in actions.iter().rev() {
@@ -329,9 +342,9 @@ fn peek_body(
     more: usize,
 ) -> Element {
     let message = match content {
-        None => Some("Loading change…".to_owned()),
+        None => Some(tr("Loading change…").to_owned()),
         Some(Err(error)) => Some(error.clone()),
-        Some(Ok(None)) => Some("This change is no longer in the file.".to_owned()),
+        Some(Ok(None)) => Some(tr("This change is no longer in the file.").to_owned()),
         Some(Ok(Some(_))) => None,
     };
     let body = UiRect::new(
@@ -382,7 +395,14 @@ fn peek_body(
                     let r = row_rect(shown_rows);
                     UiRect::new(r.left + 10.0, r.top, r.right - 10.0, r.bottom)
                 },
-                format!("… {more} more line{}", if more == 1 { "" } else { "s" }),
+                tr_with(
+                    if more == 1 {
+                        "… {count} more line"
+                    } else {
+                        "… {count} more lines"
+                    },
+                    &[("count", &more.to_string())],
+                ),
                 theme::mono(theme::c().text_dim, theme::SMALL),
             ));
         }

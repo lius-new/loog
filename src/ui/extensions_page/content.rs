@@ -4,6 +4,7 @@ use lgui::core::{Color, TextStyle};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel};
 
 use super::widgets::{self, Ids, Kind, Tone, blend, line, paragraph};
+use crate::features::localization::{tr, tr_with};
 use crate::ui::extensions_binding::{
     Binding, Block, Command, Contribution, DetailTab, Entry, Notice, Table, ThemeCard,
 };
@@ -285,7 +286,7 @@ impl Flow {
             let rect = self.rect(self.x, 24.0);
             self.push(line(
                 rect,
-                format!("and {} more", table.more),
+                tr_with("and {count} more", &[("count", &table.more.to_string())]),
                 theme::sans(c.text_dim, theme::UI_SIZE),
             ));
             self.y += 24.0;
@@ -294,7 +295,7 @@ impl Flow {
     }
 
     fn themes(&mut self, ids: &mut Ids, themes: &[ThemeCard]) {
-        self.caption(ids, "extension-theme", "Color themes", themes.len());
+        self.caption(ids, "extension-theme", tr("Color themes"), themes.len());
         let card_w = (self.width - THEME_GAP) / 2.0;
         for (index, theme_card) in themes.iter().enumerate() {
             let column = (index % 2) as f32;
@@ -684,7 +685,7 @@ fn contribution_tree(body: &Body<'_>, rect: UiRect) -> Element {
                     },
                 ),
                 Contribution::Themes(themes) => themes.iter().enumerate().fold(
-                    lgui::TreeNode::new(id.clone(), "Color themes"),
+                    lgui::TreeNode::new(id.clone(), tr("Color themes")),
                     |node, (i, theme)| {
                         node.child(lgui::TreeNode::new(format!("{id}.{i}"), theme.name.clone()))
                     },
@@ -738,7 +739,7 @@ fn tab_blocks(
         }
         DetailTab::Contributions => {
             if entry.contributions.is_empty() {
-                main.paragraph("This extension adds nothing yet.", muted);
+                main.paragraph(tr("This extension adds nothing yet."), muted);
             }
             for contribution in &entry.contributions {
                 let top = main.y;
@@ -775,7 +776,10 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
     let id = body.entry.id.as_str();
     if let Some(update) = &installed.update {
         let notice = Notice {
-            title: format!("Version {} is available", update.version),
+            title: tr_with(
+                "Version {version} is available",
+                &[("version", &update.version.to_string())],
+            ),
             body: update.notes.clone(),
         };
         main.notice(
@@ -818,8 +822,8 @@ fn notices(main: &mut Flow, ids: &mut Ids, body: &Body<'_>) {
     }
     if !installed.enabled {
         let notice = Notice {
-            title: "This extension is disabled.".to_owned(),
-            body: "Nothing it adds is active. Enable it to use it again.".to_owned(),
+            title: tr("This extension is disabled.").to_owned(),
+            body: tr("Nothing it adds is active. Enable it to use it again.").to_owned(),
         };
         main.notice(
             ids,
@@ -840,17 +844,17 @@ fn facts(aside: &mut Flow, entry: &Entry) {
     let c = theme::c();
     let heading = theme::mono(c.text_dim, theme::SMALL).tracking(0.8);
     let rect = aside.rect(aside.x, 18.0);
-    aside.push(line(rect, "MORE INFORMATION", heading));
+    aside.push(line(rect, tr("MORE INFORMATION"), heading));
     aside.y += 26.0;
 
     let mut rows: Vec<(&str, String, bool)> = vec![
-        ("Identifier", entry.id.clone(), true),
-        ("Version", entry.version.clone(), false),
-        ("Publisher", entry.publisher.clone(), false),
-        ("Updated", entry.updated.clone(), false),
+        (tr("Identifier"), entry.id.clone(), true),
+        (tr("Version"), entry.version.clone(), false),
+        (tr("Publisher"), entry.publisher.clone(), false),
+        (tr("Updated"), entry.updated.clone(), false),
     ];
     if let Some(installed) = &entry.installed {
-        rows.push(("Location", installed.location.clone(), true));
+        rows.push((tr("Location"), installed.location.clone(), true));
     }
     let label_w = 76.0;
     let value_w = aside.width - label_w - 8.0;

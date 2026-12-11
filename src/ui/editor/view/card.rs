@@ -1,6 +1,7 @@
 //! The hover card of a diagnostic or a server's documentation.
 
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 pub(super) const CARD_PAD: f32 = 12.0;
 pub(super) const CARD_ROW: f32 = 18.0;
@@ -314,11 +315,11 @@ pub(super) fn card_actions<'a>(name: Option<&str>, interactive: bool) -> Vec<Car
         vec![
             (
                 Some(HoverAction::Definition),
-                "Go to definition",
+                tr("Go to definition"),
                 Some("Ctrl+click"),
             ),
-            (Some(HoverAction::References), "References", None),
-            (None, "Copy signature", None),
+            (Some(HoverAction::References), tr("References"), None),
+            (None, tr("Copy signature"), None),
         ]
     } else {
         Vec::new()
@@ -505,7 +506,7 @@ impl<'a> CardPlan<'a> {
         };
         let mut sized = actions.clone();
         if message_copy.is_some() {
-            sized.push((None, "Copy message", None));
+            sized.push((None, tr("Copy message"), None));
         }
         let foot_w = footer_width(&sized, note.as_deref());
         let header_w = header.as_ref().map_or(0.0, Header::width);
@@ -800,7 +801,7 @@ impl<'a> CardPlan<'a> {
                     })
                     .cursor(CursorIcon::Pointer)
                     .semantics(
-                        Semantics::new(SemanticRole::Button).name("Open diagnostic documentation"),
+                        Semantics::new(SemanticRole::Button).name(tr("Open diagnostic documentation")),
                     )
                     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                     .on_click(move |cx: &mut lgui::core::UiEventContext| {
@@ -843,7 +844,7 @@ impl<'a> CardPlan<'a> {
                         .cursor(CursorIcon::Pointer)
                         .semantics(
                             Semantics::new(SemanticRole::Button)
-                                .name(format!("Quick fix: {label}")),
+                                .name(tr_with("Quick fix: {label}", &[("label", &label)])),
                         )
                         .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                         .on_click(move |cx: &mut lgui::core::UiEventContext| {
@@ -886,7 +887,8 @@ impl<'a> CardPlan<'a> {
                     })
                     .cursor(CursorIcon::Pointer)
                     .semantics(
-                        Semantics::new(SemanticRole::Button).name(format!("Quick fix: {label}")),
+                        Semantics::new(SemanticRole::Button)
+                            .name(tr_with("Quick fix: {label}", &[("label", &label)])),
                     )
                     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                     .on_click(move |cx: &mut lgui::core::UiEventContext| {

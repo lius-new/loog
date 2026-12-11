@@ -1,6 +1,7 @@
 //! The signature help card: the signature of the call being typed, with the
 //! parameter the caret is on in bold.
 use super::chrome;
+use crate::features::localization::tr;
 use super::docs;
 use crate::ui::editor_binding::HoverAction;
 use crate::ui::markdown::card::Document;
@@ -143,11 +144,11 @@ fn footer_plan(view: &View, has_command: bool) -> (Vec<FooterButton>, f32, f32, 
         vec![
             (
                 Some(HoverAction::Definition),
-                "Go to definition",
+                tr("Go to definition"),
                 Some("Ctrl+click"),
             ),
-            (Some(HoverAction::References), "References", None),
-            (None, "Copy signature", None),
+            (Some(HoverAction::References), tr("References"), None),
+            (None, tr("Copy signature"), None),
         ]
     } else {
         Vec::new()

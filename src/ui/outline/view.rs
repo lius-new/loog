@@ -5,6 +5,7 @@
 //!
 //! The view reads one [`Frame`] and reports everything the person does as a
 //! [`Command`]; it never touches application state.
+use crate::features::localization::tr;
 use std::sync::Arc;
 
 use lgui::core::{
@@ -196,7 +197,7 @@ fn section_row(rect: UiRect, frame: &Frame<'_>, commands: &Commands) -> Element 
     let mut row = section_bar(
         rect,
         "outline",
-        "Outline",
+        tr("Outline"),
         frame.open,
         None,
         if frame.open { 3.0 * 26.0 + 8.0 } else { 0.0 },
@@ -209,19 +210,25 @@ fn section_row(rect: UiRect, frame: &Frame<'_>, commands: &Commands) -> Element 
     for (index, label, icon, active, command) in [
         (
             2,
-            "Sort Alphabetically",
+            tr("Sort Alphabetically"),
             "sort",
             frame.sorted,
             Command::ToggleSort,
         ),
         (
             1,
-            "Collapse All",
+            tr("Collapse All"),
             "search-collapse",
             false,
             Command::CollapseAll,
         ),
-        (0, "Expand All", "expand-all", false, Command::ExpandAll),
+        (
+            0,
+            tr("Expand All"),
+            "expand-all",
+            false,
+            Command::ExpandAll,
+        ),
     ] {
         let slot = UiRect::new(right - 24.0, rect.top + 3.0, right, rect.bottom - 3.0);
         right -= 26.0;

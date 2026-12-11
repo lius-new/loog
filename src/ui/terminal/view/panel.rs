@@ -1,5 +1,6 @@
 //! The bottom panel frame: header, tools, session bodies and the resize handle.
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 /// What the panel's parts share: the state, the sessions, focus handles and the
 /// tab the header acts on.
@@ -143,7 +144,7 @@ pub(super) fn run_buttons(
             "terminal-stop",
             stop,
             "terminal-stop",
-            "Stop running program",
+            tr("Stop running program"),
             false,
             theme::c().error,
             move || {
@@ -160,8 +161,8 @@ pub(super) fn run_buttons(
     // The chosen shell has no visible label any more, so name it for assistive
     // technology and tests.
     let new_name = selected_shell.map_or_else(
-        || "New terminal".to_owned(),
-        |option| format!("New terminal: {}", option.name),
+        || tr("New terminal").to_owned(),
+        |option| tr_with("New terminal: {name}", &[("name", &option.name)]),
     );
     terminal = terminal.child(header::button(
         "terminal-new-tab",
@@ -185,7 +186,7 @@ pub(super) fn run_buttons(
         "terminal-shell-menu",
         tools.shell,
         header::CHEVRON_DOWN_ICON,
-        "Choose shell",
+        tr("Choose shell"),
         shell_menu_open,
         tool_color,
         move || {
@@ -201,7 +202,7 @@ pub(super) fn run_buttons(
         "terminal-split",
         tools.split,
         "terminal-split",
-        "Split terminal",
+        tr("Split terminal"),
         session_count > 1,
         tool_color,
         move || {
@@ -246,7 +247,7 @@ pub(super) fn search_buttons(mut terminal: Element, p: &Panel, tools: &header::L
         tools.search,
         header::Glyph {
             icon: header::SEARCH_ICON,
-            name: "Search terminal output".into(),
+            name: tr("Search terminal output").into(),
             active: find_open,
             color: tool_color,
         },
@@ -260,7 +261,7 @@ pub(super) fn search_buttons(mut terminal: Element, p: &Panel, tools: &header::L
         "terminal-more",
         tools.more,
         "terminal-more",
-        "More terminal actions",
+        tr("More terminal actions"),
         more_open,
         tool_color,
         move || {
@@ -300,9 +301,9 @@ pub(super) fn window_buttons(
                 "terminal-maximize"
             },
             if maximized {
-                "Restore terminal size"
+                tr("Restore terminal size")
             } else {
-                "Maximize terminal"
+                tr("Maximize terminal")
             },
             maximized,
             tool_color,
@@ -319,7 +320,7 @@ pub(super) fn window_buttons(
             "terminal-collapse",
             collapse,
             "terminal-minimize",
-            "Hide terminal panel",
+            tr("Hide terminal panel"),
             false,
             tool_color,
             move || {
@@ -798,9 +799,9 @@ pub(crate) fn commits_header(
                 "terminal-maximize"
             },
             if maximized {
-                "Restore panel size"
+                tr("Restore panel size")
             } else {
-                "Maximize panel"
+                tr("Maximize panel")
             },
             false,
             theme::c().text_soft,
@@ -814,7 +815,7 @@ pub(crate) fn commits_header(
         "commits-collapse",
         tools.collapse.unwrap(),
         "terminal-minimize",
-        "Hide bottom panel",
+        tr("Hide bottom panel"),
         false,
         theme::c().text_soft,
         move || {

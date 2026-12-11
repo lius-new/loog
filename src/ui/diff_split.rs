@@ -1,4 +1,5 @@
 //! Compact split diff with central line numbers and live curved connections.
+use crate::features::localization::tr;
 use std::sync::Arc;
 
 use lgui::core::{
@@ -444,7 +445,7 @@ fn block_controls(
             if item.document.target == DiffTarget::HeadToIndex {
                 &[]
             } else {
-                &[(BlockAction::Discard, "←", "Revert change")]
+                &[(BlockAction::Discard, "←", tr("Revert change"))]
             };
         let slots = actions.len() + usize::from(chooses);
         let centre = control_centre(
@@ -754,9 +755,9 @@ impl ChangeControls<'_> {
             .cursor(CursorIcon::Pointer)
             .animation(HOVER_FRAME)
             .semantics(Semantics::new(SemanticRole::Button).name(if focused {
-                "Clear change focus"
+                tr("Clear change focus")
             } else {
-                "Focus change"
+                tr("Focus change")
             }))
             .on_pointer_down_with_button(|cx, _, button| {
                 if button == PointerButton::Left {
@@ -844,11 +845,11 @@ fn layout_message(item: &Section<'_>) -> String {
     if let Some(error) = item.error {
         error.to_owned()
     } else if item.document.binary {
-        "Binary file changed.".into()
+        tr("Binary file changed.").into()
     } else if item.document.target == DiffTarget::HeadToWorktree {
-        "Matches the current version. Mark it as resolved to finish.".into()
+        tr("Matches the current version. Mark it as resolved to finish.").into()
     } else {
-        "No textual changes.".into()
+        tr("No textual changes.").into()
     }
 }
 

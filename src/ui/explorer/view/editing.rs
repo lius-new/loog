@@ -1,5 +1,6 @@
 //! Inline create and rename rows.
 use super::*;
+use crate::features::localization::tr;
 
 pub(super) fn edit_border(panel: &ExplorerPanelState) -> Color {
     if panel.ui.create_error.is_some() {
@@ -76,9 +77,9 @@ pub(super) fn create_row(
         tree,
         field_rect,
         if kind == ExplorerCreateKind::Folder {
-            "New folder name"
+            tr("New folder name")
         } else {
-            "New file name"
+            tr("New file name")
         },
     );
 
@@ -126,12 +127,12 @@ pub(super) fn rename_row(
     );
     let (label, icon) = if !entry.directory {
         (
-            "Rename file",
+            tr("Rename file"),
             crate::ui::file_icons::icon_for_file(&entry.name),
         )
     } else {
         (
-            "Rename folder",
+            tr("Rename folder"),
             if is_expanded {
                 crate::ui::file_icons::CHEVRON_DOWN_ICON
             } else {

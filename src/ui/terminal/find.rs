@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::features::localization::tr;
 use lgui::core::{EventPolicy, SemanticRole, Semantics};
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, component, text};
 
@@ -36,7 +37,7 @@ pub(super) fn count_label(bar: &SearchBar) -> String {
     if bar.input.text().is_empty() {
         String::new()
     } else if bar.status.total == 0 {
-        "No results".to_owned()
+        tr("No results").to_owned()
     } else {
         format!("{}/{}", bar.status.current, bar.status.total)
     }
@@ -66,7 +67,7 @@ fn find_buttons(
             "terminal-find-prev",
             prev_rect,
             "chevron-up",
-            "Previous match",
+            tr("Previous match"),
             false,
             tone,
             move || {
@@ -77,7 +78,7 @@ fn find_buttons(
             "terminal-find-next",
             next_rect,
             "chevron-down",
-            "Next match",
+            tr("Next match"),
             false,
             tone,
             move || {
@@ -88,7 +89,7 @@ fn find_buttons(
             "terminal-find-close",
             close_rect,
             "close",
-            "Close search",
+            tr("Close search"),
             false,
             tone,
             move || {
@@ -127,8 +128,8 @@ fn find_input(
             focus,
             InputBinding::new_access(input_state.ui.clone(), read, write),
             AccessInputOptions {
-                label: "Find in terminal output",
-                placeholder: "Find",
+                label: tr("Find in terminal output"),
+                placeholder: tr("Find"),
                 style: InputStyle {
                     text: theme::mono(theme::c().text, theme::UI_SIZE),
                     placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),

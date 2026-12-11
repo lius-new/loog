@@ -1,5 +1,6 @@
 //! Image canvas, compact status controls and menus; no disk or application access.
 use crate::domain::media::{Background, Image, Position};
+use crate::features::localization::{tr, tr_with};
 use crate::ui::theme;
 use lgui::core::{
     CursorIcon, EventPolicy, ImageFit, PathStyle, Point, PointerButton, SemanticRole, Semantics,
@@ -80,7 +81,7 @@ pub fn render(frame: Frame, id: UiId, focus: lgui::core::UiFocusHandle, send: Se
                 rect.right,
                 (rect.top + rect.bottom) / 2.0 + 24.0,
             ),
-            "Preparing image preview…",
+            tr("Preparing image preview…"),
             style,
         )));
     };
@@ -227,7 +228,10 @@ fn error_note(mut root: Element, rect: UiRect, frame: &Frame) -> Element {
                             rect.right - 10.0,
                             note.top + 22.0,
                         ),
-                        format!("{} preview could not update.", frame.format),
+                        tr_with(
+                            "{format} preview could not update.",
+                            &[("format", &frame.format.to_string())],
+                        ),
                         theme::sans(theme::c().warning, theme::UI_SIZE),
                     ))
                     .child(text(
@@ -237,7 +241,7 @@ fn error_note(mut root: Element, rect: UiRect, frame: &Frame) -> Element {
                             rect.right - 10.0,
                             note.bottom,
                         ),
-                        "Showing the last valid preview.",
+                        tr("Showing the last valid preview."),
                         theme::sans(theme::c().text_muted, theme::SMALL),
                     )),
             ),
@@ -357,7 +361,7 @@ pub fn status(rect: UiRect, frame: &Frame, send: Send) -> Element {
         .child(control(
             background,
             "image.background",
-            "Preview Background",
+            tr("Preview Background"),
             Some("image-background"),
             send.clone(),
             Command::Menu(MenuKind::Background),
@@ -390,7 +394,7 @@ pub fn status(rect: UiRect, frame: &Frame, send: Send) -> Element {
 pub fn choices(kind: MenuKind) -> Vec<(&'static str, Command)> {
     match kind {
         MenuKind::Zoom => vec![
-            ("Fit to Window", Command::Zoom(None)),
+            (tr("Fit to Window"), Command::Zoom(None)),
             ("25%", Command::Zoom(Some(0.25))),
             ("50%", Command::Zoom(Some(0.5))),
             ("100%", Command::Zoom(Some(1.0))),
@@ -399,11 +403,11 @@ pub fn choices(kind: MenuKind) -> Vec<(&'static str, Command)> {
         ],
         MenuKind::Background => vec![
             (
-                "Checkerboard",
+                tr("Checkerboard"),
                 Command::Background(Background::Checkerboard),
             ),
-            ("Light", Command::Background(Background::Light)),
-            ("Dark", Command::Background(Background::Dark)),
+            (tr("Light"), Command::Background(Background::Light)),
+            (tr("Dark"), Command::Background(Background::Dark)),
         ],
     }
 }

@@ -2,6 +2,7 @@
 //! active document. It stays out of the tab model while providing a stable
 //! place for project-level actions and future summaries.
 
+use crate::features::localization::tr;
 use std::path::{Path, PathBuf};
 
 use lgui::core::{
@@ -32,9 +33,9 @@ enum WorkspaceAction {
 impl WorkspaceAction {
     fn label(self) -> &'static str {
         match self {
-            Self::OpenFile => "Open File...",
-            Self::ToggleTerminal => "Toggle Terminal",
-            Self::OpenSourceControl => "Source Control",
+            Self::OpenFile => tr("Open File..."),
+            Self::ToggleTerminal => tr("Toggle Terminal"),
+            Self::OpenSourceControl => tr("Source Control"),
         }
     }
 
@@ -201,7 +202,7 @@ fn action_row(
 
 fn workspace_identity(folders: &[PathBuf]) -> (String, String) {
     match folders {
-        [] => ("Workspace".to_owned(), String::new()),
+        [] => (tr("Workspace").to_owned(), String::new()),
         [folder] => (folder_name(folder), super::display_path(folder)),
         folders => {
             let names = folders

@@ -1,6 +1,7 @@
 //! Compact reference badges beside commit subjects.
 
 use crate::features::highlighting::HighlightId;
+use crate::features::localization::tr;
 use lgui::core::{SemanticRole, Semantics, UiId};
 use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
@@ -78,10 +79,10 @@ impl<'a> Reference<'a> {
 
     fn description(self) -> String {
         let kind = match self.kind {
-            Kind::Current => "Current branch",
-            Kind::Branch => "Branch",
-            Kind::Remote => "Remote branch",
-            Kind::Tag => "Tag",
+            Kind::Current => tr("Current branch"),
+            Kind::Branch => tr("Branch"),
+            Kind::Remote => tr("Remote branch"),
+            Kind::Tag => tr("Tag"),
         };
         format!("{kind}: {}", self.label)
     }

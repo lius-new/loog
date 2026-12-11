@@ -11,6 +11,7 @@ use lgui::core::{
 use lgui::prelude::{Color, Element, TextStyle, UiRect, VisualStyle};
 
 use crate::features::git::actions::SyncPlan;
+use crate::features::localization::tr;
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::theme;
 
@@ -202,7 +203,7 @@ pub fn status_leading(
     children.push(control(
         "statusbar.git.button",
         branch_rect,
-        "Switch branch",
+        tr("Switch branch"),
         picker_open,
         true,
         branch_parts,
@@ -215,7 +216,7 @@ pub fn status_leading(
     // shown without disabling the controls above.
     let busy = match &git.operation {
         Some(operation) => Some(operation.message.as_str()),
-        None => diff_loading.then_some("Loading diff…"),
+        None => diff_loading.then_some(tr("Loading diff…")),
     };
     if let Some(message) = busy {
         x = busy_indicator(message, origin, height, x, &mut children);
@@ -251,7 +252,7 @@ fn manage_control(manage_rect: UiRect, manage: Manage) -> Element {
     control(
         "statusbar.manage.button",
         manage_rect,
-        "Manage",
+        tr("Manage"),
         manage.open,
         true,
         manage_parts,
@@ -277,7 +278,7 @@ fn branch_parts(git: &crate::features::git::GitStoreSnapshot) -> Vec<(f32, Part)
                 ICON_GAP,
                 Part::Text {
                     id: "statusbar.git.label",
-                    label: "No Git".into(),
+                    label: tr("No Git").into(),
                     style: theme::mono(palette.text_ghost, theme::SMALL),
                 },
             ));
@@ -355,7 +356,7 @@ fn sync_controls(
                 "statusbar.publish",
                 "cloud-upload",
                 0,
-                "Publish branch",
+                tr("Publish branch"),
                 || Command::Push,
             ),
             (
@@ -363,7 +364,7 @@ fn sync_controls(
                 "statusbar.pull",
                 "arrow-down",
                 repository.behind,
-                "Pull changes",
+                tr("Pull changes"),
                 || Command::Pull,
             ),
             (
@@ -371,7 +372,7 @@ fn sync_controls(
                 "statusbar.push",
                 "arrow-up",
                 repository.ahead,
-                "Push changes",
+                tr("Push changes"),
                 || Command::Push,
             ),
         ];

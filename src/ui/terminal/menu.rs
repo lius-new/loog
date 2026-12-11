@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::features::localization::{tr, tr_dynamic};
+
 use lgui::core::{
     CursorIcon, EventPolicy, LogicalKey, NamedKey, SemanticRole, Semantics, UiElement, UiEventKind,
     UiId,
@@ -158,10 +160,12 @@ pub(super) fn menu_row(
     let hovered = enabled && hover == Some(key.as_str());
     let highlight = row_highlight(row);
     let node_id = UiId::owned(key.clone());
+    // The key keeps the English label; only what is drawn is translated.
+    let label = tr_dynamic(label);
     let shown = match mark {
         Some(true) => format!("✓ {label}"),
         Some(false) => format!("  {label}"),
-        None => label.to_owned(),
+        None => label.clone(),
     };
     let element = Element::new(move |cx| {
         UiElement::panel(node_id.clone(), highlight, row_style(hovered, current))
@@ -523,7 +527,7 @@ fn rename_and_purpose_row(
             label_rect.right,
             label_rect.bottom,
         ),
-        "Rename Session",
+        tr("Rename Session"),
         row_text(true),
     ));
     let rename_label = track_row(rename_label, state, MORE_RENAME.to_owned(), true);

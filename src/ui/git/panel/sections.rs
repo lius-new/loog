@@ -1,6 +1,7 @@
 //! Section headers and the worktree, stash and operation rows.
 
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 /// A collapsible section title with right-hand buttons.
 pub(crate) fn section_header(
@@ -14,10 +15,10 @@ pub(crate) fn section_header(
 ) -> Element {
     let buttons_state = state.clone();
     let visual_title = match filter {
-        CONFLICTS => "Conflicts",
-        STAGED => "Staged",
-        UNSTAGED => "Unstaged",
-        UNTRACKED => "Untracked",
+        CONFLICTS => tr("Conflicts"),
+        STAGED => tr("Staged"),
+        UNSTAGED => tr("Unstaged"),
+        UNTRACKED => tr("Untracked"),
         _ => title,
     };
     let title_width = crate::ui::components::text::SingleLineText::new(
@@ -106,7 +107,7 @@ pub(super) fn worktree_buttons(
     buttons.push(RowButton {
         key: format!("worktree-open-{}", path.display()),
         icon: "worktree-open",
-        name: "Open Worktree (Add and Select)",
+        name: tr("Open Worktree (Add and Select)"),
         on_click: Box::new(move || {
             open_state.dispatch(Command::OpenWorktree { path: path.clone() });
         }),
@@ -116,7 +117,7 @@ pub(super) fn worktree_buttons(
     buttons.push(RowButton {
         key: format!("worktree-add-{}", path.display()),
         icon: "plus",
-        name: "Add Worktree to Workspace",
+        name: tr("Add Worktree to Workspace"),
         on_click: Box::new(move || {
             add_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
         }),
@@ -128,7 +129,7 @@ pub(super) fn worktree_buttons(
         buttons.push(RowButton {
             key: format!("worktree-delete-{}", path.display()),
             icon: "trash",
-            name: "Delete Worktree",
+            name: tr("Delete Worktree"),
             on_click: Box::new(move || {
                 delete_state.dispatch(Command::RequestRemoveWorktree {
                     repository: source.clone(),
@@ -145,19 +146,19 @@ pub(super) fn worktree_buttons(
 pub(super) fn worktree_detail(worktree: &WorktreeInfo, current: bool) -> String {
     let mut detail = worktree.branch.clone().unwrap_or_else(|| {
         if worktree.bare {
-            "Bare repository".into()
+            tr("Bare repository").into()
         } else {
-            format!(
-                "Detached HEAD · {}",
-                worktree.oid.chars().take(8).collect::<String>()
+            tr_with(
+                "Detached HEAD · {oid}",
+                &[("oid", &worktree.oid.chars().take(8).collect::<String>())],
             )
         }
     });
     if current {
-        detail.insert_str(0, "Current · ");
+        detail.insert_str(0, &format!("{} · ", tr("Current")));
     }
     if let Some(reason) = &worktree.locked {
-        detail.insert_str(0, "Locked · ");
+        detail.insert_str(0, &format!("{} · ", tr("Locked")));
         if !reason.is_empty() {
             detail.push_str(&format!(": {reason}"));
         }
@@ -303,9 +304,9 @@ pub(crate) fn stash_row(
         ));
     }
     let buttons = [
-        ("git-stash-apply", "Apply Stash", StashAction::Apply),
-        ("git-stash-pop", "Pop Stash", StashAction::Pop),
-        ("trash", "Drop Stash", StashAction::Drop),
+        ("git-stash-apply", tr("Apply Stash"), StashAction::Apply),
+        ("git-stash-pop", tr("Pop Stash"), StashAction::Pop),
+        ("trash", tr("Drop Stash"), StashAction::Drop),
     ]
     .into_iter()
     .map(|(icon, name, action)| {
@@ -350,11 +351,11 @@ pub(crate) enum StashAction {
 /// The title bar label for an operation in progress, with its progress.
 pub(crate) fn operation_label(repository: &RepositorySnapshot) -> Option<String> {
     let label = match repository.repository_state {
-        RepositoryState::MergeInProgress => "MERGING",
-        RepositoryState::RebaseInProgress => "REBASING",
-        RepositoryState::CherryPickInProgress => "CHERRY-PICKING",
-        RepositoryState::RevertInProgress => "REVERTING",
-        RepositoryState::Bisecting => "BISECTING",
+        RepositoryState::MergeInProgress => tr("MERGING"),
+        RepositoryState::RebaseInProgress => tr("REBASING"),
+        RepositoryState::CherryPickInProgress => tr("CHERRY-PICKING"),
+        RepositoryState::RevertInProgress => tr("REVERTING"),
+        RepositoryState::Bisecting => tr("BISECTING"),
         RepositoryState::Normal | RepositoryState::DetachedHead | RepositoryState::UnbornBranch => {
             return None;
         }

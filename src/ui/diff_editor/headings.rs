@@ -1,5 +1,6 @@
 //! Per-file headings, their stats and block buttons, and the file body.
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 /// Stage, unstage or discard buttons at the right of each change block's
 /// first row. `starts` lists those rows in block order.
@@ -14,7 +15,7 @@ pub(super) fn block_buttons(
     // Staging is gone: a box beside Discard chooses the block for the next commit.
     let actions: &[(BlockAction, &str)] = match document.target {
         DiffTarget::HeadToIndex => &[],
-        _ => &[(BlockAction::Discard, "Discard")],
+        _ => &[(BlockAction::Discard, tr("Discard"))],
     };
     let chooses = document.target == DiffTarget::HeadToWorktree;
     let selection = git_commands.get().ui.commit_selection;
@@ -120,7 +121,7 @@ pub(super) fn heading_stats(section: &crate::features::git::diff_document::DiffS
     if section.loading {
         "…".into()
     } else if document.binary {
-        "Binary".into()
+        tr("Binary").into()
     } else {
         format!("+{}  −{}", document.additions(), document.deletions())
     }
@@ -175,7 +176,11 @@ pub(super) fn file_heading(
         .event_policy(EventPolicy::INTERACTIVE)
         .semantics(Semantics::new(SemanticRole::Button).name(format!(
             "{} {}",
-            if collapsed { "Expand" } else { "Collapse" },
+            if collapsed {
+                tr("Expand")
+            } else {
+                tr("Collapse")
+            },
             document.path.display()
         )))
         .cursor(CursorIcon::Pointer)
@@ -251,15 +256,18 @@ pub(super) fn heading_buttons(
         toolbar_button(
             action_rect,
             if rect.width() < 360.0 {
-                "Changes"
+                tr("Changes")
             } else {
-                "Open Changes"
+                tr("Open Changes")
             },
             false,
         )
         .semantics(
             Semantics::new(SemanticRole::Button)
-                .name(format!("Open Changes for {}", document.path.display())),
+                .name(tr_with(
+                    "Open Changes for {path}",
+                    &[("path", &document.path.display().to_string())],
+                )),
         )
         .on_click(move |cx: &mut lgui::core::UiEventContext| {
             cx.stop_propagation();
@@ -282,11 +290,17 @@ pub(super) fn heading_buttons(
         }),
     );
     file_header = file_header.child(
-        toolbar_button(file_rect, if compact { "File" } else { "Open File" }, false)
-            .semantics(
-                Semantics::new(SemanticRole::Button)
-                    .name(format!("Open File {}", document.path.display())),
-            )
+        toolbar_button(
+            file_rect,
+            if compact { tr("File") } else { tr("Open File") },
+            false,
+        )
+        .semantics(
+            Semantics::new(SemanticRole::Button).name(tr_with(
+                "Open File {path}",
+                &[("path", &document.path.display().to_string())],
+            )),
+        )
             .on_click(move |cx: &mut lgui::core::UiEventContext| {
                 cx.stop_propagation();
                 if file_commands.dispatch(GitCommand::OpenFile {
@@ -334,13 +348,13 @@ pub(super) fn file_body(
     if document.rows.is_empty() {
         let message = section.error.clone().unwrap_or_else(|| {
             if section.loading {
-                "Loading changes…".into()
+                tr("Loading changes…").into()
             } else if document.binary {
-                "Binary file changed.".into()
+                tr("Binary file changed.").into()
             } else if section.group == crate::features::git::ChangeGroup::Conflicts {
-                "Matches the current version. Mark it as resolved to finish.".into()
+                tr("Matches the current version. Mark it as resolved to finish.").into()
             } else {
-                "No textual changes.".into()
+                tr("No textual changes.").into()
             }
         });
         file_body = file_body.child(text(

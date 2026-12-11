@@ -1,6 +1,7 @@
 //! What every card over the code shares: its surface and the bar of key hints
 //! and buttons under it. The completion list and the hover card both build on
 //! these, so a change to the look is made once.
+use crate::features::localization::tr;
 use crate::ui::theme;
 use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
@@ -24,15 +25,15 @@ pub(crate) fn mark_copied() {
 
 /// What the copy button of a card says now.
 pub(crate) fn copy_label() -> &'static str {
-    copy_label_at(std::time::Instant::now())
+    tr(copy_label_at(std::time::Instant::now()))
 }
 
 /// What a copy button that idles as `idle` says now: "Copied" for a moment after any copy.
 pub(crate) fn copy_label_for(idle: &'static str) -> &'static str {
-    if copy_label() == "Copied" {
-        "Copied"
+    if copy_label_at(std::time::Instant::now()) == "Copied" {
+        tr("Copied")
     } else {
-        idle
+        tr(idle)
     }
 }
 

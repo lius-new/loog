@@ -1,6 +1,7 @@
 //! History list rows: filtering, tags and tag menus.
 
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 pub(crate) fn history_rows(
     history: Option<&GitHistory>,
@@ -31,10 +32,10 @@ pub(crate) fn history_rows_matching(
     plain: bool,
 ) -> Vec<HistoryRow> {
     let commits = match history.map(|history| &history.commits) {
-        None => return vec![HistoryRow::Message("Loading commits…".into())],
+        None => return vec![HistoryRow::Message(tr("Loading commits…").into())],
         Some(Err(error)) => return vec![HistoryRow::Message(error.clone())],
         Some(Ok(commits)) if commits.is_empty() => {
-            return vec![HistoryRow::Message("No commits yet.".into())];
+            return vec![HistoryRow::Message(tr("No commits yet.").into())];
         }
         Some(Ok(commits)) => commits,
     };
@@ -60,7 +61,7 @@ pub(crate) fn history_rows_matching(
             continue;
         };
         match &open.files {
-            None => rows.push(HistoryRow::Message("Loading files…".into())),
+            None => rows.push(HistoryRow::Message(tr("Loading files…").into())),
             Some(Err(error)) => rows.push(HistoryRow::Message(error.clone())),
             Some(Ok(files)) => rows.extend(files.iter().map(|(kind, path)| HistoryRow::File {
                 oid: commit.oid.clone(),
@@ -70,7 +71,7 @@ pub(crate) fn history_rows_matching(
         }
     }
     if rows.is_empty() {
-        rows.push(HistoryRow::Message("No commits match.".into()));
+        rows.push(HistoryRow::Message(tr("No commits match.").into()));
     }
     rows
 }
@@ -95,7 +96,7 @@ pub(crate) fn tag_row(
         },
     )
     .key(format!("git-tag-{}", tag.name))
-    .semantics(Semantics::new(SemanticRole::Label).name(format!("Tag: {}", tag.name)))
+    .semantics(Semantics::new(SemanticRole::Label).name(tr_with("Tag: {name}", &[("name", &tag.name)])))
     .child(crate::ui::drawer::drawer_icon(
         UiId::owned(format!("git-tag-icon-{}", tag.name)),
         "git-ref-tag",

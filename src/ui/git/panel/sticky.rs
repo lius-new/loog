@@ -1,6 +1,7 @@
 //! The Changes header, the changed-file list and sticky folder rows.
 
 use super::*;
+use crate::features::localization::tr;
 
 /// The collapsible Changes header: label, folder grouping and commit selection.
 pub(super) fn changes_header(
@@ -23,7 +24,7 @@ pub(super) fn changes_header(
     let collapse = panel(rect, VisualStyle::default())
         .key(format!("git-section-{CHANGES}"))
         .semantics({
-            let mut semantics = Semantics::new(SemanticRole::Button).name("Changes");
+            let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Changes"));
             semantics.state.expanded = Some(!collapsed);
             semantics
         })
@@ -48,9 +49,9 @@ pub(super) fn changes_header(
             UiRect::new(rect.right - 26.0, rect.top, rect.right - 6.0, rect.bottom),
             "git-changes-staged".into(),
             if check == CheckState::Checked {
-                "Leave all changes out of the commit".into()
+                tr("Leave all changes out of the commit").into()
             } else {
-                "Include all changes in the commit".into()
+                tr("Include all changes in the commit").into()
             },
             check,
             !files.is_empty(),
@@ -69,7 +70,7 @@ pub(super) fn changes_header(
         ))
         .child(text(
             UiRect::new(rect.left + 24.0, rect.top, rect.right - 52.0, rect.bottom),
-            "Changes",
+            tr("Changes"),
             theme::sans(c.text_soft, 12.0).vertical_align(lgui::text::TextVerticalAlign::XCenter),
         ));
     // Repository operations live beside the branch in the title bar.

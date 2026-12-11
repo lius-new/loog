@@ -1,4 +1,5 @@
 //! A bounded, read-only context panel inside the editor viewport.
+use crate::features::localization::tr;
 use crate::ui::{
     editor_binding::{Binding, Event},
     fonts, theme,
@@ -35,7 +36,10 @@ pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
         view.title.clone(),
         theme::sans(theme::c().text_soft, theme::SMALL),
     ));
-    for (label, left, open) in [("Open", r.right - 76.0, true), ("×", r.right - 28.0, false)] {
+    for (label, left, open) in [
+        (tr("Open"), r.right - 76.0, true),
+        ("×", r.right - 28.0, false),
+    ] {
         let button = UiRect::new(left, r.top + 4.0, left + 24.0, r.top + 4.0 + row);
         let send = binding.clone();
         body = body.child(
@@ -43,10 +47,10 @@ pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
                 .event_policy(policy)
                 .cursor(CursorIcon::Pointer)
                 .semantics(
-                    Semantics::new(SemanticRole::Button).name(if label == "Open" {
-                        "Open preview target"
+                    Semantics::new(SemanticRole::Button).name(if open {
+                        tr("Open preview target")
                     } else {
-                        "Close preview"
+                        tr("Close preview")
                     }),
                 )
                 .on_click({

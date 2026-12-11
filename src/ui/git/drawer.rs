@@ -1,5 +1,6 @@
 //! Controls shared by the Git drawer's filter, file rows and commit composer.
 use crate::features::git::GitStoreSnapshot;
+use crate::features::localization::tr;
 use crate::features::git::commit_selection::CheckState;
 use crate::features::git::operation::{operation_text, primary_reason, title};
 use crate::ui::git::{
@@ -124,10 +125,10 @@ pub fn commit_reason(
     git: &GitStoreSnapshot,
 ) -> Option<&'static str> {
     if git.operation.is_some() {
-        return Some("Git operation in progress");
+        return Some(tr("Git operation in progress"));
     }
     let Some(repository) = git.active() else {
-        return Some("No repository");
+        return Some(tr("No repository"));
     };
     let sections = git
         .presentation
@@ -140,7 +141,7 @@ pub fn commit_reason(
             .values()
             .any(|file| file.conflict.is_some())
     {
-        return Some("Resolve conflicts before committing");
+        return Some(tr("Resolve conflicts before committing"));
     }
     // A commit takes what is ticked in the Changes list.
     let files = git_panel::changed_files(git);
@@ -150,10 +151,10 @@ pub fn commit_reason(
             .map(|(path, untracked)| (path.as_path(), *untracked)),
     );
     if targets.is_empty() && !app.ui.commit_amend {
-        return Some("Select the changes to commit");
+        return Some(tr("Select the changes to commit"));
     }
     if app.ui.commit_input.text().trim().is_empty() && !app.ui.commit_amend {
-        return Some("Enter a commit message");
+        return Some(tr("Enter a commit message"));
     }
     None
 }

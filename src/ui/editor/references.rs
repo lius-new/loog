@@ -4,6 +4,7 @@
 //! line and its code with the symbol marked, and the bar of keys the completion
 //! list has. It closes with Escape or a press in the code, so it has no button.
 use super::chrome::{self, FOOTER_H};
+use crate::features::localization::tr;
 use super::popup::{Event, ROW_H, Sender, View, chip_tint};
 use super::view::card_origin;
 use crate::ui::palette::mix;
@@ -198,7 +199,7 @@ fn references_header(mut body: Element, view: &View, card: UiRect) -> Element {
             top + HEAD_H,
         ),
         if symbol.is_empty() {
-            "References".to_owned()
+            tr("References").to_owned()
         } else {
             symbol.clone()
         },
@@ -269,7 +270,7 @@ fn references_filter(
                     field_top + FIELD_H - 1.0,
                 ),
                 &query,
-                "Filter references",
+                tr("Filter references"),
                 &view.field,
                 focused,
             )),
@@ -345,11 +346,11 @@ fn references_footer(mut body: Element, card: UiRect, view: &View) -> Element {
     body = chrome::Footer::new(card)
         .icon_cap("arrow-up")
         .icon_cap("arrow-down")
-        .word("select")
+        .word(tr("select"))
         .cap("Enter")
-        .word("open")
+        .word(tr("open"))
         .cap("Esc")
-        .word("close")
+        .word(tr("close"))
         .note(
             view.references
                 .as_ref()

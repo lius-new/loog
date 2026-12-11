@@ -1,6 +1,7 @@
 //! Marks drawn over code: conflicts, squiggles, links and anchors.
 
 use super::*;
+use crate::features::localization::{tr, tr_with};
 
 /// The one-based lines of `regions` inside `visible` (zero-based), each with
 /// its part of the conflict.
@@ -54,7 +55,7 @@ pub(super) fn conflict_actions(
     let mut bar = group(rect);
     let widths: Vec<f32> = CONFLICT_ACTIONS
         .iter()
-        .map(|(_, label)| action_button::width(label))
+        .map(|(_, label)| action_button::width(tr(label)))
         .collect();
     for region in regions {
         if !visible.contains(&(region.start - 1)) {
@@ -73,8 +74,14 @@ pub(super) fn conflict_actions(
             bar = bar.child(action_button::render(
                 UiRect::new(right - width, top, right, top + line_h - 4.0),
                 format!("conflict-{}-{}-{label}", pane.get(), region.start),
-                label,
-                format!("{label} for the conflict at line {}", region.start),
+                tr(label),
+                tr_with(
+                    "{action} for the conflict at line {line}",
+                    &[
+                        ("action", tr(label)),
+                        ("line", &region.start.to_string()),
+                    ],
+                ),
                 move || {
                     st.send(Event::ResolveConflict {
                         region: region.clone(),

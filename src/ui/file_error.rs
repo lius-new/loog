@@ -1,4 +1,5 @@
 //! Failed files keep their normal tabs, with the reason centered in the pane.
+use crate::features::localization::tr;
 use lgui::core::{SemanticRole, Semantics, TextStyle, TextWrap, UiElement, UiId};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, scroll_view, text};
 use lgui::text::{self, TextLayoutRequest};
@@ -50,7 +51,7 @@ pub(crate) fn render(rect: UiRect, error: &str, surface_id: UiId) -> Element {
             center + width / 2.0,
             top + TITLE_H,
         ),
-        "Unable to open file",
+        tr("Unable to open file"),
         title_style,
     ));
     for (index, line) in lines.into_iter().enumerate() {

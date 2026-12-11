@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::features::localization::{tr, tr_with};
 use lgui::core::{
     CursorIcon, EventPolicy, PointerButton, SemanticRole, Semantics, UiElement, UiFocusHandle,
     UiId, clip,
@@ -57,8 +58,9 @@ struct Layout {
     lines: Vec<Line>,
 }
 
-fn plural(count: usize, word: &str) -> String {
-    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+/// `one` and `many` are catalog keys with a `{count}` placeholder.
+fn plural(count: usize, one: &'static str, many: &'static str) -> String {
+    tr_with(if count == 1 { one } else { many }, &[("count", &count.to_string())])
 }
 
 /// All summary text is retained; its compact viewport scrolls independently.
@@ -90,7 +92,7 @@ fn layout(rect: UiRect, subject: Subject<'_>, details: Details<'_>) -> Layout {
                 meta.extend(wrapped(details.date.clone(), c.text_muted));
             }
             if details.files_changed > 0 {
-                let mut stats = vec![(plural(details.files_changed, "file"), c.text_soft)];
+                let mut stats = vec![(plural(details.files_changed, "{count} file", "{count} files"), c.text_soft)];
                 if details.insertions > 0 {
                     stats.push((format!("  +{}", details.insertions), c.git.added_text));
                 }
@@ -118,7 +120,7 @@ fn layout(rect: UiRect, subject: Subject<'_>, details: Details<'_>) -> Layout {
                 .map(|oid| oid.chars().take(7).collect::<String>())
                 .collect::<Vec<_>>()
                 .join(" ");
-            meta.extend(wrapped(format!("parent {parents}"), c.text_dim));
+            meta.extend(wrapped(tr_with("parent {parents}", &[("parents", &parents)]), c.text_dim));
         }
     }
 
@@ -209,7 +211,7 @@ pub(crate) fn render(
     let Some((subject, files)) = subject else {
         return clip(rect, 0.0, 0.0).child(root.child(text(
             UiRect::new(left, rect.top + 12.0, right, rect.top + 12.0 + ROW_H),
-            "Select a commit or stash to see its changes.",
+            tr("Select a commit or stash to see its changes."),
             theme::mono(theme::c().text_ghost, theme::SMALL),
         )));
     };
@@ -282,7 +284,7 @@ fn files_heading(
     let heading = match files {
         None => String::new(),
         Some(Err(error)) => error.clone(),
-        Some(Ok(files)) => plural(files.len(), "changed file"),
+        Some(Ok(files)) => plural(files.len(), "{count} changed file", "{count} changed files"),
     };
     let heading_right = if show_toggle {
         (right - 24.0).max(left)
@@ -299,9 +301,9 @@ fn files_heading(
     ];
     if show_toggle {
         let (icon, action) = if grouped {
-            ("list-flat", "View as List")
+            ("list-flat", tr("View as List"))
         } else {
-            ("list-tree", "Group by Folder")
+            ("list-tree", tr("Group by Folder"))
         };
         let toggle = state.clone();
         out.push(
@@ -371,7 +373,7 @@ fn summary_panel(
             })
             .key("git-history-detail-copy")
             .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name("Copy commit hash"))
+            .semantics(Semantics::new(SemanticRole::Button).name(tr("Copy commit hash")))
             .cursor(CursorIcon::Pointer)
             .on_click_event(move |cx| {
                 let _ = cx.application().clipboard().write_text(&copy_oid);
@@ -418,8 +420,8 @@ fn stash_buttons(
 ) -> Vec<Element> {
     let mut out = Vec::new();
     let buttons = [
-        ("git-stash-apply", "Apply Stash", false),
-        ("git-stash-pop", "Pop Stash", true),
+        ("git-stash-apply", tr("Apply Stash"), false),
+        ("git-stash-pop", tr("Pop Stash"), true),
     ];
     for (index, (icon, name, pop)) in buttons.into_iter().enumerate() {
         let rect = UiRect::new(
@@ -443,7 +445,7 @@ fn stash_buttons(
     out.push(icon_button(
         rect,
         "trash",
-        "Drop Stash",
+        tr("Drop Stash"),
         (tracker, hover),
         move || {
             state.dispatch(Command::RequestDropStash { oid: oid.clone() });

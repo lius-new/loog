@@ -1,5 +1,6 @@
 //! The diff toolbar: link, collapse, layout switch and labels.
 use super::*;
+use crate::features::localization::tr;
 
 /// The linked-changes checkbox of the side-by-side toolbar.
 pub(super) fn link_toggle(
@@ -54,9 +55,9 @@ pub(super) fn collapse_toggle(
 ) -> Element {
     let collapse_state = state.clone();
     let (label, icon) = if all_collapsed {
-        ("Expand All Files", "expand-all")
+        (tr("Expand All Files"), "expand-all")
     } else {
-        ("Collapse All Files", "search-collapse")
+        (tr("Collapse All Files"), "search-collapse")
     };
     panel(collapse_rect, VisualStyle::default().radius(3.0))
         .key("diff-collapse-all")
@@ -167,7 +168,7 @@ pub(super) fn layout_switch(
     let split_rect = take_button_rect(right, button_top, if compact { 28.0 } else { 42.0 });
     let split_state = state.clone();
     bar = bar.child(
-        toolbar_button(split_rect, if compact { "S" } else { "Split" }, split).on_click(
+        toolbar_button(split_rect, if compact { tr("S") } else { tr("Split") }, split).on_click(
             move || {
                 split_state.run(Command::Layout(pane, true));
             },
@@ -177,7 +178,7 @@ pub(super) fn layout_switch(
     let inline_rect = take_button_rect(right, button_top, if compact { 28.0 } else { 46.0 });
     let inline_state = state.clone();
     bar = bar.child(
-        toolbar_button(inline_rect, if compact { "I" } else { "Inline" }, !split).on_click(
+        toolbar_button(inline_rect, if compact { tr("I") } else { tr("Inline") }, !split).on_click(
             move || {
                 inline_state.run(Command::Layout(pane, false));
             },
@@ -244,7 +245,7 @@ pub(super) fn toolbar(
         let open_rect = take_button_rect(&mut right, button_top, if compact { 42.0 } else { 68.0 });
         let open_state = state.clone();
         bar = bar.child(
-            toolbar_button(open_rect, if compact { "Open" } else { "Open File" }, false).on_click(
+            toolbar_button(open_rect, if compact { tr("Open") } else { tr("Open File") }, false).on_click(
                 move || {
                     if open_state.run(Command::OpenResource(absolute_path.clone())) {
                         editor_focus.focus();

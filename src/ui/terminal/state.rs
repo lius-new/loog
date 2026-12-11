@@ -1,4 +1,5 @@
 //! Terminal interaction and draft state; no session or process ownership.
+use crate::features::localization::tr;
 use crate::ui::components::input::InputState;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelTab {
@@ -13,10 +14,10 @@ impl PanelTab {
     pub const ALL: [Self; 4] = [Self::Terminal, Self::Commits, Self::Output, Self::Problems];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Terminal => "Terminal",
-            Self::Commits => "Commits",
-            Self::Output => "Output",
-            Self::Problems => "Problems",
+            Self::Terminal => tr("Terminal"),
+            Self::Commits => tr("Commits"),
+            Self::Output => tr("Output"),
+            Self::Problems => tr("Problems"),
         }
     }
     /// Registered icon key.

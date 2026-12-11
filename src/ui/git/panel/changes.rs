@@ -1,6 +1,7 @@
 //! The Changes list: groups, rows, hover tracking and the local-section renderer.
 
 use super::*;
+use crate::features::localization::tr;
 
 /// What the Changes header needs beyond a plain section header.
 pub(super) struct ChangesInfo {
@@ -28,10 +29,10 @@ pub(super) fn unavailable_message(
     git: &crate::features::git::GitStoreSnapshot,
 ) -> Element {
     let message = if git.initializing {
-        "Detecting Git and scanning repositories…".to_owned()
+        tr("Detecting Git and scanning repositories…").to_owned()
     } else {
         git.last_error.as_ref().map_or(
-            "Open a Git repository to use Source Control.".to_owned(),
+            tr("Open a Git repository to use Source Control.").to_owned(),
             |error| error.user_message(),
         )
     };
@@ -432,7 +433,7 @@ pub(super) fn clean_message(rect: UiRect, content_rect: UiRect) -> Element {
             rect.right - 12.0,
             content_rect.top + 34.0,
         ),
-        "Working tree clean.",
+        tr("Working tree clean."),
         theme::sans(theme::c().text_ghost, 11.0),
     )
     .into()
