@@ -14,7 +14,7 @@ const language = ['src/domain/language','src/features/syntax','src/features/lang
   'assets/language','tests/fixtures/extensions/','assets/grammars/','assets/servers/','tools/ext-validate/',
   'tests/fixtures/language'];
 const validator = [...language, 'src/domain/', 'crates/editor-core/', 'src/features/extensions/',
-  'src/infrastructure/extensions/state.rs', 'src/infrastructure/user_paths.rs', 'src/infrastructure/query_watcher.rs'];
+  'src/features/localization.rs', 'src/infrastructure/extensions/state.rs', 'src/infrastructure/user_paths.rs', 'src/infrastructure/query_watcher.rs'];
 export function classify(files) {
   if (!Array.isArray(files)) return all();
   const plan = none();
