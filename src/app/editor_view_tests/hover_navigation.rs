@@ -295,6 +295,8 @@ fn peeking_an_unopened_target_does_not_create_a_tab_and_dismissal_invalidates_qu
         LANGUAGE_CASES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::write(&path, "fn target() {}\n").unwrap();
+    // Opening stores the resolved path; the temp dir is a symlink on macOS.
+    let opened = path.canonicalize().unwrap();
     let tabs = h.state.get().workspace.documents.len();
     let cursor = h.cursor();
     peek::open(&h.state, Place::bytes(path.clone(), 3..9));
@@ -310,7 +312,7 @@ fn peeking_an_unopened_target_does_not_create_a_tab_and_dismissal_invalidates_qu
     assert_eq!(h.cursor(), cursor);
     h.act(crate::features::keymap::action::Action::OpenPeekTarget);
     h.until("opened preview target", |h| {
-        h.state.get().workspace.active_path() == Some(path.as_path())
+        h.state.get().workspace.active_path() == Some(opened.as_path())
     });
     assert_eq!(h.state.get().workspace.documents.len(), tabs + 1);
     std::fs::remove_file(path).unwrap();

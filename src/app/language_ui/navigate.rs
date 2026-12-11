@@ -284,6 +284,16 @@ fn go_local(state: &AppContext, journey: Journey) {
                     if trust.is_trusted(&path) {
                         return true;
                     }
+                    // COMPAT(trust-symlink-spelling): Existing decisions keep the spelling the
+                    // user opened, such as macOS `/var/...` for `/private/var/...`. Accept the
+                    // requested spelling only when it resolves to the same file, until trust
+                    // records use canonical paths throughout. No removal version is set.
+                    if place.resource.local_path().is_some_and(|requested| {
+                        trust.is_trusted(requested)
+                            && requested.canonicalize().is_ok_and(|real| real == path)
+                    }) {
+                        return true;
+                    }
                     // COMPAT(windows-trust-path-spelling): Existing decisions can use plain
                     // Windows paths and the spelling from the file URI. Match that spelling
                     // only for the same resolved path, until trust records use canonical
