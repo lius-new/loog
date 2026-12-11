@@ -167,13 +167,77 @@ fn set_file_clipboard(_paths: &[&Path], _cut: bool) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn reveal_in_file_manager(path: &Path, kind: ExplorerTargetKind) -> std::io::Result<()> {
-    let mut command = std::process::Command::new("explorer.exe");
-    if kind == ExplorerTargetKind::File {
-        command.arg(format!("/select,{}", shell_path(path)));
+    use std::io;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems,
+        SHParseDisplayName, ShellExecuteExW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::core::w;
+
+    let path = std::path::absolute(path)?;
+    let (path, kind) = if kind == ExplorerTargetKind::File && !path.try_exists()? {
+        // A Git change can refer to a deleted file. Its folder can still be opened.
+        let parent = path.parent().ok_or(io::ErrorKind::NotFound)?;
+        (parent, ExplorerTargetKind::Directory)
     } else {
-        command.arg(shell_path(path));
+        (path.as_path(), kind)
+    };
+    if kind == ExplorerTargetKind::Directory && !fs::metadata(path)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
     }
-    command.spawn().map(|_| ())
+    let path = shell_path(path).replace('/', "\\");
+    let target = path.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+
+    // SAFETY: COM is initialized on this thread before any Shell calls. The
+    // NUL-terminated target and PIDL, when present, outlive their respective calls.
+    unsafe {
+        let initialized = CoInitializeEx(
+            null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        );
+        if initialized < 0 {
+            return Err(io::Error::from_raw_os_error(initialized));
+        }
+
+        let result = if kind == ExplorerTargetKind::Directory {
+            let mut operation = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+                lpVerb: w!("explore"),
+                lpFile: target.as_ptr(),
+                nShow: SW_SHOWNORMAL,
+                ..Default::default()
+            };
+            if ShellExecuteExW(&mut operation) == 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        } else {
+            let mut item = null_mut();
+            let parsed = SHParseDisplayName(target.as_ptr(), null_mut(), &mut item, 0, null_mut());
+            if parsed < 0 {
+                Err(io::Error::from_raw_os_error(parsed))
+            } else {
+                // With no child array, Explorer selects this item in its parent folder.
+                let selected = SHOpenFolderAndSelectItems(item, 0, null(), 0);
+                CoTaskMemFree(item.cast());
+                if selected < 0 {
+                    Err(io::Error::from_raw_os_error(selected))
+                } else {
+                    Ok(())
+                }
+            }
+        };
+        CoUninitialize();
+        result
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -274,5 +338,16 @@ mod tests {
             shell_path(Path::new(r"\\?\UNC\server\share\project")),
             r"\\server\share\project"
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn reveal_reports_a_missing_folder_instead_of_opening_the_default_location() {
+        let root = temp_directory("reveal");
+        let missing = root.join("Missing folder, 项目");
+        let result = ExplorerFilesystem.reveal(&missing, ExplorerTargetKind::Directory);
+
+        fs::remove_dir_all(root).unwrap();
+        assert!(result.is_err());
     }
 }

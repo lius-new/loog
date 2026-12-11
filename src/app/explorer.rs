@@ -608,11 +608,16 @@ pub(crate) fn move_path_to_trash(path: &Path) -> Result<bool, String> {
 
 /// Show a file or folder in the platform file manager.
 pub(crate) fn reveal_item(state: &AppContext, target: &ExplorerContextTarget) {
-    if let Err(error) = ExplorerFilesystem.reveal(&target.path, target.kind) {
-        state.update(move |app| {
-            app.show_error(format!("Could not reveal item: {error}"));
-        });
-    }
+    let state = state.clone();
+    let target = target.clone();
+    // The system file manager can resolve network paths or load shell extensions.
+    std::thread::spawn(move || {
+        if let Err(error) = ExplorerFilesystem.reveal(&target.path, target.kind) {
+            state.update(move |app| {
+                app.show_error(format!("Could not reveal item: {error}"));
+            });
+        }
+    });
 }
 
 pub(crate) fn apply_deleted_path_state(app: &mut AppState, path: &Path) {
