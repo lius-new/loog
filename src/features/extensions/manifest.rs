@@ -220,6 +220,12 @@ pub struct PreviewDecl {
     // preview package understands them; no removal is scheduled.
     #[serde(default)]
     pub deeplinks: bool,
+    /// The view accepts the host's resolved theme colors. Needs protocol 2.
+    // COMPAT(preview-theme-opt-in): Preserve the original messages for published
+    // previews that only draw with their own colors. Remove this opt-in when all
+    // supported previews handle theme messages. No removal version is scheduled.
+    #[serde(default)]
+    pub theme: bool,
 }
 
 /// Language providers answered by the package's own component.
@@ -794,6 +800,9 @@ impl Manifest {
             }
             if preview.deeplinks && preview.protocol != 2 {
                 return Err(bad("deeplinks requires preview transport version 2"));
+            }
+            if preview.theme && preview.protocol != 2 {
+                return Err(bad("theme requires preview transport version 2"));
             }
             if preview.label.as_deref().is_some_and(|label| {
                 label.trim().is_empty()
@@ -1462,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_opts_in_to_links_only_with_protocol_two() {
+    fn a_preview_opts_in_to_links_and_themes_only_with_protocol_two() {
         let preview = |protocol: u32, extra: &str| {
             Manifest::parse(&format!(
                 r#"{{
@@ -1482,9 +1491,18 @@ mod tests {
                 .previews[0]
                 .deeplinks
         );
-        assert!(!preview(2, "").unwrap().contributes.previews[0].deeplinks);
+        let enabled = preview(2, r#", "theme": true"#).unwrap();
+        assert!(enabled.contributes.previews[0].theme);
+        assert!(!enabled.contributes.previews[0].deeplinks);
+        let defaults = preview(2, "").unwrap();
+        assert!(!defaults.contributes.previews[0].deeplinks);
+        assert!(!defaults.contributes.previews[0].theme);
         assert!(matches!(
             preview(1, r#", "deeplinks": true"#),
+            Err(ManifestError::BadMetadata(_))
+        ));
+        assert!(matches!(
+            preview(1, r#", "theme": true"#),
             Err(ManifestError::BadMetadata(_))
         ));
     }

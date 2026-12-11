@@ -1,7 +1,9 @@
 //! Runs the fixed framebuffer transport for an installed preview extension.
 use super::tasks;
 use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputUpdate};
-use crate::domain::preview::{Event, Frame, MAX_LOCATION, Reply, Source, Status, Viewport};
+use crate::domain::preview::{
+    Event, Frame, MAX_LOCATION, Reply, Source, Status, ThemeSnapshot, Viewport,
+};
 use crate::features::extensions::preview as wire;
 use crate::infrastructure::process_job::Job;
 use std::collections::VecDeque;
@@ -24,6 +26,7 @@ pub(crate) struct Renderer {
     pub protocol: u32,
     /// The view declared `deeplinks`: it may be told a target and may report a location.
     pub deeplinks: bool,
+    pub theme: bool,
 }
 
 /// The file a session shows. A provider's file that exists only in memory is written to a
@@ -104,7 +107,24 @@ pub(crate) struct Session {
     events: Arc<Mutex<VecDeque<Event>>>,
     ready: mpsc::SyncSender<()>,
     motion: Arc<Mutex<Option<Event>>>,
+    theme: Option<Arc<Mutex<ThemeUpdates>>>,
     cancelled: Arc<AtomicBool>,
+}
+
+/// The latest theme does not compete with input for queue space.
+struct ThemeUpdates {
+    latest: ThemeSnapshot,
+    sent: ThemeSnapshot,
+}
+
+impl ThemeUpdates {
+    fn take(&mut self) -> Option<ThemeSnapshot> {
+        if self.latest == self.sent {
+            return None;
+        }
+        self.sent = self.latest;
+        Some(self.sent)
+    }
 }
 
 impl Session {
@@ -117,6 +137,7 @@ impl Session {
         clipboard: impl Fn() -> String + Send + 'static,
         // The place a link named in the file, for a view that declared links.
         target: Option<String>,
+        theme: ThemeSnapshot,
     ) -> Result<Self, String> {
         if viewport.byte_len().is_none() {
             return Err("The preview surface exceeds its size limit.".into());
@@ -126,6 +147,10 @@ impl Session {
         let pending = events.clone();
         let motion = Arc::new(Mutex::new(None));
         let pending_motion = motion.clone();
+        let initial_theme = (renderer.protocol == 2 && renderer.theme).then_some(theme);
+        let theme =
+            initial_theme.map(|sent| Arc::new(Mutex::new(ThemeUpdates { latest: sent, sent })));
+        let pending_theme = theme.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         let stopped = cancelled.clone();
         std::thread::Builder::new()
@@ -146,12 +171,17 @@ impl Session {
                         &Inputs {
                             events: &pending,
                             motion: &pending_motion,
+                            theme: pending_theme.as_deref(),
                             stopped: &stopped,
                             ready: &receive,
                         },
                         &publish,
                         &clipboard,
-                        target.as_deref(),
+                        wire::OpenOptions {
+                            deeplinks: renderer.deeplinks,
+                            target: target.as_deref(),
+                            theme: initial_theme,
+                        },
                     )
                 })();
                 if let Err(error) = result
@@ -165,8 +195,21 @@ impl Session {
             events,
             ready,
             motion,
+            theme,
             cancelled,
         })
+    }
+
+    pub(crate) fn set_theme(&self, snapshot: ThemeSnapshot) {
+        let Some(theme) = &self.theme else {
+            return;
+        };
+        let mut theme = theme.lock().unwrap();
+        if theme.latest != snapshot {
+            theme.latest = snapshot;
+            drop(theme);
+            let _ = self.ready.try_send(());
+        }
     }
 
     pub(crate) fn send(&self, event: Event) -> bool {
@@ -218,7 +261,7 @@ fn run(
     inputs: &Inputs<'_>,
     publish: &impl Fn(Result<Reply, String>),
     clipboard: &impl Fn() -> String,
-    target: Option<&str>,
+    options: wire::OpenOptions<'_>,
 ) -> Result<(), String> {
     let stopped = inputs.stopped;
     let mut child = tasks::command(&renderer.tool)
@@ -242,15 +285,7 @@ fn run(
         });
 
         let result = (|| -> Result<(), &'static str> {
-            let mut request = wire::open(
-                viewport,
-                source,
-                renderer.protocol,
-                wire::Links {
-                    declared: renderer.deeplinks,
-                    target,
-                },
-            );
+            let mut request = wire::open(viewport, source, renderer.protocol, options);
             let mut needs_frame = true;
             let mut wake_at: Option<Instant>;
             let mut paste_wanted: Option<u32>;
@@ -395,6 +430,7 @@ fn await_reply(
 struct Inputs<'a> {
     events: &'a Mutex<VecDeque<Event>>,
     motion: &'a Mutex<Option<Event>>,
+    theme: Option<&'a Mutex<ThemeUpdates>>,
     stopped: &'a AtomicBool,
     ready: &'a mpsc::Receiver<()>,
 }
@@ -417,6 +453,12 @@ fn next_event(
             return Ok(Some(Event::Paste(
                 text.chars().take(limit as usize).collect(),
             )));
+        }
+        if let Some(theme) = inputs
+            .theme
+            .and_then(|pending| pending.lock().unwrap().take())
+        {
+            return Ok(Some(Event::Theme(theme)));
         }
         if let Some(event) = inputs.events.lock().unwrap().pop_front() {
             return Ok(Some(event));
@@ -567,6 +609,43 @@ fn read_pixels(read: &mut impl Read, viewport: Viewport) -> Result<Option<Frame>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_theme_change_keeps_only_the_latest_value_even_when_input_is_full() {
+        let initial = ThemeSnapshot::default();
+        let light = ThemeSnapshot {
+            background: 0xffffff,
+            ..initial
+        };
+        let custom = ThemeSnapshot {
+            accent: 0x723abc,
+            ..light
+        };
+        let (ready, receiver) = mpsc::sync_channel(1);
+        let session = Session {
+            events: Arc::new(Mutex::new(VecDeque::from(vec![Event::Tick; 8]))),
+            ready,
+            motion: Arc::new(Mutex::new(None)),
+            theme: Some(Arc::new(Mutex::new(ThemeUpdates {
+                latest: initial,
+                sent: initial,
+            }))),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        };
+        let pending = session.theme.as_ref().unwrap();
+        session.set_theme(light);
+        session.set_theme(initial);
+        assert!(receiver.try_recv().is_ok());
+        assert_eq!(pending.lock().unwrap().take(), None);
+        session.set_theme(light);
+        session.set_theme(custom);
+        assert!(receiver.try_recv().is_ok());
+        assert_eq!(pending.lock().unwrap().take(), Some(custom));
+        assert_eq!(pending.lock().unwrap().take(), None);
+        session.set_theme(custom);
+        assert!(receiver.try_recv().is_err());
+        assert_eq!(session.events.lock().unwrap().len(), 8);
+    }
 
     #[test]
     fn a_source_names_a_file_of_any_size_without_reading_it_and_notices_a_change() {

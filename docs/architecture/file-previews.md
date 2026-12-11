@@ -27,6 +27,10 @@ An entry on protocol 2 may set `deeplinks: true`. Loog then tells the view about
 (see [deeplinks](deeplinks.md)): the place a link names, and a request to copy a link to the
 view's current place. Without it the view never sees these fields. Protocol 1 entries cannot set it.
 
+An entry on protocol 2 may also set `theme: true` to receive the displayed Loog
+theme. Existing preview declarations receive their original messages. A package
+that declares `theme` needs an `engines.loog` minimum that supports it.
+
 Protocol 2 allows a preview session to contribute native status bar nodes. The
 session owns their text, icons and behavior. Loog uses its general extension UI
 renderer and mounts the active view's contribution at `statusbar.right`.
@@ -71,6 +75,7 @@ JSON message. The first message is `open`. No bytes follow any request.
 | `tick` (protocol 2) | none; sent once after the `wake` delay of the last reply passes with no other event |
 | `paste` | `text`, the system clipboard's text cut to the length the last reply asked for; sent once, right after a reply with `paste` |
 | `navigate` (`deeplinks` views) | `target`, the place a link named, in the view's own words; sent when a link names a place in a file that is already shown |
+| `theme` (theme-aware views) | `theme`, the complete new snapshot of the displayed colors |
 
 `source` names the file. `path` is an absolute path the process can open for reading,
 `length` is the file's size in bytes and `modified` is its modification time in
@@ -91,6 +96,17 @@ them, and the worker must then work without.
 An entry that declared `deeplinks` also gets `deeplinks: true` on the opening message, and `target`
 when the opening link named a place (1 to 1024 bytes of UTF-8, never read by Loog). Later links
 for the same file arrive as `navigate` events.
+
+An entry that declared `theme` receives the initial `theme` snapshot on `open`,
+before drawing its first frame. A snapshot has `version: 1` and a `colors` object.
+The colors are `#RRGGBB` strings for `background`, `panel`, `surface`,
+`foreground`, `mutedForeground`, `border`, `hover`, `selection`,
+`selectionForeground`, `accent`, `accentHover`, `onAccent`, `scrollbar`,
+`warning`, and `error`. Loog resolves these colors from the displayed theme,
+including inherited values and the tentative choice in the theme picker.
+Rapid changes can be combined into the latest snapshot. A worker should redraw
+its interface in place and preserve its document colors, location and input state.
+Ignore unknown roles and keep local fallback colors for unsupported snapshots.
 
 A preview is not an editor. While one is shown, the editor's shortcuts (copy, cut, paste, select
 all, undo and the rest) and the shortcuts that change the editor or terminal font do not apply, so

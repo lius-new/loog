@@ -1,21 +1,21 @@
 //! Request envelope for out-of-process preview sessions.
 use crate::domain::extension_ui::TextEdit;
-use crate::domain::preview::{Event, Source, Viewport};
+use crate::domain::preview::{Event, Source, ThemeSnapshot, Viewport};
 use serde_json::{Value, json};
 
-/// What a view that declared `deeplinks` is told when it opens: that links exist, and the
-/// place the opening link named, if it named one.
+/// Optional protocol 2 capabilities the preview declared.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Links<'a> {
-    pub declared: bool,
+pub(crate) struct OpenOptions<'a> {
+    pub deeplinks: bool,
     pub target: Option<&'a str>,
+    pub theme: Option<ThemeSnapshot>,
 }
 
 pub(crate) fn open(
     viewport: Viewport,
     source: &Source,
     protocol: u32,
-    links: Links<'_>,
+    options: OpenOptions<'_>,
 ) -> Vec<u8> {
     let mut request = json!({
         "kind": "open",
@@ -39,11 +39,14 @@ pub(crate) fn open(
         request["paste"] = json!(true);
         // Only a view that asked for links hears of them; `target` is its own name for a
         // place and the host never reads it.
-        if links.declared {
+        if options.deeplinks {
             request["deeplinks"] = json!(true);
-            if let Some(target) = links.target {
+            if let Some(target) = options.target {
                 request["target"] = json!(target);
             }
+        }
+        if let Some(theme) = options.theme {
+            request["theme"] = theme_value(theme);
         }
     }
     packet(request)
@@ -52,6 +55,7 @@ pub(crate) fn open(
 pub(crate) fn event(event: Event) -> Vec<u8> {
     packet(match event {
         Event::Resize(viewport) => json!({"kind": "resize", "viewport": dimensions(viewport)}),
+        Event::Theme(theme) => json!({"kind": "theme", "theme": theme_value(theme)}),
         Event::Pointer {
             x,
             y,
@@ -111,6 +115,30 @@ pub(crate) fn event(event: Event) -> Vec<u8> {
     })
 }
 
+fn theme_value(theme: ThemeSnapshot) -> Value {
+    let color = |rgb| format!("#{rgb:06X}");
+    json!({
+        "version": 1,
+        "colors": {
+            "background": color(theme.background),
+            "panel": color(theme.panel),
+            "surface": color(theme.surface),
+            "foreground": color(theme.foreground),
+            "mutedForeground": color(theme.muted_foreground),
+            "border": color(theme.border),
+            "hover": color(theme.hover),
+            "selection": color(theme.selection),
+            "selectionForeground": color(theme.selection_foreground),
+            "accent": color(theme.accent),
+            "accentHover": color(theme.accent_hover),
+            "onAccent": color(theme.on_accent),
+            "scrollbar": color(theme.scrollbar),
+            "warning": color(theme.warning),
+            "error": color(theme.error),
+        }
+    })
+}
+
 fn dimensions(viewport: Viewport) -> Value {
     json!({"width": viewport.width, "height": viewport.height})
 }
@@ -141,22 +169,75 @@ mod tests {
             length: 3,
             modified: None,
         };
-        let declared = Links {
-            declared: true,
+        let declared = OpenOptions {
+            deeplinks: true,
             target: Some("sheet=2;cell=B7"),
+            theme: None,
         };
         let opened = body(&open(viewport, &source, 2, declared));
         assert_eq!(opened["deeplinks"], json!(true));
         assert_eq!(opened["target"], json!("sheet=2;cell=B7"));
-        let undeclared = Links {
-            declared: false,
+        let undeclared = OpenOptions {
+            deeplinks: false,
             target: Some("x"),
+            theme: None,
         };
         let plain = body(&open(viewport, &source, 2, undeclared));
         assert!(plain.get("deeplinks").is_none() && plain.get("target").is_none());
         assert_eq!(
             body(&event(Event::Navigate("B9".into()))),
             json!({"kind": "navigate", "target": "B9"})
+        );
+    }
+
+    #[test]
+    fn the_versioned_theme_is_sent_on_open_and_as_an_update() {
+        let viewport = Viewport {
+            width: 8,
+            height: 6,
+        };
+        let source = Source {
+            path: "a.csv".into(),
+            length: 3,
+            modified: None,
+        };
+        let theme = ThemeSnapshot {
+            background: 0x000abc,
+            muted_foreground: 0x112233,
+            selection_foreground: 0xbbbbbb,
+            ..Default::default()
+        };
+        let options = OpenOptions {
+            theme: Some(theme),
+            ..Default::default()
+        };
+        let first = body(&open(viewport, &source, 2, options));
+        assert_eq!(
+            first["theme"],
+            json!({
+                "version": 1,
+                "colors": {
+                    "background": "#000ABC", "panel": "#000000", "surface": "#000000",
+                    "foreground": "#000000", "mutedForeground": "#112233", "border": "#000000",
+                    "hover": "#000000", "selection": "#000000", "selectionForeground": "#BBBBBB",
+                    "accent": "#000000", "accentHover": "#000000", "onAccent": "#000000",
+                    "scrollbar": "#000000", "warning": "#000000", "error": "#000000"
+                }
+            })
+        );
+        assert_eq!(
+            body(&event(Event::Theme(theme))),
+            json!({"kind": "theme", "theme": first["theme"]})
+        );
+        assert!(
+            body(&open(viewport, &source, 2, OpenOptions::default()))
+                .get("theme")
+                .is_none()
+        );
+        assert!(
+            body(&open(viewport, &source, 1, options))
+                .get("theme")
+                .is_none()
         );
     }
 
@@ -172,39 +253,39 @@ mod tests {
             modified: Some(1_700_000_000_123_456_789),
         };
         assert_eq!(
-            body(&open(viewport, &source, 2, Links::default()))["ticks"],
+            body(&open(viewport, &source, 2, OpenOptions::default()))["ticks"],
             json!(true)
         );
         assert_eq!(
-            body(&open(viewport, &source, 2, Links::default()))["copy"],
+            body(&open(viewport, &source, 2, OpenOptions::default()))["copy"],
             json!(true)
         );
         assert!(
-            body(&open(viewport, &source, 1, Links::default()))
+            body(&open(viewport, &source, 1, OpenOptions::default()))
                 .get("ticks")
                 .is_none()
         );
         assert_eq!(
-            body(&open(viewport, &source, 2, Links::default()))["paste"],
+            body(&open(viewport, &source, 2, OpenOptions::default()))["paste"],
             json!(true)
         );
         assert!(
-            body(&open(viewport, &source, 1, Links::default()))
+            body(&open(viewport, &source, 1, OpenOptions::default()))
                 .get("copy")
                 .is_none()
         );
         assert!(
-            body(&open(viewport, &source, 1, Links::default()))
+            body(&open(viewport, &source, 1, OpenOptions::default()))
                 .get("paste")
                 .is_none()
         );
         // The file travels as a path: no bytes follow the message and no length sits beside it.
         assert_eq!(
-            body(&open(viewport, &source, 2, Links::default()))["source"],
+            body(&open(viewport, &source, 2, OpenOptions::default()))["source"],
             json!({"path": "a.csv", "length": 3, "modified": "1700000000123456789"})
         );
         assert!(
-            body(&open(viewport, &source, 2, Links::default()))
+            body(&open(viewport, &source, 2, OpenOptions::default()))
                 .get("length")
                 .is_none()
         );

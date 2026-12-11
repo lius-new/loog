@@ -51,6 +51,7 @@ impl ExtensionHost {
                             tool,
                             protocol: preview.protocol,
                             deeplinks: preview.deeplinks,
+                            theme: preview.theme,
                         },
                     )
                 })

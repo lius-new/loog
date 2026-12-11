@@ -18,6 +18,27 @@ impl Viewport {
     }
 }
 
+/// Resolved host colors for a preview's interface, each packed as 0xRRGGBB.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(test, derive(Default))]
+pub(crate) struct ThemeSnapshot {
+    pub background: u32,
+    pub panel: u32,
+    pub surface: u32,
+    pub foreground: u32,
+    pub muted_foreground: u32,
+    pub border: u32,
+    pub hover: u32,
+    pub selection: u32,
+    pub selection_foreground: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub on_accent: u32,
+    pub scrollbar: u32,
+    pub warning: u32,
+    pub error: u32,
+}
+
 /// The file a preview reads, by path. The host never reads it: the extension opens the
 /// file itself and takes only the parts it needs, so a file of any size can be previewed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -128,6 +149,7 @@ pub(crate) struct Held {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Resize(Viewport),
+    Theme(ThemeSnapshot),
     Pointer {
         x: f32,
         y: f32,

@@ -2,7 +2,7 @@
 use super::{context::AppContext, state::AppState, workspace::PreparedTextFile};
 use crate::domain::extension_ui::{CursorStyle, TextEdit, TextInputTarget, TextInputUpdate};
 use crate::domain::preview::{
-    Event, Frame, Held, MAX_EDGE, Owner, Reply, Status, StatusKind, Viewport,
+    Event, Frame, Held, MAX_EDGE, Owner, Reply, Status, StatusKind, ThemeSnapshot, Viewport,
 };
 use crate::domain::workspace::OpenDocument;
 use crate::domain::{
@@ -26,6 +26,27 @@ use std::sync::{
 
 type Renderer = (Owner, preview::Renderer);
 type Source = (u64, u64);
+
+pub(super) fn theme_snapshot(id: crate::ui::theme::ThemeId) -> ThemeSnapshot {
+    let palette = &id.theme().palette;
+    ThemeSnapshot {
+        background: palette.bg.0,
+        panel: palette.sidebar.0,
+        surface: palette.surface.0,
+        foreground: palette.text.0,
+        muted_foreground: palette.text_dim.0,
+        border: palette.border.0,
+        hover: palette.active_line.0,
+        selection: palette.selection.0,
+        selection_foreground: palette.text.0,
+        accent: palette.accent.0,
+        accent_hover: palette.accent_hover.0,
+        on_accent: palette.on_accent.0,
+        scrollbar: palette.scrollbar.0,
+        warning: palette.warning.0,
+        error: palette.error.0,
+    }
+}
 
 pub(super) fn renderer(state: &AppContext, path: &Path) -> Option<Result<Renderer, String>> {
     state.services()?.extensions()?.file_preview(path, None)
@@ -345,7 +366,21 @@ impl Sessions {
         self.running.lock().unwrap().clear();
     }
 
-    fn show(&self, state: &AppContext, view: ViewId, doc: &OpenDocument, viewport: Viewport) {
+    pub(super) fn set_theme(&self, theme: ThemeSnapshot) {
+        let running = self.running.lock().unwrap();
+        for session in running.values().filter_map(|view| view.session.as_ref()) {
+            session.set_theme(theme);
+        }
+    }
+
+    fn show(
+        &self,
+        state: &AppContext,
+        view: ViewId,
+        doc: &OpenDocument,
+        viewport: Viewport,
+        theme: ThemeSnapshot,
+    ) {
         let source = identity(doc);
         let mut running = self.running.lock().unwrap();
         if let Some(current) = running
@@ -414,6 +449,7 @@ impl Sessions {
                         .unwrap_or_default()
                 },
                 wanted,
+                theme,
             )
         });
         let (session, error) = match result {
@@ -557,7 +593,8 @@ pub(super) fn render(
         width: (w * scale).round().max(1.0) as u32,
         height: (h * scale).round().max(1.0) as u32,
     };
-    runtime.previews.show(&state, view, doc, viewport);
+    let theme = theme_snapshot(crate::app::palette::display_theme(&app));
+    runtime.previews.show(&state, view, doc, viewport, theme);
     let publication = app
         .editor
         .previews

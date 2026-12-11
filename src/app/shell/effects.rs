@@ -654,6 +654,12 @@ pub(super) fn drawer_effects(
         text_windows.set_text_rendering("loog", text_rendering);
         || {}
     });
+    let preview_theme = crate::app::file_preview::theme_snapshot(display_theme);
+    let preview_runtime = core.runtime.clone();
+    cx.use_effect(preview_theme, move || {
+        preview_runtime.previews.set_theme(preview_theme);
+        || {}
+    });
     let scale_windows = application_context.windows();
     cx.use_effect(settings.ui_scale, move || {
         scale_windows.set_scale_preference(window_geometry::scale_preference(settings.ui_scale));
