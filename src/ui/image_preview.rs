@@ -230,7 +230,7 @@ fn error_note(mut root: Element, rect: UiRect, frame: &Frame) -> Element {
                         ),
                         tr_with(
                             "{format} preview could not update.",
-                            &[("format", &frame.format.to_string())],
+                            &[("format", frame.format)],
                         ),
                         theme::sans(theme::c().warning, theme::UI_SIZE),
                     ))

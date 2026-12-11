@@ -258,7 +258,7 @@ fn table(area: UiRect, rows: &[ShortcutRow], query: &str) -> Element {
             UiRect::new(area.left, top, area.right, top + ROW_H),
             tr_with(
                 "No actions or bindings match “{query}”.",
-                &[("query", &query.to_string())],
+                &[("query", query)],
             ),
             theme::sans(theme::c().text_dim, theme::UI_SIZE),
         ));

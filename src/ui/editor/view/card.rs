@@ -845,7 +845,7 @@ impl<'a> CardPlan<'a> {
                         .cursor(CursorIcon::Pointer)
                         .semantics(
                             Semantics::new(SemanticRole::Button)
-                                .name(tr_with("Quick fix: {label}", &[("label", &label)])),
+                                .name(tr_with("Quick fix: {label}", &[("label", label)])),
                         )
                         .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                         .on_click(move |cx: &mut lgui::core::UiEventContext| {
@@ -889,7 +889,7 @@ impl<'a> CardPlan<'a> {
                     .cursor(CursorIcon::Pointer)
                     .semantics(
                         Semantics::new(SemanticRole::Button)
-                            .name(tr_with("Quick fix: {label}", &[("label", &label)])),
+                            .name(tr_with("Quick fix: {label}", &[("label", label)])),
                     )
                     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                     .on_click(move |cx: &mut lgui::core::UiEventContext| {

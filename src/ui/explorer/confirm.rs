@@ -88,7 +88,7 @@ pub fn render(
             UiRect::new(left + 22.0, top + 52.0, card.right - 22.0, top + 76.0),
             tr_with(
                 "Type {name} to confirm. This cannot be undone.",
-                &[("name", &name.to_string())],
+                &[("name", name)],
             ),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))

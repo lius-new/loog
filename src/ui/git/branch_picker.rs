@@ -1053,7 +1053,7 @@ fn branch_row_actions(
         let repository = repository.to_path_buf();
         let name = tr_with(
             "Check out {target} in a new worktree",
-            &[("target", &checkout.target().to_string())],
+            &[("target", checkout.target())],
         );
         let state = state.clone();
         out.push(super::action_button::render(
