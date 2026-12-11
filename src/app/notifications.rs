@@ -86,8 +86,15 @@ pub fn show_in_output(channel: &ChannelId) -> ActionRef {
 /// summary, the whole text the details, and `Show in Output` the one action.
 pub fn failure(source: &str, channel: &ChannelId, title: impl Into<String>, text: &str) -> Raise {
     use crate::domain::notification_center::Severity;
-    Raise::new("app", source, Severity::Error, title)
-        .summary(text.lines().next().unwrap_or_default())
+    // Titles are fixed sentences; one without a translation shows as written.
+    let title = title.into();
+    Raise::new(
+        "app",
+        source,
+        Severity::Error,
+        crate::features::localization::tr_dynamic(&title),
+    )
+    .summary(text.lines().next().unwrap_or_default())
         .details(text)
         .action(show_in_output(channel).default_action())
 }
