@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog notification history prototype</title>
+<style>
+  /* Only the history surface, opened from the bell, with its empty state. Four options.
+     A is what is built now, kept as the reference. B grows out of the status bar, C is a tab of the
+     bottom panel next to Output and Problems, D is a menu in the language of Loog's own status bar
+     menus. Colours follow src/ui/theme.rs (Aura Dark); title bar 32px, tab strip 28px, status bar
+     24px. The strip on top and the notes beside the window are prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24; --raise: #181b21;
+    --accent: #818cf8; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --ok: #10b981;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+  svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  code { font: 11.5px var(--mono); background: rgba(255,255,255,.08); border-radius: 3px; padding: 0 4px; color: #d8dbe6; }
+
+  .proto { position: sticky; top: 0; z-index: 90; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 12px; } .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; } .proto button:hover { color: #fff; }
+  .proto button.on { background: #6366f1; border-color: #6366f1; color: #fff; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 18px 20px 50px; display: grid; grid-template-columns: minmax(0, 1060px) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 1360px) { .wrap { grid-template-columns: 1fr; } }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); grid-column: 1 / -1; }
+  .lede { color: var(--t3); margin: 0 0 6px; max-width: 900px; grid-column: 1 / -1; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 100%; height: 560px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .title { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; color: var(--t4); gap: 10px; flex: none; }
+  .title .dots { display: flex; gap: 6px; } .title .dots i { width: 10px; height: 10px; border-radius: 50%; background: #2a2d37; } .title .nm { margin: 0 auto; }
+  .center { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .tabs { height: 28px; border-bottom: 1px solid var(--line); background: var(--side); display: flex; flex: none; }
+  .tabs span { padding: 0 14px; display: flex; align-items: center; color: var(--t4); border-right: 1px solid var(--line); } .tabs span.on { background: var(--bg); color: var(--bright); }
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 10px 0; font: 12.5px/22px var(--mono); color: #c9ccd6; }
+  .editor .ln { display: flex; white-space: pre; } .editor .ln i { width: 44px; padding-right: 14px; text-align: right; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #f472b6; } .fn { color: #60a5fa; } .st { color: #4ade80; } .cm { color: #64748b; }
+  .dock { height: 160px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .dtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 2px; flex: none; }
+  .dtab { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t4); } .dtab:hover { color: var(--t1); } .dtab.on { background: var(--surface); color: var(--bright); }
+  .dbody { flex: 1; overflow: auto; font: 12px/18px var(--mono); padding: 6px 12px; color: var(--t3); }
+  .dbody .t { color: var(--t5); margin-right: 10px; } .dbody .er { color: var(--error-t); }
+  .status { position: relative; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 0 0 10px; gap: 14px; color: var(--t4); flex: none; }
+  .status .grow { flex: 1; }
+  .bell { height: 24px; width: 28px; display: inline-flex; align-items: center; justify-content: center; position: relative; color: var(--t4); }
+  .bell:hover, .bell.on { color: var(--bright); background: var(--hover); } .bell.has { color: var(--accent); } .bell.err { color: var(--error); }
+  .bell .n { position: absolute; top: 1px; right: 3px; font: 600 9px/1 var(--sans); }
+
+  .g { display: inline-flex; flex: none; } .g.error { color: var(--error); } .g.warning { color: var(--warn); } .g.info { color: var(--accent); } .g.success { color: var(--ok); }
+  .lk { color: var(--t3); } .lk:hover { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; } .lk.pri { color: var(--accent); }
+  .scrim { position: absolute; inset: 0; z-index: 30; }
+
+  /* ---------- shared row ---------- */
+  .hrow { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 7px 12px; align-items: center; cursor: pointer; } .hrow:hover { background: var(--hover); }
+  .hrow .t { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hrow.unread .t { color: var(--bright); font-weight: 600; } .hrow .m { color: var(--t5); font-size: 11px; }
+  .hmore { padding: 2px 12px 9px 36px; } .hmore p { margin: 0 0 6px; color: var(--t3); }
+  .hmore pre { margin: 0 0 8px; padding: 6px 8px; background: var(--bg); border-radius: 4px; font: 11.5px/1.5 var(--mono); color: var(--t3); white-space: pre-wrap; max-height: 96px; overflow: auto; }
+  .hmore .acts { display: flex; gap: 14px; } .hmore .acts .sp { flex: 1; }
+  .empty { color: var(--t4); }
+
+  /* ---------- A: floating card (what is built) ---------- */
+  .A { position: absolute; right: 8px; bottom: 28px; width: 380px; background: var(--raise); border: 1px solid #2c303c; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 40; overflow: hidden; }
+  .A .ph { height: 30px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px 0 12px; } .A .ph b { color: var(--bright); flex: 1; }
+  .A .x { color: var(--t4); width: 20px; height: 20px; display: grid; place-items: center; } .A .x:hover { color: var(--bright); }
+  .A .pl { max-height: 330px; overflow: auto; }
+  .A.none { width: 168px; } .A.none .pl { padding: 9px 0; text-align: center; }
+
+  /* ---------- B: grows out of the status bar ---------- */
+  .B { position: absolute; right: 0; bottom: 24px; width: 360px; background: var(--side); border: 1px solid var(--line); border-right: 0; border-bottom: 0; z-index: 40; }
+  .B .pl { max-height: 330px; overflow: auto; }
+  .B .hrow, .B .hmore { background: transparent; }
+  .B .hrow + .hrow, .B .hrow + .hmore + .hrow { border-top: 1px solid var(--line); }
+  .B.none { width: 220px; } .B.none .pl { padding: 4px 12px; height: 24px; display: flex; align-items: center; }
+
+  /* ---------- C: a tab of the bottom panel ---------- */
+  .C .dbody { font: 12px var(--sans); padding: 0; }
+  .C .dbody .hrow { padding: 4px 12px; }
+  .C .dbody .center-empty { height: 100%; display: grid; place-items: center; color: var(--t5); }
+  .dtab .c { color: var(--accent); margin-left: 6px; } .dtab .c.err { color: var(--error); }
+
+  /* ---------- D: a menu like the status bar menus ---------- */
+  .D { position: absolute; right: 6px; bottom: 28px; width: 300px; background: var(--raise); border: 1px solid #2c303c; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 40; padding: 4px; }
+  .D .it { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; height: 24px; padding: 0 8px; border-radius: 4px; cursor: pointer; }
+  .D .it:hover { background: var(--hover); } .D .it .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .D .it.unread .t { color: var(--bright); } .D .it .m { color: var(--t5); font-size: 11px; }
+  .D .it.off { cursor: default; color: var(--t4); grid-template-columns: 1fr; } .D .it.off:hover { background: transparent; }
+  .D .sep { height: 1px; background: var(--line); margin: 4px 0; }
+  .D .hmore { padding: 2px 8px 8px 30px; }
+
+  .notes { font-size: 12px; color: var(--t3); }
+  .notes h2 { font: 600 12px var(--sans); color: var(--bright); margin: 14px 0 3px; } .notes h2:first-child { margin-top: 0; }
+  .notes p { margin: 0 0 4px; } .notes .bad { color: #d68a8a; } .notes .good { color: #8fc9a4; }
+</style>
+</head>
+<body>
+<div class="proto" id="proto"></div>
+<div class="wrap">
+  <h1>Notification history, opened from the bell</h1>
+  <p class="lede">Pick an option, then switch between a history with items and an empty one. Click the bell to open or close; clicking anywhere else closes a floating option. Click a row to expand it.</p>
+  <div class="win" id="win"></div>
+  <div class="notes" id="notes"></div>
+</div>
+<script>
+const ICONS = {
+  bell: '<path d="M4 11V8a4 4 0 0 1 8 0v3l1.2 1.5H2.8L4 11Z"/><path d="M6.6 14h2.8"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  error: '<circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 10.8v.1"/>',
+  warning: '<path d="M8 2.5l6 10.5H2L8 2.5Z"/><path d="M8 6.5v3M8 11.2v.1"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2V11M8 5v.1"/>',
+  success: '<circle cx="8" cy="8" r="6"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 16 16">${ICONS[n]}</svg>`;
+const DATA = [
+  { id: 1, sev: 'error', title: 'Pull failed ×3', src: 'Git', age: '2m', unread: true, summary: 'Could not resolve host github.com', details: 'fatal: unable to access \'https://github.com/lius-new/loog.git/\':\nCould not resolve host: github.com', acts: ['Retry', 'Show in Output'] },
+  { id: 2, sev: 'warning', title: 'Language server restarted', src: 'Language services', age: '9m', unread: true, summary: 'rust-analyzer stopped and was started again', details: '', acts: ['Show in Output'] },
+  { id: 3, sev: 'error', title: 'Could not save', src: 'Save', age: '14m', unread: false, summary: 'Access to the path is denied', details: 'Could not save D:\\work\\notes.md: Access is denied. (os error 5)', acts: [] },
+  { id: 4, sev: 'success', title: 'Extension updated', src: 'Extensions', age: '1h', unread: false, summary: 'loog.preview.docx 0.4.1', details: '', acts: [] },
+  { id: 5, sev: 'info', title: 'Imported theme', src: 'Extensions', age: '3h', unread: false, summary: '', details: '', acts: [] }
+];
+let opt = 'A', filled = true, open = false, expanded = null;
+const items = () => filled ? DATA : [];
+
+const row = it => {
+  const ex = expanded === it.id;
+  const more = ex ? `<div class="hmore">${it.summary ? `<p>${it.summary}</p>` : ''}${it.details ? `<pre>${it.details}</pre>` : ''}<div class="acts">${it.acts.map((a, i) => `<button class="lk${i === 0 ? ' pri' : ''}">${a}</button>`).join('')}<span class="sp"></span>${it.details ? '<button class="lk">Copy</button>' : ''}<button class="lk" data-dismiss="${it.id}">Dismiss</button></div></div>` : '';
+  return `<div class="hrow${it.unread ? ' unread' : ''}" data-row="${it.id}"><span class="g ${it.sev}">${ic(it.sev)}</span><span class="t">${it.title}</span><span class="m">${it.src} · ${it.age}</span></div>${more}`;
+};
+const menuItem = it => {
+  const ex = expanded === it.id;
+  const more = ex ? `<div class="hmore">${it.summary ? `<p>${it.summary}</p>` : ''}${it.details ? `<pre>${it.details}</pre>` : ''}<div class="acts">${it.acts.map((a, i) => `<button class="lk${i === 0 ? ' pri' : ''}">${a}</button>`).join('')}<span class="sp"></span><button class="lk" data-dismiss="${it.id}">Dismiss</button></div></div>` : '';
+  return `<div class="it${it.unread ? ' unread' : ''}" data-row="${it.id}"><span class="g ${it.sev}">${ic(it.sev)}</span><span class="t">${it.title}</span><span class="m">${it.age}</span></div>${more}`;
+};
+
+function surface() {
+  const list = items();
+  if (opt === 'A') {
+    if (!open) return '';
+    if (!list.length) return `<div class="scrim" data-act="close"></div><div class="A none"><div class="pl empty">No notifications</div></div>`;
+    return `<div class="scrim" data-act="close"></div><div class="A"><div class="ph"><b>Notifications</b><button class="x" data-act="close">${ic('x')}</button></div><div class="pl">${list.map(row).join('')}</div></div>`;
+  }
+  if (opt === 'B') {
+    if (!open) return '';
+    if (!list.length) return `<div class="scrim" data-act="close"></div><div class="B none"><div class="pl empty">No notifications</div></div>`;
+    return `<div class="scrim" data-act="close"></div><div class="B"><div class="pl">${list.map(row).join('')}</div></div>`;
+  }
+  if (opt === 'D') {
+    if (!open) return '';
+    if (!list.length) return `<div class="scrim" data-act="close"></div><div class="D"><div class="it off"><span>No notifications</span></div></div>`;
+    return `<div class="scrim" data-act="close"></div><div class="D">${list.map(menuItem).join('')}<div class="sep"></div><div class="it" data-act="dismissall" style="grid-template-columns:1fr"><span>Dismiss all</span></div></div>`;
+  }
+  return '';
+}
+
+function dock() {
+  const list = items(), unread = list.filter(i => i.unread).length, err = list.some(i => i.unread && i.sev === 'error');
+  const tab = (n, on, extra = '') => `<button class="dtab${on ? ' on' : ''}" data-tab="${n}">${n}${extra}</button>`;
+  const onC = opt === 'C' && open;
+  let body;
+  if (onC) body = list.length ? list.map(row).join('') : `<div class="center-empty">No notifications</div>`;
+  else body = `<div><span class="t">12:04:11</span>Fetching origin…</div><div><span class="t">12:04:12</span><span class="er">fatal: unable to access github.com</span></div>`;
+  return `<div class="dock${onC ? ' C' : ''}"><div class="dtabs">${tab('Output', !onC)}${tab('Problems', false)}${opt === 'C' ? tab('Notifications', onC, unread ? `<span class="c${err ? ' err' : ''}">${unread}</span>` : '') : ''}</div><div class="dbody">${body}</div></div>`;
+}
+
+function render() {
+  const list = items(), unread = list.filter(i => i.unread).length, err = list.some(i => i.unread && i.sev === 'error');
+  const bell = `<button class="bell${open ? ' on' : ''}${err ? ' err' : unread ? ' has' : ''}" data-act="bell" title="Notifications">${ic('bell')}${unread ? `<span class="n">${unread > 9 ? '9+' : unread}</span>` : ''}</button>`;
+  const code = [['<span class="kw">fn</span> <span class="fn">sync</span>() {'], ['    <span class="cm">// fetch, then fast-forward</span>'], ['    <span class="kw">let</span> r = repo.<span class="fn">fetch</span>(<span class="st">"origin"</span>)?;'], ['    r.<span class="fn">fast_forward</span>()'], ['}']];
+  document.getElementById('win').innerHTML = `
+    <div class="title"><span class="dots"><i></i><i></i><i></i></span><span class="nm">loog</span></div>
+    <div class="center"><div class="tabs"><span class="on">sync.rs</span><span>main.rs</span></div>
+      <div class="editor">${code.map((c, i) => `<div class="ln"><i>${i + 1}</i><span>${c[0]}</span></div>`).join('')}</div>${dock()}</div>
+    <div class="status"><span>main</span><span class="grow"></span><span>Ln 9, Col 5</span><span>Spaces: 2</span><span>UTF-8</span>${bell}</div>
+    ${surface()}`;
+}
+
+const NOTES = {
+  A: ['A · Floating card (built now)', ['<span class="bad">Detached from the bell: a gap, a shadow, rounded corners on all four sides.</span>', '<span class="bad">When empty it is a card with one line in it, which is the thing that looked wrong.</span>', 'Header and close button repeat what a click outside already does.']],
+  B: ['B · Grows out of the status bar', ['<span class="good">Same fill and border as the status bar, no shadow, flush to the right edge: it reads as part of the bar opening upward.</span>', 'No header, no close button; the bell is the handle.', 'Empty: a single quiet row the height of the bar.', '<span class="bad">Less separation from the editor behind it.</span>']],
+  C: ['C · A tab of the bottom panel', ['<span class="good">Nothing floats. Notifications sit with Output and Problems, which already hold the same kind of history.</span>', 'Unread count on the tab; the bell opens that tab.', 'Empty: the panel body says so, like Problems does.', '<span class="bad">Takes the panel the person may be using for Output.</span>']],
+  D: ['D · A menu like the status bar menus', ['<span class="good">Same language as the Manage and encoding menus: 24px rows, 4px padding, no header.</span>', 'Dismiss all is a menu item, not a toolbar button.', 'Empty: one disabled row.', '<span class="bad">A menu is a small place for a long message; details expand inside it.</span>']]
+};
+function chrome() {
+  document.getElementById('proto').innerHTML = `<b>Option</b>${['A', 'B', 'C', 'D'].map(o => `<button class="${opt === o ? 'on' : ''}" data-opt="${o}">${o}</button>`).join('')}<b>History</b><button class="${filled ? 'on' : ''}" data-fill="1">With items</button><button class="${!filled ? 'on' : ''}" data-fill="0">Empty</button>`;
+  const [h, ps] = NOTES[opt];
+  document.getElementById('notes').innerHTML = `<h2>${h}</h2>${ps.map(p => `<p>${p}</p>`).join('')}`;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-opt],[data-fill],[data-act],[data-row],[data-dismiss],[data-tab]');
+  if (!t) return;
+  if (t.dataset.opt) { opt = t.dataset.opt; open = false; expanded = null; }
+  else if (t.dataset.fill) { filled = t.dataset.fill === '1'; expanded = null; }
+  else if (t.dataset.act === 'bell') { open = !open; if (!open) expanded = null; }
+  else if (t.dataset.act === 'close') { open = false; expanded = null; }
+  else if (t.dataset.act === 'dismissall') { filled = false; expanded = null; }
+  else if (t.dataset.dismiss) { const i = DATA.findIndex(d => d.id == t.dataset.dismiss); if (i >= 0) DATA.splice(i, 1); expanded = null; }
+  else if (t.dataset.row) { const id = +t.dataset.row; expanded = expanded === id ? null : id; const d = DATA.find(x => x.id === id); if (d) d.unread = false; }
+  else if (t.dataset.tab) { if (t.dataset.tab === 'Notifications' && opt === 'C') open = true; else if (opt === 'C') open = false; }
+  chrome(); render();
+});
+chrome(); render();
+</script>
+</body>
+</html>

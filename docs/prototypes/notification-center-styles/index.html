@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog notification styles</title>
+<style>
+  /* Four structurally different ways to show the same notifications. Toasts are unchanged.
+     Colours follow src/ui/theme.rs (Aura Dark); the severity tints are the theme's own diff/marker
+     backgrounds. Title bar 32px, tab strip 28px, status bar 24px. The strip on top and the notes
+     beside the window are prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24; --raise: #181b21;
+    --accent: #818cf8; --accent-h: #6366f1; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --ok: #10b981;
+    --t-err: #2f1b23; --t-warn: #342e1c; --t-info: #1d2736; --t-ok: #142a27;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+  svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  code { font: 11.5px var(--mono); background: rgba(255,255,255,.08); border-radius: 3px; padding: 0 4px; color: #d8dbe6; }
+
+  .proto { position: sticky; top: 0; z-index: 90; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 12px; } .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; } .proto button:hover { color: #fff; }
+  .proto button.on { background: #6366f1; border-color: #6366f1; color: #fff; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 18px 20px 50px; display: grid; grid-template-columns: minmax(0, 1060px) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 1360px) { .wrap { grid-template-columns: 1fr; } }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); grid-column: 1 / -1; }
+  .lede { color: var(--t3); margin: 0 0 6px; max-width: 900px; grid-column: 1 / -1; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 100%; height: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .title { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; color: var(--t4); gap: 10px; flex: none; }
+  .title .dots { display: flex; gap: 6px; } .title .dots i { width: 10px; height: 10px; border-radius: 50%; background: #2a2d37; } .title .nm { margin: 0 auto; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .sidebar { width: 330px; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; flex: none; }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .tabs { height: 28px; border-bottom: 1px solid var(--line); background: var(--side); display: flex; flex: none; }
+  .tabs span { padding: 0 14px; display: flex; align-items: center; color: var(--t4); border-right: 1px solid var(--line); } .tabs span.on { background: var(--bg); color: var(--bright); }
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 10px 0; font: 12.5px/22px var(--mono); color: #c9ccd6; }
+  .editor .ln { display: flex; white-space: pre; } .editor .ln i { width: 44px; padding-right: 14px; text-align: right; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #f472b6; } .fn { color: #60a5fa; } .ty { color: #fbbf24; } .st { color: #4ade80; } .cm { color: #64748b; }
+  .dock { height: 170px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .dtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 2px; flex: none; }
+  .dtab { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t4); } .dtab:hover { background: var(--hover); color: var(--t1); } .dtab.on { background: var(--surface); color: var(--bright); }
+  .dbody { flex: 1; overflow: auto; font: 12px/18px var(--mono); padding: 6px 12px; color: var(--t3); }
+  .dbody .row { white-space: pre-wrap; } .dbody .t { color: var(--t5); margin-right: 10px; } .dbody .er { color: var(--error-t); transition: background .4s; } .dbody .flash { background: rgba(129,140,248,.2); }
+  .status { height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px 0 10px; gap: 14px; color: var(--t4); flex: none; }
+  .status .msg { color: var(--t3); } .status .msg.e { color: var(--error-t); cursor: pointer; } .status .msg.e:hover { text-decoration: underline; } .status .grow { flex: 1; }
+  .bell { height: 20px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; color: var(--t3); }
+  .bell:hover, .bell.on { background: var(--hover); color: var(--bright); } .bell .ct { color: var(--accent); font-weight: 600; } .bell .ct.err { color: var(--error); }
+
+  /* shared bits */
+  .g { display: inline-flex; flex: none; } .error .g, .g.error { color: var(--error); } .warning .g, .g.warning { color: var(--warn); } .info .g, .g.info { color: var(--accent); } .success .g, .g.success { color: var(--ok); } .progress .g, .g.progress { color: var(--accent); }
+  .progress .g svg { animation: spin 1.6s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+  .lk { color: var(--t3); } .lk:hover { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; } .lk.pri { color: var(--accent); }
+  .btn { height: 24px; padding: 0 11px; border-radius: 4px; border: 1px solid #3b4050; color: var(--t1); display: inline-flex; align-items: center; white-space: nowrap; } .btn:hover { background: rgba(255,255,255,.07); color: var(--bright); }
+  .btn.pri { background: var(--accent-h); border-color: var(--accent-h); color: #fff; } .btn.pri:hover { background: var(--accent); border-color: var(--accent); }
+  .x { color: var(--t4); width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; flex: none; } .x:hover { background: rgba(255,255,255,.08); color: var(--bright); }
+  .full { font: 11.5px/17px var(--mono); color: #d8dbe6; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; user-select: text; }
+  .bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; width: 120px; } .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .scrim { position: absolute; inset: 0; z-index: 30; }
+  .none { padding: 36px 14px; color: var(--t4); text-align: center; }
+
+  /* ===== A: info bars ===== */
+  .band { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+  .band.error { background: var(--t-err); } .band.warning { background: var(--t-warn); } .band.info { background: var(--t-info); } .band.success { background: var(--t-ok); } .band.progress { background: var(--t-info); }
+  .band .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .band .tx b { color: var(--bright); margin-right: 8px; } .band .tx span { color: var(--t3); }
+  .band .ac { display: flex; gap: 6px; align-items: center; } .band .btn { border-color: rgba(255,255,255,.2); }
+  .band .full { flex-basis: 100%; margin: 2px 0 4px 24px; padding: 8px 10px; background: rgba(0,0,0,.28); border-radius: 4px; }
+  .bandmore { padding: 3px 14px; background: var(--side); border-bottom: 1px solid var(--line); color: var(--t4); flex: none; } .bandmore:hover { color: var(--bright); }
+  .pop { position: absolute; right: 8px; bottom: 28px; width: 380px; max-height: 420px; background: var(--raise); border: 1px solid #2c303c; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 40; display: flex; flex-direction: column; overflow: hidden; }
+  .pop .ph { height: 30px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px 0 12px; flex: none; } .pop .ph b { color: var(--bright); flex: 1; }
+  .pop .pl { overflow: auto; }
+  .hrow { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 7px 12px; align-items: center; cursor: pointer; } .hrow:hover { background: var(--hover); }
+  .hrow .t { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hrow.unread .t { color: var(--bright); font-weight: 600; } .hrow .m { color: var(--t5); font-size: 11px; }
+  .hmore { padding: 0 12px 10px 36px; color: var(--t3); } .hmore .a { display: flex; gap: 14px; margin-top: 6px; } .hmore .full { margin-top: 6px; }
+
+  /* ===== B: echo line ===== */
+  .echowrap { flex: none; border-top: 1px solid var(--line); background: var(--side); }
+  .echo { height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; font: 12px var(--mono); white-space: nowrap; overflow: hidden; }
+  .echo .cnt { color: var(--t5); } .echo .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .echo .tx b { color: var(--bright); font-weight: 600; margin-right: 8px; } .echo .tx span { color: var(--t3); }
+  .echo .keys { display: flex; gap: 12px; flex: none; color: var(--t3); }
+  kbd { font: 600 10.5px var(--mono); color: var(--t1); background: var(--surface); border: 1px solid #343947; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; margin-right: 5px; }
+  .echo .keys button:hover { color: var(--bright); }
+  .echodet { padding: 8px 12px 8px 36px; border-bottom: 1px solid var(--line); }
+  .logrow { display: flex; gap: 12px; white-space: pre-wrap; } .logrow .tm { color: var(--t5); } .logrow .lv { width: 40px; flex: none; font-weight: 600; } .lv.error { color: var(--error); } .lv.warning { color: var(--warn); } .lv.info, .lv.progress { color: var(--accent); } .lv.success { color: var(--ok); } .logrow .tt { color: var(--t1); }
+
+  /* ===== C: sidebar view ===== */
+  .sbtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px; gap: 2px; flex: none; }
+  .sbtabs button { height: 22px; padding: 0 9px; border-radius: 4px; color: var(--t4); white-space: nowrap; } .sbtabs button.on { background: var(--surface); color: var(--bright); } .sbtabs .sp { flex: 1; }
+  .sbtabs .ic { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; } .sbtabs .ic:hover { background: var(--hover); color: var(--bright); }
+  .sblist { flex: 1; overflow: auto; }
+  .sg { display: flex; align-items: center; height: 24px; padding: 0 10px; color: var(--t1); font-weight: 600; background: rgba(255,255,255,.025); } .sg em { font-style: normal; font-weight: 400; color: var(--t5); margin-left: 6px; }
+  .sr { padding: 8px 10px 8px 12px; } .sr:hover { background: var(--hover); }
+  .sr .h { display: flex; align-items: center; gap: 8px; } .sr .t { flex: 1; min-width: 0; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sr.unread .t { color: var(--bright); font-weight: 600; } .sr .m { color: var(--t5); font-size: 11px; }
+  .sr .b { margin: 3px 0 0 22px; color: var(--t3); } .sr .a { margin: 6px 0 0 22px; display: flex; gap: 14px; flex-wrap: wrap; } .sr .full { margin: 6px 0 0 22px; } .sr .bar { margin: 6px 0 0 22px; }
+
+  /* ===== D: bell flyout ===== */
+  .fly { position: absolute; right: 8px; bottom: 28px; width: 392px; max-height: 500px; background: #20242c; border: 1px solid #343947; border-radius: 8px; box-shadow: 0 10px 32px rgba(0,0,0,.5); z-index: 40; display: flex; flex-direction: column; overflow: hidden; }
+  .fly .fh { height: 44px; display: flex; align-items: center; padding: 0 12px 0 16px; flex: none; } .fly .fh b { flex: 1; color: var(--bright); font-size: 14px; font-weight: 600; }
+  .fly .fl { overflow: auto; padding: 0 8px 10px; }
+  .gh { display: flex; align-items: center; padding: 10px 8px 6px; color: var(--t3); font-weight: 600; } .gh span { flex: 1; } .gh .lk { font-weight: 400; color: var(--t4); }
+  .tile { background: #282c35; border-radius: 6px; padding: 12px 12px 12px 14px; margin-bottom: 6px; }
+  .tile .h { display: flex; gap: 10px; align-items: baseline; } .tile .t { flex: 1; color: var(--bright); font-weight: 600; font-size: 13px; } .tile .m { color: var(--t4); font-size: 11px; }
+  .tile .b { margin-top: 4px; color: var(--t3); } .tile .a { display: flex; gap: 8px; margin-top: 10px; } .tile .full { margin-top: 8px; padding: 8px 10px; background: rgba(0,0,0,.25); border-radius: 4px; }
+  .tile .bar { margin-top: 10px; width: 100%; }
+  .tile.read { background: transparent; padding: 7px 8px; } .tile.read .t { color: var(--t1); font-weight: 400; font-size: 12px; }
+
+  .side h2 { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t4); margin: 0 0 8px; }
+  .side p, .side li { color: var(--t3); margin: 0 0 8px; } .side ul { padding-left: 16px; margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<div class="proto" id="strip"></div>
+<div class="wrap">
+  <h1>Notification styles</h1>
+  <p class="lede">The same notifications in four structurally different shapes. Switch the style above, then trigger notifications and try them. A and D are close to what other editors do, B and C are not.</p>
+  <div id="stage"></div>
+  <div class="side" id="side"></div>
+</div>
+
+<script>
+const IC = {
+  bell: '<path d="M3.5 10.5h7l-1-1.6V6a2.5 2.5 0 0 0-5 0v2.9z"/><path d="M5.8 12a1.3 1.3 0 0 0 2.4 0"/>',
+  error: '<circle cx="7" cy="7" r="5.6"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1"/>',
+  warning: '<path d="M7 1.8L12.6 11.6H1.4z"/><path d="M7 5.6v2.8M7 10.1v.1"/>',
+  info: '<circle cx="7" cy="7" r="5.6"/><path d="M7 6.4v3.4M7 4.3v.1"/>',
+  success: '<circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.5"/>',
+  progress: '<path d="M7 1.6a5.4 5.4 0 1 1-5.4 5.4"/>',
+  x: '<path d="M4 4l6 6M10 4l-6 6"/>', clear: '<path d="M3 4h8M5.2 4V2.8h3.6V4M4 4l.5 7.2h5L10 4"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 14 14">${IC[n]}</svg>`;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const plain = s => s.replace(/<[^>]+>/g, '');
+const GIT_ERR = 'error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\nhint: To avoid this, commit or stash the changes, or run `git pull --no-rebase`.';
+const RUST_ERR = "rust-analyzer exited with code 101 after 0.4 s.\nthread 'main' panicked at crates/rust-analyzer/src/bin/main.rs:112:\nfailed to load workspace: cargo metadata failed: could not read manifest at\nD:\\Documents\\cprojects\\loog\\crates\\editor-core\\Cargo.toml";
+const TPL = {
+  git:   () => ({ kind: 'error', source: 'Git', title: 'Pull failed', sum: 'You have unstaged changes. Commit or stash them, or run <code>git pull --no-rebase</code>.', text: GIT_ERR, actions: [['Retry', 'retry', 1], ['Show in Output', 'out']] }),
+  ext:   () => ({ kind: 'warning', source: 'rust', title: 'Language server stopped', sum: 'rust-analyzer exited with code 101 after 0.4 s.', text: RUST_ERR, actions: [['Restart', 'retry', 1], ['Show in Output', 'out']] }),
+  upd:   () => ({ kind: 'info', source: 'Extensions', title: 'DOCX Preview 0.4.0 is available', sum: 'Adds table borders and fixes images in headers.', text: '', actions: [['Update', 'done', 1], ['Later', 'later']] }),
+  clone: () => ({ kind: 'progress', source: 'Git', title: 'Cloning lius-new/loog', sum: 'Receiving objects, 38.2 MiB', text: '', progress: 63, actions: [['Cancel', 'cancel']] }),
+  save:  () => ({ kind: 'success', source: 'Editor', title: 'Saved 3 files', sum: '', text: '', actions: [] }),
+};
+let seq = 0, items = [];
+const add = (k, o = {}) => { const n = { id: ++seq, unread: true, time: 'now', open: false, card: true, ...TPL[k](), ...o }; items.unshift(n); return n; };
+function seed() { items = []; seq = 0; add('save', { unread: false, time: '12m', card: false }); add('clone', { time: '4m' }); add('upd', { time: '3m' }); add('ext', { time: '1m' }); add('git'); }
+
+let style = 'a', pop = false, dockTab = 'Output', sbOpen = false, sel = 0, msg = '', copied = null, flash = false;
+const needs = () => items.filter(n => n.card && (n.kind === 'progress' || n.actions.length));
+const unread = () => items.filter(n => n.unread).length;
+const unreadErr = () => items.some(n => n.unread && n.kind === 'error');
+const link = (n, [l, id, p]) => `<button class="lk ${p ? 'pri' : ''}" data-act="${id}" data-id="${n.id}">${l}</button>`;
+const btn = (n, [l, id, p]) => `<button class="btn ${p ? 'pri' : ''}" data-act="${id}" data-id="${n.id}">${l}</button>`;
+const tails = n => n.text ? `<button class="lk" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide details' : 'Details'}</button><button class="lk" data-act="copy" data-id="${n.id}">${copied === n.id ? 'Copied' : 'Copy'}</button>` : '';
+const prog = n => n.kind === 'progress' ? `<div class="bar"><i style="width:${n.progress}%"></i></div>` : '';
+
+/* ----- shared window parts ----- */
+const CODE = ['<span class="kw">use</span> std::path::Path;', '', '<span class="kw">fn</span> <span class="fn">open</span>(path: &amp;<span class="ty">Path</span>) -&gt; <span class="ty">Result</span>&lt;()&gt; {', '    <span class="kw">let</span> text = std::fs::<span class="fn">read_to_string</span>(path)?;', '    <span class="cm">// the editor keeps its space</span>', '    <span class="fn">render</span>(&amp;text)', '}', '', '<span class="kw">fn</span> <span class="fn">main</span>() {', '    <span class="fn">open</span>(<span class="ty">Path</span>::<span class="fn">new</span>(<span class="st">"README.md"</span>)).<span class="fn">unwrap</span>();', '}'];
+const editor = () => `<div class="editor">${CODE.map((l, i) => `<div class="ln"><i>${i + 1}</i><span>${l}</span></div>`).join('')}</div>`;
+function outputDock() {
+  const g = items.filter(n => n.source === 'Git' && n.kind === 'error' && n.text);
+  const rows = g.flatMap(n => n.text.split('\n').map(l => `<div class="row er ${flash ? 'flash' : ''}"><span class="t">02:14.1</span>${esc(l)}</div>`));
+  return `<div class="dbody"><div class="row"><span class="t">00:00.4</span>Loog started</div>${rows.join('')}</div>`;
+}
+function dockHtml() {
+  const tabs = ['Output', 'Problems'].concat(style === 'b' ? ['Notifications'] : []);
+  let body = dockTab === 'Problems' ? '<div class="dbody">No problems in the open files</div>' : outputDock();
+  if (style === 'b' && dockTab === 'Notifications') {
+    body = `<div class="dbody">${items.map(n => `<div class="logrow"><span class="tm">${n.time.padEnd(4)}</span><span class="lv ${n.kind}">${({ error: 'ERROR', warning: 'WARN', info: 'INFO', success: 'OK', progress: 'RUN' })[n.kind]}</span><span class="tt">${n.source}: ${esc(n.title)}${n.sum ? ' — ' + esc(plain(n.sum)) : ''}</span></div>`).join('') || 'No notifications'}</div>`;
+  }
+  return `<div class="dock"><div class="dtabs">${tabs.map(t => `<button class="dtab ${dockTab === t ? 'on' : ''}" data-act="dock" data-id="${t}">${t}</button>`).join('')}</div>${body}</div>`;
+}
+function status() {
+  const n = unread(), e = items.find(x => x.unread && x.kind === 'error' && (style === 'c' || style === 'd'));
+  const note = e ? `<span class="msg e" data-act="bell">${e.source}: ${esc(e.title)}</span>` : `<span class="msg">${msg}</span>`;
+  const on = (style === 'a' && pop) || (style === 'c' && sbOpen) || (style === 'd' && pop) || (style === 'b' && dockTab === 'Notifications');
+  return `<div class="status"><span>main</span>${note}<span class="grow"></span><span>Ln 6, Col 12</span><span>UTF-8</span><button class="bell ${on ? 'on' : ''}" data-act="bell" title="Notifications">${ic('bell')}${n ? `<span class="ct ${unreadErr() ? 'err' : ''}">${n}</span>` : ''}</button></div>`;
+}
+
+/* ----- A: info bars ----- */
+function bandsA() {
+  const need = needs(), shown = need.slice(0, 2), rest = need.length - shown.length;
+  return `${shown.map(n => `<div class="band ${n.kind}"><span class="g">${ic(n.kind)}</span><div class="tx"><b>${n.title}</b><span>${plain(n.sum)}</span></div>${prog(n)}
+    <div class="ac">${n.actions.map(a => btn(n, a)).join('')}${n.text ? `<button class="lk" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide' : 'Details'}</button>` : ''}</div>
+    <button class="x" data-act="uncard" data-id="${n.id}" title="Close, keep in history">${ic('x')}</button>${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}</div>`).join('')}${rest ? `<button class="bandmore" data-act="bell">${rest} more notification${rest > 1 ? 's' : ''}</button>` : ''}`;
+}
+function historyList() {
+  return items.map(n => `<div class="hrow ${n.unread ? 'unread' : ''}" data-act="toggle" data-id="${n.id}"><span class="g ${n.kind}">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.source} · ${n.time}</span></div>
+    ${n.open ? `<div class="hmore">${n.sum ? `<div>${n.sum}</div>` : ''}${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}<div class="a">${n.actions.map(a => link(n, a)).join('')}${tails(n)}<button class="lk" data-act="dismiss" data-id="${n.id}">Dismiss</button></div></div>` : ''}`).join('') || '<div class="none">No notifications</div>';
+}
+const popA = () => `<div class="scrim" data-act="close"></div><div class="pop"><div class="ph"><b>Notifications</b><button class="x" data-act="clear" title="Clear history">${ic('clear')}</button><button class="x" data-act="close">${ic('x')}</button></div><div class="pl">${historyList()}</div></div>`;
+
+/* ----- B: echo line ----- */
+const keyOf = a => ({ Retry: 'R', Restart: 'R', 'Show in Output': 'O', Update: 'U', Later: 'L', Cancel: 'C' })[a[0]] || a[0][0].toUpperCase();
+function echoB() {
+  const need = needs(); if (!need.length) return '';
+  sel = Math.min(sel, need.length - 1); const n = need[sel];
+  return `<div class="echowrap">${n.showFull ? `<div class="echodet"><div class="full">${esc(n.text)}</div></div>` : ''}<div class="echo"><span class="g ${n.kind}">${ic(n.kind)}</span>${need.length > 1 ? `<span class="cnt">${sel + 1}/${need.length}</span>` : ''}
+    <span class="tx"><b>${n.title}</b><span>${plain(n.sum)}</span></span>${n.kind === 'progress' ? `<span class="cnt">${n.progress}%</span>` : ''}
+    <span class="keys">${n.actions.map(a => `<button data-act="${a[1]}" data-id="${n.id}"><kbd>${keyOf(a)}</kbd>${a[0]}</button>`).join('')}${n.text ? `<button data-act="more" data-id="${n.id}"><kbd>D</kbd>Details</button>` : ''}${need.length > 1 ? `<button data-act="next"><kbd>N</kbd>Next</button>` : ''}<button data-act="uncard" data-id="${n.id}"><kbd>Esc</kbd>Dismiss</button></span></div></div>`;
+}
+
+/* ----- C: sidebar view ----- */
+function sbRow(n) {
+  return `<div class="sr ${n.kind} ${n.unread ? 'unread' : ''}"><div class="h"><span class="g">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.time}</span></div>
+    ${n.sum ? `<div class="b">${n.sum}</div>` : ''}${prog(n)}${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}
+    <div class="a">${n.actions.map(a => link(n, a)).join('')}${tails(n)}<button class="lk" data-act="dismiss" data-id="${n.id}">Dismiss</button></div></div>`;
+}
+function sidebarC() {
+  const need = needs(), rest = items.filter(n => !need.includes(n));
+  return `<div class="sidebar"><div class="sbtabs"><button>Explorer</button><button>Source Control</button><button class="on">Notifications</button><span class="sp"></span><button class="ic" data-act="clear" title="Clear history">${ic('clear')}</button></div>
+    <div class="sblist">${need.length ? `<div class="sg">Needs action<em>${need.length}</em></div>${need.map(sbRow).join('')}` : ''}${rest.length ? `<div class="sg">Earlier<em>${rest.length}</em></div>${rest.map(sbRow).join('')}` : ''}${items.length ? '' : '<div class="none">No notifications</div>'}</div></div>`;
+}
+
+/* ----- D: bell flyout ----- */
+function tile(n) {
+  if (!(n.card && (n.kind === 'progress' || n.actions.length))) return `<div class="tile read"><div class="h"><span class="g ${n.kind}">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.time}</span><button class="x" data-act="dismiss" data-id="${n.id}">${ic('x')}</button></div></div>`;
+  return `<div class="tile"><div class="h"><span class="t">${n.title}</span><span class="m">${n.time}</span><button class="x" data-act="uncard" data-id="${n.id}" title="Move to earlier">${ic('x')}</button></div>
+    ${n.sum ? `<div class="b">${n.sum}</div>` : ''}${prog(n)}${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}<div class="a">${n.actions.map(a => btn(n, a)).join('')}${n.text ? `<button class="btn" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide' : 'Details'}</button>` : ''}</div></div>`;
+}
+function flyD() {
+  const bySource = {}; items.forEach(n => (bySource[n.source] ||= []).push(n));
+  const groups = Object.entries(bySource).map(([s, l]) => `<div class="gh"><span>${s}</span><button class="lk" data-act="clearsrc" data-id="${s}">Clear</button></div>${l.map(tile).join('')}`).join('');
+  return `<div class="scrim" data-act="close"></div><div class="fly"><div class="fh"><b>Notifications</b><button class="lk" data-act="clear">Clear all</button></div><div class="fl">${groups || '<div class="none">No notifications</div>'}</div></div>`;
+}
+
+function render() {
+  const A = style === 'a', B = style === 'b', C = style === 'c', D = style === 'd';
+  document.getElementById('stage').innerHTML = `<div class="win"><div class="title"><span class="dots"><i></i><i></i><i></i></span><span class="nm">loog — README.md</span></div>
+    <div class="body">${C && sbOpen ? sidebarC() : ''}<div class="center"><div class="tabs"><span class="on">README.md</span><span>main.rs</span></div>${A ? bandsA() : ''}${editor()}${dockHtml()}${B ? echoB() : ''}</div></div>
+    ${status()}${A && pop ? popA() : ''}${D && pop ? flyD() : ''}</div>`;
+  strip(); side();
+}
+const NOTES = {
+  a: ['Info bars', 'Notifications that need an answer become full-width bars under the tab strip, in the theme\'s own diff and marker tints. They belong to the editor they concern and push content down instead of covering it. History is a small list from the bell.', ['Nothing floats and nothing covers the editor; reads like the "file changed on disk" bars users already know.', 'Pushes the text down while open, and a long reason must be cut to one line, so the full text always costs an extra click. Not tied to a file, so a Git failure shows above an unrelated tab.']],
+  b: ['Echo line', 'One line above the status bar, mono, showing the newest thing that needs an answer. Everything is a key: R retry, O output, D details, N next, Esc dismiss. History is a Notifications tab in the bottom dock, formatted like Output.', ['Smallest footprint and keyboard-first; it feels like the editor, and history is a log, which is what it really is.', 'Least discoverable for mouse users, easy to miss, one item at a time. Needs a rule for how long it waits.']],
+  c: ['Sidebar view', 'Notifications are a view in the left sidebar next to Explorer and Source Control. Nothing pops up at all. A new failure shows in the status bar as a red line and in the bell count; you open the view when you choose to.', ['Zero interruption, room for long text, consistent with how the app already organises views.', 'Easy to never look at. It takes the sidebar from the file tree while open, and nothing demands an answer.']],
+  d: ['Bell flyout', 'A conventional action center: click the bell, a flyout opens above it, grouped by source with a Clear button per group. Items that need an answer are tiles with buttons; the rest are plain lines.', ['Familiar from operating systems, big readable type, full controls, grouping by source.', 'Hidden until opened, covers part of the editor and the status bar, and an error is only visible as a bell count and a status bar line.']],
+};
+function side() {
+  const [name, what, trades] = NOTES[style];
+  document.getElementById('side').innerHTML = `<h2>${name}</h2><p>${what}</p><h2>Trades</h2><ul>${trades.map(t => `<li>${t}</li>`).join('')}</ul>
+    <h2>Common to all four</h2><ul><li>One model: severity, source, title, summary, full text, optional actions, optional progress, read state.</li><li>Actions are command ids, so extension notifications use the same path with no plugin names in the app.</li><li>"Show in Output" jumps to the channel written by the failing code.</li></ul>`;
+}
+function strip() {
+  const c = (k, l) => `<button class="${style === k ? 'on' : ''}" data-act="style" data-id="${k}">${l}</button>`;
+  document.getElementById('strip').innerHTML = `<b>Style</b>${c('a', 'A  Info bars')}${c('b', 'B  Echo line')}${c('c', 'C  Sidebar view')}${c('d', 'D  Bell flyout')}<b>Trigger</b>
+    <button data-act="new" data-id="git">Git pull failed</button><button data-act="new" data-id="ext">Server stopped</button><button data-act="new" data-id="upd">Update available</button><button data-act="new" data-id="clone">Clone running</button><button data-act="new" data-id="save">Saved</button>
+    <b>State</b><button data-act="reset">Reset</button><button data-act="many">Many</button><button data-act="empty">Empty</button>`;
+}
+function resolve(n, text) { items = items.filter(x => x !== n); if (text) add('save', { title: text, source: n.source, unread: false, card: false }); }
+function act(a, id) {
+  const n = items.find(x => x.id == id);
+  if (a === 'style') { style = id; pop = false; sbOpen = style === 'c'; dockTab = 'Output'; sel = 0; }
+  else if (a === 'bell') { if (style === 'b') dockTab = dockTab === 'Notifications' ? 'Output' : 'Notifications'; else if (style === 'c') sbOpen = !sbOpen; else pop = !pop; }
+  else if (a === 'close') pop = false;
+  else if (a === 'dock') dockTab = id;
+  else if (a === 'clear') items = items.filter(x => needs().includes(x));
+  else if (a === 'clearsrc') items = items.filter(x => x.source !== id || needs().includes(x));
+  else if (a === 'next') sel++;
+  else if (a === 'toggle' && n) { n.open = !n.open; n.unread = false; }
+  else if (a === 'more' && n) { n.showFull = !n.showFull; n.unread = false; }
+  else if (a === 'dismiss' && n) items = items.filter(x => x !== n);
+  else if (a === 'uncard' && n) { n.card = false; n.unread = false; }
+  else if (a === 'copy' && n) { copied = n.id; try { navigator.clipboard.writeText(n.text); } catch (_) {} setTimeout(() => { copied = null; render(); }, 1400); }
+  else if (a === 'out' && n) { pop = false; dockTab = 'Output'; flash = true; n.unread = false; n.card = false; msg = 'Showing the Git channel in Output'; setTimeout(() => { flash = false; render(); }, 1300); }
+  else if (a === 'retry' && n) {
+    const git = n.kind === 'error', done = git ? 'Pulled 7 commits' : 'Language server restarted';
+    resolve(n); const p = add('clone', { title: git ? 'Pulling' : 'Restarting ' + n.source, sum: git ? 'git pull --no-rebase' : 'rust-analyzer', progress: 5, actions: [['Cancel', 'cancel']], source: n.source, unread: false });
+    const iv = setInterval(() => { p.progress = Math.min(100, p.progress + 19); if (p.progress >= 100) { clearInterval(iv); if (items.includes(p)) resolve(p, done); } render(); }, 380);
+  }
+  else if (a === 'done' && n) resolve(n, 'DOCX Preview updated to 0.4.0');
+  else if (a === 'later' && n) { n.card = false; n.unread = false; msg = 'Reminding you later'; }
+  else if (a === 'cancel' && n) { resolve(n); msg = 'Cancelled'; }
+  else if (a === 'new') add(id);
+  else if (a === 'many') ['git', 'ext', 'upd', 'clone'].forEach(k => add(k));
+  else if (a === 'empty') items = [];
+  else if (a === 'reset') { seed(); pop = false; sel = 0; msg = ''; dockTab = style === 'b' ? 'Output' : 'Output'; }
+  render();
+}
+document.addEventListener('click', e => { const t = e.target.closest('[data-act]'); if (t) act(t.dataset.act, t.dataset.id); });
+// B is keyboard-first.
+document.addEventListener('keydown', e => {
+  if (style !== 'b' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const need = needs(); if (!need.length) return; const n = need[Math.min(sel, need.length - 1)], k = e.key.toUpperCase();
+  const hit = n.actions.find(a => keyOf(a) === k);
+  if (hit) act(hit[1], n.id); else if (k === 'D' && n.text) act('more', n.id); else if (k === 'N') act('next'); else if (e.key === 'Escape') act('uncard', n.id);
+});
+seed(); render();
+</script>
+</body>
+</html>

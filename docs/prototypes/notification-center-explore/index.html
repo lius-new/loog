@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog notification center prototype</title>
+<style>
+  /* Toasts stay as they are: one short line. This explores where notifications that
+     need reading, copying or an answer live. Colours follow src/ui/theme.rs (Aura Dark).
+     Title bar 32px, tab strip 28px, status bar 24px as in the other prototypes. The strip
+     on top and the notes beside the window are prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: rgba(255,255,255,.06);
+    --accent: #818cf8; --accent-h: #6366f1; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --ok: #10b981;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+  svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .proto { position: sticky; top: 0; z-index: 50; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 12px; }
+  .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; }
+  .proto button.on { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 18px 20px 50px; display: grid; grid-template-columns: minmax(0, 1060px) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 1360px) { .wrap { grid-template-columns: 1fr; } }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 100%; height: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .title { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; color: var(--t3); gap: 10px; flex: none; }
+  .title .dots { display: flex; gap: 6px; } .title .dots i { width: 10px; height: 10px; border-radius: 50%; background: #2a2d37; }
+  .title .nm { margin: 0 auto; color: var(--t4); }
+  .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 10px 0; font: 12.5px/22px var(--mono); color: #c9ccd6; }
+  .editor .ln { display: flex; white-space: pre; } .editor .ln i { width: 44px; padding-right: 14px; text-align: right; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #f472b6; } .fn { color: #60a5fa; } .ty { color: #fbbf24; } .st { color: #4ade80; } .cm { color: #64748b; }
+
+  .dock { height: 210px; border-top: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; flex: none; }
+  .dtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 2px; flex: none; }
+  .dtab { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t4); display: inline-flex; align-items: center; gap: 6px; }
+  .dtab:hover { background: var(--hover); color: var(--t1); }
+  .dtab.on { background: var(--surface); color: var(--bright); }
+  .badge { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent-h); color: #fff; font: 600 10px/16px var(--sans); text-align: center; }
+  .badge.err { background: var(--error); }
+  .dbody { flex: 1; min-height: 0; overflow: auto; font: 12px/18px var(--mono); padding: 6px 12px; color: var(--t3); }
+  .dbody .row { white-space: pre-wrap; } .dbody .t { color: var(--t5); margin-right: 10px; } .dbody .er { color: var(--error-t); } .dbody .flash { background: rgba(129,140,248,.18); }
+
+  .status { height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 12px; color: var(--t4); flex: none; position: relative; }
+  .status .grow { flex: 1; } .status .msg { color: var(--t3); }
+  .bell { height: 18px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; color: var(--t3); position: relative; }
+  .bell:hover, .bell.on { background: var(--hover); color: var(--bright); }
+  .bell .pip { position: absolute; top: 1px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); border: 1px solid var(--side); }
+  .bell .pip.err { background: var(--error); }
+
+  /* ---------- notification item (shared) ---------- */
+  .n { padding: 9px 12px; border-bottom: 1px solid var(--line); position: relative; }
+  .n:last-child { border-bottom: 0; }
+  .n .top { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+  .n .gl { margin-top: 2px; } .n.error .gl { color: var(--error); } .n.warning .gl { color: var(--warn); } .n.info .gl { color: var(--accent); } .n.success .gl { color: var(--ok); } .n.progress .gl { color: var(--accent); }
+  .n .ttl { flex: 1; min-width: 0; color: var(--bright); font-weight: 500; }
+  .n .sub { color: var(--t4); font-size: 11px; display: flex; gap: 8px; margin-top: 1px; font-weight: 400; }
+  .n .tm { color: var(--t5); font-size: 11px; flex: none; margin-top: 1px; }
+  .n.unread .ttl::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
+  .n.unread.error .ttl::before { background: var(--error); }
+  .n .x { width: 18px; height: 18px; border-radius: 4px; color: var(--t5); display: grid; place-items: center; flex: none; opacity: 0; }
+  .n:hover .x { opacity: 1; } .x:hover { background: var(--hover); color: var(--t1); }
+  .n .sum { color: var(--t3); margin: 2px 0 0 22px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .n .full { margin: 8px 0 0 22px; background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 11.5px/17px var(--mono); color: #d8dbe6; white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow: auto; user-select: text; }
+  .n .acts { margin: 8px 0 0 22px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { height: 22px; padding: 0 9px; border-radius: 5px; color: var(--t3); border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .btn:hover { background: var(--hover); color: var(--t1); }
+  .btn.pri { background: var(--accent-h); border-color: var(--accent-h); color: #fff; } .btn.pri:hover { background: var(--accent); }
+  .btn.ghost { border-color: transparent; }
+  .bar { height: 3px; border-radius: 2px; background: var(--line); margin: 7px 0 0 22px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+  .empty { padding: 28px 12px; color: var(--t5); text-align: center; }
+
+  /* ---------- concept A: anchored popover ---------- */
+  .pop { position: absolute; right: 8px; bottom: 28px; width: 392px; max-height: 470px; background: #181b21; border: 1px solid #2c303c; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.45); display: flex; flex-direction: column; z-index: 20; overflow: hidden; }
+  .phead { height: 30px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px 0 12px; gap: 8px; flex: none; }
+  .phead b { color: var(--bright); font-weight: 600; } .phead .sp { flex: 1; }
+  .plist { overflow: auto; flex: 1; }
+
+  /* ---------- concept B: panel tab, master/detail ---------- */
+  .md { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px 1fr; }
+  .md .l { border-right: 1px solid var(--line); overflow: auto; }
+  .md .l .n { padding: 6px 10px; cursor: pointer; } .md .l .n.sel { background: var(--surface); }
+  .md .l .n .top { cursor: pointer; } .md .l .n .ttl { font-weight: 400; }
+  .md .r { overflow: auto; padding: 10px 14px; font-family: var(--sans); }
+  .md .r h3 { margin: 0; font: 600 13px var(--sans); color: var(--bright); display: flex; gap: 8px; align-items: center; }
+  .md .r .meta { color: var(--t4); margin: 2px 0 8px; font-size: 11px; }
+  .md .r .full { background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 11.5px/17px var(--mono); color: #d8dbe6; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .md .r .acts { margin-top: 8px; display: flex; gap: 6px; }
+  .md .r .bar { margin-left: 0; }
+
+  /* ---------- concept C: attention cards + drawer ---------- */
+  .cards { position: absolute; right: 14px; bottom: 36px; width: 340px; display: flex; flex-direction: column; gap: 8px; z-index: 15; }
+  .card { background: #181b21; border: 1px solid #2c303c; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+  .card.error { border-color: rgba(244,63,94,.6); }
+  .card .n { border: 0; padding: 10px 12px; }
+  .card .full { max-height: 110px; }
+  .more { align-self: flex-end; background: #181b21; border: 1px solid #2c303c; border-radius: 999px; padding: 2px 10px; color: var(--t3); }
+  .drawer { position: absolute; right: 0; top: 32px; bottom: 24px; width: 356px; background: #181b21; border-left: 1px solid #2c303c; box-shadow: -8px 0 24px rgba(0,0,0,.35); z-index: 20; display: flex; flex-direction: column; }
+  .chips { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex: none; }
+  .chip { height: 20px; padding: 0 9px; border-radius: 10px; color: var(--t4); border: 1px solid transparent; } .chip:hover { color: var(--t1); } .chip.on { background: var(--surface); color: var(--bright); border-color: var(--line); }
+  .grp { padding: 7px 12px 3px; font: 600 10px var(--mono); letter-spacing: .06em; color: var(--t4); text-transform: uppercase; }
+
+  .side h2 { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t4); margin: 0 0 8px; }
+  .side p, .side li { color: var(--t3); margin: 0 0 8px; } .side ul { padding-left: 16px; margin: 0 0 16px; }
+  .side .tag { font: 600 10px var(--mono); color: var(--accent); }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); grid-column: 1 / -1; }
+  .lede { color: var(--t3); margin: 0 0 6px; max-width: 900px; grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="proto" id="strip"></div>
+<div class="wrap">
+  <h1>Notification center</h1>
+  <p class="lede">Toasts stay one short line. Anything that must be read in full, copied, or answered goes to a notification instead. Three places for it; the same notifications feed all three, so use the buttons above to trigger more and try expanding, copying, acting and dismissing.</p>
+  <div id="stage"></div>
+  <div class="side" id="side"></div>
+</div>
+
+<script>
+const IC = {
+  bell: '<path d="M3.5 10.5h7l-1-1.6V6a2.5 2.5 0 0 0-5 0v2.9z"/><path d="M5.8 12a1.3 1.3 0 0 0 2.4 0"/>',
+  error: '<circle cx="7" cy="7" r="5.6"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1"/>',
+  warning: '<path d="M7 1.8L12.6 11.6H1.4z"/><path d="M7 5.6v2.8M7 10.1v.1"/>',
+  info: '<circle cx="7" cy="7" r="5.6"/><path d="M7 6.4v3.4M7 4.3v.1"/>',
+  success: '<circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.5"/>',
+  progress: '<circle cx="7" cy="7" r="5.6" stroke-dasharray="2.4 2.2"/>',
+  x: '<path d="M4 4l6 6M10 4l-6 6"/>',
+  copy: '<rect x="4.5" y="4.5" width="7" height="7" rx="1.2"/><path d="M9.5 4.5V3.2A1.2 1.2 0 0 0 8.3 2H3.2A1.2 1.2 0 0 0 2 3.2v5.1a1.2 1.2 0 0 0 1.2 1.2h1.3"/>',
+  out: '<path d="M2.5 3h9M2.5 7h9M2.5 11h5.5"/>',
+  clear: '<path d="M3 4h8M5.2 4V2.8h3.6V4M4 4l.5 7.2h5L10 4"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 14 14">${IC[n]}</svg>`;
+
+const GIT_ERR = 'error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\nhint: To avoid this, commit or stash the changes, or run `git pull --no-rebase`.';
+const RUST_ERR = 'rust-analyzer exited with code 101 after 0.4 s.\nthread \'main\' panicked at crates/rust-analyzer/src/bin/main.rs:112:\nfailed to load workspace: cargo metadata failed: could not read manifest at D:\\Documents\\cprojects\\loog\\crates\\editor-core\\Cargo.toml';
+let seq = 10;
+const TEMPLATES = {
+  git:   () => ({ kind: 'error', source: 'Git', title: 'Pull failed', text: GIT_ERR, actions: [['Show in Output', 'out'], ['Retry', 'retry']] }),
+  ext:   () => ({ kind: 'warning', source: 'rust', title: 'Language server stopped', text: RUST_ERR, actions: [['Restart', 'retry'], ['Show in Output', 'out']] }),
+  upd:   () => ({ kind: 'info', source: 'Extensions', title: 'DOCX Preview 0.4.0 is available', text: 'Adds table borders and fixes images in headers. Updating restarts the preview.', actions: [['Update', 'done', 1], ['Later', 'done']] }),
+  clone: () => ({ kind: 'progress', source: 'Git', title: 'Cloning lius-new/loog', text: 'Receiving objects: 63% (4112/6527), 38.2 MiB', progress: 63, actions: [['Cancel', 'done']] }),
+  save:  () => ({ kind: 'success', source: 'Editor', title: 'Saved 3 files', text: '', actions: [] }),
+};
+let items = [];
+function add(key, unread = true, time = 'now') { items.unshift({ id: ++seq, unread, time, ...TEMPLATES[key]() }); }
+['save', 'clone', 'upd', 'ext', 'git'].forEach((k, i) => add(k, i > 0, ['12m', '4m', '3m', '1m', 'now'][i]));
+items.forEach(n => { if (n.kind === 'progress' || n.id > 12) n.unread = n.id > 12; });
+
+let concept = 'a', open = false, expanded = new Set(), sel = null, dock = 'Output', filter = 'All', msg = '', copied = null, flash = false;
+const unread = () => items.filter(n => n.unread).length;
+const unreadErr = () => items.some(n => n.unread && n.kind === 'error');
+
+function nHtml(n, o = {}) {
+  const ex = o.forceOpen || expanded.has(n.id);
+  const first = n.text.split('\n')[0];
+  return `<div class="n ${n.kind} ${n.unread ? 'unread' : ''} ${o.sel ? 'sel' : ''}" data-id="${n.id}">
+    <div class="top" data-act="${o.select ? 'select' : 'toggle'}" data-id="${n.id}">
+      <span class="gl">${ic(n.kind)}</span>
+      <div class="ttl">${n.title}${o.noSource ? '' : `<div class="sub"><span>${n.source}</span></div>`}</div>
+      <span class="tm">${n.time}</span>
+      ${o.noX ? '' : `<button class="x" data-act="${o.card ? 'uncard' : 'dismiss'}" data-id="${n.id}" title="${o.card ? 'Close card, keep in history' : 'Dismiss'}">${ic('x')}</button>`}
+    </div>
+    ${n.kind === 'progress' ? `<div class="bar"><i style="width:${n.progress}%"></i></div>` : ''}
+    ${!ex && first && !o.noSum ? `<div class="sum">${first}</div>` : ''}
+    ${ex ? body(n) : ''}
+  </div>`;
+}
+function body(n, o = {}) {
+  return `${n.text ? `<div class="full">${esc(n.text)}</div>` : ''}${acts(n)}`;
+}
+function acts(n) {
+  const list = [...n.actions];
+  const a = list.map(([l, id, pri]) => `<button class="btn ${pri ? 'pri' : ''}" data-act="${id}" data-id="${n.id}">${id === 'out' ? ic('out') : ''}${l}</button>`);
+  if (n.text) a.push(`<button class="btn ghost" data-act="copy" data-id="${n.id}">${ic('copy')}${copied === n.id ? 'Copied' : 'Copy'}</button>`);
+  return a.length ? `<div class="acts">${a.join('')}</div>` : '';
+}
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function editor() {
+  const L = ['<span class="kw">use</span> std::path::Path;', '', '<span class="kw">fn</span> <span class="fn">open</span>(path: &amp;<span class="ty">Path</span>) -&gt; <span class="ty">Result</span>&lt;()&gt; {', '    <span class="kw">let</span> text = std::fs::<span class="fn">read_to_string</span>(path)?;', '    <span class="cm">// notifications never cover the editor except as a popover</span>', '    <span class="fn">render</span>(&amp;text)', '}', '', '<span class="kw">fn</span> <span class="fn">main</span>() {', '    <span class="fn">open</span>(<span class="ty">Path</span>::<span class="fn">new</span>(<span class="st">"README.md"</span>)).<span class="fn">unwrap</span>();', '}'];
+  return `<div class="editor">${L.map((l, i) => `<div class="ln"><i>${i + 1}</i><span>${l}</span></div>`).join('')}</div>`;
+}
+function outputPane() {
+  const g = items.filter(n => n.source === 'Git' && n.kind === 'error');
+  const rows = g.flatMap(n => n.text.split('\n').map(l => `<div class="row er ${flash ? 'flash' : ''}"><span class="t">02:14.1</span>${esc(l)}</div>`));
+  return `<div class="dbody"><div class="row"><span class="t">00:00.4</span>Loog started</div>${rows.join('')}</div>`;
+}
+function dockHtml() {
+  const tabs = ['Output', 'Problems'].concat(concept === 'b' ? ['Notifications'] : []);
+  const t = tabs.map(x => `<button class="dtab ${dock === x ? 'on' : ''}" data-act="dock" data-id="${x}">${x}${x === 'Notifications' && unread() ? `<span class="badge ${unreadErr() ? 'err' : ''}">${unread()}</span>` : ''}</button>`).join('');
+  let body;
+  if (dock === 'Notifications' && concept === 'b') {
+    const s = items.find(n => n.id === sel) || items[0];
+    body = `<div class="md"><div class="l">${items.map(n => nHtml(n, { select: 1, noSum: 1, sel: s && n.id === s.id, noX: 1 })).join('')}</div>
+      <div class="r">${s ? `<h3><span class="n ${s.kind}" style="padding:0;border:0"><span class="gl">${ic(s.kind)}</span></span>${s.title}</h3><div class="meta">${s.source} · ${s.time}</div>
+      ${s.kind === 'progress' ? `<div class="bar"><i style="width:${s.progress}%"></i></div>` : ''}${s.text ? `<div class="full">${esc(s.text)}</div>` : ''}${acts(s)}
+      <div class="acts"><button class="btn ghost" data-act="dismiss" data-id="${s.id}">${ic('x')}Dismiss</button></div>` : '<div class="empty">No notifications</div>'}</div></div>`;
+  } else if (dock === 'Problems') body = '<div class="dbody"><div class="row">No problems in the open files</div></div>';
+  else body = outputPane();
+  return `<div class="dock"><div class="dtabs">${t}</div>${body}</div>`;
+}
+function statusHtml() {
+  const bellOn = (concept === 'a' || concept === 'c') && open;
+  return `<div class="status"><span>main</span><span class="msg">${msg}</span><span class="grow"></span><span>Ln 6, Col 12</span><span>UTF-8</span>
+    <button class="bell ${bellOn ? 'on' : ''}" data-act="bell" title="Notifications">${ic('bell')}${unread() ? `<span class="pip ${unreadErr() ? 'err' : ''}"></span>` : ''}${unread() ? unread() : ''}</button></div>`;
+}
+function head(extra = '') {
+  return `<div class="phead"><b>Notifications</b><span class="sp"></span>${extra}<button class="btn ghost" data-act="clear">${ic('clear')}Clear all</button><button class="btn ghost" data-act="close">${ic('x')}</button></div>`;
+}
+function popover() {
+  return `<div class="pop">${head()}<div class="plist">${items.length ? items.map(n => nHtml(n)).join('') : '<div class="empty">You are all caught up</div>'}</div></div>`;
+}
+function cards() {
+  // A card stays until the item is answered or its card is closed; reading it is not an answer.
+  const need = items.filter(n => n.card !== false && (n.kind === 'progress' || n.actions.length));
+  if (!need.length) return '';
+  const shown = need.slice(0, 2);
+  return `<div class="cards">${need.length > 2 ? `<button class="more" data-act="bell">+${need.length - 2} more</button>` : ''}${shown.map(n => `<div class="card ${n.kind}">${nHtml(n, { forceOpen: 1, card: 1, noX: n.kind === 'progress' })}</div>`).join('')}</div>`;
+}
+function drawer() {
+  const f = items.filter(n => filter === 'All' || (filter === 'Errors' && (n.kind === 'error' || n.kind === 'warning')) || (filter === 'Needs action' && n.actions.length && n.kind !== 'success'));
+  const groups = {};
+  f.forEach(n => (groups[n.source] ||= []).push(n));
+  return `<div class="drawer">${head()}<div class="chips">${['All', 'Errors', 'Needs action'].map(c => `<button class="chip ${filter === c ? 'on' : ''}" data-act="filter" data-id="${c}">${c}</button>`).join('')}</div>
+    <div class="plist">${Object.keys(groups).length ? Object.entries(groups).map(([g, l]) => `<div class="grp">${g}</div>${l.map(n => nHtml(n, { noSource: 1 })).join('')}`).join('') : '<div class="empty">Nothing here</div>'}</div></div>`;
+}
+function render() {
+  const win = `<div class="win"><div class="title"><span class="dots"><i></i><i></i><i></i></span><span class="nm">loog — README.md</span></div>
+    <div class="main">${editor()}${dockHtml()}${concept === 'c' && !open ? cards() : ''}</div>${statusHtml()}
+    ${concept === 'a' && open ? popover() : ''}${concept === 'c' && open ? drawer() : ''}</div>`;
+  document.getElementById('stage').innerHTML = win;
+  strip(); side();
+}
+const NOTES = {
+  a: ['Anchored popover', 'A bell in the status bar opens a compact inbox above it. Rows are one line; click expands the full text with copy and actions. Closes on outside click.', ['Costs no layout and no new surface; the status bar already is where app-level state lives.', 'Small: a long error scrolls inside a 150px box, and it disappears when focus moves, so reading while working is awkward.']],
+  b: ['Panel tab', 'Notifications become a third view of the bottom dock next to Output and Problems: list on the left, the selected one in full on the right. The tab carries the unread badge.', ['Room for long text and a stable place to keep one open while you work; same family as Output.', 'Needs the panel open, so a new failure is only noticed by the badge or a toast; it also competes with Output and Problems for height.']],
+  c: ['Attention cards + drawer', 'Things that need an answer (an action, a running task) stay as small cards above the status bar until resolved; everything else goes straight to history. The bell opens a drawer grouped by source with filters.', ['Separates "needs me" from "happened". Actions are one click away without opening anything.', 'Two surfaces to build and keep consistent; cards cover the editor corner; the drawer overlays content.']],
+};
+function side() {
+  const [name, what, trades] = NOTES[concept];
+  document.getElementById('side').innerHTML = `<h2>${name}</h2><p>${what}</p><h2>Trades</h2><ul>${trades.map(t => `<li>${t}</li>`).join('')}</ul>
+    <h2>Common to all three</h2><ul><li>One model: severity, source, title, full text, optional actions, optional progress, read state.</li><li>Errors keep their full text; "Show in Output" jumps to the channel written by the failing code.</li><li>Actions are plain command ids, so extension notifications use the same path with no plugin names in the app.</li></ul>`;
+}
+function strip() {
+  const c = (k, l) => `<button class="${concept === k ? 'on' : ''}" data-act="concept" data-id="${k}">${l}</button>`;
+  document.getElementById('strip').innerHTML = `<b>Concept</b>${c('a', 'A  Popover')}${c('b', 'B  Panel tab')}${c('c', 'C  Cards + drawer')}<b>Trigger</b>
+    <button data-act="new" data-id="git">Git pull failed</button><button data-act="new" data-id="ext">Server stopped</button><button data-act="new" data-id="upd">Update available</button><button data-act="new" data-id="clone">Clone running</button><button data-act="new" data-id="save">Saved</button><b>State</b><button data-act="reset" data-id="">Reset</button>`;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t) { if (concept === 'a' && open && !e.target.closest('.pop')) { open = false; render(); } return; }
+  const act = t.dataset.act, id = t.dataset.id, n = items.find(x => x.id == id);
+  if (act === 'concept') { concept = id; open = false; dock = concept === 'b' ? 'Notifications' : 'Output'; sel = null; }
+  else if (act === 'bell') { if (concept === 'b') dock = 'Notifications'; else open = !open; }
+  else if (act === 'close') open = false;
+  else if (act === 'clear') { items = items.filter(x => x.kind === 'progress'); }
+  else if (act === 'toggle' && n) { expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id); n.unread = false; }
+  else if (act === 'select' && n) { sel = n.id; n.unread = false; }
+  else if (act === 'dismiss' && n) items = items.filter(x => x !== n);
+  else if (act === 'uncard' && n) n.card = false;
+  else if (act === 'copy' && n) { copied = n.id; try { navigator.clipboard.writeText(n.text); } catch (_) {} setTimeout(() => { copied = null; render(); }, 1400); }
+  else if (act === 'out') { dock = 'Output'; open = false; flash = true; msg = 'Showing the Git channel in Output'; setTimeout(() => { flash = false; render(); }, 1200); if (n) n.unread = false; }
+  else if (act === 'retry' && n) { msg = n.title + ': retry started'; n.unread = false; items = items.filter(x => x !== n); }
+  else if (act === 'done' && n) { msg = n.actions.find(a => a[1] === 'done')[0] + ': ' + n.title; items = items.filter(x => x !== n); }
+  else if (act === 'dock') { dock = id; }
+  else if (act === 'filter') filter = id;
+  else if (act === 'new') { add(id); if (concept === 'b' && dock === 'Notifications') sel = items[0].id; }
+  else if (act === 'reset') { location.reload(); return; }
+  render();
+});
+const h = location.hash.slice(1);
+if (h) { concept = h[0]; if (h.includes('open')) open = true; if (h.includes('x')) { items.forEach(n => expanded.add(n.id)); } if (concept === 'b') dock = 'Notifications'; if (h.includes('x') && concept === 'a') expanded = new Set([items[0].id]); }
+render();
+addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>

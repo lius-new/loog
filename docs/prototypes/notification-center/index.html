@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog notification center prototype</title>
+<style>
+  /* Notification center, fourth pass. Toasts are unchanged. A separate card for each thing that needs an
+     answer, a plain list for history. No edge stripes, tinted icon tiles or pills: severity is the glyph
+     plus a full outline on errors (the toast already outlines errors). Colours follow src/ui/theme.rs
+     (Aura Dark); title bar 32px, status bar 24px. The strip on top and the notes beside the window are
+     prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24;
+    --accent: #818cf8; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --ok: #10b981;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+  svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .proto { position: sticky; top: 0; z-index: 50; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 12px; } .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; } .proto button:hover { color: #fff; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 18px 20px 50px; display: grid; grid-template-columns: minmax(0, 1060px) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 1360px) { .wrap { grid-template-columns: 1fr; } }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); grid-column: 1 / -1; }
+  .lede { color: var(--t3); margin: 0 0 6px; max-width: 900px; grid-column: 1 / -1; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 100%; height: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .title { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; color: var(--t4); gap: 10px; flex: none; }
+  .title .dots { display: flex; gap: 6px; } .title .dots i { width: 10px; height: 10px; border-radius: 50%; background: #2a2d37; }
+  .title .nm { margin: 0 auto; }
+  .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 10px 0; font: 12.5px/22px var(--mono); color: #c9ccd6; }
+  .editor .ln { display: flex; white-space: pre; } .editor .ln i { width: 44px; padding-right: 14px; text-align: right; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #f472b6; } .fn { color: #60a5fa; } .ty { color: #fbbf24; } .st { color: #4ade80; } .cm { color: #64748b; }
+  .dock { height: 190px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .dtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 2px; flex: none; }
+  .dtab { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t4); } .dtab:hover { background: var(--hover); color: var(--t1); } .dtab.on { background: var(--surface); color: var(--bright); }
+  .dbody { flex: 1; overflow: auto; font: 12px/18px var(--mono); padding: 6px 12px; color: var(--t3); }
+  .dbody .row { white-space: pre-wrap; } .dbody .t { color: var(--t5); margin-right: 10px; } .dbody .er { color: var(--error-t); transition: background .4s; } .dbody .flash { background: rgba(129,140,248,.2); }
+  .status { height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px 0 10px; gap: 14px; color: var(--t4); flex: none; }
+  .status .msg { color: var(--t3); } .status .grow { flex: 1; }
+  .bell { height: 20px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; color: var(--t3); }
+  .bell:hover, .bell.on { background: var(--hover); color: var(--bright); }
+  .bell .ct { color: var(--accent); font-weight: 600; } .bell .ct.err { color: var(--error); }
+
+  /* ---------- card: one notification that needs an answer ---------- */
+  .card { background: var(--surface); border: 1px solid #343947; border-radius: 6px; padding: 12px 14px; }
+  .card.error { border-color: rgba(244,63,94,.7); }
+  .card.warning { border-color: rgba(251,191,36,.42); }
+  .ch { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 10px; align-items: start; }
+  .g { margin-top: 1px; display: inline-flex; } .g svg { width: 16px; height: 16px; }
+  .error .g { color: var(--error); } .warning .g { color: var(--warn); } .info .g { color: var(--accent); } .success .g { color: var(--ok); } .progress .g { color: var(--accent); }
+  .progress .g svg { animation: spin 1.6s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+  .card .t { color: var(--bright); font-weight: 600; font-size: 13px; line-height: 18px; }
+  .card .m { color: var(--t4); font-size: 11px; line-height: 15px; }
+  .x { color: var(--t4); width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; margin: -1px -4px 0 0; } .x:hover { background: var(--hover); color: var(--bright); }
+  .ind { margin-left: 26px; }
+  .card .b { color: var(--t1); margin-top: 8px; }
+  code { font: 11.5px var(--mono); background: rgba(255,255,255,.07); border-radius: 3px; padding: 0 4px; color: #d8dbe6; }
+  .full { margin: 8px 0 0 26px; padding: 8px 10px; background: #101216; border: 1px solid var(--line); border-radius: 4px; font: 11.5px/17px var(--mono); color: #d8dbe6; white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; user-select: text; }
+  .prog { display: flex; align-items: center; gap: 10px; margin: 10px 0 0 26px; }
+  .prog .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; } .prog .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .prog .pc { font: 11px var(--mono); color: var(--t3); }
+  .a { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 26px; }
+  .btn { height: 26px; padding: 0 12px; border-radius: 4px; border: 1px solid #3b4050; color: var(--t1); display: inline-flex; align-items: center; white-space: nowrap; } .btn:hover { background: var(--hover); color: var(--bright); }
+  .btn.pri { background: #6366f1; border-color: #6366f1; color: #fff; } .btn.pri:hover { background: var(--accent); border-color: var(--accent); }
+  .lk { color: var(--t4); } .lk:hover { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; } .a .sp { flex: 1; } .a .lk + .lk { margin-left: 6px; }
+
+  /* ---------- attention stack ---------- */
+  .stack { position: absolute; right: 12px; bottom: 32px; width: 376px; display: flex; flex-direction: column; gap: 8px; z-index: 15; }
+  .stack .card { box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+  .stack .rest { height: 30px; border: 1px solid #343947; border-radius: 6px; background: var(--surface); color: var(--t3); text-align: center; box-shadow: 0 6px 18px rgba(0,0,0,.4); } .stack .rest:hover { color: var(--bright); background: var(--hover); }
+
+  /* ---------- side panel ---------- */
+  .scrim { position: absolute; inset: 32px 0 24px 0; z-index: 18; }
+  .panel { position: absolute; right: 0; top: 32px; bottom: 24px; width: 404px; background: var(--side); border-left: 1px solid var(--line); z-index: 20; display: flex; flex-direction: column; box-shadow: -6px 0 18px rgba(0,0,0,.3); }
+  .ph { height: 40px; display: flex; align-items: center; padding: 0 8px 0 14px; gap: 8px; flex: none; }
+  .ph b { color: var(--bright); font-size: 13px; } .ph .sp { flex: 1; }
+  .ph .ic { width: 24px; height: 24px; border-radius: 4px; display: grid; place-items: center; color: var(--t4); } .ph .ic:hover { background: var(--hover); color: var(--bright); }
+  .fl { display: flex; gap: 18px; padding: 0 14px; border-bottom: 1px solid var(--line); flex: none; }
+  .fl button { height: 30px; color: var(--t4); border-bottom: 2px solid transparent; margin-bottom: -1px; } .fl button:hover { color: var(--t1); } .fl button.on { color: var(--bright); border-bottom-color: var(--accent); } .fl em { font-style: normal; color: var(--t5); margin-left: 5px; }
+  .pl { flex: 1; overflow: auto; padding-bottom: 14px; }
+  .sh { padding: 14px 14px 8px; color: var(--t1); font-weight: 600; font-size: 12px; } .sh em { font-style: normal; font-weight: 400; color: var(--t5); margin-left: 6px; }
+  .pl .card { margin: 0 12px 8px; }
+  .earlier { margin: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
+  .lr { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; height: 34px; } .lr:hover { background: var(--hover); }
+  .ln2 + .ln2 { border-top: 1px solid var(--line); }
+  .lr .g { margin: 0; } .lr .g svg { width: 14px; height: 14px; }
+  .lr .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t1); } .ln2.unread .lr .t { color: var(--bright); font-weight: 600; }
+  .lr .m { color: var(--t5); font-size: 11px; white-space: nowrap; }
+  .ln2 .more { padding: 0 12px 12px 36px; } .ln2 .more .b { color: var(--t3); } .ln2 .more .full, .ln2 .more .a, .ln2 .more .prog { margin-left: 0; }
+  .none { padding: 48px 14px; color: var(--t4); text-align: center; }
+
+  .side h2 { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t4); margin: 0 0 8px; }
+  .side p, .side li { color: var(--t3); margin: 0 0 8px; } .side ul { padding-left: 16px; margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<div class="proto" id="strip"></div>
+<div class="wrap">
+  <h1>Notification center</h1>
+  <p class="lede">Each notification that needs an answer is its own card above the status bar until you answer or close it. Everything else is history in the side panel. Use the buttons above to trigger notifications; try Retry on the Git failure, Details, Copy, and the bell.</p>
+  <div id="stage"></div>
+  <div class="side" id="side"></div>
+</div>
+
+<script>
+// Same glyph family as the diagnostic card.
+const IC = {
+  bell: '<path d="M3.5 10.5h7l-1-1.6V6a2.5 2.5 0 0 0-5 0v2.9z"/><path d="M5.8 12a1.3 1.3 0 0 0 2.4 0"/>',
+  error: '<circle cx="7" cy="7" r="5.6"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1"/>',
+  warning: '<path d="M7 1.8L12.6 11.6H1.4z"/><path d="M7 5.6v2.8M7 10.1v.1"/>',
+  info: '<circle cx="7" cy="7" r="5.6"/><path d="M7 6.4v3.4M7 4.3v.1"/>',
+  success: '<circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.5"/>',
+  progress: '<path d="M7 1.6a5.4 5.4 0 1 1-5.4 5.4"/>',
+  x: '<path d="M4 4l6 6M10 4l-6 6"/>',
+  clear: '<path d="M3 4h8M5.2 4V2.8h3.6V4M4 4l.5 7.2h5L10 4"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 14 14">${IC[n]}</svg>`;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const GIT_ERR = 'error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\nhint: To avoid this, commit or stash the changes, or run `git pull --no-rebase`.';
+const RUST_ERR = "rust-analyzer exited with code 101 after 0.4 s.\nthread 'main' panicked at crates/rust-analyzer/src/bin/main.rs:112:\nfailed to load workspace: cargo metadata failed: could not read manifest at\nD:\\Documents\\cprojects\\loog\\crates\\editor-core\\Cargo.toml";
+const TPL = {
+  git:   () => ({ kind: 'error', source: 'Git', title: 'Pull failed', sum: 'You have unstaged changes. Commit or stash them, or run <code>git pull --no-rebase</code>.', text: GIT_ERR, actions: [['Retry', 'retry', 1], ['Show in Output', 'out']] }),
+  ext:   () => ({ kind: 'warning', source: 'rust', title: 'Language server stopped', sum: 'rust-analyzer exited with code 101 after 0.4 s.', text: RUST_ERR, actions: [['Restart', 'retry', 1], ['Show in Output', 'out']] }),
+  upd:   () => ({ kind: 'info', source: 'Extensions', title: 'DOCX Preview 0.4.0 is available', sum: 'Adds table borders and fixes images in headers. Updating restarts the preview.', text: '', actions: [['Update', 'done', 1], ['Later', 'later']] }),
+  clone: () => ({ kind: 'progress', source: 'Git', title: 'Cloning lius-new/loog', sum: 'Receiving objects, 38.2 MiB', text: '', progress: 63, actions: [['Cancel', 'cancel']] }),
+  save:  () => ({ kind: 'success', source: 'Editor', title: 'Saved 3 files', sum: '', text: '', actions: [] }),
+};
+let seq = 0, items = [];
+const add = (k, o = {}) => { const n = { id: ++seq, unread: true, time: 'now', open: false, card: true, ...TPL[k](), ...o }; items.unshift(n); return n; };
+function seed() { items = []; seq = 0; add('save', { unread: false, time: '12m', card: false }); add('clone', { time: '4m' }); add('upd', { time: '3m' }); add('ext', { time: '1m' }); add('git'); }
+
+let panel = false, filter = 'All', msg = '', copied = null, flash = false;
+const isCard = n => n.card && (n.kind === 'progress' || n.actions.length);
+const unread = () => items.filter(n => n.unread).length;
+const unreadErr = () => items.some(n => n.unread && n.kind === 'error');
+
+function actions(n) {
+  const main = n.actions.map(([l, id, p]) => `<button class="btn ${p ? 'pri' : ''}" data-act="${id}" data-id="${n.id}">${l}</button>`).join('');
+  const tail = n.text ? `<span class="sp"></span><button class="lk" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide details' : 'Details'}</button><button class="lk" data-act="copy" data-id="${n.id}">${copied === n.id ? 'Copied' : 'Copy'}</button>` : '';
+  return main || tail ? `<div class="a">${main}${tail}</div>` : '';
+}
+function detail(n) {
+  return `${n.kind === 'progress' ? `<div class="prog"><div class="bar"><i style="width:${n.progress}%"></i></div><span class="pc">${n.progress}%</span></div>` : ''}${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}${actions(n)}`;
+}
+function card(n) {
+  return `<div class="card ${n.kind}"><div class="ch"><span class="g">${ic(n.kind)}</span><div><div class="t">${n.title}</div><div class="m">${n.source} · ${n.time}</div></div>
+    <button class="x" data-act="uncard" data-id="${n.id}" title="Close, keep in history">${ic('x')}</button></div>
+    ${n.sum ? `<div class="b ind">${n.sum}</div>` : ''}${detail(n)}</div>`;
+}
+function line(n) {
+  return `<div class="ln2 ${n.kind} ${n.unread ? 'unread' : ''}"><button class="lr" data-act="toggle" data-id="${n.id}"><span class="g">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.source} · ${n.time}</span></button>
+    ${n.open ? `<div class="more">${n.sum ? `<div class="b">${n.sum}</div>` : ''}${detail(n)}<div class="a"><button class="lk" data-act="dismiss" data-id="${n.id}">Dismiss</button></div></div>` : ''}</div>`;
+}
+function editor() {
+  const L = ['<span class="kw">use</span> std::path::Path;', '', '<span class="kw">fn</span> <span class="fn">open</span>(path: &amp;<span class="ty">Path</span>) -&gt; <span class="ty">Result</span>&lt;()&gt; {', '    <span class="kw">let</span> text = std::fs::<span class="fn">read_to_string</span>(path)?;', '    <span class="cm">// cards sit above the status bar</span>', '    <span class="fn">render</span>(&amp;text)', '}', '', '<span class="kw">fn</span> <span class="fn">main</span>() {', '    <span class="fn">open</span>(<span class="ty">Path</span>::<span class="fn">new</span>(<span class="st">"README.md"</span>)).<span class="fn">unwrap</span>();', '}'];
+  return `<div class="editor">${L.map((l, i) => `<div class="ln"><i>${i + 1}</i><span>${l}</span></div>`).join('')}</div>`;
+}
+function dock() {
+  const g = items.filter(n => n.source === 'Git' && n.kind === 'error' && n.text);
+  const rows = g.flatMap(n => n.text.split('\n').map(l => `<div class="row er ${flash ? 'flash' : ''}"><span class="t">02:14.1</span>${esc(l)}</div>`));
+  return `<div class="dock"><div class="dtabs"><button class="dtab on">Output</button><button class="dtab">Problems</button></div><div class="dbody"><div class="row"><span class="t">00:00.4</span>Loog started</div>${rows.join('')}</div></div>`;
+}
+function status() {
+  const n = unread();
+  return `<div class="status"><span>main</span><span class="msg">${msg}</span><span class="grow"></span><span>Ln 6, Col 12</span><span>UTF-8</span>
+    <button class="bell ${panel ? 'on' : ''}" data-act="bell" title="Notifications">${ic('bell')}${n ? `<span class="ct ${unreadErr() ? 'err' : ''}">${n}</span>` : ''}</button></div>`;
+}
+function attention() {
+  const need = items.filter(isCard); if (!need.length) return '';
+  const shown = need.slice(0, 3), rest = need.length - shown.length;
+  return `<div class="stack">${rest ? `<button class="rest" data-act="bell">${rest} more in Notifications</button>` : ''}${shown.slice().reverse().map(n => card(n)).join('')}</div>`;
+}
+function panelHtml() {
+  const bad = items.filter(n => n.kind === 'error' || n.kind === 'warning');
+  const list = filter === 'Errors' ? bad : items;
+  const need = list.filter(isCard), rest = list.filter(n => !isCard(n));
+  const body = list.length ? `${need.length ? `<div class="sh">Needs action<em>${need.length}</em></div>${need.map(n => card(n)).join('')}` : ''}${rest.length ? `<div class="sh">Earlier<em>${rest.length}</em></div><div class="earlier">${rest.map(n => line(n)).join('')}</div>` : ''}` : '<div class="none">No notifications</div>';
+  return `<div class="scrim" data-act="close"></div><div class="panel"><div class="ph"><b>Notifications</b><span class="sp"></span><button class="ic" data-act="clear" title="Clear history">${ic('clear')}</button><button class="ic" data-act="close" title="Close">${ic('x')}</button></div>
+    <div class="fl">${['All', 'Errors'].map(f => `<button class="${filter === f ? 'on' : ''}" data-act="filter" data-id="${f}">${f}<em>${f === 'All' ? items.length : bad.length}</em></button>`).join('')}</div><div class="pl">${body}</div></div>`;
+}
+function render() {
+  document.getElementById('stage').innerHTML = `<div class="win"><div class="title"><span class="dots"><i></i><i></i><i></i></span><span class="nm">loog — README.md</span></div>
+    <div class="main">${editor()}${dock()}${panel ? '' : attention()}</div>${status()}${panel ? panelHtml() : ''}</div>`;
+  strip(); side();
+}
+function side() {
+  document.getElementById('side').innerHTML = `<h2>Design rules</h2><ul>
+    <li>Three levels: a section heading, a card for each thing that needs an answer, a plain row for everything earlier.</li>
+    <li>Cards are separate and spaced, never joined. An error card gets a full red outline, as the toast does; no edge stripe.</li>
+    <li>Severity is the glyph plus that outline. Titles are 13px bold; source and time sit under them.</li>
+    <li>One filled button per card (the default action), other actions outlined, details and copy as quiet links.</li></ul>
+    <h2>Trades</h2><ul><li>Two surfaces to build and keep consistent.</li><li>Cards cover the editor's lower right corner; up to three show, the rest fold into one line.</li></ul>
+    <h2>Rules it follows</h2><ul><li>One model: severity, source, title, summary, full text, optional actions, optional progress, read state.</li><li>Actions are command ids, so extension notifications use the same path with no plugin names in the app.</li><li>Notifications hold the state of an issue; the log stays in Output ("Show in Output").</li></ul>`;
+}
+function strip() {
+  document.getElementById('strip').innerHTML = `<b>Trigger</b><button data-act="new" data-id="git">Git pull failed</button><button data-act="new" data-id="ext">Server stopped</button><button data-act="new" data-id="upd">Update available</button><button data-act="new" data-id="clone">Clone running</button><button data-act="new" data-id="save">Saved</button>
+    <b>State</b><button data-act="reset">Reset</button><button data-act="many">Many</button><button data-act="empty">Empty</button>`;
+}
+function resolve(n, text) { items = items.filter(x => x !== n); if (text) add('save', { title: text, source: n.source, unread: false, card: false }); }
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act, id = t.dataset.id, n = items.find(x => x.id == id);
+  if (act === 'bell') panel = !panel;
+  else if (act === 'close') panel = false;
+  else if (act === 'clear') items = items.filter(isCard);
+  else if (act === 'filter') filter = id;
+  else if (act === 'toggle' && n) { n.open = !n.open; n.unread = false; }
+  else if (act === 'more' && n) { n.showFull = !n.showFull; n.unread = false; }
+  else if (act === 'dismiss' && n) items = items.filter(x => x !== n);
+  else if (act === 'uncard' && n) { n.card = false; n.unread = false; }
+  else if (act === 'copy' && n) { copied = n.id; try { navigator.clipboard.writeText(n.text); } catch (_) {} setTimeout(() => { copied = null; render(); }, 1400); }
+  else if (act === 'out' && n) { panel = false; flash = true; n.unread = false; n.card = false; msg = 'Showing the Git channel in Output'; setTimeout(() => { flash = false; render(); }, 1300); }
+  else if (act === 'retry' && n) {
+    const git = n.kind === 'error', done = git ? 'Pulled 7 commits' : 'Language server restarted';
+    resolve(n); const p = add('clone', { title: git ? 'Pulling' : 'Restarting ' + n.source, sum: git ? 'git pull --no-rebase' : 'rust-analyzer', progress: 5, actions: [['Cancel', 'cancel']], source: n.source, unread: false });
+    const iv = setInterval(() => { p.progress = Math.min(100, p.progress + 19); if (p.progress >= 100) { clearInterval(iv); if (items.includes(p)) resolve(p, done); } render(); }, 380);
+  }
+  else if (act === 'done' && n) resolve(n, 'DOCX Preview updated to 0.4.0');
+  else if (act === 'later' && n) { n.card = false; n.unread = false; msg = 'Reminding you later'; }
+  else if (act === 'cancel' && n) { resolve(n); msg = 'Cancelled'; }
+  else if (act === 'new') add(id);
+  else if (act === 'many') ['git', 'ext', 'upd', 'clone'].forEach(k => add(k));
+  else if (act === 'empty') items = [];
+  else if (act === 'reset') { seed(); panel = false; filter = 'All'; msg = ''; }
+  render();
+});
+seed(); render();
+</script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog notification attention prototype</title>
+<style>
+  /* Round three. History is fixed: the bell popover of style A in notification-center-styles, which
+     the user liked. Only the layer that tells you something needs an answer changes: four options,
+     from none to a popover that opens itself. Colours follow src/ui/theme.rs (Aura Dark); title bar
+     32px, tab strip 28px, status bar 24px. The strip on top and the notes beside the window are
+     prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --surface: #1c1f26; --line: #262a35; --hover: #1a1d24; --raise: #181b21;
+    --accent: #818cf8; --accent-h: #6366f1; --error: #f43f5e; --error-t: #fda4af; --warn: #fbbf24; --ok: #10b981;
+    --bright: #f4f4f5; --t1: #e4e4e7; --t3: #a1a1aa; --t4: #71717a; --t5: #52525b;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+  svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  code { font: 11.5px var(--mono); background: rgba(255,255,255,.08); border-radius: 3px; padding: 0 4px; color: #d8dbe6; }
+
+  .proto { position: sticky; top: 0; z-index: 90; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 14px; background: #000; border-bottom: 1px solid #1c1d22; }
+  .proto b { color: #777; font-weight: 500; margin: 0 4px 0 12px; } .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; } .proto button:hover { color: #fff; }
+  .proto button.on { background: #6366f1; border-color: #6366f1; color: #fff; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 18px 20px 50px; display: grid; grid-template-columns: minmax(0, 1060px) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 1360px) { .wrap { grid-template-columns: 1fr; } }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; color: var(--bright); grid-column: 1 / -1; }
+  .lede { color: var(--t3); margin: 0 0 6px; max-width: 900px; grid-column: 1 / -1; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 100%; height: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .title { height: 32px; background: var(--side); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; color: var(--t4); gap: 10px; flex: none; }
+  .title .dots { display: flex; gap: 6px; } .title .dots i { width: 10px; height: 10px; border-radius: 50%; background: #2a2d37; } .title .nm { margin: 0 auto; }
+  .center { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .tabs { height: 28px; border-bottom: 1px solid var(--line); background: var(--side); display: flex; flex: none; }
+  .tabs span { padding: 0 14px; display: flex; align-items: center; color: var(--t4); border-right: 1px solid var(--line); } .tabs span.on { background: var(--bg); color: var(--bright); }
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 10px 0; font: 12.5px/22px var(--mono); color: #c9ccd6; }
+  .editor .ln { display: flex; white-space: pre; } .editor .ln i { width: 44px; padding-right: 14px; text-align: right; color: var(--t5); font-style: normal; flex: none; }
+  .kw { color: #f472b6; } .fn { color: #60a5fa; } .ty { color: #fbbf24; } .st { color: #4ade80; } .cm { color: #64748b; }
+  .dock { height: 170px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .dtabs { height: 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; gap: 2px; flex: none; }
+  .dtab { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t4); } .dtab.on { background: var(--surface); color: var(--bright); }
+  .dbody { flex: 1; overflow: auto; font: 12px/18px var(--mono); padding: 6px 12px; color: var(--t3); }
+  .dbody .row { white-space: pre-wrap; } .dbody .t { color: var(--t5); margin-right: 10px; } .dbody .er { color: var(--error-t); transition: background .4s; } .dbody .flash { background: rgba(129,140,248,.2); }
+  .status { height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px 0 10px; gap: 14px; color: var(--t4); flex: none; }
+  .status .msg { color: var(--t3); } .status .grow { flex: 1; }
+  .bell { height: 20px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; color: var(--t3); }
+  .bell:hover, .bell.on { background: var(--hover); color: var(--bright); } .bell .ct { color: var(--accent); font-weight: 600; } .bell .ct.err { color: var(--error); }
+
+  .g { display: inline-flex; flex: none; } .g.error { color: var(--error); } .g.warning { color: var(--warn); } .g.info { color: var(--accent); } .g.success { color: var(--ok); } .g.progress { color: var(--accent); }
+  .g.progress svg { animation: spin 1.6s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+  .lk { color: var(--t3); } .lk:hover { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; } .lk.pri { color: var(--accent); }
+  .x { color: var(--t4); width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; flex: none; } .x:hover { background: rgba(255,255,255,.08); color: var(--bright); }
+  .full { font: 11.5px/17px var(--mono); color: #d8dbe6; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; user-select: text; }
+  .bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; width: 100%; margin-top: 6px; } .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .scrim { position: absolute; inset: 0; z-index: 30; }
+  .none { padding: 36px 14px; color: var(--t4); text-align: center; }
+
+  /* ---------- the bell popover (style A of the previous round, unchanged) ---------- */
+  .pop { position: absolute; right: 8px; bottom: 28px; width: 380px; max-height: 420px; background: var(--raise); border: 1px solid #2c303c; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); z-index: 40; display: flex; flex-direction: column; overflow: hidden; }
+  .pop .ph { height: 30px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px 0 12px; flex: none; } .pop .ph b { color: var(--bright); flex: 1; }
+  .pop .pl { overflow: auto; }
+  .pop .ft { border-top: 1px solid var(--line); padding: 6px 12px; flex: none; }
+  .hrow { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 7px 12px; align-items: center; cursor: pointer; } .hrow:hover { background: var(--hover); }
+  .hrow .t { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hrow.unread .t { color: var(--bright); font-weight: 600; } .hrow .m { color: var(--t5); font-size: 11px; }
+  .hmore { padding: 0 12px 10px 36px; color: var(--t3); } .hmore .a { display: flex; gap: 14px; margin-top: 6px; } .hmore .full { margin-top: 6px; }
+
+  /* ---------- option 2: status bar slot ---------- */
+  .slot { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--t3); white-space: nowrap; }
+  .slot .t { color: var(--bright); font-weight: 600; cursor: pointer; } .slot .t:hover { text-decoration: underline; }
+  .slot .s { overflow: hidden; text-overflow: ellipsis; max-width: 360px; } .slot .a { display: flex; gap: 10px; margin-left: 4px; } .slot .n2 { color: var(--t5); }
+
+  /* ---------- option 3: quiet line ---------- */
+  .qwrap { flex: none; border-top: 1px solid var(--line); background: var(--bg); }
+  .qline { height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; white-space: nowrap; }
+  .qline .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t3); } .qline .tx b { color: var(--bright); font-weight: 600; margin-right: 8px; }
+  .qline .a { display: flex; gap: 14px; flex: none; } .qline .st { display: flex; align-items: center; color: var(--t5); gap: 2px; flex: none; } .qline .st button { width: 18px; height: 18px; border-radius: 3px; display: grid; place-items: center; color: var(--t4); } .qline .st button:hover { color: var(--bright); background: var(--hover); }
+  .qdet { padding: 8px 12px 8px 36px; border-bottom: 1px solid var(--line); background: var(--side); }
+
+  .side h2 { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t4); margin: 0 0 8px; }
+  .side p, .side li { color: var(--t3); margin: 0 0 8px; } .side ul { padding-left: 16px; margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<div class="proto" id="strip"></div>
+<div class="wrap">
+  <h1>Notification attention</h1>
+  <p class="lede">History is the bell popover from the last round. This round only changes how something that needs an answer gets your attention. Switch the option above, trigger notifications, and click around.</p>
+  <div id="stage"></div>
+  <div class="side" id="side"></div>
+</div>
+
+<script>
+const IC = {
+  bell: '<path d="M3.5 10.5h7l-1-1.6V6a2.5 2.5 0 0 0-5 0v2.9z"/><path d="M5.8 12a1.3 1.3 0 0 0 2.4 0"/>',
+  error: '<circle cx="7" cy="7" r="5.6"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1"/>',
+  warning: '<path d="M7 1.8L12.6 11.6H1.4z"/><path d="M7 5.6v2.8M7 10.1v.1"/>',
+  info: '<circle cx="7" cy="7" r="5.6"/><path d="M7 6.4v3.4M7 4.3v.1"/>',
+  success: '<circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.5"/>',
+  progress: '<path d="M7 1.6a5.4 5.4 0 1 1-5.4 5.4"/>',
+  x: '<path d="M4 4l6 6M10 4l-6 6"/>', clear: '<path d="M3 4h8M5.2 4V2.8h3.6V4M4 4l.5 7.2h5L10 4"/>',
+  prev: '<path d="M8.5 3.5L5 7l3.5 3.5"/>', next: '<path d="M5.5 3.5L9 7l-3.5 3.5"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 14 14">${IC[n]}</svg>`;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const plain = s => s.replace(/<[^>]+>/g, '');
+const GIT_ERR = 'error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\nhint: To avoid this, commit or stash the changes, or run `git pull --no-rebase`.';
+const RUST_ERR = "rust-analyzer exited with code 101 after 0.4 s.\nthread 'main' panicked at crates/rust-analyzer/src/bin/main.rs:112:\nfailed to load workspace: cargo metadata failed: could not read manifest at\nD:\\Documents\\cprojects\\loog\\crates\\editor-core\\Cargo.toml";
+const TPL = {
+  git:   () => ({ kind: 'error', source: 'Git', title: 'Pull failed', sum: 'You have unstaged changes. Commit or stash them, or run <code>git pull --no-rebase</code>.', text: GIT_ERR, actions: [['Retry', 'retry', 1], ['Show in Output', 'out']] }),
+  ext:   () => ({ kind: 'warning', source: 'rust', title: 'Language server stopped', sum: 'rust-analyzer exited with code 101 after 0.4 s.', text: RUST_ERR, actions: [['Restart', 'retry', 1], ['Show in Output', 'out']] }),
+  upd:   () => ({ kind: 'info', source: 'Extensions', title: 'DOCX Preview 0.4.0 is available', sum: 'Adds table borders and fixes images in headers.', text: '', actions: [['Update', 'done', 1], ['Later', 'later']] }),
+  clone: () => ({ kind: 'progress', source: 'Git', title: 'Cloning lius-new/loog', sum: 'Receiving objects, 38.2 MiB', text: '', progress: 63, actions: [['Cancel', 'cancel']] }),
+  save:  () => ({ kind: 'success', source: 'Editor', title: 'Saved 3 files', sum: '', text: '', actions: [] }),
+};
+let seq = 0, items = [];
+let mode = 'line', pop = false, sel = 0, msg = '', copied = null, flash = false, hovering = false, peekTimer = null;
+const isNeed = n => n.card && (n.kind === 'progress' || n.actions.length);
+const needs = () => items.filter(isNeed);
+const unread = () => items.filter(n => n.unread).length;
+const unreadErr = () => items.some(n => n.unread && n.kind === 'error');
+function add(k, o = {}) { const n = { id: ++seq, unread: true, time: 'now', open: false, card: true, ...TPL[k](), ...o }; items.unshift(n); if (mode === 'peek' && isNeed(n) && n.kind !== 'progress' && o.unread !== false) peek(); return n; }
+function seed() { items = []; seq = 0; add('save', { unread: false, time: '12m', card: false }); add('clone', { time: '4m' }); add('upd', { time: '3m' }); add('ext', { time: '1m' }); add('git'); }
+function peek() { pop = 'peek'; clearTimeout(peekTimer); peekTimer = setTimeout(() => { if (pop === 'peek' && !hovering) { pop = false; render(); } }, 9000); }
+
+const link = (n, [l, id, p]) => `<button class="lk ${p ? 'pri' : ''}" data-act="${id}" data-id="${n.id}">${l}</button>`;
+const tails = n => n.text ? `<button class="lk" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide details' : 'Details'}</button><button class="lk" data-act="copy" data-id="${n.id}">${copied === n.id ? 'Copied' : 'Copy'}</button>` : '';
+const prog = n => n.kind === 'progress' ? `<div class="bar"><i style="width:${n.progress}%"></i></div>` : '';
+
+const CODE = ['<span class="kw">use</span> std::path::Path;', '', '<span class="kw">fn</span> <span class="fn">open</span>(path: &amp;<span class="ty">Path</span>) -&gt; <span class="ty">Result</span>&lt;()&gt; {', '    <span class="kw">let</span> text = std::fs::<span class="fn">read_to_string</span>(path)?;', '    <span class="cm">// the editor keeps its space</span>', '    <span class="fn">render</span>(&amp;text)', '}', '', '<span class="kw">fn</span> <span class="fn">main</span>() {', '    <span class="fn">open</span>(<span class="ty">Path</span>::<span class="fn">new</span>(<span class="st">"README.md"</span>)).<span class="fn">unwrap</span>();', '}'];
+const editor = () => `<div class="editor">${CODE.map((l, i) => `<div class="ln"><i>${i + 1}</i><span>${l}</span></div>`).join('')}</div>`;
+function dockHtml() {
+  const g = items.filter(n => n.source === 'Git' && n.kind === 'error' && n.text);
+  const rows = g.flatMap(n => n.text.split('\n').map(l => `<div class="row er ${flash ? 'flash' : ''}"><span class="t">02:14.1</span>${esc(l)}</div>`));
+  return `<div class="dock"><div class="dtabs"><button class="dtab on">Output</button><button class="dtab">Problems</button></div><div class="dbody"><div class="row"><span class="t">00:00.4</span>Loog started</div>${rows.join('')}</div></div>`;
+}
+
+/* ----- history (fixed) ----- */
+function historyList() {
+  return items.map(n => `<div class="hrow ${n.unread ? 'unread' : ''}" data-act="toggle" data-id="${n.id}"><span class="g ${n.kind}">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.source} · ${n.time}</span></div>
+    ${n.open ? moreRow(n) : ''}`).join('') || '<div class="none">No notifications</div>';
+}
+const moreRow = n => `<div class="hmore">${n.sum ? `<div>${n.sum}</div>` : ''}${prog(n)}${n.showFull ? `<div class="full">${esc(n.text)}</div>` : ''}<div class="a">${n.actions.map(a => link(n, a)).join('')}${tails(n)}<button class="lk" data-act="dismiss" data-id="${n.id}">Dismiss</button></div></div>`;
+function popHtml() {
+  const peeking = pop === 'peek', need = needs();
+  const list = peeking ? need.map(n => `<div class="hrow ${n.unread ? 'unread' : ''}" data-act="toggle" data-id="${n.id}"><span class="g ${n.kind}">${ic(n.kind)}</span><span class="t">${n.title}</span><span class="m">${n.source} · ${n.time}</span></div>${moreRow(n)}`).join('') : historyList();
+  return `${peeking ? '' : '<div class="scrim" data-act="close"></div>'}<div class="pop" id="pop"><div class="ph"><b>${peeking ? 'Needs your attention' : 'Notifications'}</b><button class="x" data-act="close">${ic('x')}</button></div><div class="pl">${list}</div>
+    ${peeking ? `<div class="ft"><button class="lk" data-act="all">Show all ${items.length} notifications</button></div>` : ''}</div>`;
+}
+
+/* ----- attention layers ----- */
+function slotHtml() {
+  const need = needs(); if (!need.length) return `<span class="msg">${msg}</span>`;
+  const n = need[0], more = need.length - 1;
+  return `<span class="slot"><span class="g ${n.kind}">${ic(n.kind)}</span><button class="t" data-act="open" data-id="${n.id}">${n.title}</button><span class="s">${plain(n.sum)}</span>
+    <span class="a">${n.actions.map(a => link(n, a)).join('')}</span>${more ? `<button class="n2 lk" data-act="bell">+${more} more</button>` : ''}</span>`;
+}
+function lineHtml() {
+  const need = needs(); if (!need.length) return '';
+  sel = ((sel % need.length) + need.length) % need.length; const n = need[sel];
+  return `<div class="qwrap">${n.showFull ? `<div class="qdet"><div class="full">${esc(n.text)}</div></div>` : ''}<div class="qline"><span class="g ${n.kind}">${ic(n.kind)}</span>
+    <span class="tx"><b>${n.title}</b>${plain(n.sum)}</span><span class="a">${n.actions.map(a => link(n, a)).join('')}${n.text ? `<button class="lk" data-act="more" data-id="${n.id}">${n.showFull ? 'Hide details' : 'Details'}</button>` : ''}</span>
+    ${need.length > 1 ? `<span class="st"><button data-act="prev" title="Previous">${ic('prev')}</button>${sel + 1}/${need.length}<button data-act="next" title="Next">${ic('next')}</button></span>` : ''}
+    <button class="x" data-act="uncard" data-id="${n.id}" title="Dismiss">${ic('x')}</button></div></div>`;
+}
+function status() {
+  const n = unread(), on = !!pop;
+  const left = mode === 'slot' ? slotHtml() : `<span class="msg">${msg}</span>`;
+  return `<div class="status"><span>main</span>${left}<span class="grow"></span><span>Ln 6, Col 12</span><span>UTF-8</span>
+    <button class="bell ${on ? 'on' : ''}" data-act="bell" title="Notifications">${ic('bell')}${n ? `<span class="ct ${unreadErr() ? 'err' : ''}">${n}</span>` : ''}</button></div>`;
+}
+function render() {
+  document.getElementById('stage').innerHTML = `<div class="win"><div class="title"><span class="dots"><i></i><i></i><i></i></span><span class="nm">loog — README.md</span></div>
+    <div class="center"><div class="tabs"><span class="on">README.md</span><span>main.rs</span></div>${editor()}${dockHtml()}${mode === 'line' ? lineHtml() : ''}</div>${status()}${pop ? popHtml() : ''}</div>`;
+  const p = document.getElementById('pop'); if (p) { p.onmouseenter = () => hovering = true; p.onmouseleave = () => hovering = false; }
+  strip(); side();
+}
+const NOTES = {
+  none: ['Bell only', 'No attention layer. The bell shows a count, red when an error is unread. Everything else waits until you open the popover.', ['Nothing ever interrupts or moves; it is the baseline to judge the others against.', 'A failure you did not notice stays hidden: the count is the only signal, and the user may not know what the pull button just did.']],
+  slot: ['Status bar slot', 'The status bar\'s message area shows the newest item that needs an answer, with its actions as links. Clicking the title opens the popover on that item. It adds no new surface at all.', ['As light as it gets: one existing line, no layout change, nothing floating.', 'Easy to overlook at the bottom edge and cramped for long summaries and several actions; only one item is visible at a time.']],
+  line: ['Quiet line (chosen)', 'A one-line strip above the status bar, in the normal UI font. Actions are links, with previous and next to step through several items and Details to read the full text. It is the echo line without the keyboard and without the Output-like history tab.', ['Clear, mouse-friendly, shows the reason and the actions together; still a single line.', 'It takes 28px from the editor while there is something to answer, and it is one more surface beside the popover.']],
+  peek: ['Peek popover', 'When something needs an answer, the bell popover opens itself, showing only those items with their details and actions. It closes after a few seconds unless the pointer is over it, and "Show all" turns it into the full history.', ['One component for everything; the reason and actions are right there, expanded.', 'It appears over the editor without being asked, so it can interrupt typing; the auto-close timer is a design risk.']],
+};
+function side() {
+  const [name, what, trades] = NOTES[mode];
+  document.getElementById('side').innerHTML = `<h2>${name}</h2><p>${what}</p><h2>Trades</h2><ul>${trades.map(t => `<li>${t}</li>`).join('')}</ul>
+    <h2>Fixed for all options</h2><ul><li>History is the bell popover: one row per notification, click a row to read it and act.</li><li>One model: severity, source, title, summary, full text, optional actions, optional progress, read state.</li><li>Actions are command ids, so extension notifications use the same path with no plugin names in the app.</li></ul>`;
+}
+function strip() {
+  const c = (k, l) => `<button class="${mode === k ? 'on' : ''}" data-act="mode" data-id="${k}">${l}</button>`;
+  document.getElementById('strip').innerHTML = `<b>Attention</b>${c('none', 'Bell only')}${c('slot', 'Status bar slot')}${c('line', 'Quiet line')}${c('peek', 'Peek popover')}<b>Trigger</b>
+    <button data-act="new" data-id="git">Git pull failed</button><button data-act="new" data-id="ext">Server stopped</button><button data-act="new" data-id="upd">Update available</button><button data-act="new" data-id="clone">Clone running</button><button data-act="new" data-id="save">Saved</button>
+    <b>State</b><button data-act="reset">Reset</button><button data-act="many">Many</button><button data-act="empty">Empty</button>`;
+}
+function resolve(n, text) { items = items.filter(x => x !== n); if (text) add('save', { title: text, source: n.source, unread: false, card: false }); }
+function act(a, id) {
+  const n = items.find(x => x.id == id);
+  if (a === 'mode') { mode = id; pop = false; sel = 0; if (mode === 'peek') peek(); }
+  else if (a === 'bell') { clearTimeout(peekTimer); pop = pop === true ? false : true; }
+  else if (a === 'close') { clearTimeout(peekTimer); pop = false; }
+  else if (a === 'all') { clearTimeout(peekTimer); pop = true; }
+  else if (a === 'open' && n) { n.open = true; n.unread = false; pop = true; }
+  else if (a === 'next') sel++; else if (a === 'prev') sel--;
+  else if (a === 'toggle' && n) { n.open = !n.open; n.unread = false; clearTimeout(peekTimer); }
+  else if (a === 'more' && n) { n.showFull = !n.showFull; n.unread = false; }
+  else if (a === 'dismiss' && n) items = items.filter(x => x !== n);
+  else if (a === 'uncard' && n) { n.card = false; n.unread = false; }
+  else if (a === 'copy' && n) { copied = n.id; try { navigator.clipboard.writeText(n.text); } catch (_) {} setTimeout(() => { copied = null; render(); }, 1400); }
+  else if (a === 'out' && n) { pop = false; flash = true; n.unread = false; n.card = false; msg = 'Showing the Git channel in Output'; setTimeout(() => { flash = false; render(); }, 1300); }
+  else if (a === 'retry' && n) {
+    const git = n.kind === 'error', done = git ? 'Pulled 7 commits' : 'Language server restarted';
+    resolve(n); const p = add('clone', { title: git ? 'Pulling' : 'Restarting ' + n.source, sum: git ? 'git pull --no-rebase' : 'rust-analyzer', progress: 5, actions: [['Cancel', 'cancel']], source: n.source, unread: false });
+    const iv = setInterval(() => { p.progress = Math.min(100, p.progress + 19); if (p.progress >= 100) { clearInterval(iv); if (items.includes(p)) resolve(p, done); } render(); }, 380);
+  }
+  else if (a === 'done' && n) resolve(n, 'DOCX Preview updated to 0.4.0');
+  else if (a === 'later' && n) { n.card = false; n.unread = false; msg = 'Reminding you later'; }
+  else if (a === 'cancel' && n) { resolve(n); msg = 'Cancelled'; }
+  else if (a === 'new') add(id);
+  else if (a === 'many') ['git', 'ext', 'upd', 'clone'].forEach(k => add(k));
+  else if (a === 'empty') items = [];
+  else if (a === 'reset') { seed(); pop = false; sel = 0; msg = ''; if (mode === 'peek') peek(); }
+  render();
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (t) { act(t.dataset.act, t.dataset.id); return; }
+  // The peek popover does not block the editor: a click anywhere else closes it.
+  if (pop === 'peek' && !e.target.closest('#pop') && !e.target.closest('.bell')) { pop = false; render(); }
+});
+seed(); render();
+</script>
+</body>
+</html>
