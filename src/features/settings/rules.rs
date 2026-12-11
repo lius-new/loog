@@ -335,6 +335,9 @@ fn accept(
         && let Some(id) = value.as_str()
         && ThemeId::parse(id).is_none()
     {
+        // Settings load before packages do: keep the id so the theme is
+        // chosen once the package that contributes it has loaded.
+        ThemeId::want(id);
         errors.push(format!("theme: unknown theme \"{id}\""));
         return;
     }
@@ -699,6 +702,17 @@ mod file_tests {
         );
         assert!(settings.vim.enabled);
         assert!(settings.smooth_caret);
+    }
+
+    #[test]
+    fn a_package_theme_named_before_its_package_loads_is_chosen_later() {
+        let _turn = REGISTRY_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let outcome = parse(r#"{ "theme": "test.settings.late" }"#).unwrap();
+        assert_eq!(outcome.settings.theme, ThemeId::default());
+        ThemeId::set_contributed(&["test.settings.late"]);
+        let wanted = ThemeId::take_wanted().expect("settings named it");
+        assert_eq!(wanted.id(), "test.settings.late");
+        ThemeId::set_contributed(&[]);
     }
 
     #[test]

@@ -113,6 +113,15 @@ impl ThemeId {
             .collect()
     }
 
+    /// Remembers an id that no theme has now, so it can be chosen once a package
+    /// provides it (see [`ThemeId::take_wanted`]).
+    pub fn want(id: &str) {
+        let mut wanted = WANTED.lock().unwrap();
+        if wanted.len() < MAX_WANTED && !wanted.iter().any(|known| known == id) {
+            wanted.push(id.to_owned());
+        }
+    }
+
     /// The theme settings asked for before it existed, once it does. Settings
     /// that named it are then changed to it.
     pub fn take_wanted() -> Option<Self> {
@@ -137,10 +146,7 @@ impl<'de> Deserialize<'de> for ThemeId {
         let id = String::deserialize(deserializer)?;
         Ok(Self::parse(&id).unwrap_or_else(|| {
             // Perhaps a package theme that has not loaded yet.
-            let mut wanted = WANTED.lock().unwrap();
-            if wanted.len() < MAX_WANTED && !wanted.contains(&id) {
-                wanted.push(id);
-            }
+            Self::want(&id);
             Self::default()
         }))
     }
