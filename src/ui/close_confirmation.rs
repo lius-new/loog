@@ -6,6 +6,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::tr;
 use crate::ui::chrome::{CloseBinding, CloseCommand, CloseOutcome};
 use crate::ui::theme;
 
@@ -45,7 +46,7 @@ pub fn render(
         UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
     })
     .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name("Save your changes?"))
+    .semantics(Semantics::new(SemanticRole::Dialog).name(tr("Save your changes?")))
     // Enter, Esc and Cmd/Ctrl+D arrive as `dialog::` actions (see `perform`);
     // the dialog swallows every other key.
     .on_key_down(move |cx, _event| {
@@ -74,7 +75,7 @@ fn card_text(mut root: Element, card: UiRect, message: String, busy: bool) -> El
             card.right - 22.0,
             card.top + 42.0,
         ),
-        "Save your changes?",
+        tr("Save your changes?"),
         theme::sans_semibold(theme::c().text_bright, 15.0),
     ));
     root = root.child(text(
@@ -95,9 +96,9 @@ fn card_text(mut root: Element, card: UiRect, message: String, busy: bool) -> El
             card.top + 96.0,
         ),
         if busy {
-            "Pending saves must finish before closing."
+            tr("Pending saves must finish before closing.")
         } else {
-            "Your changes will be lost if you don't save them."
+            tr("Your changes will be lost if you don't save them.")
         },
         theme::sans(theme::c().text_dim, theme::SMALL),
     ));
@@ -146,7 +147,7 @@ fn choice_buttons(
             })
             .child(text(
                 discard_rect,
-                "Don't Save",
+                tr("Don't Save"),
                 centered(theme::sans(theme::c().error_text, theme::UI_SIZE)),
             )),
     );
@@ -163,7 +164,7 @@ fn choice_buttons(
             })
             .child(text(
                 cancel_rect,
-                "Cancel",
+                tr("Cancel"),
                 centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
             )),
     );
@@ -183,7 +184,7 @@ fn choice_buttons(
         })
         .child(text(
             save_rect,
-            if busy { "Saving…" } else { "Save" },
+            if busy { tr("Saving…") } else { tr("Save") },
             centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
         )),
     )

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::features::localization::tr;
 use lgui::core::{CursorIcon, EventPolicy, UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
@@ -76,7 +77,7 @@ fn heading(card: UiRect) -> Element {
             card.right - 48.0,
             card.top + 40.0,
         ),
-        "Clone Repository",
+        tr("Clone Repository"),
         theme::sans_semibold(theme::c().text_bright, 15.0),
     )
     .into()
@@ -90,7 +91,7 @@ fn subtitle(card: UiRect) -> Element {
             card.right - 20.0,
             card.top + 58.0,
         ),
-        "Enter a Git repository URL, then choose its destination folder.",
+        tr("Enter a Git repository URL, then choose its destination folder."),
         theme::sans(theme::c().text_dim, theme::SMALL),
     )
     .into()
@@ -167,7 +168,7 @@ fn url_input(
                 input_focus,
                 InputBinding::new_access(state.panel.clone(), clone_input, clone_input_mut),
                 AccessInputOptions {
-                    label: "Repository URL",
+                    label: tr("Repository URL"),
                     placeholder: "https://github.com/owner/repository.git",
                     style: InputStyle {
                         text: theme::mono(theme::c().text, theme::UI_SIZE),
@@ -208,7 +209,7 @@ fn cancel_button(card: UiRect, state: &Binding) -> Element {
         .on_click(move || dismiss(&cancel_state))
         .child(text(
             cancel_rect,
-            "Cancel",
+            tr("Cancel"),
             centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
         ))
 }
@@ -247,7 +248,7 @@ fn clone_button(
     })
     .child(text(
         clone_rect,
-        "Clone",
+        tr("Clone"),
         centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
     ))
 }

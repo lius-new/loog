@@ -1,6 +1,7 @@
 //! The commit composer: message input, options and the primary action buttons.
 
 use super::*;
+use crate::features::localization::tr;
 
 pub(crate) fn commit_input(
     rect: UiRect,
@@ -10,9 +11,9 @@ pub(crate) fn commit_input(
 ) -> Element {
     let app = state.get();
     let placeholder = if app.ui.commit_amend {
-        "Amend message (empty keeps it)"
+        tr("Amend message (empty keeps it)")
     } else {
-        "Write a commit message…"
+        tr("Write a commit message…")
     };
     crate::ui::components::input::render_portable(
         rect,
@@ -24,7 +25,7 @@ pub(crate) fn commit_input(
             commit_input_state_mut,
         ),
         AccessInputOptions {
-            label: "Commit message",
+            label: tr("Commit message"),
             placeholder,
             style: InputStyle {
                 text: theme::sans(theme::c().text, 12.0),
@@ -103,11 +104,11 @@ pub(crate) fn commit_button(rect: UiRect, state: Binding, store: Snapshot) -> El
         (&state, hovered),
         PrimaryButton {
             key: "git-commit-button",
-            label: if amend { "Amend" } else { "Commit" },
+            label: if amend { tr("Amend") } else { tr("Commit") },
             name: if amend {
-                "Amend last commit"
+                tr("Amend last commit")
             } else {
-                "Commit changes"
+                tr("Commit changes")
             },
             reason,
         },

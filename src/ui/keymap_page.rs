@@ -8,6 +8,7 @@ use lgui::core::{CursorIcon, EventPolicy, UiFocusHandle, UiId, WheelUnit, clip};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
 use crate::features::keymap::action::{ACTIONS, Action};
+use crate::features::localization::{tr, tr_with};
 use crate::features::keymap::bindings::Keymap;
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::keymap_binding::{Binding, Command};
@@ -130,7 +131,7 @@ pub fn render(
         });
 
     let mut content = group(rect);
-    let title_w = measure("Keymap", 18.0, 700);
+    let title_w = measure(tr("Keymap"), 18.0, 700);
     content = content.child(text(
         UiRect::new(
             page_left,
@@ -138,7 +139,7 @@ pub fn render(
             page_left + title_w + TEXT_MARGIN,
             top + 26.0,
         ),
-        "Keymap",
+        tr("Keymap"),
         theme::mono_bold(theme::c().text_bright, 18.0),
     ));
     let location = app.location;
@@ -181,7 +182,7 @@ fn toolbar(
     search_focus: UiFocusHandle,
     search_id: UiId,
 ) -> Element {
-    let button_label = "Edit keymap.json";
+    let button_label = tr("Edit keymap.json");
     let button_w = measure(button_label, theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
     let button = UiRect::new(page_right - button_w, top, page_right, top + TOOLBAR_H);
     let search = UiRect::new(
@@ -240,7 +241,7 @@ fn table(area: UiRect, rows: &[ShortcutRow], query: &str) -> Element {
         area.top + (rows.len() + 1) as f32 * ROW_H,
     ));
     let heading = theme::mono(theme::c().text_dim, theme::SMALL).tracking(0.8);
-    for (column, title) in ["ACTION", "KEYSTROKE", "CONTEXT", "SOURCE"]
+    for (column, title) in [tr("ACTION"), tr("KEYSTROKE"), tr("CONTEXT"), tr("SOURCE")]
         .into_iter()
         .enumerate()
     {
@@ -255,7 +256,10 @@ fn table(area: UiRect, rows: &[ShortcutRow], query: &str) -> Element {
     if rows.is_empty() {
         table = table.child(text(
             UiRect::new(area.left, top, area.right, top + ROW_H),
-            format!("No actions or bindings match “{query}”."),
+            tr_with(
+                "No actions or bindings match “{query}”.",
+                &[("query", &query.to_string())],
+            ),
             theme::sans(theme::c().text_dim, theme::UI_SIZE),
         ));
     }
@@ -282,7 +286,7 @@ fn table(area: UiRect, rows: &[ShortcutRow], query: &str) -> Element {
             ))
             .child(text(
                 cell(top, 3),
-                row.source,
+                tr(row.source),
                 theme::mono(
                     if row.source == "User" {
                         theme::c().accent
@@ -309,8 +313,8 @@ fn search_input(rect: UiRect, state: Binding, focus: UiFocusHandle, id: UiId) ->
         focus,
         InputBinding::new_access(state.ui, |ui| &ui.search, |ui| &mut ui.search),
         AccessInputOptions {
-            label: "Filter key bindings",
-            placeholder: "Filter by action, keystroke or context",
+            label: tr("Filter key bindings"),
+            placeholder: tr("Filter by action, keystroke or context"),
             style: InputStyle {
                 text: theme::mono(theme::c().text, theme::SMALL),
                 placeholder: theme::mono(theme::c().text_faint, theme::SMALL),

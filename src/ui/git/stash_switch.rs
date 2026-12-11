@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use crate::features::localization::{tr, tr_with};
 use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiId};
 use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, text};
 
@@ -29,17 +30,21 @@ pub struct StashSwitchRequest {
 /// `a`, `a and b`, `a, b and c`, or `a, b, c and 2 more files`.
 pub(crate) fn describe_files(files: &[String]) -> String {
     match files {
-        [] => "your files".to_owned(),
+        [] => tr("your files").to_owned(),
         [only] => only.clone(),
-        _ if files.len() <= LISTED_FILES => format!(
-            "{} and {}",
-            files[..files.len() - 1].join(", "),
-            files[files.len() - 1]
+        _ if files.len() <= LISTED_FILES => tr_with(
+            "{files} and {last}",
+            &[
+                ("files", &files[..files.len() - 1].join(", ")),
+                ("last", &files[files.len() - 1]),
+            ],
         ),
-        _ => format!(
-            "{} and {} more files",
-            files[..LISTED_FILES].join(", "),
-            files.len() - LISTED_FILES
+        _ => tr_with(
+            "{files} and {count} more files",
+            &[
+                ("files", &files[..LISTED_FILES].join(", ")),
+                ("count", &(files.len() - LISTED_FILES).to_string()),
+            ],
         ),
     }
 }
@@ -89,7 +94,7 @@ pub fn render(
         UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
     })
     .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name("Switch with local changes?"))
+    .semantics(Semantics::new(SemanticRole::Dialog).name(tr("Switch with local changes?")))
     .on_key_down(move |cx, _event| {
         cx.prevent_default();
         cx.stop_propagation();
@@ -107,14 +112,17 @@ pub fn render(
     root = root
         .child(text(
             line(card.top + 20.0, card.top + 42.0),
-            format!("Switch to {target} with local changes?"),
+            tr_with(
+                "Switch to {target} with local changes?",
+                &[("target", &target.to_string())],
+            ),
             theme::sans_semibold(theme::c().text_bright, 15.0),
         ))
         .child(text(
             line(card.top + 52.0, card.top + 75.0),
-            format!(
-                "Switching would overwrite your changes to {}.",
-                describe_files(&request.files)
+            tr_with(
+                "Switching would overwrite your changes to {files}.",
+                &[("files", &describe_files(&request.files))],
             ),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))
@@ -152,8 +160,8 @@ fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
     };
     let keep_state = state.clone();
     [
-        plain(cancel_rect, "Cancel", None),
-        plain(carry_rect, "Bring Changes", Some(StashMode::Carry)),
+        plain(cancel_rect, tr("Cancel"), None),
+        plain(carry_rect, tr("Bring Changes"), Some(StashMode::Carry)),
         panel(
             keep_rect,
             VisualStyle::filled(theme::c().accent).radius(4.0),
@@ -163,7 +171,7 @@ fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
         .on_click(move || resolve(&keep_state, Some(StashMode::Keep)))
         .child(text(
             keep_rect,
-            "Stash and Switch",
+            tr("Stash and Switch"),
             centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
         )),
     ]

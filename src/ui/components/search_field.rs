@@ -67,7 +67,7 @@ pub fn render<T: Clone + Send + 'static>(
         binding,
         AccessInputOptions {
             label: options.label,
-            placeholder: "Search",
+            placeholder: crate::features::localization::tr("Search"),
             style: InputStyle {
                 text: theme::mono(c.text, theme::SMALL),
                 placeholder: theme::mono(c.text_muted, theme::SMALL),
