@@ -47,8 +47,29 @@ run time. `revision()` changes whenever lookups may return different text.
 Source text is the key, so a catalog written against one version keeps working
 for every sentence that did not change.
 
-## Not done yet
+## Choosing and offering a language
 
-Call sites still contain literal English; they move to `tr` in batches. The
-prompt to switch after installing a package, the command that selects a
-language and hot re-rendering on change are separate steps.
+**Select Display Language** (`workspace::SelectDisplayLanguage`) in the command
+palette lists English and every language on offer, and saves the choice to
+`ui_language`. When a package that offers a language is installed or enabled
+during a session, a notification offers to switch to it. Languages present when
+the application starts are not announced, and dismissing the offer changes
+nothing. Uninstalling or disabling the package returns the application to its
+own text.
+
+## Coverage and keeping a catalog current
+
+The title bar and its menus, status bar, welcome page, command palette (command
+names, groups and descriptions), Settings, Extensions page, search panel, find
+bar, tab and Explorer context menus, Git menus and the notification center use
+`tr`. Other call sites still contain literal English; they move to `tr` in
+batches, and text without a replacement is shown as written.
+
+`node scripts/localization/keys.mjs` lists the keys found in `src/`.
+`node scripts/localization/keys.mjs --check <catalog.json>` reports keys without
+text and entries that match nothing. Command names are looked up at run time; to
+include them, first run
+
+```text
+LOOG_L10N_DUMP=target/l10n-dynamic.json cargo test --bin Loog dump_translation_keys -- --ignored
+```

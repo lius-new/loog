@@ -392,3 +392,31 @@ mod tests {
         assert_eq!(search(&entries, "bigger", &[]).len(), 1);
     }
 }
+
+#[cfg(test)]
+mod localization_keys {
+    use super::*;
+
+    /// Writes the command titles, groups and descriptions that are looked up at run time,
+    /// for `scripts/localization/keys.mjs`. Run it with `LOOG_L10N_DUMP=<file>`.
+    #[test]
+    #[ignore = "writes the file named by LOOG_L10N_DUMP"]
+    fn dump_translation_keys() {
+        let Ok(path) = std::env::var("LOOG_L10N_DUMP") else {
+            return;
+        };
+        let mut keys = std::collections::BTreeSet::new();
+        for entry in catalog(&[]) {
+            keys.insert(humanize_key(&entry.id));
+            keys.insert(entry.description);
+            keys.insert(entry.category);
+        }
+        let text = serde_json::to_string_pretty(&keys).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn humanize_key(id: &str) -> String {
+        let name = id.split_once("::").map_or(id, |(_, name)| name);
+        humanize(name)
+    }
+}

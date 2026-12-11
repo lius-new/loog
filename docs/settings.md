@@ -57,6 +57,16 @@ The same setting is available in the user `settings.json` as `"ui_scale": 120`.
 Remove it or set it to `null` to restore automatic scaling. Like other appearance
 preferences, it cannot be overridden by project settings.
 
+## Display language
+
+Loog's text is English. Installing an extension that offers a display language
+(category **Language Packs**) shows a notification that offers to switch to it.
+**Select Display Language** in the command palette lists the languages and
+**English**; the choice is saved as `"ui_language": "zh-CN"` (a language tag, or
+`null` for English) in the user `settings.json`. Project settings cannot change
+it. Text a language does not cover appears in English. See
+[display languages](architecture/localization.md).
+
 ## Code fonts
 
 Settings → Editor → **Font weight** adjusts the weight of code text, including
