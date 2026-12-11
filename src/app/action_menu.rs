@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::features::keymap::action::Action;
+use crate::features::localization::tr;
 use crate::ui::action_menu::{Event, Item, Tile};
 use crate::ui::theme;
 
@@ -88,17 +89,17 @@ fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {
                             tile_color(&name)
                         },
                     });
-                    item.hint = current.then(|| "current".to_owned());
+                    item.hint = current.then(|| tr("current").to_owned());
                     // An open folder is the current project; the others can be forgotten.
                     item.removable = !current;
                     (item, Choice::Recent(path.clone()))
                 })
                 .collect();
-            let mut open = Item::new("Open Folder…");
+            let mut open = Item::new(tr("Open Folder…"));
             open.icon = Some("folder-opened");
             open.rule_before = !rows.is_empty();
             rows.push((open, Choice::OpenFolder));
-            let mut add = Item::new("Add Folder to Workspace…");
+            let mut add = Item::new(tr("Add Folder to Workspace…"));
             add.icon = Some("folder-add");
             rows.push((add, Choice::AddFolder));
             rows
@@ -121,24 +122,30 @@ fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {
                 item.rule_before = rule;
                 rows.push((item, Choice::Action(action)));
             };
-            entry("Settings", "settings", Action::OpenSettings, None, false);
+            entry(
+                tr("Settings"),
+                "settings",
+                Action::OpenSettings,
+                None,
+                false,
+            );
             let attention = crate::app::extensions_view::needs_attention(state);
             entry(
-                "Extensions",
+                tr("Extensions"),
                 "extensions",
                 Action::OpenExtensions,
-                attention.then(|| ("Needs attention".to_owned(), true)),
+                attention.then(|| (tr("Needs attention").to_owned(), true)),
                 false,
             );
             entry(
-                "Keyboard Shortcuts",
+                tr("Keyboard Shortcuts"),
                 "menu-keyboard",
                 Action::OpenKeymap,
                 None,
                 false,
             );
             entry(
-                "Command Palette",
+                tr("Command Palette"),
                 "menu-command",
                 Action::OpenCommandPalette,
                 None,

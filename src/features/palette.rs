@@ -164,9 +164,9 @@ pub fn catalog_with(extension_commands: &[(String, String)], published: Vec<Entr
         let (namespace, name) = meta.name.split_once("::").unwrap_or(("", meta.name));
         entries.push(Entry {
             id: meta.name.to_owned(),
-            title: humanize(name),
-            category: category(namespace),
-            description: meta.description.to_owned(),
+            title: crate::features::localization::tr_dynamic(&humanize(name)),
+            category: crate::features::localization::tr_dynamic(&category(namespace)),
+            description: crate::features::localization::tr_dynamic(meta.description),
             target: Target::Action(action),
         });
     }
@@ -174,7 +174,7 @@ pub fn catalog_with(extension_commands: &[(String, String)], published: Vec<Entr
         entries.push(Entry {
             id: id.clone(),
             title: title.clone(),
-            category: "Extension".to_owned(),
+            category: crate::features::localization::tr("Extension").to_owned(),
             description: id.clone(),
             target: Target::Extension(id.clone()),
         });

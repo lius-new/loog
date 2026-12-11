@@ -8,6 +8,7 @@ use lgui::core::{
     AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, IconStyle, PhysicalRect,
     SemanticRole, Semantics, UiElement, UiEventContext, UiId, UiScale,
 };
+use crate::features::localization::{tr, tr_with};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::update::{Indicator, Stage};
@@ -189,6 +190,15 @@ fn badge_width(text: &str) -> f32 {
     BADGE_PAD * 2.0 + BADGE_ICON + ICON_GAP + measure(text, &style) + TEXT_MARGIN
 }
 
+/// What the note says: "Restricted", with the number of declined folders when several.
+fn restricted_text(count: usize) -> String {
+    if count > 1 {
+        tr_with("Restricted · {count}", &[("count", &count.to_string())])
+    } else {
+        tr("Restricted").to_owned()
+    }
+}
+
 /// The standing note that open folders were declined, styled like the update
 /// control but in the warning color. Clicking it asks about the folder again.
 fn restricted_button(
@@ -197,11 +207,7 @@ fn restricted_button(
     restricted: Restricted,
     state: TitleBinding,
 ) -> Element {
-    let text = if restricted.count > 1 {
-        format!("Restricted · {}", restricted.count)
-    } else {
-        "Restricted".to_owned()
-    };
+    let text = restricted_text(restricted.count);
     let width = badge_width(&text);
     let top = bar.top + (bar.height() - BADGE_H) / 2.0;
     let rect = UiRect::new(right - width, top, right, top + BADGE_H);
@@ -307,9 +313,9 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
     let open = project.menu_open;
     let initial = project.initial.to_string();
     let accessible = if has_name {
-        format!("Project {label}")
+        tr_with("Project {name}", &[("name", &label)])
     } else {
-        "Projects".to_owned()
+        tr("Projects").to_owned()
     };
     let element = Element::new(move |cx| {
         let c = theme::c();
@@ -546,9 +552,12 @@ fn path_elements(
         // The list opens under the whole bar, as the project menu does.
         let under = UiRect::new(rect.left, bar.top, rect.right, bar.bottom);
         let name = match &target {
-            PathTarget::Folder(_) => format!("Show what is in {label}"),
-            PathTarget::File(_) => format!("Show the files next to {label}"),
-            PathTarget::Symbol(_) => format!("Show the symbols of the file, from {label}"),
+            PathTarget::Folder(_) => tr_with("Show what is in {name}", &[("name", &label)]),
+            PathTarget::File(_) => tr_with("Show the files next to {name}", &[("name", &label)]),
+            PathTarget::Symbol(_) => tr_with(
+                "Show the symbols of the file, from {name}",
+                &[("name", &label)],
+            ),
         };
         elements.push(
             Element::new(move |cx| {
@@ -615,11 +624,7 @@ pub fn render(rect: UiRect, state: TitleBinding) -> Element {
         notes_right -= width + 6.0;
     }
     if let Some(restricted) = frame.restricted {
-        let width = badge_width(&if restricted.count > 1 {
-            format!("Restricted · {}", restricted.count)
-        } else {
-            "Restricted".to_owned()
-        });
+        let width = badge_width(&restricted_text(restricted.count));
         bar = bar.child(restricted_button(
             notes_right,
             rect,
@@ -674,7 +679,7 @@ fn layout_button(
             false,
             move |_: &mut UiEventContext| toggle_state.open_layout(),
         )
-        .semantics(Semantics::new(SemanticRole::Button).name("Layout view"))
+        .semantics(Semantics::new(SemanticRole::Button).name(tr("Layout view")))
         .event_policy(EventPolicy {
             hover: true,
             press: true,

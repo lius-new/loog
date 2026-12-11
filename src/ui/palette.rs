@@ -11,6 +11,8 @@ use lgui::core::{
 };
 use lgui::prelude::{Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::{tr, tr_with};
+
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
@@ -251,7 +253,7 @@ fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
     if item.keys.is_empty() && !(tree_row && item.trailing.is_none()) {
         let label = match &item.trailing {
             Some(word) => word.as_str(),
-            None if item.extension => "Extension",
+            None if item.extension => tr("Extension"),
             None => item.category.as_str(),
         };
         let width = measure(label, theme::SMALL, 400) + 4.0;
@@ -350,7 +352,7 @@ fn row_glyph(mut row: Element, rect: UiRect, item: &Item) -> (Element, UiRect) {
     } else {
         // Everything an extension supplies wears the extension mark, whatever group it is in.
         let mark = if item.extension {
-            "Extension"
+            tr("Extension")
         } else {
             item.category.as_str()
         };
@@ -504,7 +506,7 @@ pub fn render(
         input_focus,
         InputBinding::new_access(state.input.clone(), |input| input, |input| input),
         AccessInputOptions {
-            label: "Command",
+            label: tr("Command"),
             placeholder: "",
             style: InputStyle {
                 text: theme::mono(palette.text_bright, theme::UI_SIZE + 1.0),
@@ -699,9 +701,9 @@ fn list_section(
     );
     if let Some(query) = &frame.empty {
         let message = if query.is_empty() {
-            "No commands".to_owned()
+            tr("No commands").to_owned()
         } else {
-            format!("No commands match \"{query}\"")
+            tr_with("No commands match \"{query}\"", &[("query", query)])
         };
         surface = surface.child(text(
             UiRect::new(list.left + PAD_X, list.top, list.right - PAD_X, list.bottom),

@@ -11,6 +11,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::{tr, tr_with};
 use crate::ui::chrome::{HomeBinding, HomeCommand, HomeShortcuts};
 use crate::ui::tabs::measure;
 use crate::ui::theme;
@@ -94,11 +95,11 @@ const ACTIONS: [StartAction; 5] = [
 impl StartAction {
     fn label(self) -> &'static str {
         match self {
-            Self::OpenFolder => "Open Folder...",
-            Self::OpenFile => "Open File...",
-            Self::CloneRepository => "Clone Repository...",
-            Self::OpenCommandPalette => "Open Command Palette",
-            Self::OpenSettings => "Open Settings",
+            Self::OpenFolder => tr("Open Folder..."),
+            Self::OpenFile => tr("Open File..."),
+            Self::CloneRepository => tr("Clone Repository..."),
+            Self::OpenCommandPalette => tr("Open Command Palette"),
+            Self::OpenSettings => tr("Open Settings"),
         }
     }
 
@@ -178,7 +179,7 @@ pub fn render(
     let clear_hover = state.clone();
     let mut welcome = Element::new(move |cx| {
         UiElement::panel(surface_id, rect, VisualStyle::filled(theme::c().bg))
-            .semantics(Semantics::new(SemanticRole::Group).name("Welcome"))
+            .semantics(Semantics::new(SemanticRole::Group).name(tr("Welcome")))
             .children(cx.children)
     })
     .event_policy(EventPolicy::INTERACTIVE)
@@ -288,7 +289,7 @@ fn start_section(
     let start_top = name_bottom + brand.after;
     welcome = welcome.child(section_title(
         UiRect::new(left, start_top, right, start_top + SECTION_TITLE_H),
-        "START",
+        tr("START"),
     ));
     let mut row_top = start_top + SECTION_TITLE_H;
     for (index, action) in ACTIONS.into_iter().enumerate() {
@@ -324,7 +325,7 @@ fn recent_section(
         let section_top = row_top - ROW_GAP + GROUP_GAP;
         welcome = welcome.child(section_title(
             UiRect::new(left, section_top, right, section_top + SECTION_TITLE_H),
-            "RECENT",
+            tr("RECENT"),
         ));
         let list_top = section_top + SECTION_TITLE_H;
         let available = (rect.bottom - MIN_PAD_Y - list_top).max(RECENT_ROW_H);
@@ -588,7 +589,10 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
                 .cursor(CursorIcon::Pointer)
                 .semantics(
                     Semantics::new(SemanticRole::Button)
-                        .name(format!("Remove {name_label} from recent folders")),
+                        .name(tr_with(
+                            "Remove {name} from recent folders",
+                            &[("name", &name_label)],
+                        )),
                 )
                 // The press must not reach the row, which would open the folder.
                 .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())

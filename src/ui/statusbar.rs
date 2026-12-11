@@ -12,6 +12,7 @@ use lgui::core::{
     Axis, CursorIcon, Dimension, DockSide, EdgeInsets, EventPolicy, FlexItem, FlexLayout, Justify,
     LayoutSpec, Overflow, Point, Position, SemanticRole, Semantics, SizeConstraints,
 };
+use crate::features::localization::{tr, tr_with};
 use lgui::prelude::{Element, TextStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::language_services_menu::State as ServiceState;
@@ -280,25 +281,25 @@ fn item_slot(
     let command = if items.encoding == Some(index) {
         Some((
             "statusbar.encoding",
-            "Change file encoding",
+            tr("Change file encoding"),
             StatusCommand::Encoding,
         ))
     } else if items.badge == Some(index) {
         Some((
             "statusbar.highlighting",
-            "Highlighting",
+            tr("Highlighting"),
             StatusCommand::HighlightMenu,
         ))
     } else if items.ending == Some(index) {
         Some((
             "statusbar.line-ending",
-            "Change line ending",
+            tr("Change line ending"),
             StatusCommand::LineEnding,
         ))
     } else if items.indent == Some(index) {
         Some((
             "statusbar.indentation",
-            "Change indentation",
+            tr("Change indentation"),
             StatusCommand::Indent,
         ))
     } else {
@@ -467,7 +468,10 @@ fn status_items(s: &StatusFrame) -> Items {
     if let Some(state) = s.language_services {
         let style = service_style(state);
         service = Some((items.len(), state));
-        items.push((format!("Language Services: {}", state.label()), style));
+        items.push((
+            tr_with("Language Services: {state}", &[("state", state.label())]),
+            style,
+        ));
     }
     if !s.pending.is_empty() {
         items.push((
@@ -491,25 +495,31 @@ fn status_items(s: &StatusFrame) -> Items {
     if let Some(file) = &s.file {
         if file.read_only {
             items.push((
-                "Read-Only".into(),
+                tr("Read-Only").into(),
                 theme::mono_bold(theme::c().accent, theme::SMALL),
             ));
         }
         if file.missing {
             items.push((
-                "Deleted on Disk — Save Recreates".into(),
+                tr("Deleted on Disk — Save Recreates").into(),
                 theme::mono_bold(theme::c().error, theme::SMALL),
             ));
         } else if file.conflict {
             items.push((
-                "Changed on Disk".into(),
+                tr("Changed on Disk").into(),
                 theme::mono_bold(theme::c().warning, theme::SMALL),
             ));
         }
         if let Some((line, col)) = file.cursor {
             cursor = Some(items.len());
             items.push((
-                format!("Ln {}, Col {}", line + 1, col + 1),
+                tr_with(
+                    "Ln {line}, Col {column}",
+                    &[
+                        ("line", &(line + 1).to_string()),
+                        ("column", &(col + 1).to_string()),
+                    ],
+                ),
                 theme::mono(theme::c().text_muted, theme::SMALL),
             ));
             indent = Some(items.len());
@@ -529,7 +539,7 @@ fn status_items(s: &StatusFrame) -> Items {
             ));
         } else if file.is_diff {
             items.push((
-                "Text Diff".into(),
+                tr("Text Diff").into(),
                 theme::mono(theme::c().text_dim, theme::SMALL),
             ));
         }
@@ -542,7 +552,7 @@ fn status_items(s: &StatusFrame) -> Items {
         }
     } else {
         items.push((
-            "Spaces: 2".into(),
+            tr("Spaces: 2").into(),
             theme::mono(theme::c().text_dim, theme::SMALL),
         ));
         items.push((
@@ -629,7 +639,7 @@ fn service_entry(
         .cursor(CursorIcon::Pointer)
         .semantics(
             Semantics::new(SemanticRole::Button)
-                .name("Language services")
+                .name(tr("Language services"))
                 .value(label.clone()),
         )
         .on_click(move || binding.run(StatusCommand::LanguageServices))
@@ -648,21 +658,21 @@ fn problem_entries(counts: crate::ui::chrome::ProblemCounts) -> ProblemEntries {
     let tint = |count: usize, color| if count > 0 { color } else { palette.text_faint };
     [
         (
-            "Errors",
+            tr("Errors"),
             "statusbar-problems-errors",
             counts.errors,
             "problem-error",
             tint(counts.errors, palette.error_text),
         ),
         (
-            "Warnings",
+            tr("Warnings"),
             "statusbar-problems-warnings",
             counts.warnings,
             "warning",
             tint(counts.warnings, palette.warning),
         ),
         (
-            "Information",
+            tr("Information"),
             "statusbar-problems-infos",
             counts.infos,
             "info",

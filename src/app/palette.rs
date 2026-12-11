@@ -373,7 +373,7 @@ pub fn open(state: &AppContext) {
             }
         }
         palette.entries = Arc::new(entries);
-        palette.placeholder = "Search commands".to_owned();
+        palette.placeholder = tr("Search commands").to_owned();
         palette.restore_terminal = restore_terminal;
         palette.visible = true;
     });
@@ -622,9 +622,9 @@ fn theme_entries(current: ThemeId) -> Vec<Entry> {
             Entry {
                 id: format!("theme:{}", theme.id),
                 title: theme.name.to_owned(),
-                category: "Theme".to_owned(),
+                category: tr("Theme").to_owned(),
                 description: if id == current {
-                    "Current theme".to_owned()
+                    tr("Current theme").to_owned()
                 } else {
                     theme.id.to_owned()
                 },
@@ -645,7 +645,7 @@ pub fn open_themes(state: &AppContext) {
         let palette = &mut app.palette;
         palette.close();
         palette.entries = Arc::new(theme_entries(current));
-        palette.placeholder = "Search themes".to_owned();
+        palette.placeholder = tr("Search themes").to_owned();
         palette.restore_terminal = restore_terminal;
         palette.visible = true;
         palette.selected = selected;
