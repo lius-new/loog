@@ -48,6 +48,7 @@ pub(super) fn code_layer(f: &Frame, ready: &[crate::features::syntax::WindowToke
         code = row.guides_and_brackets(code, active_guide.as_ref());
         code = row.whitespace(code);
         code = row.hints_and_fold(code);
+        code = row.blame(code);
         code = row.text(code, ready);
         layer.element = std::mem::replace(&mut layer.element, group(f.rect)).child(code);
     }
@@ -368,6 +369,45 @@ impl<'a> Row<'a> {
                 },
             ));
         }
+        code
+    }
+
+    /// What Git knows about the caret line's last change, after the end of the line.
+    fn blame(&self, mut code: Element) -> Element {
+        let f = self.f;
+        let Some((line_index, label)) = &f.s.inline_blame else {
+            return code;
+        };
+        // Only the last row of a wrapped line has an end to follow, and a folded block
+        // already has its placeholder there.
+        if *line_index != self.line_index
+            || self.window.end != f.buffer.line_end(self.line_index)
+            || f.document
+                .folds
+                .iter()
+                .any(|fold| fold.line == self.line_index && fold.collapsed)
+        {
+            return code;
+        }
+        let char_w = fonts::editor().char_w;
+        let edge = caret_x(self.layout.as_ref(), self.line.chars().count()).unwrap_or(self.line_left);
+        let left = edge + char_w * 4.0;
+        let room = ((f.code_viewport.right - left) / char_w).floor();
+        if room < 8.0 {
+            return code;
+        }
+        let room = room as usize;
+        let shown: String = if label.chars().count() > room {
+            label.chars().take(room - 1).chain(['…']).collect()
+        } else {
+            label.to_string()
+        };
+        let width = shown.chars().count() as f32 * char_w;
+        code = code.child(text(
+            UiRect::new(left, self.y, left + width + 4.0, self.y + fonts::editor().line_h),
+            shown,
+            fonts::editor().style(theme::c().text_faint),
+        ));
         code
     }
 

@@ -7,8 +7,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use super::{ChangeKind, CommitDetails, CommitSummary, DiffRequest};
+use super::blame::{BlameCache, BlameKey};
+use super::{BlameLine, ChangeKind, CommitDetails, CommitSummary, DiffRequest};
 
 /// Recent commits of a repository's HEAD.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,7 @@ pub struct GitModel {
     history_has_more: bool,
     history_commit: Option<ExpandedCommit>,
     commit_details: HashMap<String, Result<CommitDetails, String>>,
+    blame: BlameCache,
     open_diff_sequence: u64,
     diff_loading: Option<DiffRequest>,
     /// A repository chosen in Source Control, and the active file when it
@@ -285,6 +288,22 @@ impl GitModel {
             self.commit_details.clear();
         }
         self.commit_details.insert(oid, details);
+    }
+
+    // --- blame ------------------------------------------------------------
+
+    /// The blame of the file for exactly `key`, one entry per line.
+    pub fn blame(&self, key: &BlameKey) -> Option<&Arc<[BlameLine]>> {
+        self.blame.lines(key)
+    }
+
+    /// Claims reading the blame for `key`; false when it is read or being read.
+    pub fn begin_blame(&mut self, key: &BlameKey) -> bool {
+        self.blame.begin(key)
+    }
+
+    pub fn finish_blame(&mut self, key: BlameKey, lines: Vec<BlameLine>) {
+        self.blame.finish(key, lines);
     }
 
     // --- diff opening -----------------------------------------------------

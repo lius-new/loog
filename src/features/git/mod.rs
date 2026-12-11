@@ -1,6 +1,7 @@
 //! Git rules: repository types, status/diff parsing, the UI snapshot and the
 //! diff documents built from it. No process, filesystem, thread or GUI access.
 pub mod actions;
+pub mod blame;
 pub mod conflict;
 pub mod diff;
 pub mod diff_document;

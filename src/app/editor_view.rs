@@ -469,7 +469,59 @@ pub(crate) fn snapshot(
         occurrence_lines,
         link: None,
         inlay_hints: Arc::from(Vec::new()),
+        inline_blame: None,
     }
+}
+
+/// What to show after the caret's line about the commit that last changed it.
+///
+/// Git blames the file on disk, so a file with unsaved edits shows nothing: its
+/// lines no longer match what Git numbered.
+fn inline_blame(
+    reader: &AppContext,
+    git: &GitStoreSnapshot,
+    view: &ViewState,
+) -> Option<(usize, Arc<str>)> {
+    let document = view.document.as_ref().filter(|_| view.focused_pane)?;
+    let app = reader.get();
+    if !app.git.ui.inline_blame
+        || app
+            .workspace
+            .documents
+            .get(&document.stamp.document)?
+            .is_dirty()
+    {
+        return None;
+    }
+    let path = crate::features::git::location::git_path(&document.meta.resource)?;
+    let repository = git.repository_for_path(&path)?;
+    let relative = repository.relative_path(&path)?;
+    if relative.as_os_str().is_empty() {
+        return None;
+    }
+    let key = crate::features::git::blame::BlameKey {
+        path,
+        head: repository.head_oid.clone(),
+        revision: (document.stamp.incarnation, document.stamp.version),
+    };
+    let Some(lines) = app.git.model.blame(&key) else {
+        super::git::request_blame(reader, key, repository.worktree_root.clone(), relative);
+        return None;
+    };
+    let buffer = document.editor();
+    let line = buffer.line_of(buffer.cursor());
+    let found = lines.get(line)?;
+    let label = if crate::features::git::blame::is_uncommitted(found) {
+        crate::features::localization::tr("Not committed yet").to_string()
+    } else {
+        format!(
+            "{}, {} · {}",
+            found.author,
+            crate::ui::git::panel::relative_time(found.author_time),
+            found.summary
+        )
+    };
+    Some((line, label.into()))
 }
 
 /// The pane's state with the language overlays (hover, popups, hints,
@@ -502,6 +554,7 @@ fn view(
     if view.document.is_some() {
         language_overlays(&mut view, reader, pane);
     }
+    view.inline_blame = inline_blame(reader, &git.get(), &view);
     if let Some(document) = &view.document
         && let Some(services) = reader.services().and_then(|r| r.language_services())
         && let Some(found) = super::perf::stage("view.diagnostics", || {

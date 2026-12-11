@@ -23,6 +23,8 @@ use crate::infrastructure::git::{CliGitBackend, GitService};
 use crate::ui::git::confirm::{GitConfirm, GitConfirmAction};
 use crate::ui::git::stash_switch::StashSwitchRequest;
 
+mod blame;
+pub use self::blame::request_blame;
 mod tags;
 pub use self::tags::*;
 mod history;

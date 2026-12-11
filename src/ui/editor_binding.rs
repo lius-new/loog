@@ -94,6 +94,9 @@ pub(crate) struct ViewState {
     pub link: Option<Range<usize>>,
     /// Hints the servers want shown inside lines, sorted by offset.
     pub inlay_hints: Arc<[crate::ui::editor::hints::Hint]>,
+    /// The line the caret is on and what to show after it about the commit that
+    /// last changed it; None when the setting is off or Git has nothing to say.
+    pub inline_blame: Option<(usize, Arc<str>)>,
 }
 
 /// A server hover text, anchored to the text it describes.
