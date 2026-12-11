@@ -1,6 +1,7 @@
 //! A changed file's row: its actions, buttons and press handling.
 
 use super::*;
+use crate::features::localization::tr;
 use crate::ui::git::hover;
 
 /// Buttons on a section header, left to right.
@@ -42,23 +43,23 @@ impl RowAction {
     pub(crate) fn section_name(self, section: u8) -> &'static str {
         match self {
             Self::OpenFile | Self::KeepCurrent | Self::TakeIncoming => self.file_name(section),
-            Self::Stage => "Stage All Changes",
-            Self::Unstage => "Unstage All Changes",
-            Self::Discard if section == UNTRACKED => "Delete All Untracked Files",
-            Self::Discard => "Discard All Changes",
+            Self::Stage => tr("Stage All Changes"),
+            Self::Unstage => tr("Unstage All Changes"),
+            Self::Discard if section == UNTRACKED => tr("Delete All Untracked Files"),
+            Self::Discard => tr("Discard All Changes"),
         }
     }
 
     pub(crate) fn file_name(self, section: u8) -> &'static str {
         match self {
-            Self::OpenFile => "Open File",
-            Self::Stage if section == CONFLICTS => "Mark as Resolved",
-            Self::Stage => "Stage Changes",
-            Self::Unstage => "Unstage Changes",
-            Self::Discard if section == UNTRACKED => "Delete File",
-            Self::Discard => "Discard Changes",
-            Self::KeepCurrent => "Keep Current (Ours)",
-            Self::TakeIncoming => "Take Incoming (Theirs)",
+            Self::OpenFile => tr("Open File"),
+            Self::Stage if section == CONFLICTS => tr("Mark as Resolved"),
+            Self::Stage => tr("Stage Changes"),
+            Self::Unstage => tr("Unstage Changes"),
+            Self::Discard if section == UNTRACKED => tr("Delete File"),
+            Self::Discard => tr("Discard Changes"),
+            Self::KeepCurrent => tr("Keep Current (Ours)"),
+            Self::TakeIncoming => tr("Take Incoming (Theirs)"),
         }
     }
 
@@ -311,9 +312,9 @@ pub(super) fn commit_choice_box(
         format!(
             "{} {}",
             if check == CheckState::Checked {
-                "Leave out of commit"
+                tr("Leave out of commit")
             } else {
-                "Include in commit"
+                tr("Include in commit")
             },
             path.display()
         ),

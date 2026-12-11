@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use crate::features::localization::tr;
 use lgui::core::{
     CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiFocusHandle, UiId,
 };
@@ -313,12 +314,12 @@ fn dialog_buttons(
     let cancel_state = state.clone();
     let cancel = theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
         .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name("Cancel"))
+        .semantics(Semantics::new(SemanticRole::Button).name(tr("Cancel")))
         .cursor(CursorIcon::Pointer)
         .on_click(move || resolve(&cancel_state, false))
         .child(text(
             cancel_rect,
-            "Cancel",
+            tr("Cancel"),
             centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
         ));
     let (fill, label) = if confirm.destructive {
@@ -389,7 +390,7 @@ fn tag_input(field: UiRect, state: &Binding, focus: UiFocusHandle) -> Element {
             |app| &mut app.ui.tag_input,
         ),
         AccessInputOptions {
-            label: "Tag name",
+            label: tr("Tag name"),
             placeholder: "e.g. v1.0.0",
             style: InputStyle {
                 text: theme::mono(theme::c().text, theme::UI_SIZE),
@@ -433,7 +434,11 @@ fn tag_form(
                 field.left + 64.0,
                 card.top + 108.0,
             ),
-            if branch.is_some() { "Branch" } else { "Commit" },
+            if branch.is_some() {
+                tr("Branch")
+            } else {
+                tr("Commit")
+            },
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))
         .child(text(
@@ -462,7 +467,7 @@ fn tag_form(
         ))
         .child(text(
             UiRect::new(field.left, card.top + 116.0, field.right, card.top + 132.0),
-            "Tag name",
+            tr("Tag name"),
             theme::sans(theme::c().text_muted, theme::SMALL),
         ))
         .child(tag_input_frame(field, invalid))
@@ -475,9 +480,9 @@ fn tag_form(
                 field.bottom + 24.0,
             ),
             if invalid {
-                "Enter a valid Git tag name."
+                tr("Enter a valid Git tag name.")
             } else {
-                "Tag names must be unique in this repository."
+                tr("Tag names must be unique in this repository.")
             },
             theme::sans(
                 if invalid {
@@ -500,7 +505,7 @@ fn worktree_close_button(card: UiRect, state: &Binding) -> Element {
     let close_state = state.clone();
     panel(close, VisualStyle::default().radius(4.0))
         .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name("Close"))
+        .semantics(Semantics::new(SemanticRole::Button).name(tr("Close")))
         .cursor(CursorIcon::Pointer)
         .on_click(move || resolve(&close_state, false))
         .child(crate::ui::drawer::drawer_icon(
@@ -531,12 +536,12 @@ pub(crate) fn worktree_form(
     let mut form = panel(card, VisualStyle::default())
         .child(text(
             UiRect::new(left, card.top + 50.0, right, card.top + 70.0),
-            "Check out a branch in a separate working directory.",
+            tr("Check out a branch in a separate working directory."),
             theme::sans(theme::c().text_dim, theme::SMALL),
         ))
         .child(text(
             UiRect::new(left, card.top + 84.0, left + 64.0, card.top + 108.0),
-            "Branch",
+            tr("Branch"),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))
         .child(text(
@@ -546,7 +551,7 @@ pub(crate) fn worktree_form(
         ))
         .child(text(
             UiRect::new(left, card.top + 116.0, right, card.top + 132.0),
-            "Location",
+            tr("Location"),
             theme::sans(theme::c().text_muted, theme::SMALL),
         ))
         .child(
@@ -554,7 +559,7 @@ pub(crate) fn worktree_form(
                 .event_policy(EventPolicy::INTERACTIVE)
                 .semantics(
                     Semantics::new(SemanticRole::Button)
-                        .name("Worktree location")
+                        .name(tr("Worktree location"))
                         .value(full_path),
                 )
                 .cursor(CursorIcon::Pointer)
@@ -575,20 +580,20 @@ pub(crate) fn worktree_form(
         .child(
             theme::bordered(browse, theme::c().sidebar, theme::c().border, 4.0, 1.0)
                 .event_policy(EventPolicy::INTERACTIVE)
-                .semantics(Semantics::new(SemanticRole::Button).name("Choose worktree location"))
+                .semantics(Semantics::new(SemanticRole::Button).name(tr("Choose worktree location")))
                 .cursor(CursorIcon::Pointer)
                 .on_click(move || {
                     state.dispatch(Command::ChooseWorktreeLocation);
                 })
                 .child(text(
                     browse,
-                    "Browse…",
+                    tr("Browse…"),
                     centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
                 )),
         )
         .child(text(
             UiRect::new(left, card.top + 178.0, right, card.top + 198.0),
-            "Added to the current workspace after creation.",
+            tr("Added to the current workspace after creation."),
             theme::sans(theme::c().text_dim, theme::SMALL),
         ));
     form = form.child(worktree_close_button(card, &close_state));
