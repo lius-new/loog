@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::features::localization::{tr, tr_dynamic};
 use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 use lgui::text::measure_width;
@@ -189,7 +190,7 @@ fn menu_content_width() -> f32 {
         Entry::Item {
             label, shortcut, ..
         } => {
-            let mut w = measure(label);
+            let mut w = measure(tr(label));
             if let Some(sc) = shortcut {
                 w += SHORTCUT_GAP + measure(sc);
             }
@@ -298,7 +299,7 @@ fn menu_item(
     let idx = index;
     let label: String = match (&s.ui.menu_source, action) {
         (Some(title), MenuAction::ToggleSource) => title.clone(),
-        _ => label.to_owned(),
+        _ => tr_dynamic(label),
     };
 
     let st_hover = state.clone();

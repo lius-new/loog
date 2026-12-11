@@ -11,6 +11,7 @@ use lgui::core::{
 use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
 use super::tabs::{ellipsize_sans, measure_sans};
+use crate::features::localization::{tr, tr_with};
 use crate::domain::notification_center::Severity;
 use crate::ui::theme;
 
@@ -171,7 +172,7 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
         close,
         &send,
         Command::Dismiss(item.id),
-        "Dismiss notification",
+        tr("Dismiss notification"),
         text(
             close,
             "✕",
@@ -203,9 +204,9 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
                 &send,
                 Command::Step(forward),
                 if forward {
-                    "Next notification"
+                    tr("Next notification")
                 } else {
-                    "Previous notification"
+                    tr("Previous notification")
                 },
                 text(
                     r,
@@ -228,9 +229,9 @@ pub fn line(window: UiRect, bottom: f32, frame: LineFrame, send: Send) -> Elemen
     let has_details = !item.details.is_empty();
     if has_details {
         let (label, command) = if frame.details_open {
-            ("Hide", Command::CloseDetails)
+            (tr("Hide"), Command::CloseDetails)
         } else {
-            ("Details", Command::Details(item.id))
+            (tr("Details"), Command::Details(item.id))
         };
         let w = width(label, 400);
         let r = UiRect::new(right - w, rect.top, right, rect.bottom);
@@ -324,8 +325,11 @@ pub fn bell(window: UiRect, frame: BellFrame, send: Send) -> Element {
     let mut root = panel(rect, VisualStyle::filled(c.sidebar))
         .semantics(
             Semantics::new(SemanticRole::Button)
-                .name("Notifications")
-                .value(format!("{} unread", frame.unread))
+                .name(tr("Notifications"))
+                .value(tr_with(
+                    "{count} unread",
+                    &[("count", &frame.unread.to_string())],
+                ))
                 .action(SemanticAction::Click),
         )
         .key("notification-bell")
@@ -393,7 +397,7 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
                 .offset(0.0, 4.0)
                 .blur(12.0),
         )
-        .semantics(Semantics::new(SemanticRole::Group).name("Notifications"))
+        .semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
         .key("notification-popover")
         .public_id("notification-popover")
         .event_policy(EventPolicy::INTERACTIVE)
@@ -435,7 +439,7 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
     );
     root = root.child(text(
         header,
-        "Notifications",
+        tr("Notifications"),
         theme::sans_semibold(c.text_bright, theme::UI_SIZE),
     ));
     let close = UiRect::new(
@@ -448,7 +452,7 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
         close,
         &send,
         Command::ToggleBell,
-        "Close notifications",
+        tr("Close notifications"),
         text(
             close,
             "✕",
@@ -646,19 +650,19 @@ fn row_view(row: UiRect, item: &Item, expanded: bool, send: &Send) -> Element {
         x += w + GAP;
     }
     if !item.details.is_empty() {
-        let w = width("Copy", 400);
+        let w = width(tr("Copy"), 400);
         view = view.child(link(
             strip(x, w),
-            "Copy",
+            tr("Copy"),
             c.text_soft,
             send,
             Command::Copy(item.id),
         ));
     }
-    let w = width("Dismiss", 400);
+    let w = width(tr("Dismiss"), 400);
     view.child(link(
         strip(inner_right - w, w),
-        "Dismiss",
+        tr("Dismiss"),
         c.text_muted,
         send,
         Command::Dismiss(item.id),

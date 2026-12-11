@@ -3,6 +3,7 @@
 use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::tr_dynamic;
 use crate::ui::chrome::menu_binding::{Binding, Frame};
 use crate::ui::theme;
 
@@ -208,7 +209,7 @@ fn menu_item(
     });
     let label = match (action, &menu.source_title) {
         (Action::ToggleSource, Some(title)) => title.clone(),
-        _ => (*label).to_owned(),
+        _ => tr_dynamic(label),
     };
     item = item.child(text(
         UiRect::new(

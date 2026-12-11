@@ -10,6 +10,8 @@ use lgui::core::{
 };
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, component, panel, text};
 
+use crate::features::localization::{tr, tr_with};
+
 use crate::domain::identity::FileId;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
@@ -77,11 +79,13 @@ impl Count {
     pub fn label(self) -> String {
         match self {
             Count::Nothing => String::new(),
-            Count::Invalid => "Invalid pattern".into(),
-            Count::TooLarge => "Too large".into(),
-            Count::NoResults => "No results".into(),
+            Count::Invalid => tr("Invalid pattern").into(),
+            Count::TooLarge => tr("Too large").into(),
+            Count::NoResults => tr("No results").into(),
             Count::At { current, total } => format!("{current}/{total}"),
-            Count::Total(total) => format!("{total} results"),
+            Count::Total(total) => {
+                tr_with("{count} results", &[("count", &total.to_string())])
+            }
         }
     }
 }
@@ -207,9 +211,9 @@ fn field(
         let cancel = commands.clone();
         let cancel_focus = editor_focus.clone();
         let label = if replacement {
-            "Replace with"
+            tr("Replace with")
         } else {
-            "Find in file"
+            tr("Find in file")
         };
         input::render_access(
             rect,
@@ -218,7 +222,11 @@ fn field(
             InputBinding::new_access(state.clone(), read, write),
             AccessInputOptions {
                 label,
-                placeholder: if replacement { "Replace" } else { "Find" },
+                placeholder: if replacement {
+                    tr("Replace")
+                } else {
+                    tr("Find")
+                },
                 style: InputStyle {
                     text: theme::mono(theme::c().text, theme::UI_SIZE),
                     placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
@@ -247,9 +255,9 @@ fn field(
     })
     .semantics(
         Semantics::new(SemanticRole::TextInput).name(if replacement {
-            "Replace with"
+            tr("Replace with")
         } else {
-            "Find in file"
+            tr("Find in file")
         }),
     )
 }
@@ -311,21 +319,21 @@ pub fn render(
         .child(tool(
             previous,
             "chevron-up",
-            "Previous match",
+            tr("Previous match"),
             (false, has_matches),
             move || c1.dispatch(Command::Step(-1)),
         ))
         .child(tool(
             next,
             "chevron-down",
-            "Next match",
+            tr("Next match"),
             (false, has_matches),
             move || c2.dispatch(Command::Step(1)),
         ))
         .child(tool(
             close,
             "close",
-            "Close find",
+            tr("Close find"),
             (false, true),
             move || {
                 c3.dispatch(Command::Close);
@@ -364,9 +372,21 @@ pub fn render(
     let mut field_right = count_rect.left - 4.0;
     if card.width() >= 300.0 {
         let names = [
-            ("search-case", "Match case (Alt+C)", find.case_sensitive),
-            ("search-word", "Match whole word (Alt+W)", find.whole_word),
-            ("search-regex", "Use regular expression (Alt+R)", find.regex),
+            (
+                "search-case",
+                tr("Match case (Alt+C)"),
+                find.case_sensitive,
+            ),
+            (
+                "search-word",
+                tr("Match whole word (Alt+W)"),
+                find.whole_word,
+            ),
+            (
+                "search-regex",
+                tr("Use regular expression (Alt+R)"),
+                find.regex,
+            ),
         ];
         let commands_for = [
             Command::ToggleCase,
@@ -405,7 +425,7 @@ pub fn render(
         } else {
             "chevron-right"
         },
-        "Toggle replace",
+        tr("Toggle replace"),
         (false, true),
         move || toggle.dispatch(Command::ToggleReplace),
     ));
@@ -442,14 +462,14 @@ pub fn render(
             .child(tool(
                 one,
                 "search-replace",
-                "Replace",
+                tr("Replace"),
                 (false, has_matches),
                 move || replace_one.dispatch(Command::ReplaceOne),
             ))
             .child(tool(
                 all,
                 "search-replace-all",
-                "Replace all",
+                tr("Replace all"),
                 (false, has_matches),
                 move || replace_all.dispatch(Command::ReplaceAll),
             ))
