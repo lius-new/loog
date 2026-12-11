@@ -1,0 +1,44 @@
+package loog:recent@0.1.0;
+
+/// Entries an extension adds to Loog's recent list: the places and projects the welcome
+/// screen and the project menu offer for reopening.
+///
+/// An entry is a key the extension chooses plus words to show. Loog stores and draws it,
+/// including while the extension is not running, and never interprets what it points to.
+/// When the person chooses the entry Loog starts the extension and delivers `activated`
+/// with the key; what opening means is the extension's own business. The extension cannot
+/// name itself: Loog labels each entry with the extension's own name. The manifest must
+/// declare the `recent` capability, and a `recent-entry` activation so that choosing an
+/// entry can start it.
+interface entries {
+    record entry {
+        /// One line, 1 to 120 bytes.
+        label: string,
+        /// A second line, at most 200 bytes.
+        detail: option<string>,
+        /// A registered icon name or `svg-path:<w>x<h>:<path data>`, at most 256 bytes.
+        icon: option<string>,
+    }
+
+    variant event {
+        /// The person chose the entry under this key. The key may be one the extension
+        /// no longer knows; it should check it and `forget` it if so.
+        activated(string),
+        /// The person removed the entry under this key from the list. The entry is already
+        /// gone; the extension may drop what it kept for it.
+        removed(string),
+    }
+
+    /// Add the entry under `key` or replace the one already there, and move it to the
+    /// front of the list. Keys are the extension's own, 1 to 128 bytes. Loog keeps at most
+    /// 8 entries per extension; adding one more drops the least recently used. More than
+    /// 4 calls in a second are refused with an error, and so is any call while a save
+    /// participant runs.
+    remember: func(key: string, entry: entry) -> result<_, string>;
+
+    /// Remove the entry under `key`, for example because what it points to is gone.
+    forget: func(key: string) -> result<_, string>;
+
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}

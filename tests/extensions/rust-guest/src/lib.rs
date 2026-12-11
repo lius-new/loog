@@ -552,6 +552,19 @@ fn run(
             let result = loog::notify::notifications::raise("sync", &notification);
             host::log(0, &format!("raised {result:?}"));
         }
+        "example.tools.recent" => {
+            let entry = loog::recent::entries::Entry {
+                label: "Box".into(),
+                detail: Some("a remote place".into()),
+                icon: None,
+            };
+            let result = loog::recent::entries::remember("box-1", &entry);
+            host::log(0, &format!("remembered {result:?}"));
+        }
+        "example.tools.unrecent" => {
+            let result = loog::recent::entries::forget("box-1");
+            host::log(0, &format!("forgot {result:?}"));
+        }
         "example.tools.unnotify" => {
             let result = loog::notify::notifications::withdraw("sync");
             host::log(0, &format!("withdrew {result:?}"));
@@ -567,6 +580,16 @@ fn run(
 
 impl Guest for Extension {
     fn dispatch(batch: Vec<Inbound>) -> Result<RoundStatus, HostError> {
+        for event in loog::recent::entries::poll() {
+            match event {
+                loog::recent::entries::Event::Activated(key) => {
+                    host::log(0, &format!("recent activated {key}"))
+                }
+                loog::recent::entries::Event::Removed(key) => {
+                    host::log(0, &format!("recent removed {key}"))
+                }
+            }
+        }
         for event in loog::notify::notifications::poll() {
             match event {
                 loog::notify::notifications::Event::ActionRun(run) => {

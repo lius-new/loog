@@ -711,4 +711,5 @@ world extension-workspace {
     import loog:palette/retained@0.1.0;
     import loog:deeplink/links@0.1.0;
     import loog:notify/notifications@0.1.0;
+    import loog:recent/entries@0.1.0;
 }

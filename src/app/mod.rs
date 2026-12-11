@@ -38,6 +38,8 @@ pub(crate) mod perf_stack;
 #[cfg(test)]
 mod phase0_baseline;
 mod presentation;
+pub(crate) mod recent;
+pub(crate) mod recent_extensions;
 mod resource_bytes;
 pub(crate) mod resource_edit;
 mod resource_link;

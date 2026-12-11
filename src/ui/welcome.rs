@@ -12,7 +12,7 @@ use lgui::core::{
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::{tr, tr_with};
-use crate::ui::chrome::{HomeBinding, HomeCommand, HomeShortcuts};
+use crate::ui::chrome::{HomeBinding, HomeCommand, HomeShortcuts, RecentRow};
 use crate::ui::tabs::measure;
 use crate::ui::theme;
 
@@ -153,7 +153,7 @@ pub fn render(
 
     // ---- Layout: one centered column, brand first -----------------------------------------
     let start_h = SECTION_TITLE_H + list_height(ACTIONS.len(), START_ROW_H);
-    let recents_wanted = snapshot.paths.len().min(MAX_VISIBLE_RECENTS);
+    let recents_wanted = snapshot.recents.len().min(MAX_VISIBLE_RECENTS);
     let recents_h = if recents_wanted == 0 {
         0.0
     } else {
@@ -321,7 +321,7 @@ fn recent_section(
         hover_of,
         state,
     } = *home;
-    if !snapshot.paths.is_empty() {
+    if !snapshot.recents.is_empty() {
         let section_top = row_top - ROW_GAP + GROUP_GAP;
         welcome = welcome.child(section_title(
             UiRect::new(left, section_top, right, section_top + SECTION_TITLE_H),
@@ -332,11 +332,11 @@ fn recent_section(
         let visible = (((available + ROW_GAP) / (RECENT_ROW_H + ROW_GAP)).floor() as usize)
             .clamp(1, MAX_VISIBLE_RECENTS);
         let mut row_top = list_top;
-        for (recent_index, path) in snapshot.paths.iter().take(visible).enumerate() {
+        for (recent_index, entry) in snapshot.recents.iter().take(visible).enumerate() {
             let row = UiRect::new(left, row_top, right, row_top + RECENT_ROW_H);
             welcome = welcome.child(recent_row(
                 row,
-                path,
+                entry,
                 hover_of(ACTIONS.len() + recent_index),
                 state.clone(),
             ));
@@ -516,12 +516,9 @@ fn tile_color(name: &str) -> Color {
     colors[sum % colors.len()]
 }
 
-fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBinding) -> Element {
+fn recent_row(rect: UiRect, entry: &RecentRow, hover: Hover, state: HomeBinding) -> Element {
     let colors = theme::c();
-    let name = path
-        .file_name()
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let name = entry.label.clone();
     let name_label = name.clone();
     let initial: String = name
         .chars()
@@ -529,76 +526,117 @@ fn recent_row(rect: UiRect, path: &std::path::Path, hover: Hover, state: HomeBin
         .map(|first| first.to_uppercase().collect())
         .unwrap_or_default();
     let tint = tile_color(&name);
+    let unavailable = entry.unavailable.is_some();
 
     let (tile, forget_rect) = row_rects(rect);
     let text_left = tile.right + 12.0;
     let text_right = forget_rect.left - 6.0;
-    let path_label = shorten_path(
-        &super::display_path(path),
-        (text_right - text_left).max(0.0),
-        |value| measure(value, theme::SMALL, 400),
-    );
+    let detail_label = entry.detail.as_ref().map(|detail| {
+        shorten_path(detail, (text_right - text_left).max(0.0), |value| {
+            measure(value, theme::SMALL, 400)
+        })
+    });
 
     let hover_state = state.clone();
     let forget_state = state.clone();
     let click_state = state;
     let hover_index = hover.index;
-    let workspace_path = path.to_path_buf();
-    let forget_path = workspace_path.clone();
+    let open_id = entry.id.clone();
+    let forget_id = entry.id.clone();
     let forget_key = format!("welcome.recent.{}.forget", hover.index);
 
-    // The forget button shows only while its row is hovered.
-    let forget_icon = forget_icon(&hover, forget_rect, &forget_key);
+    // The forget button shows only while its row is hovered. A row that cannot be opened
+    // takes no hover, so its button is always shown.
+    let forget_icon = if unavailable {
+        forget_icon_shown(forget_rect, &forget_key)
+    } else {
+        forget_icon(&hover, forget_rect, &forget_key)
+    };
 
     let mut tile_letter = theme::mono_bold(tint, theme::UI_SIZE + 1.0);
     tile_letter.align = TextAlign::Center;
-    hover_fill(rect, ROW_RADIUS, &hover)
+    let tile_mark: Element = match entry.icon.as_deref().filter(|icon| *icon != "folder") {
+        Some(icon) => precompiled(
+            UiElement::icon(
+                UiId::owned(format!("welcome.recent.{hover_index}.icon")),
+                theme::icon_rect(tile),
+                icon.to_owned(),
+            )
+            .icon_style(IconStyle::new(tint)),
+        )
+        .into(),
+        None => text(tile, initial, tile_letter).into(),
+    };
+    let (name_idle, name_hot) = if unavailable {
+        (colors.text_dim, colors.text_dim)
+    } else {
+        (colors.text_soft, colors.text_bright)
+    };
+    let mut row = if unavailable {
+        panel(rect, VisualStyle::default().radius(ROW_RADIUS))
+    } else {
+        hover_fill(rect, ROW_RADIUS, &hover)
+    };
+    let mut semantics = Semantics::new(SemanticRole::Button).name(name.clone());
+    if let Some(reason) = &entry.unavailable {
+        semantics = semantics.description(reason.clone());
+    } else if let Some(detail) = &entry.detail {
+        semantics = semantics.description(detail.clone());
+    }
+    row = row
         .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_pointer_move(move |cx, _pointer| {
-            cx.stop_propagation();
-            hover_state.run(HomeCommand::Hover(Some(hover_index)));
-        })
-        .on_click(move || {
-            click_state.run(HomeCommand::OpenRecent(workspace_path.clone()));
-        })
+        .semantics(semantics);
+    if !unavailable {
+        row = row
+            .cursor(CursorIcon::Pointer)
+            .on_pointer_move(move |cx, _pointer| {
+                cx.stop_propagation();
+                hover_state.run(HomeCommand::Hover(Some(hover_index)));
+            })
+            .on_click(move || {
+                click_state.run(HomeCommand::OpenRecent(open_id.clone()));
+            });
+    }
+    row = row
         .child(
             panel(
                 tile,
                 VisualStyle::filled(crate::ui::palette::mix(colors.bg, tint, 0.18)).radius(8.0),
             )
-            .child(text(tile, initial, tile_letter)),
+            .child(tile_mark),
         )
         .child(hover_text(
             UiRect::new(text_left, rect.top + 6.0, text_right, rect.top + 24.0),
             name,
             |color| theme::sans(color, theme::UI_SIZE + 1.0),
-            colors.text_soft,
-            colors.text_bright,
+            name_idle,
+            name_hot,
             &hover,
-        ))
-        .child(text(
+        ));
+    if let Some(label) = entry.unavailable.clone().or(detail_label) {
+        row = row.child(text(
             UiRect::new(text_left, rect.top + 24.0, text_right, rect.bottom - 4.0),
-            path_label,
+            label,
             theme::mono(colors.text_dim, theme::SMALL),
-        ))
-        .child(
-            panel(forget_rect, VisualStyle::default().radius(4.0))
-                .key(forget_key)
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
-                    "Remove {name} from recent folders",
-                    &[("name", &name_label)],
-                )))
-                // The press must not reach the row, which would open the folder.
-                .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())
-                .on_click(move |cx: &mut UiEventContext| {
-                    forget_state.run(HomeCommand::ForgetRecent(forget_path.clone()));
-                    cx.stop_propagation();
-                })
-                .child(forget_icon),
-        )
+        ));
+    }
+    row.child(
+        panel(forget_rect, VisualStyle::default().radius(4.0))
+            .key(forget_key)
+            .event_policy(EventPolicy::INTERACTIVE)
+            .cursor(CursorIcon::Pointer)
+            .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+                "Remove {name} from the recent list",
+                &[("name", &name_label)],
+            )))
+            // The press must not reach the row, which would open the entry.
+            .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())
+            .on_click(move |cx: &mut UiEventContext| {
+                forget_state.run(HomeCommand::ForgetRecent(forget_id.clone()));
+                cx.stop_propagation();
+            })
+            .child(forget_icon),
+    )
 }
 
 /// The folder's tile at the left and the forget button at the right.
@@ -643,6 +681,24 @@ fn forget_icon(hover: &Hover, forget_rect: UiRect, forget_key: &str) -> Element 
     )
 }
 
+/// The forget button of a row that takes no hover: always drawn.
+fn forget_icon_shown(forget_rect: UiRect, forget_key: &str) -> Element {
+    precompiled(
+        UiElement::icon(
+            UiId::owned(format!("{forget_key}.icon")),
+            UiRect::new(
+                (forget_rect.left + forget_rect.right - FORGET_ICON) / 2.0,
+                (forget_rect.top + forget_rect.bottom - FORGET_ICON) / 2.0,
+                (forget_rect.left + forget_rect.right + FORGET_ICON) / 2.0,
+                (forget_rect.top + forget_rect.bottom + FORGET_ICON) / 2.0,
+            ),
+            "close",
+        )
+        .icon_style(IconStyle::new(theme::c().text_muted)),
+    )
+    .into()
+}
+
 /// `path` cut to `max_width`: the front gives way first, so the last two parts, which name the
 /// folder, stay readable. A path with fewer parts is cut at its end.
 fn shorten_path(path: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> String {
@@ -684,6 +740,7 @@ fn shorten_path(path: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::recent::{Owner, RecentId};
     use crate::ui::chrome::HomeFrame;
     use lgui::application::{AppView, ApplicationContext};
     use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
@@ -693,8 +750,8 @@ mod tests {
 
     fn heard_name(command: HomeCommand) -> String {
         match command {
-            HomeCommand::OpenRecent(path) => format!("open {}", path.display()),
-            HomeCommand::ForgetRecent(path) => format!("forget {}", path.display()),
+            HomeCommand::OpenRecent(id) => format!("open {}", id.key),
+            HomeCommand::ForgetRecent(id) => format!("forget {}", id.key),
             HomeCommand::OpenFolder => "folder".to_owned(),
             HomeCommand::OpenFile => "file".to_owned(),
             HomeCommand::CloneRepository => "clone".to_owned(),
@@ -704,18 +761,33 @@ mod tests {
         }
     }
 
-    /// Render the page with `paths`, click the button whose name satisfies `target`, and return
-    /// the commands the page ran.
-    fn click_named(paths: Vec<PathBuf>, target: impl Fn(&str) -> bool) -> Vec<String> {
+    fn folder_row(path: &std::path::Path) -> RecentRow {
+        RecentRow {
+            id: RecentId::new(Owner::Application, path.to_string_lossy().into_owned()),
+            label: path
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            detail: Some(path.to_string_lossy().into_owned()),
+            icon: Some("folder".to_owned()),
+            source: None,
+            unavailable: None,
+            current: false,
+        }
+    }
+
+    /// Render the page with `recents`, click the button whose name satisfies `target`, and
+    /// return the commands the page ran.
+    fn click_named(recents: Vec<RecentRow>, target: impl Fn(&str) -> bool) -> Vec<String> {
         let heard = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = heard.clone();
         let viewport = UiRect::new(0.0, 0.0, 900.0, 700.0);
         let view: AppView = Arc::new(move |cx| {
             let log = log.clone();
-            let paths = paths.clone();
+            let recents = recents.clone();
             let binding = HomeBinding::new(
                 move || HomeFrame {
-                    paths: paths.clone(),
+                    paths: Vec::new(),
+                    recents: recents.clone(),
                     hover: None,
                     shortcuts: HomeShortcuts {
                         command_palette: Some("Ctrl+Shift+P".to_owned()),
@@ -776,7 +848,9 @@ mod tests {
     #[test]
     fn the_button_on_a_recent_row_forgets_the_folder_without_opening_it() {
         let folder = PathBuf::from("projects").join("loog");
-        let heard = click_named(vec![folder.clone()], |name| name.starts_with("Remove loog"));
+        let heard = click_named(vec![folder_row(&folder)], |name| {
+            name.starts_with("Remove loog")
+        });
         assert!(
             heard.contains(&format!("forget {}", folder.display())),
             "{heard:?}"
@@ -785,6 +859,30 @@ mod tests {
             !heard.iter().any(|entry| entry.starts_with("open")),
             "the press reached the row: {heard:?}"
         );
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_opened_takes_no_press_but_can_be_removed() {
+        let mut row = folder_row(&PathBuf::from("remote").join("box"));
+        row.id = RecentId::new(Owner::Extension("ext".into()), "box-1");
+        row.unavailable = Some("Extension disabled".to_owned());
+
+        let heard = click_named(vec![row.clone()], |name| name == "box");
+        assert!(
+            !heard.iter().any(|entry| entry.starts_with("open")),
+            "a disabled row ran its entry: {heard:?}"
+        );
+        let heard = click_named(vec![row], |name| name.starts_with("Remove box"));
+        assert!(heard.contains(&"forget box-1".to_owned()), "{heard:?}");
+    }
+
+    #[test]
+    fn an_extension_row_with_its_own_icon_opens_by_identity() {
+        let mut row = folder_row(&PathBuf::from("remote").join("box"));
+        row.id = RecentId::new(Owner::Extension("ext".into()), "box-1");
+        row.icon = Some("svg-path:8x8:M0 0L8 8".to_owned());
+        let heard = click_named(vec![row], |name| name == "box");
+        assert!(heard.iter().any(|entry| entry == "open box-1"), "{heard:?}");
     }
 
     #[test]

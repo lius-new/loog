@@ -130,6 +130,9 @@ pub enum Activation {
     /// The user chose a command-palette row the extension asked the application to keep
     /// (`loog:palette/retained`) while it was not running.
     PaletteEntry,
+    /// The user chose an entry of the recent list the extension registered
+    /// (`loog:recent/entries`) while it was not running.
+    RecentEntry,
     /// A `loog://ext/<id>/<route>` link reached this route, after the user confirmed it.
     Deeplink {
         route: String,
@@ -461,6 +464,7 @@ pub const CAPABILITIES: &[&str] = &[
     "process.execute-tool",
     "deeplink",
     "notify",
+    "recent",
 ];
 
 pub const EVENTS: &[&str] = &[
@@ -973,7 +977,7 @@ impl Manifest {
                         return Err(ManifestError::UnknownEvent(name.clone()));
                     }
                 }
-                Activation::PaletteEntry => {}
+                Activation::PaletteEntry | Activation::RecentEntry => {}
                 Activation::Deeplink { route } => {
                     if !self
                         .contributes

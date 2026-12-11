@@ -221,6 +221,35 @@ impl ExtensionService {
                     requests,
                 }]
             }
+            Event::Recent {
+                id,
+                generation,
+                requests,
+            } => {
+                let Some(package) = self
+                    .packages
+                    .get(&id)
+                    .filter(|package| package.lifecycle.accepts(generation))
+                else {
+                    return Ok(vec![]);
+                };
+                if !package
+                    .manifest
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap == "recent")
+                {
+                    return Ok(vec![Effect::Error(format!(
+                        "{id}: adding to the recent list needs the recent capability"
+                    ))]);
+                }
+                let version = package.manifest.version.clone();
+                vec![Effect::Recent {
+                    id,
+                    version,
+                    requests,
+                }]
+            }
             Event::LinkCompleted {
                 id,
                 generation,
@@ -474,6 +503,7 @@ impl ExtensionService {
                     effects.extend(self.workspace_restore_job(id, generation, bookmark));
                 }
                 effects.extend(self.palette_entries_after_start(id, generation));
+                effects.extend(self.recent_after_start(id, generation));
                 effects.extend(self.links_after_start(id, generation));
                 // Provider requests that waited for the start keep the deadline they
                 // were given; one that already ran out is answered as too late.

@@ -410,6 +410,41 @@ impl ExtensionHost {
         self.inner.service.lock().unwrap().retained_rows()
     }
 
+    /// What the recent list needs to know about the extension that owns an entry.
+    pub(crate) fn recent_status(&self, owner: &str, version: Option<&str>) -> super::RecentStatus {
+        self.inner
+            .service
+            .lock()
+            .unwrap()
+            .recent_status(owner, version)
+    }
+
+    /// An entry of the recent list was chosen: start its extension and hand it the key.
+    pub(crate) fn activate_recent(&self, context: &AppContext, owner: &str, key: &str) {
+        context.update(|app| {
+            let effects = self
+                .inner
+                .service
+                .lock()
+                .unwrap()
+                .activate_recent(owner, key);
+            self.inner.apply(app, effects);
+        });
+    }
+
+    /// The person removed an entry the extension had put in the recent list.
+    pub(crate) fn recent_removed(&self, context: &AppContext, owner: &str, key: &str) {
+        context.update(|app| {
+            let effects = self
+                .inner
+                .service
+                .lock()
+                .unwrap()
+                .recent_removed(owner, key);
+            self.inner.apply(app, effects);
+        });
+    }
+
     /// A kept palette row was chosen: start its extension and hand it the row's id.
     pub(crate) fn choose_retained_entry(&self, context: &AppContext, owner: &str, entry: &str) {
         context.update(|app| {

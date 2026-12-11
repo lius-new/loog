@@ -52,9 +52,24 @@ impl Inner {
                 if app.explorer.resources.session != self.session {
                     return None;
                 }
+                // A root that was not shown yet: the person is looking at it, so the file tree
+                // is shown and the root opened, as when a folder of this computer is opened.
+                let fresh: Vec<_> = roots
+                    .iter()
+                    .filter(|root| app.explorer.resources.root(root.scope).is_none())
+                    .filter_map(|root| match &root.resource {
+                        loog_workspace_api::ResourceRef::Provided { path, .. } => {
+                            Some((root.scope, path.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
                 let added = roots
                     .iter()
                     .any(|root| app.explorer.resources.root(root.scope).is_none());
+                if added {
+                    app.drawer.visible = true;
+                }
                 app.explorer.resources.sync(roots);
                 let scopes: Vec<_> = app
                     .explorer
@@ -69,6 +84,9 @@ impl Inner {
                     self.application.post(move || {
                         crate::app::resources::reconnect_active(&context);
                         crate::app::resource_watch::start(&context);
+                        for (scope, path) in fresh {
+                            crate::app::resources::directory(&context, scope, path, false);
+                        }
                     });
                 }
             }
@@ -642,6 +660,11 @@ impl Inner {
                 requests,
             } => self.show_notifications(app, &id, generation, &name, requests),
             Effect::ClearNotifications { id } => app.withdraw_owner(&id),
+            Effect::Recent {
+                id,
+                version,
+                requests,
+            } => crate::app::recent_extensions::apply(app, &id, &version, requests),
             Effect::Toast(message) => app.show_toast(message),
             Effect::Error(message) => app.show_error(message),
             other => return Some(other),

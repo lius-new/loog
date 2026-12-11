@@ -94,7 +94,7 @@ export function allowed(file, dependency) {
   if(root==='loog_workspace_api'&&['app','domain','features','ui','infrastructure'].includes(own))return true;
   if(root==='loog_text_core'&&['app','domain','features','infrastructure'].includes(own))return true;
   if(own==='app'||file==='src/main.rs')return true;
-  if(own==='domain')return root==='domain'||(['src/domain/encoding.rs','src/domain/workspace_session.rs','src/domain/window_geometry.rs','src/domain/language/descriptor.rs'].includes(file)&&['serde','serde_json'].includes(root));
+  if(own==='domain')return root==='domain'||(['src/domain/encoding.rs','src/domain/workspace_session.rs','src/domain/window_geometry.rs','src/domain/language/descriptor.rs','src/domain/recent.rs'].includes(file)&&['serde','serde_json'].includes(root));
   if(file==='src/features/markdown.rs'||file.startsWith('src/features/markdown/'))return ['features','domain','unicode_segmentation'].includes(root)||(file==='src/features/markdown/parser.rs'&&root==='pulldown_cmark');
   if(file.startsWith('src/features/keymap/'))return ['features','domain','serde_json','input','Movement'].includes(root);
   if(file.startsWith('src/infrastructure/lsp/'))return false;

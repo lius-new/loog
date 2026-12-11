@@ -15,6 +15,8 @@ pub enum Trigger {
     Event(String),
     /// A palette row the extension asked the application to keep was chosen.
     PaletteEntry,
+    /// An entry of the recent list the extension registered was chosen.
+    RecentEntry,
     /// A confirmed `loog://ext/<id>/<route>` link names this route.
     Deeplink(String),
 }
@@ -32,6 +34,7 @@ pub fn matches(manifest: &Manifest, trigger: &Trigger) -> bool {
                 }
                 (Activation::Event { name }, Trigger::Event(fired)) => name == fired,
                 (Activation::PaletteEntry, Trigger::PaletteEntry) => true,
+                (Activation::RecentEntry, Trigger::RecentEntry) => true,
                 (Activation::Deeplink { route }, Trigger::Deeplink(requested)) => {
                     route == requested
                 }
@@ -167,6 +170,25 @@ mod tests {
         let resource_only =
             Manifest::parse(r#"{ "schema": 1, "id": "acme.night", "version": "1.0.0" }"#).unwrap();
         assert!(!matches(&resource_only, &Trigger::PaletteEntry));
+    }
+
+    #[test]
+    fn a_recent_entry_wakes_only_an_extension_that_declared_it() {
+        let declared = Manifest::parse(
+            r#"{
+                "schema": 1, "id": "example.places", "version": "0.1.0",
+                "api": "loog:extension@0.1.0", "component": "x.wasm",
+                "capabilities": ["recent"],
+                "activation": [{ "kind": "recent-entry" }]
+            }"#,
+        )
+        .unwrap();
+        assert!(matches(&declared, &Trigger::RecentEntry));
+        assert!(!matches(&declared, &Trigger::PaletteEntry));
+        assert!(
+            !matches(&manifest(), &Trigger::RecentEntry),
+            "a palette-entry activation does not stand for a recent entry"
+        );
     }
 
     #[test]

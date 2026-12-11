@@ -151,6 +151,14 @@ pub enum Job {
         key: String,
         action: Option<String>,
     },
+    /// What the person did with an entry the extension put in the recent list: chose it, or
+    /// (with `removed`) took it off the list.
+    Recent {
+        id: String,
+        generation: u64,
+        key: String,
+        removed: bool,
+    },
     /// A link the user confirmed for this extension.
     Link {
         id: String,
@@ -295,6 +303,12 @@ pub enum Event {
         id: String,
         generation: u64,
         requests: Vec<loog_extension_host::NotificationRequest>,
+    },
+    /// What the extension asked to add to or take off the recent list in a round.
+    Recent {
+        id: String,
+        generation: u64,
+        requests: Vec<loog_extension_host::RecentRequest>,
     },
     /// How links the extension answered ended; `failure` is the line to show the user.
     LinkCompleted {
@@ -668,6 +682,25 @@ impl Worker {
                 });
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
+                if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Recent {
+                id,
+                generation,
+                key,
+                removed,
+            } => {
+                let result = self.slot(&id, generation).map(|slot| {
+                    if removed {
+                        slot.instance.deliver_recent_removed(key)
+                    } else {
+                        slot.instance.deliver_recent_activated(key)
+                    }
+                });
+                // A refused delivery (a full queue) is the person's click arriving late;
+                // the extension is not at fault.
                 if let Some(Ok(())) = result {
                     self.deliver(&id, generation, Vec::new());
                 }
@@ -1304,7 +1337,8 @@ fn round_events(
     let workspace_pending = slot.instance.has_workspace_events()
         || slot.instance.has_palette_events()
         || slot.instance.has_link_events()
-        || slot.instance.has_notification_events();
+        || slot.instance.has_notification_events()
+        || slot.instance.has_recent_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);
@@ -1316,6 +1350,7 @@ fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec
     let workspace_submissions = slot.instance.take_workspace_submissions();
     let link_completions = slot.instance.take_link_completions();
     let notifications = slot.instance.take_notification_requests();
+    let recents = slot.instance.take_recent_requests();
     let palette_commands = slot.instance.take_palette_commands();
     let controls = slot.instance.take_process_controls();
     let watches = slot.instance.take_watch_controls();
@@ -1326,6 +1361,13 @@ fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec
             id: id.to_owned(),
             generation,
             requests: notifications,
+        });
+    }
+    if !recents.is_empty() {
+        events.push(Event::Recent {
+            id: id.to_owned(),
+            generation,
+            requests: recents,
         });
     }
     if !link_completions.is_empty() {

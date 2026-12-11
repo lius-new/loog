@@ -727,17 +727,6 @@ pub fn finish_create(state: &AppContext) {
     });
 }
 
-/// Take a folder off the recent list, as the person asked. It only forgets the
-/// entry: the folder on disk and an open workspace are untouched. A folder that is
-/// open now stays in the list, because it is shown as the current project.
-pub(crate) fn forget_recent_folder(app: &mut AppState, path: &Path) {
-    if app.explorer.model.is_root(path) {
-        return;
-    }
-    app.explorer.model.forget_recent(path);
-    persist_workspace(app);
-}
-
 /// Reopen a folder selected from the welcome screen's recent-workspace list.
 pub fn open_recent_folder(state: &AppContext, path: PathBuf) -> bool {
     if !path.is_dir() {
@@ -896,7 +885,7 @@ fn normalized_folder(path: PathBuf) -> PathBuf {
     roots::normalized(&ExplorerFilesystem, path)
 }
 
-fn persist_workspace(app: &mut AppState) {
+pub(crate) fn persist_workspace(app: &mut AppState) {
     if let Err(error) =
         workspace_persistence::save(app.explorer.model.roots(), app.explorer.model.recents())
     {

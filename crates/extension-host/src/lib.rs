@@ -47,6 +47,9 @@ pub use deeplink::{
     Completion as LinkCompletion, Formatter as LinkFormatter, within_limits as link_within_limits,
 };
 pub use notify::Request as NotificationRequest;
+mod recent;
+pub use bindings::loog::recent::entries::{Entry as RecentEntryWords, Event as RecentEvent};
+pub use recent::Request as RecentRequest;
 mod palette;
 pub use bindings::loog::palette::picker::{
     Accepted as PaletteAccepted, Activity as PaletteActivity, Choice as PaletteChoice,

@@ -1,9 +1,33 @@
 //! Narrow chrome value frames and semantic command ports.
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use crate::domain::recent::RecentId;
+
+/// One row of the recent list as the welcome page and the project menu draw it. The rows
+/// say what to show and name the entry; they do not say what the entry points to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentRow {
+    pub id: RecentId,
+    pub label: String,
+    /// The second line.
+    pub detail: Option<String>,
+    /// A registered icon name or `svg-path:` string; none draws the label's first letter.
+    pub icon: Option<String>,
+    /// The name of the extension that registered the entry; none for the application's own.
+    pub source: Option<String>,
+    /// Why the row cannot be opened. The row is drawn disabled and takes no press.
+    pub unavailable: Option<String>,
+    /// The open project: marked as current, and not removable.
+    pub current: bool,
+}
+
 #[derive(Clone)]
 pub struct HomeFrame {
+    /// The open folders, for the workspace home.
     pub paths: Vec<PathBuf>,
+    /// The recent list, for the welcome page.
+    pub recents: Vec<RecentRow>,
     pub hover: Option<usize>,
     /// Shortcut labels the welcome page shows beside its actions.
     pub shortcuts: HomeShortcuts,
@@ -23,9 +47,9 @@ pub enum HomeCommand {
     CloneRepository,
     OpenCommandPalette,
     OpenSettings,
-    OpenRecent(PathBuf),
-    /// Take a folder off the recent list; the folder itself is not touched.
-    ForgetRecent(PathBuf),
+    OpenRecent(RecentId),
+    /// Take an entry off the recent list; what it points to is not touched.
+    ForgetRecent(RecentId),
     ToggleTerminal,
     OpenSourceControl,
 }

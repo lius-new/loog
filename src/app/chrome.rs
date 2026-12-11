@@ -146,7 +146,12 @@ pub fn home_binding(
                 paths: if workspace {
                     app.explorer.model.roots().to_vec()
                 } else {
-                    app.explorer.model.recents().to_vec()
+                    Vec::new()
+                },
+                recents: if workspace {
+                    Vec::new()
+                } else {
+                    crate::app::recent::rows(&reader)
                 },
                 hover: if workspace {
                     app.chrome.workspace_home_hover
@@ -202,14 +207,12 @@ pub fn home_binding(
                 writer.update(|app| app.apply(Action::OpenSettings));
                 true
             }
-            HomeCommand::OpenRecent(path) => {
-                crate::app::explorer::open_recent_folder(&writer, path);
+            HomeCommand::OpenRecent(id) => {
+                crate::app::recent::open(&writer, id);
                 true
             }
-            HomeCommand::ForgetRecent(path) => {
-                writer.update(move |app| {
-                    crate::app::explorer::forget_recent_folder(app, &path);
-                });
+            HomeCommand::ForgetRecent(id) => {
+                crate::app::recent::forget(&writer, id);
                 true
             }
             HomeCommand::ToggleTerminal => {
@@ -235,7 +238,7 @@ pub fn welcome(rect: UiRect, state: AppContext, id: UiId, editor: UiFocusHandle)
     // over a row re-renders only this page instead of the whole application.
     let (recents, shortcuts) = {
         let app = state.get();
-        (app.explorer.model.recents().to_vec(), home_shortcuts(&app))
+        (crate::app::recent::rows(&state), home_shortcuts(&app))
     };
     lgui::prelude::component(
         (rect, id, recents, shortcuts),
@@ -252,7 +255,8 @@ pub fn welcome(rect: UiRect, state: AppContext, id: UiId, editor: UiFocusHandle)
             );
             let binding = HomeBinding::new(
                 move || HomeFrame {
-                    paths: recents.clone(),
+                    paths: Vec::new(),
+                    recents: recents.clone(),
                     hover: reader.get(),
                     shortcuts: shortcuts.clone(),
                 },

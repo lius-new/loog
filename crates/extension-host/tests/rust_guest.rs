@@ -901,6 +901,46 @@ fn a_notification_crosses_the_interface_and_what_the_person_did_comes_back() {
 }
 
 #[test]
+fn a_recent_entry_crosses_the_interface_and_what_the_person_did_comes_back() {
+    use loog_extension_host::RecentRequest;
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance
+        .dispatch(&[
+            command("example.tools.recent", None, vec![]),
+            command("example.tools.unrecent", None, vec![]),
+        ])
+        .unwrap();
+    let requests = instance.take_recent_requests();
+    assert!(matches!(&requests[..], [
+        RecentRequest::Remember { key, entry },
+        RecentRequest::Forget { key: forgotten },
+    ] if key == "box-1" && entry.label == "Box" && forgotten == "box-1"));
+
+    // The person chose an entry the extension has not seen since it started, then removed it.
+    instance.deliver_recent_activated("box-1".into()).unwrap();
+    assert!(instance.has_recent_events());
+    instance.dispatch(&[]).unwrap();
+    assert!(!instance.has_recent_events());
+    instance.deliver_recent_removed("box-1".into()).unwrap();
+    instance.dispatch(&[]).unwrap();
+    let logs: Vec<String> = instance
+        .state()
+        .logs
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert!(
+        logs.contains(&"recent activated box-1".to_owned()),
+        "{logs:?}"
+    );
+    assert!(
+        logs.contains(&"recent removed box-1".to_owned()),
+        "{logs:?}"
+    );
+}
+
+#[test]
 fn a_guest_withdraws_its_notification_by_key() {
     use loog_extension_host::NotificationRequest;
     let (runtime, component) = runtime();

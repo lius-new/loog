@@ -126,6 +126,28 @@ impl bindings::loog::notify::notifications::Host for HostState {
     }
 }
 
+impl bindings::loog::recent::entries::Host for HostState {
+    fn remember(
+        &mut self,
+        key: String,
+        entry: bindings::loog::recent::entries::Entry,
+    ) -> Result<(), String> {
+        self.unrestricted("changing the recent list")
+            .map_err(|error| error.message)?;
+        self.recents.remember(key, entry, std::time::Instant::now())
+    }
+
+    fn forget(&mut self, key: String) -> Result<(), String> {
+        self.unrestricted("changing the recent list")
+            .map_err(|error| error.message)?;
+        self.recents.forget(key, std::time::Instant::now())
+    }
+
+    fn poll(&mut self) -> Vec<bindings::loog::recent::entries::Event> {
+        self.recents.poll()
+    }
+}
+
 impl bindings::loog::service::findings::Host for HostState {
     fn publish(
         &mut self,

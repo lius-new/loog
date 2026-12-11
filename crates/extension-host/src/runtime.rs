@@ -29,6 +29,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:palette/retained@0.1.0",
     "loog:deeplink/links@0.1.0",
     "loog:notify/notifications@0.1.0",
+    "loog:recent/entries@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -302,6 +303,21 @@ impl Instance {
     }
     pub fn has_notification_events(&self) -> bool {
         self.store.data().notifications.has_events()
+    }
+    /// What the extension asked to add to or remove from the recent list, in order.
+    pub fn take_recent_requests(&mut self) -> Vec<RecentRequest> {
+        self.store.data_mut().recents.take_requests()
+    }
+    /// The person chose the recent entry under `key`.
+    pub fn deliver_recent_activated(&mut self, key: String) -> Result<(), String> {
+        self.store.data_mut().recents.deliver_activated(key)
+    }
+    /// The person removed the recent entry under `key`.
+    pub fn deliver_recent_removed(&mut self, key: String) -> Result<(), String> {
+        self.store.data_mut().recents.deliver_removed(key)
+    }
+    pub fn has_recent_events(&self) -> bool {
+        self.store.data().recents.has_events()
     }
     /// Remove due timers before dispatch so callbacks may schedule replacements.
     pub fn poll_timers(&mut self) -> (Vec<Inbound>, Option<Duration>) {

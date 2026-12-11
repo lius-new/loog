@@ -6,7 +6,24 @@ use std::sync::Arc;
 use super::edit::{validate_create_path, validate_rename_path};
 use super::model::{ExplorerModel, Reveal};
 use super::ports::DirectoryPort;
-use super::roots::{self, MAX_RECENT_FOLDERS};
+use super::roots;
+use crate::domain::recent::{MAX_ENTRIES, Owner, RecentEntry, RecentId, RecentList};
+
+fn recent_paths(recents: &RecentList) -> Vec<PathBuf> {
+    recents
+        .entries()
+        .iter()
+        .filter_map(roots::entry_path)
+        .collect()
+}
+
+fn recent_list(paths: &[&str]) -> RecentList {
+    let mut list = RecentList::default();
+    for path in paths.iter().rev() {
+        roots::remember(&mut list, PathBuf::from(path));
+    }
+    list
+}
 use super::tree::{self, TreeCache};
 use super::{ExplorerCreateKind, ExplorerTargetKind, Listing};
 
@@ -244,16 +261,20 @@ fn create_path_validation_rejects_windows_device_and_invalid_names() {
 
 #[test]
 fn recent_folders_are_mru_ordered_and_bounded() {
-    let mut recents = Vec::new();
+    let mut recents = RecentList::default();
 
-    for index in 0..MAX_RECENT_FOLDERS + 2 {
+    for index in 0..MAX_ENTRIES + 2 {
         roots::remember(&mut recents, PathBuf::from(format!("workspace-{index}")));
     }
     roots::remember(&mut recents, PathBuf::from("workspace-4"));
 
-    assert_eq!(recents.len(), MAX_RECENT_FOLDERS);
-    assert_eq!(recents[0], PathBuf::from("workspace-4"));
-    assert_eq!(recents[1], PathBuf::from("workspace-9"));
+    let paths = recent_paths(&recents);
+    assert_eq!(paths.len(), MAX_ENTRIES);
+    assert_eq!(paths[0], PathBuf::from("workspace-4"));
+    assert_eq!(
+        paths[1],
+        PathBuf::from(format!("workspace-{}", MAX_ENTRIES + 1))
+    );
 }
 
 #[test]
@@ -270,7 +291,7 @@ fn hydrate_drops_missing_folders_and_lists_roots_among_recents() {
         PathBuf::from("alias"),
         PathBuf::from("canonical"),
     ];
-    let mut recents = vec![PathBuf::from("b"), PathBuf::from("missing")];
+    let mut recents = recent_list(&["b", "missing"]);
 
     roots::hydrate(&port, &mut workspace_roots, &mut recents);
 
@@ -279,13 +300,26 @@ fn hydrate_drops_missing_folders_and_lists_roots_among_recents() {
         [PathBuf::from("a"), PathBuf::from("canonical")]
     );
     assert_eq!(
-        recents,
+        recent_paths(&recents),
         [
             PathBuf::from("b"),
             PathBuf::from("a"),
             PathBuf::from("canonical")
         ]
     );
+}
+
+#[test]
+fn hydrate_keeps_entries_of_other_owners_without_checking_the_disk() {
+    let port = MemoryDirectories::default().dir("a", &[]);
+    let mut workspace_roots = vec![PathBuf::from("a")];
+    let mut recents = recent_list(&["gone"]);
+    recents.remember(RecentEntry::new(Owner::Extension("ext".into()), "remote-1", "Box").unwrap());
+
+    roots::hydrate(&port, &mut workspace_roots, &mut recents);
+
+    assert!(recents.contains(&RecentId::new(Owner::Extension("ext".into()), "remote-1")));
+    assert_eq!(recent_paths(&recents), [PathBuf::from("a")]);
 }
 
 #[test]
@@ -298,11 +332,11 @@ fn restored_roots_do_not_reorder_existing_recent_history() {
     let second = PathBuf::from("second-workspace");
     let older = PathBuf::from("older-workspace");
     let mut workspace_roots = vec![first.clone(), second.clone()];
-    let mut recents = vec![second.clone(), older.clone(), first.clone()];
+    let mut recents = recent_list(&["second-workspace", "older-workspace", "first-workspace"]);
 
     roots::hydrate(&port, &mut workspace_roots, &mut recents);
 
-    assert_eq!(recents, vec![second, older, first]);
+    assert_eq!(recent_paths(&recents), vec![second, older, first]);
 }
 
 #[test]
@@ -379,7 +413,7 @@ fn opening_a_root_replaces_roots_and_listings() {
     assert!(model.listing("first").is_none());
     assert!(model.listing("first/sub").is_none());
     assert!(model.is_expanded("second"));
-    assert_eq!(model.recents()[0], PathBuf::from("second"));
+    assert_eq!(model.recent_folders()[0], PathBuf::from("second"));
 }
 
 #[test]
@@ -392,7 +426,10 @@ fn adding_a_duplicate_root_only_refreshes_its_recency() {
     assert!(!model.add_root(&port, PathBuf::from("a")));
 
     assert_eq!(model.roots(), [PathBuf::from("a"), PathBuf::from("b")]);
-    assert_eq!(model.recents(), [PathBuf::from("a"), PathBuf::from("b")]);
+    assert_eq!(
+        model.recent_folders(),
+        [PathBuf::from("a"), PathBuf::from("b")]
+    );
 }
 
 #[test]
@@ -433,7 +470,12 @@ fn rename_retargets_nested_roots_recents_and_expansion() {
     assert!(model.apply_rename(&port, &p("ws/old"), &p("ws/new")));
 
     assert_eq!(model.roots(), [PathBuf::from("ws"), p("ws/new/inner")]);
-    assert_eq!(model.recents()[0], p("ws/new/inner"));
+    assert_eq!(model.recent_folders()[0], p("ws/new/inner"));
+    assert_eq!(
+        model.recents().entries()[0].label,
+        "inner",
+        "the words follow the renamed folder"
+    );
     assert!(
         model
             .listings()
@@ -476,7 +518,7 @@ fn delete_drops_folders_below_and_reloads_the_parent() {
     assert!(model.apply_delete(&port, Path::new("ws/gone")));
 
     assert_eq!(model.roots(), [PathBuf::from("ws")]);
-    assert!(!model.recents().contains(&PathBuf::from("ws/gone")));
+    assert!(!model.recent_folders().contains(&PathBuf::from("ws/gone")));
     assert!(model.listing("ws/gone").is_none());
     assert_eq!(names_of(&model, "ws"), ["kept.rs"]);
     assert!(!model.editing());

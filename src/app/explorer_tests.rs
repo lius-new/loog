@@ -109,7 +109,10 @@ fn adding_a_folder_preserves_existing_roots_and_ignores_duplicates() {
     );
     assert!(app.explorer.model.is_expanded(&first.to_string_lossy()));
     assert!(app.explorer.model.is_expanded(&second.to_string_lossy()));
-    assert_eq!(app.explorer.model.recents(), vec![first.clone(), second]);
+    assert_eq!(
+        app.explorer.model.recent_folders(),
+        vec![first.clone(), second]
+    );
 }
 
 #[test]
@@ -162,7 +165,7 @@ fn removing_a_workspace_folder_keeps_disk_documents_and_clears_tree_state() {
 
     assert_eq!(app.explorer.model.roots(), vec![kept.clone()]);
     assert_eq!(
-        app.explorer.model.recents(),
+        app.explorer.model.recent_folders(),
         vec![removed.clone(), kept.clone()]
     );
     assert!(

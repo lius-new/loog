@@ -1,10 +1,11 @@
 //! The menus of the title bar and the status bar: the project menu (recent folders, open and
 //! add a folder) and the manage menu (Settings, Extensions, Keyboard Shortcuts, Command
 //! Palette). The view draws rows; this module says what the rows are and runs the choice.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
+use crate::domain::recent::RecentId;
 use crate::features::keymap::action::Action;
 use crate::features::localization::tr;
 use crate::ui::action_menu::{Event, Item, Tile};
@@ -26,8 +27,11 @@ pub struct Open {
     pub restore_terminal: bool,
 }
 
+/// Recent entries the project menu lists.
+const MAX_RECENT_ROWS: usize = 8;
+
 enum Choice {
-    Recent(PathBuf),
+    Recent(RecentId),
     OpenFolder,
     AddFolder,
     Action(Action),
@@ -71,28 +75,29 @@ fn shortcut(app: &AppState, action: Action) -> Option<String> {
 fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {
     match kind {
         Kind::Project => {
-            let roots = app.explorer.model.roots();
-            let mut rows: Vec<(Item, Choice)> = app
-                .explorer
-                .model
-                .recents()
-                .iter()
-                .map(|path| {
-                    let name = folder_name(path);
-                    let current = roots.contains(path);
-                    let mut item = Item::new(name.clone());
+            let mut rows: Vec<(Item, Choice)> = crate::app::recent::rows(state)
+                .into_iter()
+                .take(MAX_RECENT_ROWS)
+                .map(|row| {
+                    let mut item = Item::new(row.label.clone());
                     item.tile = Some(Tile {
-                        initial: initial(&name),
-                        color: if current {
+                        initial: initial(&row.label),
+                        color: if row.current {
                             theme::c().accent
                         } else {
-                            tile_color(&name)
+                            tile_color(&row.label)
                         },
                     });
-                    item.hint = current.then(|| tr("current").to_owned());
-                    // An open folder is the current project; the others can be forgotten.
-                    item.removable = !current;
-                    (item, Choice::Recent(path.clone()))
+                    // An open folder is the current project; the others can be forgotten. A
+                    // row that cannot be opened says why where the hint goes.
+                    item.hint = if row.current {
+                        Some(tr("current").to_owned())
+                    } else {
+                        row.unavailable.clone().or_else(|| row.source.clone())
+                    };
+                    item.enabled = row.unavailable.is_none();
+                    item.removable = !row.current;
+                    (item, Choice::Recent(row.id))
                 })
                 .collect();
             let mut open = Item::new(tr("Open Folder…"));
@@ -226,14 +231,13 @@ fn forget(state: &AppContext, index: usize) {
     let Some(open) = app.chrome.menu else {
         return;
     };
-    let Some((_, Choice::Recent(path))) = rows(state, &app, open.kind).into_iter().nth(index)
-    else {
+    let Some((_, Choice::Recent(id))) = rows(state, &app, open.kind).into_iter().nth(index) else {
         return;
     };
+    crate::app::recent::forget(state, id);
     state.update(move |app| {
-        crate::app::explorer::forget_recent_folder(app, &path);
-        // The recent folders, then Open Folder and Add Folder.
-        let count = app.explorer.model.recents().len() + 2;
+        // The recent entries, then Open Folder and Add Folder.
+        let count = app.explorer.model.recents().len().min(MAX_RECENT_ROWS) + 2;
         if let Some(open) = app.chrome.menu.as_mut() {
             open.selected = open.selected.filter(|selected| *selected < count);
         }
@@ -245,13 +249,17 @@ fn choose(state: &AppContext, index: usize) {
     let Some(open) = app.chrome.menu else {
         return;
     };
-    let Some((_, choice)) = rows(state, &app, open.kind).into_iter().nth(index) else {
+    let Some((item, choice)) = rows(state, &app, open.kind).into_iter().nth(index) else {
         return;
     };
+    // A row that cannot be opened keeps the menu open, and its reason stays on the row.
+    if !item.enabled {
+        return;
+    }
     state.update(|app| app.chrome.menu = None);
     match choice {
-        Choice::Recent(path) => {
-            crate::app::explorer::open_recent_folder(state, path);
+        Choice::Recent(id) => {
+            crate::app::recent::open(state, id);
         }
         Choice::OpenFolder => {
             crate::app::explorer::choose_folder(state);

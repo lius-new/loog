@@ -387,7 +387,14 @@ fn row_trail(
         crate::ui::tabs::measure(hint, theme::SMALL, 400) + 8.0
     });
     // The chevron takes the right edge; a hint sits left of it.
-    let chevron_w = if item.submenu { CHEVRON } else { 0.0 };
+    // The remove button of a removable row takes the same edge.
+    let chevron_w = if item.submenu {
+        CHEVRON
+    } else if item.removable {
+        REMOVE + 4.0
+    } else {
+        0.0
+    };
     node = node.child(UiElement::text(
         id("label"),
         UiRect::new(

@@ -353,6 +353,8 @@ impl ExtensionHost {
             };
             drop(service);
             self.inner.apply(app, effects);
+            // What it put in the recent list cannot be opened any more.
+            crate::app::recent_extensions::forget_owner(app, id);
             if app.extensions_ui.selected.as_deref() == Some(id) {
                 app.extensions_ui.selected = None;
             }

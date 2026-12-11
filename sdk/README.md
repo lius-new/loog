@@ -54,6 +54,20 @@ it; an action runs in the extension that raised it. Limits: 16 live keys, 4 rais
 second, 120-byte titles, 8 KiB details. See
 [notifications](../docs/architecture/notifications.md).
 
+## Recent entries
+
+`loog:recent/entries@0.1.0` adds places and projects to the recent list on the welcome screen
+and in the project menu. Declare the `recent` capability and a `{ "kind": "recent-entry" }`
+activation, so that choosing an entry can start the extension. `remember(key, entry)` adds or
+replaces the entry under your own `key` (a `label`, an optional `detail` and an optional icon
+string) and moves it to the front; `forget(key)` removes it. Each guest dispatch calls `poll`
+for `activated(key)`, when the person chose the entry (open it, or `forget` a key you no longer
+know), and `removed(key)`, when they took it off the list (drop what you kept for it). Loog
+stores the entries, shows them while the extension is stopped, labels them with the extension's
+own name, and greys an entry out when the extension is disabled, missing or updated. Limits: 8
+entries per extension, 4 calls a second, 128-byte keys, 120-byte labels. See
+[recent entries](../docs/architecture/recent.md).
+
 ## Links to an extension
 
 `loog:deeplink/links@0.1.0` lets an extension answer `loog://ext/<id>/<route>` links. Declare

@@ -13,11 +13,14 @@ use super::{
     ExplorerCreateKind, ExplorerCreateRequest, ExplorerRenameRequest, ExplorerTargetKind, Listing,
     roots,
 };
+use crate::domain::recent::{Owner, RecentId, RecentList};
 
 #[derive(Clone, Debug, Default)]
 pub struct ExplorerModel {
     roots: Vec<PathBuf>,
-    recents: Vec<PathBuf>,
+    /// The recent list. The folder rules below keep the application's own entries in step
+    /// with the roots; other owners' entries are only stored and shown here.
+    recents: RecentList,
     tree: TreeCache,
     create: Option<ExplorerCreateRequest>,
     rename: Option<ExplorerRenameRequest>,
@@ -42,8 +45,21 @@ impl ExplorerModel {
         &self.roots
     }
 
-    pub fn recents(&self) -> &[PathBuf] {
+    pub fn recents(&self) -> &RecentList {
         &self.recents
+    }
+
+    pub fn recents_mut(&mut self) -> &mut RecentList {
+        &mut self.recents
+    }
+
+    /// The local folders in the recent list, most recent first.
+    pub fn recent_folders(&self) -> Vec<PathBuf> {
+        self.recents
+            .entries()
+            .iter()
+            .filter_map(roots::entry_path)
+            .collect()
     }
 
     pub fn is_root(&self, path: &Path) -> bool {
@@ -57,7 +73,16 @@ impl ExplorerModel {
 
     /// Install roots and recents from a saved session, unvalidated; call
     /// [`Self::hydrate`] to drop missing folders and load the roots.
-    pub fn restore(&mut self, roots: Vec<PathBuf>, recents: Vec<PathBuf>) {
+    pub fn restore(&mut self, roots: Vec<PathBuf>, recent_folders: Vec<PathBuf>) {
+        let mut recents = RecentList::default();
+        for path in recent_folders.into_iter().rev() {
+            roots::remember(&mut recents, path);
+        }
+        self.restore_list(roots, recents);
+    }
+
+    /// Like [`Self::restore`], with the whole recent list as it was saved.
+    pub fn restore_list(&mut self, roots: Vec<PathBuf>, recents: RecentList) {
         self.roots = roots;
         self.recents = recents;
     }
@@ -126,7 +151,10 @@ impl ExplorerModel {
     }
 
     pub fn forget_recent(&mut self, path: &Path) {
-        self.recents.retain(|recent| recent != path);
+        self.recents.forget(&RecentId::new(
+            Owner::Application,
+            path.to_string_lossy().into_owned(),
+        ));
     }
 
     /// Follow a completed rename of `old_path` to `new_path`: retarget roots
@@ -146,11 +174,17 @@ impl ExplorerModel {
                 roots_changed = true;
             }
         }
-        for recent in &mut self.recents {
-            if let Ok(relative) = recent.strip_prefix(old_path) {
-                *recent = new_path.join(relative);
+        self.recents.edit(|entry| {
+            if let Some(recent) = roots::entry_path(entry)
+                && let Ok(relative) = recent.strip_prefix(old_path)
+                && let Some(moved) = roots::folder_entry(&new_path.join(relative))
+            {
+                entry.key = moved.key;
+                entry.label = moved.label;
+                entry.detail = moved.detail;
+                entry.activate = moved.activate;
             }
-        }
+        });
         self.tree.remove_under(old_path);
         if let Some(parent) = new_path.parent()
             && self.roots.iter().any(|root| parent.starts_with(root))
@@ -171,7 +205,9 @@ impl ExplorerModel {
         let original_roots = self.roots.len();
         let original_recents = self.recents.len();
         self.roots.retain(|root| !root.starts_with(path));
-        self.recents.retain(|recent| !recent.starts_with(path));
+        self.recents.retain(|entry| {
+            roots::entry_path(entry).is_none_or(|recent| !recent.starts_with(path))
+        });
         self.tree.remove_under(path);
         if let Some(parent) = path.parent()
             && self.roots.iter().any(|root| parent.starts_with(root))

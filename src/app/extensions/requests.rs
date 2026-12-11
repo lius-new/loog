@@ -24,6 +24,7 @@ impl ExtensionService {
     pub(super) fn clear_sources(&mut self, extension: &str) -> Vec<Effect> {
         self.pending_workspace_restores.remove(extension);
         self.pending_palette_entries.remove(extension);
+        self.pending_recent_entries.remove(extension);
         self.forget_links(extension);
         self.retire_workspaces(extension);
         if let Some(package) = self.packages.get_mut(extension) {

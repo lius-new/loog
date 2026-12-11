@@ -28,8 +28,14 @@ pub struct WorkspaceSession {
     pub resource_roots: Vec<loog_workspace_api::session::ResourceBookmark>,
     #[serde(default)]
     pub open_folders: Vec<PathBuf>,
-    #[serde(default)]
+    // COMPAT(recent-folders-session): Earlier sessions store recent folders as bare
+    // paths. They are read as application entries when `recent_entries` is absent, so
+    // an upgrade keeps the list. The replacement is `recent_entries`, which is the only
+    // field written; no removal version is scheduled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_folders: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent_entries: Option<Vec<crate::domain::recent::StoredEntry>>,
     #[serde(default)]
     pub window: Option<WindowGeometry>,
     /// Editor panes and their restorable file tabs.
@@ -96,11 +102,31 @@ fn load_checked_unlocked() -> io::Result<WorkspaceSession> {
     }
 }
 
-pub fn save(open_folders: &[PathBuf], recent_folders: &[PathBuf]) -> io::Result<()> {
+pub fn save(
+    open_folders: &[PathBuf],
+    recents: &crate::domain::recent::RecentList,
+) -> io::Result<()> {
     update(|session| {
         session.open_folders = open_folders.to_vec();
-        session.recent_folders = recent_folders.to_vec();
+        session.recent_folders.clear();
+        session.recent_entries = Some(recents.to_stored());
     })
+}
+
+impl WorkspaceSession {
+    /// The saved recent list: the entries, or else the bare folders an earlier version wrote.
+    pub fn recent_list(&self) -> crate::domain::recent::RecentList {
+        match &self.recent_entries {
+            Some(entries) => crate::domain::recent::RecentList::from_stored(entries.clone()),
+            None => {
+                let mut list = crate::domain::recent::RecentList::default();
+                for path in self.recent_folders.iter().rev() {
+                    crate::features::explorer::roots::remember(&mut list, path.clone());
+                }
+                list
+            }
+        }
+    }
 }
 
 pub fn save_window_geometry(geometry: WindowGeometry) -> io::Result<()> {
@@ -549,11 +575,53 @@ mod tests {
     }
 
     #[test]
+    fn bare_recent_folders_from_an_earlier_session_become_application_entries() {
+        let session: WorkspaceSession =
+            serde_json::from_str(r#"{"recent_folders":["two","one"]}"#).unwrap();
+        let list = session.recent_list();
+        let keys: Vec<_> = list.entries().iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["two", "one"]);
+        assert!(
+            list.entries()
+                .iter()
+                .all(|entry| entry.owner == crate::domain::recent::Owner::Application)
+        );
+    }
+
+    #[test]
+    fn recent_entries_replace_the_bare_folders_and_are_the_only_field_written() {
+        use crate::domain::recent::{Owner, RecentEntry, RecentList};
+        let mut list = RecentList::default();
+        list.remember(RecentEntry::new(Owner::Extension("ext".into()), "box", "Box").unwrap());
+        list.remember(RecentEntry::application_folder("one", "one", None).unwrap());
+        let session = WorkspaceSession {
+            recent_folders: vec![PathBuf::from("legacy")],
+            recent_entries: Some(list.to_stored()),
+            ..Default::default()
+        };
+        assert_eq!(
+            session.recent_list(),
+            list,
+            "the entries win over the old field"
+        );
+
+        let written = serde_json::to_string(&WorkspaceSession {
+            recent_folders: Vec::new(),
+            ..session
+        })
+        .unwrap();
+        assert!(!written.contains("recent_folders"), "{written}");
+        let read: WorkspaceSession = serde_json::from_str(&written).unwrap();
+        assert_eq!(read.recent_list(), list);
+    }
+
+    #[test]
     fn workspace_session_round_trips_as_json() {
         let session = WorkspaceSession {
             resource_roots: vec![],
             open_folders: vec![PathBuf::from("one"), PathBuf::from("two")],
             recent_folders: vec![PathBuf::from("two"), PathBuf::from("one")],
+            recent_entries: None,
             window: Some(WindowGeometry {
                 x: Some(120),
                 y: Some(80),

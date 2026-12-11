@@ -46,6 +46,8 @@ mod links;
 pub(crate) use links::Target as LinkTarget;
 mod packages;
 mod processes;
+mod recent;
+pub(crate) use recent::RecentStatus;
 mod requests;
 mod resource_documents;
 mod resource_providers;
@@ -192,6 +194,13 @@ pub enum Effect {
         generation: u64,
         name: String,
         requests: Vec<loog_extension_host::NotificationRequest>,
+    },
+    /// Entries an extension added to or took off the recent list, in order. `version` is
+    /// the package version that registered them.
+    Recent {
+        id: String,
+        version: String,
+        requests: Vec<loog_extension_host::RecentRequest>,
     },
     /// An extension stopped: what it showed goes with it.
     ClearNotifications {
@@ -491,6 +500,8 @@ pub struct ExtensionService {
     retained: retained::Kept,
     /// Palette rows chosen while an extension was starting, handed over once it has.
     pending_palette_entries: HashMap<String, Vec<String>>,
+    /// Recent entries chosen while an extension was starting, handed over once it has.
+    pending_recent_entries: HashMap<String, Vec<String>>,
     /// Confirmed links waiting for their extension to start, by extension id.
     pending_links: HashMap<String, Vec<links::Waiting>>,
     /// Links handed to an extension that has not answered: the extension and the deadline.

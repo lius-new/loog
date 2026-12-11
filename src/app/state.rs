@@ -154,6 +154,7 @@ impl AppState {
                 Default::default()
             }
         };
+        let recents = session.recent_list();
         app.terminal.ui.terminal_workspace_root = session.terminal_workspace_root;
         app.terminal_chrome.show_terminal =
             session.show_terminal && !session.terminal_tabs.is_empty();
@@ -162,7 +163,7 @@ impl AppState {
         }
         app.explorer
             .model
-            .restore(session.open_folders, session.recent_folders);
+            .restore_list(session.open_folders, recents);
         app.explorer.resources.bookmarks = session.resource_roots;
         app.apply_settings(crate::infrastructure::settings_filesystem::load());
         app.refresh_shells();

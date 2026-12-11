@@ -321,6 +321,17 @@ The application stores and shows the rows and starts the extension; it MUST NOT
 choose which rows are kept or read their words. `{ "kind": "palette-entry" }` is
 the manifest activation that allows it.
 
+## Recent list entries
+
+`loog:recent/entries@0.1.0` lets an extension add places and projects to the list the
+welcome screen and the project menu offer for reopening. The application owns the list,
+its rows, ordering, limits and persistence; an extension supplies a key of its own and
+words (`label`, `detail`, an icon string) and creates no node. Choosing an entry starts
+the extension if needed and delivers `activated(key)`; removing it delivers
+`removed(key)`. The application MUST NOT branch on an extension, a key or an entry's
+words, and it never reads what an entry points to. The manifest declares the `recent`
+capability and a `recent-entry` activation. See [Recent entries](recent.md).
+
 ## Verification and development
 
 Host tests cover ownership, bounds, validation atomicity and import versions.

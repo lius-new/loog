@@ -395,6 +395,11 @@ impl Fixture {
                 }
                 // Notifications are shown by the host; these tests apply only the effects they check.
                 Effect::Notifications { .. } | Effect::ClearNotifications { .. } => {}
+                Effect::Recent {
+                    id,
+                    version,
+                    requests,
+                } => crate::app::recent_extensions::apply(&mut self.app, &id, &version, requests),
                 Effect::ClearUi { session, owner } => {
                     self.app.extension_widgets.remove(session, &owner)
                 }
@@ -970,6 +975,8 @@ mod official_components;
 mod packages;
 #[path = "tests/providers.rs"]
 mod providers;
+#[path = "tests/recent_entries.rs"]
+mod recent_entries;
 #[path = "tests/resource_mailbox.rs"]
 mod resource_mailbox;
 #[path = "tests/save_participants.rs"]

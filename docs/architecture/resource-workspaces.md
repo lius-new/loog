@@ -74,8 +74,11 @@ Watch notifications are hints. Sequence gaps and overflow trigger reconciliation
 reads and saves still verify revisions. Session recovery persists resource roots
 and provider-owned bounded recovery descriptions. Providers activate without an
 open local folder. Missing, disabled and disconnected providers leave explainable
-offline state. Native recent folders remain native; provider recovery appears in
-the resource tree and never becomes a local recent-path entry.
+offline state. Native recent folders are entries the application registers for
+itself and remain native paths; provider recovery appears in the resource tree and
+is never converted to a local path. A provider extension may list its own workspace
+among the [recent entries](recent.md) it registers: Loog stores and shows them as
+opaque data, and the extension decides what choosing one opens.
 
 ## Native consumers and compatibility
 
