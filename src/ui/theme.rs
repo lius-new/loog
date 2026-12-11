@@ -406,6 +406,8 @@ pub const MONO_FAMILIES: &[&str] = &[
     "Consolas",
     "Courier New",
     #[cfg(target_os = "windows")]
+    "Noto Sans SC",
+    #[cfg(target_os = "windows")]
     "DengXian",
 ];
 
