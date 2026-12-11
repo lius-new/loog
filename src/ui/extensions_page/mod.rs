@@ -9,6 +9,7 @@ mod detail;
 mod scroll;
 mod widgets;
 
+use crate::features::localization::{tr, tr_with};
 use lgui::core::{UiFocusHandle, UiId, clip};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel};
 use std::sync::Arc;
@@ -134,14 +135,14 @@ fn empty(rect: UiRect, state: &Binding) -> Element {
         ))
         .child(line(
             UiRect::new(middle - 240.0, top + 92.0, middle + 240.0, top + 120.0),
-            "No extensions installed",
+            tr("No extensions installed"),
             widgets::aligned(theme::sans_semibold(c.text_bright, 20.0), TextAlign::Center),
         ));
     let (text, height) = widgets::paragraph(
         middle - 215.0,
         top + 130.0,
         430.0,
-        "Search for extensions in the box on the left, or import a .loogext package.",
+        tr("Search for extensions in the box on the left, or import a .loogext package."),
         widgets::aligned(theme::sans(c.text_muted, theme::UI_SIZE), TextAlign::Center),
         19.0,
     );
@@ -149,7 +150,7 @@ fn empty(rect: UiRect, state: &Binding) -> Element {
         root = root.child(element);
     }
     let y = top + 130.0 + height + 16.0;
-    let import = "Import Extension";
+    let import = tr("Import Extension");
     let import_w = widgets::button_width(import, false, theme::UI_SIZE);
     let open = state.clone();
     root = root.child(widgets::button(
@@ -173,7 +174,7 @@ fn nothing_selected(area: UiRect) -> Element {
     let c = theme::c();
     panel(area, VisualStyle::filled(c.bg)).child(line(
         UiRect::new(area.left, area.top, area.right, area.bottom),
-        "Select an extension to see its details.",
+        tr("Select an extension to see its details."),
         widgets::aligned(theme::sans(c.text_dim, theme::UI_SIZE), TextAlign::Center),
     ))
 }
@@ -209,7 +210,7 @@ fn list_column(
         area.top + SEARCH_TOP + SEARCH_H,
     );
     let cancel = state.clone();
-    let mut options = search_field::Options::new("Search extensions");
+    let mut options = search_field::Options::new(tr("Search extensions"));
     options.trailing_width = if registry.refreshing { 28.0 } else { 4.0 };
     options.on_cancel = Some(Arc::new(move || cancel.run(Command::ClearSearch)));
     column = column.child(search_field::render(
@@ -317,32 +318,41 @@ fn message(
     let c = theme::c();
     let (title, body, action): (String, String, Option<(String, Command)>) = if query.is_empty() {
         (
-            "Nothing installed".to_owned(),
-            "Type above to search the extensions Loog offers.".to_owned(),
+            tr("Nothing installed").to_owned(),
+            tr("Type above to search the extensions Loog offers.").to_owned(),
             None,
         )
     } else {
         // The registry is searched too; say when it could not be.
+        let none_installed = || {
+            tr_with(
+                "No installed extension matches “{query}”",
+                &[("query", query)],
+            )
+        };
         match (&registry.problem, registry.loaded, registry.refreshing) {
             (_, false, true) => (
-                format!("No installed extension matches “{query}”"),
-                "Still looking in the extension registry…".to_owned(),
+                none_installed(),
+                tr("Still looking in the extension registry…").to_owned(),
                 None,
             ),
             (Some(problem), false, _) => (
-                format!("No installed extension matches “{query}”"),
-                format!("Could not reach the extension registry: {problem}"),
-                Some(("Try again".to_owned(), Command::Refresh)),
+                none_installed(),
+                tr_with(
+                    "Could not reach the extension registry: {problem}",
+                    &[("problem", problem)],
+                ),
+                Some((tr("Try again").to_owned(), Command::Refresh)),
             ),
             (_, false, false) => (
-                format!("No installed extension matches “{query}”"),
-                "The extension registry has not been read.".to_owned(),
-                Some(("Look for extensions".to_owned(), Command::Refresh)),
+                none_installed(),
+                tr("The extension registry has not been read.").to_owned(),
+                Some((tr("Look for extensions").to_owned(), Command::Refresh)),
             ),
             _ => (
-                format!("No extension matches “{query}”"),
-                "Try another word.".to_owned(),
-                Some(("Clear search".to_owned(), Command::ClearSearch)),
+                tr_with("No extension matches “{query}”", &[("query", query)]),
+                tr("Try another word.").to_owned(),
+                Some((tr("Clear search").to_owned(), Command::ClearSearch)),
             ),
         }
     };
@@ -501,7 +511,7 @@ fn add_status_marks(
     // stands out from the ones that can be installed.
     if searching && entry.installed.is_some() {
         let style = theme::sans_semibold(c.accent, theme::SMALL);
-        let width = measure_sans("Installed", theme::SMALL, 600) + 16.0;
+        let width = measure_sans(tr("Installed"), theme::SMALL, 600) + 16.0;
         let pill = UiRect::new(*edge - width, rect.top + 9.0, *edge, rect.top + 25.0);
         row = row.child(
             theme::bordered(
@@ -513,7 +523,7 @@ fn add_status_marks(
             )
             .child(line(
                 pill,
-                "Installed",
+                tr("Installed"),
                 widgets::aligned(style, TextAlign::Center),
             )),
         );
@@ -548,12 +558,15 @@ fn row_notes(entry: &Entry, quiet: bool) -> Vec<String> {
     let update = entry.installed.as_ref().and_then(|i| i.update.as_ref());
     let mut notes: Vec<String> = Vec::new();
     if quiet {
-        notes.push("Disabled".to_owned());
+        notes.push(tr("Disabled").to_owned());
     }
     match update {
-        Some(update) => notes.push(format!("Update to {}", update.version)),
+        Some(update) => notes.push(tr_with(
+            "Update to {version}",
+            &[("version", &update.version)],
+        )),
         None if entry.installed.as_ref().is_some_and(|i| i.pinned) => {
-            notes.push("Pinned".to_owned())
+            notes.push(tr("Pinned").to_owned())
         }
         None => {}
     }

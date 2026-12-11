@@ -7,6 +7,7 @@ use lgui::core::{
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel};
 
 use super::content::{self, Body};
+use crate::features::localization::{tr, tr_with};
 use super::widgets::{self, Ids, Kind, Tone, line};
 use crate::ui::extensions_binding::{Action, Binding, Command, DetailTab, Entry, RegistryStatus};
 use crate::ui::tabs::{ellipsize_sans, measure, measure_sans};
@@ -32,9 +33,9 @@ fn tab_strip(header: UiRect, active: DetailTab, count: usize, state: &Binding) -
             let left = header.left + width * index as f32;
             let rect = UiRect::new(left, header.top, left + width, header.bottom);
             let label = if tab == DetailTab::Contributions {
-                format!("{label} ({count})")
+                format!("{} ({count})", tr(label))
             } else {
-                label.to_owned()
+                tr(label).to_owned()
             };
             let selected = tab == active;
             let run = state.clone();
@@ -97,10 +98,10 @@ fn tab_strip(header: UiRect, active: DetailTab, count: usize, state: &Binding) -
 /// The state shown at the top right of the head, with its colour.
 fn state_label(entry: &Entry) -> (&'static str, Tone) {
     match &entry.installed {
-        None => ("Not installed", Tone::Quiet),
-        Some(installed) if !installed.enabled => ("Disabled", Tone::Quiet),
-        Some(_) if entry.failed() => ("Could not start", Tone::Bad),
-        Some(_) => ("Enabled", Tone::Ok),
+        None => (tr("Not installed"), Tone::Quiet),
+        Some(installed) if !installed.enabled => (tr("Disabled"), Tone::Quiet),
+        Some(_) if entry.failed() => (tr("Could not start"), Tone::Bad),
+        Some(_) => (tr("Enabled"), Tone::Ok),
     }
 }
 
@@ -136,30 +137,38 @@ fn actions(entry: &Entry, context: Context) -> Vec<HeadButton> {
     let busy = context.registry.installing.contains(&entry.id);
     let Some(installed) = &entry.installed else {
         return if busy {
-            vec![button("Installing…", Kind::Plain, None)]
+            vec![button(tr("Installing…"), Kind::Plain, None)]
         } else if context.confirming {
             vec![
-                button("Accept and install", Kind::Primary, act(Action::Install)),
-                button("Cancel", Kind::Plain, Some(Command::CancelInstall)),
+                button(
+                    tr("Accept and install"),
+                    Kind::Primary,
+                    act(Action::Install),
+                ),
+                button(tr("Cancel"), Kind::Plain, Some(Command::CancelInstall)),
             ]
         } else {
-            vec![button("Install", Kind::Primary, act(Action::Install))]
+            vec![button(tr("Install"), Kind::Primary, act(Action::Install))]
         };
     };
     let mut buttons = Vec::new();
     if let Some(update) = &installed.update {
         if busy {
-            buttons.push(button("Updating…", Kind::Plain, None));
+            buttons.push(button(tr("Updating…"), Kind::Plain, None));
         } else if context.confirming {
             buttons.push(button(
-                "Accept and update",
+                tr("Accept and update"),
                 Kind::Primary,
                 act(Action::Update),
             ));
-            buttons.push(button("Cancel", Kind::Plain, Some(Command::CancelInstall)));
+            buttons.push(button(
+                tr("Cancel"),
+                Kind::Plain,
+                Some(Command::CancelInstall),
+            ));
         } else {
             buttons.push(button(
-                format!("Update to {}", update.version),
+                tr_with("Update to {version}", &[("version", &update.version)]),
                 Kind::Primary,
                 act(Action::Update),
             ));
@@ -167,33 +176,33 @@ fn actions(entry: &Entry, context: Context) -> Vec<HeadButton> {
     }
     if !installed.bundled {
         buttons.push(if installed.pinned {
-            button("Unpin", Kind::Plain, act(Action::Unpin))
+            button(tr("Unpin"), Kind::Plain, act(Action::Unpin))
         } else {
-            button("Pin Version", Kind::Plain, act(Action::Pin))
+            button(tr("Pin Version"), Kind::Plain, act(Action::Pin))
         });
         if let Some(previous) = &installed.previous {
             buttons.push(button(
-                format!("Go Back to {previous}"),
+                tr_with("Go Back to {version}", &[("version", previous)]),
                 Kind::Plain,
                 act(Action::Rollback),
             ));
         }
     }
     if installed.enabled {
-        buttons.push(button("Disable", Kind::Plain, act(Action::Disable)));
+        buttons.push(button(tr("Disable"), Kind::Plain, act(Action::Disable)));
     } else {
-        buttons.push(button("Enable", Kind::Primary, act(Action::Enable)));
+        buttons.push(button(tr("Enable"), Kind::Primary, act(Action::Enable)));
     }
     if entry.failed() {
         buttons.push(HeadButton {
-            label: "Reload".to_owned(),
+            label: tr("Reload").to_owned(),
             icon: Some("refresh"),
             kind: Kind::Primary,
             command: act(Action::Reload),
         });
     }
     if !installed.bundled {
-        buttons.push(button("Uninstall", Kind::Plain, act(Action::Uninstall)));
+        buttons.push(button(tr("Uninstall"), Kind::Plain, act(Action::Uninstall)));
     }
     buttons
 }
@@ -349,7 +358,7 @@ fn install_asks(
     asks: &[String],
 ) -> (Element, f32) {
     let c = theme::c();
-    let title = "Installing this lets it:";
+    let title = tr("Installing this lets it:");
     let mut lines = vec![line(
         UiRect::new(left + 12.0, y + 8.0, right - 12.0, y + 26.0),
         title,
