@@ -10,6 +10,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::{tr, tr_with};
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
@@ -191,15 +192,15 @@ fn shown(frame: &Frame) -> bool {
 /// What the last group's body says instead of rows, when it has none to show.
 fn more_note(frame: &Frame) -> Option<&'static str> {
     if !frame.registry_ready {
-        Some("The extension registry is not available yet.")
+        Some(tr("The extension registry is not available yet."))
     } else if frame.more.is_empty() {
         Some(if frame.filtering {
-            "No language matches that."
+            tr("No language matches that.")
         } else {
-            "Every language of the registry is installed."
+            tr("Every language of the registry is installed.")
         })
     } else if frame.more.len() > MAX_ROWS {
-        Some("More match; keep typing to narrow the list.")
+        Some(tr("More match; keep typing to narrow the list."))
     } else {
         None
     }
@@ -344,7 +345,7 @@ fn offer_rows(card: UiRect, mut y: f32, rows: &[Row], state: &Binding) -> Elemen
         if row.installing {
             action = action.child(text(
                 button,
-                "Installing…",
+                tr("Installing…"),
                 centered(palette.text_dim, theme::SMALL + 1.0, 400),
             ));
         } else {
@@ -354,12 +355,13 @@ fn offer_rows(card: UiRect, mut y: f32, rows: &[Row], state: &Binding) -> Elemen
                 .event_policy(EventPolicy::INTERACTIVE)
                 .cursor(CursorIcon::Pointer)
                 .semantics(
-                    Semantics::new(SemanticRole::Button).name(format!("Install {}", row.name)),
+                    Semantics::new(SemanticRole::Button)
+                        .name(tr_with("Install {name}", &[("name", &row.name)])),
                 )
                 .on_click(move || install.run(Command::Install(extension.clone())))
                 .child(text(
                     button,
-                    "Install",
+                    tr("Install"),
                     centered(palette.text_soft, theme::SMALL + 1.0, 400),
                 ));
         }
@@ -394,12 +396,19 @@ pub fn render(
     let mut y = card.top + 1.0;
 
     // In use, then everything installed.
-    surface = surface.child(header(card, y, format!("ACTIVE · {}", frame.active.len())));
+    surface = surface.child(header(
+        card,
+        y,
+        tr_with(
+            "ACTIVE · {count}",
+            &[("count", &frame.active.len().to_string())],
+        ),
+    ));
     surface = surface.child(badge_flow(
         card,
         y + HEADER_H,
         &frame.active,
-        "No open file has a language with syntax.",
+        tr("No open file has a language with syntax."),
         &state,
         available,
     ));
@@ -407,12 +416,16 @@ pub fn render(
 
     surface = surface.child(divider(card, y));
     y += 1.0;
-    surface = surface.child(header(card, y, format!("ALL · {}", frame.all.len())));
+    surface = surface.child(header(
+        card,
+        y,
+        tr_with("ALL · {count}", &[("count", &frame.all.len().to_string())]),
+    ));
     surface = surface.child(badge_flow(
         card,
         y + HEADER_H,
         &frame.all,
-        "No language has syntax yet.",
+        tr("No language has syntax yet."),
         &state,
         available,
     ));
@@ -425,7 +438,10 @@ pub fn render(
         surface = surface.child(header(
             card,
             y,
-            format!("RECOMMENDED · {}", frame.recommended.len()),
+            tr_with(
+                "RECOMMENDED · {count}",
+                &[("count", &frame.recommended.len().to_string())],
+            ),
         ));
         surface = surface.child(offer_rows(card, y + HEADER_H, &frame.recommended, &state));
         y += rows_height(frame.recommended.len());
@@ -499,7 +515,10 @@ fn more_header(
     state: &Binding,
 ) -> Element {
     let palette = theme::c();
-    let label = format!("MORE · {}", frame.more_total);
+    let label = tr_with(
+        "MORE · {count}",
+        &[("count", &frame.more_total.to_string())],
+    );
     let label_w = measure(&label, theme::SMALL, 700) + 22.0;
     let toggle = UiRect::new(
         card.left + PAD_X,
@@ -583,8 +602,8 @@ fn filter_field(
             input_focus,
             InputBinding::new_access(state.input.clone(), |input| input, |input| input),
             AccessInputOptions {
-                label: "Filter languages",
-                placeholder: "Filter",
+                label: tr("Filter languages"),
+                placeholder: tr("Filter"),
                 style: InputStyle {
                     text: theme::mono(palette.text_bright, theme::SMALL + 1.0),
                     placeholder: theme::mono(palette.text_faint, theme::SMALL + 1.0),
@@ -611,7 +630,7 @@ fn menu_footer(
     let foot = UiRect::new(card.left + 1.0, y, card.right - 1.0, card.bottom - 1.0);
     surface = surface.child(divider(card, foot.top));
     let more_state = state.clone();
-    let link = "Open Extensions page";
+    let link = tr("Open Extensions page");
     let link_w = measure(link, theme::SMALL, 400) + 8.0;
     surface = surface
         .child(text(
@@ -624,7 +643,7 @@ fn menu_footer(
             frame
                 .hover
                 .clone()
-                .unwrap_or_else(|| "Esc Close".to_owned()),
+                .unwrap_or_else(|| tr("Esc Close").to_owned()),
             theme::mono(palette.text_dim, theme::SMALL),
         ))
         .child(

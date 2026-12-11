@@ -10,6 +10,7 @@ use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics};
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::language_services_menu::State;
+use crate::features::localization::{tr, tr_with};
 use crate::ui::highlight_menu::{centered, divider, header, mark};
 use crate::ui::tabs::measure;
 use crate::ui::theme;
@@ -209,8 +210,8 @@ fn installed_rows(card: UiRect, mut y: f32, rows: &[Row], state: &Binding) -> El
         let on_restart = state.clone();
         let restart_button = button(
             restart,
-            "Restart",
-            format!("Restart {}", row.name),
+            tr("Restart"),
+            tr_with("Restart {name}", &[("name", &row.name)]),
             can_restart.then(|| {
                 Box::new(move || on_restart.run(Command::Restart(extension.clone())))
                     as Box<dyn Fn() + Send + Sync>
@@ -221,8 +222,12 @@ fn installed_rows(card: UiRect, mut y: f32, rows: &[Row], state: &Binding) -> El
         let on_switch = state.clone();
         let switch_button = button(
             switch,
-            if turn_on { "Start" } else { "Stop" },
-            format!("{} {}", if turn_on { "Start" } else { "Stop" }, row.name),
+            if turn_on { tr("Start") } else { tr("Stop") },
+            if turn_on {
+                tr_with("Start {name}", &[("name", &row.name)])
+            } else {
+                tr_with("Stop {name}", &[("name", &row.name)])
+            },
             (row.state != State::Starting).then(|| {
                 Box::new(move || on_switch.run(Command::Switch(extension.clone(), turn_on)))
                     as Box<dyn Fn() + Send + Sync>
@@ -275,11 +280,11 @@ fn offer_rows(card: UiRect, mut y: f32, rows: &[Offer], state: &Binding) -> Elem
         let action = button(
             install,
             if row.installing {
-                "Installing…"
+                tr("Installing…")
             } else {
-                "Install"
+                tr("Install")
             },
-            format!("Install {}", row.name),
+            tr_with("Install {name}", &[("name", &row.name)]),
             (!row.installing).then(|| {
                 Box::new(move || on_install.run(Command::Install(extension.clone())))
                     as Box<dyn Fn() + Send + Sync>
@@ -323,13 +328,16 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
     surface = surface.child(header(
         card,
         y,
-        format!("INSTALLED · {}", frame.installed.len()),
+        tr_with(
+            "INSTALLED · {count}",
+            &[("count", &frame.installed.len().to_string())],
+        ),
     ));
     y += HEADER_H;
     if frame.installed.is_empty() {
         surface = surface.child(text(
             UiRect::new(card.left + PAD_X, y, card.right - PAD_X, y + NOTE_H),
-            "No language service is installed.",
+            tr("No language service is installed."),
             theme::mono(palette.text_dim, theme::SMALL + 1.0),
         ));
         y += NOTE_H;
@@ -345,7 +353,10 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
         surface = surface.child(header(
             card,
             y,
-            format!("RECOMMENDED · {}", frame.recommended.len()),
+            tr_with(
+                "RECOMMENDED · {count}",
+                &[("count", &frame.recommended.len().to_string())],
+            ),
         ));
         y += HEADER_H;
         surface = surface.child(offer_rows(card, y, &frame.recommended, &state));
@@ -363,7 +374,7 @@ fn menu_footer(mut surface: Element, card: UiRect, y: f32, state: &Binding) -> E
     let foot = UiRect::new(card.left + 1.0, y, card.right - 1.0, card.bottom - 1.0);
     surface = surface.child(divider(card, foot.top));
     let more_state = state.clone();
-    let link = "Open Extensions page";
+    let link = tr("Open Extensions page");
     let link_w = measure(link, theme::SMALL, 400) + 8.0;
     surface = surface
         .child(text(
@@ -373,7 +384,7 @@ fn menu_footer(mut surface: Element, card: UiRect, y: f32, state: &Binding) -> E
                 foot.right - PAD_X - link_w - 12.0,
                 foot.bottom,
             ),
-            "Esc Close",
+            tr("Esc Close"),
             theme::mono(palette.text_dim, theme::SMALL),
         ))
         .child(
