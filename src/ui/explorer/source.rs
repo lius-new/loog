@@ -1,6 +1,7 @@
 //! Data and operation adapters for the single Explorer tree. No layout or UI nodes.
 use super::commands::{Command, Decoration, Frame, MenuAction};
 use super::state::ExplorerPanelState;
+use crate::features::localization::{tr, tr_with};
 use crate::features::explorer::{ExplorerContextTarget, ExplorerCreateKind, ExplorerTargetKind};
 use crate::features::resource_tree::{EditKind, Target};
 use lgui::core::PointerButton;
@@ -110,7 +111,10 @@ impl Entry {
                 {
                     result.push(Self::action(
                         format!("{}:watch", self.key),
-                        format!("Monitoring paused: {error} — Refresh"),
+                        tr_with(
+                            "Monitoring paused: {error} — Refresh",
+                            &[("error", &error.to_string())],
+                        ),
                         Command::ResourceAction {
                             action: MenuAction::RefreshExplorer,
                             target: target.clone(),
@@ -127,9 +131,9 @@ impl Entry {
                         .map(|error| format!("{error} — Retry"))
                         .unwrap_or_else(|| {
                             if directory.pending.is_some() {
-                                "Loading…".into()
+                                tr("Loading…").into()
                             } else {
-                                "Load more…".into()
+                                tr("Load more…").into()
                             }
                         });
                     result.push(Self::action(
@@ -371,7 +375,7 @@ pub(super) fn roots(panel: &ExplorerPanelState) -> Vec<Entry> {
         ));
         entries.push(Entry::action(
             format!("{}:remove", bookmark.resource.context_key()),
-            "Remove from workspace".into(),
+            tr("Remove from workspace").into(),
             Command::ResourceRecovery {
                 resource: bookmark.resource.clone(),
                 forget: true,

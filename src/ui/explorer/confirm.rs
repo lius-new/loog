@@ -1,6 +1,7 @@
 //! Confirmation for irreversible file operations, outside the tree layout.
 use super::commands::{Command, Commands, EditInput};
 use super::state::ExplorerPanelState;
+use crate::features::localization::{tr, tr_with};
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::theme;
@@ -66,7 +67,7 @@ pub fn render(
     let cancel = commands.clone();
     let mut overlay = panel(viewport, VisualStyle::filled(theme::c().bg).alpha(214))
         .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Dialog).name("Delete permanently?"))
+        .semantics(Semantics::new(SemanticRole::Dialog).name(tr("Delete permanently?")))
         .on_key_down(|cx, _| {
             cx.prevent_default();
             cx.stop_propagation();
@@ -80,12 +81,15 @@ pub fn render(
         ))
         .child(text(
             UiRect::new(left + 22.0, top + 20.0, card.right - 22.0, top + 44.0),
-            "Delete permanently?",
+            tr("Delete permanently?"),
             theme::sans_semibold(theme::c().text_bright, 15.0),
         ))
         .child(text(
             UiRect::new(left + 22.0, top + 52.0, card.right - 22.0, top + 76.0),
-            format!("Type {name} to confirm. This cannot be undone."),
+            tr_with(
+                "Type {name} to confirm. This cannot be undone.",
+                &[("name", &name.to_string())],
+            ),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))
         .child(theme::bordered(
@@ -105,7 +109,7 @@ pub fn render(
                 |panel| &mut panel.ui.create_input,
             ),
             AccessInputOptions {
-                label: "Confirm file name",
+                label: tr("Confirm file name"),
                 placeholder: "",
                 style: InputStyle {
                     text: theme::mono(theme::c().text, theme::UI_SIZE),

@@ -14,6 +14,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, text};
 
+use crate::features::localization::{tr, tr_with};
 use crate::ui::theme;
 
 const CARD_W: f32 = 560.0;
@@ -85,7 +86,10 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
         top + card_h,
     );
 
-    let title = format!("Let a link use {}?", shown(&view.extension, 48));
+    let title = tr_with(
+        "Let a link use {name}?",
+        &[("name", &shown(&view.extension, 48))],
+    );
     let ready = view.ready;
     let allow_focused = view.allow_focused;
     let (key_allow, key_cancel) = (handlers.allow.clone(), handlers.cancel.clone());
@@ -150,7 +154,10 @@ fn card_text(
     };
     root = root.child(text(
         line(18.0, 40.0),
-        shown(&format!("Let a link use {}?", view.extension), 60),
+        shown(
+            &tr_with("Let a link use {name}?", &[("name", &view.extension)]),
+            60,
+        ),
         theme::sans_semibold(theme::c().text_bright, 15.0),
     ));
     root = root.child(text(
@@ -160,7 +167,7 @@ fn card_text(
     ));
     root = root.child(text(
         line(70.0, 88.0),
-        "A link from outside Loog asks for this. Nothing has been given to the extension.",
+        tr("A link from outside Loog asks for this. Nothing has been given to the extension."),
         theme::sans(theme::c().text_dim, theme::SMALL),
     ));
 
@@ -168,7 +175,7 @@ fn card_text(
     if view.params.is_empty() {
         root = root.child(text(
             line(y, y + 18.0),
-            "The link has no parameters.",
+            tr("The link has no parameters."),
             theme::sans(theme::c().text_muted, theme::SMALL),
         ));
         y += 20.0;
@@ -193,7 +200,7 @@ fn card_text(
     if hidden > 0 {
         root = root.child(text(
             line(y, y + 18.0),
-            format!("and {hidden} more"),
+            tr_with("and {count} more", &[("count", &hidden.to_string())]),
             theme::sans(theme::c().text_muted, theme::SMALL),
         ));
     }
@@ -226,7 +233,7 @@ fn details_row(
             panel(rect, VisualStyle::default())
                 .event_policy(EventPolicy::INTERACTIVE)
                 .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name("Show all parameters"))
+                .semantics(Semantics::new(SemanticRole::Button).name(tr("Show all parameters")))
                 .on_click(move || {
                     if ready {
                         toggle()
@@ -235,9 +242,9 @@ fn details_row(
                 .child(text(
                     rect,
                     if view.expanded {
-                        "Show less"
+                        tr("Show less")
                     } else {
-                        "Show all"
+                        tr("Show all")
                     },
                     theme::sans(theme::c().accent, theme::UI_SIZE),
                 )),
@@ -251,7 +258,10 @@ fn details_row(
                 card.right - 250.0,
                 button_top + 30.0,
             ),
-            format!("{} more waiting", view.waiting),
+            tr_with(
+                "{count} more waiting",
+                &[("count", &view.waiting.to_string())],
+            ),
             theme::sans(theme::c().text_dim, theme::SMALL),
         ));
     }
@@ -288,7 +298,7 @@ fn action_buttons(
     root = root.child(
         theme::bordered(cancel_rect, theme::c().sidebar, cancel_border, 4.0, 1.0)
             .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name("Cancel"))
+            .semantics(Semantics::new(SemanticRole::Button).name(tr("Cancel")))
             .cursor(CursorIcon::Pointer)
             .on_click(move || {
                 if ready {
@@ -297,7 +307,7 @@ fn action_buttons(
             })
             .child(text(
                 cancel_rect,
-                "Cancel",
+                tr("Cancel"),
                 centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
             )),
     );
@@ -315,7 +325,7 @@ fn action_buttons(
     root.child(
         theme::bordered(allow_rect, fill, ring, 4.0, 1.0)
             .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name("Allow"))
+            .semantics(Semantics::new(SemanticRole::Button).name(tr("Allow")))
             .cursor(if ready {
                 CursorIcon::Pointer
             } else {
@@ -328,7 +338,7 @@ fn action_buttons(
             })
             .child(text(
                 allow_rect,
-                "Allow",
+                tr("Allow"),
                 centered(theme::sans_semibold(label, theme::UI_SIZE)),
             )),
     )
