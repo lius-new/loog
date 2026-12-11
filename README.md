@@ -81,8 +81,8 @@ window.
   with Ctrl+wheel.
 - **Links** — `loog://` links and `loog file.rs:12:5` open a file at a position, a page,
   a search, a clone form or a commit in the running window, on Windows, Linux and macOS.
-  "Copy Loog Link" in tab, file tree and commit menus makes them, and an extension can
-  answer its own routes after Loog asks you to confirm each link from outside.
+  An extension can answer its own routes after Loog asks you to confirm each
+  link from outside.
 - **Customizable** — Aura, Ember and high-contrast themes plus theme
   extensions, a Zed-style `keymap.json` with contexts and key sequences,
   per-project `.loog/settings.json`, interface scaling from 80% to 200% and

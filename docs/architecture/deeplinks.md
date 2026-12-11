@@ -190,10 +190,9 @@ success to the link.
 | `location` | the worker's current place, a string of 1 to 1024 bytes; an empty string clears it; omission keeps the last value |
 | `copy_link` | `true` asks Loog to put the deep link for the file and the current `location` on the clipboard |
 
-Loog stores `location` per view for the tab's lifetime. It is used by "Copy Loog
-link" in the tab menu and by `copy_link`, so a worker never builds the scheme or
-the percent-encoding. When the worker has published none, the link names the file
-only.
+Loog stores `location` per view for the tab's lifetime and uses it to build the
+link when the worker sets `copy_link`. Loog handles the scheme and
+percent-encoding. When the worker has published none, the link names the file only.
 
 **Convention (not enforced).** A target is a query string, `key=value&key=value`,
 so one reader works for every worker. Each package documents its own keys in its
@@ -292,14 +291,8 @@ in a resource link are not applied yet: the caret is placed only in local files.
 
 ## Generating links
 
-`features::deeplink::format` is the only place that writes the scheme and the
-percent-encoding. Callers:
-
-- "Copy Loog link" in the tab menu and in the file tree's context menu. For a text
-  view it includes line and column of the caret; for a preview it includes the
-  published `location`; for a provider resource it writes a `resource` link.
-- `copy_link` from a preview, and `format` from an extension.
-- `Copy Loog link` for a commit in the history list.
+`features::deeplink::format` writes the scheme and percent-encoding. A preview
+requests a link with `copy_link`, and an extension formats a link with `format`.
 
 A link carries an absolute local path. It identifies a place on this machine and
 is not portable to another one.
@@ -362,12 +355,13 @@ Each step is independently shippable and has focused tests.
    v1; `app/deeplink.rs` applies `Open` (file, position, folder policy); pipe
    handoff on focus. Tests: parser tables, formatter round trip, pipe framing,
    v1 body accepted, position clamping.
-2. **Preview targets.** `deeplinks` in `PreviewDecl` with validation; `target` in
-   `open`, `navigate`, `location`, `copy_link`; pending target for unstarted
-   tabs; "Copy Loog link". Tests: manifest, packet builders, ordering of pending
-   and live targets, reply parsing limits. A small fake worker in
-   `tests/extensions` exercises the round trip. Then add the helper and the target
-   keys to the DOCX, SQLite, PDF and CSV previews in `loog-extensions`.
+2. **Preview targets.** Validate `deeplinks` in `PreviewDecl`. Support `target`
+   in `open`, the `navigate` message, and the `location` and `copy_link` reply
+   fields. Keep pending targets for unstarted tabs. Test the manifest, packet
+   builders, ordering of pending and live targets, and reply parsing limits.
+   A small fake worker in `tests/extensions` exercises the round trip. Then add
+   the helper and the target keys to the DOCX, SQLite, PDF and CSV previews in
+   `loog-extensions`.
 3. **Registration (Windows).** `installer.iss` task and keys.
 4. **Application routes.** `page`, `search`, `clone`, `git/commit`, `resource`,
    and the Extensions page's `install` and `query` parameters.
@@ -406,7 +400,7 @@ declares `deeplinks`.
 | 5 | `page`, `search`, `clone`, `git/commit` and `resource` apply as specified, each with its refusal cases (unknown page, unsafe clone URL, repository not open, provider offline). | T |
 | 6 | `deeplinks` in a preview declaration is validated. `target`, `navigate`, `location` and `copy_link` follow the limits and ordering rules, and a preview that does not declare `deeplinks` is never sent a target. A fake preview worker round-trips a link. | T |
 | 7 | Extension routes: manifest and activation validation, the `loog:deeplink` interface and its limits, and a test guest. The extension is not started and receives no parameter before confirmation. A declined link leaves no trace in it. The confirmation queue, the input guard window and the default focus behave as specified. | T |
-| 8 | "Copy Loog link" exists in the tab menu, the file tree menu and the commit list, and produces links the parser accepts. | T |
+| 8 | Links generated through a preview's `copy_link` request or an extension's `format` call are accepted by the parser. | T |
 | 9 | The Windows installer registers and removes `loog://`, with the `--` guard in the command. Linux desktop file, `install.sh` and `.deb`, and the macOS Info.plist declare the scheme. The package scripts' own tests pass. | T on the generators; M on a real install |
 | 10 | The Unix-socket channel and the Linux code compile and pass the tests that do not depend on the platform. The macOS open-URL path compiles against the lgui change. | CI |
 | 11 | The Windows registry handler, the foreground behavior, a real browser link, and the look and feel of the confirmation prompt work on a real machine. | M |

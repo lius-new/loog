@@ -193,8 +193,6 @@ pub(crate) fn entries(
             item("New Tag…", MenuAction::CreateTag),
             Entry::Separator,
             item("Revert Commit", MenuAction::RevertCommit),
-            Entry::Separator,
-            item("Copy Loog Link", MenuAction::CopyLoogLink),
         ],
         GitMenuTarget::Tags { .. } => vec![
             item("Push Tag to Remote…", MenuAction::ChooseTagRemote),

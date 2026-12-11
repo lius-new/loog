@@ -87,12 +87,7 @@ fn history_commit_menu_offers_open_tag_creation_and_revert() {
     };
     assert_eq!(
         labels(&target, &AppState::new()),
-        [
-            "Open Commit Changes",
-            "New Tag…",
-            "Revert Commit",
-            "Copy Loog Link"
-        ]
+        ["Open Commit Changes", "New Tag…", "Revert Commit"]
     );
 }
 

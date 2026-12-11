@@ -56,7 +56,6 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry::Separator,
     Entry::Item("Copy Path", Action::CopyPath),
     Entry::Item("Copy Relative Path", Action::CopyRelativePath),
-    Entry::Item("Copy Loog Link", Action::CopyLoogLink),
     Entry::Separator,
     Entry::Item("Reveal in File Tree", Action::RevealInTree),
     Entry::Item("Reveal in File Explorer", Action::RevealInFileExplorer),

@@ -108,7 +108,6 @@ fn rows(app: &AppState, target: &PathTarget) -> Vec<(Item, Act)> {
                     Act::CopyRelativePath(file.clone()),
                     false,
                 ),
-                row("Copy Loog Link", Act::CopyLoogLink(file.clone()), false),
                 reveal_in_system(file, ExplorerTargetKind::File),
             ];
             if let Some(folder) = file.parent() {
