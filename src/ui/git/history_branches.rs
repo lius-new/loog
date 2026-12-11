@@ -10,6 +10,7 @@ use lgui::core::{
 use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::{BranchInfo, RepositorySnapshot, StashInfo, TagInfo};
+use crate::features::localization::{tr, tr_with};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::hover;
 use crate::ui::git::menu::{GitMenu, GitMenuTarget};
@@ -182,10 +183,10 @@ fn entries<'a>(
     let mut entries = Vec::new();
     match view {
         NavView::Branches => {
-            entries.push(Entry::Heading("BRANCHES", Some(Create::Branch)));
+            entries.push(Entry::Heading(tr("BRANCHES"), Some(Create::Branch)));
             group(
                 LOCAL,
-                "Local",
+                tr("Local"),
                 "b:",
                 branches.iter().filter(|branch| !branch.remote),
                 collapsed,
@@ -195,7 +196,7 @@ fn entries<'a>(
             // A remote's own HEAD alias repeats its default branch.
             group(
                 REMOTE,
-                "Remote",
+                tr("Remote"),
                 "r:",
                 branches
                     .iter()
@@ -205,20 +206,20 @@ fn entries<'a>(
                 &mut entries,
             );
             if entries.len() == 1 {
-                entries.push(Entry::Empty("No branches yet."));
+                entries.push(Entry::Empty(tr("No branches yet.")));
             }
         }
         NavView::Tags => {
-            entries.push(Entry::Heading("TAGS", Some(Create::Tag)));
+            entries.push(Entry::Heading(tr("TAGS"), Some(Create::Tag)));
             if repository.tags.is_empty() {
-                entries.push(Entry::Empty("No tags yet."));
+                entries.push(Entry::Empty(tr("No tags yet.")));
             }
             entries.extend(repository.tags.iter().map(Entry::Tag));
         }
         NavView::Stashes => {
-            entries.push(Entry::Heading("STASHES", Some(Create::Stash)));
+            entries.push(Entry::Heading(tr("STASHES"), Some(Create::Stash)));
             if repository.stashes.is_empty() {
-                entries.push(Entry::Empty("No stashes."));
+                entries.push(Entry::Empty(tr("No stashes.")));
             }
             entries.extend(repository.stashes.iter().map(Entry::Stash));
         }
@@ -718,7 +719,8 @@ fn worktree_button(
         .event_policy(EventPolicy::INTERACTIVE)
         .animation(HOVER_FRAME)
         .semantics(
-            Semantics::new(SemanticRole::Button).name(format!("Worktree of {}", branch.name)),
+            Semantics::new(SemanticRole::Button)
+                .name(tr_with("Worktree of {name}", &[("name", &branch.name)])),
         )
         .cursor(CursorIcon::Pointer)
         .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
@@ -773,7 +775,7 @@ fn branch_row(
         format!("git-history-branch-{}", branch.name),
         inner,
         mark,
-        format!("Show commits of {}", branch.name),
+        tr_with("Show commits of {name}", &[("name", &branch.name)]),
         state,
         move || {
             click_state.dispatch(Command::SelectHistoryBranch {
@@ -815,7 +817,7 @@ fn tag_row(
         format!("git-history-tag-{}", tag.name),
         inner,
         mark,
-        format!("Show commits of tag {}", tag.name),
+        tr_with("Show commits of tag {name}", &[("name", &tag.name)]),
         state,
         move || {
             click_state.dispatch(Command::SelectHistoryBranch {
@@ -852,7 +854,7 @@ fn stash_row(
         format!("git-history-stash-{}", stash.oid),
         inner,
         mark,
-        format!("Show stash {}", stash.message),
+        tr_with("Show stash {name}", &[("name", &stash.message)]),
         state,
         move || {
             click_state.dispatch(Command::SelectHistoryStash {
@@ -963,9 +965,12 @@ fn heading_row(
     };
     let idle = store.get().operation.is_none();
     let (name, enabled) = match create {
-        Create::Branch => ("New Branch or Worktree", idle),
-        Create::Tag => ("New Tag at Selected Commit", idle && tag_target.is_some()),
-        Create::Stash => ("Stash Changes", idle && !repository.files.is_empty()),
+        Create::Branch => (tr("New Branch or Worktree"), idle),
+        Create::Tag => (
+            tr("New Tag at Selected Commit"),
+            idle && tag_target.is_some(),
+        ),
+        Create::Stash => (tr("Stash Changes"), idle && !repository.files.is_empty()),
     };
     let button = UiRect::new(
         rect.right - 26.0,
@@ -1045,9 +1050,9 @@ fn rail(
     (state, hover): (&Binding, Option<&str>),
 ) -> Element {
     let views = [
-        (NavView::Branches, "git-branch", "Branches"),
-        (NavView::Tags, "git-ref-tag", "Tags"),
-        (NavView::Stashes, "git-stash", "Stashes"),
+        (NavView::Branches, "git-branch", tr("Branches")),
+        (NavView::Tags, "git-ref-tag", tr("Tags")),
+        (NavView::Stashes, "git-stash", tr("Stashes")),
     ];
     let mut rail = panel(rect, VisualStyle::default());
     for (index, ((nav, icon, name), count)) in views.into_iter().zip(counts).enumerate() {

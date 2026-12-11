@@ -5,6 +5,7 @@
 //! Remote branches are refreshed only by the picker's explicit fetch, so
 //! opening it is fast and never prompts for credentials.
 use crate::features::git::actions::{BranchListing, Checkout};
+use crate::features::localization::{tr, tr_with};
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -94,7 +95,7 @@ pub fn rows(branches: &[BranchInfo], query: &str) -> Vec<Row> {
         .collect::<Vec<_>>();
     local.sort_by_key(|branch| !branch.current);
     if !local.is_empty() {
-        rows.push(Row::Header("LOCAL"));
+        rows.push(Row::Header(tr("LOCAL")));
         rows.extend(local.into_iter().cloned().map(Row::Branch));
     }
     let remote = branches
@@ -103,7 +104,7 @@ pub fn rows(branches: &[BranchInfo], query: &str) -> Vec<Row> {
         .filter(matches)
         .collect::<Vec<_>>();
     if !remote.is_empty() {
-        rows.push(Row::Header("REMOTE"));
+        rows.push(Row::Header(tr("REMOTE")));
         rows.extend(remote.into_iter().cloned().map(Row::Branch));
     }
     rows
@@ -481,7 +482,7 @@ fn title_bar(
     store: &Snapshot,
 ) -> Vec<Element> {
     let mut out = Vec::new();
-    let title_label = "Switch Branch";
+    let title_label = tr("Switch Branch");
     let title_w = measure(title_label, theme::UI_SIZE, 600) + TEXT_MARGIN;
     out.push(
         text(
@@ -502,7 +503,7 @@ fn title_bar(
         title.bottom - 1.0,
     );
     let repository_right = if fetching {
-        let label = "Fetching…";
+        let label = tr("Fetching…");
         let width = measure(label, theme::SMALL, 400) + TEXT_MARGIN;
         out.push(
             text(
@@ -537,7 +538,7 @@ fn fetch_button(fetch_rect: UiRect, enabled: bool, state: &Binding) -> Element {
     let fetch_state = state.clone();
     panel(fetch_rect, VisualStyle::default().radius(4.0))
         .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name("Fetch from remotes"))
+        .semantics(Semantics::new(SemanticRole::Button).name(tr("Fetch from remotes")))
         .cursor(if enabled {
             CursorIcon::Pointer
         } else {
@@ -592,8 +593,8 @@ fn filter_field(
             input_focus,
             InputBinding::new_access(state.panel.clone(), filter_state, filter_state_mut),
             AccessInputOptions {
-                label: "Branch name",
-                placeholder: "Filter branches, or type a name to create one",
+                label: tr("Branch name"),
+                placeholder: tr("Filter branches, or type a name to create one"),
                 style: InputStyle {
                     text: theme::mono(theme::c().text, theme::UI_SIZE),
                     placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
@@ -742,9 +743,9 @@ pub fn render(
     let selected_row = items.get(selected).copied();
     let scroll = scroll.clamp(0.0, list.max_scroll());
     let message = match &picker.listing {
-        BranchListing::Loading => Some("Loading branches…".to_owned()),
+        BranchListing::Loading => Some(tr("Loading branches…").to_owned()),
         BranchListing::Failed(error) => Some(error.clone()),
-        BranchListing::Ready { .. } if rows.is_empty() => Some("No branches match.".to_owned()),
+        BranchListing::Ready { .. } if rows.is_empty() => Some(tr("No branches match.").to_owned()),
         BranchListing::Ready { .. } => None,
     };
     let list_h = if message.is_some() {
@@ -831,8 +832,8 @@ fn branch_item_parts(
     match row {
         Row::Create(name) => (
             "plus",
-            format!("Create branch {name}"),
-            format!("from {head}"),
+            tr_with("Create branch {name}", &[("name", name)]),
+            tr_with("from {head}", &[("head", head)]),
             false,
         ),
         Row::Branch(branch) if branch.remote => (
@@ -1050,12 +1051,15 @@ fn branch_row_actions(
     let mut out = Vec::new();
     if let Some(checkout) = action {
         let repository = repository.to_path_buf();
-        let name = format!("Check out {} in a new worktree", checkout.target());
+        let name = tr_with(
+            "Check out {target} in a new worktree",
+            &[("target", &checkout.target().to_string())],
+        );
         let state = state.clone();
         out.push(super::action_button::render(
             trailing.action_rect,
             format!("branch-picker.worktree-{index}"),
-            "New Worktree",
+            tr("New Worktree"),
             name,
             move || {
                 state.dispatch(Command::RequestCreateWorktree {
@@ -1067,12 +1071,12 @@ fn branch_row_actions(
     }
     if let Some(branch) = tag_action {
         let repository = repository.to_path_buf();
-        let name = format!("Create tag from {}", branch.name);
+        let name = tr_with("Create tag from {name}", &[("name", &branch.name)]);
         let state = state.clone();
         out.push(super::action_button::render(
             trailing.tag_rect,
             format!("branch-picker.tag-{index}"),
-            "New Tag",
+            tr("New Tag"),
             name,
             move || {
                 state.dispatch(Command::RequestCreateTag {
@@ -1198,10 +1202,14 @@ fn worktree_actions(
 ) -> Vec<(WorktreeAction, &'static str, &'static str)> {
     let mut actions = Vec::new();
     if selected {
-        actions.push((WorktreeAction::Open, "worktree-open", "Open Worktree"));
-        actions.push((WorktreeAction::Add, "plus", "Add Worktree to Workspace"));
+        actions.push((WorktreeAction::Open, "worktree-open", tr("Open Worktree")));
+        actions.push((
+            WorktreeAction::Add,
+            "plus",
+            tr("Add Worktree to Workspace"),
+        ));
         if deletable {
-            actions.push((WorktreeAction::Delete, "trash", "Delete Worktree"));
+            actions.push((WorktreeAction::Delete, "trash", tr("Delete Worktree")));
         }
     }
     actions
@@ -1229,9 +1237,9 @@ fn worktree_item_panel(
     )
     .key(format!("branch-picker.worktree-path-{index}"))
     .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name(format!(
-        "Open worktree {}",
-        crate::ui::display_path(&worktree.path)
+    .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+        "Open worktree {path}",
+        &[("path", &crate::ui::display_path(&worktree.path))],
     )))
     .cursor(CursorIcon::Pointer)
     .on_event(UiEventKind::PointerMove, move |_, _| {
@@ -1282,9 +1290,9 @@ pub(crate) fn worktree_item(
         && store.get().operation.is_none();
     let actions = worktree_actions(selected, deletable);
     let status = match (current, locked) {
-        (true, true) => "Current / Locked",
-        (true, false) => "Current",
-        (false, true) => "Locked",
+        (true, true) => tr("Current / Locked"),
+        (true, false) => tr("Current"),
+        (false, true) => tr("Locked"),
         (false, false) => "",
     };
     let buttons_right = rect.right - 10.0;
