@@ -9,6 +9,7 @@ use lgui::core::{
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::{CommitSummary, RepositorySnapshot};
+use crate::features::localization::{tr, tr_with};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::history_detail::Subject;
 use crate::ui::git::hover;
@@ -85,14 +86,18 @@ impl StripLayout {
         git: &crate::features::git::GitStoreSnapshot,
     ) -> Self {
         let tabs = [
-            ("History", HISTORY, None),
-            ("Stashes", STASHES, git.active().map(|r| r.stashes.len())),
+            (tr("History"), HISTORY, None),
             (
-                "Worktrees",
+                tr("Stashes"),
+                STASHES,
+                git.active().map(|r| r.stashes.len()),
+            ),
+            (
+                tr("Worktrees"),
                 WORKTREES,
                 git.active().map(|r| r.worktrees.len()),
             ),
-            ("Tags", TAGS, git.active().map(|r| r.tags.len())),
+            (tr("Tags"), TAGS, git.active().map(|r| r.tags.len())),
         ]
         .into_iter()
         .filter(|(_, tab, _)| !wide || *tab == HISTORY)
@@ -386,7 +391,7 @@ impl BodyRows<'_> {
     fn stashes(&self, content: &mut Vec<Element>, targets: &mut HoverTargets) {
         let stashes = &self.repository.stashes;
         if stashes.is_empty() {
-            content.push(empty_row(self.rows_top, self.rect, "No stashes."));
+            content.push(empty_row(self.rows_top, self.rect, tr("No stashes.")));
         }
         for index in visible_rows(
             self.rows_top,
@@ -437,7 +442,7 @@ impl BodyRows<'_> {
     fn tags(&self, content: &mut Vec<Element>, targets: &mut HoverTargets) {
         let tags = &self.repository.tags;
         if tags.is_empty() {
-            content.push(empty_row(self.rows_top, self.rect, "No tags yet."));
+            content.push(empty_row(self.rows_top, self.rect, tr("No tags yet.")));
         }
         for index in visible_rows(self.rows_top, self.view_top, self.view_bottom, tags.len()) {
             let tag = &tags[index];
@@ -610,7 +615,7 @@ fn no_repository_message(body: UiRect) -> Element {
             body.right - 14.0,
             body.top + 10.0 + ROW_H,
         ),
-        "Open a Git repository to browse its history.",
+        tr("Open a Git repository to browse its history."),
         theme::mono(theme::c().text_ghost, theme::SMALL),
     )
     .into()
@@ -943,7 +948,7 @@ fn columns_header(rect: UiRect) -> Element {
     panel(rect, VisualStyle::default())
         .child(text(
             UiRect::new(rect.left + 28.0, rect.top, author_left, rect.bottom),
-            "Message",
+            tr("Message"),
             style,
         ))
         .child(text(
@@ -953,7 +958,7 @@ fn columns_header(rect: UiRect) -> Element {
                 author_left + crate::ui::git::panel::AUTHOR_W,
                 rect.bottom,
             ),
-            "Author",
+            tr("Author"),
             style,
         ))
         .child(text(
@@ -963,7 +968,7 @@ fn columns_header(rect: UiRect) -> Element {
                 rect.right - 12.0,
                 rect.bottom,
             ),
-            "Time",
+            tr("Time"),
             theme::mono_right(theme::c().text_ghost, theme::SMALL),
         ))
         .child(crate::ui::components::divider::bottom(rect))
@@ -1067,10 +1072,10 @@ fn tab_button(
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics({
         let mut semantics = Semantics::new(SemanticRole::Button).name(match tab {
-            HISTORY => "History",
-            STASHES => "Stashes",
-            WORKTREES => "Worktrees",
-            _ => "Tags",
+            HISTORY => tr("History"),
+            STASHES => tr("Stashes"),
+            WORKTREES => tr("Worktrees"),
+            _ => tr("Tags"),
         });
         semantics.state.selected = active;
         semantics.state.expanded = Some(active);
@@ -1105,9 +1110,9 @@ fn tab_scroll_button(
         .event_policy(EventPolicy::INTERACTIVE)
         .semantics({
             let mut semantics = Semantics::new(SemanticRole::Button).name(if forward {
-                "Next Git tabs"
+                tr("Next Git tabs")
             } else {
-                "Previous Git tabs"
+                tr("Previous Git tabs")
             });
             semantics.state.disabled = !enabled;
             semantics
@@ -1154,9 +1159,9 @@ fn collapse_button(rect: UiRect, state: Binding, expanded: bool) -> Element {
         .event_policy(EventPolicy::INTERACTIVE)
         .semantics({
             let mut semantics = Semantics::new(SemanticRole::Button).name(if expanded {
-                "Collapse Git panel"
+                tr("Collapse Git panel")
             } else {
-                "Expand Git panel"
+                tr("Expand Git panel")
             });
             semantics.state.expanded = Some(expanded);
             semantics
@@ -1235,7 +1240,7 @@ pub fn history_toolbar(
     let height = 22.0;
     let top = rect.top + (rect.height() - height) / 2.0;
     let file_label = scope_file_label(active_file.as_deref());
-    let branch_w = scope_label_width("Branch", size) + 20.0;
+    let branch_w = scope_label_width(tr("Branch"), size) + 20.0;
     let file_w = scope_label_width(&file_label, size) + 20.0;
     let track = UiRect::new(
         rect.left,
@@ -1257,7 +1262,7 @@ pub fn history_toolbar(
     for (id, label, width, active, enabled, to_file) in [
         (
             "history-scope-branch",
-            "Branch".to_owned(),
+            tr("Branch").to_owned(),
             branch_w,
             !file_scope,
             true,
@@ -1354,12 +1359,12 @@ fn scope_file_label(active_file: Option<&std::path::Path>) -> String {
             let name = name.to_string_lossy();
             let clipped = name.chars().take(18).collect::<String>();
             if clipped.len() < name.len() {
-                format!("File · {clipped}…")
+                tr_with("File · {name}…", &[("name", &clipped)])
             } else {
-                format!("File · {name}")
+                tr_with("File · {name}", &[("name", &name)])
             }
         })
-        .unwrap_or_else(|| "File".to_owned())
+        .unwrap_or_else(|| tr("File").to_owned())
 }
 
 /// One half of the Branch / File scope switch.
@@ -1456,8 +1461,8 @@ fn history_search_field(
                 },
             ),
             AccessInputOptions {
-                label: "Search commits",
-                placeholder: "Search commits, authors, hashes…",
+                label: tr("Search commits"),
+                placeholder: tr("Search commits, authors, hashes…"),
                 style: InputStyle {
                     text: theme::sans(theme::c().text, 12.0),
                     placeholder: theme::sans(theme::c().text_ghost, 12.0),
