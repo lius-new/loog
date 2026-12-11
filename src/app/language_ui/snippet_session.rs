@@ -152,6 +152,7 @@ pub fn choice_view(app: &AppState, pane: PaneId) -> Option<(u64, crate::ui::edit
             offset: 0,
             total: 0,
             sample: Default::default(),
+            show_badge_column: true,
             selected: choice.selected,
             scroll: choice.scroll,
             visible: super::popup::VISIBLE,

@@ -47,6 +47,8 @@ pub(crate) struct View {
     /// Rows beyond the window that still count for the width of the list, so it
     /// does not change width as it scrolls.
     pub sample: Arc<[Row]>,
+    /// Whether rows reserve a shared column for kind badges.
+    pub show_badge_column: bool,
     pub selected: usize,
     /// The first row shown.
     pub scroll: usize,
@@ -65,6 +67,17 @@ pub(crate) struct View {
     pub references: Option<super::references::Info>,
     /// The caret and selection of the field, when the list has one.
     pub field: super::field::FieldView,
+}
+
+impl View {
+    fn label_inset(&self) -> f32 {
+        if self.show_badge_column {
+            BADGE_W
+        } else {
+            // Leave room for the selected row's accent marker.
+            8.0
+        }
+    }
 }
 
 pub(crate) enum Event {
@@ -103,6 +116,7 @@ fn measure(text: &str) -> f32 {
 /// The width and height of the popup for `view`, before it is placed.
 fn size(view: &View, area: UiRect) -> (f32, f32) {
     let shown = view.rows.len().min(view.visible).max(1);
+    let label_inset = view.label_inset();
     let widest = view
         .rows
         .iter()
@@ -113,7 +127,7 @@ fn size(view: &View, area: UiRect) -> (f32, f32) {
             } else {
                 measure(row.tag) + 18.0
             };
-            BADGE_W + measure(&row.label) + tag + 20.0 + measure(&row.detail)
+            label_inset + measure(&row.label) + tag + 20.0 + measure(&row.detail)
         })
         .fold(0.0f32, f32::max);
     let width = (widest + 2.0 * PAD + 16.0)
@@ -312,7 +326,7 @@ fn list_row(
             VisualStyle::filled(theme::c().accent).radius(1.0),
         ));
     }
-    if !row.badge.is_empty() {
+    if view.show_badge_column && !row.badge.is_empty() {
         // A chip tinted by the kind, as in the command palette's rows.
         let tint = chip_tint(row.badge);
         let chip = UiRect::new(
@@ -332,7 +346,7 @@ fn list_row(
             .child(text(chip, row.badge, style)),
         );
     }
-    let label_left = r.left + BADGE_W;
+    let label_left = r.left + view.label_inset();
     // The label in runs: the fuzzy-matched characters bold and brighter,
     // each run placed after the measured width of the one before it, so
     // nothing is drawn twice.
@@ -523,6 +537,7 @@ mod tests {
             offset: 0,
             total: 0,
             sample: Default::default(),
+            show_badge_column: true,
             selected: 0,
             scroll: 0,
             visible,
@@ -557,6 +572,20 @@ mod tests {
         v.title = Some("Symbols".into());
         let (_, headed) = size(&v, area);
         assert_eq!(headed - plain, INPUT_H + ROW_H);
+    }
+
+    #[test]
+    fn hiding_the_badge_column_reduces_the_label_inset_and_measured_width() {
+        let area = UiRect::new(0.0, 0.0, 800.0, 600.0);
+        let mut v = view(1, 8);
+        let row = &mut Arc::make_mut(&mut v.rows)[0];
+        row.label = "m".repeat(44);
+        row.badge = "";
+        let (reserved, _) = size(&v, area);
+        v.show_badge_column = false;
+        let (compact, _) = size(&v, area);
+        assert_eq!(v.label_inset(), 8.0);
+        assert_eq!(reserved - compact, BADGE_W - v.label_inset());
     }
 
     #[test]

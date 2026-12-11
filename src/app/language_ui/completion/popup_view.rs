@@ -62,6 +62,10 @@ pub fn view(session: &Session) -> crate::ui::editor::popup::View {
         } else {
             sample.into()
         },
+        show_badge_column: session
+            .shown
+            .iter()
+            .any(|shown| !kind_badge(session.data.entries[shown.entry].item.kind).is_empty()),
         selected: session.selected,
         scroll: session.scroll,
         visible: super::super::popup::VISIBLE,

@@ -394,6 +394,7 @@ impl Popup {
             offset: 0,
             total: 0,
             sample: Default::default(),
+            show_badge_column: true,
             selected: self.selected,
             scroll: self.scroll,
             visible: self.visible,

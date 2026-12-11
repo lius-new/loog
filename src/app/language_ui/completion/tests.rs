@@ -115,6 +115,35 @@ fn a_long_list_builds_only_the_rows_on_screen_and_keeps_whole_list_indexes() {
 }
 
 #[test]
+fn badge_column_follows_the_entire_filtered_list() {
+    let mut session = word_session();
+    assert!(!view(&session).show_badge_column);
+
+    let mut items = (0..SAMPLE_ROWS)
+        .map(|index| json!({"label": format!("alpha{index}")}))
+        .collect::<Vec<_>>();
+    items.push(json!({"label": "alphaOther", "kind": 99}));
+    items.push(json!({"label": "omega", "kind": 3}));
+    replace_candidates(&mut session, candidates(json!(items), 1), "");
+    session.scroll_by(1);
+    let mixed = view(&session);
+    assert_eq!(mixed.sample.len(), SAMPLE_ROWS);
+    assert!(
+        mixed
+            .rows
+            .iter()
+            .chain(mixed.sample.iter())
+            .all(|row| row.badge.is_empty())
+    );
+    assert!(mixed.show_badge_column);
+
+    refilter(&mut session, "alpha");
+    let filtered = view(&session);
+    assert_eq!(filtered.total, SAMPLE_ROWS + 1);
+    assert!(!filtered.show_badge_column);
+}
+
+#[test]
 fn replacing_candidates_rebuilds_old_indices_for_every_shorter_list() {
     for count in 0..=7 {
         let mut session = word_session();
