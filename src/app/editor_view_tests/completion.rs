@@ -153,6 +153,36 @@ fn the_completion_key_asks_even_with_nothing_typed() {
 }
 
 #[test]
+fn read_only_text_closes_completion_and_blocks_typing_and_manual_requests() {
+    use crate::features::keymap::action::Action;
+    let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
+    h.until_ready();
+    h.type_text("a");
+    h.until("the editable completion list", |h| {
+        h.completion_labels().len() == 2
+    });
+
+    h.state.update(|app| {
+        let document = app.workspace.active_document().unwrap();
+        app.workspace
+            .documents
+            .get_mut(&document)
+            .unwrap()
+            .meta
+            .read_only = true;
+    });
+    assert!(h.completion_labels().is_empty());
+
+    h.type_text("l.");
+    h.act(Action::ShowCompletions);
+
+    let app = h.state.get();
+    assert!(app.editor.language.completion.is_none());
+    assert!(app.editor.language.completion_timer.is_none());
+    assert_eq!(h.document_text(), "a\n");
+}
+
+#[test]
 fn a_trigger_character_opens_the_list_without_a_word() {
     let mut h = LanguageHarness::new("x\n", &["--features", "completion"]);
     h.until_ready();

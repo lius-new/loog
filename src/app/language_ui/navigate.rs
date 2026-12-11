@@ -1,7 +1,7 @@
 //! Going to a place in a file, and back: the position history behind
 //! "go to definition" and the back and forward keys.
 use super::{AppContext, AppState};
-use crate::features::language_service::reply::Span;
+use crate::features::language_service::{reply::Span, uri};
 use lgui::prelude::UiRect;
 use loog_workspace_api::ResourceRef;
 use std::ops::Range;
@@ -265,17 +265,39 @@ fn go_local(state: &AppContext, journey: Journey) {
     let spawned = std::thread::Builder::new()
         .name("loog-goto-open".to_owned())
         .spawn(move || {
+            // Compare and store the same path spelling used by workspace roots.
+            // A file URI on Windows omits the verbatim prefix from canonical paths.
+            let path = path.canonicalize().unwrap_or(path);
             let read =
                 crate::infrastructure::document_filesystem::read_encoded(&path, None, MAX_FILE)
                     .map_err(|error| error.to_string())
                     .map(|(decoded, disk)| {
-                        crate::app::workspace::PreparedTextFile::with_encoding(path, decoded, disk)
+                        crate::app::workspace::PreparedTextFile::with_encoding(
+                            path.clone(),
+                            decoded,
+                            disk,
+                        )
                     });
             application.post(move || {
-                let trusted = place.resource.local_path().is_some_and(|path| {
-                    worker_state
-                        .services()
-                        .is_some_and(|runtime| runtime.trust().is_trusted(path))
+                let trusted = worker_state.services().is_some_and(|runtime| {
+                    let trust = runtime.trust();
+                    if trust.is_trusted(&path) {
+                        return true;
+                    }
+                    // COMPAT(windows-trust-path-spelling): Existing decisions can use plain
+                    // Windows paths and the spelling from the file URI. Match that spelling
+                    // only for the same resolved path, until trust records use canonical
+                    // paths throughout. No removal version is set.
+                    let Some(resolved_uri) = cfg!(windows).then(|| uri::file_uri(&path)).flatten()
+                    else {
+                        return false;
+                    };
+                    uri::file_path(&resolved_uri).is_some_and(|plain| trust.is_trusted(&plain))
+                        || place.resource.local_path().is_some_and(|requested| {
+                            trust.is_trusted(requested)
+                                && uri::file_uri(requested)
+                                    .is_some_and(|uri| uri::key(&uri) == uri::key(&resolved_uri))
+                        })
                 });
                 worker_state.update(|app| {
                     if !current(app, revision, open_generation, source.as_ref()) {
@@ -285,18 +307,16 @@ fn go_local(state: &AppContext, journey: Journey) {
                         Ok(prepared) => {
                             // Source outside every open folder that nobody has trusted is
                             // shown to be read, not asked about.
-                            let external = place.resource.local_path().is_some_and(|path| {
-                                !app.explorer
-                                    .model
-                                    .roots()
-                                    .iter()
-                                    .any(|root| path.starts_with(root))
-                                    && !trusted
-                            });
+                            let external =
+                                !trusted && app.explorer.model.root_for_path(&path).is_none();
                             let prepared = if external {
                                 prepared.read_only()
                             } else {
                                 prepared
+                            };
+                            let place = Place {
+                                resource: ResourceRef::local(path),
+                                ..place
                             };
                             app.workspace.open_prepared_text(
                                 prepared,
@@ -506,6 +526,70 @@ mod tests {
         let place = Place::bytes("f".into(), 40..99);
         assert_eq!(place.range("abc"), 3..3);
     }
+
+    #[test]
+    fn navigation_opens_workspace_sources_for_editing_and_external_sources_read_only() {
+        use crate::app::{test_support::SavingUi, workspace_commands::close_test_directory};
+        use std::time::{Duration, Instant};
+
+        let fixture = close_test_directory("navigation-read-only");
+        let first_root = fixture.join("first");
+        let project = fixture.join("project src");
+        let dependency = fixture.join("project src-dependency");
+        let trusted = fixture.join("trusted external");
+        for directory in [&first_root, &project, &dependency, &trusted] {
+            std::fs::create_dir(directory).unwrap();
+        }
+
+        let mut app = AppState::new();
+        app.explorer.model.restore(
+            vec![
+                first_root.canonicalize().unwrap(),
+                project.canonicalize().unwrap(),
+            ],
+            Vec::new(),
+        );
+        let ui = SavingUi::new(app);
+        let trusted_decision = uri::file_path(&uri::file_uri(&trusted).unwrap()).unwrap();
+        ui.runtime.trust().trust(&trusted_decision).unwrap();
+        for (directory, read_only) in [(project, false), (dependency, true), (trusted, false)] {
+            let path = directory.join("lib.rs");
+            std::fs::write(&path, "fn target() {}\n").unwrap();
+            let location = uri::file_path(&uri::file_uri(&path).unwrap()).unwrap();
+            let resolved = path.canonicalize().unwrap();
+            go(
+                &ui.state,
+                Place::bytes(location, 3..9),
+                UiRect::new(0.0, 0.0, 600.0, 400.0),
+                true,
+            );
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                ui.tasks.run_all();
+                let app = ui.state.get();
+                if let Some(id) = app.workspace.active_document()
+                    && app.workspace.file_id_for_path(&resolved) == Some(id)
+                {
+                    let meta = app.workspace.meta(id).unwrap();
+                    assert_eq!(meta.read_only, read_only, "{path:?}");
+                    assert_eq!(meta.local_path(), Some(resolved.as_path()));
+                    assert_eq!(
+                        app.workspace.active_editor().unwrap().selection(),
+                        Some(3..9)
+                    );
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "navigation did not reach {path:?}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        std::fs::remove_dir_all(fixture).unwrap();
+    }
+
     #[test]
     fn navigation_history_keeps_identical_paths_in_different_environments() {
         let mut history = History::default();

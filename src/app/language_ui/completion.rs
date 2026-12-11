@@ -117,9 +117,13 @@ pub fn note_typed(app: &mut AppState, input: &str) {
 /// it is cheap when nothing relevant changed.
 pub fn observe(ctx: &AppContext, app: &mut AppState, typed: Option<char>) {
     flush_commands(ctx, app);
-    if crate::app::editor_vim::is_active(app) && !app.editor.vim.is_inserting() {
+    if app
+        .workspace
+        .active_meta()
+        .is_some_and(|meta| meta.read_only)
+        || (crate::app::editor_vim::is_active(app) && !app.editor.vim.is_inserting())
+    {
         close(app);
-        app.editor.language.completion_timer = None;
         return;
     }
     if app
@@ -319,6 +323,14 @@ fn schedule(ctx: &AppContext, app: &mut AppState, trigger: Option<char>) {
 
 /// Settles the editor for a request; false when completion must not start.
 fn begin_request(app: &mut AppState, manual: bool) -> bool {
+    if app
+        .workspace
+        .active_meta()
+        .is_some_and(|meta| meta.read_only)
+    {
+        close(app);
+        return false;
+    }
     close_words(&mut app.editor.language);
     if manual {
         if crate::app::editor_vim::is_active(app) && !app.editor.vim.is_inserting() {

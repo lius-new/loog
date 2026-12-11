@@ -511,9 +511,6 @@ pub(crate) fn update_composition(app: &mut AppState, text: &str, cursor: Option<
 
 pub fn insert_text(app: &mut AppState, input: &str, rect: UiRect) {
     app.editor.language.rect = Some(rect);
-    if !input.is_empty() && (!vim_input::is_active(app) || app.editor.vim.is_inserting()) {
-        super::language_ui::completion::note_typed(app, input);
-    }
     app.editor.drag = None;
     app.editor.menu = None;
     let session = app.editor.ime.take();
@@ -538,6 +535,16 @@ pub fn insert_text(app: &mut AppState, input: &str, rect: UiRect) {
     let pane = app.workspace.pane_of(document).unwrap_or(pane);
     let in_active_view =
         app.workspace.active_pane() == pane && app.workspace.active() == Some(document);
+    if in_active_view
+        && !input.is_empty()
+        && app
+            .workspace
+            .view_meta(document)
+            .is_some_and(|meta| !meta.read_only)
+        && (!vim_input::is_active(app) || app.editor.vim.is_inserting())
+    {
+        super::language_ui::completion::note_typed(app, input);
+    }
     if in_active_view && vim_input::is_active(app) {
         let handled = if session.is_some() {
             vim_input::handle_commit(app, input, rect)
