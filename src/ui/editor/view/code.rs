@@ -356,7 +356,7 @@ impl<'a> Row<'a> {
             let left = (edge + PLACEHOLDER_GAP).max(code_left);
             code = code.child(crate::ui::editor::fold::button(
                 UiRect::new(left, y, left + width, y + fonts::editor().line_h),
-                "Expand folded lines".into(),
+                crate::features::localization::tr("Expand folded lines").into(),
                 crate::ui::editor::fold::Content::Placeholder(placeholder_label(count)),
                 state.clone(),
                 editor_focus.clone(),

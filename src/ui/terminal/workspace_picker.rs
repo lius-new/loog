@@ -66,7 +66,7 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
         })
         .child(text(
             UiRect::new(left + 14.0, top + 8.0, card.right - 14.0, top + 34.0),
-            "Choose terminal workspace",
+            crate::features::localization::tr("Choose terminal workspace"),
             theme::mono(theme::c().text, theme::UI_SIZE),
         ))
         .child(text(
@@ -76,7 +76,7 @@ pub(super) fn render(viewport: UiRect, state: Binding, focus: UiFocusHandle) -> 
                 card.right - 14.0,
                 top + HEADER - 4.0,
             ),
-            "Remember this choice when no project file is active.",
+            crate::features::localization::tr("Remember this choice when no project file is active."),
             theme::mono(theme::c().text_muted, theme::SMALL),
         ));
     for (index, root) in roots.iter().enumerate().skip(scroll).take(visible) {

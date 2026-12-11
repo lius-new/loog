@@ -1,5 +1,6 @@
 //! The empty explorer: open-folder and clone entry points.
 use super::*;
+use crate::features::localization::tr;
 
 /// The primary "Open Folder" button of the empty state.
 pub(super) fn open_folder_button(rect: UiRect, commands: &Commands) -> Element {
@@ -32,7 +33,7 @@ pub(super) fn open_folder_button(rect: UiRect, commands: &Commands) -> Element {
                 btn_rect.right - 12.0,
                 btn_rect.bottom,
             ),
-            "Open Folder",
+            tr("Open Folder"),
             theme::sans_semibold(theme::c().text, theme::UI_SIZE),
         ))
 }
@@ -68,7 +69,7 @@ pub(super) fn clone_button(rect: UiRect, commands: &Commands) -> Element {
                 clone_rect.right - 92.0,
                 clone_rect.bottom,
             ),
-            "Clone Repository...",
+            tr("Clone Repository..."),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
         ))
         .child(text(
@@ -111,7 +112,7 @@ pub(super) fn empty_state(rect: UiRect, commands: &Commands) -> Vec<Element> {
             rect.right - 14.0,
             rect.top + 108.0,
         ),
-        "No Folder Opened",
+        tr("No Folder Opened"),
         centered_title,
     );
 
@@ -124,7 +125,7 @@ pub(super) fn empty_state(rect: UiRect, commands: &Commands) -> Vec<Element> {
             rect.right - 14.0,
             rect.top + 128.0,
         ),
-        "Open a directory to explore files,",
+        tr("Open a directory to explore files,"),
         centered_desc,
     );
     let desc_line_two = text(
@@ -134,7 +135,7 @@ pub(super) fn empty_state(rect: UiRect, commands: &Commands) -> Vec<Element> {
             rect.right - 14.0,
             rect.top + 144.0,
         ),
-        "track changes, and start editing.",
+        tr("track changes, and start editing."),
         centered_desc,
     );
 

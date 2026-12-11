@@ -1,6 +1,7 @@
 //! Binds the Outline section, the lower part of the Explorer page, to
 //! application state.
 use super::context::AppContext;
+use crate::features::localization::tr;
 use super::drawer_layout;
 use super::language_ui::navigate::{self, Place};
 use super::language_ui::outline::Status;
@@ -29,11 +30,11 @@ pub(crate) fn render(
         })
         .is_some_and(|doc| doc.meta.lang.definition().name.as_ref() == "markdown");
     let message = match &ui.status {
-        Status::NoDocument => Some("Open a text file to see its structure."),
-        Status::Loading if ui.outline.is_empty() => Some("Reading structure…"),
+        Status::NoDocument => Some(tr("Open a text file to see its structure.")),
+        Status::Loading if ui.outline.is_empty() => Some(tr("Reading structure…")),
         Status::Unavailable(reason) if ui.outline.is_empty() => Some(reason.as_str()),
-        _ if rows.is_empty() && markdown => Some("No headings in this file."),
-        _ if rows.is_empty() => Some("No symbols found in this file."),
+        _ if rows.is_empty() && markdown => Some(tr("No headings in this file.")),
+        _ if rows.is_empty() => Some(tr("No symbols found in this file.")),
         _ => None,
     };
     let frame = Frame {

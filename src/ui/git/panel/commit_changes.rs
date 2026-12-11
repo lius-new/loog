@@ -13,9 +13,9 @@ pub(super) fn group_toggle(toggle: UiRect, grouped: bool, state: &Binding) -> El
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .semantics(Semantics::new(SemanticRole::Button).name(if grouped {
-            "View as List"
+            crate::features::localization::tr("View as List")
         } else {
-            "Group by Folder"
+            crate::features::localization::tr("Group by Folder")
         }))
         .on_click(move || state.update(|app| app.ui.tree_view = !app.ui.tree_view))
         .child(crate::ui::drawer::drawer_icon(

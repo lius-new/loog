@@ -310,19 +310,28 @@ fn empty_message(b: &Body<'_>, root: Element) -> Element {
                 body_rect.right - 24.0,
                 body_rect.top + 64.0,
             ),
-            "No changes in this repository.",
+            crate::features::localization::tr("No changes in this repository."),
             theme::mono(theme::c().text_dim, theme::UI_SIZE),
         ));
     }
     let label = format!("{} — {source_label}", document.path_label());
     let message = if document.binary {
-        format!("Binary file changed: {label}")
+        crate::features::localization::tr_with(
+            "Binary file changed: {label}",
+            &[("label", &label)],
+        )
     } else if document.target == DiffTarget::HeadToWorktree {
         // Only unmerged files are compared with HEAD. An empty diff means
         // the text is the current side's, not that nothing is left to do.
-        format!("Matches the current version, still unresolved: {label}")
+        crate::features::localization::tr_with(
+            "Matches the current version, still unresolved: {label}",
+            &[("label", &label)],
+        )
     } else {
-        format!("No textual changes: {label}")
+        crate::features::localization::tr_with(
+            "No textual changes: {label}",
+            &[("label", &label)],
+        )
     };
     root.child(text(
         UiRect::new(
