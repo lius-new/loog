@@ -782,6 +782,36 @@ pub(super) fn dialogs(
     root
 }
 
+fn notification_send(state: &crate::app::context::AppContext) -> crate::ui::notifications::Send {
+    let state = state.clone();
+    std::sync::Arc::new(move |command| {
+        // A handler runs after the update, so it may update the state itself.
+        let mut handlers = Vec::new();
+        state.try_update(|app| {
+            handlers = app.notification_command(command);
+            true
+        });
+        for handler in handlers {
+            handler();
+        }
+    })
+}
+
+/// The attention line sits right above the status bar, so it is drawn before
+/// the status bar's menus and pickers: they open over it instead of under it.
+pub(super) fn attention_line(mut root: Element, core: &Core, s: &AppState) -> Element {
+    if let Some(frame) = s.notification_line_frame() {
+        let vp = core.vp;
+        root = root.child(crate::ui::notifications::line(
+            vp,
+            vp.bottom - theme::STATUS_H,
+            frame,
+            notification_send(&core.state),
+        ));
+    }
+    root
+}
+
 pub(super) fn prompts(
     mut root: Element,
     core: &Core,
@@ -826,28 +856,7 @@ pub(super) fn prompts(
         ));
     }
     {
-        let send: crate::ui::notifications::Send = {
-            let state = state.clone();
-            std::sync::Arc::new(move |command| {
-                // A handler runs after the update, so it may update the state itself.
-                let mut handlers = Vec::new();
-                state.try_update(|app| {
-                    handlers = app.notification_command(command);
-                    true
-                });
-                for handler in handlers {
-                    handler();
-                }
-            })
-        };
-        if let Some(frame) = s.notification_line_frame() {
-            root = root.child(crate::ui::notifications::line(
-                vp,
-                vp.bottom - theme::STATUS_H,
-                frame,
-                send.clone(),
-            ));
-        }
+        let send = notification_send(&state);
         if s.notification_bell_visible() {
             root = root.child(crate::ui::notifications::bell(
                 vp,
@@ -1122,6 +1131,7 @@ pub(super) fn compose_layers(
     root = drawer(root, core, focus, arr);
     root = terminal_regions(root, core, focus, arr, s);
     root = statusbar(root, core, arr, s);
+    root = attention_line(root, core, s);
     root = tooltips(root, core, arr, s);
     root = log_and_image_menus(root, cx, core, focus, arr, s);
     root = chrome_menus(root, cx, core, focus, arr, s);
