@@ -188,6 +188,8 @@ pub fn run(state: &AppContext, event: Event) {
     match event {
         Event::Close => state.update(|app| app.chrome.menu = None),
         Event::Select(index) => choose(state, index),
+        // The pointer alone never marks a row here; the row's own fill follows it.
+        Event::Hover(_) => {}
         Event::Remove(index) => forget(state, index),
         Event::Accept => {
             if let Some(open) = state.get().chrome.menu

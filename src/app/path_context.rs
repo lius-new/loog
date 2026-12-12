@@ -164,6 +164,7 @@ pub fn run(state: &AppContext, services: &Services, event: Event, code_rect: UiR
         Event::Close => state.update(|app| app.chrome.path_context = None),
         // None of this menu's rows can be removed.
         Event::Remove(_) => {}
+        Event::Hover(_) => {}
         Event::Select(index) => choose(state, services, index, code_rect),
         Event::Accept => {
             let selected = state

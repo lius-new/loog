@@ -205,36 +205,66 @@ pub fn configure_all(app: &mut AppState) -> bool {
     changed
 }
 
-/// Which rows of the status menu describe the file as it is now.
-pub fn checked(app: &AppState, view: ViewId, kind: Menu) -> Vec<bool> {
-    let Some(id) = app.workspace.view_document(view) else {
-        return Vec::new();
+/// The rows of the status menu; a check marks what describes the file as it is now.
+pub fn items(app: &AppState, view: ViewId, kind: Menu) -> Vec<crate::ui::action_menu::Item> {
+    use crate::ui::action_menu::Item;
+    let current = app
+        .workspace
+        .view_document(view)
+        .map(|id| match kind {
+            Menu::Ending => {
+                let crlf = app
+                    .workspace
+                    .documents
+                    .get(&id)
+                    .is_some_and(|doc| doc.buffer.line_ending() == "\r\n");
+                vec![!crlf, crlf]
+            }
+            Menu::Indent => {
+                let s = effective(app, id);
+                vec![
+                    !s.use_tabs && s.indent_size == 2,
+                    !s.use_tabs && s.indent_size == 4,
+                    s.use_tabs,
+                    s.tab_width == 2,
+                    s.tab_width == 4,
+                    s.tab_width == 8,
+                ]
+            }
+        })
+        .unwrap_or_default();
+    let choices: &[&str] = match kind {
+        Menu::Ending => &["LF", "CRLF"],
+        Menu::Indent => &[
+            "Indent: 2 spaces",
+            "Indent: 4 spaces",
+            "Indent: Tabs",
+            "Tab width: 2",
+            "Tab width: 4",
+            "Tab width: 8",
+        ],
     };
-    match kind {
-        Menu::Ending => {
-            let crlf = app
-                .workspace
-                .documents
-                .get(&id)
-                .is_some_and(|doc| doc.buffer.line_ending() == "\r\n");
-            vec![!crlf, crlf]
-        }
-        Menu::Indent => {
-            let s = effective(app, id);
-            vec![
-                !s.use_tabs && s.indent_size == 2,
-                !s.use_tabs && s.indent_size == 4,
-                s.use_tabs,
-                s.tab_width == 2,
-                s.tab_width == 4,
-                s.tab_width == 8,
-            ]
-        }
+    let mut rows = Vec::new();
+    for (i, label) in choices.iter().enumerate() {
+        let mut item = Item::new(*label);
+        item.checked = Some(current.get(i).copied().unwrap_or(false));
+        // The tab widths are a group of their own.
+        item.rule_before = kind == Menu::Indent && i == 3;
+        rows.push(item);
     }
+    for (i, label) in ["User editor defaults…", "Project editor defaults…"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut item = Item::new(label);
+        item.rule_before = i == 0;
+        rows.push(item);
+    }
+    rows
 }
 
-pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::editing_menu::Event) {
-    use crate::ui::editing_menu::Event;
+pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::action_menu::Event) {
+    use crate::ui::action_menu::Event;
     let app = state.get();
     let Some((view, kind)) = app
         .editor
@@ -267,6 +297,8 @@ pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::edi
     state.update(|app| match event {
         Event::Close => app.editor.editing.menu = None,
         Event::Hover(i) => app.editor.editing.selected = i,
+        // None of this menu's rows can be removed.
+        Event::Remove(_) => {}
         Event::Select(i) => choose(app, i),
         Event::Accept => choose(app, app.editor.editing.selected),
         Event::Move(down) => {
@@ -280,7 +312,7 @@ pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::edi
     });
 }
 pub fn key(state: &crate::app::context::AppContext, event: &lgui::core::KeyboardEvent) -> bool {
-    use crate::ui::editing_menu::Event;
+    use crate::ui::action_menu::Event;
     use lgui::core::{LogicalKey, NamedKey};
     let action = match event.key {
         LogicalKey::Named(NamedKey::Escape) => Some(Event::Close),

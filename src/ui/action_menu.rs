@@ -32,6 +32,9 @@ const CHEVRON: f32 = 20.0;
 pub enum Placement {
     Below,
     Above,
+    /// Above the control with the card's right edge on the control's: for a control at the
+    /// right end of the status bar.
+    AboveEnd,
 }
 
 /// The square with a project's initial.
@@ -60,6 +63,9 @@ pub struct Item {
     pub submenu: bool,
     /// A small button at the right removes the row's entry from the list it comes from.
     pub removable: bool,
+    /// A row of a group of choices: `Some(true)` draws a check at the row's start, `Some(false)`
+    /// keeps the room for it so that the labels line up.
+    pub checked: Option<bool>,
 }
 
 impl Item {
@@ -75,6 +81,7 @@ impl Item {
             rule_before: false,
             submenu: false,
             removable: false,
+            checked: None,
         }
     }
 }
@@ -83,6 +90,9 @@ impl Item {
 pub enum Event {
     Close,
     Select(usize),
+    /// The pointer moved over a row. The fill follows the pointer by itself; this is for a menu
+    /// whose Enter key should accept the row under it.
+    Hover(usize),
     Move(bool),
     Accept,
     /// The button of a removable row was pressed.
@@ -136,13 +146,17 @@ fn height(items: &[Item]) -> f32 {
 pub fn card_rect(viewport: UiRect, anchor: UiRect, placement: Placement, items: &[Item]) -> UiRect {
     let width = WIDTH.min(viewport.width() - 8.0).max(0.0);
     let height = height(items).min(viewport.height());
-    let x = anchor.left.clamp(
+    let left = match placement {
+        Placement::AboveEnd => anchor.right - width,
+        Placement::Below | Placement::Above => anchor.left,
+    };
+    let x = left.clamp(
         viewport.left + 4.0,
         (viewport.right - 4.0 - width).max(viewport.left + 4.0),
     );
     let y = match placement {
         Placement::Below => anchor.bottom + 4.0,
-        Placement::Above => (anchor.top - height - 4.0).max(viewport.top),
+        Placement::Above | Placement::AboveEnd => (anchor.top - height - 4.0).max(viewport.top),
     };
     UiRect::new(x, y, x + width, y + height)
 }
@@ -210,7 +224,7 @@ pub fn render(
         }
         let row = UiRect::new(card.left + PAD, y, card.right - PAD, y + ROW_H);
         y += ROW_H;
-        let choose = send.clone();
+        let (choose, over) = (send.clone(), send.clone());
         let remove = item.removable.then(|| (item.label.clone(), send.clone()));
         menu = menu.child(row_element(
             row,
@@ -218,7 +232,7 @@ pub fn render(
             item,
             selected == Some(index),
             Arc::new(move || choose(Event::Select(index))),
-            None,
+            Some(Arc::new(move || over(Event::Hover(index)))),
         ));
         // Drawn after the row, so it takes the presses over its own part of the row.
         if let Some((label, send)) = remove {
@@ -336,6 +350,25 @@ fn row_lead(
             )),
         );
         text_left = rect.right + 8.0;
+    } else if let Some(checked) = item.checked {
+        let slot = UiRect::new(
+            row.left + 6.0,
+            middle - TILE / 2.0,
+            row.left + 6.0 + TILE,
+            middle + TILE / 2.0,
+        );
+        if checked {
+            let color = if lifted {
+                palette.text_bright
+            } else {
+                palette.text_soft
+            };
+            node = node.child(
+                UiElement::icon(id("check"), theme::icon_rect(slot), "check")
+                    .icon_style(IconStyle::new(color)),
+            );
+        }
+        text_left = slot.right + 8.0;
     } else if let Some(key) = item.icon {
         // The same slot as a tile, so labels line up in a menu with both.
         let slot = UiRect::new(

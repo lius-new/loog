@@ -544,7 +544,7 @@ pub(super) fn editing_menus(
     let editor_focus = focus.editor_focus.clone();
     let terminal_focus = focus.terminal_focus.clone();
     let statusbar_rect = arr.r.statusbar_rect;
-    let editing_focus = cx.focus_handle(UiId::new(crate::ui::editing_menu::FOCUS_ID));
+    let editing_focus = cx.focus_handle(UiId::new(crate::ui::action_menu::FOCUS_ID));
     crate::ui::hold_focus(
         cx,
         s.editor
@@ -563,37 +563,13 @@ pub(super) fn editing_menus(
         let status = crate::app::chrome::status_binding(&state).frame();
         if let Some(anchor) = crate::ui::statusbar::editing_anchor(statusbar_rect, &status, ending)
         {
-            let labels = if ending {
-                vec![
-                    "LF",
-                    "CRLF",
-                    "User editor defaults…",
-                    "Project editor defaults…",
-                ]
-            } else {
-                vec![
-                    "Indent: 2 spaces",
-                    "Indent: 4 spaces",
-                    "Indent: Tabs",
-                    "Tab width: 2",
-                    "Tab width: 4",
-                    "Tab width: 8",
-                    "User editor defaults…",
-                    "Project editor defaults…",
-                ]
-            };
             let menu_state = state.clone();
-            root = root.child(crate::ui::editing_menu::render(
+            root = root.child(crate::ui::action_menu::render(
                 vp,
                 anchor,
-                if ending {
-                    "statusbar.line-ending"
-                } else {
-                    "statusbar.indentation"
-                },
-                labels.into_iter().map(str::to_owned).collect(),
-                crate::app::editing::checked(s, view, kind),
-                s.editor.editing.selected,
+                crate::ui::action_menu::Placement::AboveEnd,
+                crate::app::editing::items(s, view, kind),
+                Some(s.editor.editing.selected),
                 std::sync::Arc::new(move |event| {
                     crate::app::editing::menu_event(&menu_state, event)
                 }),
