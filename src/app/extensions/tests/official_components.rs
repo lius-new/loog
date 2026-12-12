@@ -1,6 +1,8 @@
 use super::*;
 
-/// Run after `node .tmp/loog-extensions/language-clients/stage.mjs`.
+/// Run after building the official language-server extensions (`loog-language-servers`,
+/// `loog-lsp-rust-analyzer`) and installing them into a folder named by
+/// `LOOG_MIGRATION_PACKAGES`.
 /// This uses the real executor, owner grants/trust, frame transport, WASM SDK and
 /// native result conversion. Slow component compilation is excluded from warmed
 /// request measurements and retained in a persistent local cache.
@@ -11,7 +13,7 @@ fn official_language_components_reach_native_consumers_without_host_servers() {
     use std::time::Instant;
     let packages = std::env::var_os("LOOG_MIGRATION_PACKAGES")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| repo().join(".tmp/loog-extensions/language-clients/.work/packages"));
+        .expect("set LOOG_MIGRATION_PACKAGES to the folder the official extensions are installed in");
     let installed = crate::infrastructure::extensions::state::read(&packages);
     let package_dir = |id: &str| {
         let entry = installed

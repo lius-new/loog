@@ -36,7 +36,7 @@ failure falls back to the upstream path.
 
 ## Grammar compatibility
 
-Grammars are built outside this repository (loog-extensions) with the
+Grammars are built outside this repository (`loog-languages`) with the
 `tree-sitter` CLI, so the host and the grammars move independently. The host
 accepts grammar ABI `MIN_COMPATIBLE_LANGUAGE_VERSION..=LANGUAGE_VERSION`, which
 is 13 to 15 in 0.27.2; `validate_abi` in `language_packs.rs` rejects others. A

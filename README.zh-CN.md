@@ -122,7 +122,7 @@ node scripts/build/cargo.mjs run --release --locked
 再执行 `node scripts/build/cargo.mjs run --locked`。
 该脚本会从已签名的扩展注册表下载内置扩展（JSON、Markdown 和 Aura 主题），校验后连同注册表快照
 一起放到可执行文件旁；仅运行 Cargo 不会复制这些内容，因此这一步需要联网。
-扩展由独立的 [loog-extensions](https://github.com/lius-new/loog-extensions) 仓库构建和发布。
+每个扩展在各自的仓库中构建和发布，并登记在 [loog-extensions](https://github.com/lius-new/loog-extensions) 注册表中。
 
 在 Debian 或 Ubuntu 上，请先安装系统库：
 

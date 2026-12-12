@@ -238,8 +238,8 @@ The default directory is `target/debug`; pass another executable directory when
 needed. The bundled extensions (`loog.theme.aura`, `loog.lang.json`,
 `loog.lang.markdown`) are locked in `assets/registry/extensions.lock`, a generated,
 git-ignored file that staging writes from the live signed index when it is missing.
-Staging fetches their packages from the independent
-[extensions repository](https://github.com/lius-new/loog-extensions) and checks
+Staging fetches their packages from the releases the
+[registry](https://github.com/lius-new/loog-extensions) lists and checks
 their hashes. Packaging copies them to `extensions/` on every platform
 with `scripts/package/stage-extensions.mjs`, after
 checks that stop on a missing module, a native library standing in for a grammar,

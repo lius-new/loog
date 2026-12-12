@@ -24,7 +24,7 @@ them. See `scripts/extensions/package/README.md`.
 
 `tests/extensions/rust-guest` generates bindings directly from the WIT contract
 with `wit-bindgen`, implements dispatch and exports a WASM component. The official
-language clients in `loog-extensions/language-clients/rust` use the same contract.
+language clients in `loog-language-servers` use the same contract.
 See `sdk/README.md` for the API boundary. The former TypeScript SDK is removed.
 
 ## Run the tests

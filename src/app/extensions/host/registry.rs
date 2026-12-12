@@ -55,14 +55,9 @@ struct Preview {
     changelog: Option<Documentation>,
 }
 
-/// Decode what `entry` carries. A document or icon that cannot be read is left out.
-fn preview(entry: &IndexEntry, base: &std::path::Path) -> Preview {
-    let document = |text: &Option<String>| {
-        text.as_ref().map(|text| Documentation {
-            content: Markup::markdown(text.clone()),
-            path: base.to_path_buf(),
-        })
-    };
+/// Decode the icon `entry` carries; one that cannot be read is left out. The documents
+/// are in the entry's details file and join the preview when it has been fetched.
+fn preview(entry: &IndexEntry) -> Preview {
     let icon = entry.icon.as_ref().and_then(|artwork| {
         let image = match artwork.format.as_str() {
             "svg" => image_filesystem::svg(&artwork.data, 2.0),
@@ -80,8 +75,8 @@ fn preview(entry: &IndexEntry, base: &std::path::Path) -> Preview {
     });
     Preview {
         icon,
-        readme: document(&entry.readme),
-        changelog: document(&entry.changelog),
+        readme: None,
+        changelog: None,
     }
 }
 
@@ -421,10 +416,10 @@ impl ExtensionHost {
             if let Some((version, _)) = entry.best_for(LOOG, platform) {
                 let mut preview = previews
                     .entry(entry.id.clone())
-                    .or_insert_with(|| preview(entry, &preview_base.join(&entry.id)))
+                    .or_insert_with(|| preview(entry))
                     .clone();
-                // A schema 2 index keeps the documents in a details file, fetched when
-                // the page was opened; only what matches the index is used.
+                // The documents are in the entry's details file, fetched when the page
+                // was opened; only what matches the index is used.
                 let details = entry
                     .details
                     .as_ref()
@@ -443,8 +438,8 @@ impl ExtensionHost {
                             path: base.clone(),
                         })
                     };
-                    preview.readme = document(&details.readme).or(preview.readme);
-                    preview.changelog = document(&details.changelog).or(preview.changelog);
+                    preview.readme = document(&details.readme);
+                    preview.changelog = document(&details.changelog);
                 }
                 frame
                     .available
@@ -909,12 +904,12 @@ mod tests {
         let sha = "a".repeat(64);
         let index = Index::parse(
             format!(
-                r##"{{ "schema": 1, "generated": "2026-11-01T00:00:00.000Z",
+                r##"{{ "schema": 2, "generated": "2026-11-01T00:00:00.000Z",
                   "expires": "2026-12-01T00:00:00.000Z", "sequence": 1, "keyId": "k",
                   "extensions": [
-                    {{ "id": "loog.lang.go", "name": "Go Language",
+                    {{ "id": "loog.lang.go", "name": "Go Language", "publisher": "Loog",
+                       "details": {{ "url": "https://x/go.json", "sha256": "{sha}", "size": 9 }},
                        "icon": {{ "format": "svg", "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><rect width=\"8\" height=\"8\"/></svg>" }},
-                       "readme": "# Go", "changelog": "First release",
                        "versions": [{{ "version": "1.0.0", "artifacts": [
                          {{ "platform": "any", "url": "https://x/g", "sha256": "{sha}", "size": 3 }}] }}] }}
                   ] }}"##
@@ -923,19 +918,16 @@ mod tests {
         )
         .unwrap();
         let entry = &index.extensions[0];
-        let made = preview(entry, std::path::Path::new("preview"));
+        let made = preview(entry);
         assert!(made.icon.is_some());
-        assert_eq!(made.readme.unwrap().content.text.as_str(), "# Go");
-        assert!(made.changelog.is_some());
-        // An index published without them still gives an entry, just a bare one.
+        // The documents wait for the details file.
+        assert!(made.readme.is_none() && made.changelog.is_none());
+        // An entry published without an icon still gives a bare one.
         let bare = IndexEntry {
             icon: None,
-            readme: None,
-            changelog: None,
             ..entry.clone()
         };
-        let made = preview(&bare, std::path::Path::new("preview"));
-        assert!(made.icon.is_none() && made.readme.is_none());
+        assert!(preview(&bare).icon.is_none());
     }
 
     #[test]

@@ -9,11 +9,9 @@ use super::manifest::valid_id;
 use super::range::{Range, parse_version};
 use serde::Deserialize;
 
-/// The index schema this build writes tests for and shipped with: documents inline.
-pub const SCHEMA: u32 = 1;
-/// The index the registry builds from its entries: documents are in a details file the
-/// index names by hash, and versions carry their publication time and may be yanked.
-pub const REGISTRY_SCHEMA: u32 = 2;
+/// The index schema the registry builds from its entries: documents are in a details file
+/// the index names by hash, and versions carry their publication time and may be yanked.
+pub const SCHEMA: u32 = 2;
 /// The largest details file Loog reads.
 pub const MAX_DETAILS: u64 = 1024 * 1024;
 
@@ -52,21 +50,16 @@ pub struct Entry {
     /// What a language service extension answers for.
     #[serde(default)]
     pub language_service: Option<ServiceInfo>,
-    /// What the list shows before anything is installed. All optional: an index
-    /// published without them still works.
+    /// What the list shows before anything is installed. Optional: an entry without
+    /// one still works.
     #[serde(default)]
     pub icon: Option<Artwork>,
-    /// Schema 1 only: the documents are in the index itself.
-    #[serde(default)]
-    pub readme: Option<String>,
-    #[serde(default)]
-    pub changelog: Option<String>,
     /// Where the project's source and home page are, when it has either.
     #[serde(default)]
     pub repository: Option<String>,
     #[serde(default)]
     pub homepage: Option<String>,
-    /// Schema 2: where the README, changelog and contributions are.
+    /// Where the README, changelog and contributions are.
     #[serde(default)]
     pub details: Option<DetailsRef>,
     /// Newest first.
@@ -236,11 +229,7 @@ impl Index {
 
     fn validate(&self) -> Result<(), String> {
         let bad = |message: String| Err(format!("the index is not valid: {message}"));
-        // COMPAT(index-schema-1): The registry has published schema 1 indexes, and a
-        // copy of one ships with Loog. They are read as long as either exists. They
-        // are replaced by schema 2 indexes; the shipped copy is refreshed with each
-        // Loog release. No removal version is scheduled.
-        if self.schema != SCHEMA && self.schema != REGISTRY_SCHEMA {
+        if self.schema != SCHEMA {
             return bad(format!("unsupported schema {}", self.schema));
         }
         if self.sequence == 0 {
@@ -262,15 +251,13 @@ impl Index {
             if entry.versions.is_empty() {
                 return bad(format!("{} has no versions", entry.id));
             }
-            if self.schema == REGISTRY_SCHEMA {
-                let good = |reference: &DetailsRef| {
-                    reference.url.starts_with("https://")
-                        && is_sha256(&reference.sha256)
-                        && (1..=MAX_DETAILS).contains(&reference.size)
-                };
-                if entry.publisher.trim().is_empty() || !entry.details.as_ref().is_some_and(good) {
-                    return bad(format!("{} has no publisher or valid details", entry.id));
-                }
+            let good = |reference: &DetailsRef| {
+                reference.url.starts_with("https://")
+                    && is_sha256(&reference.sha256)
+                    && (1..=MAX_DETAILS).contains(&reference.size)
+            };
+            if entry.publisher.trim().is_empty() || !entry.details.as_ref().is_some_and(good) {
+                return bad(format!("{} has no publisher or valid details", entry.id));
             }
             for version in &entry.versions {
                 let here = |message: &str| format!("{} {}: {message}", entry.id, version.version);
@@ -658,10 +645,12 @@ mod tests {
     use super::*;
 
     const INDEX: &str = r#"{
-      "schema": 1, "generated": "2026-11-01T00:00:00.000Z", "expires": "2026-12-01T00:00:00.000Z",
+      "schema": 2, "generated": "2026-11-01T00:00:00.000Z", "expires": "2026-12-01T00:00:00.000Z",
       "sequence": 3, "keyId": "index-2026-1",
       "extensions": [
-        { "id": "loog.lang.rust", "name": "Rust", "highlight": [{ "name": "rust", "fileTypes": ["rs"] }],
+        { "id": "loog.lang.rust", "name": "Rust", "publisher": "Loog",
+          "details": { "url": "https://x/rust.json", "sha256": "SHA", "size": 9 },
+          "highlight": [{ "name": "rust", "fileTypes": ["rs"] }],
           "versions": [
             { "version": "2.0.0", "engines": { "loog": ">=0.3.0" },
               "artifacts": [{ "platform": "any", "url": "https://x/2.tgz", "sha256": "SHA", "size": 5 }] },
@@ -670,7 +659,8 @@ mod tests {
             { "version": "1.0.0",
               "artifacts": [{ "platform": "any", "url": "https://x/1.tgz", "sha256": "SHA", "size": 5 }] }
           ] },
-        { "id": "loog.runtime.node", "name": "Node", "versions": [
+        { "id": "loog.runtime.node", "name": "Node", "publisher": "Loog",
+          "details": { "url": "https://x/node.json", "sha256": "SHA", "size": 9 }, "versions": [
             { "version": "22.1.0", "artifacts": [
               { "platform": "windows-x86_64", "url": "https://x/w.tgz", "sha256": "SHA", "size": 9 },
               { "platform": "linux-x86_64", "url": "https://x/l.tgz", "sha256": "SHA", "size": 9 }] }] }
@@ -752,31 +742,41 @@ mod tests {
     }
 
     const SERVERS: &str = r#"{
-      "schema": 1, "generated": "2026-11-01T00:00:00.000Z", "expires": "2026-12-01T00:00:00.000Z",
+      "schema": 2, "generated": "2026-11-01T00:00:00.000Z", "expires": "2026-12-01T00:00:00.000Z",
       "sequence": 1, "keyId": "k",
       "extensions": [
-        { "id": "loog.runtime.node", "name": "Node", "versions": [
+        { "id": "loog.runtime.node", "name": "Node", "publisher": "Loog", DETAILS "versions": [
             { "version": "24.0.0", "artifacts": [{ "platform": "linux-x86_64", "url": "https://x/n24", "sha256": "SHA", "size": 9 }] },
             { "version": "22.4.0", "artifacts": [{ "platform": "linux-x86_64", "url": "https://x/n22", "sha256": "SHA", "size": 9 }] }] },
-        { "id": "loog.lsp.pyright", "name": "Pyright", "versions": [
+        { "id": "loog.lsp.pyright", "name": "Pyright", "publisher": "Loog", DETAILS "versions": [
             { "version": "2.0.0", "requires": ["loog.runtime.node@^22"],
               "artifacts": [{ "platform": "linux-x86_64", "url": "https://x/p2", "sha256": "SHA", "size": 9 }] },
             { "version": "1.0.0", "requires": ["loog.runtime.node@^22"],
               "artifacts": [{ "platform": "linux-x86_64", "url": "https://x/p1", "sha256": "SHA", "size": 9 }] }] },
-        { "id": "loog.lsp.bash", "name": "Bash", "versions": [
+        { "id": "loog.lsp.bash", "name": "Bash", "publisher": "Loog", DETAILS "versions": [
             { "version": "1.0.0", "requires": ["loog.runtime.node@^22"],
               "artifacts": [{ "platform": "linux-x86_64", "url": "https://x/b1", "sha256": "SHA", "size": 9 }] }] },
-        { "id": "loog.lsp.loop-a", "name": "A", "versions": [
+        { "id": "loog.lsp.loop-a", "name": "A", "publisher": "Loog", DETAILS "versions": [
             { "version": "1.0.0", "requires": ["loog.lsp.loop-b@^1"],
               "artifacts": [{ "platform": "any", "url": "https://x/a", "sha256": "SHA", "size": 9 }] }] },
-        { "id": "loog.lsp.loop-b", "name": "B", "versions": [
+        { "id": "loog.lsp.loop-b", "name": "B", "publisher": "Loog", DETAILS "versions": [
             { "version": "1.0.0", "requires": ["loog.lsp.loop-a@^1"],
               "artifacts": [{ "platform": "any", "url": "https://x/b", "sha256": "SHA", "size": 9 }] }] }
       ]
     }"#;
 
     fn servers() -> Index {
-        Index::parse(SERVERS.replace("SHA", &"c".repeat(64)).as_bytes()).unwrap()
+        let details = format!(
+            r#""details": {{ "url": "https://x/details.json", "sha256": "{}", "size": 9 }},"#,
+            "d".repeat(64)
+        );
+        Index::parse(
+            SERVERS
+                .replace("DETAILS", &details)
+                .replace("SHA", &"c".repeat(64))
+                .as_bytes(),
+        )
+        .unwrap()
     }
 
     fn have(items: &[(&str, &str, &[&str])]) -> std::collections::BTreeMap<String, Installed> {
@@ -910,7 +910,9 @@ mod tests {
     fn a_malformed_index_is_refused_even_when_it_is_signed() {
         let good = INDEX.replace("SHA", &"a".repeat(64));
         for (from, to) in [
-            ("\"schema\": 1", "\"schema\": 3"),
+            ("\"schema\": 2", "\"schema\": 3"),
+            ("\"schema\": 2", "\"schema\": 1"),
+            ("\"publisher\": \"Loog\",", ""),
             ("\"sequence\": 3", "\"sequence\": 0"),
             ("2026-12-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"),
             ("https://x/2.tgz", "http://x/2.tgz"),

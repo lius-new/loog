@@ -148,9 +148,9 @@ For a development run, prepare resources with `node scripts/build/stage-resource
 before `node scripts/build/cargo.mjs run --locked`. It downloads the bundled
 extensions (JSON, Markdown and the Aura theme) from the signed extension registry,
 verifies them, and stages them with the registry snapshot beside the executable;
-Cargo alone does not copy them, so this step needs network access. Extensions are
-built and published from the separate
-[loog-extensions](https://github.com/lius-new/loog-extensions) repository.
+Cargo alone does not copy them, so this step needs network access. Each extension is
+built and released from its own repository and listed in the
+[loog-extensions](https://github.com/lius-new/loog-extensions) registry.
 
 On Debian or Ubuntu, install the native libraries first:
 

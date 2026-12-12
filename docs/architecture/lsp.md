@@ -1,7 +1,8 @@
 # Language provider architecture
 
 Loog consumes typed language providers. Language clients and LSP protocol behavior
-are owned by extensions in [loog-extensions](https://github.com/lius-new/loog-extensions/tree/main/language-clients).
+are owned by extensions in [loog-language-servers](https://github.com/lius-new/loog-language-servers)
+and [loog-lsp-rust-analyzer](https://github.com/lius-new/loog-lsp-rust-analyzer).
 The first migration covers Rust, Go, JavaScript and TypeScript. Its baseline,
 server omissions and measurements are recorded in
 [the migration record](extension-language-migration.md).

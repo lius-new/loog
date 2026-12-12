@@ -85,7 +85,7 @@ the ranges it needs, and refuses a file that no longer has them, so a file that 
 while it is shown is reported and never read as a mix of two versions. A file that
 exists only in memory, such as one a provider returned, is written to a private
 temporary file for the life of the session, and the file is removed when the session
-ends. The shared worker in `loog-extensions` does this check and gives a view
+ends. The worker of each preview extension (see `loog-previews`) does this check and gives a view
 `source.read(offset, length)`.
 
 Protocol 2 also includes `protocol: 2`, `ticks: true`, `copy: true` and `paste: true` on the

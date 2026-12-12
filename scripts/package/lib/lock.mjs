@@ -1,4 +1,4 @@
-// The extensions Loog ships come from the extensions repository: `extensions.lock`
+// The extensions Loog ships are the releases the extension registry lists: `extensions.lock`
 // names each one's version and package with its SHA-256, and `index.snapshot.json` is
 // the signed index it was locked against, which the application falls back to when
 // the live index cannot be fetched.

@@ -1,9 +1,11 @@
 # Native Rust language-client fixture
 
 `extension.wasm` runs the production private Rust client against
-`examples/fake_lsp.rs`. Its entry point is in `lius-new/loog-extensions` at
-`language-clients/fixtures/native-ui/rust/src/lib.rs`; it imports the production
-`language-clients/rust/src` modules directly. A test-only process wrapper supplies
+`examples/fake_lsp.rs`. Its entry point was in `lius-new/loog-extensions` at
+`language-clients/fixtures/native-ui/rust/src/lib.rs` and imported the production
+client modules directly; that folder was removed when the extensions moved to their
+own repositories, so only the committed binary remains (the source is in that
+repository's history before commit `091630b`). A test-only process wrapper supplies
 fake-server arguments from `example.language-fixture.options`. No language-server
 binary or JavaScript engine is embedded. The committed binary lets ordinary Loog
 tests run without a sibling extension checkout or a local Rust WASM build.

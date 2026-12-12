@@ -38,7 +38,7 @@ invalid modules and queries, malformed samples and parse failures. They use
 sources change, or during full validation.
 
 Application releases include the validator for Windows x64, Linux x64 and macOS
-arm64. The independent [extensions repository](https://github.com/lius-new/loog-extensions)
+arm64. The [extension registry](https://github.com/lius-new/loog-extensions)
 pins published binaries in `tools/validator.lock`, or uses a local build named by
-`LOOG_EXT_VALIDATE`. Packaging and publication live in that repository; the
+`LOOG_EXT_VALIDATE`. Its pull request checks run the validator; the
 retired language-pack producer and runtime suites are not part of this tool.

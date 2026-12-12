@@ -524,11 +524,13 @@ mod tests {
 
     fn index_text(sequence: u64, key_id: &str, expires: &str) -> String {
         format!(
-            r#"{{ "schema": 1, "generated": "2026-11-01T00:00:00.000Z", "expires": "{expires}",
+            r#"{{ "schema": 2, "generated": "2026-11-01T00:00:00.000Z", "expires": "{expires}",
                 "sequence": {sequence}, "keyId": "{key_id}",
-                "extensions": [{{ "id": "loog.lang.rust", "name": "Rust", "versions": [
+                "extensions": [{{ "id": "loog.lang.rust", "name": "Rust", "publisher": "Loog",
+                  "details": {{ "url": "https://x/rust.json", "sha256": "{0}", "size": 9 }},
+                  "versions": [
                   {{ "version": "1.0.0", "artifacts": [
-                    {{ "platform": "any", "url": "https://x/r.loogext", "sha256": "{}", "size": 3 }}] }}] }}] }}"#,
+                    {{ "platform": "any", "url": "https://x/r.loogext", "sha256": "{0}", "size": 3 }}] }}] }}] }}"#,
             "b".repeat(64)
         )
     }

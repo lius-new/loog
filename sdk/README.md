@@ -7,7 +7,7 @@ The previous TypeScript SDK has been removed.
 
 The contract exposes generic document, provider, process, workspace and UI
 capabilities. Language server clients, protocol initialization and server
-installation rules belong to the corresponding plugins in `loog-extensions`.
+installation rules belong to the corresponding plugins, each in its own repository.
 The three official language clients use Rust WASM and do not embed a JavaScript
 engine. The TypeScript language server still uses the separate Node runtime.
 

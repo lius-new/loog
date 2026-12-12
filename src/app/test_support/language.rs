@@ -1,5 +1,5 @@
 //! Runs the extension-owned client against the deterministic server fixture.
-//! The client source and builder live in loog-extensions, outside the Loog SDK.
+//! The client source and builder live in the extension repositories, outside the Loog SDK.
 use crate::app::{context::AppContext, runtime::AppRuntime};
 use std::{
     path::PathBuf,

@@ -60,8 +60,9 @@ An unreachable registry or an unfetched package stops staging; it does not fall 
 to test fixtures. Source builds need `node scripts/build/stage-resources.mjs` once so
 the snapshot exists beside the executable.
 
-The independent [extensions repository](https://github.com/lius-new/loog-extensions)
-owns extension recipes, builds and publication. Loog's repository retains
+Each extension's own repository owns its recipe, build and release, and the
+[registry](https://github.com/lius-new/loog-extensions) lists them and signs the
+index. Loog's repository retains
 `tests/fixtures/extensions` for regression tests and the standalone
 [extension validator](../../tools/ext-validate/README.md) for checking packages with
 the production loaders. Cargo does not link a concrete grammar or compile grammar
