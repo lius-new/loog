@@ -17,9 +17,15 @@ impl TextBuffer {
         }
         let offset = self.grapheme_floor(offset);
         let line = self.line_range_with_break(self.line_of(offset));
-        let Some(segment) = self.text[line.clone()]
+        let from = self.segmentation_start(&line, offset);
+        self.word_range_cut_from(offset, from, line.end)
+    }
+
+    /// `word_range` with the line cut into words from `from` to `end`.
+    pub(super) fn word_range_cut_from(&self, offset: usize, from: usize, end: usize) -> Range<usize> {
+        let Some(segment) = self.text[from..end]
             .split_word_bound_indices()
-            .map(|(index, segment)| line.start + index..line.start + index + segment.len())
+            .map(|(index, segment)| from + index..from + index + segment.len())
             .find(|range| range.contains(&offset))
         else {
             return offset..offset;
@@ -47,6 +53,29 @@ impl TextBuffer {
         } else {
             offset..self.next_grapheme(offset).min(segment.end)
         }
+    }
+
+    /// Where to start cutting `line` into words to find the one at `offset`. Cutting from the
+    /// start of the line costs as much as the line is long, which is a great deal for a line of
+    /// megabytes, so it starts after a space near `offset` instead: a space followed by a plain
+    /// character is a word boundary whatever comes before it, so the cuts from there on are the
+    /// same. A line with no such space near `offset` is cut from its start.
+    fn segmentation_start(&self, line: &Range<usize>, offset: usize) -> usize {
+        const LOOKBACK: usize = 1024;
+        if offset - line.start <= LOOKBACK {
+            return line.start;
+        }
+        let bytes = self.text.as_bytes();
+        (offset - LOOKBACK..offset)
+            .rev()
+            .find(|&at| {
+                matches!(bytes[at], b' ' | b'\t')
+                    && self.text[at + 1..]
+                        .chars()
+                        .next()
+                        .is_some_and(|next| !next.is_whitespace() && cut_between(bytes[at], next))
+            })
+            .map_or(line.start, |at| at + 1)
     }
 
     /// Where else `selected` appears within `lines`, for tinting after a
@@ -167,4 +196,13 @@ impl TextBuffer {
         }
         from + end
     }
+}
+
+/// Whether a space or tab followed by `next` is cut in two by the word rules, so that a mark
+/// that joins to what comes before it is not mistaken for the start of a word.
+fn cut_between(space: u8, next: char) -> bool {
+    let mut pair = String::with_capacity(5);
+    pair.push(space as char);
+    pair.push(next);
+    pair.split_word_bound_indices().count() == 2
 }

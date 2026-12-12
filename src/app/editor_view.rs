@@ -112,6 +112,17 @@ fn visible_source_lines(rect: UiRect, doc: &ViewDocument) -> std::ops::Range<usi
     }
 }
 
+/// Whether the caret has a thousand bytes of word characters right before it or right after
+/// it, so that the word it is in is longer than any name.
+fn inside_a_long_word(buffer: &loog_editor_core::text::TextBuffer, caret: usize) -> bool {
+    const REACH: usize = 1000;
+    let word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let low = buffer.grapheme_floor(caret.saturating_sub(REACH));
+    let high = buffer.grapheme_floor((caret + REACH).min(buffer.len()));
+    (caret - low >= REACH - 8 && buffer.slice(low..caret).chars().all(word))
+        || (high - caret >= REACH - 8 && buffer.slice(caret..high).chars().all(word))
+}
+
 /// The text whose other occurrences are tinted: the one selection or, with
 /// none, the word the caret is in or just after, as VS Code does. The flag is
 /// whether it is the caret's word.
@@ -124,6 +135,11 @@ fn occurrence_target(
         0 => {
             let buffer = &doc.buffer;
             let caret = doc.editor().cursor();
+            // A "word" of a thousand characters or more is no name to look for elsewhere, and
+            // finding out how long it is costs as much as it is long, on every frame.
+            if inside_a_long_word(buffer, caret) {
+                return None;
+            }
             let is_word = |range: &std::ops::Range<usize>| {
                 !range.is_empty()
                     && buffer

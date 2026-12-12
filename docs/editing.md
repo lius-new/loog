@@ -8,8 +8,13 @@
   share its text, undo/redo history and dirty state. Each view keeps its own
   selection and scroll position. Copying a tab creates a new view; moving a tab
   preserves the view and its position.
-- Open UTF-8 text files up to 64 MiB from the Explorer, file dialog or launch
-  arguments. Workspace search has a separate 4 MiB per-file limit.
+- Open text files from the Explorer, file dialog or launch arguments. Files over
+  16 MiB open in place without being read whole; those in another encoding (GBK,
+  UTF-16 and so on) are first converted to UTF-8 in a temporary file and saved
+  back in their own encoding. Find in the editor searches such files from the
+  caret on a background thread. An edit that removes more than 64 MiB at once
+  is applied, but the undo history is dropped. Workspace search has a separate
+  4 MiB per-file limit.
 - On Windows, drag files from another application into an editor pane or its
   tab strip to open them as permanent tabs in that pane. Multiple files open in
   order; existing tabs and unsaved edits are preserved. Folders are ignored.
