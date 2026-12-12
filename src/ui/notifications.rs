@@ -13,6 +13,7 @@ use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 use super::tabs::{ellipsize_sans, measure_sans};
 use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
+use crate::ui::popover::{Placement, Popover};
 use crate::ui::theme;
 
 /// Height of the attention line.
@@ -368,8 +369,6 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
     let c = theme::c();
     let room = (window.height() - theme::TITLEBAR_H - theme::STATUS_H - 16.0).max(HEADER_H);
     let w = POPOVER_W.min(window.width() - 16.0);
-    let right = window.right - 8.0;
-    let bottom = window.bottom - theme::STATUS_H - 4.0;
 
     // Rows from the newest; stop where the height runs out.
     let mut y = HEADER_H;
@@ -388,69 +387,83 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
     let hidden = frame.items.len() - first - shown;
     let footer = if hidden > 0 || first > 0 { 24.0 } else { 0.0 };
     let total = (y + footer).min(room);
-    let rect = UiRect::new(right - w, bottom - total, right, bottom);
-
-    let mut root = theme::bordered(rect, c.surface, c.border, 8.0, 1.0)
-        .shadow(
-            lgui::prelude::ShadowStyle::new(Color::BLACK)
-                .alpha(c.shadow_alpha)
-                .offset(0.0, 4.0)
-                .blur(12.0),
+    // The card's right edge is 8 from the window's, 4 above the status bar. The bell toggles
+    // the popover itself, so a press on it is not a press outside.
+    let bar_top = window.bottom - theme::STATUS_H;
+    let anchor = UiRect::new(window.right - 8.0 - BELL_W, bar_top, window.right - 8.0, bar_top);
+    let bell = UiRect::new(window.right - BELL_W, bar_top, window.right, window.bottom);
+    let close = {
+        let send = send.clone();
+        Arc::new(move || send(Command::CloseBell))
+    };
+    let wheel = send.clone();
+    Popover::new(window, anchor, Placement::ABOVE_END, (w, total), close)
+        .padding(0.0)
+        // The history sits beside the work: the window under it carries on.
+        .modal(false)
+        .trigger(bell)
+        .render_styled(
+            "notification-popover",
+            move |rect| popover_rows(rect, &c, &frame, &send, (first, &heights, hidden, footer)),
+            move |card| {
+                card.shadow(
+                    lgui::prelude::ShadowStyle::new(Color::BLACK)
+                        .alpha(c.shadow_alpha)
+                        .offset(0.0, 4.0)
+                        .blur(12.0),
+                )
+                .semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
+                .public_id("notification-popover")
+                .z_index(90)
+                .on_wheel(move |cx, delta| {
+                    let rows = match delta.unit {
+                        lgui::core::WheelUnit::Lines => delta.y.round() as isize,
+                        lgui::core::WheelUnit::Pixels => (delta.y / ROW_H).round() as isize,
+                    };
+                    if rows != 0 {
+                        wheel(Command::Scroll(-rows));
+                    }
+                    cx.stop_propagation();
+                })
+            },
         )
-        .semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
-        .key("notification-popover")
-        .public_id("notification-popover")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .z_index(90)
-        // A press anywhere else closes it. The bell is the one place that is not
-        // "elsewhere": its own press toggles, so it must not close and reopen.
-        .on_outside_pointer({
-            let send = send.clone();
-            let bell = UiRect::new(
-                window.right - BELL_W,
-                window.bottom - theme::STATUS_H,
-                window.right,
-                window.bottom,
-            );
-            move |_, pointer, _| {
-                if !bell.contains(pointer.point) {
-                    send(Command::CloseBell);
-                }
-            }
-        })
-        .on_wheel({
-            let send = send.clone();
-            move |cx, delta| {
-                let rows = match delta.unit {
-                    lgui::core::WheelUnit::Lines => delta.y.round() as isize,
-                    lgui::core::WheelUnit::Pixels => (delta.y / ROW_H).round() as isize,
-                };
-                if rows != 0 {
-                    send(Command::Scroll(-rows));
-                }
-                cx.stop_propagation();
-            }
-        });
+}
+
+/// What the card holds: the header with its close mark, the rows from `first` and the note
+/// about those out of sight. `shown` is the first row, the height of each row drawn, how many
+/// rows are out of sight and the height of the note.
+fn popover_rows(
+    rect: UiRect,
+    c: &theme::Palette,
+    frame: &PopoverFrame,
+    send: &Send,
+    shown: (usize, &[f32], usize, f32),
+) -> Vec<Element> {
+    let (first, heights, hidden, footer) = shown;
+    let mut root: Vec<Element> = Vec::new();
     let header = UiRect::new(
         rect.left + PAD,
         rect.top,
         rect.right - PAD,
         rect.top + HEADER_H,
     );
-    root = root.child(text(
-        header,
-        tr("Notifications"),
-        theme::sans_semibold(c.text_bright, theme::UI_SIZE),
-    ));
+    root.push(
+        text(
+            header,
+            tr("Notifications"),
+            theme::sans_semibold(c.text_bright, theme::UI_SIZE),
+        )
+        .into(),
+    );
     let close = UiRect::new(
         rect.right - PAD - 16.0,
         rect.top,
         rect.right - PAD,
         rect.top + HEADER_H,
     );
-    root = root.child(pressable(
+    root.push(pressable(
         close,
-        &send,
+        send,
         Command::ToggleBell,
         tr("Close notifications"),
         text(
@@ -463,7 +476,7 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
     let mut top = rect.top + HEADER_H;
     for (item, h) in frame.items[first..].iter().zip(heights) {
         let row = UiRect::new(rect.left, top, rect.right, top + h);
-        root = root.child(row_view(row, item, frame.expanded == Some(item.id), &send));
+        root.push(row_view(row, item, frame.expanded == Some(item.id), send));
         top += h;
     }
     if hidden > 0 || first > 0 {
@@ -472,11 +485,14 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
             (f, 0) => format!("{f} newer above"),
             (f, h) => format!("{f} newer above · {h} older below"),
         };
-        root = root.child(text(
-            UiRect::new(rect.left + PAD, top, rect.right - PAD, top + footer),
-            note,
-            theme::sans(c.text_dim, theme::SMALL),
-        ));
+        root.push(
+            text(
+                UiRect::new(rect.left + PAD, top, rect.right - PAD, top + footer),
+                note,
+                theme::sans(c.text_dim, theme::SMALL),
+            )
+            .into(),
+        );
     }
     root
 }

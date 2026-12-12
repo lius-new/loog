@@ -33,6 +33,7 @@ pub mod notifications;
 pub mod outline;
 pub mod palette;
 pub mod pane_sash;
+pub(crate) mod popover;
 pub mod search;
 pub mod settings;
 pub mod statusbar;
