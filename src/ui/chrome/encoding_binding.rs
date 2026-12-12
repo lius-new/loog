@@ -1,9 +1,13 @@
 use crate::domain::encoding::TextFormat;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::AtomicUsize};
 #[derive(Clone)]
 pub struct Frame {
     pub selected: usize,
-    pub hovered: Option<usize>,
+    /// The first row shown.
+    pub scroll: usize,
+    /// How many rows the menu shows at once. The view writes it each time it draws, so that
+    /// the keys, which the view does not see, scroll by what is really on the screen.
+    pub rows: Arc<AtomicUsize>,
     pub current: Option<TextFormat>,
     pub suggested: Option<TextFormat>,
     pub formats: Vec<TextFormat>,
@@ -11,8 +15,13 @@ pub struct Frame {
 pub enum Command {
     Close,
     Select(TextFormat),
-    Scroll(bool),
-    Hover(Option<usize>),
+    /// The pointer moved over a row.
+    Hover(usize),
+    /// An arrow key.
+    Move(bool),
+    /// The wheel moved the list by this many rows (negative is up).
+    Scroll(isize),
+    Accept,
 }
 #[derive(Clone)]
 pub struct Binding {
