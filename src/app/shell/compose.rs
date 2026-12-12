@@ -592,6 +592,7 @@ pub(super) fn editing_menus(
                     "statusbar.indentation"
                 },
                 labels.into_iter().map(str::to_owned).collect(),
+                crate::app::editing::checked(s, view, kind),
                 s.editor.editing.selected,
                 std::sync::Arc::new(move |event| {
                     crate::app::editing::menu_event(&menu_state, event)

@@ -10,14 +10,19 @@ pub const FOCUS_ID: &str = "editing.status-menu";
 pub enum Event {
     Close,
     Select(usize),
+    /// The pointer moved over a row: it becomes the row Enter accepts.
+    Hover(usize),
     Move(bool),
     Accept,
 }
+/// How strongly the text color veils the hovered or selected row, as in the other menus.
+const VEIL: f32 = 0.09;
 pub fn render(
     viewport: UiRect,
     anchor: UiRect,
     anchor_id: &'static str,
     labels: Vec<String>,
+    checked: Vec<bool>,
     selected: usize,
     send: Arc<dyn Fn(Event) + Send + Sync>,
 ) -> Element {
@@ -37,6 +42,9 @@ pub fn render(
     .event_policy(EventPolicy::INTERACTIVE)
     .focus_scope()
     .on_close_requested(move |_| close(Event::Close))
+    // The overlay covers the window: nothing under it is moved over or scrolled.
+    .on_pointer_move(|_, _| {})
+    .on_wheel(|cx, _| cx.stop_propagation())
     .on_key_down(move |cx, event| {
         if let LogicalKey::Named(k) = event.key {
             match k {
@@ -70,28 +78,47 @@ pub fn render(
             y + 4.0 + (i + 1) as f32 * 26.0,
         );
         let click = send.clone();
-        menu = menu.child(
-            panel(
-                r,
-                if i == selected {
-                    VisualStyle::filled(theme::c().active_line)
-                } else {
-                    VisualStyle::default()
-                },
-            )
-            .event_policy(EventPolicy {
-                focus: false,
-                ..EventPolicy::INTERACTIVE
-            })
-            .cursor(lgui::core::CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
-            .on_click(move || click(Event::Select(i)))
-            .child(text(
-                r.translate(8.0, 0.0),
-                label,
-                theme::mono(theme::c().text_soft, theme::SMALL),
-            )),
-        );
+        let hover = send.clone();
+        let lifted = i == selected;
+        let mut row = panel(
+            r,
+            if lifted {
+                VisualStyle {
+                    fill: Some(theme::c().text_bright),
+                    fill_alpha: (VEIL * 255.0_f32).round() as u8,
+                    ..VisualStyle::default()
+                }
+                .radius(4.0)
+            } else {
+                VisualStyle::default()
+            },
+        )
+        .event_policy(EventPolicy {
+            focus: false,
+            ..EventPolicy::INTERACTIVE
+        })
+        .cursor(lgui::core::CursorIcon::Pointer)
+        .semantics(Semantics::new(SemanticRole::Button).name(label.clone()))
+        .on_pointer_move(move |_, _| hover(Event::Hover(i)))
+        .on_click(move || click(Event::Select(i)));
+        let color = if lifted {
+            theme::c().text_bright
+        } else {
+            theme::c().text_soft
+        };
+        if checked.get(i).copied().unwrap_or(false) {
+            row = row.child(crate::ui::tabs::icon(
+                UiId::owned(format!("{anchor_id}.check.{i}")),
+                "check",
+                UiRect::new(r.left + 6.0, r.top + 7.0, r.left + 18.0, r.top + 19.0),
+                color,
+            ));
+        }
+        menu = menu.child(row.child(text(
+            r.translate(24.0, 0.0),
+            label,
+            theme::mono(color, theme::SMALL),
+        )));
     }
     overlay.child(menu)
 }

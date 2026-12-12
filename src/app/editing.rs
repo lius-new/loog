@@ -205,6 +205,34 @@ pub fn configure_all(app: &mut AppState) -> bool {
     changed
 }
 
+/// Which rows of the status menu describe the file as it is now.
+pub fn checked(app: &AppState, view: ViewId, kind: Menu) -> Vec<bool> {
+    let Some(id) = app.workspace.view_document(view) else {
+        return Vec::new();
+    };
+    match kind {
+        Menu::Ending => {
+            let crlf = app
+                .workspace
+                .documents
+                .get(&id)
+                .is_some_and(|doc| doc.buffer.line_ending() == "\r\n");
+            vec![!crlf, crlf]
+        }
+        Menu::Indent => {
+            let s = effective(app, id);
+            vec![
+                !s.use_tabs && s.indent_size == 2,
+                !s.use_tabs && s.indent_size == 4,
+                s.use_tabs,
+                s.tab_width == 2,
+                s.tab_width == 4,
+                s.tab_width == 8,
+            ]
+        }
+    }
+}
+
 pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::editing_menu::Event) {
     use crate::ui::editing_menu::Event;
     let app = state.get();
@@ -218,6 +246,9 @@ pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::edi
     };
     let _ = view;
     let base = if kind == Menu::Ending { 2 } else { 6 };
+    if matches!(event, Event::Hover(i) if i == app.editor.editing.selected) {
+        return;
+    }
     let index = match event {
         Event::Select(i) => Some(i),
         Event::Accept => Some(app.editor.editing.selected),
@@ -235,6 +266,7 @@ pub fn menu_event(state: &crate::app::context::AppContext, event: crate::ui::edi
     }
     state.update(|app| match event {
         Event::Close => app.editor.editing.menu = None,
+        Event::Hover(i) => app.editor.editing.selected = i,
         Event::Select(i) => choose(app, i),
         Event::Accept => choose(app, app.editor.editing.selected),
         Event::Move(down) => {
