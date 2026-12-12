@@ -229,13 +229,13 @@ fn render_popup(viewport: UiRect, anchor: UiRect, binding: Binding) -> Element {
     )
     .shadow(theme::compact_menu_shadow())
     .key("layout-visibility-popup")
-        .semantics(Semantics::new(SemanticRole::Dialog).name("Layout view"))
-        .event_policy(EventPolicy {
-            hover: true,
-            press: true,
-            focus: false,
-        })
-        .on_pointer_down(|cx, _| cx.stop_propagation());
+    .semantics(Semantics::new(SemanticRole::Dialog).name("Layout view"))
+    .event_policy(EventPolicy {
+        hover: true,
+        press: true,
+        focus: false,
+    })
+    .on_pointer_down(|cx, _| cx.stop_propagation());
     let mut lifted = None;
     for region in frame.regions {
         let bounds = project(region.rect);

@@ -6,8 +6,8 @@ use crate::domain::identity::FileId;
 use crate::features::search::stream::ByteSource;
 use crate::features::search::{Matcher, SearchSpec};
 use crate::ui::editor::find::{Answer, Found, Outcome};
-use loog_editor_core::text::{PieceText, TextBuffer};
 use lgui::prelude::UiRect;
+use loog_editor_core::text::{PieceText, TextBuffer};
 use std::io;
 use std::ops::Range;
 use std::sync::Arc;
@@ -214,11 +214,7 @@ pub(super) fn missed(
 }
 
 pub(super) fn searching(app: &AppState) -> bool {
-    app.editor
-        .find
-        .background
-        .searching
-        .load(Ordering::Acquire)
+    app.editor.find.background.searching.load(Ordering::Acquire)
 }
 
 /// The matches on the lines `first..last` of a large text, to mark them.
@@ -244,7 +240,11 @@ pub(super) fn marks(
     }
     let ranges = match Matcher::new(spec) {
         Ok(matcher) => matcher
-            .matches(&buffer.slice(window.clone()), &AtomicBool::new(false), MARK_LIMIT)
+            .matches(
+                &buffer.slice(window.clone()),
+                &AtomicBool::new(false),
+                MARK_LIMIT,
+            )
             .into_iter()
             .map(|hit| top + hit.range.start..top + hit.range.end)
             .collect(),
@@ -294,12 +294,11 @@ pub(super) fn replace_current(app: &mut AppState, spec: &SearchSpec, rect: UiRec
         super::editor_find::step(app, 1, rect);
         return;
     };
-    let replaced = app
-        .workspace
-        .active_editor_mut()
-        .is_some_and(|mut editor| {
-            editor.replace(at, &new, loog_editor_core::text::EditKind::Other).is_ok()
-        });
+    let replaced = app.workspace.active_editor_mut().is_some_and(|mut editor| {
+        editor
+            .replace(at, &new, loog_editor_core::text::EditKind::Other)
+            .is_ok()
+    });
     if replaced {
         super::editor_find::step(app, 1, rect);
     } else {

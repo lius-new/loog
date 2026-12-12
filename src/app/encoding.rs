@@ -254,7 +254,11 @@ mod picker_tests {
         Picker {
             document: crate::domain::identity::FileId::new(1),
             suggested: None,
-            formats: TextFormat::choices().into_iter().cycle().take(len).collect(),
+            formats: TextFormat::choices()
+                .into_iter()
+                .cycle()
+                .take(len)
+                .collect(),
             selected: 0,
             scroll: 0,
             rows: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(rows)),
@@ -273,7 +277,11 @@ mod picker_tests {
         for _ in 0..5 {
             p.step(false);
         }
-        assert_eq!((p.selected, p.scroll), (7, 3), "no jump while it is in view");
+        assert_eq!(
+            (p.selected, p.scroll),
+            (7, 3),
+            "no jump while it is in view"
+        );
         for _ in 0..40 {
             p.step(true);
         }

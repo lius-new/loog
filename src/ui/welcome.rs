@@ -563,8 +563,7 @@ fn recent_row(rect: UiRect, entry: &RecentRow, hover: Hover, state: HomeBinding)
                 icon.to_owned(),
             )
             .icon_style(IconStyle::new(tint)),
-        )
-        .into(),
+        ),
         None => text(tile, initial, tile_letter).into(),
     };
     let (name_idle, name_hot) = if unavailable {
@@ -696,7 +695,6 @@ fn forget_icon_shown(forget_rect: UiRect, forget_key: &str) -> Element {
         )
         .icon_style(IconStyle::new(theme::c().text_muted)),
     )
-    .into()
 }
 
 /// `path` cut to `max_width`: the front gives way first, so the last two parts, which name the

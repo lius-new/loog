@@ -62,8 +62,14 @@ pub struct Found {
     /// caret on, and only those on the lines shown are known (`visible`).
     pub large: bool,
     /// The matches in the part of a large text last asked for, and which part that was.
-    pub visible: Mutex<Option<(Range<usize>, Vec<Range<usize>>)>>,
+    pub visible: Mutex<Option<VisibleMatches>>,
 }
+
+/// The part of a large text last asked for, and the matches found in it.
+pub type VisibleMatches = (Range<usize>, Vec<Range<usize>>);
+
+/// A search that found nothing: the document, its version and the query.
+pub type MissedSearch = (FileId, u64, (String, bool, bool, bool));
 
 /// How a search that runs beside the interface tells it the answer.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -101,7 +107,7 @@ pub struct Background {
     /// Asks the interface to take it. Set while the box is shown.
     pub wake: Mutex<Option<Wake>>,
     /// A search that found nothing: the document, its version and the query.
-    pub missed: Mutex<Option<(FileId, u64, (String, bool, bool, bool))>>,
+    pub missed: Mutex<Option<MissedSearch>>,
 }
 
 impl std::fmt::Debug for Background {

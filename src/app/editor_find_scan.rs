@@ -151,11 +151,14 @@ impl Scan<'_> {
     pub fn next(&self, from: usize, not_empty_at: Option<usize>) -> io::Result<Option<Hit>> {
         let from = from.min(self.total());
         let (start, end) = (self.line_start(from)?, self.line_end(from)?);
-        let usable = |hit: &Hit| {
-            hit.start >= from && !(hit.is_empty() && Some(hit.start) == not_empty_at)
-        };
+        let usable =
+            |hit: &Hit| hit.start >= from && !(hit.is_empty() && Some(hit.start) == not_empty_at);
         let line = self.source.read(start..end)?;
-        if let Some(hit) = self.hits(start, &line, usize::MAX)?.into_iter().find(usable) {
+        if let Some(hit) = self
+            .hits(start, &line, usize::MAX)?
+            .into_iter()
+            .find(usable)
+        {
             return Ok(Some(hit));
         }
         let mut at = end;
@@ -191,9 +194,8 @@ impl Scan<'_> {
         let (start, end) = (self.line_start(before)?, self.line_end(before)?);
         let line = self.source.read(start..end)?;
         let line_hits = self.hits(start, &line, usize::MAX)?;
-        let earlier = |hit: &&Hit| {
-            hit.end <= before && !(hit.is_empty() && Some(hit.start) == not_empty_at)
-        };
+        let earlier =
+            |hit: &&Hit| hit.end <= before && !(hit.is_empty() && Some(hit.start) == not_empty_at);
         if let Some(hit) = line_hits.iter().rfind(earlier) {
             return Ok(Some(hit.clone()));
         }
@@ -220,9 +222,7 @@ impl Scan<'_> {
         }
         Ok(line_hits
             .iter()
-            .rfind(|hit| {
-                hit.end > before && !(hit.is_empty() && Some(hit.start) == not_empty_at)
-            })
+            .rfind(|hit| hit.end > before && !(hit.is_empty() && Some(hit.start) == not_empty_at))
             .cloned())
     }
 }
@@ -288,7 +288,11 @@ mod tests {
         assert_eq!(scan.next(at(0).end, None).unwrap(), Some(at(1)));
         assert_eq!(scan.next(at(2).end, None).unwrap(), Some(at(0)), "wraps");
         assert_eq!(scan.previous(at(2).start, None).unwrap(), Some(at(1)));
-        assert_eq!(scan.previous(at(0).start, None).unwrap(), Some(at(2)), "wraps");
+        assert_eq!(
+            scan.previous(at(0).start, None).unwrap(),
+            Some(at(2)),
+            "wraps"
+        );
         assert_eq!(scan.previous(at(1).end, None).unwrap(), Some(at(1)));
     }
 
@@ -324,6 +328,10 @@ mod tests {
             source: &text,
             cancel: &cancel,
         };
-        assert_eq!(scan.next(0, Some(0)).unwrap(), Some(9..9), "off the selected one");
+        assert_eq!(
+            scan.next(0, Some(0)).unwrap(),
+            Some(9..9),
+            "off the selected one"
+        );
     }
 }

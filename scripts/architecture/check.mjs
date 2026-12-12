@@ -107,6 +107,7 @@ export function allowed(file, dependency) {
   if(file.startsWith('src/features/encoding/'))return ['features','domain','encoding_rs','chardetng'].includes(root);
   if(file==='src/infrastructure/editorconfig.rs')return ['infrastructure','domain','std::fs','globset','loog_editor_core'].includes(root);
   if(file==='src/infrastructure/file_text.rs')return ['infrastructure','std::fs','std::process'].includes(root);
+  if(file==='src/infrastructure/transcoded.rs')return ['infrastructure','domain','features','std::fs','std::process'].includes(root);
   if(file==='src/infrastructure/diff_spool.rs')return ['infrastructure','features','std::fs','std::process','windows_sys'].includes(root);
   if(file==='src/pool_alloc.rs')return ['std::thread'].includes(root);
   if(file==='src/infrastructure/edit_journal.rs')return ['infrastructure','std::fs','std::process'].includes(root);

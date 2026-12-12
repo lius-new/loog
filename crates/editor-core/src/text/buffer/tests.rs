@@ -369,8 +369,15 @@ fn an_edit_that_removes_more_than_undo_can_keep_is_applied_and_drops_the_history
     assert!(editor.can_undo());
     let changes = editor.replace(1..size, "", EditKind::Other).unwrap();
     assert!(!changes.undoable(), "the removed text was not kept");
-    assert_eq!(editor.len(), 2, "the edit was applied: 'b' and the line break");
-    assert!(!editor.can_undo(), "the steps before it could not be undone any more");
+    assert_eq!(
+        editor.len(),
+        2,
+        "the edit was applied: 'b' and the line break"
+    );
+    assert!(
+        !editor.can_undo(),
+        "the steps before it could not be undone any more"
+    );
     editor.replace(1..1, "c", EditKind::Other).unwrap();
     assert!(editor.can_undo(), "later edits are undone as before");
     editor.undo();
@@ -382,8 +389,29 @@ fn a_word_in_a_long_line_is_the_same_whether_cut_from_the_line_start_or_near_the
     // Words, numbers, punctuation, wide and combining characters, and runs of spaces and tabs,
     // so that the cuts near a caret meet every kind of boundary.
     let pieces = [
-        "alpha", " ", "  ", "\t", "beta_2", "3.14", "a.rs", "it's", "中文", "e\u{301}x", "😀",
-        "-", "(", ")", "ÀÉ", "x y", ",", "0x1F", "\u{301}", "\u{200d}", "\u{0e31}", "\t中", "\u{3000}",
+        "alpha",
+        " ",
+        "  ",
+        "\t",
+        "beta_2",
+        "3.14",
+        "a.rs",
+        "it's",
+        "中文",
+        "e\u{301}x",
+        "😀",
+        "-",
+        "(",
+        ")",
+        "ÀÉ",
+        "x y",
+        ",",
+        "0x1F",
+        "\u{301}",
+        "\u{200d}",
+        "\u{0e31}",
+        "\t中",
+        "\u{3000}",
     ];
     let mut text = String::new();
     let mut at = 0usize;

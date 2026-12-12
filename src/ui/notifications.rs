@@ -390,7 +390,12 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
     // The card's right edge is 8 from the window's, 4 above the status bar. The bell toggles
     // the popover itself, so a press on it is not a press outside.
     let bar_top = window.bottom - theme::STATUS_H;
-    let anchor = UiRect::new(window.right - 8.0 - BELL_W, bar_top, window.right - 8.0, bar_top);
+    let anchor = UiRect::new(
+        window.right - 8.0 - BELL_W,
+        bar_top,
+        window.right - 8.0,
+        bar_top,
+    );
     let bell = UiRect::new(window.right - BELL_W, bar_top, window.right, window.bottom);
     let close = {
         let send = send.clone();
@@ -404,21 +409,21 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
         .trigger(bell)
         .render_styled(
             "notification-popover",
-            move |rect| popover_rows(rect, &c, &frame, &send, (first, &heights, hidden, footer)),
+            move |rect| popover_rows(rect, c, &frame, &send, (first, &heights, hidden, footer)),
             move |card| {
                 card.semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
-                .public_id("notification-popover")
-                .z_index(90)
-                .on_wheel(move |cx, delta| {
-                    let rows = match delta.unit {
-                        lgui::core::WheelUnit::Lines => delta.y.round() as isize,
-                        lgui::core::WheelUnit::Pixels => (delta.y / ROW_H).round() as isize,
-                    };
-                    if rows != 0 {
-                        wheel(Command::Scroll(-rows));
-                    }
-                    cx.stop_propagation();
-                })
+                    .public_id("notification-popover")
+                    .z_index(90)
+                    .on_wheel(move |cx, delta| {
+                        let rows = match delta.unit {
+                            lgui::core::WheelUnit::Lines => delta.y.round() as isize,
+                            lgui::core::WheelUnit::Pixels => (delta.y / ROW_H).round() as isize,
+                        };
+                        if rows != 0 {
+                            wheel(Command::Scroll(-rows));
+                        }
+                        cx.stop_propagation();
+                    })
             },
         )
 }

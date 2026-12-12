@@ -7,9 +7,9 @@ pub(crate) mod explorer_filesystem;
 pub(crate) mod extensions;
 pub mod file_text;
 pub(crate) mod git;
-pub(crate) mod transcoded;
 pub(crate) mod search_filesystem;
 pub(crate) mod session_filesystem;
+pub(crate) mod transcoded;
 pub(crate) mod user_paths;
 pub(crate) mod workspace_filesystem;
 

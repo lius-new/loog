@@ -160,7 +160,8 @@ impl<W: Write> Write for Encoding<'_, W> {
             Err(error) if error.error_len().is_none() => error.valid_up_to(),
             Err(_) => return Err(invalid("The text is not valid UTF-8")),
         };
-        let text = std::str::from_utf8(&self.pending[..whole]).map_err(|e| invalid(e.to_string()))?;
+        let text =
+            std::str::from_utf8(&self.pending[..whole]).map_err(|e| invalid(e.to_string()))?;
         let encoded = encoding::encode(text, TextFormat::new(self.format.charset, false))
             .map_err(io::Error::other)?;
         self.target.write_all(&encoded)?;
@@ -213,13 +214,21 @@ mod tests {
     use std::sync::Arc;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("loog-transcoded-test-{}-{name}", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "loog-transcoded-test-{}-{name}",
+            std::process::id()
+        ))
     }
 
     /// Lines of Chinese text, so that characters fall across every cut the code makes.
     fn text(lines: usize) -> String {
         (0..lines)
-            .map(|line| format!("第{line}行 数据，中文字符 abc {}\n", "测试".repeat(line % 7)))
+            .map(|line| {
+                format!(
+                    "第{line}行 数据，中文字符 abc {}\n",
+                    "测试".repeat(line % 7)
+                )
+            })
             .collect()
     }
 
@@ -243,7 +252,10 @@ mod tests {
         // Saved without changes it is the same file, and the text read afterwards is the same.
         let pieces = PieceText::new(Arc::new(file));
         let (saved, after) = save(&path, &pieces, format).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), encoding::encode(&original, format).unwrap());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            encoding::encode(&original, format).unwrap()
+        );
         assert_eq!(after.size, fs::metadata(&path).unwrap().len());
         assert_eq!(read_all(&saved), original);
         let _ = fs::remove_file(&path);
@@ -255,14 +267,24 @@ mod tests {
         let original = text(1_000);
         let path = scratch("utf16.txt");
         fs::write(&path, encoding::encode(&original, format).unwrap()).unwrap();
-        assert_eq!(detect(&path).unwrap(), format, "the mark names the encoding");
+        assert_eq!(
+            detect(&path).unwrap(),
+            format,
+            "the mark names the encoding"
+        );
         let (file, state) = open(&path, format).unwrap();
         assert_eq!(read_all(&file), original);
-        assert!(!TextSource::has_bom(&file), "the mark is not part of the text");
+        assert!(
+            !TextSource::has_bom(&file),
+            "the mark is not part of the text"
+        );
         assert_eq!(state.format, format);
         let pieces = PieceText::new(Arc::new(file));
         save(&path, &pieces, format).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), encoding::encode(&original, format).unwrap());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            encoding::encode(&original, format).unwrap()
+        );
 
         // A text with a character the encoding cannot hold is not written, and the file stays.
         let gbk = TextFormat::new(Charset::Gbk, false);

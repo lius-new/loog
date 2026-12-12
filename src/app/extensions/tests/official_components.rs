@@ -13,7 +13,9 @@ fn official_language_components_reach_native_consumers_without_host_servers() {
     use std::time::Instant;
     let packages = std::env::var_os("LOOG_MIGRATION_PACKAGES")
         .map(std::path::PathBuf::from)
-        .expect("set LOOG_MIGRATION_PACKAGES to the folder the official extensions are installed in");
+        .expect(
+            "set LOOG_MIGRATION_PACKAGES to the folder the official extensions are installed in",
+        );
     let installed = crate::infrastructure::extensions::state::read(&packages);
     let package_dir = |id: &str| {
         let entry = installed

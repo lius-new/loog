@@ -4,8 +4,8 @@
 //! counted again only when the text or the query changes. The current match is the editor's
 //! selection, so stepping, replacing and the caret never disagree about where they are.
 use super::context::AppContext;
-use super::state::AppState;
 use super::editor_find_large as large;
+use super::state::AppState;
 use crate::features::search::{MAX_MATCHES, Matcher, SearchSpec};
 use crate::ui::components::input::InputState;
 use crate::ui::components::state_access::StateAccess;
@@ -221,7 +221,12 @@ pub fn changed(app: &mut AppState, rect: UiRect) {
     let Some(found) = found(app) else { return };
     let Some(at) = selection(app) else { return };
     if found.large {
-        large::start(app, spec(&app.editor.find), large::from_selection(&at, 1, true), rect);
+        large::start(
+            app,
+            spec(&app.editor.find),
+            large::from_selection(&at, 1, true),
+            rect,
+        );
         return;
     }
     // A match under the selection keeps it, so typing more of the query does not move away.
@@ -523,7 +528,10 @@ mod tests {
         for line in 0..200_000 {
             let marked = line == 0 || line == 40_000 || line == 199_999;
             if marked {
-                let slot = [0, 40_000, 199_999].iter().position(|n| *n == line).unwrap();
+                let slot = [0, 40_000, 199_999]
+                    .iter()
+                    .position(|n| *n == line)
+                    .unwrap();
                 starts[slot] = text.len() + 4;
                 text.push_str("aaa NEEDLE bbb padding padding\n");
             } else {
@@ -547,10 +555,21 @@ mod tests {
         assert_eq!(selection(&app), Some(hits[1]..hits[1] + 6));
         step(&mut app, 1, rect());
         step(&mut app, 1, rect());
-        assert_eq!(selection(&app), Some(hits[0]..hits[0] + 6), "after the last, the first");
+        assert_eq!(
+            selection(&app),
+            Some(hits[0]..hits[0] + 6),
+            "after the last, the first"
+        );
         step(&mut app, -1, rect());
-        assert_eq!(selection(&app), Some(hits[2]..hits[2] + 6), "before the first, the last");
-        assert_eq!(highlights(&app, id, &(40_000..40_002)), vec![hits[1]..hits[1] + 6]);
+        assert_eq!(
+            selection(&app),
+            Some(hits[2]..hits[2] + 6),
+            "before the first, the last"
+        );
+        assert_eq!(
+            highlights(&app, id, &(40_000..40_002)),
+            vec![hits[1]..hits[1] + 6]
+        );
         assert!(highlights(&app, id, &(100..120)).is_empty());
         assert_eq!(count(&app), Count::Nothing, "a large text is not counted");
         app.editor.find.query.set_text("absent");
@@ -572,7 +591,15 @@ mod tests {
         assert_eq!(&editor.text()[hits[2] - 6..hits[2] - 3], "hay");
         let id = app.workspace.active_document().unwrap();
         app.workspace.document_editor_mut(id).unwrap().undo();
-        assert_eq!(app.workspace.active_editor().unwrap().text().matches("NEEDLE").count(), 3);
+        assert_eq!(
+            app.workspace
+                .active_editor()
+                .unwrap()
+                .text()
+                .matches("NEEDLE")
+                .count(),
+            3
+        );
     }
 
     #[test]

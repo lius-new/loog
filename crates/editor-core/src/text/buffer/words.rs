@@ -22,7 +22,12 @@ impl TextBuffer {
     }
 
     /// `word_range` with the line cut into words from `from` to `end`.
-    pub(super) fn word_range_cut_from(&self, offset: usize, from: usize, end: usize) -> Range<usize> {
+    pub(super) fn word_range_cut_from(
+        &self,
+        offset: usize,
+        from: usize,
+        end: usize,
+    ) -> Range<usize> {
         let Some(segment) = self.text[from..end]
             .split_word_bound_indices()
             .map(|(index, segment)| from + index..from + index + segment.len())
