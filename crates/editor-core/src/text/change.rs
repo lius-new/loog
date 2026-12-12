@@ -36,8 +36,6 @@ pub enum EditError {
     NotCharBoundary(usize),
     /// Two ranges overlap, or two insertions share one position.
     Overlapping(Range<usize>, Range<usize>),
-    /// An edit removes more text than undo can keep.
-    TooLarge,
     /// The document is open only to be read.
     ReadOnly,
 }
@@ -52,7 +50,6 @@ impl fmt::Display for EditError {
                 write!(f, "offset {offset} is not on a character boundary")
             }
             Self::Overlapping(a, b) => write!(f, "edit ranges {a:?} and {b:?} overlap"),
-            Self::TooLarge => write!(f, "the edit removes too much text to undo"),
             Self::ReadOnly => write!(f, "the document is read-only"),
         }
     }
@@ -170,12 +167,21 @@ impl ChangeSet {
                     Assoc::After => change.new_range().end,
                 };
             }
-            delta += change.inserted.len() as isize - change.removed.len() as isize;
+            delta += change.inserted.len() as isize - change.old.len() as isize;
         }
         (offset as isize + delta) as usize
     }
 
-    /// Edits that turn the text after the changes back into the text before.
+    /// Whether the changes kept the text they removed, so `inverse` can bring it back. An edit
+    /// that removes a very large part of a file is applied without keeping it.
+    pub fn undoable(&self) -> bool {
+        self.changes
+            .iter()
+            .all(|change| change.removed.len() == change.old.len())
+    }
+
+    /// Edits that turn the text after the changes back into the text before. Only meaningful
+    /// when the changes are `undoable`.
     pub fn inverse(&self) -> Vec<Edit> {
         self.changes
             .iter()

@@ -353,3 +353,26 @@ fn bounded_batch_edits_keep_storage_and_replay_with_exact_provenance() {
     editor.undo();
     assert_eq!(editor.text(), "AB世界\r\nCDtail");
 }
+
+#[test]
+fn an_edit_that_removes_more_than_undo_can_keep_is_applied_and_drops_the_history() {
+    use super::super::editor::EditorMut;
+    use super::super::history::EditKind;
+    use super::super::source::MemorySource;
+    let size = super::super::pieces::MAX_REMOVED + 4096;
+    let mut bytes = vec![b'a'; size];
+    bytes.push(b'\n');
+    let mut buffer = TextBuffer::from_source(std::sync::Arc::new(MemorySource::new(bytes)));
+    let mut selection = Selection::caret(0);
+    let mut editor = EditorMut::new(&mut buffer, &mut selection, vec![]);
+    editor.replace(0..1, "b", EditKind::Other).unwrap();
+    assert!(editor.can_undo());
+    let changes = editor.replace(1..size, "", EditKind::Other).unwrap();
+    assert!(!changes.undoable(), "the removed text was not kept");
+    assert_eq!(editor.len(), 2, "the edit was applied: 'b' and the line break");
+    assert!(!editor.can_undo(), "the steps before it could not be undone any more");
+    editor.replace(1..1, "c", EditKind::Other).unwrap();
+    assert!(editor.can_undo(), "later edits are undone as before");
+    editor.undo();
+    assert_eq!(editor.len(), 2);
+}

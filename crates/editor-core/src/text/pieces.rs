@@ -104,7 +104,8 @@ pub struct PieceText {
     index: Arc<OnceLock<Index>>,
 }
 
-/// An edit that removes more than this much text cannot be undone, as undo keeps what it removed.
+/// An edit that removes more than this much text is applied but cannot be undone, as undo keeps
+/// what it removed, and the undo history before it is dropped.
 pub(crate) const MAX_REMOVED: usize = 64 * 1024 * 1024;
 
 impl PieceText {

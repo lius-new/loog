@@ -321,6 +321,12 @@ impl<'a> EditorMut<'a> {
         let extra = self.secondary.as_deref().cloned().unwrap_or_default();
         self.install_selections(*self.selection, extra);
         let after = *self.selection;
+        if !changes.undoable() {
+            // What the edit removed was too large to keep, so the steps before it, which
+            // describe a text that no longer exists, could not be undone either.
+            *self.buffer.history_mut() = Default::default();
+            return Ok(changes);
+        }
         self.buffer
             .history_mut()
             .record(changes.clone(), kind, before, after);

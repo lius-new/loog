@@ -122,22 +122,26 @@ pub struct TextBuffer {
     file: Option<super::pieces::PieceText>,
 }
 
-/// Apply sorted, valid edits to a file's pieces. Undo keeps the text an edit removes, so how
-/// much one edit may remove is limited.
+/// Apply sorted, valid edits to a file's pieces. Undo keeps the text an edit removes, so an edit
+/// that removes more than `MAX_REMOVED` is applied without keeping it: its changes carry no
+/// removed text (`ChangeSet::undoable` says so) and the caller drops the history it cannot
+/// restore, rather than refusing the edit.
 fn apply_to_pieces(
     file: &mut super::pieces::PieceText,
     edits: Vec<Edit>,
 ) -> Result<ChangeSet, EditError> {
     let removed: usize = edits.iter().map(|edit| edit.range.len()).sum();
-    if removed > super::pieces::MAX_REMOVED {
-        return Err(EditError::TooLarge);
-    }
+    let keep = removed <= super::pieces::MAX_REMOVED;
     let mut changes = Vec::with_capacity(edits.len());
     let mut delta = 0isize;
     for edit in &edits {
         changes.push(Change {
             new_start: (edit.range.start as isize + delta) as usize,
-            removed: file.text(edit.range.clone()),
+            removed: if keep {
+                file.text(edit.range.clone())
+            } else {
+                String::new()
+            },
             old: edit.range.clone(),
             inserted: edit.text.clone(),
         });
@@ -469,7 +473,9 @@ impl TextBuffer {
                         old_start_point,
                         old_end_point,
                         inserted_extent: super::revision::TextExtent::of(&change.inserted),
-                        line_breaks: change.removed.contains(['\r', '\n'])
+                        // Text that was not kept may well have held line breaks.
+                        line_breaks: change.removed.len() != change.old.len()
+                            || change.removed.contains(['\r', '\n'])
                             || change.inserted.contains(['\r', '\n']),
                     },
                 )
