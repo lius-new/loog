@@ -9,7 +9,8 @@ use super::ExtensionHost;
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::features::extensions::registry::{
-    Entry as IndexEntry, Installed, VersionEntry, current_platform, plan_install, updates,
+    ContributionRow, Details, Entry as IndexEntry, Installed, VersionEntry, current_platform,
+    plan_install, updates,
 };
 use crate::features::markdown::content::Markup;
 use crate::infrastructure::extensions::registry::{self as fetch, Loaded};
@@ -37,7 +38,14 @@ pub(super) struct State {
     /// What the index carries for the list, decoded once per index: the sequence
     /// it was made from, and the result by extension id.
     previews: (u64, BTreeMap<String, Preview>),
+    /// The details of the extensions whose pages were opened last, as `(id, sha256 of
+    /// the details file, details)`, newest last. A few, so going back is instant and
+    /// memory stays small; the rest is read from the cache again.
+    details: Vec<(String, String, Details)>,
 }
+
+/// How many pages' details stay in memory.
+const KEPT_DETAILS: usize = 4;
 
 /// The icon, README and changelog of an extension that is not installed.
 #[derive(Clone, Default)]
@@ -110,9 +118,65 @@ fn file_types(name: &str) -> Vec<String> {
     crate::features::highlight_menu::file_types(name)
 }
 
-fn index_entry(entry: &IndexEntry, version: &VersionEntry, preview: Preview) -> Entry {
+/// The tables of what an extension contributes, one per kind in the order the
+/// installed page lists them. A kind this Loog does not know is listed as Other.
+fn contribution_tables(rows: &[ContributionRow]) -> Vec<Contribution> {
+    const KINDS: [(&str, &str); 10] = [
+        ("commands", "Commands"),
+        ("themes", "Themes"),
+        ("languages", "Language identities"),
+        ("highlight", "Highlight"),
+        ("snippets", "Snippets"),
+        ("locales", "Display languages"),
+        ("highlight_queries", "Highlight queries"),
+        ("language_service", "Language features"),
+        ("previews", "File previews"),
+        ("settings", "Settings"),
+    ];
+    let known = |kind: &str| KINDS.iter().any(|(known, _)| *known == kind);
+    let table = |title: &'static str, rows: Vec<&ContributionRow>| {
+        Contribution::Table(Table {
+            icon: "extensions",
+            title,
+            total: rows.len(),
+            head: ["Identifier", "Details", ""],
+            mono: [true, false, false],
+            rows: rows
+                .iter()
+                .map(|row| [row.id.clone(), row.detail.clone(), String::new()])
+                .collect(),
+            more: 0,
+        })
+    };
+    let mut tables = Vec::new();
+    for (kind, title) in KINDS {
+        let of_kind: Vec<_> = rows.iter().filter(|row| row.kind == kind).collect();
+        if !of_kind.is_empty() {
+            tables.push(table(title, of_kind));
+        }
+    }
+    let other: Vec<_> = rows.iter().filter(|row| !known(&row.kind)).collect();
+    if !other.is_empty() {
+        tables.push(table("Other", other));
+    }
+    tables
+}
+
+/// The date part of a time the index writes (`2026-11-01T00:00:00.000Z`).
+fn date_of(time: &str) -> String {
+    time.get(..10).unwrap_or_default().to_owned()
+}
+
+fn index_entry(
+    entry: &IndexEntry,
+    version: &VersionEntry,
+    preview: Preview,
+    details: Option<&Details>,
+) -> Entry {
     let mut contributions = Vec::new();
-    if entry.is_highlight() {
+    if let Some(details) = details.filter(|details| !details.contributions.is_empty()) {
+        contributions = contribution_tables(&details.contributions);
+    } else if entry.is_highlight() {
         let rows: Vec<[String; 3]> = entry
             .highlight
             .iter()
@@ -140,7 +204,11 @@ fn index_entry(entry: &IndexEntry, version: &VersionEntry, preview: Preview) -> 
         publisher: entry.publisher.clone(),
         version: version.version.clone(),
         tagline: entry.description.clone(),
-        updated: String::new(),
+        updated: version
+            .published
+            .as_deref()
+            .map(date_of)
+            .unwrap_or_default(),
         icon: if entry.categories.iter().any(|c| c == "Themes") {
             "extension-theme"
         } else {
@@ -351,11 +419,36 @@ impl ExtensionHost {
                 continue;
             }
             if let Some((version, _)) = entry.best_for(LOOG, platform) {
-                let preview = previews
+                let mut preview = previews
                     .entry(entry.id.clone())
                     .or_insert_with(|| preview(entry, &preview_base.join(&entry.id)))
                     .clone();
-                frame.available.push(index_entry(entry, version, preview));
+                // A schema 2 index keeps the documents in a details file, fetched when
+                // the page was opened; only what matches the index is used.
+                let details = entry
+                    .details
+                    .as_ref()
+                    .and_then(|reference| {
+                        state
+                            .details
+                            .iter()
+                            .find(|(id, sha256, _)| *id == entry.id && *sha256 == reference.sha256)
+                    })
+                    .map(|(_, _, details)| details);
+                if let Some(details) = details {
+                    let base = preview_base.join(&entry.id);
+                    let document = |text: &Option<String>| {
+                        text.as_ref().map(|text| Documentation {
+                            content: Markup::markdown(text.clone()),
+                            path: base.clone(),
+                        })
+                    };
+                    preview.readme = document(&details.readme).or(preview.readme);
+                    preview.changelog = document(&details.changelog).or(preview.changelog);
+                }
+                frame
+                    .available
+                    .push(index_entry(entry, version, preview, details));
                 let asks = asks(version);
                 if !asks.is_empty() {
                     frame.asks.insert(entry.id.clone(), asks);
@@ -368,6 +461,58 @@ impl ExtensionHost {
                 .cmp(&b.name.to_lowercase())
                 .then(a.id.cmp(&b.id))
         });
+    }
+
+    /// Read the details (README, changelog, contributions) of the registry's `id` in
+    /// the background, when its index names a details file and they are not at hand.
+    /// The page repaints when they arrive; until then it shows what the index lists.
+    pub(crate) fn load_details(&self, context: &AppContext, id: &str) {
+        let Some(root) = self.root() else {
+            return;
+        };
+        let reference = {
+            let state = self.inner.registry.lock().unwrap();
+            let Some(reference) = state
+                .loaded
+                .as_ref()
+                .and_then(|loaded| loaded.index.entry(id))
+                .and_then(|entry| entry.details.clone())
+            else {
+                return;
+            };
+            if state
+                .details
+                .iter()
+                .any(|(held, sha256, _)| held == id && *sha256 == reference.sha256)
+            {
+                return;
+            }
+            reference
+        };
+        let inner = self.inner.clone();
+        let context = context.clone();
+        let id = id.to_owned();
+        let _ = std::thread::Builder::new()
+            .name("loog-registry-details".into())
+            .spawn(move || {
+                let result =
+                    fetch::details(&fetch::cache_dir(&root), &id, &reference, &fetch::http);
+                let application = inner.application.clone();
+                application.post(move || {
+                    // A page without details still shows what the index lists.
+                    let Ok(details) = result else {
+                        return;
+                    };
+                    {
+                        let mut state = inner.registry.lock().unwrap();
+                        state.details.retain(|(held, _, _)| *held != id);
+                        state.details.push((id, reference.sha256, details));
+                        let excess = state.details.len().saturating_sub(KEPT_DETAILS);
+                        state.details.drain(..excess);
+                    }
+                    context.update(|_| {});
+                });
+            });
     }
 
     /// Fetch the newest index in the background. Without `force`, only the first time
@@ -517,6 +662,7 @@ impl ExtensionHost {
         let loaded = frame.registry.loaded;
         let search = types.first().cloned().unwrap_or_default();
         let name = name.to_owned();
+        let first = found.first().cloned();
         context.update(move |app| {
             if found.is_empty() && loaded {
                 return app.show_toast(format!(
@@ -528,6 +674,9 @@ impl ExtensionHost {
             app.extensions_ui.search.set_text(search);
             app.apply(crate::features::keymap::action::Action::OpenExtensions);
         });
+        if let Some(id) = first {
+            self.load_details(context, &id);
+        }
         self.refresh_registry(context, false);
     }
 
@@ -748,6 +897,8 @@ mod tests {
             capabilities: capabilities.iter().map(|c| (*c).to_owned()).collect(),
             requires: requires.iter().map(|r| (*r).to_owned()).collect(),
             recommends: Vec::new(),
+            published: None,
+            yanked: None,
             artifacts: Vec::new(),
         }
     }
@@ -807,5 +958,38 @@ mod tests {
         assert_eq!(asked.len(), 2);
         assert!(asked[0].contains("Run programs"));
         assert!(asked[1].contains("loog.runtime.node@^22"));
+    }
+
+    #[test]
+    fn details_become_the_contribution_tables_and_the_published_date_the_updated_one() {
+        let row = |kind: &str, id: &str, detail: &str| ContributionRow {
+            kind: kind.into(),
+            id: id.into(),
+            detail: detail.into(),
+        };
+        let tables = contribution_tables(&[
+            row("settings", "a.size", "number"),
+            row("themes", "a.dark", "themes/dark.json"),
+            row("themes", "a.light", "themes/light.json"),
+            row("future-kind", "a.later", ""),
+        ]);
+        let titles: Vec<_> = tables
+            .iter()
+            .map(|table| match table {
+                Contribution::Table(table) => (table.title, table.total),
+                _ => unreachable!("only tables are made here"),
+            })
+            .collect();
+        // The installed page's order, with kinds this Loog does not know last.
+        assert_eq!(titles, [("Themes", 2), ("Settings", 1), ("Other", 1)]);
+        let Contribution::Table(themes) = &tables[0] else {
+            unreachable!()
+        };
+        assert_eq!(themes.rows[0], ["a.dark", "themes/dark.json", ""]);
+
+        assert_eq!(date_of("2026-11-01T00:00:00.000Z"), "2026-11-01");
+        // A time too short to hold a date shows nothing.
+        assert_eq!(date_of("soon"), "");
+        assert_eq!(date_of(""), "");
     }
 }

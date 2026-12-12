@@ -116,6 +116,10 @@ pub fn run(state: &AppContext, command: Command) {
         return;
     }
     let force = matches!(command, Command::Refresh);
+    let selected = match &command {
+        Command::Select(id) => Some(id.clone()),
+        _ => None,
+    };
     state.update(|app| {
         let ui = &mut app.extensions_ui;
         match command {
@@ -133,6 +137,13 @@ pub fn run(state: &AppContext, command: Command) {
     });
     if force && let Some(host) = state.services().and_then(|runtime| runtime.extensions()) {
         host.refresh_registry(state, true);
+    }
+    // A registry extension's README, changelog and contributions come from its
+    // details file, which is fetched when its page is opened.
+    if let Some(id) = selected
+        && let Some(host) = state.services().and_then(|runtime| runtime.extensions())
+    {
+        host.load_details(state, &id);
     }
 }
 

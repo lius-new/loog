@@ -9,7 +9,13 @@ use super::manifest::valid_id;
 use super::range::{Range, parse_version};
 use serde::Deserialize;
 
+/// The index schema this build writes tests for and shipped with: documents inline.
 pub const SCHEMA: u32 = 1;
+/// The index the registry builds from its entries: documents are in a details file the
+/// index names by hash, and versions carry their publication time and may be yanked.
+pub const REGISTRY_SCHEMA: u32 = 2;
+/// The largest details file Loog reads.
+pub const MAX_DETAILS: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,12 +56,70 @@ pub struct Entry {
     /// published without them still works.
     #[serde(default)]
     pub icon: Option<Artwork>,
+    /// Schema 1 only: the documents are in the index itself.
     #[serde(default)]
     pub readme: Option<String>,
     #[serde(default)]
     pub changelog: Option<String>,
+    /// Where the project's source and home page are, when it has either.
+    #[serde(default)]
+    pub repository: Option<String>,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    /// Schema 2: where the README, changelog and contributions are.
+    #[serde(default)]
+    pub details: Option<DetailsRef>,
     /// Newest first.
     pub versions: Vec<VersionEntry>,
+}
+
+/// A file the index names by its hash, so what is fetched is what was signed.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DetailsRef {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// What an extension page shows beyond the list: the documents and what the extension
+/// contributes, read from the details file of a schema 2 index.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Details {
+    #[serde(default)]
+    pub readme: Option<String>,
+    #[serde(default)]
+    pub changelog: Option<String>,
+    #[serde(default)]
+    pub contributions: Vec<ContributionRow>,
+}
+
+/// One contribution: the manifest's name for the contribution point, its id, and a
+/// short text about it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ContributionRow {
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+impl Details {
+    /// Read the details file for `id` whose hash and size were checked against the index.
+    pub fn parse(bytes: &[u8], id: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct File {
+            schema: u32,
+            id: String,
+            #[serde(flatten)]
+            details: Details,
+        }
+        let file: File = serde_json::from_slice(bytes)
+            .map_err(|error| format!("the details of {id} are not valid: {error}"))?;
+        if file.schema != 1 || file.id != id {
+            return Err(format!("the details file is not for {id}"));
+        }
+        Ok(file.details)
+    }
 }
 
 /// An icon carried by the index: SVG source as text, or PNG as base64.
@@ -105,6 +169,12 @@ pub struct VersionEntry {
     pub requires: Vec<String>,
     #[serde(default)]
     pub recommends: Vec<String>,
+    /// Schema 2: when the version was first listed, as the index writes times.
+    #[serde(default)]
+    pub published: Option<String>,
+    /// Schema 2: why the version is no longer offered. Installed copies keep working.
+    #[serde(default)]
+    pub yanked: Option<String>,
     pub artifacts: Vec<Artifact>,
 }
 
@@ -166,7 +236,11 @@ impl Index {
 
     fn validate(&self) -> Result<(), String> {
         let bad = |message: String| Err(format!("the index is not valid: {message}"));
-        if self.schema != SCHEMA {
+        // COMPAT(index-schema-1): The registry has published schema 1 indexes, and a
+        // copy of one ships with Loog. They are read as long as either exists. They
+        // are replaced by schema 2 indexes; the shipped copy is refreshed with each
+        // Loog release. No removal version is scheduled.
+        if self.schema != SCHEMA && self.schema != REGISTRY_SCHEMA {
             return bad(format!("unsupported schema {}", self.schema));
         }
         if self.sequence == 0 {
@@ -188,6 +262,16 @@ impl Index {
             if entry.versions.is_empty() {
                 return bad(format!("{} has no versions", entry.id));
             }
+            if self.schema == REGISTRY_SCHEMA {
+                let good = |reference: &DetailsRef| {
+                    reference.url.starts_with("https://")
+                        && is_sha256(&reference.sha256)
+                        && (1..=MAX_DETAILS).contains(&reference.size)
+                };
+                if entry.publisher.trim().is_empty() || !entry.details.as_ref().is_some_and(good) {
+                    return bad(format!("{} has no publisher or valid details", entry.id));
+                }
+            }
             for version in &entry.versions {
                 let here = |message: &str| format!("{} {}: {message}", entry.id, version.version);
                 if parse_version(&version.version).is_none() {
@@ -205,14 +289,9 @@ impl Index {
                 }
                 let mut platforms = std::collections::BTreeSet::new();
                 for artifact in &version.artifacts {
-                    let good_hash = artifact.sha256.len() == 64
-                        && artifact
-                            .sha256
-                            .bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
                     if !valid_platform(&artifact.platform)
                         || !platforms.insert(artifact.platform.as_str())
-                        || !good_hash
+                        || !is_sha256(&artifact.sha256)
                         || artifact.size == 0
                         || !artifact.url.starts_with("https://")
                     {
@@ -252,6 +331,14 @@ impl Index {
             })
             .collect()
     }
+}
+
+/// A SHA-256 as the index writes it: 64 lowercase hex digits.
+pub fn is_sha256(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// `any`, or an `<os>-<arch>` pair of the platforms Loog builds for.
@@ -304,6 +391,8 @@ impl Entry {
         self.versions
             .iter()
             .filter(|version| accept(version))
+            // A yanked version is never offered; copies already installed keep working.
+            .filter(|version| version.yanked.is_none())
             .filter(|version| {
                 self.language_service.is_none()
                     || version.api.as_deref() == Some("loog:extension@0.1.0")
@@ -821,7 +910,7 @@ mod tests {
     fn a_malformed_index_is_refused_even_when_it_is_signed() {
         let good = INDEX.replace("SHA", &"a".repeat(64));
         for (from, to) in [
-            ("\"schema\": 1", "\"schema\": 2"),
+            ("\"schema\": 1", "\"schema\": 3"),
             ("\"sequence\": 3", "\"sequence\": 0"),
             ("2026-12-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"),
             ("https://x/2.tgz", "http://x/2.tgz"),
@@ -840,5 +929,85 @@ mod tests {
             );
         }
         assert!(Index::parse(good.replace("a".repeat(64).as_str(), "short").as_bytes()).is_err());
+    }
+
+    /// A schema 2 index: one extension with a details reference, a yanked version and a
+    /// published one.
+    fn schema_two(details: &str) -> String {
+        r#"{
+          "schema": 2, "generated": "2026-11-01T00:00:00.000Z", "expires": "2026-12-01T00:00:00.000Z",
+          "sequence": 4, "keyId": "index-2026-1",
+          "extensions": [
+            { "id": "acme.tool.demo", "name": "Demo", "publisher": "Acme",
+              "homepage": "https://example.org", "details": DETAILS,
+              "versions": [
+                { "version": "2.0.0", "published": "2026-10-30T00:00:00.000Z", "yanked": "crashes",
+                  "artifacts": [{ "platform": "any", "url": "https://x/2.tgz", "sha256": "SHA", "size": 5 }] },
+                { "version": "1.0.0", "published": "2026-10-01T00:00:00.000Z",
+                  "artifacts": [{ "platform": "any", "url": "https://x/1.tgz", "sha256": "SHA", "size": 5 }] }
+              ] }
+          ]
+        }"#
+        .replace("SHA", &"a".repeat(64))
+        .replace("DETAILS", details)
+    }
+
+    fn reference() -> String {
+        format!(
+            r#"{{ "url": "https://x/details.json", "sha256": "{}", "size": 300 }}"#,
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn a_schema_two_index_names_its_details_and_never_offers_a_yanked_version() {
+        let index = Index::parse(schema_two(&reference()).as_bytes()).unwrap();
+        let entry = index.entry("acme.tool.demo").unwrap();
+        assert_eq!(entry.publisher, "Acme");
+        assert_eq!(entry.homepage.as_deref(), Some("https://example.org"));
+        assert_eq!(entry.details.as_ref().unwrap().size, 300);
+        assert_eq!(
+            entry.versions[1].published.as_deref(),
+            Some("2026-10-01T00:00:00.000Z")
+        );
+        let (best, _) = entry.best_for("0.3.0", "linux-x86_64").unwrap();
+        assert_eq!(best.version, "1.0.0", "2.0.0 is yanked");
+    }
+
+    #[test]
+    fn a_schema_two_index_without_valid_details_is_refused() {
+        for details in [
+            "null".to_owned(),
+            reference().replace("https://", "http://"),
+            reference().replace(&"b".repeat(64), "short"),
+            reference().replace("300", "0"),
+            reference().replace("300", "2000000"),
+        ] {
+            assert!(Index::parse(schema_two(&details).as_bytes()).is_err());
+        }
+        let anonymous = schema_two(&reference()).replace("\"publisher\": \"Acme\",", "");
+        assert!(Index::parse(anonymous.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn details_are_read_for_their_own_extension_only() {
+        let file = r##"{ "schema": 1, "id": "acme.tool.demo", "readme": "# Demo\n",
+          "contributions": [
+            { "kind": "themes", "id": "acme.dark", "detail": "themes/dark.json" },
+            { "kind": "commands", "id": "acme.run" }] }"##;
+        let details = Details::parse(file.as_bytes(), "acme.tool.demo").unwrap();
+        assert_eq!(details.readme.as_deref(), Some("# Demo\n"));
+        assert_eq!(details.changelog, None);
+        assert_eq!(details.contributions.len(), 2);
+        assert_eq!(details.contributions[1].detail, "");
+        assert!(Details::parse(file.as_bytes(), "acme.tool.other").is_err());
+        assert!(
+            Details::parse(
+                file.replace("\"schema\": 1", "\"schema\": 2").as_bytes(),
+                "acme.tool.demo"
+            )
+            .is_err()
+        );
+        assert!(Details::parse(b"{", "acme.tool.demo").is_err());
     }
 }

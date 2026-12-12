@@ -10,7 +10,9 @@
 //! An index with a lower `sequence` than one already seen is refused (a replay of
 //! a superseded file). An index past its `expires` time is still read, but marked
 //! expired: Loog then offers nothing new, and what is installed keeps working.
-use crate::features::extensions::registry::{Artifact, Index, check_sequence};
+use crate::features::extensions::registry::{
+    Artifact, Details, DetailsRef, Index, MAX_DETAILS, check_sequence,
+};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
@@ -391,6 +393,52 @@ pub fn shipped_dir() -> Option<PathBuf> {
             "registry",
         ))
     }
+}
+
+/// The details of `id` that a schema 2 index names with `reference`. The file is only
+/// used when its size and SHA-256 are those the signed index gives, so it can come
+/// from anywhere; a copy in the cache is read again the same way. The cache keeps the
+/// newest file per extension.
+pub fn details(
+    dir: &Path,
+    id: &str,
+    reference: &DetailsRef,
+    transport: &Transport,
+) -> Result<Details, String> {
+    let folder = dir.join("details");
+    let name = format!("details-{id}-{}.json", &reference.sha256[..16]);
+    let checked = |bytes: &[u8]| {
+        if bytes.len() as u64 != reference.size || super::package::sha256(bytes) != reference.sha256
+        {
+            return Err(format!("the details of {id} do not match the index"));
+        }
+        Details::parse(bytes, id)
+    };
+    if let Some(bytes) = read_limited(&folder.join(&name), MAX_DETAILS)
+        && let Ok(details) = checked(&bytes)
+    {
+        return Ok(details);
+    }
+    let Fetched::Body { bytes, .. } =
+        transport(&reference.url, &Conditions::default(), reference.size)?
+    else {
+        return Err(format!("the details of {id} were not sent"));
+    };
+    let details = checked(&bytes)?;
+    // Keeping a copy is only an optimization.
+    if write_atomic(&folder, &name, &bytes).is_ok()
+        && let Ok(files) = fs::read_dir(&folder)
+    {
+        let prefix = format!("details-{id}-");
+        for file in files.flatten() {
+            let other = file.file_name();
+            let other = other.to_string_lossy();
+            if other.starts_with(&prefix) && other != name {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
+    Ok(details)
 }
 
 /// Where the index is cached under the extensions folder `root`.
@@ -890,5 +938,76 @@ mod tests {
         let again = current(&dir, None, "https://h", &keys, NOW, &get).unwrap();
         assert_eq!(again.origin, Origin::Live);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn details_file(id: &str, readme: &str) -> Vec<u8> {
+        serde_json::json!({"schema": 1, "id": id, "readme": readme, "contributions": []})
+            .to_string()
+            .into_bytes()
+    }
+
+    fn reference_to(bytes: &[u8]) -> DetailsRef {
+        DetailsRef {
+            url: "https://h/details.json".into(),
+            sha256: super::super::package::sha256(bytes),
+            size: bytes.len() as u64,
+        }
+    }
+
+    #[test]
+    fn details_are_used_only_when_they_match_the_index_and_are_then_cached() {
+        let dir = temp("details");
+        let bytes = details_file("acme.tool.demo", "# One\n");
+        let reference = reference_to(&bytes);
+        let requests = RefCell::new(0);
+        let serve = |body: Vec<u8>| {
+            let requests = &requests;
+            move |_: &str, _: &Conditions, _: u64| {
+                *requests.borrow_mut() += 1;
+                Ok(Fetched::Body {
+                    bytes: body.clone(),
+                    etag: None,
+                    last_modified: None,
+                })
+            }
+        };
+        let good = serve(bytes.clone());
+        let first = details(&dir, "acme.tool.demo", &reference, &good).unwrap();
+        assert_eq!(first.readme.as_deref(), Some("# One\n"));
+        // The second read is from the cache: the transport is not asked again.
+        details(&dir, "acme.tool.demo", &reference, &good).unwrap();
+        assert_eq!(*requests.borrow(), 1);
+
+        // Bytes that are not the ones the index names are refused, whatever they say.
+        let other = temp("details-other");
+        let forged = serve(details_file("acme.tool.demo", "# Evil\n"));
+        let error = details(&other, "acme.tool.demo", &reference, &forged).unwrap_err();
+        assert!(error.contains("do not match the index"), "{error}");
+        // A file for another extension is refused even when its hash is the index's.
+        let stray = details_file("acme.tool.other", "x");
+        let error = details(
+            &other,
+            "acme.tool.demo",
+            &reference_to(&stray),
+            &serve(stray),
+        )
+        .unwrap_err();
+        assert!(error.contains("not for acme.tool.demo"), "{error}");
+        // A damaged cache is fetched again (the two refused attempts counted too).
+        let cached = fs::read_dir(dir.join("details"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        fs::write(&cached, b"damaged").unwrap();
+        details(&dir, "acme.tool.demo", &reference, &good).unwrap();
+        assert_eq!(*requests.borrow(), 4);
+        // A newer file replaces the cached one of the same extension.
+        let newer = details_file("acme.tool.demo", "# Two\n");
+        details(&dir, "acme.tool.demo", &reference_to(&newer), &serve(newer)).unwrap();
+        assert_eq!(fs::read_dir(dir.join("details")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&other);
     }
 }
