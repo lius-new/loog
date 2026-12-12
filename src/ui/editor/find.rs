@@ -44,6 +44,8 @@ pub struct FindState {
     pub replace_focus_request: u64,
     /// The matches of the last count, shared by every copy of the state.
     pub cache: Arc<Mutex<Option<Arc<Found>>>>,
+    /// The search of a text too large to match whole, shared by every copy of the state.
+    pub background: Arc<Background>,
 }
 
 /// The matches of a query in one version of a document.
@@ -56,8 +58,56 @@ pub struct Found {
     pub ranges: Vec<Range<usize>>,
     /// The query is not a valid regular expression.
     pub invalid: bool,
-    /// The text is too large to search in one piece.
-    pub too_large: bool,
+    /// The text is too large to match whole: `ranges` is empty, matches are looked for from the
+    /// caret on, and only those on the lines shown are known (`visible`).
+    pub large: bool,
+    /// The matches in the part of a large text last asked for, and which part that was.
+    pub visible: Mutex<Option<(Range<usize>, Vec<Range<usize>>)>>,
+}
+
+/// How a search that runs beside the interface tells it the answer.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// What a search of a large text found.
+#[derive(Debug)]
+pub struct Outcome {
+    pub generation: u64,
+    pub document: FileId,
+    pub version: u64,
+    pub query: (String, bool, bool, bool),
+    pub result: Result<Answer, String>,
+}
+
+/// The answer of such a search.
+#[derive(Debug)]
+pub enum Answer {
+    /// The match to select, or none.
+    Match(Option<Range<usize>>),
+    /// What to replace, as ranges of the text searched.
+    Replacements(Vec<(Range<usize>, String)>),
+}
+
+/// The searches of large texts: one runs at a time, and a newer one replaces an older one.
+#[derive(Default)]
+pub struct Background {
+    /// Counts the searches started; only the answer to the last one is used.
+    pub generation: std::sync::atomic::AtomicU64,
+    /// A search is running.
+    pub searching: std::sync::atomic::AtomicBool,
+    /// Stops the running search.
+    pub cancel: Mutex<Arc<std::sync::atomic::AtomicBool>>,
+    /// The answer waiting to be taken by the interface.
+    pub outcome: Mutex<Option<Outcome>>,
+    /// Asks the interface to take it. Set while the box is shown.
+    pub wake: Mutex<Option<Wake>>,
+    /// A search that found nothing: the document, its version and the query.
+    pub missed: Mutex<Option<(FileId, u64, (String, bool, bool, bool))>>,
+}
+
+impl std::fmt::Debug for Background {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Background")
+    }
 }
 
 /// What the count area says.
@@ -65,7 +115,8 @@ pub struct Found {
 pub enum Count {
     Nothing,
     Invalid,
-    TooLarge,
+    /// A search of a large text is running.
+    Searching,
     NoResults,
     /// The selection is the `current`th of `total` matches (counted from one).
     At {
@@ -80,7 +131,7 @@ impl Count {
         match self {
             Count::Nothing => String::new(),
             Count::Invalid => tr("Invalid pattern").into(),
-            Count::TooLarge => tr("Too large").into(),
+            Count::Searching => tr("Searching…").into(),
             Count::NoResults => tr("No results").into(),
             Count::At { current, total } => format!("{current}/{total}"),
             Count::Total(total) => tr_with("{count} results", &[("count", &total.to_string())]),

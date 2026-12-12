@@ -5,6 +5,7 @@
 //! selection, so stepping, replacing and the caret never disagree about where they are.
 use super::context::AppContext;
 use super::state::AppState;
+use super::editor_find_large as large;
 use crate::features::search::{MAX_MATCHES, Matcher, SearchSpec};
 use crate::ui::components::input::InputState;
 use crate::ui::components::state_access::StateAccess;
@@ -16,8 +17,6 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-/// A text larger than this is not searched in one piece.
-const MAX_BYTES: usize = 4 * 1024 * 1024;
 /// A selection longer than this does not seed the query.
 const MAX_SEED: usize = 200;
 
@@ -60,11 +59,15 @@ pub fn found(app: &AppState) -> Option<Arc<Found>> {
         query,
         ranges: Vec::new(),
         invalid: false,
-        too_large: false,
+        large: false,
+        visible: std::sync::Mutex::new(None),
     };
     if !find.query.text().is_empty() {
-        if document.buffer.is_file_backed() || document.buffer.len() > MAX_BYTES {
-            result.too_large = true;
+        if large::is_large(&document.buffer) {
+            match Matcher::new(&spec(find)) {
+                Ok(_) => result.large = true,
+                Err(_) => result.invalid = true,
+            }
         } else {
             match Matcher::new(&spec(find)) {
                 Ok(matcher) => {
@@ -88,7 +91,7 @@ pub fn found(app: &AppState) -> Option<Arc<Found>> {
 }
 
 /// The selection of the active editor, or its caret as an empty range.
-fn selection(app: &AppState) -> Option<Range<usize>> {
+pub(super) fn selection(app: &AppState) -> Option<Range<usize>> {
     let editor = app.workspace.active_editor()?;
     Some(
         editor
@@ -109,8 +112,15 @@ pub fn count(app: &AppState) -> Count {
     if found.invalid {
         return Count::Invalid;
     }
-    if found.too_large {
-        return Count::TooLarge;
+    if found.large {
+        if large::searching(app) {
+            return Count::Searching;
+        }
+        return if large::missed(app, found.document, found.version, &found.query) {
+            Count::NoResults
+        } else {
+            Count::Nothing
+        };
     }
     if found.ranges.is_empty() {
         return Count::NoResults;
@@ -147,6 +157,9 @@ pub fn highlights(
     };
     if lines.is_empty() || buffer.line_count() == 0 {
         return Vec::new();
+    }
+    if found.large {
+        return large::marks(&found, &spec(&app.editor.find), buffer, lines);
     }
     let top = buffer.line_start(lines.start.min(buffer.line_count() - 1));
     let bottom = buffer.line_end(lines.end.saturating_sub(1).min(buffer.line_count() - 1));
@@ -193,7 +206,7 @@ pub fn close(app: &mut AppState) {
     }
 }
 
-fn select(app: &mut AppState, range: Range<usize>, rect: UiRect) {
+pub(super) fn select(app: &mut AppState, range: Range<usize>, rect: UiRect) {
     if let Some(mut editor) = app.workspace.active_editor_mut() {
         editor.select_range(range);
     }
@@ -207,6 +220,10 @@ pub fn changed(app: &mut AppState, rect: UiRect) {
     }
     let Some(found) = found(app) else { return };
     let Some(at) = selection(app) else { return };
+    if found.large {
+        large::start(app, spec(&app.editor.find), large::from_selection(&at, 1, true), rect);
+        return;
+    }
     // A match under the selection keeps it, so typing more of the query does not move away.
     let index = found
         .ranges
@@ -226,6 +243,11 @@ pub fn changed(app: &mut AppState, rect: UiRect) {
 pub fn step(app: &mut AppState, direction: isize, rect: UiRect) {
     let Some(found) = found(app) else { return };
     let Some(at) = selection(app) else { return };
+    if found.large {
+        let kind = large::from_selection(&at, direction, false);
+        large::start(app, spec(&app.editor.find), kind, rect);
+        return;
+    }
     let ranges = &found.ranges;
     if ranges.is_empty() {
         return;
@@ -263,6 +285,10 @@ fn replacements(app: &AppState, ranges: &[Range<usize>]) -> Option<Vec<(Range<us
 pub fn replace_current(app: &mut AppState, rect: UiRect) {
     let Some(found) = found(app) else { return };
     let Some(at) = selection(app) else { return };
+    if found.large {
+        large::replace_current(app, &spec(&app.editor.find), rect);
+        return;
+    }
     if !found.ranges.contains(&at) {
         step(app, 1, rect);
         return;
@@ -287,12 +313,29 @@ pub fn replace_current(app: &mut AppState, rect: UiRect) {
 /// Replaces every match, as one undo step.
 pub fn replace_all(app: &mut AppState, rect: UiRect) {
     let Some(found) = found(app) else { return };
+    if found.large {
+        let kind = large::Kind::ReplaceAll(app.editor.find.replace.text().to_owned());
+        large::start(app, spec(&app.editor.find), kind, rect);
+        return;
+    }
     if found.ranges.is_empty() {
         return;
     }
     let Some(changes) = replacements(app, &found.ranges) else {
         return;
     };
+    apply_replacements(app, changes, rect);
+}
+
+/// Replaces `changes`, ascending ranges of the active document, as one undo step.
+pub(super) fn apply_replacements(
+    app: &mut AppState,
+    changes: Vec<(Range<usize>, String)>,
+    rect: UiRect,
+) {
+    if changes.is_empty() {
+        return;
+    }
     let count = changes.len();
     let Some(mut editor) = app.workspace.active_editor_mut() else {
         return;
@@ -351,13 +394,30 @@ pub fn command(app: &mut AppState, command: Command, rect: UiRect) {
     }
 }
 
+/// Tells the box's searches of large texts how to reach the interface when they are done:
+/// they post the answer's delivery to the application.
+fn install_wake(state: &AppContext, find: &FindState, body: UiRect) {
+    let Some(application) = state.services().and_then(|services| services.application()) else {
+        return;
+    };
+    let background = find.background.clone();
+    let owner = state.clone();
+    let wake: crate::ui::editor::find::Wake = Arc::new(move || {
+        let owner = owner.clone();
+        application.post(move || owner.update(|app| large::take(app, body)));
+    });
+    *background.wake.lock().unwrap() = Some(wake);
+}
+
 /// The box over the editor `body`.
 pub fn render(
     body: UiRect,
     state: AppContext,
     editor_focus: UiFocusHandle,
 ) -> lgui::prelude::Element {
-    let count = count(&state.get());
+    let snapshot = state.get();
+    let count = count(&snapshot);
+    install_wake(&state, &snapshot.editor.find, body);
     let access = StateAccess::project(
         state.model(),
         |app| &app.editor.find,
@@ -453,6 +513,66 @@ mod tests {
         assert_eq!(highlights(&app, id, &(2..4)), vec![11..17]);
         close(&mut app);
         assert!(highlights(&app, id, &(0..4)).is_empty());
+    }
+
+    /// A text over the size matched whole: 5 MiB of lines, the query on the first, the
+    /// 40,000th and the last.
+    fn large_app() -> (AppState, [usize; 3]) {
+        let mut text = String::new();
+        let mut starts = [0; 3];
+        for line in 0..200_000 {
+            let marked = line == 0 || line == 40_000 || line == 199_999;
+            if marked {
+                let slot = [0, 40_000, 199_999].iter().position(|n| *n == line).unwrap();
+                starts[slot] = text.len() + 4;
+                text.push_str("aaa NEEDLE bbb padding padding\n");
+            } else {
+                text.push_str("filler filler filler filler\n");
+            }
+        }
+        assert!(text.len() > large::MAX_WHOLE_BYTES);
+        (app_with(&text), starts)
+    }
+
+    #[test]
+    fn a_large_text_is_searched_from_the_caret_and_marks_the_lines_shown() {
+        let (mut app, hits) = large_app();
+        let id = app.workspace.active_document().unwrap();
+        open(&mut app, false);
+        app.editor.find.query.set_text("NEEDLE");
+        app.editor.find.case_sensitive = true;
+        changed(&mut app, rect());
+        assert_eq!(selection(&app), Some(hits[0]..hits[0] + 6));
+        step(&mut app, 1, rect());
+        assert_eq!(selection(&app), Some(hits[1]..hits[1] + 6));
+        step(&mut app, 1, rect());
+        step(&mut app, 1, rect());
+        assert_eq!(selection(&app), Some(hits[0]..hits[0] + 6), "after the last, the first");
+        step(&mut app, -1, rect());
+        assert_eq!(selection(&app), Some(hits[2]..hits[2] + 6), "before the first, the last");
+        assert_eq!(highlights(&app, id, &(40_000..40_002)), vec![hits[1]..hits[1] + 6]);
+        assert!(highlights(&app, id, &(100..120)).is_empty());
+        assert_eq!(count(&app), Count::Nothing, "a large text is not counted");
+        app.editor.find.query.set_text("absent");
+        changed(&mut app, rect());
+        assert_eq!(count(&app), Count::NoResults);
+    }
+
+    #[test]
+    fn replace_all_in_a_large_text_replaces_every_match_as_one_undo_step() {
+        let (mut app, hits) = large_app();
+        open(&mut app, true);
+        app.editor.find.query.set_text("NEEDLE");
+        app.editor.find.case_sensitive = true;
+        app.editor.find.replace.set_text("hay");
+        replace_all(&mut app, rect());
+        let editor = app.workspace.active_editor().unwrap();
+        assert_eq!(editor.text().matches("hay").count(), 3);
+        // Each replacement is three bytes shorter, so the last match moved back by six.
+        assert_eq!(&editor.text()[hits[2] - 6..hits[2] - 3], "hay");
+        let id = app.workspace.active_document().unwrap();
+        app.workspace.document_editor_mut(id).unwrap().undo();
+        assert_eq!(app.workspace.active_editor().unwrap().text().matches("NEEDLE").count(), 3);
     }
 
     #[test]

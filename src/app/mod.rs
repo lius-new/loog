@@ -70,6 +70,8 @@ pub(crate) use bootstrap::run;
 pub(crate) use bootstrap::svg_icons;
 
 pub(crate) mod editor_find;
+mod editor_find_large;
+mod editor_find_scan;
 mod git_clone;
 mod git_conflict;
 mod git_peek;
