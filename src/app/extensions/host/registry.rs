@@ -42,6 +42,10 @@ pub(super) struct State {
     /// the details file, details)`, newest last. A few, so going back is instant and
     /// memory stays small; the rest is read from the cache again.
     details: Vec<(String, String, Details)>,
+    /// The README and changelog of those details as documents, by extension id, with the
+    /// sha256 of the details file they were made from. Made once: a document is a new
+    /// identity each time it is made, and the page restarts its layout when it changes.
+    documents: BTreeMap<String, (String, Option<Documentation>, Option<Documentation>)>,
 }
 
 /// How many pages' details stay in memory.
@@ -360,6 +364,7 @@ impl ExtensionHost {
             state.previews = (loaded.index.sequence, BTreeMap::new());
         }
         let previews = &mut state.previews.1;
+        let documents = &mut state.documents;
         let preview_base = self.root().unwrap_or_default().join("registry-preview");
         // An expired index offers nothing new.
         let Some(platform) = current_platform().filter(|_| !loaded.expired) else {
@@ -431,15 +436,34 @@ impl ExtensionHost {
                     })
                     .map(|(_, _, details)| details);
                 if let Some(details) = details {
-                    let base = preview_base.join(&entry.id);
-                    let document = |text: &Option<String>| {
-                        text.as_ref().map(|text| Documentation {
-                            content: Markup::markdown(text.clone()),
-                            path: base.clone(),
-                        })
+                    let sha256 = entry
+                        .details
+                        .as_ref()
+                        .map(|reference| reference.sha256.as_str())
+                        .unwrap_or_default();
+                    let made = documents
+                        .get(&entry.id)
+                        .filter(|(from, _, _)| from == sha256);
+                    let (readme, changelog) = match made {
+                        Some((_, readme, changelog)) => (readme.clone(), changelog.clone()),
+                        None => {
+                            let base = preview_base.join(&entry.id);
+                            let document = |text: &Option<String>| {
+                                text.as_ref().map(|text| Documentation {
+                                    content: Markup::markdown(text.clone()),
+                                    path: base.clone(),
+                                })
+                            };
+                            let made = (document(&details.readme), document(&details.changelog));
+                            documents.insert(
+                                entry.id.clone(),
+                                (sha256.to_owned(), made.0.clone(), made.1.clone()),
+                            );
+                            made
+                        }
                     };
-                    preview.readme = document(&details.readme);
-                    preview.changelog = document(&details.changelog);
+                    preview.readme = readme;
+                    preview.changelog = changelog;
                 }
                 frame
                     .available
@@ -504,6 +528,10 @@ impl ExtensionHost {
                         state.details.push((id, reference.sha256, details));
                         let excess = state.details.len().saturating_sub(KEPT_DETAILS);
                         state.details.drain(..excess);
+                        let State {
+                            details, documents, ..
+                        } = &mut *state;
+                        documents.retain(|held, _| details.iter().any(|(id, _, _)| id == held));
                     }
                     context.update(|_| {});
                 });
