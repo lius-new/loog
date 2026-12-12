@@ -7,7 +7,7 @@ use lgui::core::{
     AnimProperty, AnimationBinding, CursorIcon, EventPolicy, IconStyle, LogicalKey, NamedKey,
     SemanticRole, Semantics, UiElement, UiId, WheelUnit,
 };
-use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel};
+use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel};
 
 use crate::ui::theme;
 
@@ -197,12 +197,7 @@ pub fn render(
     });
     let palette = theme::c();
     let mut menu = theme::bordered(card, palette.surface, palette.border, CARD_RADIUS, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(palette.shadow_alpha)
-                .offset(0.0, 6.0)
-                .blur(14.0),
-        )
+        .shadow(theme::compact_menu_shadow())
         .on_outside_pointer(move |_, _, _| outside(Event::Close))
         .event_policy(EventPolicy {
             focus: false,

@@ -406,13 +406,7 @@ pub fn popover(window: UiRect, frame: PopoverFrame, send: Send) -> Element {
             "notification-popover",
             move |rect| popover_rows(rect, &c, &frame, &send, (first, &heights, hidden, footer)),
             move |card| {
-                card.shadow(
-                    lgui::prelude::ShadowStyle::new(Color::BLACK)
-                        .alpha(c.shadow_alpha)
-                        .offset(0.0, 4.0)
-                        .blur(12.0),
-                )
-                .semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
+                card.semantics(Semantics::new(SemanticRole::Group).name(tr("Notifications")))
                 .public_id("notification-popover")
                 .z_index(90)
                 .on_wheel(move |cx, delta| {
