@@ -15,7 +15,7 @@ pub const FOCUS_ID: &str = "chrome.popover";
 /// How far the card keeps from the control and from the window's edge.
 const GAP: f32 = 4.0;
 const MARGIN: f32 = 4.0;
-const RADIUS: f32 = 8.0;
+const RADIUS: f32 = theme::MENU_RADIUS;
 /// The card's padding: [`Popover::content`] is the card without it.
 pub const PAD: f32 = 8.0;
 

@@ -444,6 +444,10 @@ pub fn hairline(color: Color) -> Stroke {
 
 // ---- Surfaces ----------------------------------------------------------
 
+/// The corner radius of a menu or popover card: the list menus, the popover and the layout
+/// panel share it, with [`compact_menu_shadow`], so that they read as one family.
+pub const MENU_RADIUS: f32 = 8.0;
+
 pub fn compact_menu_shadow() -> ShadowStyle {
     ShadowStyle::new(Color::BLACK)
         .alpha(c().shadow_alpha)

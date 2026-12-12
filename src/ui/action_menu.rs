@@ -18,7 +18,7 @@ const ROW_H: f32 = 26.0;
 const RULE_H: f32 = 9.0;
 const PAD: f32 = 5.0;
 /// The menu card and its rows are rounded; a row sits inside the card's padding.
-const CARD_RADIUS: f32 = 8.0;
+const CARD_RADIUS: f32 = theme::MENU_RADIUS;
 const ROW_RADIUS: f32 = 5.0;
 /// How strongly the text color veils a hovered or selected row.
 const VEIL: f32 = 0.09;

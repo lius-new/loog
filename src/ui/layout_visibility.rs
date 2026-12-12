@@ -220,8 +220,15 @@ fn render_popup(viewport: UiRect, anchor: UiRect, binding: Binding) -> Element {
                 + (r.bottom - frame.source.top) / frame.source.height().max(1.0) * area.height(),
         )
     };
-    let mut view = theme::bordered(popup, theme::c().surface, theme::c().border, 4.0, 1.0)
-        .key("layout-visibility-popup")
+    let mut view = theme::bordered(
+        popup,
+        theme::c().surface,
+        theme::c().border,
+        theme::MENU_RADIUS,
+        1.0,
+    )
+    .shadow(theme::compact_menu_shadow())
+    .key("layout-visibility-popup")
         .semantics(Semantics::new(SemanticRole::Dialog).name("Layout view"))
         .event_policy(EventPolicy {
             hover: true,
