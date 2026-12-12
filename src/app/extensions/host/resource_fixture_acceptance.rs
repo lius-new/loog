@@ -55,7 +55,8 @@ fn native_resource_memory_provider_paging_stale_reads_and_lost_save_receipts() {
     assert_eq!(root_path.as_str(), "collection:7");
     assert!(root.resource.local_path().is_none());
 
-    crate::app::resources::directory(&ui.state, root.scope, root_path.clone(), false);
+    // A root that appears is opened for the person, so only its listing is waited for; asking
+    // to open it again would close it.
     wait(&ui, |app| {
         app.explorer.resources.root(root.scope).unwrap().directories[&root_path].loaded
     });
