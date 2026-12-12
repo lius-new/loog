@@ -22,6 +22,8 @@ pub struct DetectedIndent {
 pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent> {
     let (mut tabs, mut spaces) = (0usize, 0usize);
     let mut steps = [0usize; MAX_STEP + 1];
+    // How often each leading width occurs, for files with a single level of indentation.
+    let mut widths = [0usize; MAX_STEP + 1];
     let mut previous = 0usize;
     for line in lines.take(SAMPLE_LINES) {
         let content = line.trim_start_matches([' ', '\t']);
@@ -39,6 +41,9 @@ pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent
         } else {
             spaces += 1;
             let width = lead.len();
+            if width <= MAX_STEP {
+                widths[width] += 1;
+            }
             if width > previous && width - previous <= MAX_STEP {
                 steps[width - previous] += 1;
             }
@@ -55,20 +60,35 @@ pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent
         });
     }
     // The most common step; a tie goes to the narrower one.
-    let (step, count) = steps
+    let (step, count) = most_common(&steps);
+    // A file that never nests deeper (one array, one level of fields) shows no repeated
+    // step, only the same width again and again; that width is the level.
+    let (width, repeats) = most_common(&widths);
+    let indent_size = if count >= 2 {
+        Some(step)
+    } else if repeats >= 2 {
+        Some(width)
+    } else {
+        None
+    };
+    Some(DetectedIndent {
+        use_tabs: false,
+        indent_size,
+    })
+}
+
+/// The index (above zero) with the highest count, and that count; a tie goes to the lower index.
+fn most_common(counts: &[usize]) -> (usize, usize) {
+    counts
         .iter()
         .enumerate()
         .skip(1)
         .fold(
             (0, 0),
-            |best, (step, &count)| {
-                if count > best.1 { (step, count) } else { best }
+            |best, (at, &count)| {
+                if count > best.1 { (at, count) } else { best }
             },
-        );
-    Some(DetectedIndent {
-        use_tabs: false,
-        indent_size: (count >= 2).then_some(step),
-    })
+        )
 }
 
 #[cfg(test)]
@@ -117,6 +137,18 @@ mod tests {
         let text =
             "/**\n * doc\n * more\n */\nfn a() {\n    b();\n    if c {\n        d();\n    }\n}\n";
         assert_eq!(detect_text(text).unwrap().indent_size, Some(4));
+    }
+
+    #[test]
+    fn a_single_level_of_indentation_gives_its_width() {
+        let text = "[dep]\nf = [\n    \"a\",\n    \"b\",\n    \"c\",\n    \"d\",\n]\n";
+        assert_eq!(
+            detect_text(text),
+            Some(DetectedIndent {
+                use_tabs: false,
+                indent_size: Some(4)
+            })
+        );
     }
 
     #[test]
