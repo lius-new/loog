@@ -62,6 +62,42 @@ pub(crate) fn open_file_backed(
     };
     Ok((text, state))
 }
+/// A large file as it is opened by hand. UTF-8 stays in its own file; a file in another encoding
+/// is decoded, in pieces, to a temporary UTF-8 copy that the document reads from, and is
+/// encoded back when it is saved (see `transcoded`).
+pub(crate) fn open_large(
+    path: &Path,
+) -> io::Result<(
+    crate::infrastructure::file_text::FileText,
+    crate::domain::document::DiskState,
+)> {
+    match open_file_backed(path) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            let format = super::transcoded::detect(path)?;
+            if format.charset == encoding::Charset::Utf8 {
+                return Err(error);
+            }
+            super::transcoded::open(path, format)
+        }
+        opened => opened,
+    }
+}
+
+/// As `open_large`, for a file whose encoding is known: a document that is read again.
+pub(crate) fn open_large_as(
+    path: &Path,
+    format: TextFormat,
+) -> io::Result<(
+    crate::infrastructure::file_text::FileText,
+    crate::domain::document::DiskState,
+)> {
+    if format.charset == encoding::Charset::Utf8 {
+        open_file_backed(path)
+    } else {
+        super::transcoded::open(path, format)
+    }
+}
+
 /// What a file looks like on disk, without reading it: for a document whose text stays in its
 /// file, which is compared by size and modification time instead of by content.
 pub(crate) fn disk_state_of(

@@ -72,6 +72,8 @@ pub struct FileSaveSnapshot {
     pub stamp: DocumentStamp,
     pub path: PathBuf,
     pub pieces: loog_editor_core::text::PieceText,
+    /// The encoding the file is written in.
+    pub format: crate::domain::encoding::TextFormat,
 }
 
 /// Immutable input to a background save. Text shares the editor's COW snapshot.

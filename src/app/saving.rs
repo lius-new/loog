@@ -141,6 +141,16 @@ fn save_file_backed(
                 saved.pieces.len() as u64 + 16 * 1024 * 1024,
             )
             .map_err(|e| e.to_string())?;
+            // A file in another encoding than UTF-8 is encoded as it is written, and the document
+            // then reads a temporary UTF-8 copy made on the way.
+            if saved.format.charset != crate::domain::encoding::Charset::Utf8 {
+                return crate::infrastructure::transcoded::save(
+                    &saved.path,
+                    &saved.pieces,
+                    saved.format,
+                )
+                .map_err(|e| e.to_string());
+            }
             // The lines are learned while writing, so the new file need not be read again.
             let mut index = None;
             document_filesystem::write_with(&saved.path, |file| {

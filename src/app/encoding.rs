@@ -155,7 +155,14 @@ pub(crate) fn prepare(path: &Path) -> Result<crate::app::workspace::PreparedText
         ));
     }
     if crate::infrastructure::document_filesystem::opens_in_place(path) {
-        match crate::infrastructure::document_filesystem::open_file_backed(path) {
+        // Over the load limit a file in another encoding is decoded to a temporary UTF-8 copy;
+        // under it, one that is not UTF-8 is read whole below, which gives it every feature.
+        let opened = if crate::infrastructure::document_filesystem::exceeds_load_limit(path) {
+            crate::infrastructure::document_filesystem::open_large(path)
+        } else {
+            crate::infrastructure::document_filesystem::open_file_backed(path)
+        };
+        match opened {
             Ok((file, state)) => {
                 return Ok(crate::app::workspace::PreparedTextFile::file_backed(
                     path.to_path_buf(),
@@ -169,7 +176,7 @@ pub(crate) fn prepare(path: &Path) -> Result<crate::app::workspace::PreparedText
                     && !crate::infrastructure::document_filesystem::exceeds_load_limit(path) => {}
             Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
                 return Err(format!(
-                    "Could not open {}: a file over 64 MB can only be opened as UTF-8 text, and this one is in another encoding or is binary.",
+                    "Could not open {}: it is binary, or not valid text in the encoding found from its start ({error}).",
                     path.display()
                 ));
             }

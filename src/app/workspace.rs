@@ -274,7 +274,10 @@ impl Workspace {
                     ReconcileResult::Unchanged(path)
                 }
                 Ok(_) => {
-                    match crate::infrastructure::document_filesystem::open_file_backed(&path) {
+                    match crate::infrastructure::document_filesystem::open_large_as(
+                        &path,
+                        known.format,
+                    ) {
                         Ok((file, current)) => self.transaction(|core| {
                             core.reconcile_large(id, std::sync::Arc::new(file), current)
                         }),
@@ -326,8 +329,11 @@ impl Workspace {
                 .local_path()
                 .ok_or("Resource reload requires its provider")?
                 .to_path_buf();
-            let (file, disk) = crate::infrastructure::document_filesystem::open_file_backed(&path)
-                .map_err(|error| format!("Could not reload {}: {error}", path.display()))?;
+            let (file, disk) = crate::infrastructure::document_filesystem::open_large_as(
+                &path,
+                document.disk_state.format,
+            )
+            .map_err(|error| format!("Could not reload {}: {error}", path.display()))?;
             return self
                 .transaction(|core| core.accept_disk_large(id, std::sync::Arc::new(file), disk));
         }

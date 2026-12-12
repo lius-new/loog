@@ -138,6 +138,76 @@ pub fn decode_explicit(
     })
 }
 
+/// The byte order mark a text of `format` starts with, if it has one.
+pub fn signature(format: TextFormat) -> &'static [u8] {
+    if !format.bom {
+        return &[];
+    }
+    match format.charset {
+        Charset::Utf8 => &[0xef, 0xbb, 0xbf],
+        Charset::Utf16Le => &[0xff, 0xfe],
+        Charset::Utf16Be => &[0xfe, 0xff],
+        _ => &[],
+    }
+}
+
+/// Decodes a text of `format` that arrives in pieces, to UTF-8. Unlike `decode_explicit` it
+/// refuses malformed input instead of replacing it, as the text can only be written back as
+/// it was read if nothing was changed on the way in.
+pub struct StreamDecoder {
+    decoder: encoding_rs::Decoder,
+    /// What a first piece may start with and the text does not.
+    signature: &'static [u8],
+    started: bool,
+}
+
+impl StreamDecoder {
+    pub fn new(format: TextFormat) -> Result<Self, String> {
+        format.validate()?;
+        let signature: &'static [u8] = match format.charset {
+            Charset::Utf8 => &[0xef, 0xbb, 0xbf],
+            Charset::Utf16Le => &[0xff, 0xfe],
+            Charset::Utf16Be => &[0xfe, 0xff],
+            _ => &[],
+        };
+        Ok(Self {
+            decoder: codec(format.charset).new_decoder_without_bom_handling(),
+            signature,
+            started: false,
+        })
+    }
+
+    /// Appends the UTF-8 of the next piece of the file to `out`; `last` for the final piece.
+    pub fn push(&mut self, bytes: &[u8], last: bool, out: &mut Vec<u8>) -> Result<(), String> {
+        let mut bytes = bytes;
+        if !self.started && !bytes.is_empty() {
+            self.started = true;
+            if let Some(rest) = bytes.strip_prefix(self.signature)
+                && !self.signature.is_empty()
+            {
+                bytes = rest;
+            }
+        }
+        let mut text = String::new();
+        loop {
+            text.reserve(bytes.len().max(16) * 3 + 16);
+            let (result, read) = self
+                .decoder
+                .decode_to_string_without_replacement(bytes, &mut text, last);
+            bytes = &bytes[read..];
+            match result {
+                encoding_rs::DecoderResult::InputEmpty => break,
+                encoding_rs::DecoderResult::OutputFull => {}
+                encoding_rs::DecoderResult::Malformed(..) => {
+                    return Err("The file has bytes that are not valid in this encoding".into());
+                }
+            }
+        }
+        out.extend_from_slice(text.as_bytes());
+        Ok(())
+    }
+}
+
 pub fn encode(text: &str, format: TextFormat) -> Result<Vec<u8>, String> {
     format.validate()?;
     let mut out = Vec::new();

@@ -171,6 +171,7 @@ impl<D: Clone, K: Clone + Ord> Workspace<D, K> {
             stamp: document.stamp(id),
             path: document.meta.resource.local_path()?.to_path_buf(),
             pieces: document.buffer.file_pieces()?,
+            format: document.format(),
         })
     }
 
