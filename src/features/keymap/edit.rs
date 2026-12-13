@@ -347,7 +347,7 @@ mod tests {
         let row = Row {
             action: Action::Undo,
             context: "Editor".to_owned(),
-            keys: keys("secondary-q"),
+            keys: keys("ctrl-q"),
             source: BindingSource::User,
         };
         let out = unbind(text, &row).unwrap();

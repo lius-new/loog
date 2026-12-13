@@ -79,16 +79,12 @@ pub fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Option<DetectedIndent
 
 /// The index (above zero) with the highest count, and that count; a tie goes to the lower index.
 fn most_common(counts: &[usize]) -> (usize, usize) {
-    counts
-        .iter()
-        .enumerate()
-        .skip(1)
-        .fold(
-            (0, 0),
-            |best, (at, &count)| {
-                if count > best.1 { (at, count) } else { best }
-            },
-        )
+    counts.iter().enumerate().skip(1).fold(
+        (0, 0),
+        |best, (at, &count)| {
+            if count > best.1 { (at, count) } else { best }
+        },
+    )
 }
 
 #[cfg(test)]

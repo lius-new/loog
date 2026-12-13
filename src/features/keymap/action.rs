@@ -325,6 +325,11 @@ impl VimKeys {
 pub struct ActionError(pub String);
 
 impl Action {
+    /// Parse a bare action name such as `"editor::copy"`.
+    pub fn from_name(name: &str) -> Result<Self, ActionError> {
+        Self::from_json(&Value::String(name.to_owned()))
+    }
+
     /// Parse a keymap value: `"name"`, `["name", argument]` or `null`.
     pub fn from_json(value: &Value) -> Result<Self, ActionError> {
         match value {

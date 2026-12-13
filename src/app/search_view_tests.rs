@@ -261,10 +261,7 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
         session.render_view(&view, viewport, UiScale::ONE);
         if width >= 220.0 {
             let before = render_pixels(&session, &context, width, height);
-            for name in [
-                "Filters",
-                "Match case (Alt+C)",
-            ] {
+            for name in ["Filters", "Match case (Alt+C)"] {
                 let hit = session
                     .tree()
                     .nodes()

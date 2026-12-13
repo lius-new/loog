@@ -144,7 +144,7 @@ pub(crate) static DESCRIPTIONS: &[(&str, &str)] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::DESCRIPTIONS;
+    use crate::domain::language::fallback::DESCRIPTIONS;
     use crate::domain::language::registry::Registry;
     use std::path::Path;
 

@@ -10,7 +10,6 @@ use lgui::core::{
     CursorIcon, EventPolicy, UiElement, UiEventKind, UiFocusHandle, UiId, WheelUnit, clip,
 };
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
-use serde_json::Value;
 
 use crate::features::keymap::action::{ACTIONS, Action};
 use crate::features::keymap::bindings::{BindingSource, Keymap};
@@ -110,7 +109,7 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
             });
         }
         if rows.len() == start {
-            let action = Action::from_json(&Value::String(meta.name.to_owned())).ok();
+            let action = Action::from_name(meta.name).ok();
             rows.push(ShortcutRow {
                 action: meta.name.to_owned(),
                 description: meta.description,
@@ -789,9 +788,14 @@ mod tests {
         )
         .unwrap();
         let rows = shortcut_rows(&build(user.bindings));
+        // The key label depends on the platform (Ctrl+Z, Cmd+Z), so take it from the user's row.
+        let own = rows
+            .iter()
+            .find(|row| row.action == "editor::Redo" && row.source == "User")
+            .unwrap();
         let clashing = rows
             .iter()
-            .filter(|row| row.keys == "Ctrl+Z" && row.context == "Editor")
+            .filter(|row| row.keys == own.keys && row.context == "Editor")
             .collect::<Vec<_>>();
         assert!(clashing.len() >= 2 && clashing.iter().all(|row| row.conflict));
     }
