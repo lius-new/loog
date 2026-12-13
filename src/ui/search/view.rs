@@ -1071,7 +1071,7 @@ fn empty_results(
     let message = if !has_roots {
         tr("Open a folder to search.")
     } else if app.ui.query.text().is_empty() {
-        tr("Search across your workspace")
+        ""
     } else if app.model.status().running {
         tr("Searching workspace…")
     } else if app.model.status().cancelled {
