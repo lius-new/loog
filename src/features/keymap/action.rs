@@ -388,6 +388,17 @@ impl Action {
         }
     }
 
+    /// The keymap value that `from_json` reads back as this action.
+    pub fn to_json(self) -> Value {
+        match self {
+            Action::NoAction => Value::Null,
+            Action::ActivateItem(index) => serde_json::json!([self.name(), index]),
+            Action::VimKeys(keys) => serde_json::json!([self.name(), keys.keys()]),
+            Action::RunExtension(command) => serde_json::json!([self.name(), command.id()]),
+            _ => Value::String(self.name().to_owned()),
+        }
+    }
+
     pub fn namespace(self) -> &'static str {
         self.name().split("::").next().unwrap_or_default()
     }

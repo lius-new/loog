@@ -9,7 +9,9 @@ pub mod bindings;
 pub mod context;
 pub mod context_stack;
 pub mod dispatcher;
+pub mod edit;
 pub mod keymap_file;
 pub mod keystroke;
+pub mod recorder;
 
 pub mod model;

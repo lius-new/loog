@@ -106,6 +106,66 @@ pub fn set(text: &str, path: &[&str], value: Option<&Value>) -> Option<String> {
     Some(set_in(&text, root, path, value))
 }
 
+/// The elements of a root array as byte ranges, and where its closing `]` is.
+/// `None` when the root is not an array.
+pub fn array_elements(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
+    let bytes = text.as_bytes();
+    let bom = if text.starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        0
+    };
+    let start = skip_trivia(bytes, bom);
+    if bytes.get(start) != Some(&b'[') {
+        return None;
+    }
+    let end = value_end(bytes, start);
+    let mut elements = Vec::new();
+    let mut index = start + 1;
+    loop {
+        index = skip_trivia(bytes, index);
+        match bytes.get(index) {
+            Some(b',') => index += 1,
+            Some(b']') | None => break,
+            Some(_) => {
+                let stop = value_end(bytes, index);
+                if stop == index {
+                    break;
+                }
+                elements.push(index..stop);
+                index = stop;
+            }
+        }
+    }
+    Some((elements, end.saturating_sub(1)))
+}
+
+/// Append `element` to the root array, after the last element and keeping
+/// every comment. An empty file becomes an array holding just the element.
+/// `None` when the root is not an array.
+pub fn push_element(text: &str, element: &Value) -> Option<String> {
+    if let Some(body) = text.strip_prefix(BOM) {
+        return push_element(body, element).map(|body| format!("{BOM}{body}"));
+    }
+    let formatted = format_value(element, "  ");
+    if strip(text).trim().is_empty() {
+        let mut out = text.to_owned();
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("[\n  {formatted}\n]\n"));
+        return Some(out);
+    }
+    let (elements, close) = array_elements(text)?;
+    Some(match elements.last() {
+        Some(last) => splice(text, last.end..last.end, &format!(",\n  {formatted}")),
+        None if text[..close].ends_with('\n') => {
+            splice(text, close..close, &format!("  {formatted}\n"))
+        }
+        None => splice(text, close..close, &format!("\n  {formatted}\n")),
+    })
+}
+
 fn set_in(text: &str, object: Range<usize>, path: &[&str], value: Option<&Value>) -> String {
     let Some((key, rest)) = path.split_first() else {
         return text.to_owned();

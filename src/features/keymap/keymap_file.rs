@@ -151,6 +151,12 @@ pub fn default_bindings() -> Vec<Binding> {
     outcome.bindings
 }
 
+/// The built-in bindings, parsed once.
+pub fn defaults() -> &'static [Binding] {
+    static DEFAULTS: std::sync::OnceLock<Vec<Binding>> = std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(default_bindings)
+}
+
 pub fn default_keymap() -> Keymap {
     Keymap::new(default_bindings())
 }

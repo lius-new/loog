@@ -110,6 +110,7 @@ fn terminal_icons(rings: SvgIconRegistry) -> SvgIconRegistry {
             .with_icon("terminal-list", icondata::VsListFlat)
             .with_icon("terminal-purpose", icondata::VsTag)
             .with_icon("plus", icondata::VsAdd)
+            .with_icon("keymap-edit", icondata::VsEdit)
             .with_icon("chevron-down", icondata::VsChevronDown)
             .with_icon("chevron-up", icondata::VsChevronUp)
             .with_icon("chevron-left", icondata::VsChevronLeft)

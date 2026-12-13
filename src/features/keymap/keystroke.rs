@@ -278,6 +278,41 @@ impl Keystroke {
         }
     }
 
+    /// Keymap syntax for a file, writing the platform's main modifier as
+    /// `secondary` so the entry means the same on every system, like the
+    /// built-in bindings do.
+    pub fn to_keymap_syntax(&self) -> String {
+        let mut text = String::new();
+        let main_is_platform = cfg!(target_os = "macos");
+        let (secondary, ctrl, platform) = if main_is_platform {
+            (self.modifiers.platform, self.modifiers.ctrl, false)
+        } else {
+            (self.modifiers.ctrl, false, self.modifiers.platform)
+        };
+        for (set, name) in [
+            (secondary, "secondary-"),
+            (ctrl, "ctrl-"),
+            (self.modifiers.alt, "alt-"),
+            (self.modifiers.shift, "shift-"),
+            (platform, "cmd-"),
+        ] {
+            if set {
+                text.push_str(name);
+            }
+        }
+        text.push_str(&self.key);
+        text
+    }
+
+    /// `to_keymap_syntax` for a sequence, separated by spaces.
+    pub fn sequence_syntax(sequence: &[Keystroke]) -> String {
+        sequence
+            .iter()
+            .map(Keystroke::to_keymap_syntax)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// Label for a whole sequence, e.g. `Ctrl+K Ctrl+S`.
     pub fn sequence_label(sequence: &[Keystroke]) -> String {
         sequence
@@ -389,6 +424,18 @@ mod tests {
         );
         assert_eq!(Keystroke::parse("ctrl-j").unwrap().text(), None);
         assert_eq!(Keystroke::parse("enter").unwrap().text(), None);
+    }
+
+    #[test]
+    fn file_syntax_names_the_main_modifier_secondary_and_reads_back() {
+        for source in ["ctrl-shift-g", "alt-up", "f5", "ctrl--", "ctrl-k ctrl-s"] {
+            let sequence = Keystroke::parse_sequence(source).unwrap();
+            let written = Keystroke::sequence_syntax(&sequence);
+            assert_eq!(Keystroke::parse_sequence(&written).unwrap(), sequence);
+            if !cfg!(target_os = "macos") && source.starts_with("ctrl-") {
+                assert!(written.starts_with("secondary-"), "{written}");
+            }
+        }
     }
 
     #[test]

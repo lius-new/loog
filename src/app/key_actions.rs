@@ -102,6 +102,10 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     let Some(keystroke) = crate::ui::keymap_events::from_event(event) else {
         return false;
     };
+    // The Keymap page records keystrokes to name a binding; none of them may run.
+    if crate::app::keymap_view::record_key(&env.state, &keystroke) {
+        return true;
+    }
     if filter_key(env, &keystroke) {
         return true;
     }
