@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Keymap page: edit in place</title>
+<style>
+  /* Concept 2 of ../keymap-explore, reduced to what VS Code's Keyboard Shortcuts editor does: one search box with a "record keys" toggle
+     inside it, one flat table, inline editing of the keystroke, changes written straight to keymap.json. The focus presets and the
+     JSON preview of the first round are gone. Keys are the Windows/Linux ones (Ctrl = secondary). */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d;
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b; --ok: #34d399; --warn: #eab308; --err: #f43f5e;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1.pt { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p.lead { margin: 0; color: var(--t2); max-width: 90ch; }
+  code, kbd { font: 12px var(--mono); color: var(--t1); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+  .win { width: 100%; min-width: 900px; height: 640px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; background: var(--bg); }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); }
+  .tab .x { color: var(--t4); }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--t3); }
+  .head { flex: none; padding: 16px 24px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .head h3 { margin: 0; font: 700 18px var(--mono); color: #f4f4f5; }
+  .head p { margin: 4px 0 0; font: 12px var(--sans); color: var(--t3); }
+  .lnk { color: var(--accent-soft); text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; cursor: pointer; }
+  .lnk:hover { text-decoration-color: currentColor; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  /* search box with the record toggle inside */
+  .find { flex: none; padding: 0 24px 12px; display: flex; align-items: center; gap: 12px; }
+  .box { flex: 1; height: 28px; display: flex; align-items: center; background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding-left: 8px; min-width: 0; }
+  .box:focus-within, .box.rec { border-color: var(--accent); background: var(--bg); }
+  .box input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--t1); font: inherit; user-select: text; padding: 0 6px; }
+  .win .box input:focus-visible { outline: 0; }
+  .box.rec input { color: var(--accent-soft); font-weight: 700; }
+  .box input::placeholder { color: var(--t4); font-weight: 400; }
+  .box .tg { width: 26px; height: 100%; display: grid; place-items: center; color: var(--t3); border-radius: 0 4px 4px 0; }
+  .box .tg:hover { color: var(--t1); }
+  .box .tg.on, .box .tg.on:hover { color: var(--accent-soft); }
+  .count { color: var(--t3); white-space: nowrap; }
+  /* table */
+  .tbl { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; padding: 0 24px; }
+  .gh, .gr { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,.9fr) 64px; gap: 10px; align-items: center; padding: 0 6px; }
+  .gh { position: sticky; top: 0; z-index: 3; height: 28px; background: var(--bg); border-bottom: 1px solid var(--line); color: var(--t3); font-size: 10.5px; letter-spacing: .06em; }
+  .gr { height: 28px; border-bottom: 1px solid #1a1d24; position: relative; }
+  .gr > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gr:hover { background: #171a20; }
+  .gr.edit { background: var(--sel); }
+  .cmd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cmd .d { font: 12.5px var(--sans); color: var(--t1); overflow: hidden; text-overflow: ellipsis; }
+  .acts { display: none; gap: 0; margin-left: auto; flex: none; }
+  .gr:hover .acts, .gr.edit .acts { display: flex; }
+  .acts button { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: var(--t3); }
+  .acts button:hover { background: var(--sel); color: var(--t1); }
+  .gr.edit .acts button:hover { background: #2a2f3b; }
+  .k { color: var(--t1); font-weight: 700; white-space: nowrap; }
+  .k.u { color: var(--accent-soft); }
+  .k.none { color: var(--t4); font-weight: 400; }
+  .k .w { color: var(--warn); margin-left: 6px; font-weight: 400; }
+  .dim { color: var(--t4); } .mut { color: var(--t3); } .ac { color: var(--accent-soft); }
+  .ke { height: 22px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; background: var(--bg); border: 1px solid var(--accent); border-radius: 4px; color: var(--accent-soft); font-weight: 700; }
+  .ke .h { color: var(--t4); font-weight: 400; font-size: 11px; }
+  .note { grid-column: 1 / -1; padding: 0 0 6px; font: 12px var(--sans); color: var(--t3); display: flex; gap: 10px; align-items: center; }
+  .note.cf { color: var(--warn); }
+  .gr.has-note { height: auto; padding-bottom: 2px; grid-template-rows: 28px auto; }
+  .empty { padding: 40px 6px; color: var(--t3); font: 13px var(--sans); }
+  .toast { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 5px 12px; border-radius: 6px; opacity: 0; transition: opacity .15s; pointer-events: none; z-index: 9; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1 class="pt">Keymap page: edit in place</h1>
+    <p class="lead">Concept 2 reduced to the VS Code model. The search box has a <b>Record Keys</b> toggle (keyboard icon, or <kbd>Alt+K</kbd>): turn it on, press a keystroke, and the list shows what is bound to it. Hover a row for edit, reset and unbind; <b>double-click</b> a row (or the pencil) to record a new keystroke for it, <kbd>Enter</kbd> to keep, <kbd>Esc</kbd> to cancel. Changes go straight to <code>keymap.json</code>, which reloads at once, so there is no Save button.</p>
+  </div>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <div class="cols">
+    <div><h2>What changed from the first round</h2><ul>
+      <li>Focus presets and the context tree are gone; the When column just shows the context text, as today.</li>
+      <li>Search by keys is a toggle inside the search box, not a separate button.</li>
+      <li>Editing is inline in the keystroke cell, with no expanded panel, no JSON preview and no Save step.</li>
+      <li>One flat list, no area headings, same order as today's page.</li>
+    </ul></div>
+    <div><h2>Open questions</h2><ul>
+      <li>Editing the <em>When</em> context: type it in a text field on double-click, or leave it to <code>keymap.json</code>?</li>
+      <li>Should a keystroke that collides in the same context be refused, or saved with the amber warning (shown here, like VS Code)?</li>
+      <li>Keep a Reset for rows you changed and a "Reset all"? Only the per-row Reset is drawn.</li>
+      <li>Recording a chord sequence: here a second chord within 1 second joins the first (<code>Ctrl+K Ctrl+S</code>).</li>
+    </ul></div>
+  </div>
+</main>
+<script>
+const RAW = `
+Workspace|Ctrl+B|workspace::ToggleDrawer|Show or hide the Explorer drawer
+Workspace|Ctrl+Shift+F|workspace::OpenSearch|Search across workspace files
+Workspace|Ctrl+Shift+G|workspace::ToggleSourceControl|Show or hide the Source Control panel
+Workspace|Ctrl+Shift+H|workspace::ToggleGitPanel|Show or hide commit history
+Workspace|Ctrl+Shift+U|workspace::ToggleOutput|Show or hide the Output panel
+Workspace|Ctrl+Shift+M|workspace::ToggleProblemsPanel|Show or hide the Problems panel
+Workspace|Ctrl+\`|workspace::ToggleTerminal|Show or hide the terminal panel
+Workspace|Ctrl+,|workspace::OpenSettings|Open the Settings page
+Workspace|Ctrl+Shift+P|workspace::OpenCommandPalette|Search and run any command
+Workspace|Ctrl+K Ctrl+S|workspace::OpenKeymap|Open the Keymap page
+Workspace|Ctrl+Shift+O|workspace::OpenOutline|Show the structure of the current file
+Workspace|Ctrl+=|workspace::IncreaseFontSize|Increase the focused editor or terminal font size
+Workspace|Ctrl+-|workspace::DecreaseFontSize|Decrease the focused editor or terminal font size
+Workspace|Ctrl+0|workspace::ResetFontSize|Reset the focused editor or terminal font size
+Workspace|Escape|workspace::CloseOverlay|Close menus and transient overlays
+Workspace|Ctrl+Alt+Left|workspace::ActivatePaneLeft|Focus the pane to the left
+Workspace|Ctrl+Alt+Right|workspace::ActivatePaneRight|Focus the pane to the right
+Workspace|Ctrl+W|pane::CloseActiveItem|Close the active tab
+Workspace|Ctrl+Tab|pane::ActivateNextItem|Activate the next tab
+Workspace|Ctrl+Shift+Tab|pane::ActivatePrevItem|Activate the previous tab
+Workspace|Ctrl+1|pane::ActivateItem 0|Activate the tab at a zero-based position
+Workspace|Ctrl+9|pane::ActivateLastItem|Activate the last tab
+Workspace|Ctrl+\\|pane::SplitRight|Split the pane to the right
+Workspace|Ctrl+K Left|pane::SplitLeft|Split the pane to the left
+Workspace|Ctrl+Shift+E|workspace::OpenExplorer|Show the Explorer drawer|U
+Editor|Ctrl+S|editor::Save|Save the file
+Editor|Ctrl+Shift+S|editor::SaveAll|Save every modified file
+Editor|Ctrl+Z|editor::Undo|Undo the last edit
+Editor|Ctrl+Y|editor::Redo|Redo the last undone edit
+Editor|Ctrl+X|editor::Cut|Cut the selection
+Editor|Ctrl+C|editor::Copy|Copy the selection
+Editor|Ctrl+V|editor::Paste|Paste from the clipboard
+Editor|Ctrl+A|editor::SelectAll|Select the whole file
+Editor|Ctrl+F|editor::Find|Find in the file
+Editor|F3|editor::FindNext|Go to the next match
+Editor|Ctrl+G|editor::GoToLine|Go to a line
+Editor|F12|editor::GoToDefinition|Go to the definition of the symbol
+Editor|F2|editor::Rename|Rename the symbol
+Editor|Shift+Alt+F|editor::Format|Format the file
+Editor|Ctrl+/|editor::ToggleComment|Comment or uncomment the lines
+Editor|Alt+Up|editor::MoveLineUp|Move the line up
+Editor|Alt+Down|editor::MoveLineDown|Move the line down
+Editor|Ctrl+Shift+D|editor::DuplicateLine|Duplicate the line
+Editor|Ctrl+Shift+K|editor::DeleteLine|Delete the line
+Editor|Ctrl+D|editor::SelectNextOccurrence|Add the next occurrence to the selection
+Editor|Ctrl+Alt+Up|editor::AddCursorAbove|Add a cursor on the line above
+Editor|Ctrl+Alt+Down|editor::AddCursorBelow|Add a cursor on the line below
+Editor|Tab|editor::Indent|Indent the selection
+Editor|Shift+Tab|editor::Outdent|Outdent the selection
+Editor|Ctrl+Space|editor::TriggerCompletion|Show completions
+Editor|Ctrl+Shift+Space|editor::TriggerSignatureHelp|Show parameter hints
+Editor|Ctrl+Shift+D|editor::DeleteLine|Delete the line|U
+Editor|Alt+Z|editor::ToggleSoftWrap|Wrap long lines|U
+Terminal|Ctrl+Shift+C|terminal::Copy|Copy the selection
+Terminal|Ctrl+Shift+V|terminal::Paste|Paste from the clipboard
+Terminal|Ctrl+L|terminal::Clear|Clear the terminal
+Terminal|Ctrl+Shift+F|terminal::Find|Find in the terminal output
+Terminal|Ctrl+Shift+\`|terminal::New|Open a new terminal
+Terminal|Shift+PageUp|terminal::ScrollPageUp|Scroll the output up a page
+Terminal|Shift+PageDown|terminal::ScrollPageDown|Scroll the output down a page
+Input|Ctrl+Enter|git::Commit|Commit the staged changes
+Input|Ctrl+Shift+Enter|git::CommitAmend|Amend the last commit
+SearchInput|Alt+C|search::ToggleCase|Toggle case sensitive search
+SearchInput|Alt+W|search::ToggleWholeWord|Toggle whole word search
+SearchInput|Alt+R|search::ToggleRegex|Toggle regular expression search
+SearchInput|Enter|search::OpenMatch|Open the selected match
+SearchInput|Down|search::SelectNextMatch|Preview the next match
+SearchInput|Up|search::SelectPreviousMatch|Preview the previous match
+Menu|Enter|menu::Confirm|Run the selected item
+Menu|Escape|menu::Cancel|Close the menu
+Menu|Down|menu::SelectNext|Select the next item
+Menu|Up|menu::SelectPrevious|Select the previous item
+Vim|Ctrl+D|vim::ScrollHalfPageDown|Scroll half a page down
+Vim|Ctrl+U|vim::ScrollHalfPageUp|Scroll half a page up
+Vim|Ctrl+R|vim::Redo|Redo the last undone change
+Vim|Ctrl+[|vim::EnterNormal|Return to normal mode
+Workspace||workspace::CloneRepository|Clone a Git repository
+Workspace||workspace::ImportExtension|Install an extension from a .loogext package
+Workspace||workspace::ReloadExtensions|Reload the installed extensions from disk
+Workspace||workspace::ShowExtensions|Show the state of the installed extensions
+Workspace||workspace::TrustWorkspace|Trust the current folder
+Workspace||workspace::SelectTheme|Choose a color theme from a list
+Workspace||workspace::SelectDisplayLanguage|Choose the display language
+Workspace||workspace::OpenKeymapFile|Open the user keymap.json
+Workspace||workspace::OpenSettingsFile|Open the user settings.json
+Editor||editor::InspectHighlight|Show how the code at the cursor is coloured
+`;
+const DEPTH = { Workspace: 0, Editor: 1, Terminal: 1, Input: 1, SearchInput: 1, Menu: 2, Vim: 2 };
+let uid = 0;
+const ROWS = RAW.trim().split('\n').map(l => {
+  const [ctx, keys, action, desc, src] = l.split('|');
+  return { id: ++uid, ctx, keys, action, desc, src: src === 'U' ? 'User' : 'Default' };
+});
+const orig = new Map(ROWS.map(r => [r.id, { keys: r.keys, src: r.src }]));
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const IC = {
+  kbd: '<svg class="i" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M4.5 9.5h7"/></svg>',
+  pen: '<svg class="i" viewBox="0 0 16 16"><path d="M2.5 13.5l.7-3L10.8 3a1.4 1.4 0 012 2l-7.6 7.6z"/></svg>',
+  undo: '<svg class="i" viewBox="0 0 16 16"><path d="M3 6h6.5a3.5 3.5 0 010 7H6M3 6l2.5-2.5M3 6l2.5 2.5"/></svg>',
+  x: '<svg class="i" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
+};
+function chordOfEvent(e) {
+  let k = e.key; if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(k)) return null;
+  const m = []; if (e.ctrlKey) m.push('Ctrl'); if (e.altKey) m.push('Alt'); if (e.shiftKey) m.push('Shift');
+  k = ({ ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' })[k] || k;
+  if (k.length === 1) k = k.toUpperCase();
+  return [...m, k].join('+');
+}
+const changed = r => { const o = orig.get(r.id); return o.keys !== r.keys; };
+const dups = r => r.keys ? ROWS.filter(o => o !== r && o.keys === r.keys && o.ctx === r.ctx && o.action !== r.action) : [];
+
+const st = { q: '', rec: false, buf: [], timer: null, edit: null, eBuf: [], eTimer: null };
+function visible() {
+  const q = st.q.trim();
+  if (!q) return ROWS;
+  if (st.rec) return ROWS.filter(r => r.keys === q || r.keys.startsWith(q + ' '));
+  const l = q.toLowerCase();
+  return ROWS.filter(r => `${r.desc} ${r.action} ${r.keys} ${r.ctx}`.toLowerCase().includes(l));
+}
+function editNote(r) {
+  const pending = st.eBuf.join(' ');
+  if (!pending) return '<div class="note">Press the keystroke you want. A second chord within a second makes a sequence.</div>';
+  const same = ROWS.filter(o => o !== r && o.keys === pending && o.ctx === r.ctx);
+  const other = ROWS.filter(o => o !== r && o.keys === pending && o.ctx !== r.ctx);
+  if (same.length) return `<div class="note cf">⚠ ${esc(pending)} is already bound in ${esc(r.ctx)} to ${same.map(o => esc(o.desc)).join(', ')}. Enter keeps both; the user binding wins.</div>`;
+  if (other.length) return `<div class="note">Also bound to ${other.map(o => esc(o.desc) + ' in ' + esc(o.ctx)).join(', ')}. The deeper context wins.</div>`;
+  return '<div class="note">Not used anywhere else. Enter to keep.</div>';
+}
+function render() {
+  const rows = visible();
+  let html = `<div class="gh"><span>COMMAND</span><span>KEYBINDING</span><span>WHEN</span><span>SOURCE</span></div>`;
+  for (const r of rows) {
+    const ed = st.edit === r.id, d = dups(r);
+    const pending = st.eBuf.join(' ');
+    const key = ed
+      ? `<span class="ke"><span>${pending ? esc(pending) : 'Press desired key combination'}</span><span class="h">Enter · Esc</span></span>`
+      : `<span class="k ${r.keys ? (r.src === 'User' ? 'u' : '') : 'none'}">${r.keys ? esc(r.keys) : '—'}${d.length ? '<span class="w" title="Also bound to ' + esc(d.map(o => o.desc).join(', ')) + '">⚠</span>' : ''}</span>`;
+    html += `<div class="gr ${ed ? 'edit has-note' : ''}" data-id="${r.id}">
+      <span class="cmd"><span class="d">${esc(r.desc)}</span><span class="acts">
+        <button data-act="edit" title="${r.keys ? 'Change keybinding' : 'Add keybinding'}">${r.keys ? IC.pen : IC.plus}</button>
+        ${changed(r) ? `<button data-act="reset" title="Reset keybinding">${IC.undo}</button>` : ''}
+        ${r.keys ? `<button data-act="remove" title="Remove keybinding">${IC.x}</button>` : ''}</span></span>
+      ${key}<span class="mut">${esc(r.ctx)}</span><span class="${r.src === 'User' ? 'ac' : 'dim'}">${r.src}</span>
+      ${ed ? editNote(r) : ''}</div>`;
+  }
+  if (!rows.length) html += `<div class="empty">${st.rec ? 'Nothing is bound to ' + esc(st.q) + '.' : 'Nothing matches.'}</div>`;
+  const keepTop = $('#tbl')?.scrollTop || 0;
+  $('#tbl').innerHTML = html; $('#tbl').scrollTop = keepTop;
+  const box = $('#box'); box.classList.toggle('rec', st.rec);
+  $('#tg').classList.toggle('on', st.rec);
+  const inp = $('#q'); inp.readOnly = st.rec; inp.value = st.q;
+  inp.placeholder = st.rec ? 'Press desired key combination' : 'Search keybindings';
+  $('#count').textContent = `${rows.length} of ${ROWS.length}`;
+  const u = ROWS.filter(r => r.src === 'User').length, f = ROWS.filter(r => !r.keys).length, c = ROWS.filter(r => dups(r).length).length;
+  $('#st').textContent = `${ROWS.length} bindings · ${u} by you · ${f} actions without a key · ${c} in conflict`;
+}
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1800); }
+function setRec(on) { st.rec = on; st.q = ''; st.buf = []; clearTimeout(st.timer); render(); if (on) $('#q').focus(); }
+function startEdit(id) { st.edit = id; st.eBuf = []; clearTimeout(st.eTimer); render(); }
+function finish(save) {
+  const r = ROWS.find(x => x.id === st.edit);
+  if (save && r && st.eBuf.length) {
+    r.keys = st.eBuf.join(' '); r.src = 'User';
+    if (!changed(r) && orig.get(r.id).src !== 'User') r.src = 'Default';
+    toast('Saved to keymap.json');
+  }
+  st.edit = null; st.eBuf = []; clearTimeout(st.eTimer); render();
+}
+function chordInto(buf, c, timerKey) {
+  clearTimeout(st[timerKey]);
+  if (buf.length && st[timerKey + 'Open']) buf.push(c); else { buf.length = 0; buf.push(c); }
+  st[timerKey + 'Open'] = true;
+  st[timerKey] = setTimeout(() => { st[timerKey + 'Open'] = false; }, 1000);
+}
+document.addEventListener('keydown', e => {
+  if (st.edit != null) {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') return finish(false);
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey) return finish(true);
+    const c = chordOfEvent(e); if (!c) return;
+    chordInto(st.eBuf, c, 'eTimer'); return render();
+  }
+  if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'k' && document.activeElement?.closest('#win')) { e.preventDefault(); return setRec(!st.rec); }
+  if (st.rec && document.activeElement === $('#q')) {
+    e.preventDefault();
+    if (e.key === 'Escape') return setRec(false);
+    const c = chordOfEvent(e); if (!c) return;
+    chordInto(st.buf, c, 'timer'); st.q = st.buf.join(' '); render();
+  }
+}, true);
+
+$('#win').innerHTML = `<div class="tb"><div class="tab"><span>Keymap</span><span class="x">×</span></div></div>
+  <div class="body">
+    <div class="head"><div><h3>Keymap</h3><p>Customize bindings in keymap.json; saved changes apply immediately.</p></div><span class="lnk" id="file">Edit keymap.json</span></div>
+    <div class="find"><div class="box" id="box"><input id="q" autocomplete="off" spellcheck="false"><button class="tg" id="tg" title="Record Keys (Alt+K)">${IC.kbd}</button></div><span class="count" id="count"></span></div>
+    <div class="tbl" id="tbl"></div>
+  </div>
+  <div class="st"><span id="st"></span><span>Windows · keymap.json reloads when saved</span></div><div class="toast" id="toast"></div>`;
+$('#q').oninput = e => { if (!st.rec) { st.q = e.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+$('#tg').onclick = () => setRec(!st.rec);
+$('#file').onclick = () => toast('Opens keymap.json');
+$('#tbl').addEventListener('click', e => {
+  const row = e.target.closest('.gr'); if (!row) return;
+  const id = +row.dataset.id, r = ROWS.find(x => x.id === id), a = e.target.closest('[data-act]')?.dataset.act;
+  if (st.edit != null && st.edit !== id) finish(false);
+  if (a === 'edit') return startEdit(id);
+  if (a === 'remove') { r.keys = ''; r.src = orig.get(id).keys ? 'User' : 'Default'; toast('Saved to keymap.json'); return render(); }
+  if (a === 'reset') { r.keys = orig.get(id).keys; r.src = orig.get(id).src; toast('Reset to the default'); return render(); }
+});
+$('#tbl').addEventListener('dblclick', e => { const row = e.target.closest('.gr'); if (row && !e.target.closest('[data-act]')) startEdit(+row.dataset.id); });
+render();
+</script>
+</body>
+</html>

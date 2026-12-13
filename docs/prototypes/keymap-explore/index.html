@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Keymap page: four concepts</title>
+<style>
+  /* Four structurally different designs for the Keymap page. Only the visual language of the app is shared (Aura Dark palette, mono UI,
+     32px tab strip, 24px status bar, flat rows, selection as background only). The page around the window is prototype furniture.
+     All data below is a small sample of assets/keymaps/default.json; the keys are the Windows/Linux ones (Ctrl = secondary). */
+  :root {
+    color-scheme: dark;
+    --page: #0b0c0f; --bg: #14161b; --side: #111216; --line: #262a35; --hover: #1a1d24; --sel: #1f232d; --row: #1a1d24;
+    --accent: #818cf8; --accent-soft: #c7ccff; --on-accent: #101223;
+    --t1: #d4d4d8; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --ok: #34d399; --warn: #eab308; --err: #f43f5e;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1.pt { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  h2 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+  p.lead { margin: 0; color: var(--t2); max-width: 90ch; }
+  code { font: 12px var(--mono); color: var(--t1); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs button { font: inherit; cursor: pointer; text-align: left; border: 1px solid var(--line); background: var(--side); color: var(--t2); border-radius: 8px; padding: 8px 14px; display: grid; gap: 1px; min-width: 250px; flex: 1; }
+  .tabs button b { color: var(--t1); font-weight: 600; }
+  .tabs button span { font-size: 12px; color: var(--t3); }
+  .tabs button.on { border-color: var(--accent); background: rgba(129,140,248,.10); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; }
+  table.mx { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mx th, .mx td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .mx th { color: var(--t3); font-weight: 500; }
+  .mx td:first-child { color: var(--t1); white-space: nowrap; }
+  .mx td { color: var(--t2); }
+
+  /* ---------- window ---------- */
+  .win { width: 100%; min-width: 980px; height: 680px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; background: var(--bg); }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; }
+  .win input, .win select { font: inherit; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); white-space: nowrap; }
+  .tab .x { color: var(--t4); }
+  .view { flex: 1; min-height: 0; display: flex; position: relative; }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--t3); }
+  .sc { overflow: auto; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: #08090b; border: 1px solid var(--line); color: var(--t1); padding: 5px 12px; border-radius: 6px; z-index: 40; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+  .dim { color: var(--t4); } .mut { color: var(--t3); } .hi { color: var(--t1); } .ac { color: var(--accent-soft); } .okc { color: var(--ok); } .wn { color: var(--warn); } .er { color: var(--err); }
+  .k { color: var(--t1); font-weight: 700; white-space: nowrap; }
+  .k.u { color: var(--accent-soft); }
+  .k.none { color: var(--t4); font-weight: 400; }
+  .btn { height: 24px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--line); color: var(--t1); background: var(--side); }
+  .btn:hover { background: var(--hover); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .btn.pri:hover { filter: brightness(1.08); }
+  .btn[disabled] { color: var(--t4); cursor: default; background: transparent; filter: none; }
+  .btn.pri[disabled] { background: var(--sel); border-color: var(--line); }
+  .lnk { color: var(--accent-soft); text-decoration: underline; text-decoration-color: rgba(199,204,255,.3); text-underline-offset: 2px; cursor: pointer; }
+  .lnk:hover { text-decoration-color: currentColor; }
+  .segc { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px; gap: 1px; }
+  .segc button { height: 22px; padding: 0 10px; border-radius: 4px; color: var(--t2); white-space: nowrap; }
+  .segc button.on { background: var(--sel); color: var(--t1); }
+  .segc button:hover:not(.on) { color: var(--t1); }
+  .fld { height: 26px; background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; color: var(--t1); outline: 0; user-select: text; min-width: 0; }
+  .fld:focus { border-color: var(--accent); background: var(--bg); }
+  .fld::placeholder { color: var(--t4); }
+  .head { flex: none; padding: 16px 20px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .head h3 { margin: 0; font: 700 18px var(--mono); color: #f4f4f5; }
+  .head p { margin: 4px 0 0; font: 12px var(--sans); color: var(--t3); }
+  .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 20px 10px; }
+  .bar .fld { flex: 1; }
+  .sec { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 12px 0 6px; font: 10.5px var(--mono); letter-spacing: .06em; color: var(--t3); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  .sec span:last-child { color: var(--t4); }
+
+  /* ---------- 1: keyboard ---------- */
+  .kb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .kb-ctl { flex: none; display: flex; align-items: center; gap: 14px; padding: 0 20px 12px; }
+  .kb-ctl .lbl { color: var(--t3); }
+  .kbd-wrap { flex: 1; min-height: 0; padding: 4px 20px 20px; display: grid; align-content: start; gap: 5px; }
+  .kr { display: flex; gap: 5px; }
+  .ky { flex: var(--w, 1) 1 0; height: 54px; min-width: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--side); display: flex; flex-direction: column; justify-content: space-between; padding: 5px 6px; text-align: left; color: var(--t4); position: relative; }
+  .ky .l { font-size: 12px; }
+  .ky .n { font-size: 10px; align-self: flex-end; color: var(--t4); }
+  .ky.b { color: var(--t1); background: #181b22; }
+  .ky.b .n { color: var(--accent-soft); }
+  .ky.s { background: var(--sel); border-color: var(--accent); }
+  .ky.mod.on { background: var(--sel); color: var(--accent-soft); border-color: var(--accent); }
+  .ky.mod { color: var(--t3); }
+  .ky:hover:not(.s) { background: var(--hover); }
+  .ky.gap { visibility: hidden; }
+  .kb-side { flex: none; width: 330px; border-left: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; }
+  .kb-side h4 { margin: 0; padding: 16px 16px 4px; font: 700 15px var(--mono); color: #f4f4f5; }
+  .kb-side .sub { padding: 0 16px 10px; color: var(--t3); font: 12px var(--sans); }
+  .bl { padding: 9px 16px; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+  .bl .d { color: var(--t1); font: 12.5px var(--sans); }
+  .bl .m { color: var(--t3); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; }
+  .bl.shadow .d { color: var(--t3); text-decoration: line-through; }
+  .bl .tag { color: var(--warn); }
+  .free { padding: 14px 16px; border-top: 1px solid var(--line); color: var(--t2); font: 12.5px var(--sans); display: grid; gap: 8px; justify-items: start; }
+
+  /* ---------- 2: edit in place ---------- */
+  .ed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ed-list { flex: 1; min-height: 0; padding: 0 20px 16px; }
+  .gr { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(0,.9fr) 60px; align-items: center; height: 28px; gap: 8px; border-bottom: 1px solid #1a1d24; padding: 0 4px; cursor: pointer; }
+  .gr > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gr:hover { background: #171a20; }
+  .gr.sel { background: var(--sel); }
+  .gr .d { font: 12.5px var(--sans); color: var(--t1); }
+  .gr.chg .d::after { content: " •"; color: var(--accent-soft); }
+  .gr.cf .k { color: var(--warn); }
+  .ed-pane { background: var(--side); border-bottom: 1px solid var(--line); padding: 12px 14px; display: grid; gap: 10px; cursor: default; }
+  .ed-pane .row { display: flex; align-items: center; gap: 10px; }
+  .ed-pane .row > .lb { width: 80px; color: var(--t3); flex: none; }
+  .rec { height: 28px; min-width: 200px; padding: 0 10px; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; color: var(--t1); display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+  .rec.on { border-color: var(--accent); color: var(--accent-soft); }
+  .rec .hint { color: var(--t4); font-size: 11px; }
+  .warn { color: var(--warn); font: 12px var(--sans); }
+  .ed-side { flex: none; width: 340px; border-left: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; }
+  .ed-side h4 { margin: 0; padding: 14px 16px 6px; display: flex; justify-content: space-between; font: 700 12px var(--mono); color: var(--t1); }
+  .json { flex: 1; min-height: 0; margin: 0; padding: 4px 16px 12px; font: 11.5px/1.6 var(--mono); color: var(--t3); white-space: pre; overflow: auto; user-select: text; scrollbar-width: thin; scrollbar-color: #2b2f3a transparent; }
+  .json .add { color: var(--ok); } .json .del { color: var(--err); text-decoration: line-through; text-decoration-color: rgba(244,63,94,.5); }
+  .ed-foot { flex: none; border-top: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  /* ---------- 3: what fires here ---------- */
+  .cx-top { flex: none; padding: 0 20px 12px; display: grid; gap: 10px; }
+  .path { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .path .node { height: 26px; padding: 0 10px; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 5px; color: var(--t1); background: var(--side); }
+  .path .node.new { border-color: var(--accent); color: var(--accent-soft); }
+  .path .arr { color: var(--t4); }
+  .tester { height: 64px; border: 1px dashed #343946; border-radius: 6px; display: flex; align-items: center; gap: 16px; padding: 0 16px; outline: 0; background: var(--side); }
+  .tester:focus { border-style: solid; border-color: var(--accent); background: var(--bg); }
+  .tester .big { font: 700 18px var(--mono); color: #f4f4f5; min-width: 150px; }
+  .tester .res { font: 12.5px var(--sans); color: var(--t2); display: grid; gap: 2px; }
+  .cx-list { flex: 1; min-height: 0; padding: 0 20px 16px; }
+  .cr { display: grid; grid-template-columns: 150px minmax(0,1.4fr) minmax(0,1fr) 76px; gap: 8px; align-items: center; height: 28px; border-bottom: 1px solid #1a1d24; padding: 0 4px; }
+  .cr > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cr .d { font: 12.5px var(--sans); color: var(--t1); }
+  .cr.sh .d, .cr.sh .k { color: var(--t4); text-decoration: line-through; font-weight: 400; }
+  .cr.fire { background: var(--sel); }
+  .cr .by { color: var(--t3); font-size: 11px; text-align: right; }
+
+  /* ---------- 4: sheet ---------- */
+  .sh-side { flex: none; width: 250px; border-right: 1px solid var(--line); background: var(--side); padding: 16px 0; overflow: auto; }
+  .sh-side .grp { padding: 0 14px 6px; font: 10.5px var(--mono); letter-spacing: .06em; color: var(--t4); }
+  .sh-side .it { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 6px 14px; text-align: left; color: var(--t2); }
+  .sh-side .it:hover { background: var(--hover); color: var(--t1); }
+  .sh-side .it.on { background: var(--sel); color: var(--t1); }
+  .sh-side .it .c { color: var(--t3); }
+  .sh-side .it.bad .c { color: var(--warn); }
+  .sh-side .sp { height: 18px; }
+  .sh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .sheet { flex: 1; min-height: 0; padding: 0 20px 20px; column-count: 3; column-gap: 28px; }
+  .sheet .area { break-inside: avoid; margin-bottom: 18px; }
+  .sheet .area h5 { margin: 0 0 4px; padding-bottom: 5px; border-bottom: 1px solid var(--line); font: 700 10.5px var(--mono); letter-spacing: .06em; color: var(--t3); display: flex; justify-content: space-between; }
+  .sheet .it { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 11.5px; align-items: baseline; }
+  .sheet .it .d { font: 12px var(--sans); color: var(--t2); min-width: 0; }
+  .sheet .it .k { font-weight: 700; text-align: right; }
+  .sheet .it .ctx { color: var(--t4); font-size: 10.5px; margin-left: 4px; }
+  .sheet .it.cf .k { color: var(--warn); }
+  .sheet .it.fix { cursor: pointer; }
+  .sheet .it.fix:hover .d { color: var(--t1); }
+  .empty { padding: 40px 20px; color: var(--t3); font: 13px var(--sans); }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1 class="pt">Keymap page: four concepts</h1>
+    <p class="lead">Today the Keymap page is a read-only table: filter by text, read the row, open <code>keymap.json</code> and edit by hand. Each concept below changes what the page is <em>about</em>, not just how the table looks. They share one sample data set (about 100 bindings, one real conflict, three user overrides, ten actions without a key), and each is interactive. Keys are the Windows/Linux ones.</p>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="brief" class="cols"></div>
+  <div class="frame"><div class="win" id="win"></div></div>
+  <div>
+    <h2>Which concept answers which question</h2>
+    <table class="mx" id="matrix"></table>
+  </div>
+</main>
+
+<script>
+/* ---------------- sample data ---------------- */
+const DEPTH = { Workspace: 0, Editor: 1, Terminal: 1, Input: 1, SearchInput: 1, Menu: 2, Vim: 2 };
+const FOCUS = [
+  { id: 'editor', label: 'Editor', path: ['Workspace', 'Editor'] },
+  { id: 'vim', label: 'Editor, Vim normal', path: ['Workspace', 'Editor', 'Vim'] },
+  { id: 'term', label: 'Terminal', path: ['Workspace', 'Terminal'] },
+  { id: 'input', label: 'Commit message', path: ['Workspace', 'Input'] },
+  { id: 'search', label: 'Search field', path: ['Workspace', 'SearchInput'] },
+  { id: 'menu', label: 'Menu open', path: ['Workspace', 'Editor', 'Menu'] },
+];
+const AREA = { workspace: 'Workspace', pane: 'Tabs and panes', editor: 'Editing', terminal: 'Terminal', search: 'Search', menu: 'Menus', vim: 'Vim', git: 'Source control' };
+// context | keys | action | description | source (D default, U user)
+const RAW = `
+Workspace|Ctrl+B|workspace::ToggleDrawer|Show or hide the Explorer drawer
+Workspace|Ctrl+Shift+F|workspace::OpenSearch|Search across workspace files
+Workspace|Ctrl+Shift+G|workspace::ToggleSourceControl|Show or hide the Source Control panel
+Workspace|Ctrl+Shift+H|workspace::ToggleGitPanel|Show or hide commit history
+Workspace|Ctrl+Shift+U|workspace::ToggleOutput|Show or hide the Output panel
+Workspace|Ctrl+Shift+M|workspace::ToggleProblemsPanel|Show or hide the Problems panel
+Workspace|Ctrl+\`|workspace::ToggleTerminal|Show or hide the terminal panel
+Workspace|Ctrl+,|workspace::OpenSettings|Open the Settings page
+Workspace|Ctrl+Shift+P|workspace::OpenCommandPalette|Search and run any command
+Workspace|Ctrl+K Ctrl+S|workspace::OpenKeymap|Open the Keymap page
+Workspace|Ctrl+Shift+O|workspace::OpenOutline|Show the structure of the current file
+Workspace|Ctrl+=|workspace::IncreaseFontSize|Increase the focused editor or terminal font size
+Workspace|Ctrl+-|workspace::DecreaseFontSize|Decrease the focused editor or terminal font size
+Workspace|Ctrl+0|workspace::ResetFontSize|Reset the focused editor or terminal font size
+Workspace|Escape|workspace::CloseOverlay|Close menus and transient overlays
+Workspace|Ctrl+Alt+Left|workspace::ActivatePaneLeft|Focus the pane to the left
+Workspace|Ctrl+Alt+Right|workspace::ActivatePaneRight|Focus the pane to the right
+Workspace|Ctrl+W|pane::CloseActiveItem|Close the active tab
+Workspace|Ctrl+Tab|pane::ActivateNextItem|Activate the next tab
+Workspace|Ctrl+Shift+Tab|pane::ActivatePrevItem|Activate the previous tab
+Workspace|Ctrl+1|pane::ActivateItem 0|Activate the tab at a zero-based position
+Workspace|Ctrl+9|pane::ActivateLastItem|Activate the last tab
+Workspace|Ctrl+\\|pane::SplitRight|Split the pane to the right
+Workspace|Ctrl+K Left|pane::SplitLeft|Split the pane to the left
+Workspace|Ctrl+Shift+E|workspace::OpenExplorer|Show the Explorer drawer|U
+Editor|Ctrl+S|editor::Save|Save the file
+Editor|Ctrl+Shift+S|editor::SaveAll|Save every modified file
+Editor|Ctrl+Z|editor::Undo|Undo the last edit
+Editor|Ctrl+Y|editor::Redo|Redo the last undone edit
+Editor|Ctrl+X|editor::Cut|Cut the selection
+Editor|Ctrl+C|editor::Copy|Copy the selection
+Editor|Ctrl+V|editor::Paste|Paste from the clipboard
+Editor|Ctrl+A|editor::SelectAll|Select the whole file
+Editor|Ctrl+F|editor::Find|Find in the file
+Editor|F3|editor::FindNext|Go to the next match
+Editor|Ctrl+G|editor::GoToLine|Go to a line
+Editor|F12|editor::GoToDefinition|Go to the definition of the symbol
+Editor|F2|editor::Rename|Rename the symbol
+Editor|Shift+Alt+F|editor::Format|Format the file
+Editor|Ctrl+/|editor::ToggleComment|Comment or uncomment the lines
+Editor|Alt+Up|editor::MoveLineUp|Move the line up
+Editor|Alt+Down|editor::MoveLineDown|Move the line down
+Editor|Ctrl+Shift+D|editor::DuplicateLine|Duplicate the line
+Editor|Ctrl+Shift+K|editor::DeleteLine|Delete the line
+Editor|Ctrl+D|editor::SelectNextOccurrence|Add the next occurrence to the selection
+Editor|Ctrl+Alt+Up|editor::AddCursorAbove|Add a cursor on the line above
+Editor|Ctrl+Alt+Down|editor::AddCursorBelow|Add a cursor on the line below
+Editor|Tab|editor::Indent|Indent the selection
+Editor|Shift+Tab|editor::Outdent|Outdent the selection
+Editor|Ctrl+Space|editor::TriggerCompletion|Show completions
+Editor|Ctrl+Shift+Space|editor::TriggerSignatureHelp|Show parameter hints
+Editor|Ctrl+Shift+D|editor::DeleteLine|Delete the line|U
+Editor|Alt+Z|editor::ToggleSoftWrap|Wrap long lines|U
+Terminal|Ctrl+Shift+C|terminal::Copy|Copy the selection
+Terminal|Ctrl+Shift+V|terminal::Paste|Paste from the clipboard
+Terminal|Ctrl+L|terminal::Clear|Clear the terminal
+Terminal|Ctrl+Shift+F|terminal::Find|Find in the terminal output
+Terminal|Ctrl+Shift+\`|terminal::New|Open a new terminal
+Terminal|Shift+PageUp|terminal::ScrollPageUp|Scroll the output up a page
+Terminal|Shift+PageDown|terminal::ScrollPageDown|Scroll the output down a page
+Input|Ctrl+Enter|git::Commit|Commit the staged changes
+Input|Ctrl+Shift+Enter|git::CommitAmend|Amend the last commit
+SearchInput|Alt+C|search::ToggleCase|Toggle case sensitive search
+SearchInput|Alt+W|search::ToggleWholeWord|Toggle whole word search
+SearchInput|Alt+R|search::ToggleRegex|Toggle regular expression search
+SearchInput|Enter|search::OpenMatch|Open the selected match
+SearchInput|Down|search::SelectNextMatch|Preview the next match
+SearchInput|Up|search::SelectPreviousMatch|Preview the previous match
+Menu|Enter|menu::Confirm|Run the selected item
+Menu|Escape|menu::Cancel|Close the menu
+Menu|Down|menu::SelectNext|Select the next item
+Menu|Up|menu::SelectPrevious|Select the previous item
+Vim|Ctrl+D|vim::ScrollHalfPageDown|Scroll half a page down
+Vim|Ctrl+U|vim::ScrollHalfPageUp|Scroll half a page up
+Vim|Ctrl+R|vim::Redo|Redo the last undone change
+Vim|Ctrl+[|vim::EnterNormal|Return to normal mode
+Workspace||workspace::CloneRepository|Clone a Git repository
+Workspace||workspace::ImportExtension|Install an extension from a .loogext package
+Workspace||workspace::ReloadExtensions|Reload the installed extensions from disk
+Workspace||workspace::ShowExtensions|Show the state of the installed extensions
+Workspace||workspace::TrustWorkspace|Trust the current folder
+Workspace||workspace::SelectTheme|Choose a color theme from a list
+Workspace||workspace::SelectDisplayLanguage|Choose the display language
+Workspace||workspace::OpenKeymapFile|Open the user keymap.json
+Workspace||workspace::OpenSettingsFile|Open the user settings.json
+Editor||editor::InspectHighlight|Show how the code at the cursor is coloured
+`;
+function areaOf(action, ctx) { const ns = action.split('::')[0]; return ns === 'git' ? AREA.git : (AREA[ns] || 'Workspace'); }
+let uid = 0;
+function load() {
+  return RAW.trim().split('\n').map(l => {
+    const [ctx, keys, action, desc, src] = l.split('|');
+    return { id: ++uid, ctx, keys, action, desc, area: areaOf(action, ctx), src: src === 'U' ? 'User' : 'Default' };
+  });
+}
+let ROWS = load();
+const chords = k => k ? k.split(' ') : [];
+const parts = c => c.split('+');
+function conflictsOf(r, rows = ROWS) {
+  if (!r.keys) return [];
+  return rows.filter(o => o !== r && o.ctx === r.ctx && o.keys === r.keys && o.action !== r.action);
+}
+function inPath(r, path) { return path.includes(r.ctx); }
+/* ties in a context: a user binding beats a default one; a real conflict is two bindings of the same source */
+function rank(a, b) { return DEPTH[b.ctx] - DEPTH[a.ctx] || (b.src === 'User') - (a.src === 'User'); }
+function resolve(path, keys) {
+  const hit = ROWS.filter(r => r.keys === keys && inPath(r, path)).sort(rank);
+  return { winner: hit[0], shadowed: hit.slice(1) };
+}
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const keyHtml = r => `<span class="k ${r.keys ? (r.src === 'User' ? 'u' : '') : 'none'}">${r.keys ? esc(r.keys) : 'unbound'}</span>`;
+function chordOfEvent(e) {
+  const m = [];
+  if (e.ctrlKey) m.push('Ctrl'); if (e.altKey) m.push('Alt'); if (e.shiftKey) m.push('Shift');
+  let k = e.key;
+  if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(k)) return null;
+  k = ({ ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' })[k] || k;
+  if (k.length === 1) k = k.toUpperCase();
+  if (e.shiftKey && k.length === 1 && !/[A-Z0-9]/.test(k)) { /* keep Shift with symbols as typed */ }
+  return [...m, k].join('+');
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); if (!t) return;
+  t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1800);
+}
+function shell(title, inner, status) {
+  return `<div class="tb"><div class="tab"><span>Keymap</span><span class="x">×</span></div></div>
+  <div class="view">${inner}</div>
+  <div class="st"><span>${status}</span><span>Windows · keymap.json reloads when saved</span></div><div class="toast" id="toast"></div>`;
+}
+
+/* ================= 1. Keyboard ================= */
+const KB = [
+  [['Esc', 'Escape', 1.2], ['', '', .3, 1], ...[...Array(12)].map((_, i) => ['F' + (i + 1), 'F' + (i + 1), 1])],
+  [...'`1234567890-='.split('').map(c => [c, c, 1]), ['Backspace', 'Backspace', 2]],
+  [['Tab', 'Tab', 1.5], ...'QWERTYUIOP[]'.split('').map(c => [c, c, 1]), ['\\', '\\', 1.5]],
+  [['Caps', '', 1.8, 0, 1], ...'ASDFGHJKL;\''.split('').map(c => [c, c, 1]), ['Enter', 'Enter', 2.2]],
+  [['Shift', 'Shift', 2.3, 0, 2], ...'ZXCVBNM,./'.split('').map(c => [c, c, 1]), ['Shift', 'Shift', 2.7, 0, 2]],
+  [['Ctrl', 'Ctrl', 1.4, 0, 2], ['', '', 1, 1], ['Alt', 'Alt', 1.4, 0, 2], ['Space', 'Space', 6], ['Alt', 'Alt', 1.4, 0, 2], ['', '', 1, 1], ['', '', 1, 1], ['Ctrl', 'Ctrl', 1.4, 0, 2]],
+  [['', '', 11.4, 1], ['Left', 'Left', 1], ['Up', 'Up', 1], ['Down', 'Down', 1], ['Right', 'Right', 1]],
+];
+const kb = { mods: new Set(['Ctrl']), focus: 'all', sel: null };
+function kbPath() { return kb.focus === 'all' ? null : FOCUS.find(f => f.id === kb.focus).path; }
+function kbChord(key) { const m = ['Ctrl', 'Alt', 'Shift'].filter(x => kb.mods.has(x)); return [...m, key].join('+'); }
+function kbHits(chord, path) { return ROWS.filter(r => r.keys && chords(r.keys)[0] === chord && (!path || inPath(r, path))); }
+function renderKb() {
+  const path = kbPath();
+  const label = k => (k.length === 1 ? k : k);
+  const rows = KB.map(row => `<div class="kr">${row.map(([l, key, w, gap, mod]) => {
+    if (gap) return `<div class="ky gap" style="--w:${w}"></div>`;
+    if (mod === 2) { const on = kb.mods.has(l); return `<button class="ky mod ${on ? 'on' : ''}" style="--w:${w}" data-mod="${l}"><span class="l">${l}</span></button>`; }
+    if (!key) return `<div class="ky" style="--w:${w}"><span class="l">${l}</span></div>`;
+    const hits = kbHits(kbChord(key), path); const sel = kb.sel === key;
+    return `<button class="ky ${hits.length ? 'b' : ''} ${sel ? 's' : ''}" style="--w:${w}" data-key="${esc(key)}"><span class="l">${esc(label(l))}</span><span class="n">${hits.length || ''}</span></button>`;
+  }).join('')}</div>`).join('');
+  let bound = 0, free = 0;
+  KB.flat().forEach(([l, key, w, gap, mod]) => { if (gap || mod || !key || key.length > 1 && !/^F\d+$/.test(key) && !['Tab', 'Enter', 'Space', 'Backspace', 'Left', 'Right', 'Up', 'Down', 'Escape'].includes(key)) return; kbHits(kbChord(key), path).length ? bound++ : free++; });
+  const chord = kb.sel ? kbChord(kb.sel) : null;
+  let side = `<h4>${chord ? esc(chord) : 'Pick a key'}</h4><div class="sub">${chord ? 'Everything bound to this keystroke' : 'Hold modifiers on the keyboard to see another layer. Brighter keys have a binding; the number is how many.'}</div>`;
+  if (chord) {
+    const all = kbHits(chord, null);
+    const res = path ? resolve(path, chord) : null;
+    if (!all.length) side += `<div class="free"><span>Free${path ? ' in this focus' : ''}. Nothing happens when you press ${esc(chord)}.</span><button class="btn" data-assign>Assign an action…</button></div>`;
+    for (const r of all.sort(rank)) {
+      const inScope = !path || inPath(r, path);
+      const shadow = path && (!inScope || (res.winner && res.winner !== r));
+      const why = !path ? '' : !inScope ? 'not active in this focus' : shadow ? 'shadowed by ' + res.winner.ctx : 'fires';
+      side += `<div class="bl ${shadow ? 'shadow' : ''}"><div class="d">${esc(r.desc)}</div><div class="m"><span>${esc(r.action)}</span><span>${esc(r.ctx)}${r.src === 'User' ? ' · <span class="ac">User</span>' : ''}</span></div>${why ? `<div class="m"><span class="${shadow ? 'tag' : 'okc'}">${why}</span></div>` : ''}</div>`;
+      if (r.keys.includes(' ')) side += `<div class="bl"><div class="m"><span>Sequence</span><span class="hi">${esc(r.keys)}</span></div></div>`;
+    }
+  }
+  $('#kb-body').innerHTML = `<div class="kbd-wrap">${rows}</div>`;
+  $('#kb-side').innerHTML = side;
+  $('#kb-count').textContent = `${bound} keys bound, ${free} free on this layer`;
+  $('#kb-mods').innerHTML = ['Ctrl', 'Alt', 'Shift'].map(m => `<button class="${kb.mods.has(m) ? 'on' : ''}" data-m="${m}">${m}</button>`).join('');
+}
+function initKb() {
+  $('#win').innerHTML = shell('Keymap', `
+    <div class="kb-main">
+      <div class="head"><div><h3>Keymap</h3><p>Pick a keystroke, see everything bound to it. Free keys are the dark ones.</p></div><span class="lnk" data-edit>Edit keymap.json</span></div>
+      <div class="kb-ctl"><span class="lbl">Layer</span><div class="segc" id="kb-mods"></div><span class="lbl" style="margin-left:10px">Focus</span>
+        <select class="fld" id="kb-focus"><option value="all">Any focus</option>${FOCUS.map(f => `<option value="${f.id}">${f.label}</option>`).join('')}</select></div>
+      <div id="kb-body" style="flex:1;min-height:0"></div>
+    </div>
+    <div class="kb-side sc" id="kb-side"></div>`, '<span id="kb-count"></span>');
+  const w = $('#win');
+  w.onclick = e => {
+    const m = e.target.closest('[data-mod],[data-m]');
+    if (m) { const n = m.dataset.mod || m.dataset.m; kb.mods.has(n) ? kb.mods.delete(n) : kb.mods.add(n); renderKb(); return; }
+    const k = e.target.closest('[data-key]'); if (k) { kb.sel = k.dataset.key; renderKb(); return; }
+    if (e.target.closest('[data-assign]')) toast('Opens the record field of concept 2'); if (e.target.closest('[data-edit]')) toast('Opens keymap.json');
+  };
+  $('#kb-focus').onchange = e => { kb.focus = e.target.value; renderKb(); };
+  kb.sel = 'B'; renderKb();
+}
+
+/* ================= 2. Edit in place ================= */
+const ed = { q: '', byKeys: false, only: 'all', open: null, rec: false, buf: [], timer: null, orig: null };
+function snapshot() { ed.orig = new Map(ROWS.map(r => [r.id, { keys: r.keys, ctx: r.ctx, src: r.src }])); }
+const changed = r => { const o = ed.orig.get(r.id); return !o || o.keys !== r.keys || o.ctx !== r.ctx; };
+function edFiltered() {
+  const q = ed.q.trim().toLowerCase();
+  return ROWS.filter(r => {
+    if (ed.only === 'changed' && !changed(r)) return false;
+    if (ed.only === 'conflicts' && !conflictsOf(r).length) return false;
+    if (!q) return true;
+    if (ed.byKeys) return r.keys.toLowerCase().startsWith(q.toLowerCase());
+    return `${r.desc} ${r.action} ${r.keys} ${r.ctx}`.toLowerCase().includes(q);
+  });
+}
+function jsonPreview() {
+  const ch = ROWS.filter(changed); if (!ch.length) return '<span class="dim">// No pending changes.\n// Edit a row, and the lines that would be\n// written to keymap.json appear here.</span>';
+  const byCtx = {};
+  for (const r of ch) {
+    const o = ed.orig.get(r.id);
+    if (o.keys && (o.keys !== r.keys || o.ctx !== r.ctx)) (byCtx[o.ctx] ??= []).push(`<span class="del">      "${esc(o.keys)}": null,</span>`);
+    if (r.keys) (byCtx[r.ctx] ??= []).push(`<span class="add">      "${esc(r.keys)}": "${esc(r.action)}",</span>`);
+  }
+  return '[\n' + Object.entries(byCtx).map(([c, l]) => `  {\n    "context": "${c}",\n    "bindings": {\n${l.join("\n")}\n    }\n  }`).join(',\n') + '\n]';
+}
+function renderEd() {
+  const rows = edFiltered(); let html = '', area = '';
+  const nCh = ROWS.filter(changed).length, nCf = ROWS.filter(r => conflictsOf(r).length).length;
+  for (const r of rows) {
+    if (r.area !== area) { area = r.area; html += `<div class="sec"><span>${esc(area.toUpperCase())}</span><span>${rows.filter(x => x.area === area).length}</span></div>`; }
+    const cf = conflictsOf(r);
+    html += `<div class="gr ${ed.open === r.id ? 'sel' : ''} ${changed(r) ? 'chg' : ''} ${cf.length ? 'cf' : ''}" data-id="${r.id}"><span class="d">${esc(r.desc)}</span>${keyHtml(r)}<span class="mut">${esc(r.ctx)}</span><span class="${r.src === 'User' ? 'ac' : 'dim'}">${r.src}</span></div>`;
+    if (ed.open === r.id) {
+      const dup = conflictsOf(r), o = ed.orig.get(r.id), mine = ROWS.filter(x => x.keys && x.keys === r.keys && x !== r && x.ctx !== r.ctx && DEPTH[x.ctx] !== undefined);
+      html += `<div class="ed-pane">
+        <div class="row"><span class="lb">Action</span><span class="hi">${esc(r.action)}</span></div>
+        <div class="row"><span class="lb">Keystroke</span><button class="rec ${ed.rec ? 'on' : ''}" data-rec>${ed.rec ? `<span>${ed.buf.length ? esc(ed.buf.join(' ')) : 'Press the keys…'}</span><span class="hint">Esc cancels</span>` : `<span>${r.keys ? esc(r.keys) : 'Click to record'}</span><span class="hint">record</span>`}</button>
+          <button class="btn" data-clear ${r.keys ? '' : 'disabled'}>Unbind</button>
+          <button class="btn" data-reset ${changed(r) ? '' : 'disabled'}>Reset</button></div>
+        <div class="row"><span class="lb">When</span><select class="fld" data-ctx>${Object.keys(DEPTH).map(c => `<option ${c === r.ctx ? 'selected' : ''}>${c}</option>`).join('')}</select><span class="dim">where the keystroke is active</span></div>
+        ${dup.length ? `<div class="warn">${esc(r.keys)} in ${esc(r.ctx)} is already ${dup.map(d => esc(d.desc)).join(', ')}. Both fire is not possible: the ${dup.some(d => d.src === 'User') && r.src !== 'User' ? 'user binding wins' : 'later one wins'}. <span class="lnk" data-jump="${dup[0].id}">Show it</span></div>` : ''}
+        ${!dup.length && mine.length ? `<div class="warn" style="color:var(--t3)">Also bound to ${mine.map(d => esc(d.desc) + ' in ' + esc(d.ctx)).join(', ')}; the deeper context wins.</div>` : ''}
+      </div>`;
+    }
+  }
+  if (!rows.length) html = `<div class="empty">Nothing matches${ed.byKeys ? ' that keystroke' : ''}.</div>`;
+  $('#ed-list').innerHTML = html;
+  $('#ed-json').innerHTML = jsonPreview();
+  $('#ed-n').textContent = nCh ? `${nCh} pending change${nCh > 1 ? 's' : ''}` : 'No pending changes';
+  $('#ed-save').disabled = !nCh; $('#ed-discard').disabled = !nCh;
+  $('#ed-seg').innerHTML = [['all', 'All'], ['changed', 'Changed ' + nCh], ['conflicts', 'Conflicts ' + nCf]].map(([k, l]) => `<button class="${ed.only === k ? 'on' : ''}" data-only="${k}">${l}</button>`).join('');
+  $('#ed-bykeys').classList.toggle('on', ed.byKeys);
+  $('#ed-q').placeholder = ed.byKeys ? 'Press a keystroke to find what it does' : 'Filter by action, keystroke or context';
+  $('#st-ed').textContent = `${ROWS.length} bindings · ${ROWS.filter(r => !r.keys).length} actions without a key · ${nCf} conflicts`;
+}
+function stopRec() { ed.rec = false; ed.buf = []; clearTimeout(ed.timer); }
+function initEd() {
+  snapshot(); ed.open = null; ed.q = ''; ed.byKeys = false; ed.only = 'all'; stopRec();
+  $('#win').innerHTML = shell('Keymap', `
+    <div class="ed-main">
+      <div class="head"><div><h3>Keymap</h3><p>Click a row to change its key. Nothing is written until you save.</p></div><span class="lnk" data-file>Edit keymap.json</span></div>
+      <div class="bar"><input class="fld" id="ed-q" autocomplete="off"><button class="btn" id="ed-bykeys" data-bykeys>Search by keys</button><div class="segc" id="ed-seg"></div></div>
+      <div class="ed-list sc" id="ed-list"></div>
+    </div>
+    <div class="ed-side"><h4><span>keymap.json</span><span class="dim">preview</span></h4><pre class="json" id="ed-json"></pre>
+      <div class="ed-foot"><span class="mut" id="ed-n"></span><span style="display:flex;gap:6px"><button class="btn" id="ed-discard">Discard</button><button class="btn pri" id="ed-save">Save</button></span></div></div>`, '<span id="st-ed"></span>');
+  const w = $('#win');
+  w.onclick = e => {
+    const t = e.target;
+    if (t.closest('[data-bykeys]')) { ed.byKeys = !ed.byKeys; ed.q = ''; $('#ed-q').value = ''; if (ed.byKeys) $('#ed-q').focus(); return renderEd(); }
+    const seg = t.closest('[data-only]'); if (seg) { ed.only = seg.dataset.only; return renderEd(); }
+    if (t.closest('[data-file]')) return toast('Opens keymap.json');
+    if (t.closest('#ed-save')) { ROWS.filter(changed).forEach(r => r.src = 'User'); snapshot(); stopRec(); renderEd(); return toast('Saved to keymap.json. Applied immediately.'); }
+    if (t.closest('#ed-discard')) { ROWS.forEach(r => { const o = ed.orig.get(r.id); if (o) { r.keys = o.keys; r.ctx = o.ctx; } }); stopRec(); return renderEd(); }
+    const jump = t.closest('[data-jump]'); if (jump) { ed.open = +jump.dataset.jump; ed.only = 'all'; ed.q = ''; renderEd(); return $('#ed-list [data-id="' + ed.open + '"]')?.scrollIntoView({ block: 'center' }); }
+    const row = t.closest('.gr');
+    const cur = ROWS.find(r => r.id === ed.open);
+    if (t.closest('[data-rec]')) { ed.rec = !ed.rec; ed.buf = []; return renderEd(); }
+    if (t.closest('[data-clear]') && cur) { cur.keys = ''; stopRec(); return renderEd(); }
+    if (t.closest('[data-reset]') && cur) { const o = ed.orig.get(cur.id); cur.keys = o.keys; cur.ctx = o.ctx; stopRec(); return renderEd(); }
+    if (row) { ed.open = ed.open === +row.dataset.id ? null : +row.dataset.id; stopRec(); renderEd(); }
+  };
+  w.onchange = e => { if (e.target.matches('[data-ctx]')) { const cur = ROWS.find(r => r.id === ed.open); cur.ctx = e.target.value; renderEd(); } };
+  $('#ed-q').oninput = e => { if (!ed.byKeys) { ed.q = e.target.value; renderEd(); const q = $('#ed-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+  $('#ed-q').onkeydown = e => {
+    if (!ed.byKeys) return;
+    e.preventDefault(); const c = chordOfEvent(e); if (!c) return;
+    ed.q = c; $('#ed-q').value = c; renderEd(); $('#ed-q').focus();
+  };
+  window.__edKey = e => {
+    if (!ed.rec) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { stopRec(); return renderEd(); }
+    const c = chordOfEvent(e); if (!c) return;
+    ed.buf.push(c); clearTimeout(ed.timer);
+    ed.timer = setTimeout(() => { const cur = ROWS.find(r => r.id === ed.open); if (cur) cur.keys = ed.buf.join(' '); stopRec(); renderEd(); }, 900);
+    renderEd();
+  };
+  renderEd();
+}
+
+/* ================= 3. What fires here ================= */
+const cx = { focus: 'editor', q: '', last: null };
+function renderCx() {
+  const f = FOCUS.find(x => x.id === cx.focus), path = f.path;
+  $('#cx-path').innerHTML = path.map((p, i) => `<span class="node ${i === path.length - 1 ? 'new' : ''}">${p}</span>`).join('<span class="arr">›</span>');
+  const q = cx.q.trim().toLowerCase();
+  const scope = ROWS.filter(r => r.keys && inPath(r, path)).sort((a, b) => a.keys.localeCompare(b.keys) || rank(a, b));
+  const seen = new Set(); let html = '', nSh = 0;
+  for (const r of scope) {
+    const first = !seen.has(r.keys); seen.add(r.keys);
+    const sh = !first; if (sh) nSh++;
+    if (q && !`${r.desc} ${r.keys} ${r.action} ${r.ctx}`.toLowerCase().includes(q)) continue;
+    const fire = cx.last && cx.last === r.keys && first;
+    html += `<div class="cr ${sh ? 'sh' : ''} ${fire ? 'fire' : ''}"><span class="k ${r.src === 'User' ? 'u' : ''}">${esc(r.keys)}</span><span class="d">${esc(r.desc)}</span><span class="mut">${esc(r.action)}</span><span class="by">${esc(r.ctx)}${sh ? '' : ''}</span></div>`;
+  }
+  $('#cx-list').innerHTML = html || '<div class="empty">No key does that here.</div>';
+  const t = $('#cx-test');
+  if (cx.last) {
+    const { winner, shadowed } = resolve(path, cx.last);
+    $('#cx-big').textContent = cx.last;
+    $('#cx-res').innerHTML = winner
+      ? `<span class="hi">${esc(winner.desc)} <span class="dim">· ${esc(winner.action)} · ${esc(winner.ctx)}</span></span>${shadowed.length ? `<span class="wn">Hides ${shadowed.map(s => esc(s.desc) + ' (' + esc(s.ctx) + ')').join(', ')}</span>` : '<span class="mut">Nothing else is bound to it here.</span>'}`
+      : `<span class="mut">Nothing is bound to ${esc(cx.last)} while the focus is ${esc(f.label)}.</span>`;
+  } else { $('#cx-big').textContent = 'Press a key'; $('#cx-res').innerHTML = '<span class="mut">Click here and press any keystroke. It shows what it would do, and what it hides.</span>'; }
+  $('#cx-seg').innerHTML = FOCUS.map(x => `<button class="${x.id === cx.focus ? 'on' : ''}" data-f="${x.id}">${x.label}</button>`).join('');
+  $('#st-cx').textContent = `${scope.length} bindings reach this focus · ${nSh} are hidden by a deeper context`;
+}
+function initCx() {
+  $('#win').innerHTML = shell('Keymap', `
+    <div class="ed-main" style="flex:1">
+      <div class="head"><div><h3>Keymap</h3><p>Keys depend on where the focus is. Choose a focus, then press a key to see what it does.</p></div><span class="lnk" data-file>Edit keymap.json</span></div>
+      <div class="cx-top"><div class="segc" id="cx-seg" style="flex-wrap:wrap"></div><div class="path" id="cx-path"></div>
+        <div class="tester" id="cx-test" tabindex="0"><div class="big" id="cx-big"></div><div class="res" id="cx-res"></div></div>
+        <input class="fld" id="cx-q" placeholder="Filter the keys of this focus" autocomplete="off"></div>
+      <div class="cx-list sc" id="cx-list"></div>
+    </div>`, '<span id="st-cx"></span>');
+  $('#win').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cx.focus = b.dataset.f; renderCx(); } if (e.target.closest('[data-file]')) toast('Opens keymap.json'); };
+  $('#cx-q').oninput = e => { cx.q = e.target.value; renderCx(); const q = $('#cx-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); };
+  $('#cx-test').onkeydown = e => { e.preventDefault(); const c = chordOfEvent(e); if (!c) return; cx.last = c; renderCx(); $('#cx-test').focus(); };
+  renderCx();
+}
+
+/* ================= 4. Sheet ================= */
+const sh = { view: 'all', q: '' };
+function renderSh() {
+  const cf = ROWS.filter(r => conflictsOf(r).length), un = ROWS.filter(r => !r.keys), us = ROWS.filter(r => r.src === 'User');
+  const side = [['all', 'Everything', ROWS.length, ''], ['user', 'Changed by you', us.length, ''], ['conflict', 'Conflicts', cf.length, cf.length ? 'bad' : ''], ['unbound', 'No key assigned', un.length, '']];
+  $('#sh-side').innerHTML = `<div class="grp">SHOW</div>` + side.map(([k, l, n, c]) => `<button class="it ${sh.view === k ? 'on' : ''} ${c}" data-v="${k}"><span>${l}</span><span class="c">${n}</span></button>`).join('')
+    + `<div class="sp"></div><div class="grp">AREA</div>` + [...new Set(ROWS.map(r => r.area))].map(a => `<button class="it ${sh.view === 'a:' + a ? 'on' : ''}" data-v="a:${a}"><span>${a}</span><span class="c">${ROWS.filter(r => r.area === a).length}</span></button>`).join('');
+  const q = sh.q.trim().toLowerCase();
+  const keep = r => (sh.view === 'all' || (sh.view === 'user' && r.src === 'User') || (sh.view === 'conflict' && conflictsOf(r).length) || (sh.view === 'unbound' && !r.keys) || sh.view === 'a:' + r.area)
+    && (!q || `${r.desc} ${r.keys} ${r.action} ${r.ctx}`.toLowerCase().includes(q));
+  const rows = ROWS.filter(keep); const areas = [...new Set(rows.map(r => r.area))];
+  $('#sh-sheet').innerHTML = areas.map(a => `<div class="area"><h5><span>${a.toUpperCase()}</span><span class="dim">${rows.filter(r => r.area === a).length}</span></h5>${rows.filter(r => r.area === a).map(r => `<div class="it ${conflictsOf(r).length ? 'cf' : ''} ${r.keys ? '' : 'fix'}" ${r.keys ? '' : 'data-assign'}><span class="d">${esc(r.desc)}${r.ctx !== 'Workspace' ? `<span class="ctx">${esc(r.ctx)}</span>` : ''}</span>${keyHtml(r)}</div>`).join('')}</div>`).join('') || '<div class="empty">Nothing here.</div>';
+  $('#st-sh').textContent = `${rows.length} shown`;
+}
+function initSh() {
+  $('#win').innerHTML = shell('Keymap', `
+    <aside class="sh-side" id="sh-side"></aside>
+    <div class="sh-main"><div class="head"><div><h3>Keymap</h3><p>The whole map on one sheet. Mono keys in white are defaults, lilac are yours, amber are in conflict.</p></div><span style="display:flex;gap:12px"><span class="lnk" data-print>Print</span><span class="lnk" data-file>Edit keymap.json</span></span></div>
+      <div class="bar"><input class="fld" id="sh-q" placeholder="Filter by action, keystroke or context" autocomplete="off"></div>
+      <div class="sheet sc" id="sh-sheet"></div></div>`, '<span id="st-sh"></span>');
+  $('#win').onclick = e => {
+    const v = e.target.closest('[data-v]'); if (v) { sh.view = v.dataset.v; return renderSh(); }
+    if (e.target.closest('[data-print]')) return toast('Prints the sheet as shown, three columns');
+    if (e.target.closest('[data-file]')) return toast('Opens keymap.json');
+    if (e.target.closest('[data-assign]')) toast('Opens the record field of concept 2');
+  };
+  $('#sh-q').oninput = e => { sh.q = e.target.value; renderSh(); const q = $('#sh-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); };
+  renderSh();
+}
+
+/* ================= page ================= */
+const CONCEPTS = [
+  { id: 'kb', name: '1 · Keyboard', sub: 'The key is the object. See the map, find free keys.', init: initKb,
+    gives: ['Free keys are visible at a glance, which a table cannot show', 'Layers: hold Ctrl, Alt or Shift to see another map', 'Click a key to see everything on it, with what shadows what', 'Focus filter shows only the keys that work in the editor, terminal and so on'],
+    trades: ['Poor for “what is the shortcut for X” by name; there is no filter', 'Sequences (Ctrl+K Ctrl+S) appear only under their first chord', 'Needs a layout per keyboard type (ANSI shown; ISO and others differ)'] },
+  { id: 'ed', name: '2 · Edit in place', sub: 'Change a key without opening JSON.', init: initEd,
+    gives: ['Record a keystroke on the row; no JSON syntax to learn', 'Search by pressing keys: find what Ctrl+Shift+D does', 'Conflicts are named at the moment you create them, with a link', 'Live keymap.json preview shows the exact lines; Save writes them, Discard undoes'],
+    trades: ['Still a table: free keys and context depth stay hidden', 'Page now owns writing keymap.json, so it must merge with hand edits', 'The browser eats some chords (Ctrl+W, Ctrl+T), which the real app will not'] },
+  { id: 'cx', name: '3 · What fires here', sub: 'Keys depend on focus. Choose it, press a key.', init: initCx,
+    gives: ['Answers “why did that key do something else”: shows the winner and what it hides', 'The focus path (Workspace › Editor › Vim) makes the context tree visible', 'Only bindings that can fire in the chosen focus are listed, shadowed ones struck out', 'Press a key to test, no assigning needed'],
+    trades: ['Read-only; to change a key you go elsewhere', 'Needs the user to understand focus; the presets cover the common six', 'Does not show actions with no key'] },
+  { id: 'sh', name: '4 · Sheet', sub: 'One dense page by area, with a health list on the left.', init: initSh,
+    gives: ['The whole map reads like a cheat sheet and prints', 'Left list turns problems into places to go: conflicts, changed by you, no key assigned', 'Area grouping follows the action names, so extensions join their own area', 'Lowest cost: reuses the current rows and data'],
+    trades: ['No editing and no focus model; it only presents', 'Three columns wide: needs a width of about 900 px', 'Sorting is by area only, not by key'] },
+];
+let cur = null;
+function select(id) {
+  cur = CONCEPTS.find(c => c.id === id);
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+  $('#brief').innerHTML = `<div><h2>What it gives</h2><ul>${cur.gives.map(g => `<li>${g}</li>`).join('')}</ul></div><div><h2>What it trades away</h2><ul>${cur.trades.map(g => `<li>${g}</li>`).join('')}</ul></div>`;
+  window.__edKey = null; ROWS = load();
+  cur.init();
+}
+$('#tabs').innerHTML = CONCEPTS.map(c => `<button data-id="${c.id}"><b>${c.name}</b><span>${c.sub}</span></button>`).join('');
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) select(b.dataset.id); };
+document.addEventListener('keydown', e => { if (window.__edKey) window.__edKey(e); }, true);
+$('#matrix').innerHTML = `<tr><th>Question or job</th><th>1 Keyboard</th><th>2 Edit</th><th>3 Here</th><th>4 Sheet</th></tr>` + [
+  ['What is the shortcut for this action?', 'no', 'filter', 'filter', 'filter, scan'],
+  ['What does this keystroke do?', 'click the key', 'search by keys', 'press the key', 'filter'],
+  ['Which keys are still free?', 'yes, directly', 'no', 'no', 'no'],
+  ['Why did that key do something unexpected?', 'shadow list per key', 'warns on conflict', 'yes, directly', 'conflict list'],
+  ['Change a binding without writing JSON', 'no', 'yes', 'no', 'no'],
+  ['See which bindings I changed', 'lilac text only', 'Changed filter, JSON diff', 'lilac text only', 'Changed by you list'],
+  ['Print or share the map', 'no', 'no', 'no', 'yes'],
+].map(r => `<tr><td>${r[0]}</td>${r.slice(1).map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+select('kb');
+</script>
+</body>
+</html>
