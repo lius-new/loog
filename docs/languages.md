@@ -1,10 +1,12 @@
 # Languages and syntax highlighting
 
-Every language Loog highlights comes from an extension. Loog itself contains the
+Real syntax highlighting comes from an extension. Loog itself contains the
 Tree-sitter engine (a generic WebAssembly runtime, incremental parsing, the
 background worker and its caches) and a small built-in highlighter for text no
-grammar covers; grammars, highlight queries and language descriptions are data
-that extensions bring. Plain text needs nothing.
+grammar covers; grammars and highlight queries are data that extensions bring.
+Common languages are also described in the application (see
+[Built-in basic colouring](#built-in-basic-colouring)), so they are coloured
+without any extension. Plain text needs nothing.
 
 Implementation boundaries and highlighting contracts are in
 [Language services architecture](architecture/language-services.md).
@@ -137,6 +139,21 @@ falls back to its parent (`@keyword.control` is a `@keyword`), and `@escape` and
 and `#is-not? local` is accepted (there is no scope analysis, so such a pattern
 applies to every identifier it matches). Other predicates and `#set!` are errors.
 Themes decide the colours; see the theme files for the class names.
+
+## Built-in basic colouring
+
+Loog describes these languages itself, with no grammar: Java, JavaScript,
+TypeScript, Python, Go, Rust, C, C++, C#, Kotlin, Swift, PHP, Ruby, Shell,
+PowerShell, SQL, Lua, Dart, Scala, CSS, SCSS, Less, HTML, XML, JSON, Markdown,
+YAML, TOML, INI, Dockerfile and Makefile. The built-in highlighter (see below)
+gives them comments, strings, numbers and keywords, nothing more. Files no
+description claims stay plain text.
+
+This is the lowest layer. If an installed extension describes the same language,
+by name, alias or any file rule it claims, the built-in description is left out
+and the extension's is the only one; its grammar then replaces the basic colours.
+Which extensions ship with Loog does not matter. The descriptions are data in
+`src/domain/language/fallback.rs`; adding a language adds an entry there.
 
 ## Languages without a grammar
 

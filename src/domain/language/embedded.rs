@@ -1,5 +1,7 @@
-//! Production contains only the plain-text fallback descriptor. Tests use the
-//! bundled metadata fixtures. Grammar/query payloads always stay on disk.
+//! Production contains the plain-text descriptor and the fallback descriptions of
+//! common languages (`fallback`), which colour without a grammar and give way to
+//! any extension that describes the same language. Tests use the bundled metadata
+//! fixtures. Grammar/query payloads always stay on disk.
 use crate::domain::language::registry::{Registry, RegistryError};
 
 #[cfg(test)]
@@ -15,10 +17,17 @@ static GRAMMAR_NAMES: &[&str] = &[];
 
 /// The registry for the embedded descriptions and grammar directories.
 pub(crate) fn registry() -> Result<Registry, RegistryError> {
-    let sources: Vec<(&str, &str)> = LANGUAGE_FILES
+    #[allow(unused_mut)]
+    let mut sources: Vec<(&str, &str)> = LANGUAGE_FILES
         .iter()
         .map(|(name, contents)| (*name, *contents))
         .collect();
+    #[cfg(not(test))]
+    sources.extend(
+        crate::domain::language::fallback::DESCRIPTIONS
+            .iter()
+            .copied(),
+    );
     Registry::from_sources(&sources, GRAMMAR_NAMES)
 }
 

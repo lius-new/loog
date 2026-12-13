@@ -131,18 +131,64 @@ fn invalid_and_oversized_wasm_are_isolated_and_failures_are_cached() {
 }
 
 #[test]
-fn no_packages_provide_plain_text_and_no_resource_activity() {
+fn no_packages_provide_fallback_languages_without_grammars_or_resource_activity() {
     let temp = Temp::new();
     let source = Packages::discover(&temp.0.join("missing"), None);
     let registry = source.registry().unwrap();
-    assert_eq!(registry.languages().len(), 1);
-    for file in ["a.md", "a.json", "a.rs"] {
-        assert_eq!(
-            &*registry.resolve_path(Path::new(file)).definition().name,
-            "plaintext"
-        );
+    for (file, language) in [
+        ("a.md", "markdown"),
+        ("a.json", "json"),
+        ("a.rs", "rust"),
+        ("a.unknown", "plaintext"),
+    ] {
+        let resolved = registry.resolve_path(Path::new(file));
+        assert_eq!(&*resolved.definition().name, language, "{file}");
+        assert!(resolved.grammar().is_none(), "{file}");
     }
     assert_eq!(source.activity(), Activity::default());
+}
+
+#[test]
+fn an_extension_description_replaces_the_fallback_whatever_it_is_called() {
+    let temp = Temp::new();
+    let same_name = extension_package(&temp, "ferris", &["lang/language.json"]);
+    fs::create_dir_all(same_name.join("lang")).unwrap();
+    fs::write(
+        same_name.join("lang/language.json"),
+        json!({"name":"rust","display_name":"Rust","badge":"RS",
+            "highlight":{"keywords":["ferris"]},
+            "variants":[{"id":"rust"}],
+            "files":[{"extensions":["rs"],"variant":"rust"}]})
+        .to_string(),
+    )
+    .unwrap();
+    // A different name claiming a file the fallback `java` also claims.
+    let other_name = extension_package(&temp, "jvm", &["jvm/language.json"]);
+    fs::create_dir_all(other_name.join("jvm")).unwrap();
+    fs::write(
+        other_name.join("jvm/language.json"),
+        json!({"name":"jvm_java","display_name":"Java","badge":"JV",
+            "variants":[{"id":"jvm_java"}],
+            "files":[{"extensions":["java"],"variant":"jvm_java"}]})
+        .to_string(),
+    )
+    .unwrap();
+    let found = packs_in(vec![same_name, other_name], &Default::default());
+    let registry = Packages::from_directories(found).registry().unwrap();
+    let rust = registry.resolve_path(Path::new("a.rs"));
+    assert_eq!(
+        rust.definition().highlight.keywords.as_deref(),
+        Some(&["ferris".to_owned()][..])
+    );
+    assert_eq!(
+        &*registry.resolve_path(Path::new("A.java")).definition().name,
+        "jvm_java"
+    );
+    // What no extension describes keeps its fallback.
+    assert_eq!(
+        &*registry.resolve_path(Path::new("a.py")).definition().name,
+        "python"
+    );
 }
 
 #[test]

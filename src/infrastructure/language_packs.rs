@@ -77,6 +77,65 @@ struct Installed {
     standard: BTreeMap<String, standard::Grammar>,
 }
 
+/// What a description claims: its name and aliases, and every file rule. Names
+/// and file rules are separate spaces; file rules are compared without case.
+fn claimed(description: &Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    let names = description.get("name").into_iter().chain(
+        description
+            .get("aliases")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten(),
+    );
+    keys.extend(
+        names
+            .filter_map(Value::as_str)
+            .map(|name| format!("name:{name}")),
+    );
+    for rule in description
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        for field in ["extensions", "names", "suffixes"] {
+            keys.extend(
+                rule.get(field)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|file| format!("file:{}", file.to_ascii_lowercase())),
+            );
+        }
+    }
+    keys
+}
+
+/// Adds the built-in descriptions of common languages as the lowest layer. One
+/// that an installed pack or identity overlaps in name, alias or file rule is
+/// left out whole, so the extension's description is the only one for that
+/// language and the registry never sees two claims on the same file.
+fn add_fallback_languages(languages: &mut BTreeMap<String, String>) {
+    let mut taken: BTreeSet<String> = languages
+        .values()
+        .filter_map(|json| serde_json::from_str::<Value>(json).ok())
+        .flat_map(|description| claimed(&description))
+        .collect();
+    for (name, json) in crate::domain::language::fallback::DESCRIPTIONS {
+        let Ok(description) = serde_json::from_str::<Value>(json) else {
+            continue;
+        };
+        let keys = claimed(&description);
+        if keys.iter().any(|key| taken.contains(key)) {
+            continue;
+        }
+        taken.extend(keys);
+        languages.insert((*name).to_owned(), (*json).to_owned());
+    }
+}
+
 fn registry(packages: &BTreeMap<String, Installed>) -> Result<Registry, String> {
     registry_with_identities(packages, &BTreeMap::new())
 }
@@ -141,6 +200,7 @@ fn registry_with_identities(
     if grammars.len() > 128 || languages.len() > 129 {
         return Err("too many installed language descriptors".into());
     }
+    add_fallback_languages(&mut languages);
     let sources: Vec<_> = languages
         .iter()
         .map(|(n, j)| (n.as_str(), j.as_str()))

@@ -6,6 +6,7 @@
 //! after the catalog changes. Settings and sessions use canonical names.
 mod descriptor;
 mod embedded;
+pub(crate) mod fallback;
 mod registry;
 mod rules;
 
