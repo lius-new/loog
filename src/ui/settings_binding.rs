@@ -15,6 +15,8 @@ pub struct SettingsUiState {
     /// The terminal edits its own stack even while that stack is empty, which
     /// the saved settings cannot tell apart from following the editor.
     pub terminal_custom: bool,
+    /// Where the page's scrollbar thumb was grabbed while it is dragged.
+    pub scrollbar_grab: Option<f32>,
 }
 /// The parts of `SettingsUiState` the font stacks are drawn from.
 #[derive(Clone, Default)]
@@ -59,6 +61,10 @@ pub enum Command {
     Scroll {
         delta: f32,
         max: f32,
+    },
+    /// Scrolls the page to an absolute offset, as dragging the scrollbar does.
+    ScrollTo {
+        offset: f32,
     },
     OpenUserFile,
     OpenKeymap,

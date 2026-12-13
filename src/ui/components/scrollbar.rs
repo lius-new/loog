@@ -9,6 +9,79 @@ pub const SIZE: f32 = 12.0;
 pub const INSET: f32 = 2.0;
 pub const MIN_THUMB_LENGTH: f32 = 28.0;
 
+/// Where the thumb of a page that scrolls as a whole sits, and how a pointer
+/// position in its track maps back to a scroll offset.
+#[derive(Clone, Copy)]
+pub struct PageThumb {
+    track_top: f32,
+    top: f32,
+    height: f32,
+    travel: f32,
+    max_scroll: f32,
+    right: f32,
+}
+
+impl PageThumb {
+    /// `None` when the content fits the `viewport`, so no bar is needed.
+    pub fn new(viewport: UiRect, content_height: f32, scroll: f32) -> Option<Self> {
+        let max_scroll = (content_height - viewport.height()).max(0.0);
+        let track_top = viewport.top + 4.0;
+        let track_h = viewport.height() - 8.0;
+        if max_scroll <= 0.0 || track_h <= 0.0 {
+            return None;
+        }
+        let height = (track_h * viewport.height() / content_height)
+            .max(MIN_THUMB_LENGTH)
+            .min(track_h);
+        let travel = track_h - height;
+        Some(Self {
+            track_top,
+            top: track_top + travel * (scroll / max_scroll).clamp(0.0, 1.0),
+            height,
+            travel,
+            max_scroll,
+            right: viewport.right,
+        })
+    }
+
+    /// Top edge of the thumb, for measuring where it was grabbed.
+    pub fn top(self) -> f32 {
+        self.top
+    }
+
+    /// The scroll offset that puts the grabbed point of the thumb under `pointer_y`.
+    pub fn scroll_at(self, pointer_y: f32, grab: f32) -> f32 {
+        if self.travel <= 0.0 {
+            return 0.0;
+        }
+        ((pointer_y - self.track_top - grab) / self.travel * self.max_scroll)
+            .clamp(0.0, self.max_scroll)
+    }
+
+    /// The draggable thumb. `down` gets the distance from the thumb's top to the
+    /// pointer, `drag` the pointer's y, `up` fires on release.
+    pub fn element(
+        self,
+        key: &'static str,
+        down: impl Fn(f32) + Send + Sync + 'static,
+        drag: impl Fn(f32) + Send + Sync + 'static,
+        up: impl Fn() + Send + Sync + 'static,
+    ) -> Element {
+        let top = self.top;
+        thumb(UiRect::new(
+            self.right - SIZE + INSET,
+            top,
+            self.right - INSET,
+            top + self.height,
+        ))
+        .key(key)
+        .event_policy(lgui::core::EventPolicy::INTERACTIVE)
+        .on_pointer_down(move |_cx, p| down(p.point.y - top))
+        .on_pointer_drag(move |_cx, p| drag(p.point.y))
+        .on_pointer_up(move |_cx, _p| up())
+    }
+}
+
 /// The track stays transparent, even on hover, so it never covers content.
 pub fn track(rect: UiRect) -> Element {
     Element::new(move |cx| {

@@ -11,6 +11,7 @@ use crate::features::keymap::action::{ACTIONS, Action};
 use crate::features::keymap::bindings::Keymap;
 use crate::features::localization::{tr, tr_with};
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
+use crate::ui::components::scrollbar;
 use crate::ui::keymap_binding::{Binding, Command};
 use crate::ui::tabs::{TEXT_MARGIN, measure};
 use crate::ui::theme;
@@ -169,7 +170,27 @@ pub fn render(
     ));
 
     page = page.child(content);
+    if let Some(thumb) = scrollbar::PageThumb::new(rect, content_height(rows.len()), scroll_y) {
+        page = page.child(scrollbar_thumb(thumb, &state));
+    }
     clip(rect, 0.0, 0.0).child(page)
+}
+
+/// The draggable thumb over the page's right edge; the track stays invisible.
+fn scrollbar_thumb(thumb: scrollbar::PageThumb, state: &Binding) -> Element {
+    let (down, drag, up) = (state.clone(), state.clone(), state.clone());
+    thumb.element(
+        "keymap-scrollbar-thumb",
+        move |grab| down.ui.update(|ui| ui.scrollbar_grab = Some(grab)),
+        move |y| {
+            if let Some(grab) = drag.ui.get().scrollbar_grab {
+                drag.run(Command::ScrollTo {
+                    offset: thumb.scroll_at(y, grab),
+                });
+            }
+        },
+        move || up.ui.update(|ui| ui.scrollbar_grab = None),
+    )
 }
 
 /// The filter on the left and Edit keymap.json on the right.

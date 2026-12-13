@@ -5,6 +5,8 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct KeymapUiState {
     pub search: InputState,
+    /// Where the page's scrollbar thumb was grabbed while it is dragged.
+    pub scrollbar_grab: Option<f32>,
 }
 #[derive(Clone)]
 pub struct Frame {
@@ -13,7 +15,14 @@ pub struct Frame {
     pub location: String,
 }
 pub enum Command {
-    Scroll { delta: f32, max: f32 },
+    Scroll {
+        delta: f32,
+        max: f32,
+    },
+    /// Scrolls the page to an absolute offset, as dragging the scrollbar does.
+    ScrollTo {
+        offset: f32,
+    },
     OpenUserFile,
     ClearSearch,
 }

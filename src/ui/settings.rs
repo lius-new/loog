@@ -8,7 +8,7 @@ use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text}
 
 use crate::features::localization::tr;
 use crate::features::update::About;
-use crate::ui::components::divider;
+use crate::ui::components::{divider, scrollbar};
 use crate::ui::fonts::{self, FontSettings};
 use crate::ui::settings_binding::{Binding, Command, Frame};
 use crate::ui::tabs::{TEXT_MARGIN, measure};
@@ -414,7 +414,27 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     }
 
     page = page.child(content);
+    if let Some(thumb) = scrollbar::PageThumb::new(rect, content_height(&app), scroll_y) {
+        page = page.child(scrollbar_thumb(thumb, &state));
+    }
     clip(rect, 0.0, 0.0).child(page)
+}
+
+/// The draggable thumb over the page's right edge; the track stays invisible.
+fn scrollbar_thumb(thumb: scrollbar::PageThumb, state: &Binding) -> Element {
+    let (down, drag, up) = (state.clone(), state.clone(), state.clone());
+    thumb.element(
+        "settings-scrollbar-thumb",
+        move |grab| down.ui.update(|ui| ui.scrollbar_grab = Some(grab)),
+        move |y| {
+            if let Some(grab) = drag.ui.get().scrollbar_grab {
+                drag.run(Command::ScrollTo {
+                    offset: thumb.scroll_at(y, grab),
+                });
+            }
+        },
+        move || up.ui.update(|ui| ui.scrollbar_grab = None),
+    )
 }
 
 fn section_title(

@@ -133,6 +133,10 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
             app.workspace
                 .set_scroll(pane, x, (y - delta).clamp(0.0, max));
         }
+        Command::ScrollTo { offset } => {
+            let (x, _) = app.workspace.scroll(pane);
+            app.workspace.set_scroll(pane, x, offset.max(0.0));
+        }
         Command::OpenKeymap => app.apply(Action::OpenKeymap),
         Command::OpenUserFile => {}
     });
