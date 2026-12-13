@@ -28,8 +28,6 @@ fn spec(find: &FindState) -> SearchSpec {
         case_sensitive: find.case_sensitive,
         whole_word: find.whole_word,
         regex: find.regex,
-        include_hidden: false,
-        include_ignored: false,
     }
 }
 

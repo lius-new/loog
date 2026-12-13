@@ -170,8 +170,6 @@ mod tests {
             case_sensitive: true,
             whole_word: false,
             regex,
-            include_hidden: false,
-            include_ignored: false,
         })
         .unwrap()
     }

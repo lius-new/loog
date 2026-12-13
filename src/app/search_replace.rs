@@ -274,8 +274,6 @@ mod tests {
             case_sensitive: true,
             whole_word: false,
             regex: false,
-            include_hidden: false,
-            include_ignored: false,
         })
         .unwrap();
         let file = FileMatches {

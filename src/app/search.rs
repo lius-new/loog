@@ -143,8 +143,6 @@ pub fn reset_filters(state: &AppContext) {
     state.update(|app| {
         app.search.ui.include.clear();
         app.search.ui.exclude.clear();
-        app.search.ui.include_hidden = false;
-        app.search.ui.include_ignored = false;
     });
 }
 
@@ -597,8 +595,6 @@ mod tests {
             case_sensitive: false,
             whole_word: false,
             regex: false,
-            include_hidden: false,
-            include_ignored: false,
         })
         .unwrap();
         let files = ["a.rs", "b.rs", "c.rs"]

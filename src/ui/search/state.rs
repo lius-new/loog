@@ -16,8 +16,6 @@ pub struct SearchUiState {
     pub case_sensitive: bool,
     pub whole_word: bool,
     pub regex: bool,
-    pub include_hidden: bool,
-    pub include_ignored: bool,
     pub filters_open: bool,
     pub details_open: bool,
 
@@ -41,8 +39,6 @@ impl SearchUiState {
             case_sensitive: self.case_sensitive,
             whole_word: self.whole_word,
             regex: self.regex,
-            include_hidden: self.include_hidden,
-            include_ignored: self.include_ignored,
         }
     }
 

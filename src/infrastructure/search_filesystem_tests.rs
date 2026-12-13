@@ -11,8 +11,6 @@ fn spec(query: &str) -> SearchSpec {
         case_sensitive: false,
         whole_word: false,
         regex: false,
-        include_hidden: false,
-        include_ignored: false,
     }
 }
 struct Temp(PathBuf);
@@ -99,15 +97,9 @@ fn watcher_scope_uses_search_filters_and_ignore_rules() {
         );
     }
     assert!(affects(&query, ".gitignore"));
-    query.include_hidden = true;
-    assert!(affects(&query, ".hidden.rs"));
-    query.include_ignored = true;
-    assert!(affects(&query, "target/generated.rs"));
-    assert!(affects(&query, "nested/skip.rs"));
     query.exclude = "target/**, nested/**".into();
     assert!(!affects(&query, "target/generated.rs"));
     assert!(!affects(&query, "nested/b.rs"));
-    query.include_ignored = false;
     std::fs::remove_file(root.join("target/generated.rs")).unwrap();
     assert!(!affects(&query, "target/generated.rs"));
     query.exclude.clear();
@@ -146,10 +138,6 @@ fn unopened_nested_files_ignore_filters_and_buffer_override() {
     let result = scan(root, spec("needle"), vec![buffer]);
     assert_eq!(result.matches, 2);
     assert_eq!(result.skipped, 1);
-    let mut query = spec("needle");
-    query.include_hidden = true;
-    query.include_ignored = true;
-    assert_eq!(scan(root, query, vec![]).matches, 3);
 }
 #[test]
 fn chinese_crlf_literal_regex_and_relocation() {

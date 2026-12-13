@@ -219,8 +219,6 @@ fn search_spec() -> crate::features::search::SearchSpec {
         case_sensitive: true,
         whole_word: false,
         regex: false,
-        include_hidden: false,
-        include_ignored: false,
     }
 }
 

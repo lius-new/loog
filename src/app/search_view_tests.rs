@@ -263,8 +263,6 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
             let before = render_pixels(&session, &context, width, height);
             for name in [
                 "Filters",
-                "Search hidden files",
-                "Search ignored files",
                 "Match case (Alt+C)",
             ] {
                 let hit = session
@@ -391,9 +389,7 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
 
             let state = exposed.lock().unwrap().as_ref().unwrap().clone();
             // Filter controls have real hit targets and preserve query focus.
-            click_named(&mut session, &context, "Search hidden files");
-            assert!(state.get().search.ui.include_hidden);
-            assert!(state.get().search.ui.query.focused);
+            state.update(|app| app.search.ui.include.set_text("src/**"));
             session.render_view(&view, viewport, UiScale::ONE);
             click_named(&mut session, &context, "Reset filters");
             assert_eq!(filter_count(&state.get().search), 0);
@@ -418,7 +414,6 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
                         app.search.ui.case_sensitive = false;
                         app.search.ui.include.set_text("src/**, *.rs");
                         app.search.ui.exclude.set_text("target/**, *.lock");
-                        app.search.ui.include_hidden = true;
                         let matcher = crate::features::search::Matcher::new(&app.search.spec()).unwrap();
                         let files = [
                             ("src/ui/search_panel.rs", "fn build_panel() {\n    let query = app.search.ui.query.text();\n    let results = app.search.model.status().results.clone();\n}\n"),

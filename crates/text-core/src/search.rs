@@ -19,8 +19,6 @@ pub struct SearchSpec {
     pub case_sensitive: bool,
     pub whole_word: bool,
     pub regex: bool,
-    pub include_hidden: bool,
-    pub include_ignored: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -286,8 +284,6 @@ mod tests {
             case_sensitive: true,
             whole_word: false,
             regex: false,
-            include_hidden: false,
-            include_ignored: false,
         }
     }
     #[test]

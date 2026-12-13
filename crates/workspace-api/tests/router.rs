@@ -287,7 +287,7 @@ fn search_pages_and_cleanup_are_owned_and_consumed_pages_are_not_replayed() {
     let (mut router, provider, a, b, scope) = fixture(RouterLimits::default());
     let options = serde_json::from_value(serde_json::json!({
         "spec": {"query":"needle","include":"","exclude":"","case_sensitive":true,
-            "whole_word":false,"regex":false,"include_hidden":false,"include_ignored":false},
+            "whole_word":false,"regex":false},
         "encoding": {}, "buffers": []
     }))
     .unwrap();

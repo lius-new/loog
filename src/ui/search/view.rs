@@ -154,8 +154,6 @@ fn icon_button(
 fn filter_count(app: &SearchPanelState) -> usize {
     usize::from(!app.ui.include.text().trim().is_empty())
         + usize::from(!app.ui.exclude.text().trim().is_empty())
-        + usize::from(app.ui.include_hidden)
-        + usize::from(app.ui.include_ignored)
 }
 
 /// Each option has a 24px target, a 2px gap and a 6px right inset.
@@ -395,65 +393,46 @@ fn replace_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     root
 }
 
-/// The filters disclosure with its count badge and reset button.
+/// The filters toggle under the query box at its right edge, with a reset
+/// button beside it while any filter is set.
 fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
-    let search = f.search;
-    let state = f.state;
-    let commands = f.commands;
-    let inputs = f.inputs;
-    let left = f.left;
     let right = f.right;
-    let app = f.search;
-    let disclosure = UiRect::new(left, top + 2.0, (left + 84.0).min(right), top + 26.0);
-    let filters = state.clone();
-    let focus = inputs.focus[0].clone();
-    let filter_button = control_panel(disclosure, false)
-        .key("search-filter-disclosure")
-        .semantics({
-            let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Filters"));
-            semantics.state.expanded = Some(search.filters_open);
-            semantics
-        })
-        .on_click(move || {
-            let closing_input = filters.get().filters_open
-                && (filters.get().include.focused || filters.get().exclude.focused);
-            filters.update(|app| search_actions::toggle_filters(&mut app.ui));
-            if closing_input {
-                focus.focus();
-            }
-        })
-        .child(drawer_icon(
-            "search-filter-chevron",
-            if search.filters_open {
-                "chevron-down"
-            } else {
-                "chevron-right"
-            },
-            UiRect::new(left, top + 8.0, left + 12.0, top + 20.0),
-            theme::c().text_muted,
-        ))
-        .child(text(
-            UiRect::new(left + 18.0, top, left + 54.0, top + 28.0),
-            tr("Filters"),
-            theme::sans(theme::c().text_soft, TEXT_SIZE),
-        ));
-    root = root.child(filter_button);
-    let active_filters = filter_count(app);
+    let filters = f.state.clone();
+    let focus = f.inputs.focus[0].clone();
+    let active_filters = filter_count(f.search);
+    // A bare icon: no hover, pressed or active tint.
+    let rect = UiRect::new(right - 24.0, top + 1.0, right, top + 23.0);
+    let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Filters"));
+    semantics.state.expanded = Some(f.search.filters_open);
+    root = root.child(
+        panel(rect, VisualStyle::default())
+            .event_policy(EventPolicy {
+                hover: false,
+                press: true,
+                focus: false,
+            })
+            .cursor(CursorIcon::Pointer)
+            .key("search-filters")
+            .semantics(semantics)
+            .on_click(move || {
+                let closing_input = filters.get().filters_open
+                    && (filters.get().include.focused || filters.get().exclude.focused);
+                filters.update(|app| search_actions::toggle_filters(&mut app.ui));
+                if closing_input {
+                    focus.focus();
+                }
+            })
+            .child(drawer_icon(
+                "search-filters-icon",
+                "search-filters",
+                theme::icon_rect(rect),
+                theme::c().text_soft,
+            )),
+    );
     if active_filters > 0 {
-        let badge = UiRect::new(left + 50.0, top + 7.0, left + 64.0, top + 21.0);
-        root = root
-            .child(panel(
-                badge,
-                VisualStyle::filled(theme::c().accent).alpha(24).radius(8.0),
-            ))
-            .child(text(
-                badge,
-                active_filters.to_string(),
-                theme::sans(theme::c().accent, META_SIZE).centered(),
-            ));
-        let reset = commands.clone();
+        let reset = f.commands.clone();
         root = root.child(icon_button(
-            UiRect::new(right - 24.0, top + 2.0, right, top + 26.0),
+            UiRect::new(right - 50.0, top + 1.0, right - 26.0, top + 23.0),
             "search-clear",
             tr("Reset filters"),
             false,
@@ -463,13 +442,15 @@ fn filters_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     root
 }
 
-/// Include and exclude inputs, the hidden/ignored switches and a rule below.
+/// Include and exclude inputs and a rule below.
 fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f32) {
     let search = f.search;
     let state = f.state;
     let commands = f.commands;
     let inputs = f.inputs;
-    let left = f.left;
+    let rule_left = f.left;
+    // Align with the query box, which sits right of the replace chevron.
+    let left = f.left + 18.0;
     let right = f.right;
     for (index, label) in [(1, tr("Files to include")), (2, tr("Files to exclude"))] {
         root = root.child(text(
@@ -511,30 +492,9 @@ fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f3
         );
         top += INPUT_H + 8.0;
     }
-    for (index, label, checked) in [
-        (0, tr("Search hidden files"), search.include_hidden),
-        (1, tr("Search ignored files"), search.include_ignored),
-    ] {
-        let toggle = state.clone();
-        root = root.child(checkbox(
-            UiRect::new(left, top, right, top + 22.0),
-            label,
-            checked,
-            move || {
-                toggle.update(|app| {
-                    if index == 0 {
-                        app.ui.include_hidden = !app.ui.include_hidden
-                    } else {
-                        app.ui.include_ignored = !app.ui.include_ignored
-                    }
-                });
-            },
-        ));
-        top += 22.0;
-    }
     top += 6.0;
     root = root.child(panel(
-        UiRect::new(left, top, right, top + 1.0),
+        UiRect::new(rule_left, top, right, top + 1.0),
         VisualStyle::filled(theme::c().border),
     ));
     top += 4.0;
@@ -704,7 +664,7 @@ pub fn render(
         top += INPUT_H;
     }
     root = filters_row(root, &frame, top);
-    top += 28.0;
+    top += 24.0;
     if search.filters_open {
         (root, top) = filter_inputs(root, &frame, top);
     }

@@ -81,8 +81,6 @@ fn directory_search_and_hidden_session_restore_do_not_load_languages() {
                     case_sensitive: false,
                     whole_word: false,
                     regex: false,
-                    include_hidden: false,
-                    include_ignored: false,
                 },
             },
             &AtomicBool::new(false),

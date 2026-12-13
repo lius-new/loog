@@ -58,8 +58,6 @@ pub(crate) fn spec(value: &str) -> SearchSpec {
         case_sensitive: false,
         whole_word: false,
         regex: false,
-        include_hidden: false,
-        include_ignored: false,
     }
 }
 pub(crate) fn key(value: &str) -> SearchKey {

@@ -44,10 +44,10 @@ impl SearchSourcePort for SearchFilesystem {
     fn walk(
         &self,
         root: &Path,
-        spec: &SearchSpec,
+        _spec: &SearchSpec,
         matcher: Arc<Matcher>,
     ) -> Box<dyn Iterator<Item = Result<SourceEntry, String>> + '_> {
-        Box::new(search_walk(root, spec, matcher).build().map(|entry| {
+        Box::new(search_walk(root, matcher).build().map(|entry| {
             entry
                 .map(|entry| SourceEntry {
                     path: entry.path().to_path_buf(),
@@ -125,19 +125,17 @@ pub fn read_text(path: &Path) -> Result<String, String> {
     })
 }
 
-fn search_walk(root: &Path, spec: &SearchSpec, matcher: Arc<Matcher>) -> WalkBuilder {
+fn search_walk(root: &Path, matcher: Arc<Matcher>) -> WalkBuilder {
     let mut walk = WalkBuilder::new(root);
-    walk.hidden(!spec.include_hidden)
-        .git_ignore(!spec.include_ignored)
-        .git_global(!spec.include_ignored)
-        .git_exclude(!spec.include_ignored)
-        .ignore(!spec.include_ignored)
-        .parents(!spec.include_ignored)
+    walk.hidden(true)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .ignore(true)
+        .parents(true)
         .require_git(false)
         .follow_links(false);
-    if !spec.include_ignored {
-        walk.add_custom_ignore_filename(".rgignore");
-    }
+    walk.add_custom_ignore_filename(".rgignore");
     let root = root.to_path_buf();
     walk.filter_entry(move |entry| {
         entry.depth() == 0
@@ -166,18 +164,15 @@ pub fn paths_affect_search(spec: &SearchSpec, roots: &[PathBuf], paths: &[PathBu
             if relative.components().any(|part| part.as_os_str() == ".git") {
                 continue;
             }
-            if !spec.include_ignored
-                && path.file_name().is_some_and(|name| {
-                    name == ".gitignore" || name == ".ignore" || name == ".rgignore"
-                })
-            {
+            if path.file_name().is_some_and(|name| {
+                name == ".gitignore" || name == ".ignore" || name == ".rgignore"
+            }) {
                 return true;
             }
             if matcher.excludes(relative)
-                || (!spec.include_hidden
-                    && relative
-                        .components()
-                        .any(|part| part.as_os_str().to_string_lossy().starts_with('.')))
+                || relative
+                    .components()
+                    .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
             {
                 continue;
             }
@@ -199,7 +194,7 @@ pub fn paths_affect_search(spec: &SearchSpec, roots: &[PathBuf], paths: &[PathBu
             .iter()
             .flat_map(|path| path.ancestors().map(Path::to_path_buf))
             .collect::<HashSet<_>>();
-        let mut walk = search_walk(&root, spec, matcher.clone());
+        let mut walk = search_walk(&root, matcher.clone());
         // filter_entry replaces the previous callback, so retain its explicit
         // exclusion checks as well as pruning unrelated ancestor branches.
         let filter = matcher.clone();

@@ -1620,8 +1620,6 @@ mod workspace_match_tests {
             case_sensitive: true,
             whole_word: false,
             regex: false,
-            include_hidden: false,
-            include_ignored: false,
         })
         .unwrap();
         let resource = loog_workspace_api::ResourceRef::local(path);

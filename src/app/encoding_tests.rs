@@ -381,8 +381,6 @@ fn encoding_full_workspace_search_returns_all_formats_with_editor_positions() {
                 case_sensitive: true,
                 whole_word: false,
                 regex: false,
-                include_hidden: false,
-                include_ignored: false,
             },
         },
         &std::sync::atomic::AtomicBool::new(false),
