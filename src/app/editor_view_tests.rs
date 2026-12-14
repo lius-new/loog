@@ -285,6 +285,9 @@ mod snippet_choice;
 #[path = "code_action_lightbulb_tests.rs"]
 mod code_action_lightbulb;
 
+#[path = "conflict_buttons_tests.rs"]
+mod conflict_buttons;
+
 impl LanguageHarness {
     /// Performs a keymap action the way the key handler does.
     fn act(&mut self, action: crate::features::keymap::action::Action) {
