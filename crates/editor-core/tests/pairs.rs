@@ -1,7 +1,57 @@
+use std::sync::Arc;
+
 use loog_editor_core::{
     normal,
-    text::{EditKind, EditorMut, Selection, TextBuffer},
+    text::{EditKind, EditingOptions, EditorMut, MemorySource, Selection, TextBuffer},
 };
+
+#[test]
+fn typing_a_bracket_after_multibyte_text_inserts_a_pair() {
+    let mut text = TextBuffer::new("中文");
+    let mut selection = Selection::caret(text.len());
+    let mut ed = EditorMut::new(&mut text, &mut selection, vec![]);
+
+    normal::type_text(&mut ed, "(", "markdown");
+
+    assert_eq!(ed.text(), "中文()");
+    assert_eq!(ed.cursor(), "中文(".len());
+}
+
+#[test]
+fn typing_a_bracket_before_multibyte_text_inserts_it_literally() {
+    let mut text = TextBuffer::new("中😀");
+    let mut selection = Selection::default();
+    let mut ed = EditorMut::new(&mut text, &mut selection, vec![]);
+
+    normal::type_text(&mut ed, "(", "markdown");
+
+    assert_eq!(ed.text(), "(中😀");
+    assert_eq!(ed.cursor(), 1);
+}
+
+#[test]
+fn typing_brackets_at_multiple_cursors_respects_pairing_beside_multibyte_text() {
+    let source = "中文";
+    for (auto_pairs, expected) in [(true, "(中文()"), (false, "(中文(")] {
+        for mut text in [
+            TextBuffer::new(source),
+            TextBuffer::from_source(Arc::new(MemorySource::from_text(source))),
+        ] {
+            text.configure(EditingOptions {
+                auto_pairs,
+                ..EditingOptions::default()
+            });
+            let mut selection = Selection::default();
+            let mut secondary = vec![Selection::caret(source.len())];
+            let mut ed =
+                EditorMut::new(&mut text, &mut selection, vec![]).with_secondary(&mut secondary);
+
+            normal::type_text(&mut ed, "(", "markdown");
+
+            assert_eq!(ed.slice(0..ed.len()), expected);
+        }
+    }
+}
 
 #[test]
 fn pair_tracking_survives_history_nested_edits_and_peer_positions() {
