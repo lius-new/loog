@@ -122,6 +122,10 @@
       "owner": "app/state/editor",
       "migrated_in": "R3"
     },
+    "overwrite": {
+      "owner": "app/overwrite_prompt: the save waiting for the user to allow overwriting changes made on disk; derived question, ended by the document",
+      "migrated_in": "overwrite confirmation"
+    },
     "editor_gutter_hover": {
       "owner": "app/state/editor",
       "migrated_in": "R3"

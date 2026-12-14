@@ -69,8 +69,10 @@ pub struct State {
     restoring: HashMap<ViewId, Vec<SavedFold>>,
     /// What `saved` last answered for a view, so the session is not fingerprinted again
     /// on every frame: the text and folds it was made for, and the answer.
-    printed: Arc<Mutex<HashMap<ViewId, (DocumentStamp, Vec<(usize, usize)>, Vec<SavedFold>)>>>,
+    printed: Arc<Mutex<HashMap<ViewId, Printed>>>,
 }
+/// The text and folds a session answer was made for, and the answer.
+type Printed = (DocumentStamp, Vec<(usize, usize)>, Vec<SavedFold>);
 /// A short fingerprint of a line: its length and its first bytes.
 fn line_print(buffer: &TextBuffer, line: usize) -> u64 {
     let range = buffer.line_range(line);
@@ -1004,8 +1006,11 @@ mod tests {
         sync(&mut app);
         assert!(app.editor.editing.folding.retained.is_empty());
     }
+    /// A (line, byte in the line) position, and the two of a selection.
+    type Position = (usize, usize);
+    type Span = (Position, Position);
     /// Select from (line, byte in the line) to (line, byte in the line), for each pair.
-    fn select(app: &mut AppState, selections: &[((usize, usize), (usize, usize))]) {
+    fn select(app: &mut AppState, selections: &[Span]) {
         use loog_editor_core::text::Selection;
         let buffer = &app.workspace.active_editor().unwrap();
         let offset = |(line, column): (usize, usize)| buffer.line_start(line) + column;
