@@ -546,3 +546,130 @@ fn large_file_scroll_and_typing_benchmark() {
         })
     );
 }
+
+/// Drags the vertical scrollbar thumb across a long document through the real
+/// event path, one frame per pointer move. `LOOG_LARGE_FILE_BENCH` may name a
+/// file; otherwise a generated 300k-line source is used.
+#[test]
+#[ignore = "real text layout benchmark: scrollbar thumb drag over a long document"]
+fn scrollbar_drag_benchmark() {
+    use crate::ui::editor_binding::Event;
+    let context = ApplicationContext::empty(Default::default());
+    let _fonts = crate::ui::test_support::install_text_environment(&context);
+    view::clear_layout_cache();
+    let source = match std::env::var_os("LOOG_LARGE_FILE_BENCH") {
+        Some(path) => std::fs::read_to_string(path).expect("read the bench file"),
+        None => (0..300_000)
+            .map(|i| {
+                format!(
+                    "fn item_{i}(value: usize) -> usize {{ let text = \"line {i}\"; value + {i} + text.len() }}\n"
+                )
+            })
+            .collect(),
+    };
+    let mut app = AppState::new();
+    app.workspace.open_path("drag.rs".into(), source);
+    app.editor.focused = true;
+    let initial = Arc::new(Mutex::new(Some(app)));
+    let exposed = Arc::new(Mutex::new(None));
+    let output = exposed.clone();
+    let runtime = Arc::new(AppRuntime::default());
+    let view_runtime = runtime.clone();
+    let queue = UiTasks::default();
+    let application = queue.application();
+    let rect = UiRect::new(0.0, 0.0, 1000.0, 600.0);
+    let ui: AppView = Arc::new(move |cx| {
+        let state = AppContext::detached(cx.state_with(|| initial.lock().unwrap().take().unwrap()))
+            .with_runtime(&view_runtime);
+        if view_runtime.highlighter().is_none() {
+            view_runtime.install_highlighter(Highlighter::new(state.clone(), application.clone()));
+        }
+        let git = cx.state_with(GitStoreSnapshot::default);
+        *output.lock().unwrap() = Some(state.clone());
+        let id = UiId::new("scrollbar-drag-bench");
+        let focus = cx.focus_handle(id.clone());
+        view::render(
+            state.get().workspace.active_pane(),
+            rect,
+            super::editor_view::binding(state, git, crate::domain::identity::PaneId::new(1), rect),
+            id,
+            focus,
+        )
+    });
+    let mut session = UiSession::new();
+    session.render_view(&ui, rect, UiScale::ONE);
+    let state: AppContext = exposed.lock().unwrap().clone().unwrap();
+    let pane = state.get().workspace.active_pane();
+    let (travel, max) = {
+        let app = state.get();
+        let doc = app.workspace.active_editor().unwrap();
+        let left = crate::ui::fonts::editor().gutter_w_for_lines(doc.line_count())
+            + crate::ui::theme::CODE_PAD;
+        let metrics = view::scroll_metrics(rect, left, &doc);
+        let geometry = view::thumb_geometry(
+            0.0,
+            rect.height(),
+            metrics.viewport_h,
+            metrics.content_h,
+            0.0,
+        );
+        (rect.height() - geometry.length, metrics.max_y)
+    };
+    state.update(|app| {
+        super::editor_view::dispatch(
+            app,
+            pane,
+            rect,
+            Event::ScrollbarDown {
+                vertical: true,
+                offset: 0.0,
+                position: None,
+            },
+        );
+    });
+    // Fast drag: the thumb sweeps the whole track in 60 moves, down then up.
+    let mut frames = Vec::new();
+    let steps = 60;
+    let path = (0..=steps)
+        .map(|i| travel * i as f32 / steps as f32)
+        .chain((0..=steps).rev().map(|i| travel * i as f32 / steps as f32));
+    for pointer in path {
+        let started = Instant::now();
+        state.update(|app| {
+            super::editor_view::dispatch(
+                app,
+                pane,
+                rect,
+                Event::ScrollbarDrag {
+                    vertical: true,
+                    pointer,
+                    start: 0.0,
+                    travel,
+                    max,
+                },
+            );
+        });
+        let update_ms = started.elapsed().as_secs_f64() * 1000.0;
+        session.render_view(&ui, rect, UiScale::ONE);
+        queue.run_all();
+        frames.push((update_ms, started.elapsed().as_secs_f64() * 1000.0));
+    }
+    let mut total: Vec<f64> = frames.iter().map(|f| f.1).collect();
+    total.sort_by(f64::total_cmp);
+    let worst = frames
+        .iter()
+        .cloned()
+        .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    println!(
+        "SCROLLBAR_DRAG {}",
+        serde_json::json!({
+            "moves": frames.len(),
+            "median_ms": total[total.len() / 2],
+            "p90_ms": total[total.len() * 9 / 10],
+            "max_ms": total[total.len() - 1],
+            "max_update_part_ms": worst.0,
+            "over_16ms": total.iter().filter(|ms| **ms > 16.7).count(),
+            "over_50ms": total.iter().filter(|ms| **ms > 50.0).count(),
+        })
+    );
+}
