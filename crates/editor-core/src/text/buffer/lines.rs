@@ -80,16 +80,25 @@ impl TextBuffer {
     /// The character that ends before `offset`, if any.
     pub(crate) fn char_before(&self, offset: usize) -> Option<char> {
         let offset = self.char_floor(offset);
-        let bytes = self.slice(offset.saturating_sub(4)..offset);
-        bytes.chars().next_back()
+        if let Some(file) = &self.file {
+            return file
+                .text(offset.saturating_sub(4)..offset)
+                .chars()
+                .next_back();
+        }
+        self.text[..offset].chars().next_back()
     }
 
     /// The character that starts at `offset`, if any.
     pub(crate) fn char_after(&self, offset: usize) -> Option<char> {
         let offset = self.char_floor(offset);
-        self.slice(offset..(offset + 4).min(self.len()))
-            .chars()
-            .next()
+        if let Some(file) = &self.file {
+            return file
+                .text(offset..offset.saturating_add(4).min(file.len()))
+                .chars()
+                .next();
+        }
+        self.text[offset..].chars().next()
     }
 
     /// The text from `offset` to the end of its line, line break included.

@@ -280,6 +280,9 @@ pub fn type_text(editor: &mut EditorMut<'_>, text: &str, language: &str) {
                 };
                 return Plan::at(c - removed..c, text, text.len());
             }
+            if !editor.options().auto_pairs {
+                return Plan::replace(s, text);
+            }
             let close = match ch {
                 '(' => ')',
                 '[' => ']',
@@ -294,8 +297,7 @@ pub fn type_text(editor: &mut EditorMut<'_>, text: &str, language: &str) {
             };
             let prev = editor.char_before(r.start);
             let next = editor.char_after(r.end);
-            if !editor.options().auto_pairs
-                || !crate::normal::context_at(editor, r.start, language)
+            if !crate::normal::context_at(editor, r.start, language)
                 || language == "rust" && prev == Some('\'')
                 || matches!(ch, '\'' | '"')
                     && prev.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '\\')
