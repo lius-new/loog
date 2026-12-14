@@ -407,7 +407,11 @@ mod verbatim_prefix_tests {
             without_verbatim_prefix(Path::new(r"\\?\C:\work\repo")),
             PathBuf::from(r"C:\work\repo")
         );
-        for unchanged in [r"C:\work\repo", r"\\?\UNC\server\share\repo", "/home/me/repo"] {
+        for unchanged in [
+            r"C:\work\repo",
+            r"\\?\UNC\server\share\repo",
+            "/home/me/repo",
+        ] {
             assert_eq!(
                 without_verbatim_prefix(Path::new(unchanged)),
                 PathBuf::from(unchanged)
