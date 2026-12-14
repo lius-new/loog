@@ -1297,6 +1297,10 @@ pub fn layout_with_images(
         lines: 0,
     };
     let mut pending = vec![(NodeId(0), 0usize, 0usize)];
+    // The text a list item shows above a nested list is a run of inline nodes directly
+    // under the item. It is laid out as one block starting at its first node, so this
+    // keeps where each run ends: its display end and its source end.
+    let mut runs = std::collections::HashMap::<NodeId, (DisplayByte, SourceByte)>::new();
     // A page keeps its first line close to the top edge; a card has no padding.
     let mut y = if style.card { style.padding } else { 4.0 };
     while let Some((id, indent, quote)) = pending.pop() {
@@ -1306,7 +1310,11 @@ pub fn layout_with_images(
                 reason: TextFailure::Cancelled,
             });
         }
-        let node = placer.out.document.nodes[id.0].clone();
+        let mut node = placer.out.document.nodes[id.0].clone();
+        if let Some(&(display_end, source_end)) = runs.get(&id) {
+            node.display.end = display_end;
+            node.source.end = source_end;
+        }
         let x = style.padding + (indent + quote) as f32 * style.indent;
         let column = Column {
             x,
@@ -1337,13 +1345,31 @@ pub fn layout_with_images(
                 | NodeKind::CodeBlock { .. }
                 | NodeKind::Html { block: true }
         ) || tight_item
-            || literal_root;
+            || literal_root
+            || runs.contains_key(&id);
         if leaf_block {
             y = placer.leaf_block(node, id, column, y, quote)?;
         } else {
             let indent = indent + usize::from(matches!(node.kind, NodeKind::List { .. }));
             let quote = quote + usize::from(matches!(node.kind, NodeKind::Quote));
-            for child in children_reversed(&placer.out.document, id) {
+            let item = matches!(node.kind, NodeKind::ListItem { .. });
+            let mut entries = Vec::new();
+            let mut open = None;
+            for child in placer.out.document.children(id) {
+                let inline = &placer.out.document.nodes[child.0];
+                if item && !inline.kind.is_block() {
+                    let end = (inline.display.end, inline.source.end);
+                    let start = *open.get_or_insert_with(|| {
+                        entries.push(child);
+                        child
+                    });
+                    runs.insert(start, end);
+                } else {
+                    open = None;
+                    entries.push(child);
+                }
+            }
+            for child in entries.into_iter().rev() {
                 pending.push((child, indent, quote));
             }
         }

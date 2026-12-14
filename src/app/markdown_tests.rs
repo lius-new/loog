@@ -1266,3 +1266,151 @@ fn a_page_opens_with_room_above_its_first_line_and_can_still_scroll() {
     let top = reader.text_rect("Heading").unwrap().top;
     assert!(top >= 2.0, "first line starts {top}px from the top");
 }
+
+/// The source and its preview side by side, laid out like the shell does: only the active
+/// pane's surface carries the focusable id, and a press anywhere in a pane activates it first.
+fn side_by_side(text: &str) -> Reader {
+    use lgui::core::{UiEventKind, UiEventPayload};
+    let rect = UiRect::new(0.0, 0.0, 800.0, 340.0);
+    let mut app = AppState::new();
+    app.workspace.open_path("side-test.md".into(), text.into());
+    assert!(super::markdown_view::side(&mut app));
+    let initial = Arc::new(Mutex::new(Some(app)));
+    let exposed = Arc::new(Mutex::new(None));
+    let output = exposed.clone();
+    let runtime = Arc::new(AppRuntime::default());
+    let runtime_view = runtime.clone();
+    let tasks = super::test_support::UiTasks::default();
+    let application = tasks.application();
+    let clipboard = Arc::new(Clipboard::default());
+    let copy = clipboard.clone();
+    let context = ApplicationContext::empty(Default::default());
+    let view: AppView = Arc::new(move |cx| {
+        let rect = cx.viewport();
+        let state = AppContext::detached(cx.state_with(|| initial.lock().unwrap().take().unwrap()))
+            .with_runtime(&runtime_view);
+        if runtime_view.markdown().is_none() {
+            runtime_view.install_markdown(MarkdownService::new(
+                state.clone(),
+                application.clone(),
+                copy.clone(),
+            ));
+        }
+        *output.lock().unwrap() = Some(state.clone());
+        let main = UiId::new("side-main-surface");
+        let focus = cx.focus_handle(main.clone());
+        let git = cx.state_with(crate::features::git::GitStoreSnapshot::default);
+        let app = state.get();
+        let panes = app.workspace.pane_ids();
+        let width = rect.width() / panes.len() as f32;
+        let mut root = lgui::prelude::group(rect);
+        let mut rects = Vec::new();
+        for (index, &pane) in panes.iter().enumerate() {
+            let body = UiRect::new(
+                rect.left + width * index as f32,
+                rect.top,
+                rect.left + width * (index + 1) as f32,
+                rect.bottom,
+            );
+            rects.push((pane, body));
+            let id = if pane == app.workspace.active_pane() {
+                main.clone()
+            } else {
+                UiId::owned(format!("pane-surface-{}", pane.get()))
+            };
+            root = root.child(
+                if app.pane_surface(pane) == super::state::MainSurface::Markdown {
+                    super::markdown_view::render(
+                        pane,
+                        body,
+                        state.clone(),
+                        id,
+                        focus.clone(),
+                        copy.clone(),
+                    )
+                } else {
+                    crate::ui::editor::view::render(
+                        pane,
+                        body,
+                        super::editor_view::binding(state.clone(), git.clone(), pane, body),
+                        id,
+                        focus.clone(),
+                    )
+                },
+            );
+        }
+        let activate = state.clone();
+        root.on_event_capture(UiEventKind::PointerDown, move |_ctx, payload| {
+            if let UiEventPayload::PointerDown { pointer, .. } = payload
+                && let Some((pane, _)) = rects.iter().find(|(_, r)| r.contains(pointer.point))
+            {
+                let pane = *pane;
+                activate.try_update(move |app| app.workspace.activate_pane(pane));
+            }
+        })
+    });
+    let mut session = UiSession::new();
+    session.render_view(&view, rect, UiScale::ONE);
+    let state = exposed.lock().unwrap().clone().unwrap();
+    state.update(|_| {});
+    Reader {
+        session,
+        view,
+        state,
+        tasks,
+        runtime,
+        clipboard,
+        context,
+        rect,
+    }
+}
+
+#[test]
+fn the_source_beside_its_preview_takes_the_keyboard_when_it_is_clicked() {
+    for preview_first in [true, false] {
+        source_beside_preview(preview_first);
+    }
+}
+fn source_beside_preview(preview_first: bool) {
+    let mut reader = side_by_side("# Heading\n\nPreview text");
+    reader.wait(|reader| reader.text_rect("Heading").is_some());
+    let app = reader.state.get();
+    let panes = app.workspace.pane_ids();
+    let (source_pane, preview_pane) = (panes[0], panes[1]);
+    assert_eq!(app.workspace.active_pane(), preview_pane);
+    drop(app);
+    let click = |reader: &mut Reader, x, y| {
+        let pointer = PointerData::mouse(Point::new(x, y));
+        reader.send(InputEvent::PointerMove(pointer));
+        reader.send(InputEvent::PointerDown {
+            pointer,
+            button: PointerButton::Left,
+        });
+        reader.send(InputEvent::PointerUp {
+            pointer,
+            button: PointerButton::Left,
+        });
+    };
+    // The preview is used first, as it is right after it opens.
+    if preview_first {
+        let heading = reader.text_rect("Heading").unwrap();
+        click(&mut reader, heading.left + 2.0, heading.top + 4.0);
+    }
+    assert_eq!(reader.state.get().workspace.active_pane(), preview_pane);
+    // Then the source on the left.
+    click(&mut reader, 120.0, 20.0);
+    assert_eq!(reader.state.get().workspace.active_pane(), source_pane);
+    assert!(reader.state.get().editor.focused);
+    reader.send(InputEvent::TextInput("!".into()));
+    assert!(
+        reader
+            .state
+            .get()
+            .workspace
+            .active_editor()
+            .unwrap()
+            .text()
+            .contains('!'),
+        "typing must reach the source"
+    );
+}

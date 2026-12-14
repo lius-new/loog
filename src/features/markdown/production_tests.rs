@@ -901,3 +901,34 @@ fn han_text_meeting_latin_gets_extra_advance_only_on_the_glyph_before_the_bounda
     // 文|a and b|数 are boundaries; "字 x" has a real space and gets none.
     assert_eq!(spaced, ["文", "b"]);
 }
+
+#[test]
+fn the_text_above_a_nested_list_takes_its_own_line_and_its_item_one_marker() {
+    let document = Arc::new(parse("- a **b**\n  - c\n  - d\n- e\n"));
+    let mut backend = RecordingText::default();
+    let layout = layout_document(
+        document.clone(),
+        LayoutStyle::default(),
+        LayoutLimits::default(),
+        &mut backend,
+        || false,
+    )
+    .unwrap();
+    // The text of the outer item is laid out as one run, with its emphasis.
+    assert_eq!(backend.calls, ["a b", "c", "d", "e"]);
+    let rows: Vec<_> = layout
+        .decorations
+        .iter()
+        .filter_map(|decoration| match decoration {
+            Decoration::ListMarker { x, y, .. } => Some((*x, *y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 4);
+    // No two markers share a row, and the nested ones are indented under the first.
+    let mut ys: Vec<_> = rows.iter().map(|row| row.1).collect();
+    ys.dedup();
+    assert_eq!(ys.len(), 4, "every item starts on its own row: {rows:?}");
+    assert!(rows.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    assert!(rows[1].0 > rows[0].0 && rows[1].0 == rows[2].0 && rows[3].0 == rows[0].0);
+}
