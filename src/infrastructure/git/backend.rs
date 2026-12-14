@@ -160,6 +160,26 @@ impl CliGitBackend {
             }
             result => result,
         }
+        .map_err(|error| self.stash_conflict(repository, error))
+    }
+
+    /// Git reports the conflicts of a stash that does not apply cleanly on stdout and says
+    /// only "Index was not unstashed." on stderr, so the failure reads as an unknown one.
+    /// Unmerged files left in the working tree show it was a conflict; the stash is kept.
+    fn stash_conflict(&self, repository: &Path, error: GitError) -> GitError {
+        let files = self
+            .conflict_stages(repository)
+            .map_or(0, |stages| stages.len());
+        if files == 0 {
+            return error;
+        }
+        GitError::new(
+            GitErrorKind::Conflict,
+            format!(
+                "The stash conflicts with your changes in {files} file{}. Resolve the conflicts in Source Control; the stash is kept.",
+                if files == 1 { "" } else { "s" }
+            ),
+        )
     }
 
     /// Pop the newest stash onto the working tree without restoring its

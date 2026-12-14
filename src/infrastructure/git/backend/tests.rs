@@ -367,6 +367,35 @@ fn real_repository_resolves_conflicts_and_continues_a_rebase() {
 }
 
 #[test]
+fn a_stash_that_conflicts_is_reported_as_a_conflict_and_kept() {
+    let Some((root, backend)) = repository() else {
+        return;
+    };
+    let git = |args: &[&str]| {
+        backend
+            .runner()
+            .run(GitCommand::new().cwd(&root).args(args))
+            .unwrap();
+    };
+    std::fs::write(root.join("a.txt"), "base\n").unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-m", "base"]);
+    std::fs::write(root.join("a.txt"), "stashed\n").unwrap();
+    backend.stash_push(&root, None, false, false).unwrap();
+    std::fs::write(root.join("a.txt"), "committed\n").unwrap();
+    git(&["commit", "-am", "other"]);
+
+    let error = backend.stash_apply(&root, 0, true).unwrap_err();
+
+    // Git prints the conflict on stdout and only "Index was not unstashed." on stderr.
+    assert_eq!(error.kind, GitErrorKind::Conflict);
+    assert!(error.message.contains("1 file"), "{}", error.message);
+    assert!(!error.user_message().contains("Index was not unstashed"));
+    assert_eq!(backend.stash_list(&root).unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn tag_snapshots_include_lightweight_annotated_and_packed_refs_outside_head() {
     let Some((root, backend)) = repository() else {
         return;
