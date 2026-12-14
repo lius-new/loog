@@ -476,6 +476,12 @@ mod tests {
             Some(Action::TerminalPaste)
         );
         assert_eq!(action(&app, character("d", ctrl)), None);
+        if !cfg!(target_os = "macos") {
+            assert_eq!(
+                action(&app, character("f", ctrl)),
+                Some(Action::TerminalFind)
+            );
+        }
         assert_eq!(
             action(&app, named(NamedKey::Escape, KeyModifiers::empty())),
             None

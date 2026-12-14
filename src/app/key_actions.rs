@@ -699,6 +699,24 @@ fn perform_ui(env: &KeyEnv, action: Action) -> bool {
             }
             true
         }
+        Action::TerminalFind => {
+            let Some(controller) = env
+                .terminal
+                .as_ref()
+                .and_then(|terminal| terminal.controller.as_ref())
+            else {
+                return false;
+            };
+            let applied = terminal::toggle_search(
+                &env.state,
+                &env.terminal.as_ref().unwrap().tabs,
+                controller.id(),
+            );
+            if let Some(handle) = env.application.try_resource::<ApplicationHandle>() {
+                handle.request_frame();
+            }
+            applied
+        }
         Action::DialogConfirm | Action::DialogCancel | Action::DialogSecondary => {
             perform_dialog(env, action)
         }

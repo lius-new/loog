@@ -262,6 +262,7 @@
       "ctrl-shift-c": "terminal::Copy",
       "ctrl-v": "terminal::Paste",
       "shift-insert": "terminal::Paste",
+      "secondary-f": "terminal::Find",
       // These keys belong to the shell while the terminal has focus.
       "ctrl-w": null,
       "escape": null,

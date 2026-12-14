@@ -250,6 +250,7 @@ actions! {
     TerminalCopy => "terminal::Copy", "Copy the terminal selection";
     TerminalCopyOrInterrupt => "terminal::CopyOrInterrupt", "Copy the selection, or send Ctrl+C without one";
     TerminalPaste => "terminal::Paste", "Paste into the terminal";
+    TerminalFind => "terminal::Find", "Find in the terminal output";
 
     MenuCancel => "menu::Cancel", "Close the open menu";
     MenuSelectNext => "menu::SelectNext", "Select the next menu item";
