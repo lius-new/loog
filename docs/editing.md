@@ -210,6 +210,19 @@ or the inline folded-lines label to expand. Ctrl+Shift+[ / ] folds/unfolds the
 current region; Ctrl+K Ctrl+0 folds all, Ctrl+K Ctrl+J unfolds all (Cmd on macOS).
 These editor::Fold/Unfold/FoldAll/UnfoldAll actions can be rebound.
 
+editor::FoldSelection (Ctrl+K Ctrl+, , Cmd on macOS) folds what is selected, in
+any document and with any amount selected: it needs no syntax tree, code block or
+language server. The first selected line stays as the header and the lines through
+the one holding the last selected character are hidden, so the selection must
+cover at least two lines; a selection that ends at the start of a line leaves that
+line visible. Every selection of several cursors folds its own lines. The fold has
+the same arrow, inline label and expansion rules as any other fold. It exists only
+while it is collapsed: opening it removes it, and folding the same header again
+never shows lines a larger fold of it hid. The context menu has the same Fold
+Selection item, enabled while a selection spans two lines. In Vim, `zf{motion}`
+folds the lines the motion covers (`zfj`, `zf2j`, `zfip`) and `zf` on a visual
+selection folds the lines it covers.
+
 Ranges come from the current Tree-sitter tree, with a debounced LSP fallback.
 Every result is checked against document identity, incarnation, text version
 and language generation. Folding is independent in split views. Edits outside
@@ -224,8 +237,12 @@ fold arrows on screen are looked up. Wrapping needs one entry per row, so a
 document over the wrap limits above is folded without wrapping. Ranges come
 from the syntax tree, which the highlighter builds for documents up to its own
 size limit, or from the language server; crossing server ranges are rejected.
-Fold state is temporary for the open views and does not change the file or
-create text undo entries.
+Folding does not change the file or create text undo entries. The folds that are
+collapsed when Loog closes are saved with the tab in `workspace.json` and
+restored with the session. Each saved fold remembers its offsets and a short
+fingerprint of its first and last line; if the file changed on disk in the
+meantime and those lines are no longer the same, that fold is not restored. Folds
+of a file whose text is not ready or readable are dropped.
 
 ## Multiple cursors
 
@@ -275,7 +292,7 @@ text with its usual backspace restoration.
 | Line operations | Alt+Up/Down, Shift+Alt+Up/Down, delete-line and comment shortcuts work in Normal, Visual and Insert modes; Visual ranges include their last selected row |
 | Reading aids | Bracket matching, indentation guides and whitespace display use the same settings in every mode |
 | Soft wrap | Alt+Z toggles wrapping; j/k retain logical-line movement and gj/gk move by displayed rows; page and screen motions use displayed geometry |
-| Folding | zc/zo close/open a region and zM/zR close/open all regions; j/k skip folded lines and jumps reveal hidden targets |
+| Folding | zc/zo close/open a region and zM/zR close/open all regions; zf{motion} and visual zf fold the lines covered; j/k skip folded lines and jumps reveal hidden targets |
 | Multiple cursors | Ctrl+Alt+Up/Down, Alt+click and Shift+Alt+drag enter Insert mode; Ctrl/Cmd+D selects occurrences there; Visual Block I/A edits its eligible lines immediately |
 | Language services | Completion and snippet tab stops work in Insert mode; manual completion enters it; Escape ends the snippet and cancels outstanding completion when leaving Insert |
 

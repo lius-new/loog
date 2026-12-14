@@ -463,6 +463,11 @@ fn perform(state: &AppContext, requests: Vec<Request>, rect: UiRect) {
                 };
                 super::folding::command(state, action, rect);
             }
+            Request::FoldLines { first, last } => super::folding::command(
+                state,
+                super::folding::FoldAction::FoldLines { first, last },
+                rect,
+            ),
             Request::Language(command) => {
                 crate::app::language_ui::keys::vim_command(state, command, rect)
             }

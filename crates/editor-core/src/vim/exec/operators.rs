@@ -162,6 +162,16 @@ impl Vim {
                 };
                 self.set_cursor(editor, offset);
             }
+            Operator::Fold => {
+                let (first, last) = region.lines(editor);
+                host.request(Request::FoldLines { first, last });
+                let offset = if editor.line_of(cursor) == first {
+                    cursor
+                } else {
+                    motion::at_column(editor, first, editor.display_column(cursor))
+                };
+                self.set_cursor(editor, offset);
+            }
             Operator::Delete => {
                 let register = region_register(editor, &region);
                 self.store(command.register, register, Store::Delete, host);

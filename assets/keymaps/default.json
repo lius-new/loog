@@ -137,6 +137,7 @@
       "secondary-shift-]": "editor::Unfold",
       "secondary-k secondary-0": "editor::FoldAll",
       "secondary-k secondary-j": "editor::UnfoldAll",
+      "secondary-k secondary-,": "editor::FoldSelection",
       "alt-up": "editor::MoveLineUp",
       "alt-down": "editor::MoveLineDown",
       "shift-alt-up": "editor::DuplicateLineUp",

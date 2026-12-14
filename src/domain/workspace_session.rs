@@ -69,6 +69,8 @@ pub enum SavedView {
         reader: SavedReader,
         #[serde(default, skip_serializing_if = "SavedImage::is_default")]
         image: SavedImage,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        folds: Vec<SavedFold>,
     },
 }
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -132,6 +134,17 @@ pub struct SavedSource {
     pub anchor: Option<usize>,
     pub scroll_x: f32,
     pub scroll_y: f32,
+}
+/// One collapsed fold of a view. Offsets alone could hide the wrong lines in a file that
+/// changed while it was closed, so the two lines it begins and ends with are remembered
+/// as a short fingerprint and the fold is dropped when they no longer match.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedFold {
+    pub start: usize,
+    pub end: usize,
+    pub head: u64,
+    pub tail: u64,
 }
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -276,6 +289,7 @@ impl SavedView {
                 }
                 .into(),
             },
+            folds: Vec::new(),
         }
     }
 }
@@ -288,6 +302,7 @@ impl From<PathBuf> for SavedView {
             source: SavedSource::default(),
             reader: SavedReader::default(),
             image: SavedImage::default(),
+            folds: Vec::new(),
         }
     }
 }
@@ -574,12 +589,22 @@ pub fn capture<D: Clone, K: Clone + Ord>(
     workspace: &Workspace<D, K>,
     pending: Option<&PendingTab>,
 ) -> Option<EditorLayout> {
+    capture_with_folds(workspace, pending, &|_| Vec::new())
+}
+
+/// Like `capture`, with the collapsed folds `folds` knows of for each view.
+pub fn capture_with_folds<D: Clone, K: Clone + Ord>(
+    workspace: &Workspace<D, K>,
+    pending: Option<&PendingTab>,
+    folds: &dyn Fn(ViewId) -> Vec<SavedFold>,
+) -> Option<EditorLayout> {
     let mut leaf_index = 0;
     let mut active_pane = None;
     let root = save_pane_node(
         workspace,
         workspace.layout(),
         pending,
+        folds,
         &mut leaf_index,
         &mut active_pane,
     )?;
@@ -593,14 +618,21 @@ fn save_pane_node<D: Clone, K: Clone + Ord>(
     workspace: &Workspace<D, K>,
     node: &PaneNode,
     pending: Option<&PendingTab>,
+    folds: &dyn Fn(ViewId) -> Vec<SavedFold>,
     leaf_index: &mut usize,
     active_pane: &mut Option<usize>,
 ) -> Option<SavedPaneNode> {
     match node {
-        PaneNode::Leaf(id) => save_leaf(workspace, *id, pending, leaf_index, active_pane),
-        PaneNode::Split { axis, children } => {
-            save_split(workspace, *axis, children, pending, leaf_index, active_pane)
-        }
+        PaneNode::Leaf(id) => save_leaf(workspace, *id, pending, folds, leaf_index, active_pane),
+        PaneNode::Split { axis, children } => save_split(
+            workspace,
+            *axis,
+            children,
+            pending,
+            folds,
+            leaf_index,
+            active_pane,
+        ),
     }
 }
 
@@ -610,12 +642,16 @@ fn saved_view<D: Clone, K: Clone + Ord>(
     workspace: &Workspace<D, K>,
     id: ViewId,
     pending: Option<&PendingTab>,
+    folds: &dyn Fn(ViewId) -> Vec<SavedFold>,
 ) -> Option<SavedView> {
     let mut saved = SavedView::capture(
         workspace.view_meta(id)?,
         workspace.view(id)?,
         source_reference(workspace, id, pending),
     );
+    if let SavedView::Text { folds: saved, .. } = &mut saved {
+        *saved = folds(id);
+    }
     if let Some(document) = workspace
         .view_document(id)
         .and_then(|id| workspace.documents.get(&id))
@@ -656,6 +692,7 @@ fn save_leaf<D: Clone, K: Clone + Ord>(
     workspace: &Workspace<D, K>,
     id: PaneId,
     pending: Option<&PendingTab>,
+    folds: &dyn Fn(ViewId) -> Vec<SavedFold>,
     leaf_index: &mut usize,
     active_pane: &mut Option<usize>,
 ) -> Option<SavedPaneNode> {
@@ -666,7 +703,7 @@ fn save_leaf<D: Clone, K: Clone + Ord>(
         .iter()
         .copied()
         .filter(|file| restorable(*file))
-        .filter_map(|view| saved_view(workspace, view, pending))
+        .filter_map(|view| saved_view(workspace, view, pending, folds))
         .collect::<Vec<_>>();
     let pending = pending.filter(|p| p.pane == id);
     if let Some(pending) = pending
@@ -713,17 +750,24 @@ fn save_split<D: Clone, K: Clone + Ord>(
     axis: Axis,
     children: &[Child],
     pending: Option<&PendingTab>,
+    folds: &dyn Fn(ViewId) -> Vec<SavedFold>,
     leaf_index: &mut usize,
     active_pane: &mut Option<usize>,
 ) -> Option<SavedPaneNode> {
     let mut saved = children
         .iter()
         .filter_map(|child| {
-            save_pane_node(workspace, &child.node, pending, leaf_index, active_pane).map(|node| {
-                SavedChild {
-                    size: child.size,
-                    node,
-                }
+            save_pane_node(
+                workspace,
+                &child.node,
+                pending,
+                folds,
+                leaf_index,
+                active_pane,
+            )
+            .map(|node| SavedChild {
+                size: child.size,
+                node,
             })
         })
         .collect::<Vec<_>>();

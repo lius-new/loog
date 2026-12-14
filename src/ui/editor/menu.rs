@@ -7,16 +7,22 @@ use lgui::services::ServicesContextExt;
 use loog_editor_core::commands::Command;
 use std::sync::Arc;
 
+/// What a row does: a command of the editor, or something only the application can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choice {
+    Command(Command),
+    FoldSelection,
+}
 pub(crate) struct Item {
     pub label: &'static str,
-    pub command: Command,
+    pub command: Choice,
     pub shortcut: String,
     pub enabled: bool,
 }
 pub(crate) enum Event {
     Close,
     Hover(usize),
-    Execute(Command, lgui::services::ClipboardHandle),
+    Execute(Choice, lgui::services::ClipboardHandle),
 }
 pub(crate) type Commands = Arc<dyn Fn(Event) + Send + Sync>;
 
@@ -119,7 +125,7 @@ fn menu_rows(
             cx.stop_propagation();
         })
         .child(text(
-            UiRect::new(r.left + 8.0, r.top, r.left + 100.0, r.bottom),
+            UiRect::new(r.left + 8.0, r.top, r.right - 110.0, r.bottom),
             label,
             theme::sans(color, theme::UI_SIZE),
         ))

@@ -838,3 +838,23 @@ fn sentence_and_tag_objects_work_with_operators() {
     harness.keys("vis");
     assert_eq!(harness.selected(), ["bb."]);
 }
+
+#[test]
+fn zf_folds_the_lines_a_motion_or_a_visual_selection_covers_without_touching_the_text() {
+    let mut h = Harness::new("|a\nb\nc\nd\ne\n");
+    h.keys("zfj");
+    h.keys("jzf2j");
+    h.keys("jVjzf");
+    h.keys("zfip");
+    assert_eq!(
+        h.host.requests,
+        vec![
+            Request::FoldLines { first: 0, last: 1 },
+            Request::FoldLines { first: 1, last: 3 },
+            Request::FoldLines { first: 2, last: 3 },
+            Request::FoldLines { first: 0, last: 4 },
+        ]
+    );
+    assert_eq!(h.buffer.text(), "a\nb\nc\nd\ne\n");
+    assert!(!h.buffer.can_undo());
+}

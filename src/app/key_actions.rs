@@ -411,6 +411,14 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
             );
             true
         }
+        Action::FoldSelection => {
+            super::folding::command(
+                &env.state,
+                super::folding::FoldAction::FoldSelection,
+                env.editor_rect,
+            );
+            true
+        }
         Action::SelectNextOccurrence | Action::AddCursorAbove | Action::AddCursorBelow => {
             env.state.update(|app| {
                 super::multicursor::command(

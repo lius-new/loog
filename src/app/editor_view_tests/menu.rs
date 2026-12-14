@@ -53,7 +53,7 @@ fn editor_menu_executes_its_intent_and_keeps_editor_focus() {
     };
     click(Point::new(100.0, 10.0), PointerButton::Right);
     assert_eq!(state.get().editor.menu, Some((100.0, 10.0)));
-    // The final row is Select All; menu rows retain focus and emit a core command.
+    // The sixth row is Select All; menu rows retain focus and emit a core command.
     click(
         Point::new(120.0, 10.0 + 4.0 + 5.0 * 28.0 + 14.0),
         PointerButton::Left,

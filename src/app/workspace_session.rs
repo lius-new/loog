@@ -312,11 +312,13 @@ use crate::domain::identity::FileId;
 use crate::domain::workspace_session::{self as editor_session, PendingTab};
 
 pub(crate) fn saved_editor_layout(workspace: &Workspace) -> Option<EditorLayout> {
-    saved_layout_with_pending(workspace, None)
+    saved_layout_with_pending(workspace, None, &|_| Vec::new())
 }
 
 pub(crate) fn saved_app_editor_layout(app: &AppState) -> Option<EditorLayout> {
-    saved_layout_with_pending(&app.workspace, app.editor.pending_file.as_ref())
+    saved_layout_with_pending(&app.workspace, app.editor.pending_file.as_ref(), &|view| {
+        super::folding::saved(app, view)
+    })
 }
 
 pub(crate) fn save_editor_session(state: &AppContext) -> bool {
@@ -414,6 +416,9 @@ fn restore_editor_layout_with(
                 }
             }
             let view = app.workspace.restore_view(pane, document, &saved);
+            if let editor_session::SavedView::Text { folds, .. } = &saved {
+                super::folding::restore(app, view, folds.clone());
+            }
             restored_items[index] = Some(view);
             if let Some(reference) = saved.association() {
                 associations.push((view, reference));
@@ -462,6 +467,7 @@ fn settle_panes(app: &mut AppState, panes: &[crate::domain::identity::PaneId], a
 fn saved_layout_with_pending(
     workspace: &Workspace,
     pending: Option<&crate::app::file_loading::PendingFile>,
+    folds: &dyn Fn(crate::domain::identity::ViewId) -> Vec<editor_session::SavedFold>,
 ) -> Option<EditorLayout> {
     let pending = pending.map(|value| PendingTab {
         pane: value.pane,
@@ -471,7 +477,7 @@ fn saved_layout_with_pending(
             _ => None,
         },
     });
-    editor_session::capture(&workspace.core, pending.as_ref())
+    editor_session::capture_with_folds(&workspace.core, pending.as_ref(), folds)
 }
 
 #[cfg(test)]

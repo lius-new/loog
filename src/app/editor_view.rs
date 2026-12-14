@@ -15,38 +15,51 @@ pub(crate) fn menu(
     state: AppContext,
     focus: lgui::core::UiFocusHandle,
 ) -> lgui::prelude::Element {
-    use crate::ui::editor::menu::{self, Event, Item};
+    use crate::features::keymap::action::Action;
+    use crate::ui::editor::menu::{self, Choice, Event, Item};
     use loog_editor_core::commands::Command;
     let app = state.get();
     let items = [
-        ("Undo", Command::Undo),
-        ("Redo", Command::Redo),
-        ("Cut", Command::Cut),
-        ("Copy", Command::Copy),
-        ("Paste", Command::Paste),
-        ("Select All", Command::SelectAll),
+        ("Undo", Choice::Command(Command::Undo)),
+        ("Redo", Choice::Command(Command::Redo)),
+        ("Cut", Choice::Command(Command::Cut)),
+        ("Copy", Choice::Command(Command::Copy)),
+        ("Paste", Choice::Command(Command::Paste)),
+        ("Select All", Choice::Command(Command::SelectAll)),
+        ("Fold Selection", Choice::FoldSelection),
     ]
     .into_iter()
-    .map(|(label, command)| Item {
+    .map(|(label, choice)| Item {
         label,
-        command,
-        shortcut: crate::features::keymap::action::Action::for_editor_command(command)
-            .and_then(|action| crate::app::key_actions::editor_shortcut_label(&app, action))
-            .unwrap_or_default(),
+        command: choice,
+        shortcut: match choice {
+            Choice::Command(command) => Action::for_editor_command(command),
+            Choice::FoldSelection => Some(Action::FoldSelection),
+        }
+        .and_then(|action| crate::app::key_actions::editor_shortcut_label(&app, action))
+        .unwrap_or_default(),
         enabled: app
             .workspace
             .active_editor()
-            .is_some_and(|buffer| match command {
-                Command::Undo => buffer.can_undo(),
-                Command::Redo => buffer.can_redo(),
-                Command::Copy | Command::Cut => {
+            .is_some_and(|buffer| match choice {
+                Choice::Command(Command::Undo) => buffer.can_undo(),
+                Choice::Command(Command::Redo) => buffer.can_redo(),
+                Choice::Command(Command::Copy | Command::Cut) => {
                     buffer.selections().iter().any(|s| s.range().is_some())
                         || matches!(
                             app.editor.vim.mode(),
                             loog_editor_core::vim::Mode::Visual(_)
                         )
                 }
-                _ => true,
+                // Only a selection over more than one line has lines to hide.
+                Choice::FoldSelection => buffer.selections().iter().any(|s| {
+                    s.range().is_some_and(|range| {
+                        let text = buffer.buffer();
+                        range.end <= text.len()
+                            && text.line_of(range.start) < text.line_of(range.end - 1)
+                    })
+                }),
+                Choice::Command(_) => true,
             }),
     })
     .collect();
@@ -64,8 +77,17 @@ pub(crate) fn menu(
                     changed
                 });
             }
-            Event::Execute(command, clipboard) => {
-                editor::execute_command(&state, command, editor_rect, clipboard);
+            Event::Execute(choice, clipboard) => {
+                match choice {
+                    Choice::Command(command) => {
+                        editor::execute_command(&state, command, editor_rect, clipboard)
+                    }
+                    Choice::FoldSelection => super::folding::command(
+                        &state,
+                        super::folding::FoldAction::FoldSelection,
+                        editor_rect,
+                    ),
+                }
                 state.update(|app| app.editor.menu = None);
             }
         }),

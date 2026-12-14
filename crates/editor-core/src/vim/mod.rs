@@ -125,6 +125,11 @@ pub enum Request {
         open: bool,
         all: bool,
     },
+    /// `zf`: fold these lines (first and last, inclusive); the first stays as the header.
+    FoldLines {
+        first: usize,
+        last: usize,
+    },
 }
 
 /// The language-server commands Vim has keys for.

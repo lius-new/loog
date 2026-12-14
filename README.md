@@ -61,7 +61,7 @@ window.
   hover/completion/signature documentation; logical copy, outline, code, tables
   and bounded images. See [Markdown reading](docs/markdown.md).
 - **Sessions** — restore file tabs, pane layout, source positions and terminal
-  working directories after a restart. Extra cursors and folded regions are
+  working directories and collapsed folds after a restart. Extra cursors are
   temporary; terminal sessions start new shells.
 - **Workspace search** — search every folder with case, whole-word, regex and
   include/exclude globs; respects `.gitignore` and searches unsaved buffers.

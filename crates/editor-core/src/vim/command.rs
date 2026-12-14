@@ -14,12 +14,14 @@ pub enum Operator {
     Lowercase,
     Uppercase,
     ToggleCase,
+    /// `zf`: fold the lines the motion covers. It only asks the application to hide them.
+    Fold,
 }
 
 impl Operator {
     /// Whether applying the operator changes the text.
     pub fn changes_text(self) -> bool {
-        self != Operator::Yank
+        !matches!(self, Operator::Yank | Operator::Fold)
     }
 }
 
@@ -439,12 +441,24 @@ fn operator(cursor: &mut Cursor<'_>, key: Key) -> Step<Option<Operator>> {
             }
             Some(_) => return Ok(None),
         },
+        Key::Char('z') => match cursor.peek() {
+            None => return Err(Stop::Incomplete),
+            Some(Key::Char('f')) => {
+                cursor.index += 1;
+                Operator::Fold
+            }
+            Some(_) => return Ok(None),
+        },
         _ => return Ok(None),
     }))
 }
 
 /// Whether `next` repeats the operator (`dd`, `gUU`, `gUgU`).
 fn doubles(operator: Operator, cursor: &mut Cursor<'_>, next: Key) -> Step<bool> {
+    // `zf` has no doubled form: `zff` is `zf` with the `f` motion.
+    if operator == Operator::Fold {
+        return Ok(false);
+    }
     let own = match operator {
         Operator::Delete => 'd',
         Operator::Change => 'c',
@@ -454,6 +468,7 @@ fn doubles(operator: Operator, cursor: &mut Cursor<'_>, next: Key) -> Step<bool>
         Operator::Lowercase => 'u',
         Operator::Uppercase => 'U',
         Operator::ToggleCase => '~',
+        Operator::Fold => unreachable!("returned above"),
     };
     let case = matches!(
         operator,

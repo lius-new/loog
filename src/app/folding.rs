@@ -3,6 +3,7 @@ use crate::app::{context::AppContext, state::AppState};
 use crate::domain::{
     document::DocumentStamp,
     identity::{FileId, ViewId},
+    workspace_session::SavedFold,
 };
 use crate::features::language_service::{reply, request::Feature};
 use crate::features::providers::{RequestHandle, RequestSpec};
@@ -10,7 +11,7 @@ use loog_editor_core::text::TextBuffer;
 use std::{
     collections::{BTreeMap, HashMap},
     ops::Range,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -31,6 +32,13 @@ pub enum FoldAction {
     Unfold,
     FoldAll,
     UnfoldAll,
+    /// Fold the lines the selections cover. It needs no syntax tree or server.
+    FoldSelection,
+    /// Fold these lines, first and last inclusive (Vim's `zf` with a motion).
+    FoldLines {
+        first: usize,
+        last: usize,
+    },
 }
 #[derive(Clone)]
 struct Intent {
@@ -57,6 +65,135 @@ pub struct State {
     views: HashMap<ViewId, Collapsed>,
     pending: HashMap<FileId, Pending>,
     seen: HashMap<FileId, (DocumentStamp, Providers)>,
+    /// Folds of a restored session, waiting for their file's text to be read.
+    restoring: HashMap<ViewId, Vec<SavedFold>>,
+    /// What `saved` last answered for a view, so the session is not fingerprinted again
+    /// on every frame: the text and folds it was made for, and the answer.
+    printed: Arc<Mutex<HashMap<ViewId, (DocumentStamp, Vec<(usize, usize)>, Vec<SavedFold>)>>>,
+}
+/// A short fingerprint of a line: its length and its first bytes.
+fn line_print(buffer: &TextBuffer, line: usize) -> u64 {
+    let range = buffer.line_range(line);
+    let mut end = range.end.min(range.start + 256);
+    while end > range.start && !buffer.is_grapheme_boundary(end) {
+        end -= 1;
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ range.len() as u64;
+    for byte in buffer.slice(range.start..end).bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+/// Whether a saved fold still fits the text: it covers whole lines and begins and ends
+/// with the lines it was made on.
+fn still_fits(buffer: &TextBuffer, fold: &SavedFold) -> bool {
+    if fold.start >= fold.end || fold.end > buffer.len() {
+        return false;
+    }
+    let (first, last) = (buffer.line_of(fold.start), buffer.line_of(fold.end - 1));
+    last > first
+        && buffer.line_start(first) == fold.start
+        && (fold.end == buffer.len() || buffer.line_start(buffer.line_of(fold.end)) == fold.end)
+        && line_print(buffer, first) == fold.head
+        && line_print(buffer, last) == fold.tail
+}
+/// The collapsed folds of a view as the session remembers them.
+pub fn saved(app: &AppState, view: ViewId) -> Vec<SavedFold> {
+    let folding = &app.editor.editing.folding;
+    if let Some(waiting) = folding.restoring.get(&view) {
+        return waiting.clone();
+    }
+    let Some(id) = app.workspace.view_document(view) else {
+        return Vec::new();
+    };
+    let Some(doc) = app.workspace.documents.get(&id).filter(|d| d.is_text()) else {
+        return Vec::new();
+    };
+    let mut printed = folding.printed.lock().unwrap_or_else(|e| e.into_inner());
+    let current = folding
+        .views
+        .get(&view)
+        .filter(|f| f.stamp == doc.stamp(id));
+    let Some(current) = current else {
+        // An edit is waiting to be mapped onto the folds: keep what was saved before.
+        return match folding.views.get(&view) {
+            Some(_) => printed.get(&view).map(|p| p.2.clone()).unwrap_or_default(),
+            None => {
+                printed.remove(&view);
+                Vec::new()
+            }
+        };
+    };
+    let ranges: Vec<(usize, usize)> = current.ranges.iter().map(|(&a, &b)| (a, b)).collect();
+    if let Some((stamp, kept, answer)) = printed.get(&view)
+        && *stamp == current.stamp
+        && *kept == ranges
+    {
+        return answer.clone();
+    }
+    let answer: Vec<SavedFold> = ranges
+        .iter()
+        .filter(|&&(start, end)| start < end && end <= doc.buffer.len())
+        .map(|&(start, end)| SavedFold {
+            start,
+            end,
+            head: line_print(&doc.buffer, doc.buffer.line_of(start)),
+            tail: line_print(&doc.buffer, doc.buffer.line_of(end - 1)),
+        })
+        .collect();
+    printed.insert(view, (current.stamp, ranges, answer.clone()));
+    answer
+}
+/// Remember the folds a session had for a view; they are applied when its text is read.
+pub fn restore(app: &mut AppState, view: ViewId, folds: Vec<SavedFold>) {
+    if !folds.is_empty() {
+        app.editor.editing.folding.restoring.insert(view, folds);
+    }
+}
+fn restore_waiting(app: &mut AppState) {
+    let waiting: Vec<ViewId> = app
+        .editor
+        .editing
+        .folding
+        .restoring
+        .keys()
+        .copied()
+        .collect();
+    for view in waiting {
+        let document = app
+            .workspace
+            .view_document(view)
+            .and_then(|id| app.workspace.documents.get(&id).map(|doc| (id, doc)));
+        let Some((id, doc)) = document else {
+            app.editor.editing.folding.restoring.remove(&view);
+            continue;
+        };
+        if doc.loading.is_some() {
+            continue;
+        }
+        let stamp = doc.stamp(id);
+        let fits: BTreeMap<usize, usize> = if doc.is_text() {
+            app.editor.editing.folding.restoring[&view]
+                .iter()
+                .filter(|fold| still_fits(&doc.buffer, fold))
+                .map(|fold| (fold.start, fold.end))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        let state = &mut app.editor.editing.folding;
+        state.restoring.remove(&view);
+        if !fits.is_empty() {
+            state.views.insert(
+                view,
+                Collapsed {
+                    stamp,
+                    ranges: fits,
+                },
+            );
+            normalize_selection(app, view);
+        }
+    }
 }
 fn normalize(buffer: &TextBuffer, ranges: &[Range<usize>]) -> Arc<[Range<usize>]> {
     let mut headers = BTreeMap::new();
@@ -95,6 +232,7 @@ fn normalize(buffer: &TextBuffer, ranges: &[Range<usize>]) -> Arc<[Range<usize>]
     accepted.into()
 }
 pub fn sync(app: &mut AppState) {
+    restore_waiting(app);
     let documents = &app.workspace.documents;
     let views = &app.workspace.views;
     let state = &mut app.editor.editing.folding;
@@ -389,6 +527,33 @@ fn normalize_selection(app: &mut AppState, view: ViewId) {
         });
     }
 }
+/// The whole lines a selection folds: its first line stays as the header and the lines
+/// through the one holding its last selected character are hidden. A selection inside one
+/// line has nothing to hide. Only the two ends are looked at, so the cost does not depend on
+/// how much is selected.
+fn selection_fold(buffer: &TextBuffer, selection: Range<usize>) -> Option<Range<usize>> {
+    if selection.is_empty() || selection.end > buffer.len() {
+        return None;
+    }
+    line_fold(
+        buffer,
+        buffer.line_of(selection.start),
+        buffer.line_of(selection.end - 1),
+    )
+}
+/// The fold that hides the lines after `first` through `last`; one line has nothing to hide.
+fn line_fold(buffer: &TextBuffer, first: usize, last: usize) -> Option<Range<usize>> {
+    let last = last.min(buffer.line_count().checked_sub(1)?);
+    if last <= first {
+        return None;
+    }
+    let end = if last + 1 < buffer.line_count() {
+        buffer.line_start(last + 1)
+    } else {
+        buffer.len()
+    };
+    Some(buffer.line_start(first)..end)
+}
 fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAction) {
     let Some(doc) = app
         .workspace
@@ -413,6 +578,25 @@ fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAct
         .and_then(|p| app.workspace.editor(p))
         .map_or(0, |e| e.cursor());
     let line = doc.buffer.line_of(cursor);
+    // The lines the selections cover, whatever the document is or how large it is.
+    let selected: Vec<Range<usize>> = match action {
+        FoldAction::FoldSelection => app
+            .workspace
+            .pane_of(view)
+            .and_then(|p| app.workspace.editor(p))
+            .map(|e| {
+                e.selections()
+                    .iter()
+                    .filter_map(|s| s.range())
+                    .filter_map(|range| selection_fold(&doc.buffer, range))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        FoldAction::FoldLines { first, last } => {
+            line_fold(&doc.buffer, first, last).into_iter().collect()
+        }
+        _ => Vec::new(),
+    };
     let folding = &mut app.editor.editing.folding.views;
     let folded = folding.entry(view).or_insert_with(|| Collapsed {
         stamp,
@@ -450,6 +634,16 @@ fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAct
                 .min_by_key(|r| r.end - r.start);
             if let Some(r) = found {
                 folded.ranges.insert(r.start, r.end);
+            }
+        }
+        FoldAction::FoldSelection | FoldAction::FoldLines { .. } => {
+            for r in selected {
+                // Folding the same header again never shows lines that were hidden.
+                let end = folded
+                    .ranges
+                    .get(&r.start)
+                    .map_or(r.end, |&old| old.max(r.end));
+                folded.ranges.insert(r.start, end);
             }
         }
     }
@@ -657,14 +851,20 @@ pub fn command(ctx: &AppContext, action: FoldAction, rect: lgui::prelude::UiRect
         let Some(t) = super::language_ui::target(app, app.workspace.active_pane()) else {
             return;
         };
-        if matches!(action, FoldAction::Unfold | FoldAction::UnfoldAll)
-            || app
-                .editor
-                .editing
-                .folding
-                .available
-                .get(&t.document)
-                .is_some_and(|a| a.stamp == t.stamp && !a.ranges.is_empty())
+        // These never wait for a syntax tree or a server.
+        if matches!(
+            action,
+            FoldAction::Unfold
+                | FoldAction::UnfoldAll
+                | FoldAction::FoldSelection
+                | FoldAction::FoldLines { .. }
+        ) || app
+            .editor
+            .editing
+            .folding
+            .available
+            .get(&t.document)
+            .is_some_and(|a| a.stamp == t.stamp && !a.ranges.is_empty())
         {
             apply(app, t.view, t.stamp, action);
             super::editor::reveal_cursor(app, rect);
@@ -803,6 +1003,186 @@ mod tests {
         publish_syntax(&mut app, stamp, Some(Arc::from([retained])));
         sync(&mut app);
         assert!(app.editor.editing.folding.retained.is_empty());
+    }
+    /// Select from (line, byte in the line) to (line, byte in the line), for each pair.
+    fn select(app: &mut AppState, selections: &[((usize, usize), (usize, usize))]) {
+        use loog_editor_core::text::Selection;
+        let buffer = &app.workspace.active_editor().unwrap();
+        let offset = |(line, column): (usize, usize)| buffer.line_start(line) + column;
+        let mut all = selections
+            .iter()
+            .map(|&(anchor, cursor)| Selection::spanning(offset(anchor), offset(cursor)))
+            .collect::<Vec<_>>()
+            .into_iter();
+        let primary = all.next().unwrap();
+        app.workspace
+            .active_editor_mut()
+            .unwrap()
+            .set_selections(primary, all.collect());
+    }
+    #[test]
+    fn selected_lines_fold_without_syntax_and_fold_again_without_showing_lines() {
+        let text: String = (0..12).map(|n| format!("line {n}\n")).collect();
+        let mut app = AppState::new();
+        let view = app.workspace.test_open_view("plain.txt".into(), text);
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        assert!(!app.editor.editing.folding.available.contains_key(&id));
+        let at = |app: &AppState, line: usize| app.workspace.documents[&id].buffer.line_start(line);
+        let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
+        // Inside one line, or empty: nothing to hide.
+        select(&mut app, &[((1, 1), (1, 4))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        assert!(collapsed(&app, view).is_empty());
+        // From the middle of line 1 to the middle of line 3.
+        select(&mut app, &[((1, 2), (3, 3))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        assert_eq!(collapsed(&app, view), vec![at(&app, 1)..at(&app, 4)]);
+        let map = super::super::editing::projection(&app, view, rect);
+        // 12 lines and the empty one after the last break; lines 2 and 3 are hidden.
+        assert_eq!(map.len(), 13 - 2);
+        assert!(map.hidden(&app.workspace.documents[&id].buffer, at(&app, 2)));
+        // The folded header shows its arrow to open it again.
+        let shown = markers(&app, view, &(0..13));
+        assert!(shown.iter().any(|m| m.line == 1 && m.collapsed));
+        // The selection that was inside the fold is moved onto the header.
+        let end = app.workspace.documents[&id].buffer.line_end(1);
+        let cursor = app.workspace.active_editor().unwrap().cursor();
+        assert!(cursor <= end, "the caret is not left in hidden lines");
+        // A smaller selection from the same line does not show lines again.
+        select(&mut app, &[((1, 0), (2, 1))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        assert_eq!(collapsed(&app, view), vec![at(&app, 1)..at(&app, 4)]);
+        // A selection that ends at the start of a line leaves that line visible, and
+        // every selection of several folds its own lines.
+        select(&mut app, &[((6, 0), (8, 0)), ((9, 0), (11, 0))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        assert_eq!(
+            collapsed(&app, view),
+            vec![
+                at(&app, 1)..at(&app, 4),
+                at(&app, 6)..at(&app, 8),
+                at(&app, 9)..at(&app, 11)
+            ]
+        );
+        let sixth = at(&app, 6);
+        assert!(toggle(&mut app, view, stamp, sixth, rect));
+        assert_eq!(
+            collapsed(&app, view).len(),
+            2,
+            "an arrow opens a manual fold"
+        );
+        apply(&mut app, view, stamp, FoldAction::UnfoldAll);
+        assert!(collapsed(&app, view).is_empty());
+    }
+    #[test]
+    fn vim_zf_folds_the_lines_it_is_given_and_never_more_than_exist() {
+        let text: String = (0..6).map(|n| format!("line {n}\n")).collect();
+        let mut app = AppState::new();
+        let view = app.workspace.test_open_view("plain.txt".into(), text);
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let at = |app: &AppState, line: usize| app.workspace.documents[&id].buffer.line_start(line);
+        apply(
+            &mut app,
+            view,
+            stamp,
+            FoldAction::FoldLines { first: 2, last: 2 },
+        );
+        assert!(
+            collapsed(&app, view).is_empty(),
+            "one line has nothing to hide"
+        );
+        apply(
+            &mut app,
+            view,
+            stamp,
+            FoldAction::FoldLines { first: 1, last: 3 },
+        );
+        assert_eq!(collapsed(&app, view), vec![at(&app, 1)..at(&app, 4)]);
+        apply(
+            &mut app,
+            view,
+            stamp,
+            FoldAction::FoldLines {
+                first: 4,
+                last: 900,
+            },
+        );
+        assert_eq!(
+            collapsed(&app, view).len(),
+            2,
+            "a line past the end is the last line"
+        );
+    }
+    #[test]
+    fn collapsed_folds_survive_a_session_and_are_dropped_for_a_changed_file() {
+        use crate::app::workspace_session::{hydrate_editor_layout_with, saved_app_editor_layout};
+        let text: String = (0..12).map(|n| format!("line {n}\n")).collect();
+        let mut app = AppState::new();
+        let view = app
+            .workspace
+            .test_open_view("plain.txt".into(), text.clone());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let at = |app: &AppState, line: usize| app.workspace.documents[&id].buffer.line_start(line);
+        select(&mut app, &[((1, 2), (3, 3)), ((6, 0), (9, 0))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        let expected = vec![at(&app, 1)..at(&app, 4), at(&app, 6)..at(&app, 9)];
+        assert_eq!(collapsed(&app, view), expected);
+        let layout = saved_app_editor_layout(&app).unwrap();
+        let json = serde_json::to_string(&layout).unwrap();
+        assert_eq!(json.matches("\"head\"").count(), 2);
+        let restore = |contents: String| {
+            let mut restored = AppState::new();
+            hydrate_editor_layout_with(
+                &mut restored,
+                Some(serde_json::from_str(&json).unwrap()),
+                move |_| Ok(contents.clone()),
+            );
+            restored
+        };
+        let mut same = restore(text.clone());
+        let view = same.workspace.active().unwrap();
+        // Saving before the folds are applied keeps them for the next run.
+        assert_eq!(saved_app_editor_layout(&same), Some(layout.clone()));
+        sync(&mut same);
+        assert_eq!(collapsed(&same, view), expected);
+        assert_eq!(saved_app_editor_layout(&same), Some(layout));
+        // The same length of text, but not the same lines.
+        let mut changed = restore(text.replace("line 6", "LINE 6"));
+        let view = changed.workspace.active().unwrap();
+        sync(&mut changed);
+        assert_eq!(collapsed(&changed, view), vec![at(&app, 1)..at(&app, 4)]);
+        let mut shorter = restore("line 0\nline 1\n".into());
+        let view = shorter.workspace.active().unwrap();
+        sync(&mut shorter);
+        assert!(collapsed(&shorter, view).is_empty());
+        assert!(
+            !serde_json::to_string(&saved_app_editor_layout(&shorter).unwrap())
+                .unwrap()
+                .contains("folds")
+        );
+    }
+    #[test]
+    fn a_selection_of_any_size_folds_in_a_document_of_any_size() {
+        const LINES: usize = 400_000;
+        let text: String = (0..LINES).map(|n| format!("row {n}\n")).collect();
+        let mut app = AppState::new();
+        let view = app.workspace.test_open_view("huge.log".into(), text);
+        let id = app.workspace.view_document(view).unwrap();
+        let doc = &app.workspace.documents[&id];
+        assert!(doc.buffer.len() > 1024 * 1024 && doc.buffer.line_count() > 100_000);
+        let stamp = doc.stamp(id);
+        let (from, to) = (doc.buffer.line_start(10), doc.buffer.line_start(LINES - 10));
+        select(&mut app, &[((10, 0), (LINES - 10, 0))]);
+        apply(&mut app, view, stamp, FoldAction::FoldSelection);
+        assert_eq!(collapsed(&app, view), vec![from..to]);
+        let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
+        let map = super::super::editing::projection(&app, view, rect);
+        assert_eq!(map.len(), LINES + 1 - (LINES - 10 - 10 - 1));
+        assert_eq!(map.source_line(10), 10);
+        assert_eq!(map.source_line(11), LINES - 10);
     }
     #[test]
     fn a_document_over_a_megabyte_and_a_hundred_thousand_lines_folds_like_a_small_one() {

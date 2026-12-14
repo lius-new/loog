@@ -92,7 +92,7 @@ Normal and Visual mode keys follow Vim. This is what Loog implements.
 | Registers | `"a`–`"z` (and `"A`–`"Z` to append), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` and `"*` (system clipboard), `".` `":` `"/` to read |
 | Marks and jumps | `m{a-z}`, `'` and `` ` ``, `<C-o>`, `<C-i>`, `''` |
 | Macros | `q{register}`, `@{register}`, `@@`, and `.` repeat |
-| Other | `zz zt zb`, folds `zc zo zM zR`, `gv`, `gd gD gy gi gr K` (language services), `<C-d> <C-u> <C-f> <C-b>` |
+| Other | `zz zt zb`, folds `zc zo zM zR zf{motion}` (and `zf` on a visual selection), `gv`, `gd gD gy gi gr K` (language services), `<C-d> <C-u> <C-f> <C-b>` |
 
 Operators and text objects combine as in Vim: `ci"`, `dap`, `yit`, `>i{`,
 `gUis`, `d2aw`.

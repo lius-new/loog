@@ -195,6 +195,7 @@ actions! {
     Unfold => "editor::Unfold", "Unfold code at the caret";
     FoldAll => "editor::FoldAll", "Fold all code regions";
     UnfoldAll => "editor::UnfoldAll", "Unfold all code regions";
+    FoldSelection => "editor::FoldSelection", "Fold the selected lines";
     SelectNextOccurrence => "editor::SelectNextOccurrence", "Select the next occurrence";
     AddCursorAbove => "editor::AddCursorAbove", "Add a cursor on the row above";
     AddCursorBelow => "editor::AddCursorBelow", "Add a cursor on the row below";
