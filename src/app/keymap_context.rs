@@ -45,7 +45,17 @@ pub fn facts(app: &AppState) -> ContextFacts {
                 || app.search.ui.replace.focused
                 || app.search.ui.results_focused),
         search_results: app.search.ui.results_focused,
+        // The find boxes over the editor and a terminal take Escape themselves, so the
+        // workspace's Escape binding must not see it first.
         other_input: app.explorer.ui.create_input.focused
+            || (app.editor.find.open
+                && (app.editor.find.query.focused || app.editor.find.replace.focused))
+            || app
+                .terminal
+                .ui
+                .terminal_search
+                .as_ref()
+                .is_some_and(|bar| bar.input.focused)
             || (app.keymap_ui.search.focused && app.main_surface() == MainSurface::Keymap)
             || (app.extensions_ui.search.focused && app.main_surface() == MainSurface::Extensions),
         terminal: app.terminal.ui.terminal_focused,
