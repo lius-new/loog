@@ -54,8 +54,8 @@ pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
         move || crate::app::update::activate(&updater),
     )
 }
-pub fn render(pane: PaneId, rect: UiRect, state: AppContext) -> Element {
-    settings::render(rect, binding(&state, pane))
+pub fn render(pane: PaneId, rect: UiRect, state: AppContext, id: lgui::core::UiId) -> Element {
+    settings::render(rect, binding(&state, pane), id)
 }
 pub fn run(state: &AppContext, command: Command) {
     let pane = state.get().workspace.active_pane();
@@ -286,7 +286,12 @@ mod tests {
                 let state = AppContext::detached(cx.state_with(AppState::new));
                 *output.lock().unwrap() = Some(state.clone());
                 let pane = state.get().workspace.active_pane();
-                render(pane, cx.viewport(), state)
+                render(
+                    pane,
+                    cx.viewport(),
+                    state,
+                    lgui::core::UiId::new("settings-test"),
+                )
             });
             let context = ApplicationContext::empty(Default::default());
             let mut session = UiSession::new();
@@ -787,5 +792,104 @@ mod snapshot_tests {
         assert_eq!(saved.preferences.values().editor_font, FontSettings::EDITOR);
         assert_eq!(app.preferences.values().terminal_profiles[0].name, "after");
         assert_eq!(app.preferences.values().editor_font.family, "Consolas");
+    }
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    use lgui::{
+        application::{AppView, ApplicationContext},
+        core::{
+            EventPolicy, InputEvent, KeyModifiers, KeyState, KeyboardEvent, LogicalKey, Point,
+            PointerButton, PointerData, UiElement, UiEventKind, UiId, UiScale,
+        },
+        prelude::VisualStyle,
+        session::UiSession,
+    };
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    /// A page that opens in the pane an editor had the keyboard in keeps the keyboard.
+    #[test]
+    fn the_settings_page_opened_over_a_focused_surface_receives_keys_at_once() {
+        let exposed = Arc::new(Mutex::new(None::<AppContext>));
+        let output = exposed.clone();
+        let keys = Arc::new(AtomicUsize::new(0));
+        let counted = keys.clone();
+        let view: AppView = Arc::new(move |cx| {
+            let state = AppContext::detached(cx.state_with(AppState::new));
+            *output.lock().unwrap() = Some(state.clone());
+            let rect = cx.viewport();
+            let pane = state.get().workspace.active_pane();
+            // The focused pane's surface, as the shell names it.
+            let id = UiId::new("main-surface");
+            let surface =
+                if state.get().pane_surface(pane) == crate::app::state::MainSurface::Settings {
+                    render(pane, rect, state.clone(), id)
+                } else {
+                    // Stands in for the editor.
+                    lgui::prelude::Element::new(move |cx| {
+                        UiElement::panel(
+                            id.clone(),
+                            rect,
+                            VisualStyle::filled(lgui::core::Color(0x101010)),
+                        )
+                        .children(cx.children)
+                    })
+                    .event_policy(EventPolicy::INTERACTIVE)
+                    // A press only lands on an element that handles presses, as the editor does.
+                    .on_pointer_down_with_button(|_, _, _| {})
+                };
+            let counted = counted.clone();
+            lgui::prelude::panel(rect, VisualStyle::default())
+                .child(surface)
+                .on_event_capture(UiEventKind::KeyDown, move |_, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                })
+        });
+        let context = ApplicationContext::empty(Default::default());
+        let mut session = UiSession::new();
+        let viewport = UiRect::new(0.0, 0.0, 800.0, 600.0);
+        session.render_view(&view, viewport, UiScale::ONE);
+        let state = exposed.lock().unwrap().clone().unwrap();
+        let send = |session: &mut UiSession, event: InputEvent| {
+            session.dispatch_input(event, &context, &lgui::window::WindowId::new("keys"));
+            session.render_view(&view, viewport, UiScale::ONE);
+        };
+        let pointer = PointerData::mouse(Point::new(300.0, 300.0));
+        for event in [
+            InputEvent::PointerDown {
+                pointer,
+                button: PointerButton::Left,
+            },
+            InputEvent::PointerUp {
+                pointer,
+                button: PointerButton::Left,
+            },
+        ] {
+            send(&mut session, event);
+        }
+        let key = || {
+            InputEvent::Keyboard(KeyboardEvent {
+                key: LogicalKey::Character("a".into()),
+                state: KeyState::Down,
+                modifiers: KeyModifiers::default(),
+                ..KeyboardEvent::default()
+            })
+        };
+        // The stand-in has the keyboard, so the test can tell a lost one from a missing one.
+        send(&mut session, key());
+        assert_eq!(keys.load(Ordering::SeqCst), 1);
+        state.update(|app| app.apply(Action::OpenSettings));
+        session.render_view(&view, viewport, UiScale::ONE);
+        send(&mut session, key());
+        assert_eq!(
+            keys.load(Ordering::SeqCst),
+            2,
+            "a key typed right after the page opened must reach it"
+        );
     }
 }

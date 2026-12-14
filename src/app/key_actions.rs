@@ -774,7 +774,15 @@ fn perform_ui(env: &KeyEnv, action: Action) -> bool {
                     env.application.clipboard(),
                 );
             } else {
+                // A page that opens takes the keyboard, wherever it was.
+                let page = matches!(
+                    action,
+                    Action::OpenSettings | Action::OpenKeymap | Action::OpenExtensions
+                );
                 env.state.update(move |app| app.apply(action));
+                if page {
+                    env.editor_focus.focus();
+                }
             }
             true
         }

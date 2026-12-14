@@ -151,9 +151,12 @@ fn content_height(rows: usize, extra: f32) -> f32 {
     PAGE_PAD_TOP + HEADER_H + TOOLBAR_H + TOOLBAR_GAP + (rows + 2) as f32 * ROW_H + extra
 }
 
+/// `surface_id` is the surface id of the pane: the focused pane's carries the keyboard, so a
+/// page opened where an editor had it keeps it instead of leaving the keys with nothing.
 pub fn render(
     rect: UiRect,
     state: Binding,
+    surface_id: UiId,
     search_id: UiId,
     search_focus: UiFocusHandle,
 ) -> Element {
@@ -187,23 +190,26 @@ pub fn render(
 
     let wheel_state = state.clone();
     let hover_state = state.clone();
-    let mut page = panel(rect, VisualStyle::filled(theme::c().bg))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_wheel(move |cx, delta| {
-            let step = match delta.unit {
-                WheelUnit::Lines => delta.y * SCROLL_STEP * 3.0,
-                WheelUnit::Pixels => delta.y,
-            };
-            wheel_state.run(Command::Scroll {
-                delta: step,
-                max: max_scroll,
-            });
-            cx.stop_propagation();
-        })
-        // Rows stop the moves over them, so this one means the pointer left the rows.
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            set_hover(&hover_state, None);
+    let mut page = Element::new(move |cx| {
+        UiElement::panel(surface_id.clone(), rect, VisualStyle::filled(theme::c().bg))
+            .children(cx.children)
+    })
+    .event_policy(EventPolicy::INTERACTIVE)
+    .on_wheel(move |cx, delta| {
+        let step = match delta.unit {
+            WheelUnit::Lines => delta.y * SCROLL_STEP * 3.0,
+            WheelUnit::Pixels => delta.y,
+        };
+        wheel_state.run(Command::Scroll {
+            delta: step,
+            max: max_scroll,
         });
+        cx.stop_propagation();
+    })
+    // Rows stop the moves over them, so this one means the pointer left the rows.
+    .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+        set_hover(&hover_state, None);
+    });
 
     let mut content = group(rect);
     let title_w = measure(tr("Keymap"), 18.0, 700);

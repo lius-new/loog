@@ -3,7 +3,7 @@
 //! Controls dispatch semantic commands; app-level effects persist the
 //! values, so there is no separate apply/save step.
 
-use lgui::core::{CursorIcon, EventPolicy, UiEventContext, WheelUnit, clip};
+use lgui::core::{CursorIcon, EventPolicy, UiElement, UiEventContext, UiId, WheelUnit, clip};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
 use crate::features::localization::tr;
@@ -321,7 +321,9 @@ fn content_height(app: &Frame) -> f32 {
         + 2.0 * ROW_H
 }
 
-pub fn render(rect: UiRect, state: Binding) -> Element {
+/// `id` is the surface id of the pane: the focused pane's carries the keyboard, so a page
+/// opened where an editor had it keeps it instead of leaving the keys with nothing.
+pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
     let app = state.frame();
     let max_scroll = (content_height(&app) - rect.height()).max(0.0);
     let scroll_y = app.scroll.1.clamp(0.0, max_scroll);
@@ -332,19 +334,21 @@ pub fn render(rect: UiRect, state: Binding) -> Element {
     let mut top = rect.top + PAGE_PAD_TOP - scroll_y;
 
     let wheel_state = state.clone();
-    let mut page = panel(rect, VisualStyle::filled(theme::c().bg))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_wheel(move |cx, delta| {
-            let step = match delta.unit {
-                WheelUnit::Lines => delta.y * SCROLL_STEP * 3.0,
-                WheelUnit::Pixels => delta.y,
-            };
-            wheel_state.run(Command::Scroll {
-                delta: step,
-                max: max_scroll,
-            });
-            cx.stop_propagation();
+    let mut page = Element::new(move |cx| {
+        UiElement::panel(id.clone(), rect, VisualStyle::filled(theme::c().bg)).children(cx.children)
+    })
+    .event_policy(EventPolicy::INTERACTIVE)
+    .on_wheel(move |cx, delta| {
+        let step = match delta.unit {
+            WheelUnit::Lines => delta.y * SCROLL_STEP * 3.0,
+            WheelUnit::Pixels => delta.y,
+        };
+        wheel_state.run(Command::Scroll {
+            delta: step,
+            max: max_scroll,
         });
+        cx.stop_propagation();
+    });
 
     let mut content = group(rect);
     let title_w = measure(tr("Settings"), 18.0, 700);

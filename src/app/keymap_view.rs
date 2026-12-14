@@ -163,10 +163,11 @@ pub fn render(
     pane: PaneId,
     rect: UiRect,
     state: AppContext,
+    surface_id: UiId,
     id: UiId,
     focus: UiFocusHandle,
 ) -> Element {
-    crate::ui::keymap_page::render(rect, binding(&state, pane), id, focus)
+    crate::ui::keymap_page::render(rect, binding(&state, pane), surface_id, id, focus)
 }
 #[cfg(test)]
 mod tests {

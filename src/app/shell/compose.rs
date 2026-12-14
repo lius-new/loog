@@ -991,11 +991,14 @@ pub(super) fn pane_surface(
     let extensions_search_id = focus.extensions_search_id.clone();
     let extensions_search_focus = focus.extensions_search_focus.clone();
     match s.pane_surface(pane) {
-        MainSurface::Settings => crate::app::settings::render(pane, body, state.clone()),
+        MainSurface::Settings => {
+            crate::app::settings::render(pane, body, state.clone(), surface_id)
+        }
         MainSurface::Keymap => crate::app::keymap_view::render(
             pane,
             body,
             state.clone(),
+            surface_id,
             keymap_search_id.clone(),
             keymap_search_focus.clone(),
         ),
