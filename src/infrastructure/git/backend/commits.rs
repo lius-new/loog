@@ -317,7 +317,7 @@ impl CliGitBackend {
             .stdout_text()?;
         let path = PathBuf::from(output.trim());
         let path = if path.is_relative() {
-            repository.join(path)
+            without_verbatim_prefix(repository).join(path)
         } else {
             path
         };
@@ -379,5 +379,39 @@ impl CliGitBackend {
         };
         details.set_shortstat(&field());
         Ok(details)
+    }
+}
+
+/// Git for Windows rejects `\\?\` verbatim paths in `GIT_INDEX_FILE` ("Unable
+/// to create ... .lock: Invalid argument"), but canonicalized repository roots
+/// carry that prefix. Drop it when the rest is a plain drive path; UNC shares
+/// (`\\?\UNC\...`) stay untouched.
+fn without_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.as_os_str().to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with(r"UNC\") && rest.as_bytes().get(1) == Some(&b':') => {
+            PathBuf::from(rest)
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod verbatim_prefix_tests {
+    use super::without_verbatim_prefix;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn drive_paths_lose_the_verbatim_prefix_and_other_paths_stay() {
+        assert_eq!(
+            without_verbatim_prefix(Path::new(r"\\?\C:\work\repo")),
+            PathBuf::from(r"C:\work\repo")
+        );
+        for unchanged in [r"C:\work\repo", r"\\?\UNC\server\share\repo", "/home/me/repo"] {
+            assert_eq!(
+                without_verbatim_prefix(Path::new(unchanged)),
+                PathBuf::from(unchanged)
+            );
+        }
     }
 }

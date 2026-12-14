@@ -862,6 +862,39 @@ fn a_selected_commit_takes_chosen_files_and_blocks_and_leaves_other_staging() {
 }
 
 #[test]
+fn a_commit_works_through_a_canonicalized_repository_root() {
+    // Canonicalizing gives `\\?\C:\...` on Windows, which is what the app opens.
+    let Some((root, backend)) = repository() else {
+        return;
+    };
+    let root = std::fs::canonicalize(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "a\n").unwrap();
+    std::fs::write(root.join("b.txt"), "b\n").unwrap();
+    backend
+        .stage(&root, &["a.txt".into(), "b.txt".into()])
+        .unwrap();
+    backend.commit(&root, "initial", false, false).unwrap();
+    std::fs::write(root.join("a.txt"), "a changed\n").unwrap();
+    std::fs::write(root.join("c.txt"), "new\n").unwrap();
+    backend
+        .commit_selection(&root, &["c.txt".into()], &[], "selected", false, false)
+        .unwrap();
+    let shown = backend
+        .runner()
+        .run(
+            GitCommand::new()
+                .cwd(&root)
+                .args(["show", "--name-only", "--format=%s", "HEAD"])
+                .read_only(),
+        )
+        .unwrap()
+        .stdout_text()
+        .unwrap();
+    let lines: Vec<_> = shown.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(lines, ["selected", "c.txt"]);
+}
+
+#[test]
 fn commit_changes_list_every_file_of_the_commit() {
     use crate::features::git::diff_document::DiffDocument;
     use crate::infrastructure::git::GitService;
