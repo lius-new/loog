@@ -27,6 +27,8 @@ pub(crate) fn menu(
         ("Paste", Choice::Command(Command::Paste)),
         ("Select All", Choice::Command(Command::SelectAll)),
         ("Fold Selection", Choice::FoldSelection),
+        ("Format Document", Choice::Format { selection: false }),
+        ("Format Selection", Choice::Format { selection: true }),
     ]
     .into_iter()
     .map(|(label, choice)| Item {
@@ -35,6 +37,8 @@ pub(crate) fn menu(
         shortcut: match choice {
             Choice::Command(command) => Action::for_editor_command(command),
             Choice::FoldSelection => Some(Action::FoldSelection),
+            Choice::Format { selection: false } => Some(Action::Format),
+            Choice::Format { selection: true } => Some(Action::FormatSelections),
         }
         .and_then(|action| crate::app::key_actions::editor_shortcut_label(&app, action))
         .unwrap_or_default(),
@@ -59,7 +63,10 @@ pub(crate) fn menu(
                             && text.line_of(range.start) < text.line_of(range.end - 1)
                     })
                 }),
-                Choice::Command(_) => true,
+                Choice::Format { selection: true } => {
+                    buffer.selections().iter().any(|s| s.range().is_some())
+                }
+                Choice::Format { selection: false } | Choice::Command(_) => true,
             }),
     })
     .collect();
@@ -87,6 +94,9 @@ pub(crate) fn menu(
                         super::folding::FoldAction::FoldSelection,
                         editor_rect,
                     ),
+                    Choice::Format { selection } => {
+                        super::language_ui::refactor::format(&state, editor_rect, selection)
+                    }
                 }
                 state.update(|app| app.editor.menu = None);
             }

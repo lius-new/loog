@@ -86,8 +86,10 @@ widths, dirty-state checks, syntax colors and text layouts are cached.
   double-click to select a word, and triple-click or click a line number to select
   a line. Dragging line numbers selects whole lines. Holding a drag beyond the
   viewport scrolls continuously.
-- Right-click for Undo, Redo, Cut, Copy, Paste and Select All. Clipboard failures
-  leave the source text intact.
+- Right-click for Undo, Redo, Cut, Copy, Paste, Select All, Fold Selection,
+  Format Document and Format Selection. Clipboard failures leave the source text
+  intact. Formatting asks the file's language server, like editor::Format and
+  editor::FormatSelections; Format Selection needs a selection.
 - Mouse wheel scrolls vertically; Shift-wheel scrolls horizontally.
 - Chinese IME preedit text is displayed at the caret, with the native candidate
   window anchored there. Only committed input changes the document.

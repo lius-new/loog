@@ -12,6 +12,10 @@ use std::sync::Arc;
 pub(crate) enum Choice {
     Command(Command),
     FoldSelection,
+    /// Ask the language server to format the file, or only the selection.
+    Format {
+        selection: bool,
+    },
 }
 pub(crate) struct Item {
     pub label: &'static str,
