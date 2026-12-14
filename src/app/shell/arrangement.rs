@@ -52,6 +52,8 @@ pub(super) struct Focuses {
     pub(super) git_confirm_focus: UiFocusHandle,
     pub(super) close_dialog_id: UiId,
     pub(super) close_dialog_focus: UiFocusHandle,
+    pub(super) overwrite_dialog_id: UiId,
+    pub(super) overwrite_dialog_focus: UiFocusHandle,
     pub(super) trust_dialog_id: UiId,
     pub(super) trust_dialog_focus: UiFocusHandle,
     pub(super) link_dialog_id: UiId,
@@ -213,6 +215,8 @@ impl Focuses {
         let git_tag_input_focus = cx.focus_handle(UiId::new(git_confirm::TAG_INPUT_ID));
         let close_dialog_id = cx.use_stable_id();
         let close_dialog_focus = cx.focus_handle(close_dialog_id.clone());
+        let overwrite_dialog_id = cx.use_stable_id();
+        let overwrite_dialog_focus = cx.focus_handle(overwrite_dialog_id.clone());
         let trust_dialog_id = cx.use_stable_id();
         let trust_dialog_focus = cx.focus_handle(trust_dialog_id.clone());
         let link_dialog_id = cx.use_stable_id();
@@ -257,6 +261,8 @@ impl Focuses {
             git_confirm_focus,
             close_dialog_id,
             close_dialog_focus,
+            overwrite_dialog_id,
+            overwrite_dialog_focus,
             trust_dialog_id,
             trust_dialog_focus,
             link_dialog_id,

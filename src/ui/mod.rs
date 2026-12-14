@@ -46,6 +46,7 @@ pub(crate) mod test_support;
 pub(crate) mod text_rendering;
 pub mod titlebar;
 pub mod toast;
+pub mod overwrite_prompt;
 pub mod trust_prompt;
 pub mod welcome;
 pub(crate) mod wheel_zoom;

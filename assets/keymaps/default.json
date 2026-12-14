@@ -9,7 +9,8 @@
 //                          (Input CommitMessage: the Source Control message)
 //     Menu                 an editor, Explorer, tab or Source Control menu
 //                          is open (deepest)
-//   Dialog TrustPrompt | Dialog CloseConfirmation | Dialog CloneRepository
+//   Dialog TrustPrompt | Dialog CloseConfirmation | Dialog OverwriteConfirmation
+//     | Dialog CloneRepository
 //     | Dialog StashSwitch
 //     | Dialog GitConfirm | Dialog BranchPicker | Dialog CommandPalette
 //     | Dialog HighlightMenu LanguageServicesMenu
@@ -339,6 +340,14 @@
       "enter": "dialog::Confirm",
       "escape": "dialog::Cancel",
       "secondary-d": "dialog::Secondary"
+    }
+  },
+  {
+    // Enter saves over the changes made on disk; Escape leaves the file alone.
+    "context": "OverwriteConfirmation",
+    "bindings": {
+      "enter": "dialog::Confirm",
+      "escape": "dialog::Cancel"
     }
   },
   {

@@ -327,10 +327,6 @@ fn file_status(
             .workspace
             .view_document(id)
             .is_some_and(|id| app.workspace.is_missing_on_disk(id)),
-        conflict: app
-            .workspace
-            .view_document(id)
-            .is_some_and(|id| app.workspace.has_disk_conflict(id)),
         read_only: app
             .workspace
             .view_meta(id)

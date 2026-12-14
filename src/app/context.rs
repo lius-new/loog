@@ -80,6 +80,7 @@ impl AppContext {
         super::file_preview::cleanup(self, app);
         self.invalidate_cancelled(before, app);
         super::perf::stage("trust", || self.sync_trust(app));
+        super::overwrite_prompt::sync(app);
         self.sync_document_services(app);
         super::perf::stage("language-ui.observe", || {
             super::language_ui::observe(self, app)

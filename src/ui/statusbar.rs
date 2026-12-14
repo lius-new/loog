@@ -504,11 +504,6 @@ fn status_items(s: &StatusFrame) -> Items {
                 tr("Deleted on Disk — Save Recreates").into(),
                 theme::mono_bold(theme::c().error, theme::SMALL),
             ));
-        } else if file.conflict {
-            items.push((
-                tr("Changed on Disk").into(),
-                theme::mono_bold(theme::c().warning, theme::SMALL),
-            ));
         }
         if let Some((line, col)) = file.cursor {
             cursor = Some(items.len());

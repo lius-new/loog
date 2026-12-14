@@ -13,6 +13,8 @@ pub struct ContextFacts {
     /// The language services panel is open.
     pub language_services_menu: bool,
     pub close: bool,
+    /// Saving would overwrite changes made to the file on disk, and asks first.
+    pub overwrite: bool,
     pub clone: bool,
     pub stash: bool,
     pub confirm: bool,
@@ -47,6 +49,7 @@ pub const TRUST_PROMPT: &str = "TrustPrompt";
 pub const HIGHLIGHT_MENU: &str = "HighlightMenu";
 pub const LANGUAGE_SERVICES_MENU: &str = "LanguageServicesMenu";
 pub const CLOSE_CONFIRMATION: &str = "CloseConfirmation";
+pub const OVERWRITE_CONFIRMATION: &str = "OverwriteConfirmation";
 pub const CLONE_REPOSITORY: &str = "CloneRepository";
 pub const BRANCH_PICKER: &str = "BranchPicker";
 pub const COMMAND_PALETTE: &str = "CommandPalette";
@@ -172,6 +175,11 @@ fn dialog_stack(app: &ContextFacts) -> Option<Vec<KeyContext>> {
     if app.close {
         let mut dialog = KeyContext::new(DIALOG);
         dialog.add(CLOSE_CONFIRMATION);
+        return Some(vec![dialog]);
+    }
+    if app.overwrite {
+        let mut dialog = KeyContext::new(DIALOG);
+        dialog.add(OVERWRITE_CONFIRMATION);
         return Some(vec![dialog]);
     }
     if app.clone {

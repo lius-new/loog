@@ -725,6 +725,7 @@ pub(super) fn external_drop(
                 let mut opened = false;
                 state.try_update(|app| {
                     if app.editor.close_request.is_some()
+                        || app.editor.overwrite.is_some()
                         || app.git.ui.confirm.is_some()
                         || app.git.ui.clone_visible
                         || app.git.ui.stash_switch.is_some()
@@ -1071,6 +1072,7 @@ pub(super) fn dialog_focuses(
     let editor_focus = focus.editor_focus.clone();
     let explorer_create_input_focus = focus.explorer_create_input_focus.clone();
     let close_dialog_focus = focus.close_dialog_focus.clone();
+    let overwrite_dialog_focus = focus.overwrite_dialog_focus.clone();
     let trust_dialog_focus = focus.trust_dialog_focus.clone();
     let link_dialog_focus = focus.link_dialog_focus.clone();
     let editing_explorer_entry = arr.r.editing_explorer_entry;
@@ -1081,6 +1083,14 @@ pub(super) fn dialog_focuses(
     cx.use_effect(showing_close_request, move || {
         if showing_close_request {
             mounted_close_focus.focus();
+        }
+    });
+    // So does the question whether a save may overwrite changes made on disk.
+    let asking_to_overwrite = crate::app::overwrite_prompt::question(s);
+    let mounted_overwrite_focus = overwrite_dialog_focus.clone();
+    cx.use_effect(asking_to_overwrite, move || {
+        if asking_to_overwrite.is_some() {
+            mounted_overwrite_focus.focus();
         }
     });
     // The trust question takes keyboard focus the same way, again for each folder

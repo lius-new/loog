@@ -141,6 +141,7 @@ pub(crate) mod close_dialog;
 pub(crate) mod highlight_menu;
 pub(crate) mod language_services_menu;
 pub(crate) mod resource_terminal;
+pub(crate) mod overwrite_prompt;
 pub(crate) mod trust_prompt;
 
 pub(crate) mod pane_chrome;

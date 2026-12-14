@@ -302,6 +302,7 @@ pub(super) fn track_presses(
                     || app.git.ui.menu.is_some()
                     || app.git.ui.confirm.is_some()
                     || app.editor.close_request.is_some()
+                    || app.editor.overwrite.is_some()
                     || app.git.ui.clone_visible;
                 !overlay && app.workspace.activate_pane(pane)
             });

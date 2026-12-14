@@ -640,11 +640,12 @@ fn perform_extensions(env: &KeyEnv, action: Action) -> bool {
 
 /// Answers whichever dialog is open; false when none is.
 fn perform_dialog(env: &KeyEnv, action: Action) -> bool {
-    let (trust_prompt, close_request, clone_dialog, stash_switch, git_confirm) =
+    let (trust_prompt, close_request, overwrite, clone_dialog, stash_switch, git_confirm) =
         read(&env.state, |app| {
             (
                 super::trust_prompt::question(app).is_some(),
                 app.editor.close_request.is_some(),
+                super::overwrite_prompt::question(app).is_some(),
                 app.git.ui.clone_visible,
                 app.git.ui.stash_switch.is_some(),
                 app.git.ui.confirm.is_some(),
@@ -652,6 +653,8 @@ fn perform_dialog(env: &KeyEnv, action: Action) -> bool {
         });
     if trust_prompt {
         crate::app::trust_prompt::perform(&env.state, &env.editor_focus, action)
+    } else if overwrite {
+        crate::app::overwrite_prompt::perform(&env.state, &env.editor_focus, action)
     } else if close_request {
         close_confirmation::perform(
             &env.state,

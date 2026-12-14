@@ -46,6 +46,8 @@ pub struct EditorState {
     pub tabs: crate::ui::chrome::tab_state::UiState,
     /// Pending close operation waiting for the user to resolve dirty files.
     pub close_request: Option<CloseRequest>,
+    /// A save waiting for the user to say whether it may overwrite changes made on disk.
+    pub(crate) overwrite: Option<crate::app::overwrite_prompt::Request>,
     /// Side-by-side diff divider: the pane being dragged and the split.
     pub diff_split: DiffSplit,
     /// The 1-based line under the pointer in a pane's gutter, which

@@ -46,12 +46,13 @@ pub fn save_active_document_without_participants(state: &AppContext) -> bool {
     let Some(id) = state.get().workspace.active_document() else {
         return false;
     };
-    crate::app::saving::document_without_participants(state, id, |_, _| {})
+    crate::app::overwrite_prompt::save(state, id, false)
 }
 
-/// Returns whether the request was queued; completion is reported on the UI thread.
+/// Returns whether the request was queued, or is waiting for the user to allow
+/// overwriting changes made on disk; completion is reported on the UI thread.
 pub fn save_document(state: &AppContext, id: FileId) -> bool {
-    crate::app::saving::document(state, id, |_, _| {})
+    crate::app::overwrite_prompt::save(state, id, true)
 }
 
 pub fn request_close_tab(state: &AppContext, pane: PaneId, id: ViewId) {

@@ -338,7 +338,8 @@ pub(super) fn tooltips(mut root: Element, core: &Core, arr: &Arrangement, s: &Ap
         && s.git.ui.menu.is_none()
         && s.git.ui.confirm.is_none()
         && !show_clone_dialog
-        && s.editor.close_request.is_none();
+        && s.editor.close_request.is_none()
+        && s.editor.overwrite.is_none();
     root = root.child(crate::app::tabs::render_tooltip(
         vp,
         &strips,
@@ -717,6 +718,7 @@ pub(super) fn dialogs(
     let explorer_create_input_id = focus.explorer_create_input_id.clone();
     let explorer_create_input_focus = focus.explorer_create_input_focus.clone();
     let close_dialog_id = focus.close_dialog_id.clone();
+    let overwrite_dialog_id = focus.overwrite_dialog_id.clone();
     let trust_dialog_id = focus.trust_dialog_id.clone();
     let show_clone_dialog = arr.r.show_clone_dialog;
     let explorer_services = arr.m.explorer_services.clone();
@@ -735,6 +737,14 @@ pub(super) fn dialogs(
             close_dialog_id,
             editor_focus.clone(),
             application_context.windows(),
+        ));
+    }
+    if crate::app::overwrite_prompt::question(s).is_some() {
+        root = root.child(crate::app::overwrite_prompt::render(
+            vp,
+            state.clone(),
+            overwrite_dialog_id,
+            editor_focus.clone(),
         ));
     }
     if crate::ui::explorer::confirm::visible(&s.explorer) {

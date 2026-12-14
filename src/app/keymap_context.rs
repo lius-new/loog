@@ -31,6 +31,7 @@ pub fn facts(app: &AppState) -> ContextFacts {
         highlight_menu: app.highlight_menu.visible,
         language_services_menu: app.language_services_menu.visible,
         close: app.editor.close_request.is_some(),
+        overwrite: super::overwrite_prompt::question(app).is_some(),
         clone: app.git.ui.clone_visible,
         stash: app.git.ui.stash_switch.is_some(),
         confirm: app.git.ui.confirm.is_some(),
