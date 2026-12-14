@@ -128,7 +128,6 @@
       "shift-tab": "editor::Backtab",
       "secondary-d": "editor::SelectNextOccurrence",
       "secondary-f": "editor::Find",
-      "secondary-h": "editor::Replace",
       "f3": "editor::FindNext",
       "shift-f3": "editor::FindPrevious",
       "ctrl-alt-up": "editor::AddCursorAbove",
