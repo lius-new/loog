@@ -19,7 +19,28 @@ pub struct DisplayMap {
     wrapped: bool,
     folded: bool,
     visible_folds: Vec<(usize, usize)>,
+    /// Without wrapping, folds are the only thing that moves a row away from its
+    /// source line, so they are kept as a short sorted list instead of one entry
+    /// per row. That makes the map independent of the size of the document.
+    skips: Vec<Skip>,
 }
+/// One collapsed fold of an unwrapped map.
+#[derive(Clone, Copy, Debug)]
+struct Skip {
+    /// The line that stays visible and carries the fold.
+    line: usize,
+    /// How many lines below it are hidden.
+    hidden: usize,
+    /// How many lines are hidden by the folds before this one.
+    before: usize,
+}
+impl Skip {
+    fn row(&self) -> usize {
+        self.line - self.before
+    }
+}
+/// Wrapping needs one entry per displayed row, so it is only done for documents
+/// up to this size; folds have no such bound.
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ROWS: usize = 100_000;
 impl DisplayMap {
@@ -145,14 +166,11 @@ impl DisplayMap {
             wrapped: false,
             folded: false,
             visible_folds: Vec::new(),
+            skips: Vec::new(),
         };
-        if columns.is_none() && folds.is_empty()
-            || buffer.len() > MAX_BYTES
-            || buffer.line_count() > MAX_ROWS
-        {
+        if columns.is_none() && folds.is_empty() {
             return linear();
         }
-        let columns = columns.map(|c| c.max(4));
         let mut folds = folds
             .iter()
             .filter(|r| r.start < r.end && r.end <= buffer.len())
@@ -168,6 +186,17 @@ impl DisplayMap {
                 .and_modify(|end| *end = (*end).max(last))
                 .or_insert(last);
         }
+        let wrap = columns
+            .filter(|_| buffer.len() <= MAX_BYTES && buffer.line_count() <= MAX_ROWS)
+            .map(|c| c.max(4));
+        let Some(columns) = wrap else {
+            // Too large to wrap, or not wrapping: only the folds change the rows.
+            return if folds.is_empty() {
+                linear()
+            } else {
+                Self::sparse(buffer, &hidden)
+            };
+        };
         let mut rows = Vec::new();
         let mut visible_folds = Vec::new();
         let mut line = 0;
@@ -176,17 +205,13 @@ impl DisplayMap {
             let mut at = range.start;
             let mut column = 0;
             loop {
-                let end = if let Some(columns) = columns {
-                    let candidate = buffer
-                        .offset_at_display_column(line, column + columns)
-                        .min(range.end);
-                    if candidate <= at && at < range.end {
-                        buffer.next_grapheme(at).min(range.end)
-                    } else {
-                        candidate
-                    }
+                let candidate = buffer
+                    .offset_at_display_column(line, column + columns)
+                    .min(range.end);
+                let end = if candidate <= at && at < range.end {
+                    buffer.next_grapheme(at).min(range.end)
                 } else {
-                    range.end
+                    candidate
                 };
                 rows.push(DisplayRow {
                     line,
@@ -195,10 +220,11 @@ impl DisplayMap {
                     continuation: at != range.start,
                 });
                 if rows.len() > MAX_ROWS {
-                    if columns.is_some() && !folds.is_empty() {
-                        return Self::new(buffer, None, &folds);
-                    }
-                    return linear();
+                    return if folds.is_empty() {
+                        linear()
+                    } else {
+                        Self::sparse(buffer, &hidden)
+                    };
                 }
                 if end >= range.end {
                     break;
@@ -215,9 +241,55 @@ impl DisplayMap {
         Self {
             count: rows.len(),
             rows: Some(rows),
-            wrapped: columns.is_some(),
+            wrapped: true,
             folded: !folds.is_empty(),
             visible_folds,
+            skips: Vec::new(),
+        }
+    }
+    /// An unwrapped map of `hidden` folds (first line to last line), however large
+    /// the document. A fold that starts inside another one is not shown.
+    fn sparse(buffer: &TextBuffer, hidden: &std::collections::BTreeMap<usize, usize>) -> Self {
+        let mut skips: Vec<Skip> = Vec::new();
+        let mut total = 0;
+        let mut covered = None;
+        for (&first, &last) in hidden {
+            if last <= first || covered.is_some_and(|end| first <= end) {
+                continue;
+            }
+            skips.push(Skip {
+                line: first,
+                hidden: last - first,
+                before: total,
+            });
+            total += last - first;
+            covered = Some(last);
+        }
+        Self {
+            rows: None,
+            count: buffer.line_count().saturating_sub(total).max(1),
+            wrapped: false,
+            folded: !hidden.is_empty(),
+            visible_folds: skips.iter().map(|s| (s.line, s.hidden)).collect(),
+            skips,
+        }
+    }
+    /// The source line a displayed row of an unwrapped map shows.
+    fn line_of_row(&self, row: usize) -> usize {
+        let before = self.skips.partition_point(|s| s.row() < row);
+        let hidden = before
+            .checked_sub(1)
+            .map_or(0, |i| self.skips[i].before + self.skips[i].hidden);
+        row + hidden
+    }
+    /// The displayed row of a source line of an unwrapped map; a hidden line
+    /// belongs to the row of the line that carries its fold.
+    fn row_of_line(&self, line: usize) -> usize {
+        let before = self.skips.partition_point(|s| s.line < line);
+        match before.checked_sub(1).map(|i| self.skips[i]) {
+            Some(skip) if line <= skip.line + skip.hidden => skip.row(),
+            Some(skip) => line - skip.before - skip.hidden,
+            None => line,
         }
     }
     pub fn caret_row(&self, buffer: &TextBuffer, offset: usize, affinity: Assoc) -> usize {
@@ -241,7 +313,9 @@ impl DisplayMap {
     }
     pub fn source_line(&self, row: usize) -> usize {
         let row = row.min(self.count.saturating_sub(1));
-        self.rows.as_ref().map_or(row, |rows| rows[row].line)
+        self.rows
+            .as_ref()
+            .map_or_else(|| self.line_of_row(row), |rows| rows[row].line)
     }
     pub fn len(&self) -> usize {
         self.count
@@ -264,11 +338,14 @@ impl DisplayMap {
         self.rows
             .as_ref()
             .map(|rows| rows[row].clone())
-            .unwrap_or_else(|| DisplayRow {
-                line: row,
-                range: buffer.line_range(row),
-                column: 0,
-                continuation: false,
+            .unwrap_or_else(|| {
+                let line = self.line_of_row(row);
+                DisplayRow {
+                    line,
+                    range: buffer.line_range(line),
+                    column: 0,
+                    continuation: false,
+                }
             })
     }
     pub fn row_of(&self, buffer: &TextBuffer, offset: usize) -> usize {
@@ -278,7 +355,7 @@ impl DisplayMap {
                 rows.partition_point(|r| r.range.start <= offset)
                     .saturating_sub(1)
             })
-            .unwrap_or_else(|| buffer.line_of(offset))
+            .unwrap_or_else(|| self.row_of_line(buffer.line_of(offset)))
     }
     pub fn hidden(&self, buffer: &TextBuffer, offset: usize) -> bool {
         self.row(buffer, self.row_of(buffer, offset)).line != buffer.line_of(offset)
@@ -343,5 +420,80 @@ mod tests {
         let map = DisplayMap::new(&text, Some(4), &[]);
         assert_eq!(map.len(), 1);
         assert!(!map.wrapped());
+    }
+    fn lines(count: usize) -> TextBuffer {
+        TextBuffer::new(
+            (0..count)
+                .map(|n| format!("line {n}\n"))
+                .collect::<String>(),
+        )
+    }
+    fn line_range(text: &TextBuffer, first: usize, last: usize) -> Range<usize> {
+        text.line_start(first)..text.line_start(last + 1)
+    }
+    #[test]
+    fn unwrapped_folds_map_rows_like_the_wrapped_map_does() {
+        let text = lines(40);
+        // Nested, repeated, overlapping and single-line folds, in any order.
+        let folds = [
+            line_range(&text, 30, 38),
+            line_range(&text, 2, 9),
+            line_range(&text, 4, 6),
+            line_range(&text, 2, 5),
+            line_range(&text, 8, 12),
+            line_range(&text, 20, 20),
+            line_range(&text, 14, 16),
+            line_range(&text, 17, 19),
+        ];
+        // Lines are short, so a wide wrap column shows the same rows.
+        let dense = DisplayMap::new(&text, Some(1000), &folds);
+        let sparse = DisplayMap::new(&text, None, &folds);
+        assert!(dense.wrapped() && !sparse.wrapped());
+        assert_eq!(sparse.len(), dense.len());
+        assert_eq!(sparse.folded(), dense.folded());
+        assert_eq!(sparse.visible_folds(), dense.visible_folds());
+        for row in 0..dense.len() {
+            assert_eq!(sparse.source_line(row), dense.source_line(row), "row {row}");
+            assert_eq!(sparse.row(&text, row), dense.row(&text, row), "row {row}");
+        }
+        for at in 0..=text.len() {
+            assert_eq!(sparse.row_of(&text, at), dense.row_of(&text, at), "{at}");
+            assert_eq!(sparse.hidden(&text, at), dense.hidden(&text, at), "{at}");
+        }
+    }
+    #[test]
+    fn folds_work_in_documents_far_beyond_the_wrap_limits() {
+        let count = MAX_ROWS * 3;
+        let text = lines(count);
+        assert!(text.line_count() > MAX_ROWS);
+        let first_fold = line_range(&text, 10, 19);
+        let last_fold = line_range(&text, count - 100, count - 1);
+        let folds = [last_fold, first_fold];
+        // Wrapping is not available here, but the folds still are.
+        for columns in [None, Some(80)] {
+            let map = DisplayMap::new(&text, columns, &folds);
+            assert!(map.folded() && !map.wrapped());
+            // The text ends with a newline, so there is one more, empty, line.
+            assert_eq!(map.len(), text.line_count() - 9 - 99);
+            assert_eq!(map.visible_folds(), &[(10, 9), (count - 100, 99)]);
+            assert_eq!(map.source_line(10), 10);
+            assert_eq!(map.source_line(11), 20);
+            assert_eq!(map.source_line(map.len() - 2), count - 100);
+            assert_eq!(map.source_line(map.len() - 1), count);
+            assert_eq!(map.row_of(&text, text.line_start(25)), 16);
+            assert_eq!(
+                map.row_of(&text, text.line_start(count - 50)),
+                map.len() - 2
+            );
+            assert!(map.hidden(&text, text.line_start(15)));
+            assert!(!map.hidden(&text, text.line_start(20)));
+            assert_eq!(map.row(&text, 11).range, text.line_range(20));
+            assert_eq!(map.adjacent_line(&text, text.line_start(10), true, 1), 20);
+            assert_eq!(map.adjacent_line(&text, text.line_start(20), false, 1), 10);
+        }
+        assert_eq!(
+            DisplayMap::new(&text, Some(80), &[]).len(),
+            text.line_count()
+        );
     }
 }

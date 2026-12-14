@@ -218,9 +218,14 @@ expand it. Search and jumps expand hidden targets. Vertical navigation skips
 hidden lines; entering one through a logical motion expands it. Folding uses
 the same display map as soft wrap, including hit testing and scrolling.
 
-Folding uses the same 1 MiB/100,000-row large-file fallback as wrapping. Ranges
-are bounded and crossing server ranges are rejected. Fold state is temporary
-for the open views and does not change the file or create text undo entries.
+Folding has no document size limit. Without wrapping the display map keeps only
+the collapsed folds, so its cost does not grow with the document; only the
+fold arrows on screen are looked up. Wrapping needs one entry per row, so a
+document over the wrap limits above is folded without wrapping. Ranges come
+from the syntax tree, which the highlighter builds for documents up to its own
+size limit, or from the language server; crossing server ranges are rejected.
+Fold state is temporary for the open views and does not change the file or
+create text undo entries.
 
 ## Multiple cursors
 

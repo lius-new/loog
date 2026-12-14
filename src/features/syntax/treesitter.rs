@@ -122,10 +122,7 @@ impl TreeIndex {
             return None;
         }
         let doc = self.docs.get_mut(&id)?;
-        if doc.source.version != source.version
-            || doc.source.identity() != source.identity()
-            || source.text.len() > 1024 * 1024
-        {
+        if doc.source.version != source.version || doc.source.identity() != source.identity() {
             return None;
         }
         if let Some(ranges) = &doc.folds {
@@ -137,7 +134,9 @@ impl TreeIndex {
         loop {
             let node = cursor.node();
             visited += 1;
-            if visited > 250_000 || visited.is_multiple_of(256) && cancel.load(Ordering::Relaxed) {
+            // The walk is as large as the tree, which already has a size bound; a newer
+            // edit cancels it instead.
+            if visited.is_multiple_of(256) && cancel.load(Ordering::Relaxed) {
                 return None;
             }
             let kind = node.kind();
@@ -166,9 +165,6 @@ impl TreeIndex {
                 && node.end_position().row > node.start_position().row
             {
                 ranges.push(node.start_byte()..node.end_byte());
-                if ranges.len() > 8192 {
-                    return None;
-                }
             }
             if cursor.goto_first_child() {
                 continue;

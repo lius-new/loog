@@ -58,15 +58,9 @@ pub struct State {
     pending: HashMap<FileId, Pending>,
     seen: HashMap<FileId, (DocumentStamp, Providers)>,
 }
-fn supported(buffer: &TextBuffer) -> bool {
-    buffer.len() <= 1024 * 1024 && buffer.line_count() <= 100_000
-}
 fn normalize(buffer: &TextBuffer, ranges: &[Range<usize>]) -> Arc<[Range<usize>]> {
-    if !supported(buffer) {
-        return Arc::from([]);
-    }
     let mut headers = BTreeMap::new();
-    for range in ranges.iter().take(8192) {
+    for range in ranges {
         if range.start >= range.end || range.end > buffer.len() {
             continue;
         }
@@ -166,7 +160,6 @@ fn move_retained(kept: &mut Available, doc: &Document, stamp: DocumentStamp) -> 
     }
     if stamp.incarnation != kept.stamp.incarnation
         || stamp.language_generation != kept.stamp.language_generation
-        || !supported(&doc.buffer)
     {
         return false;
     }
@@ -200,7 +193,6 @@ fn move_folded(folded: &mut Collapsed, doc: &Document, stamp: DocumentStamp) -> 
     }
     if stamp.incarnation != folded.stamp.incarnation
         || stamp.language_generation != folded.stamp.language_generation
-        || !supported(&doc.buffer)
     {
         return false;
     }
@@ -264,9 +256,17 @@ pub fn markers(
     };
     let doc = &app.workspace.documents[&id];
     let stamp = doc.stamp(id);
-    if !supported(&doc.buffer) {
+    // Only the headers on screen are needed, and a document can have very many.
+    let lines = doc.buffer.line_count();
+    if visible.start >= lines || visible.is_empty() {
         return Arc::from([]);
     }
+    let first = doc.buffer.line_start(visible.start);
+    let end = if visible.end < lines {
+        doc.buffer.line_start(visible.end)
+    } else {
+        usize::MAX
+    };
     let mut headers = BTreeMap::new();
     let folding = &app.editor.editing.folding;
     if let Some(a) = folding
@@ -275,7 +275,9 @@ pub fn markers(
         .filter(|a| a.stamp == stamp)
         .or_else(|| folding.retained.get(&id).filter(|a| a.stamp == stamp))
     {
-        for range in a.ranges.iter() {
+        // Sorted by start, so the ones on screen are one slice.
+        let from = a.ranges.partition_point(|r| r.start < first);
+        for range in a.ranges[from..].iter().take_while(|r| r.start < end) {
             headers.insert(range.start, (range.end, false));
         }
     }
@@ -287,8 +289,8 @@ pub fn markers(
         .get(&view)
         .filter(|f| f.stamp == stamp)
     {
-        for (&start, &end) in &f.ranges {
-            headers.insert(start, (end, true));
+        for (&start, &stop) in f.ranges.range(first..end) {
+            headers.insert(start, (stop, true));
         }
     }
     headers
@@ -396,9 +398,6 @@ fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAct
     else {
         return;
     };
-    if !supported(&doc.buffer) {
-        return;
-    }
     let ranges = app
         .editor
         .editing
@@ -609,9 +608,6 @@ pub fn observe(ctx: &AppContext, app: &mut AppState) {
     let Some(t) = super::language_ui::target(app, app.workspace.active_pane()) else {
         return;
     };
-    if !supported(&app.workspace.documents[&t.document].buffer) {
-        return;
-    }
     if app
         .editor
         .editing
@@ -661,10 +657,6 @@ pub fn command(ctx: &AppContext, action: FoldAction, rect: lgui::prelude::UiRect
         let Some(t) = super::language_ui::target(app, app.workspace.active_pane()) else {
             return;
         };
-        if !supported(&app.workspace.documents[&t.document].buffer) {
-            app.show_toast("Folding is unavailable in this large-file view");
-            return;
-        }
         if matches!(action, FoldAction::Unfold | FoldAction::UnfoldAll)
             || app
                 .editor
@@ -811,6 +803,54 @@ mod tests {
         publish_syntax(&mut app, stamp, Some(Arc::from([retained])));
         sync(&mut app);
         assert!(app.editor.editing.folding.retained.is_empty());
+    }
+    #[test]
+    fn a_document_over_a_megabyte_and_a_hundred_thousand_lines_folds_like_a_small_one() {
+        // Blocks of three lines: more than 8192 of them, past both former size limits.
+        const BLOCKS: usize = 40_000;
+        let text: String = (0..BLOCKS)
+            .map(|n| format!("fn f{n}() {{\n    body();\n}}\n"))
+            .collect();
+        assert!(text.len() > 1024 * 1024);
+        let mut app = AppState::new();
+        let view = app.workspace.test_open_view("big.rs".into(), text);
+        let id = app.workspace.view_document(view).unwrap();
+        let doc = &app.workspace.documents[&id];
+        assert!(doc.buffer.line_count() > 100_000);
+        let stamp = doc.stamp(id);
+        let ranges: Vec<_> = (0..BLOCKS)
+            .map(|n| doc.buffer.line_start(n * 3)..doc.buffer.line_start(n * 3 + 3))
+            .collect();
+        publish_syntax(&mut app, stamp, Some(Arc::from(ranges.as_slice())));
+        assert_eq!(
+            app.editor.editing.folding.available[&id].ranges.len(),
+            BLOCKS
+        );
+        // Only the headers on screen are listed, wherever the screen is.
+        assert_eq!(markers(&app, view, &(0..30)).len(), 10);
+        let far = BLOCKS * 3 - 30..BLOCKS * 3;
+        let shown = markers(&app, view, &far);
+        assert_eq!(shown.len(), 10);
+        assert!(shown.iter().all(|m| far.contains(&m.line) && !m.collapsed));
+        let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
+        let before = super::super::editing::projection(&app, view, rect).len();
+        let near_end = ranges[BLOCKS - 5].start;
+        assert!(toggle(&mut app, view, stamp, near_end, rect));
+        assert!(toggle(&mut app, view, stamp, ranges[3].start, rect));
+        let map = super::super::editing::projection(&app, view, rect);
+        assert!(map.folded());
+        assert_eq!(map.len(), before - 4);
+        let end = ranges[BLOCKS - 5].start;
+        let hidden = app.workspace.documents[&id]
+            .buffer
+            .line_start(BLOCKS * 3 - 13);
+        assert!(map.hidden(&app.workspace.documents[&id].buffer, hidden));
+        assert!(map.hidden(&app.workspace.documents[&id].buffer, end + 14));
+        assert!(
+            markers(&app, view, &(BLOCKS * 3 - 15..BLOCKS * 3))
+                .iter()
+                .any(|m| m.start == near_end && m.collapsed)
+        );
     }
     #[test]
     fn folds_belong_to_views_and_map_only_across_edits_outside_the_region() {
