@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn wide_characters_fill_a_row_by_the_width_they_are_drawn_with() {
-        let text = TextBuffer::new(&"中".repeat(10));
+        let text = TextBuffer::new("中".repeat(10));
         let rows = |map: &DisplayMap| map.len();
         // 10 columns hold five characters at two cells each.
         assert_eq!(rows(&DisplayMap::new(&text, Some(10), &[])), 2);
@@ -448,7 +448,7 @@ mod tests {
         let exact = DisplayMap::new(&mixed, Some(6), &[]);
         let same = DisplayMap::with_wide_cells(&mixed, Some(6), 2.0, &[]);
         assert_eq!(exact.len(), same.len());
-        let ascii = TextBuffer::new(&"a".repeat(25));
+        let ascii = TextBuffer::new("a".repeat(25));
         assert_eq!(
             DisplayMap::with_wide_cells(&ascii, Some(10), 1.5, &[]).len(),
             3
