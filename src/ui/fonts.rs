@@ -125,16 +125,39 @@ pub fn families(family: &str) -> &'static [&'static str] {
 
 /// Average advance of a digit run, or `None` before a text system exists.
 fn measured_advance(families: &'static [&'static str], size: f32, weight: i32) -> Option<f32> {
-    const SAMPLE: &str = "0000000000000000";
+    average_advance("0000000000000000", families, size, weight)
+}
+
+/// How many cells a wide character (CJK, full-width punctuation) is drawn with,
+/// `2.0` when it cannot be measured. Unicode counts two cells, but the face that
+/// supplies the glyph decides: a CJK face is one em wide, which is about 1.7
+/// cells of Cascadia Mono, so the row would otherwise break well before the edge.
+fn measured_wide_cells(
+    char_w: f32,
+    families: &'static [&'static str],
+    size: f32,
+    weight: i32,
+) -> f32 {
+    average_advance("中文字符宽度测试，。", families, size, weight)
+        .map_or(2.0, |wide| (wide / char_w).clamp(1.0, 2.5))
+}
+
+/// The mean advance of one character of `sample`, or `None` before a text system exists.
+fn average_advance(
+    sample: &str,
+    families: &'static [&'static str],
+    size: f32,
+    weight: i32,
+) -> Option<f32> {
     let mut request = TextLayoutRequest::single_line(
-        SAMPLE,
+        sample,
         UiRect::new(0.0, 0.0, 10_000.0, size * 2.0),
         size,
         weight,
     );
     request.font_families = families;
     text_layout::layout(&request)
-        .map(|layout| layout.width / SAMPLE.len() as f32)
+        .map(|layout| layout.width / sample.chars().count() as f32)
         .filter(|width| width.is_finite() && *width > 0.0)
 }
 
@@ -145,6 +168,8 @@ struct Active {
     terminal_metrics: Metrics,
     /// Whether the advances came from the renderer; estimates are retried.
     measured: bool,
+    /// Drawn width of a wide character in editor cells.
+    wide_cells: f32,
 }
 
 thread_local! {
@@ -180,9 +205,20 @@ fn resolve(editor: &FontSettings, terminal: &FontSettings) -> Active {
             editor_metrics.weight,
         )
         .is_some(),
+        wide_cells: measured_wide_cells(
+            editor_metrics.char_w,
+            editor_metrics.families,
+            editor_metrics.size,
+            editor_metrics.weight,
+        ),
         editor_metrics,
         terminal_metrics,
     }
+}
+
+/// Cells a wide character occupies in the editor font as drawn.
+pub fn editor_wide_cells() -> f32 {
+    active(|active| active.wide_cells)
 }
 
 fn active<T>(read: impl FnOnce(&Active) -> T) -> T {

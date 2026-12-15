@@ -9,6 +9,8 @@ struct Cached {
     source: Arc<String>,
     tab: usize,
     columns: Option<usize>,
+    /// Bits of the drawn width of a wide character; a font change moves the rows.
+    wide: u32,
     folds: Vec<Range<usize>>,
     map: Arc<DisplayMap>,
 }
@@ -21,6 +23,8 @@ pub fn cached(
     if columns.is_none() && folds.is_empty() || buffer.len() > 1024 * 1024 {
         return Arc::new(DisplayMap::new(buffer, columns, folds));
     }
+    let wide_cells = fonts::editor_wide_cells();
+    let wide = wide_cells.to_bits();
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         let source = buffer.text_snapshot();
@@ -28,6 +32,7 @@ pub fn cached(
             Arc::ptr_eq(&c.source, &source)
                 && c.tab == buffer.options().tab_width
                 && c.columns == columns
+                && c.wide == wide
                 && c.folds == folds
         }) {
             let entry = cache.remove(index).unwrap();
@@ -35,11 +40,14 @@ pub fn cached(
             cache.push_back(entry);
             return map;
         }
-        let map = Arc::new(DisplayMap::new(buffer, columns, folds));
+        let map = Arc::new(DisplayMap::with_wide_cells(
+            buffer, columns, wide_cells, folds,
+        ));
         cache.push_back(Cached {
             source,
             tab: buffer.options().tab_width,
             columns,
+            wide,
             folds: folds.to_vec(),
             map: map.clone(),
         });

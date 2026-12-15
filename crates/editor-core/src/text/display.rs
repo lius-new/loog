@@ -1,6 +1,7 @@
 //! Source offsets and displayed rows share one mapping for wrap and folds.
 use super::{Assoc, TextBuffer};
 use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayRow {
@@ -43,6 +44,36 @@ impl Skip {
 /// up to this size; folds have no such bound.
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ROWS: usize = 100_000;
+/// Cells Unicode gives a wide character.
+const WIDE_CELLS: f32 = 2.0;
+/// The end of the row that starts at `text.start` in column `column` and holds
+/// `budget` cells, where each wide grapheme costs `wide_cells` cells.
+fn fit_row(
+    buffer: &TextBuffer,
+    text: Range<usize>,
+    column: usize,
+    budget: f32,
+    wide_cells: f32,
+) -> usize {
+    let tab = buffer.options().tab_width;
+    let (mut x, mut used, mut end) = (column, 0.0_f32, text.start);
+    let slice = buffer.slice(text.clone());
+    for (at, grapheme) in slice.grapheme_indices(true) {
+        let width = super::lines::grapheme_width_with_tab_width(grapheme, x, tab);
+        let cost = if width == 2 && grapheme != "\t" {
+            wide_cells
+        } else {
+            width as f32
+        };
+        if used + cost > budget + 1e-3 {
+            break;
+        }
+        used += cost;
+        x += width;
+        end = text.start + at + grapheme.len();
+    }
+    end
+}
 impl DisplayMap {
     /// The single display-row movement rule used by ordinary and Vim input.
     pub fn navigate(
@@ -160,6 +191,19 @@ impl DisplayMap {
         self.source_line(row)
     }
     pub fn new(buffer: &TextBuffer, columns: Option<usize>, folds: &[Range<usize>]) -> Self {
+        Self::with_wide_cells(buffer, columns, WIDE_CELLS, folds)
+    }
+    /// Like [`new`](Self::new), for a font whose wide characters (CJK, full-width
+    /// punctuation, emoji) are drawn `wide_cells` cells wide instead of the 2
+    /// that Unicode assigns. Rows then fill the line as drawn rather than as
+    /// counted; the columns used for movement and tab stops are unchanged.
+    pub fn with_wide_cells(
+        buffer: &TextBuffer,
+        columns: Option<usize>,
+        wide_cells: f32,
+        folds: &[Range<usize>],
+    ) -> Self {
+        let exact = !wide_cells.is_finite() || (wide_cells - WIDE_CELLS).abs() < 1e-3;
         let linear = || Self {
             rows: None,
             count: buffer.line_count(),
@@ -205,9 +249,12 @@ impl DisplayMap {
             let mut at = range.start;
             let mut column = 0;
             loop {
-                let candidate = buffer
-                    .offset_at_display_column(line, column + columns)
-                    .min(range.end);
+                let candidate = if exact {
+                    buffer.offset_at_display_column(line, column + columns)
+                } else {
+                    fit_row(buffer, at..range.end, column, columns as f32, wide_cells)
+                }
+                .min(range.end);
                 let end = if candidate <= at && at < range.end {
                     buffer.next_grapheme(at).min(range.end)
                 } else {
@@ -377,6 +424,36 @@ impl DisplayMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_characters_fill_a_row_by_the_width_they_are_drawn_with() {
+        let text = TextBuffer::new(&"中".repeat(10));
+        let rows = |map: &DisplayMap| map.len();
+        // 10 columns hold five characters at two cells each.
+        assert_eq!(rows(&DisplayMap::new(&text, Some(10), &[])), 2);
+        assert_eq!(
+            rows(&DisplayMap::with_wide_cells(&text, Some(10), 2.0, &[])),
+            2
+        );
+        // Drawn 1.6 cells wide, six characters fit where five were counted.
+        let map = DisplayMap::with_wide_cells(&text, Some(10), 1.6, &[]);
+        assert_eq!(map.row(&text, 0).range, 0..18);
+        assert_eq!(map.len(), 2);
+        // Drawn one cell wide, all ten characters fit one row.
+        let map = DisplayMap::with_wide_cells(&text, Some(10), 1.0, &[]);
+        assert_eq!(map.row(&text, 0).range, 0..30);
+        assert_eq!(map.len(), 1);
+        // Narrow text and tab stops count as before.
+        let mixed = TextBuffer::new("ab\tcd中ef");
+        let exact = DisplayMap::new(&mixed, Some(6), &[]);
+        let same = DisplayMap::with_wide_cells(&mixed, Some(6), 2.0, &[]);
+        assert_eq!(exact.len(), same.len());
+        let ascii = TextBuffer::new(&"a".repeat(25));
+        assert_eq!(
+            DisplayMap::with_wide_cells(&ascii, Some(10), 1.5, &[]).len(),
+            3
+        );
+    }
     #[test]
     fn wraps_use_graphemes_and_original_tab_stops_and_fold_mapping_is_reversible() {
         let text = TextBuffer::new("a😀😀\t中文e\u{301}\r\n{\r\n hidden\r\n}\r\nlast");
