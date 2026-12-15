@@ -5,7 +5,7 @@ use crate::ui::{
     fonts, theme,
 };
 use lgui::{
-    core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext, clip},
+    core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext, UiFocusHandle, clip},
     prelude::{Element, UiRect, VisualStyle, panel, text},
 };
 pub(crate) struct View {
@@ -13,7 +13,14 @@ pub(crate) struct View {
     pub title: String,
     pub lines: Vec<(usize, String, bool)>,
 }
-pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
+/// `editor_focus` gets the keys back when a button is used: the panel closes or
+/// the editor moves on to the target, and either way typing goes to the editor.
+pub(crate) fn render(
+    view: &View,
+    area: UiRect,
+    binding: Binding,
+    editor_focus: UiFocusHandle,
+) -> Element {
     let row = fonts::editor().line_h;
     let height = ((view.lines.len() + 1) as f32 * row + 16.0).min(area.height() * 0.65);
     let r = UiRect::new(
@@ -42,6 +49,7 @@ pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
     ] {
         let button = UiRect::new(left, r.top + 4.0, left + 24.0, r.top + 4.0 + row);
         let send = binding.clone();
+        let focus = editor_focus.clone();
         body = body.child(
             panel(button, VisualStyle::default())
                 .event_policy(policy)
@@ -55,6 +63,7 @@ pub(crate) fn render(view: &View, area: UiRect, binding: Binding) -> Element {
                     let revision = view.revision;
                     move |cx: &mut UiEventContext| {
                         cx.stop_propagation();
+                        focus.focus();
                         send.send(if open {
                             Event::PeekOpen { revision }
                         } else {

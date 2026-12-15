@@ -165,14 +165,19 @@ pub(super) fn snippet_popup(f: &Frame, hover_area: UiRect) -> Option<(UiRect, El
             });
             let send = state.clone();
             // The list never owns the keys: pressing it returns them to the editor,
-            // which is what types into the list's filter.
+            // which is what types into the list's filter, and so does choosing a row,
+            // since the list closes under the click.
             let focus = editor_focus.clone();
             crate::ui::editor::popup::render(
                 view,
                 anchor,
                 hover_area,
                 std::sync::Arc::new(move |event| {
-                    if matches!(event, crate::ui::editor::popup::Event::Focus) {
+                    if matches!(
+                        event,
+                        crate::ui::editor::popup::Event::Focus
+                            | crate::ui::editor::popup::Event::Pick(_)
+                    ) {
                         focus.focus();
                     }
                     send.send(match choice_revision {

@@ -306,6 +306,8 @@ fn diagnostic_card_quick_fix_uses_the_hovered_range_and_keeps_focus_and_cursor()
         "fake error"
     );
     let focus = c.h.session.runtime().interaction_state().focused.clone();
+    assert!(focus.is_some(), "the editor holds focus before the click");
+    assert!(c.h.state.get().editor.focused);
     let bounds = c
         .h
         .session
@@ -329,6 +331,7 @@ fn diagnostic_card_quick_fix_uses_the_hovered_range_and_keeps_focus_and_cursor()
         "the edit maps the existing caret, rather than moving it to the diagnostic"
     );
     assert_eq!(c.h.session.runtime().interaction_state().focused, focus);
+    assert!(c.h.state.get().editor.focused, "the caret stays live");
     c.h.state.update(|app| {
         app.workspace.active_editor_mut().unwrap().undo();
     });
@@ -665,4 +668,40 @@ fn dragging_across_a_diagnostic_message_selects_it_and_leaving_drops_the_selecti
     // Moving off the card ends it, and the selection with it.
     c.h.move_to(790.0, 390.0);
     assert!(c.h.state.get().editor.language.hover.selection.is_none());
+}
+
+#[test]
+fn diagnostic_card_quick_fix_hands_the_keys_back_to_the_editor() {
+    let mut c = Case::new(&["--diagnostics"]);
+    let (x, y) = c.h.point_at(0, 9);
+    click(&mut c.h, x, y);
+    let (x, y) = c.h.point_at(0, 1);
+    c.h.move_to(x, y);
+    c.h.until("diagnostic quick fix button", |h| {
+        h.session.tree().nodes().iter().any(|n| {
+            n.semantics.as_ref().and_then(|s| s.name.as_deref()) == Some("Quick fix: Fix it")
+        })
+    });
+    let focus = c.h.session.runtime().interaction_state().focused.clone();
+    // A view that was swapped under native focus reports the editor as unfocused.
+    c.h.state.update(|app| app.editor.focused = false);
+    let bounds = c
+        .h
+        .session
+        .tree()
+        .nodes()
+        .iter()
+        .find(|n| n.semantics.as_ref().and_then(|s| s.name.as_deref()) == Some("Quick fix: Fix it"))
+        .unwrap()
+        .paint_bounds;
+    click(
+        &mut c.h,
+        (bounds.left + bounds.right) / 2.0,
+        (bounds.top + bounds.bottom) / 2.0,
+    );
+    c.h.until("direct diagnostic fix", |h| {
+        h.document_text().starts_with("// fixed\n")
+    });
+    assert!(c.h.state.get().editor.focused, "the caret is drawn again");
+    assert_eq!(c.h.session.runtime().interaction_state().focused, focus);
 }

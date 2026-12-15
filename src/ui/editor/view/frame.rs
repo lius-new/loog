@@ -174,6 +174,7 @@ pub(super) fn document_layers(mut root: Element, f: &Frame) -> Element {
             peek,
             f.rect,
             f.state.clone(),
+            f.editor_focus.clone(),
         ));
     }
     root
@@ -487,6 +488,8 @@ pub(super) fn lightbulb_button(
     let revision = s.lightbulb?;
     let top = code_top + f.cursor_row as f32 * fonts::editor().line_h - scroll_y;
     let st_actions = state.clone();
+    // The bulb gives way to the list it opens, which types into the editor.
+    let focus = f.editor_focus.clone();
     Some(crate::ui::editor::lightbulb::render(
         UiRect::new(
             gutter_viewport.left,
@@ -495,7 +498,10 @@ pub(super) fn lightbulb_button(
             top + fonts::editor().line_h,
         ),
         fold_column.actions_id(),
-        move || st_actions.send(Event::CodeActions { revision }),
+        move || {
+            focus.focus();
+            st_actions.send(Event::CodeActions { revision })
+        },
     ))
 }
 

@@ -839,6 +839,7 @@ impl<'a> CardPlan<'a> {
             for (index, label) in fixes.labels.iter().enumerate() {
                 let r = UiRect::new(body.left, y, body.right, y + CARD_ROW);
                 let send = binding.clone();
+                let focus = self.editor_focus.clone();
                 let revision = fixes.revision;
                 content = content.child(
                     panel(r, VisualStyle::default())
@@ -854,6 +855,10 @@ impl<'a> CardPlan<'a> {
                         .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                         .on_click(move |cx: &mut lgui::core::UiEventContext| {
                             cx.stop_propagation();
+                            // The card goes with the click; the keys go back to the editor.
+                            if let Some(focus) = &focus {
+                                focus.focus();
+                            }
                             send.send(Event::QuickFix { revision, index });
                         })
                         .child(text(r, label.clone(), theme::sans(theme::c().accent, size))),
@@ -885,6 +890,7 @@ impl<'a> CardPlan<'a> {
         for (index, label) in fixes.labels.iter().enumerate() {
             let r = UiRect::new(rect.left + 7.0, y, rect.right - 7.0, y + FIX_ROW_H);
             let send = binding.clone();
+            let focus = self.editor_focus.clone();
             let revision = fixes.revision;
             card = card.child(
                 panel(r, VisualStyle::default().radius(5.0))
@@ -900,6 +906,10 @@ impl<'a> CardPlan<'a> {
                     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
                     .on_click(move |cx: &mut lgui::core::UiEventContext| {
                         cx.stop_propagation();
+                        // The card goes with the click; the keys go back to the editor.
+                        if let Some(focus) = &focus {
+                            focus.focus();
+                        }
                         send.send(Event::QuickFix { revision, index });
                     })
                     .child(text(

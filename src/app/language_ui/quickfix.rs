@@ -221,6 +221,9 @@ pub fn choose(
             }
             super::hover::clear(app);
             app.editor.editor_diagnostic_hover = None;
+            // The card the click landed on is gone, and what the fix does (an edit, a
+            // new file, a popup of more fixes) is typed into this editor next.
+            app.editor.focused = true;
             pause(app);
         }
     });
