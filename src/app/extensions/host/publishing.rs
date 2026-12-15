@@ -156,6 +156,8 @@ impl ExtensionHost {
             (service.themes(), service.locales(), sources)
         };
         self.publish_themes(themes);
+        // A package may have changed the colors of the theme in use.
+        crate::app::theme_cache::remember(app.preferences.values().theme);
         // The chosen language (`ui_language`) is kept by the localization module, so a
         // package that loads after the setting was read is picked up here.
         crate::features::localization::set_available(locales);

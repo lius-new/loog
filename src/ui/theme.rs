@@ -273,6 +273,7 @@ pub(crate) fn set_package_themes(themes: Vec<(String, String, Palette)>) {
     let ids: Vec<&str> = themes.iter().map(|(id, ..)| id.as_str()).collect();
     let places = ThemeId::set_contributed(&ids);
     let mut slots = CONTRIBUTED.write().unwrap();
+    let previous = slots.clone();
     for slot in slots.iter_mut() {
         *slot = None;
     }
@@ -281,6 +282,14 @@ pub(crate) fn set_package_themes(themes: Vec<(String, String, Palette)>) {
         if slots.len() <= at {
             slots.resize(at + 1, None);
         }
+        // A theme lives as long as the program, so one that has not changed
+        // keeps the copy it has instead of leaking another.
+        if let Some(old) = previous.get(at).copied().flatten()
+            && same_theme(old, &id, &name, &palette)
+        {
+            slots[at] = Some(old);
+            continue;
+        }
         let theme: &'static Theme = Box::leak(Box::new(Theme {
             id: Box::leak(id.into_boxed_str()),
             name: Box::leak(name.into_boxed_str()),
@@ -288,6 +297,59 @@ pub(crate) fn set_package_themes(themes: Vec<(String, String, Palette)>) {
         }));
         slots[at] = Some(theme);
     }
+}
+
+/// Whether `old` draws exactly as the theme `id`, `name`, `palette` would.
+fn same_theme(old: &Theme, id: &str, name: &str, palette: &Palette) -> bool {
+    old.id == id
+        && old.name == name
+        && old.palette.syntax.classes == palette.syntax.classes
+        && std::ptr::eq(old.palette.syntax.modifiers, palette.syntax.modifiers)
+        && super::theme_package::to_source("", &old.palette)
+            == super::theme_package::to_source("", palette)
+}
+
+/// Where the theme remembered from the last run lives until its package has
+/// loaded. Static storage, so it adds nothing to the heap.
+static REMEMBERED: std::sync::OnceLock<Theme> = std::sync::OnceLock::new();
+
+/// Offers a theme package that was in use last time before any package has
+/// loaded, so settings that name it find it and the first frame draws with its
+/// colors. Its syntax styles are the base theme's until the package loads (see
+/// [`super::theme_package::to_source`]). Once the package is published the
+/// real theme takes this place, and is the same theme when nothing changed.
+pub(crate) fn offer_remembered(id: &str, name: &str, palette: Palette) {
+    let places = ThemeId::set_contributed(&[id]);
+    let at = places[0] - THEMES.len();
+    let theme = Theme {
+        id: ThemeId::from_index(places[0]).id(),
+        name: Box::leak(name.to_owned().into_boxed_str()),
+        palette,
+    };
+    let theme: &'static Theme = match REMEMBERED.set(theme) {
+        Ok(()) => REMEMBERED.get().expect("just set"),
+        // Only a second offer in one run, as tests make; the first one stays.
+        Err(theme) => Box::leak(Box::new(theme)),
+    };
+    let mut slots = CONTRIBUTED.write().unwrap();
+    if slots.len() <= at {
+        slots.resize(at + 1, None);
+    }
+    slots[at] = Some(theme);
+}
+
+/// What to remember about `id` for the next start: the theme's id and its
+/// colors, when it is a package theme that can be drawn now.
+pub(crate) fn remembered_text(id: ThemeId) -> Option<String> {
+    if id.index() < THEMES.len() || !id.is_available() {
+        return None;
+    }
+    let theme = id.theme();
+    Some(format!(
+        "{}\n{}",
+        theme.id,
+        super::theme_package::to_source(theme.name, &theme.palette)
+    ))
 }
 
 // Rendering state follows the UI thread, as font metrics do. Background

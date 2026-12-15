@@ -16,6 +16,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     crate::infrastructure::language_packs::initialize();
     crate::infrastructure::diff_spool::install();
     let native_window_options = native_window_options()?;
+    // A package theme in use draws from the first frame on, before packages load.
+    crate::app::theme_cache::restore();
     let settings = crate::infrastructure::settings_filesystem::load();
     let window_options = window_geometry::restore_options(
         WindowOptions::new("loog")

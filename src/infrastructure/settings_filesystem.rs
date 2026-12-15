@@ -34,6 +34,38 @@ pub fn load() -> Settings {
     }
 }
 
+/// Where the last chosen package theme's colors are kept, beside `settings.json`.
+const THEME_MEMORY_FILE: &str = "theme-memory.txt";
+
+/// The most a remembered theme can take; the file is a few hundred bytes.
+const THEME_MEMORY_LIMIT: u64 = 16 * 1024;
+
+/// The remembered theme text, if there is one.
+pub fn read_theme_memory() -> Option<String> {
+    use std::io::Read;
+    let file = fs::File::open(config_path(THEME_MEMORY_FILE)?).ok()?;
+    let mut text = String::new();
+    file.take(THEME_MEMORY_LIMIT)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+
+pub fn write_theme_memory(text: &str) -> io::Result<()> {
+    let path = config_path(THEME_MEMORY_FILE)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no configuration directory"))?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, text)
+}
+
+pub fn forget_theme_memory() {
+    if let Some(path) = config_path(THEME_MEMORY_FILE) {
+        let _ = fs::remove_file(path);
+    }
+}
+
 /// Write the members of `settings` that differ from what the file holds.
 /// A file that does not parse is left alone so a half-finished hand edit
 /// is never overwritten.

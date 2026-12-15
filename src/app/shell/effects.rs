@@ -665,6 +665,11 @@ pub(super) fn drawer_effects(
         scale_windows.set_scale_preference(window_geometry::scale_preference(settings.ui_scale));
         || {}
     });
+    let chosen_theme = settings.theme;
+    cx.use_effect(chosen_theme, move || {
+        crate::app::theme_cache::remember(chosen_theme);
+        || {}
+    });
     let persistence_state = state.clone();
     cx.use_effect(settings.clone(), move || {
         if let Err(error) = settings_persistence::save(&settings) {

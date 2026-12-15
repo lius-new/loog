@@ -34,17 +34,19 @@ pub(crate) static REGISTRY_TURN: Mutex<()> = Mutex::new(());
 pub struct ThemeId(usize); // index: built-in themes, then contributed ones; 0 is the default
 
 impl ThemeId {
-    /// The themes that can be chosen now.
+    /// The themes that can be chosen now: the built-in ones, then the contributed
+    /// ones by id, whatever order they became known in.
     pub fn all() -> impl Iterator<Item = Self> {
         let contributed = CONTRIBUTED.read().unwrap();
         let mut ids: Vec<Self> = (0..IDS.len()).map(Self).collect();
-        ids.extend(
-            contributed
-                .iter()
-                .enumerate()
-                .filter(|(_, theme)| theme.available)
-                .map(|(at, _)| Self(IDS.len() + at)),
-        );
+        let mut offered: Vec<(&str, usize)> = contributed
+            .iter()
+            .enumerate()
+            .filter(|(_, theme)| theme.available)
+            .map(|(at, theme)| (theme.id, IDS.len() + at))
+            .collect();
+        offered.sort_unstable_by_key(|(id, _)| *id);
+        ids.extend(offered.into_iter().map(|(_, index)| Self(index)));
         ids.into_iter()
     }
 

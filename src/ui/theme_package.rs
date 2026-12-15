@@ -80,6 +80,87 @@ fn slot<'a>(palette: &'a mut Palette, name: &str) -> Option<&'a mut Color> {
     })
 }
 
+/// Every name `slot` knows, in the order a theme file lists them.
+const COLOR_NAMES: &[&str] = &[
+    "bg",
+    "sidebar",
+    "surface",
+    "border",
+    "active_line",
+    "active_tab",
+    "selection",
+    "accent",
+    "accent_hover",
+    "on_accent",
+    "scrollbar",
+    "text_bright",
+    "text",
+    "text_soft",
+    "text_muted",
+    "text_dim",
+    "text_faint",
+    "text_ghost",
+    "error",
+    "error_text",
+    "warning",
+    "diff.add_bg",
+    "diff.add_fg",
+    "diff.add_mark",
+    "diff.del_bg",
+    "diff.del_fg",
+    "diff.del_mark",
+    "diff.mod_mark",
+    "conflict.incoming_bg",
+    "conflict.marker_bg",
+    "git.added",
+    "git.added_text",
+    "git.modified",
+    "git.deleted",
+    "git.staged",
+    "git.ignored",
+    "badge.csharp",
+    "badge.rust",
+    "badge.typescript",
+    "badge.javascript",
+    "badge.diff",
+];
+
+fn hex(color: u32) -> Value {
+    Value::String(format!("#{:06x}", color & 0xff_ffff))
+}
+
+/// A theme file that [`parse`] reads back to the same colors. The syntax table is
+/// left out: it is the largest part of a theme, and nothing is highlighted before
+/// the package itself has loaded, so the base theme's table serves until then.
+/// The text is the same for the same palette, so two of them can be compared.
+pub fn to_source(name: &str, palette: &Palette) -> String {
+    let mut copy = *palette;
+    let mut colors = Map::new();
+    for name in COLOR_NAMES {
+        if let Some(color) = slot(&mut copy, name) {
+            colors.insert((*name).to_owned(), hex(color.0));
+        }
+    }
+    let backgrounds: Map<String, Value> = palette
+        .ansi_backgrounds
+        .iter()
+        .enumerate()
+        .filter_map(|(at, color)| Some((at.to_string(), hex((*color)?))))
+        .collect();
+    let mut root = Map::new();
+    if !name.trim().is_empty() {
+        root.insert("name".to_owned(), Value::String(name.to_owned()));
+    }
+    root.insert("colors".to_owned(), Value::Object(colors));
+    root.insert(
+        "ansi".to_owned(),
+        Value::Array(palette.ansi.iter().map(|color| hex(*color)).collect()),
+    );
+    root.insert("ansi_backgrounds".to_owned(), Value::Object(backgrounds));
+    root.insert("shadow_alpha".to_owned(), palette.shadow_alpha.into());
+    Value::Object(root).to_string()
+}
+
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
     value
         .as_object()

@@ -4,6 +4,7 @@ pub(crate) mod bench;
 mod bootstrap;
 pub(crate) mod deeplink;
 pub(crate) mod display_language;
+pub(crate) mod theme_cache;
 pub(crate) mod editor;
 #[cfg(test)]
 mod editor_baseline_tests;
