@@ -4,7 +4,6 @@ pub(crate) mod bench;
 mod bootstrap;
 pub(crate) mod deeplink;
 pub(crate) mod display_language;
-pub(crate) mod theme_cache;
 pub(crate) mod editor;
 #[cfg(test)]
 mod editor_baseline_tests;
@@ -62,6 +61,7 @@ pub(crate) mod syntax;
 pub(crate) mod syntax_window;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod theme_cache;
 pub(crate) mod ui_timer;
 pub(crate) mod vimrc;
 
