@@ -3,8 +3,8 @@ use crate::ui::theme;
 mod motion;
 use lgui::core::{
     AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, IconStyle, LogicalKey,
-    NamedKey, Observable, Point, PointerButton, SemanticRole, Semantics, ShadowStyle, Signal,
-    UiElement, UiEventKind, UiEventPayload, UiId,
+    NamedKey, Observable, PhysicalRect, Point, PointerButton, SemanticRole, Semantics, ShadowStyle,
+    Signal, UiElement, UiEventKind, UiEventPayload, UiId, UiScale,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, component, group, text};
 use std::sync::Arc;
@@ -318,9 +318,10 @@ fn cell(rect: UiRect, region: Region, area: UiRect, dragging: bool, binding: Bin
             c.border
         };
         let scale = cx.context.scale();
-        let bounds = scale.logical_rect(scale.physical_rect(rect));
-        let width = scale.logical_value(scale.physical_length(1.0));
+        let pixels = scale.physical_rect(rect);
         if shown {
+            let bounds = scale.logical_rect(pixels);
+            let width = scale.logical_value(scale.physical_length(1.0));
             let radius = 2.0;
             let mut outline = UiElement::panel(
                 UiId::owned(format!("layout-visibility-outline-{region_id}")),
@@ -341,7 +342,7 @@ fn cell(rect: UiRect, region: Region, area: UiRect, dragging: bool, binding: Bin
                 .children(cx.children)
         } else {
             let node = UiElement::panel(cell_id, rect, VisualStyle::filled(c.bg));
-            dashed_border(node, bounds, region_id, border, width).children(cx.children)
+            dashed_border(node, pixels, region_id, border, scale).children(cx.children)
         }
     })
     .key(format!("layout-visibility-cell-{}", region.id))
@@ -447,39 +448,44 @@ fn eye_button(
 }
 
 fn dashed_border(
-    mut node: UiElement,
-    rect: UiRect,
+    node: UiElement,
+    rect: PhysicalRect,
     id: u64,
     color: Color,
-    width: f32,
+    scale: UiScale,
 ) -> UiElement {
-    let width = width.min(rect.width()).min(rect.height());
-    let mut index = 0;
-    for y in [rect.top, rect.bottom - width] {
-        let mut x = rect.left;
-        while x < rect.right {
-            node = node.child(UiElement::panel(
-                UiId::owned(format!("layout-visibility-dash-{id}-{index}")),
-                UiRect::new(x, y, (x + 3.0).min(rect.right), y + width),
-                VisualStyle::filled(color),
-            ));
-            x += 6.0;
-            index += 1;
-        }
+    let shortest = rect.width().min(rect.height());
+    if shortest <= 0 {
+        return node;
     }
-    for x in [rect.left, rect.right - width] {
-        let mut y = rect.top;
-        while y < rect.bottom {
-            node = node.child(UiElement::panel(
-                UiId::owned(format!("layout-visibility-dash-{id}-{index}")),
-                UiRect::new(x, y, x + width, (y + 3.0).min(rect.bottom)),
-                VisualStyle::filled(color),
-            ));
-            y += 6.0;
-            index += 1;
-        }
+    let paint = |(index, bounds)| {
+        UiElement::panel(
+            UiId::owned(format!("layout-visibility-dash-{id}-{index}")),
+            scale.logical_rect(bounds),
+            VisualStyle::filled(color),
+        )
+    };
+    if shortest < 3 {
+        return node.child(paint((0, rect)));
     }
-    node
+    let width = scale.physical_length(1.0).min((shortest - 1) / 2);
+    let dash = scale.physical_length(3.0).min(shortest - 2 * width);
+    let period = scale.physical_length(6.0).max(dash + 1);
+    let starts = |start, end| {
+        // Fit only whole dashes between the corners and split the leftover pixels across both ends.
+        let length = end - start;
+        let count = (length - 2 * width + period - dash) / period;
+        let occupied = (count - 1) * period + dash;
+        let first = start + (length - occupied) / 2;
+        (0..count).map(move |index| first + index * period)
+    };
+    let horizontal = starts(rect.left, rect.right).flat_map(|x| {
+        [rect.top, rect.bottom - width].map(|y| PhysicalRect::new(x, y, x + dash, y + width))
+    });
+    let vertical = starts(rect.top, rect.bottom).flat_map(|y| {
+        [rect.left, rect.right - width].map(|x| PhysicalRect::new(x, y, x + width, y + dash))
+    });
+    node.children(horizontal.chain(vertical).enumerate().map(paint))
 }
 
 #[cfg(test)]
@@ -487,7 +493,7 @@ mod tests {
     use super::*;
     use crate::ui::test_support::TestSurface;
     use lgui::application::AppView;
-    use lgui::core::{InputEvent, PhysicalRect, PointerData, UiScale};
+    use lgui::core::{InputEvent, PointerData};
     use lgui::renderer::{FrameInfo, FrameReason};
     use lgui::session::UiSession;
 
@@ -501,12 +507,10 @@ mod tests {
         };
         let border = bgra(theme::c().border);
         let fill = bgra(theme::c().bg);
-        for (factor, width) in [(1.0, 1), (1.25, 1), (1.5, 2), (2.0, 2)] {
+        for (factor, width) in [(0.8, 1), (1.0, 1), (1.25, 1), (1.5, 2), (2.0, 2)] {
             let scale = UiScale::new(factor);
             let size = scale.physical_value(viewport.width());
             let bounds = scale.physical_rect(rect);
-            let horizontal = bounds.left + scale.physical_value(8.0);
-            let vertical = bounds.top + scale.physical_value(8.0);
             for shown in [true, false] {
                 let view: AppView = Arc::new(move |_| {
                     let region = Region {
@@ -532,6 +536,31 @@ mod tests {
                 surface
                     .draw(&session.tree().scene().project_to_physical(scale), &frame)
                     .unwrap();
+                let pixel = |x, y| {
+                    let index = ((y * size + x) * 4) as usize;
+                    &surface.pixels()[index..index + 4]
+                };
+                let (along_x, along_y) = if shown {
+                    (scale.physical_value(8.0), scale.physical_value(8.0))
+                } else {
+                    let row = |y| {
+                        check_dashes(bounds.width(), width, scale, |x| {
+                            pixel(bounds.left + x, y) == border
+                        })
+                    };
+                    let column = |x| {
+                        check_dashes(bounds.height(), width, scale, |y| {
+                            pixel(x, bounds.top + y) == border
+                        })
+                    };
+                    let top = row(bounds.top);
+                    let left = column(bounds.left);
+                    assert_eq!(top, row(bounds.bottom - 1));
+                    assert_eq!(left, column(bounds.right - 1));
+                    (top, left)
+                };
+                let horizontal = bounds.left + along_x;
+                let vertical = bounds.top + along_y;
                 for offset in -1..=width {
                     let expected = match offset {
                         -1 => [0; 4],
@@ -544,8 +573,7 @@ mod tests {
                         ("left", bounds.left + offset, vertical),
                         ("right", bounds.right - 1 - offset, vertical),
                     ] {
-                        let pixel = ((y * size + x) * 4) as usize;
-                        let actual = &surface.pixels()[pixel..pixel + 4];
+                        let actual = pixel(x, y);
                         // Skia can round a color channel by one when painting the rounded fill.
                         assert!(
                             actual[3] == expected[3]
@@ -559,6 +587,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn check_dashes(span: i32, width: i32, scale: UiScale, is_dash: impl Fn(i32) -> bool) -> i32 {
+        let painted: Vec<_> = (0..span).filter(|&pixel| is_dash(pixel)).collect();
+        let first = *painted.first().expect("the edge has no dashes");
+        let trailing = span - 1 - painted.last().unwrap();
+        assert!(first >= width && trailing >= width);
+        assert!(first.abs_diff(trailing) <= 1);
+
+        let mut start = first;
+        for run in painted.chunk_by(|a, b| *a + 1 == *b) {
+            assert_eq!(run[0], start, "uneven dash spacing at {:?}", scale.factor());
+            assert_eq!(
+                run.len(),
+                scale.physical_length(3.0) as usize,
+                "uneven dash length at {:?}",
+                scale.factor()
+            );
+            start += scale.physical_length(6.0);
+        }
+        first
     }
 
     fn bounds(session: &UiSession, id: u64) -> UiRect {

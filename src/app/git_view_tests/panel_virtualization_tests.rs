@@ -407,6 +407,8 @@ fn save_drawer_preview(
 mod commit_form;
 #[path = "panel_virtualization_tests/drawer_labels.rs"]
 mod drawer_labels;
+#[path = "panel_virtualization_tests/navigator_repaint.rs"]
+mod navigator_repaint;
 #[path = "panel_virtualization_tests/panel_tabs.rs"]
 mod panel_tabs;
 #[path = "panel_virtualization_tests/tags.rs"]

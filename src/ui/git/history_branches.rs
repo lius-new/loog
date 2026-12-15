@@ -549,6 +549,20 @@ pub(crate) fn render(
         (list, body, scroll),
         &build,
     );
+    // A new list damages its full bounds in window space, including rows that disappear.
+    // Keep the rail mounted so the focused tab survives the switch.
+    let reference_list = lgui::prelude::group(list)
+        .key(format!("git-history-reference-list-{view:?}"))
+        .child(scroll_region(
+            body,
+            content,
+            content_bottom,
+            scroll,
+            max_scroll,
+            state.clone(),
+            ScrollRegion::Navigator,
+        ))
+        .children(title);
     panel(rect, VisualStyle::default())
         .key("git-history-branches")
         .child(rail(
@@ -561,16 +575,7 @@ pub(crate) fn render(
             ],
             (state, hover),
         ))
-        .child(scroll_region(
-            body,
-            content,
-            content_bottom,
-            scroll,
-            max_scroll,
-            state.clone(),
-            ScrollRegion::Navigator,
-        ))
-        .children(title)
+        .child(reference_list)
 }
 
 /// What colors a row: whether it is selected and which control is under the pointer.
