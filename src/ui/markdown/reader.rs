@@ -324,10 +324,12 @@ fn paint_decorations(
             Decoration::Rule { y, left, right } => {
                 let top = rect.top + y - frame.viewport.top;
                 if top >= rect.top && top <= rect.bottom {
-                    content = content.child(panel(
-                        UiRect::new(rect.left + left, top, rect.left + right, top + 1.0),
-                        VisualStyle::filled(theme::c().border),
-                    ));
+                    content = content.child(crate::ui::components::divider::top(UiRect::new(
+                        rect.left + left,
+                        top,
+                        rect.left + right,
+                        top + 1.0,
+                    )));
                 }
             }
             Decoration::Quote { rect: bounds } => {
@@ -555,31 +557,14 @@ fn paint_table_cell(
                 .child(panel(bounds, VisualStyle::filled(theme::c().active_line)))
                 // Cells draw their right and bottom edges; the table's
                 // top edge belongs to the header row.
-                .child(panel(
-                    UiRect::new(bounds.left, bounds.top, bounds.right, bounds.top + 1.0),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                .child(crate::ui::components::divider::top(bounds));
         }
         if *first_column {
-            content = content.child(panel(
-                UiRect::new(bounds.left, bounds.top, bounds.left + 1.0, bounds.bottom),
-                VisualStyle::filled(theme::c().border),
-            ));
+            content = content.child(crate::ui::components::divider::left(bounds));
         }
         content = content
-            .child(panel(
-                UiRect::new(bounds.right - 1.0, bounds.top, bounds.right, bounds.bottom),
-                VisualStyle::filled(theme::c().border),
-            ))
-            .child(panel(
-                UiRect::new(
-                    bounds.left,
-                    bounds.bottom - 1.0,
-                    bounds.right,
-                    bounds.bottom,
-                ),
-                VisualStyle::filled(theme::c().border),
-            ));
+            .child(crate::ui::components::divider::right(bounds))
+            .child(crate::ui::components::divider::bottom(bounds));
     }
     content
 }

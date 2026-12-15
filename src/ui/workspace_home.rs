@@ -99,10 +99,12 @@ pub fn render(rect: UiRect, state: HomeBinding, surface_id: UiId) -> Element {
     ));
 
     let divider_top = page_top + 91.0;
-    home = home.child(panel(
-        UiRect::new(page_left, divider_top, page_right, divider_top + 1.0),
-        VisualStyle::filled(theme::c().border),
-    ));
+    home = home.child(crate::ui::components::divider::top(UiRect::new(
+        page_left,
+        divider_top,
+        page_right,
+        divider_top + 1.0,
+    )));
 
     let section_top = page_top + ACTIONS_TOP;
     home = home.child(text(

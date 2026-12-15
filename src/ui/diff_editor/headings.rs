@@ -187,15 +187,7 @@ pub(super) fn file_heading(
         .on_click(move || {
             toggle_state.run(Command::Toggle(pane, toggle_request.clone()));
         })
-        .child(panel(
-            UiRect::new(
-                header.left,
-                header.bottom - 1.0,
-                header.right,
-                header.bottom,
-            ),
-            VisualStyle::filled(theme::c().border),
-        ))
+        .child(crate::ui::components::divider::bottom(header))
         .child(text(
             label_rect,
             path,

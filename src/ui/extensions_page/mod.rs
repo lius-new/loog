@@ -246,7 +246,7 @@ fn list_column(
     column = column.child(rows(
         &mut ids, viewport, query, entries, selected, registry, state,
     ));
-    column.child(widgets::rule(UiRect::new(
+    column.child(crate::ui::components::divider::right(UiRect::new(
         area.right - 1.0,
         area.top,
         area.right,

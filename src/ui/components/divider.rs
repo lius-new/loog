@@ -5,20 +5,55 @@ use lgui::prelude::{Color, Element, UiRect, VisualStyle};
 
 use crate::ui::theme;
 
-pub fn bottom(rect: UiRect) -> Element {
-    horizontal(rect, true, scaled_border)
+/// Where the line lies in the rect it is given.
+#[derive(Clone, Copy)]
+enum Edge {
+    Top,
+    Bottom,
+    /// Centered between the top and bottom of the rect.
+    Middle,
+    Left,
+    Right,
+    /// Centered between the left and right of the rect.
+    Center,
 }
 
+/// A rule along the bottom edge of `rect`.
+pub fn bottom(rect: UiRect) -> Element {
+    line(rect, Edge::Bottom, scaled_border)
+}
+
+/// A rule along the top edge of `rect`; only `rect`'s top, left and right are read.
 pub fn top(rect: UiRect) -> Element {
-    horizontal(rect, false, scaled_border)
+    line(rect, Edge::Top, scaled_border)
+}
+
+/// A rule across the middle of `rect`, such as between the groups of a menu.
+pub fn middle(rect: UiRect) -> Element {
+    line(rect, Edge::Middle, scaled_border)
+}
+
+/// A rule down the left edge of `rect`.
+pub fn left(rect: UiRect) -> Element {
+    line(rect, Edge::Left, scaled_border)
+}
+
+/// A rule down the right edge of `rect`.
+pub fn right(rect: UiRect) -> Element {
+    line(rect, Edge::Right, scaled_border)
+}
+
+/// A rule down the middle of `rect`.
+pub fn center(rect: UiRect) -> Element {
+    line(rect, Edge::Center, scaled_border)
 }
 
 pub fn bottom_pixel(rect: UiRect, color: Color) -> Element {
-    horizontal(rect, true, move |_| (1, color))
+    line(rect, Edge::Bottom, move |_| (1, color))
 }
 
 pub fn top_pixel(rect: UiRect, color: Color) -> Element {
-    horizontal(rect, false, move |_| (1, color))
+    line(rect, Edge::Top, move |_| (1, color))
 }
 
 #[derive(Clone, Copy)]
@@ -91,26 +126,106 @@ fn scaled_border(scale: UiScale) -> (i32, Color) {
     (scale.physical_length(1.0), theme::c().border)
 }
 
-fn horizontal(
+fn line(
     rect: UiRect,
-    bottom_edge: bool,
+    edge: Edge,
     style: impl Fn(UiScale) -> (i32, Color) + 'static,
 ) -> Element {
     Element::new(move |cx| {
         let scale = cx.context.scale();
         crate::ui::device_scale::observe(scale.factor());
         let (width, color) = style(scale);
-        let top = if bottom_edge {
-            scale.physical_value(rect.bottom) - width
-        } else {
-            scale.physical_value(rect.top)
+        let at = |logical| scale.physical_value(logical);
+        let (left, top, right, bottom) = (at(rect.left), at(rect.top), at(rect.right), at(rect.bottom));
+        let physical = match edge {
+            Edge::Top => PhysicalRect::new(left, top, right, top + width),
+            Edge::Bottom => PhysicalRect::new(left, bottom - width, right, bottom),
+            Edge::Middle => {
+                let y = at((rect.top + rect.bottom) / 2.0) - width / 2;
+                PhysicalRect::new(left, y, right, y + width)
+            }
+            Edge::Left => PhysicalRect::new(left, top, left + width, bottom),
+            Edge::Right => PhysicalRect::new(right - width, top, right, bottom),
+            Edge::Center => {
+                let x = at((rect.left + rect.right) / 2.0) - width / 2;
+                PhysicalRect::new(x, top, x + width, bottom)
+            }
         };
-        let line = scale.logical_rect(PhysicalRect::new(
-            scale.physical_value(rect.left),
-            top,
-            scale.physical_value(rect.right),
-            top + width,
-        ));
-        UiElement::panel(cx.id, line, VisualStyle::filled(color))
+        UiElement::panel(
+            cx.id,
+            scale.logical_rect(physical),
+            VisualStyle::filled(color),
+        )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lgui::application::AppView;
+    use lgui::renderer::{FrameInfo, FrameReason};
+    use lgui::session::UiSession;
+    use std::sync::Arc;
+
+    /// The alpha of every pixel the rule covers along the viewport's middle column, or middle
+    /// row when `along_x`.
+    fn coverage(rule: fn(UiRect) -> Element, rect: UiRect, factor: f32, along_x: bool) -> Vec<u8> {
+        use crate::ui::test_support::TestSurface;
+
+        let viewport = UiRect::new(0.0, 0.0, 128.0, 128.0);
+        let scale = UiScale::new(factor);
+        let size = (128.0 * factor).round() as usize;
+        let view: AppView = Arc::new(move |_| rule(rect));
+        let mut session = UiSession::new();
+        session.render_view(&view, viewport, scale);
+        let frame = FrameInfo::new(
+            PhysicalRect::new(0, 0, size as i32, size as i32),
+            &[],
+            scale,
+            FrameReason::SceneChange,
+            true,
+        );
+        let mut surface = TestSurface::new(1024 * 1024);
+        surface
+            .draw(&session.tree().scene().project_to_physical(scale), &frame)
+            .unwrap();
+        let sample = (64.0 * factor).round() as usize;
+        (0..size)
+            .map(|offset| {
+                let (x, y) = if along_x { (offset, sample) } else { (sample, offset) };
+                surface.pixels()[(y * size + x) * 4 + 3]
+            })
+            .filter(|alpha| *alpha > 0)
+            .collect()
+    }
+
+    #[test]
+    fn rules_are_crisp_at_fractional_positions_and_display_scales() {
+        for factor in [1.0_f32, 1.25, 1.5, 2.0] {
+            for at in [50.0, 50.25, 50.5, 50.75] {
+                let horizontal = UiRect::new(8.0, at, 120.0, at + 9.0);
+                let vertical = UiRect::new(at, 8.0, at + 9.0, 120.0);
+                let cases: [(&str, fn(UiRect) -> Element, UiRect, bool); 6] = [
+                    ("top", top, horizontal, false),
+                    ("bottom", bottom, horizontal, false),
+                    ("middle", middle, horizontal, false),
+                    ("left", left, vertical, true),
+                    ("right", right, vertical, true),
+                    ("center", center, vertical, true),
+                ];
+                for (name, rule, rect, along_x) in cases {
+                    let alphas = coverage(rule, rect, factor, along_x);
+                    assert_eq!(
+                        alphas.len(),
+                        factor.round() as usize,
+                        "{name} scale={factor} at={at} alpha={alphas:?}"
+                    );
+                    assert!(
+                        alphas.iter().all(|alpha| *alpha == 255),
+                        "{name} scale={factor} at={at} alpha={alphas:?}"
+                    );
+                }
+            }
+        }
+    }
 }

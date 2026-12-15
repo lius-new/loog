@@ -612,10 +612,12 @@ impl<'a> CardPlan<'a> {
         (content, y) = self.fix_rows(content, y);
         if let Some(layout) = &documentation {
             if separator > 0.0 {
-                content = content.child(panel(
-                    UiRect::new(body.left, y + 4.0, body.right, y + 5.0),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                content = content.child(crate::ui::components::divider::top(UiRect::new(
+                    body.left,
+                    y + 4.0,
+                    body.right,
+                    y + 5.0,
+                )));
                 y += separator;
             }
             let documentation = crate::ui::editor::docs::render_beside(
@@ -734,10 +736,12 @@ impl<'a> CardPlan<'a> {
             .vertical_align(text::TextVerticalAlign::Top);
         for (index, (severity, lines, origin)) in entries.iter().enumerate() {
             if index > 0 {
-                content = content.child(panel(
-                    UiRect::new(body.left, y + 4.0, body.right, y + 5.0),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                content = content.child(crate::ui::components::divider::top(UiRect::new(
+                    body.left,
+                    y + 4.0,
+                    body.right,
+                    y + 5.0,
+                )));
                 y += 9.0;
             }
             if mark_w > 0.0 {
@@ -871,10 +875,12 @@ impl<'a> CardPlan<'a> {
         }
         let rect = self.card_rect;
         let top = rect.bottom - 1.0 - self.foot_h - self.fix_block_h;
-        card = card.child(panel(
-            UiRect::new(rect.left + 1.0, top, rect.right - 1.0, top + 1.0),
-            VisualStyle::filled(theme::c().border),
-        ));
+        card = card.child(crate::ui::components::divider::top(UiRect::new(
+            rect.left + 1.0,
+            top,
+            rect.right - 1.0,
+            top + 1.0,
+        )));
         let mut y = top + 1.0 + 4.0;
         for (index, label) in fixes.labels.iter().enumerate() {
             let r = UiRect::new(rect.left + 7.0, y, rect.right - 7.0, y + FIX_ROW_H);

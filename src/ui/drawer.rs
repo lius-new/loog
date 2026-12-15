@@ -136,7 +136,7 @@ pub fn section_divider(
 ) -> Element {
     let line = UiRect::new(rect.left, rect.top, rect.right, rect.top + 1.0);
     let Some(events) = events else {
-        return panel(line, VisualStyle::filled(theme::c().border));
+        return crate::ui::components::divider::top(line);
     };
     let (start, drag, end) = (events.start, events.drag, events.end);
     crate::ui::components::resize_handle::render(

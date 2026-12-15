@@ -206,15 +206,14 @@ pub fn render(
     let mut y = card.top + PAD;
     for (index, item) in items.into_iter().enumerate() {
         if item.rule_before {
-            menu = menu.child(panel(
-                UiRect::new(
-                    card.left + PAD + 2.0,
-                    y + RULE_H / 2.0,
-                    card.right - PAD - 2.0,
-                    y + RULE_H / 2.0 + 1.0,
-                ),
-                VisualStyle::filled(palette.border),
-            ));
+            // On the pixel grid like the title bar's and the drawer's rules, so it is one
+            // crisp physical row at any display scale.
+            menu = menu.child(crate::ui::components::divider::middle(UiRect::new(
+                card.left + PAD + 2.0,
+                y,
+                card.right - PAD - 2.0,
+                y + RULE_H,
+            )));
             y += RULE_H;
         }
         let row = UiRect::new(card.left + PAD, y, card.right - PAD, y + ROW_H);

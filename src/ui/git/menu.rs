@@ -822,11 +822,12 @@ pub fn render(
             action,
         } = entry
         else {
-            let line_y = y + (SEP_H - 1.0) / 2.0;
-            surface = surface.child(panel(
-                UiRect::new(card.left + 10.0, line_y, card.right - 10.0, line_y + 1.0),
-                VisualStyle::filled(theme::c().border),
-            ));
+            surface = surface.child(crate::ui::components::divider::middle(UiRect::new(
+                card.left + 10.0,
+                y,
+                card.right - 10.0,
+                y + SEP_H,
+            )));
             y += SEP_H;
             continue;
         };

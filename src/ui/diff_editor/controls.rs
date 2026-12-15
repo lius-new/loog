@@ -228,10 +228,7 @@ pub(super) fn toolbar(
         all_collapsed,
     } = info;
     let mut bar = panel(rect, VisualStyle::filled(theme::c().sidebar));
-    bar = bar.child(panel(
-        UiRect::new(rect.left, rect.bottom - 1.0, rect.right, rect.bottom),
-        VisualStyle::filled(theme::c().border),
-    ));
+    bar = bar.child(crate::ui::components::divider::bottom(rect));
 
     let compact = rect.width() < 560.0;
     let button_top = rect.top + (rect.height() - BUTTON_H) / 2.0;

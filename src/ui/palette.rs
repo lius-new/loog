@@ -520,15 +520,12 @@ pub fn render(
             on_blur: None,
         },
     ));
-    surface = surface.child(panel(
-        UiRect::new(
-            card.left + 1.0,
-            query.bottom,
-            card.right - 1.0,
-            query.bottom + 1.0,
-        ),
-        VisualStyle::filled(palette.border),
-    ));
+    surface = surface.child(crate::ui::components::divider::top(UiRect::new(
+        card.left + 1.0,
+        query.bottom,
+        card.right - 1.0,
+        query.bottom + 1.0,
+    )));
 
     surface = list_section(surface, card, query, list_h, &frame, &state);
 
@@ -748,10 +745,7 @@ fn footer(card: UiRect, mut surface: Element) -> Element {
         card.right - 1.0,
         card.bottom - 1.0,
     );
-    surface = surface.child(panel(
-        UiRect::new(foot.left, foot.top, foot.right, foot.top + 1.0),
-        VisualStyle::filled(palette.border),
-    ));
+    surface = surface.child(crate::ui::components::divider::top(foot));
     surface = surface.child(text(
         UiRect::new(foot.left + PAD_X, foot.top, foot.right - PAD_X, foot.bottom),
         "↑ ↓ Select    Tab Complete    Enter Run    Esc Close",

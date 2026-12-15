@@ -179,16 +179,12 @@ pub(crate) fn render_hover_card(
     for line in lines {
         match line {
             CardLine::Separator => {
-                let line_y = y + (separator - 1.0) / 2.0;
-                surface = surface.child(panel(
-                    UiRect::new(
-                        rect.left + CARD_PAD,
-                        line_y,
-                        rect.right - CARD_PAD,
-                        line_y + 1.0,
-                    ),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                surface = surface.child(crate::ui::components::divider::middle(UiRect::new(
+                    rect.left + CARD_PAD,
+                    y,
+                    rect.right - CARD_PAD,
+                    y + separator,
+                )));
                 y += separator;
             }
             CardLine::Text(pieces, bold) => {

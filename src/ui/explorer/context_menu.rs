@@ -478,16 +478,12 @@ pub fn render(
     for entry in entries {
         match entry {
             Entry::Separator => {
-                let line_y = y + (SEP_H - 1.0) / 2.0;
-                surface = surface.child(panel(
-                    UiRect::new(
-                        card.left + ITEM_PAD_X,
-                        line_y,
-                        card.right - ITEM_PAD_X,
-                        line_y + 1.0,
-                    ),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                surface = surface.child(crate::ui::components::divider::middle(UiRect::new(
+                    card.left + ITEM_PAD_X,
+                    y,
+                    card.right - ITEM_PAD_X,
+                    y + SEP_H,
+                )));
                 y += SEP_H;
             }
             Entry::Item {

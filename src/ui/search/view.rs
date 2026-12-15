@@ -493,10 +493,12 @@ fn filter_inputs(mut root: Element, f: &Frame<'_>, mut top: f32) -> (Element, f3
         top += INPUT_H + 8.0;
     }
     top += 6.0;
-    root = root.child(panel(
-        UiRect::new(rule_left, top, right, top + 1.0),
-        VisualStyle::filled(theme::c().border),
-    ));
+    root = root.child(crate::ui::components::divider::top(UiRect::new(
+        rule_left,
+        top,
+        right,
+        top + 1.0,
+    )));
     top += 4.0;
     (root, top)
 }
@@ -838,10 +840,8 @@ fn footer(
     open: bool,
     state: StateAccess<SearchPanelState>,
 ) -> Element {
-    let mut root = panel(rect, VisualStyle::filled(theme::c().sidebar)).child(panel(
-        UiRect::new(rect.left, rect.top, rect.right, rect.top + 1.0),
-        VisualStyle::filled(theme::c().border),
-    ));
+    let mut root = panel(rect, VisualStyle::filled(theme::c().sidebar))
+        .child(crate::ui::components::divider::top(rect));
     let label = if results.errors > 0 && results.skipped > 0 {
         format!(
             "{} skipped · {} unreadable",

@@ -241,8 +241,14 @@ impl Flow {
                     .overflow(lgui::core::Overflow::Ellipsis),
             );
         }
-        let rule_at =
-            |top: f32| widgets::rule(UiRect::new(self.x, top - 1.0, self.x + self.width, top));
+        let rule_at = |top: f32| {
+            crate::ui::components::divider::bottom(UiRect::new(
+                self.x,
+                top - 1.0,
+                self.x + self.width,
+                top,
+            ))
+        };
         self.items.push(rule_at(self.y + ROW_H));
         let mut top = self.y + ROW_H;
         for (row_index, row) in table.rows.iter().enumerate() {
@@ -327,12 +333,11 @@ impl Flow {
             TEXT_H,
         );
         let height = 24.0 + body_h + 2.0;
-        self.push(widgets::rule(UiRect::new(
-            self.x,
-            self.y + 2.0,
-            self.x + 2.0,
-            self.y + height,
-        )));
+        // A 2px accent bar beside the note, not a hairline: it keeps its logical width.
+        self.push(panel(
+            UiRect::new(self.x, self.y + 2.0, self.x + 2.0, self.y + height),
+            VisualStyle::filled(theme::c().border),
+        ));
         let version_w = measure_sans(version, theme::UI_SIZE + 1.0, 600) + 8.0;
         self.push(line(
             UiRect::new(x, self.y, x + version_w, self.y + 22.0),
@@ -893,7 +898,7 @@ fn facts(aside: &mut Flow, entry: &Entry) {
     }
 
     aside.y += 8.0;
-    aside.push(widgets::rule(UiRect::new(
+    aside.push(crate::ui::components::divider::top(UiRect::new(
         aside.x,
         aside.y,
         aside.x + aside.width,

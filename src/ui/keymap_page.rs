@@ -452,10 +452,12 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
     {
         table = table.child(text(cell(top, column), title, heading));
     }
-    table = table.child(panel(
-        UiRect::new(area.left, top + ROW_H - 1.0, area.right, top + ROW_H),
-        VisualStyle::filled(c.border),
-    ));
+    table = table.child(crate::ui::components::divider::bottom(UiRect::new(
+        area.left,
+        top,
+        area.right,
+        top + ROW_H,
+    )));
     top += ROW_H;
 
     if rows.is_empty() {

@@ -1244,19 +1244,18 @@ fn worktree_item_panel(
     .on_click(move || {
         choose(&click_state, &click_store, Some(index));
     })
-    .child(panel(
-        UiRect::new(rect.left + 34.0, rect.top, rect.left + 35.0, rect.bottom),
-        VisualStyle::filled(theme::c().border),
-    ))
-    .child(panel(
-        UiRect::new(
-            rect.left + 35.0,
-            rect.top + WORKTREE_H / 2.0,
-            rect.left + 50.0,
-            rect.top + WORKTREE_H / 2.0 + 1.0,
-        ),
-        VisualStyle::filled(theme::c().border),
-    ))
+    .child(crate::ui::components::divider::left(UiRect::new(
+        rect.left + 34.0,
+        rect.top,
+        rect.left + 35.0,
+        rect.bottom,
+    )))
+    .child(crate::ui::components::divider::top(UiRect::new(
+        rect.left + 35.0,
+        rect.top + WORKTREE_H / 2.0,
+        rect.left + 50.0,
+        rect.top + WORKTREE_H / 2.0 + 1.0,
+    )))
 }
 
 /// The repository a worktree row belongs to and its main worktree.

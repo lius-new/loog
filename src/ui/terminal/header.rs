@@ -5,7 +5,7 @@
 use lgui::core::{
     CursorIcon, EventPolicy, PointerButton, SemanticRole, Semantics, UiElement, UiId, UiScale,
 };
-use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel};
+use lgui::prelude::{Color, Element, UiRect, VisualStyle};
 
 use crate::ui::theme;
 
@@ -531,10 +531,12 @@ pub(super) fn button_styled(
 
 pub(crate) fn rule(header: UiRect, center: f32) -> Element {
     let top = header.top + (header.height() - RULE_H) / 2.0;
-    panel(
-        UiRect::new(center - 0.5, top, center + 0.5, top + RULE_H),
-        VisualStyle::filled(theme::c().border),
-    )
+    crate::ui::components::divider::center(UiRect::new(
+        center - 0.5,
+        top,
+        center + 0.5,
+        top + RULE_H,
+    ))
 }
 
 #[cfg(test)]

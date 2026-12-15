@@ -278,10 +278,12 @@ fn action_items(mut surface: Element, card: UiRect, env: &ActionEnv<'_>) -> Elem
     let mut y = card.top + PAD;
     for &(label, action) in ITEMS {
         if action == Action::Close {
-            surface = surface.child(panel(
-                UiRect::new(card.left + 10.0, y + 2.0, card.right - 10.0, y + 3.0),
-                VisualStyle::filled(theme::c().border),
-            ));
+            surface = surface.child(crate::ui::components::divider::top(UiRect::new(
+                card.left + 10.0,
+                y + 2.0,
+                card.right - 10.0,
+                y + 3.0,
+            )));
             y += SEP_H;
         }
         let enabled = matches!(action, Action::New | Action::Split)
@@ -692,10 +694,12 @@ fn render_purpose(
         );
         y += ITEM_H;
     }
-    surface = surface.child(panel(
-        UiRect::new(card.left + 10.0, y + 2.0, card.right - 10.0, y + 3.0),
-        VisualStyle::filled(theme::c().border),
-    ));
+    surface = surface.child(crate::ui::components::divider::top(UiRect::new(
+        card.left + 10.0,
+        y + 2.0,
+        card.right - 10.0,
+        y + 3.0,
+    )));
     y += SEP_H;
     let clear_tabs = tabs.clone();
     let clear_state = state.clone();

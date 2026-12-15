@@ -70,10 +70,7 @@ impl Footer {
             card.right - 1.0,
             card.bottom - 1.0,
         );
-        let rule = panel(
-            UiRect::new(bar.left, bar.top, bar.right, bar.top + 1.0),
-            VisualStyle::filled(theme::c().border),
-        );
+        let rule = crate::ui::components::divider::top(bar);
         Self {
             bar,
             x: bar.left + 10.0,

@@ -148,10 +148,7 @@ pub(in crate::ui) fn code_line(
 }
 
 pub(super) fn vertical_rule(x: f32, rect: UiRect) -> Element {
-    panel(
-        UiRect::new(x - 1.0, rect.top, x, rect.bottom),
-        VisualStyle::filled(theme::c().border),
-    )
+    crate::ui::components::divider::right(UiRect::new(x - 1.0, rect.top, x, rect.bottom))
 }
 
 pub(crate) fn current_change_number(starts: &[usize], current_line: usize) -> Option<usize> {

@@ -4,7 +4,7 @@ use lgui::core::{
     Color, CursorIcon, EventPolicy, ImageFit, PhysicalRect, SemanticRole, Semantics, TextStyle,
     UiElement, UiEventContext, UiEventKind, UiId, UiImageSource,
 };
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
 
 use crate::ui::extensions_binding::{Binding, Entry};
 use crate::ui::tabs::{icon, measure_sans};
@@ -387,6 +387,3 @@ pub(super) fn chip(rect: UiRect, label: &str, style: TextStyle) -> Element {
     lgui::badge(rect, label, Some(style.color))
 }
 
-pub(super) fn rule(rect: UiRect) -> Element {
-    panel(rect, VisualStyle::filled(theme::c().border))
-}

@@ -79,10 +79,12 @@ fn runs(label: &str, symbol: &str, matches: &[usize]) -> Vec<(String, bool, bool
 }
 
 fn rule(card: UiRect, y: f32) -> Element {
-    panel(
-        UiRect::new(card.left + 1.0, y, card.right - 1.0, y + 1.0),
-        VisualStyle::filled(theme::c().border),
-    )
+    crate::ui::components::divider::top(UiRect::new(
+        card.left + 1.0,
+        y,
+        card.right - 1.0,
+        y + 1.0,
+    ))
 }
 
 /// Draws the panel where the hover card it came from was, at `anchor`; without

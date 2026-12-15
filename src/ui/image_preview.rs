@@ -511,10 +511,12 @@ fn menu_rows(
     {
         let top = card.top + 4.0 + slot as f32 * 22.0 + if slot > 0 { separator } else { 0.0 };
         if slot == 1 && separator > 0.0 {
-            contents = contents.child(panel(
-                UiRect::new(card.left + 10.0, top - 3.0, card.right - 10.0, top - 2.0),
-                VisualStyle::filled(theme::c().border),
-            ));
+            contents = contents.child(crate::ui::components::divider::top(UiRect::new(
+                card.left + 10.0,
+                top - 3.0,
+                card.right - 10.0,
+                top - 2.0,
+            )));
         }
         let row = UiRect::new(card.left + 4.0, top, card.right - 4.0, top + 22.0);
         let checked = match command {

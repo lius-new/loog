@@ -143,16 +143,12 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
     for entry in entries {
         match entry {
             Entry::Separator => {
-                let line_y = row_top + (SEP_H - 1.0) / 2.0;
-                surface = surface.child(panel(
-                    UiRect::new(
-                        card.left + ITEM_PAD_X,
-                        line_y,
-                        card.right - ITEM_PAD_X,
-                        line_y + 1.0,
-                    ),
-                    VisualStyle::filled(theme::c().border),
-                ));
+                surface = surface.child(crate::ui::components::divider::middle(UiRect::new(
+                    card.left + ITEM_PAD_X,
+                    row_top,
+                    card.right - ITEM_PAD_X,
+                    row_top + SEP_H,
+                )));
                 row_top += SEP_H;
             }
             Entry::Item(label, action) => {

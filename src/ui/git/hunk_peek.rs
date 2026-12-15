@@ -168,15 +168,12 @@ pub fn render(peek: &HunkPeek, cx: PeekContext<'_>, state: &Binding) -> Element 
             root = root.child(button);
         }
     }
-    root = root.child(panel(
-        UiRect::new(
-            card.left,
-            card.top + HEADER_H - 1.0,
-            card.right,
-            card.top + HEADER_H,
-        ),
-        VisualStyle::filled(theme::c().border),
-    ));
+    root = root.child(crate::ui::components::divider::bottom(UiRect::new(
+        card.left,
+        card.top,
+        card.right,
+        card.top + HEADER_H,
+    )));
     root.child(peek_body(card, &peek.content, hunk, shown_rows, more))
 }
 
