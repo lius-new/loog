@@ -14,6 +14,7 @@ pub(crate) mod peek;
 pub(crate) mod popup;
 pub(crate) mod references;
 pub(crate) mod signature;
+pub(crate) mod sticky;
 mod syntax;
 pub(crate) mod view;
 

@@ -529,6 +529,8 @@ mod perf_preview;
 mod rename_actions;
 #[path = "editor_view_tests/server_edits.rs"]
 mod server_edits;
+#[path = "editor_view_tests/sticky.rs"]
+mod sticky;
 #[path = "editor_view_tests/typing.rs"]
 mod typing;
 #[path = "editor_view_tests/vim.rs"]

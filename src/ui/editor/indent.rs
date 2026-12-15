@@ -187,6 +187,112 @@ fn active_guide(buffer: &TextBuffer, cursor_line: usize, scan: usize) -> Option<
     })
 }
 
+/// How far up the lines enclosing a line are looked for.
+const ENCLOSING_SCAN_LINES: usize = 2000;
+/// How far down the end of each block is looked for. Only a block about to end
+/// matters to sticky scroll, since its header is then pushed out; one that goes on
+/// longer is treated as never ending.
+const ENCLOSING_END_LINES: usize = 64;
+
+/// The lines whose indentation encloses `line`, outermost first, each with the
+/// first line after its block. A line with no text takes the next line that has
+/// some. A header that is only an opening brace is replaced by the line above.
+pub(super) fn enclosing(buffer: &TextBuffer, document: ViewId, line: usize) -> Vec<(usize, usize)> {
+    type Key = (ViewId, u64, usize, Spacing);
+    type Blocks = Vec<(usize, usize)>;
+    thread_local! {
+        static RECENT: RefCell<Vec<(Key, Blocks)>> = const { RefCell::new(Vec::new()) };
+    }
+    let key = (
+        document,
+        buffer.version(),
+        line,
+        Spacing::for_buffer(buffer),
+    );
+    if let Some(found) = RECENT.with(|recent| {
+        recent
+            .borrow()
+            .iter()
+            .find(|(cached, _)| *cached == key)
+            .map(|(_, blocks)| blocks.clone())
+    }) {
+        return found;
+    }
+    let blocks = enclosing_blocks(buffer, line);
+    RECENT.with(|recent| {
+        let mut recent = recent.borrow_mut();
+        if recent.len() >= 16 {
+            recent.remove(0);
+        }
+        recent.push((key, blocks.clone()));
+    });
+    blocks
+}
+
+fn enclosing_blocks(buffer: &TextBuffer, line: usize) -> Vec<(usize, usize)> {
+    let spacing = Spacing::for_buffer(buffer);
+    let width = |prefix: Cow<'_, str>| spacing.units(prefix).last().map_or(0, |unit| unit.end);
+    let count = buffer.line_count();
+    let Some((base, indent)) = (line..count.min(line + NEIGHBOR_SCAN_LINES))
+        .find_map(|line| prefix(buffer, line).map(|prefix| (line, width(prefix))))
+    else {
+        return Vec::new();
+    };
+    // Innermost first: each line above that is indented less than the one before.
+    let mut headers: Vec<(usize, usize)> = Vec::new();
+    let mut current = indent;
+    for above in (base.saturating_sub(ENCLOSING_SCAN_LINES)..base).rev() {
+        if current == 0 {
+            break;
+        }
+        if let Some(prefix) = prefix(buffer, above) {
+            let indent = width(prefix);
+            if indent < current {
+                headers.push((above, indent));
+                current = indent;
+            }
+        }
+    }
+    let mut ends: Vec<Option<usize>> = vec![None; headers.len()];
+    for below in base + 1..count.min(base + 1 + ENCLOSING_END_LINES) {
+        if ends.iter().all(Option::is_some) {
+            break;
+        }
+        let Some(prefix) = prefix(buffer, below) else {
+            continue;
+        };
+        let indent = width(prefix);
+        // The closing line belongs to the block it closes.
+        let closes = buffer
+            .line_text(below)
+            .trim_start()
+            .starts_with(['}', ')', ']']);
+        for (end, &(_, header)) in ends.iter_mut().zip(&headers) {
+            if end.is_none() && indent <= header {
+                *end = Some(if closes { below + 1 } else { below });
+            }
+        }
+    }
+    headers
+        .iter()
+        .zip(ends)
+        .rev()
+        .map(|(&(header, _), end)| (named_by(buffer, header), end.unwrap_or(count)))
+        .collect()
+}
+
+/// The line that names the block `header` opens: an opening brace on a line of
+/// its own belongs to the line above it.
+fn named_by(buffer: &TextBuffer, header: usize) -> usize {
+    if !buffer.line_text(header).trim_start().starts_with('{') {
+        return header;
+    }
+    (header.saturating_sub(3)..header)
+        .rev()
+        .find(|&line| prefix(buffer, line).is_some())
+        .unwrap_or(header)
+}
+
 /// The overview ruler follows the same active block, with a wider scan limit.
 pub(super) fn block_span(
     buffer: &TextBuffer,
@@ -235,6 +341,25 @@ mod tests {
         assert_eq!((outer.column, outer.lines), (0, 1..=5));
         let inner = active(&buffer, 3).unwrap();
         assert_eq!((inner.column, inner.lines), (4, 4..=5));
+    }
+
+    #[test]
+    fn the_blocks_around_a_line_follow_its_indentation() {
+        let buffer =
+            TextBuffer::new("def a():\n    if x:\n        one()\n\n        two()\n    y()\nz()\n");
+        let at = |line| enclosing_blocks(&buffer, line);
+        assert_eq!(at(2), [(0, 6), (1, 5)]);
+        // A blank line takes the indentation of the next line with text.
+        assert_eq!(at(3), [(0, 6), (1, 5)]);
+        assert_eq!(at(5), [(0, 6)]);
+        assert!(at(6).is_empty());
+        assert!(at(0).is_empty());
+    }
+
+    #[test]
+    fn a_brace_on_its_own_line_is_named_by_the_line_above() {
+        let buffer = TextBuffer::new("fn f()\n{\n    body();\n}\n");
+        assert_eq!(enclosing_blocks(&buffer, 2), [(0, 4)]);
     }
 
     #[test]

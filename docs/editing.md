@@ -180,14 +180,32 @@ terminal, preview and text-diff views keep their own contexts.
 
 ## Reading aids
 
-Settings → Editor provides Matching brackets, Indent guides and Visible
-whitespace. They can also be configured as editor.match_brackets,
-editor.indent_guides and editor.show_whitespace, including project and language
-overrides. Guides use the actual indentation and tab display widths; whitespace
-markers show spaces, tabs and line endings without editing the text. Matching
-uses a cached lexical index with conservative comment/string handling. It skips
-files larger than 128 KiB or with more than 32,768 matched pairs so large-file
-viewing stays bounded. Incomplete or crossed delimiters remain unhighlighted.
+Settings → Editor provides Matching brackets, Indent guides, Sticky scroll and
+Visible whitespace. They can also be configured as editor.match_brackets,
+editor.indent_guides, editor.sticky_scroll and editor.show_whitespace, including
+project and language overrides. Guides use the actual indentation and tab display
+widths; whitespace markers show spaces, tabs and line endings without editing the
+text. Matching uses a cached lexical index with conservative comment/string
+handling. It skips files larger than 128 KiB or with more than 32,768 matched
+pairs so large-file viewing stays bounded. Incomplete or crossed delimiters
+remain unhighlighted.
+
+### Sticky scroll
+
+When the line that opens a block has scrolled off the top, it stays pinned over
+the code, with its line number in the gutter. Up to seven nested headers stack from
+the outermost, never covering more than 40% of the editor's height; the end of a
+block pushes its header up and out as the next lines arrive. Set
+editor.sticky_scroll_max_lines (1 to 20, default 7) to change the most that are
+pinned. Click a pinned header to move the caret to that line. Keyboard movement
+and search results scroll so the caret is never left under the pinned headers.
+
+What encloses a line is read from the indentation, as in VS Code: the nearest line
+above that is indented less, and so on outward. Functions, loops and literals count,
+and so does each line of a call that continues over several lines, so
+`control` above `.on_click(...)` shows what `.on_click` is called on. A brace on a
+line of its own is replaced by the line above it. Only 2,000 lines above the top
+line are searched, and a block is pushed out only if it ends within 64 lines.
 
 ## Soft wrap
 

@@ -175,6 +175,7 @@ impl Setting {
             Self::TerminalCursorBlink => app.preferences.values_mut().terminal_cursor_blink ^= true,
             Self::MatchBrackets => app.preferences.values_mut().editor.match_brackets ^= true,
             Self::IndentGuides => app.preferences.values_mut().editor.indent_guides ^= true,
+            Self::StickyScroll => app.preferences.values_mut().editor.sticky_scroll ^= true,
             Self::ShowWhitespace => app.preferences.values_mut().editor.show_whitespace ^= true,
             Self::SoftWrap => app.preferences.values_mut().editor.soft_wrap ^= true,
             Self::SmoothCaret => app.preferences.values_mut().smooth_caret ^= true,

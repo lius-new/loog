@@ -122,8 +122,15 @@ pub(crate) fn reveal_cursor(app: &mut AppState, rect: UiRect) {
 
     let line_top = line as f32 * fonts::editor().line_h;
     let line_bottom = line_top + fonts::editor().line_h;
-    if line_top < scroll_y {
-        scroll_y = line_top;
+    // The headers pinned over the top of the code hide the rows beneath them.
+    let covered = app.workspace.active().map_or(0.0, |view| {
+        super::sticky::cover(view, &buffer, &projection, scroll_y, rect.height())
+    });
+    if line_top < scroll_y + covered {
+        let target = app.workspace.active().map_or(line_top, |view| {
+            super::sticky::scroll_for_row(view, &buffer, &projection, line, rect.height())
+        });
+        scroll_y = target.min(scroll_y);
     } else if line_bottom > scroll_y + metrics.viewport_h {
         scroll_y = line_bottom - metrics.viewport_h;
     }
@@ -148,6 +155,46 @@ pub(crate) fn reveal_cursor(app: &mut AppState, rect: UiRect) {
         scroll_x.clamp(0.0, metrics.max_x),
         scroll_y.clamp(0.0, metrics.max_y),
     );
+}
+
+/// A pinned header was clicked: the caret goes to the first character of its text
+/// and the view scrolls to it. False when the view or text is no longer the one clicked.
+pub(crate) fn jump_to_header(
+    app: &mut AppState,
+    pane: crate::domain::identity::PaneId,
+    view: crate::domain::identity::ViewId,
+    stamp: crate::domain::document::DocumentStamp,
+    line: usize,
+    rect: UiRect,
+) -> bool {
+    if app.workspace.pane(pane).and_then(|p| p.active()) != Some(view) {
+        return false;
+    }
+    let Some(id) = app.workspace.view_document(view) else {
+        return false;
+    };
+    if app
+        .workspace
+        .documents
+        .get(&id)
+        .is_none_or(|doc| doc.stamp(id) != stamp || line >= doc.buffer.line_count())
+    {
+        return false;
+    }
+    app.workspace.activate_pane(pane);
+    app.editor.drag = None;
+    let Some(mut editor) = app.workspace.active_editor_mut() else {
+        return false;
+    };
+    let indent = editor
+        .line_text(line)
+        .bytes()
+        .take_while(|&byte| byte == b' ' || byte == b'\t')
+        .count();
+    let at = editor.line_start(line) + indent;
+    editor.set_cursor(at.min(editor.line_end(line)));
+    reveal_cursor(app, rect);
+    true
 }
 
 pub fn execute_command(

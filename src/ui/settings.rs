@@ -50,6 +50,7 @@ pub(crate) enum Setting {
     SmoothCaret,
     MatchBrackets,
     IndentGuides,
+    StickyScroll,
     ShowWhitespace,
     ExplorerAutoReveal,
     InlineBlame,
@@ -73,6 +74,7 @@ const SECTIONS: [(&str, &[Setting]); 6] = [
             Setting::SmoothCaret,
             Setting::MatchBrackets,
             Setting::IndentGuides,
+            Setting::StickyScroll,
             Setting::ShowWhitespace,
             Setting::VimMode,
             Setting::VimSystemClipboard,
@@ -109,6 +111,7 @@ impl Setting {
             Self::TerminalCursorBlink => "Cursor blinking",
             Self::MatchBrackets => "Matching brackets",
             Self::IndentGuides => "Indent guides",
+            Self::StickyScroll => "Sticky scroll",
             Self::ShowWhitespace => "Visible whitespace",
             Self::SoftWrap => "Soft wrap",
             Self::SmoothCaret => "Smooth caret movement",
@@ -141,6 +144,9 @@ impl Setting {
             Self::TerminalCursorBlink => "Blink the terminal cursor while it has focus.",
             Self::MatchBrackets => "Highlight the bracket pair beside the caret.",
             Self::IndentGuides => "Show guides at the configured indentation steps.",
+            Self::StickyScroll => {
+                "Keep the headers of the functions and blocks around the top line in view."
+            }
             Self::ShowWhitespace => "Show spaces, tabs and line endings without changing the file.",
             Self::SoftWrap => {
                 "Wrap long code lines to the editor width without changing source text."
@@ -177,6 +183,7 @@ impl Setting {
             Self::TerminalCursorBlink => Some(app.prefs.terminal_cursor_blink),
             Self::MatchBrackets => Some(app.prefs.editor.match_brackets),
             Self::IndentGuides => Some(app.prefs.editor.indent_guides),
+            Self::StickyScroll => Some(app.prefs.editor.sticky_scroll),
             Self::ShowWhitespace => Some(app.prefs.editor.show_whitespace),
             Self::SoftWrap => Some(app.prefs.editor.soft_wrap),
             Self::SmoothCaret => Some(app.prefs.smooth_caret),

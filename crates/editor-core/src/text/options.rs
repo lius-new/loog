@@ -38,6 +38,10 @@ pub struct EditingOptions {
     pub soft_wrap: bool,
     pub match_brackets: bool,
     pub indent_guides: bool,
+    /// Pin the headers of the scopes around the top of the viewport.
+    pub sticky_scroll: bool,
+    /// The most headers pinned at once.
+    pub sticky_scroll_max_lines: usize,
     pub show_whitespace: bool,
     pub language: std::sync::Arc<str>,
     pub indent_size: usize,
@@ -51,6 +55,8 @@ impl Default for EditingOptions {
             soft_wrap: false,
             match_brackets: true,
             indent_guides: true,
+            sticky_scroll: true,
+            sticky_scroll_max_lines: 7,
             show_whitespace: false,
             language: "text".into(),
             indent_size: 2,
@@ -65,6 +71,7 @@ impl EditingOptions {
         Self {
             indent_size: self.indent_size.clamp(1, 16),
             tab_width: self.tab_width.clamp(1, 16),
+            sticky_scroll_max_lines: self.sticky_scroll_max_lines.clamp(1, 20),
             ..self
         }
     }

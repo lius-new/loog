@@ -18,6 +18,7 @@ use lgui::text::{self, TextLayout, TextLayoutRequest};
 use super::gutter;
 use super::indent;
 use super::projection;
+use super::sticky;
 use super::syntax;
 use crate::domain::identity::PaneId;
 use crate::domain::line_change::LineChange;
@@ -82,13 +83,14 @@ mod geometry;
 mod hit;
 mod hover;
 mod marks;
+mod pinned;
 mod rulers;
 mod scrollbar;
 mod text_layout;
 pub(crate) use self::{
     card::*, geometry::*, hit::*, marks::*, rulers::*, scrollbar::*, text_layout::*,
 };
-use self::{code::*, frame::*, hover::*};
+use self::{code::*, frame::*, hover::*, pinned::*};
 /// Render the editor of `pane`'s active file into `rect`.
 pub(crate) fn render(
     pane: PaneId,

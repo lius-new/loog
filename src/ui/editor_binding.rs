@@ -26,6 +26,8 @@ pub(crate) struct FoldMarker {
 }
 pub(crate) struct ViewDocument {
     pub folds: Arc<[FoldMarker]>,
+    /// The headers pinned over the top of the code at the current scroll.
+    pub sticky: Arc<[crate::ui::editor::sticky::Slot]>,
     pub id: ViewId,
     /// Names the exact document lifetime, text and language this view shows.
     pub stamp: DocumentStamp,
@@ -152,6 +154,12 @@ pub(crate) enum Event {
         view: ViewId,
         stamp: DocumentStamp,
         start: usize,
+    },
+    /// A pinned header was clicked: move to its line.
+    StickyJump {
+        view: ViewId,
+        stamp: DocumentStamp,
+        line: usize,
     },
     DiagnosticLink(String),
     /// A link in the hover documentation was clicked.

@@ -27,6 +27,8 @@ pub(super) struct Frame<'a> {
     pub(super) visible_lines: Range<usize>,
     pub(super) has_vertical: bool,
     pub(super) has_horizontal: bool,
+    /// How far the pinned headers reach below the top of the code.
+    pub(super) sticky_cover: f32,
     pub(super) focused_pane: bool,
     pub(super) editor_focused: bool,
     pub(super) _tabs: TabScope,
@@ -83,6 +85,7 @@ impl<'a> Frame<'a> {
             visible_lines,
             has_vertical: metrics.max_y > 0.0,
             has_horizontal: metrics.max_x > 0.0,
+            sticky_cover: sticky::cover(&document.sticky),
             focused_pane: s.focused_pane,
             editor_focused: s.focused && s.focused_pane,
             buffer,
@@ -106,7 +109,7 @@ impl<'a> Frame<'a> {
         let view = self.code_viewport;
         UiRect::new(
             view.left,
-            view.top,
+            view.top + self.sticky_cover,
             view.right
                 - if self.has_vertical {
                     SCROLLBAR_SIZE
@@ -158,6 +161,9 @@ pub(super) fn document_layers(mut root: Element, f: &Frame) -> Element {
     root = root
         .child(content)
         .child(clip(gutter_viewport, 0.0, 0.0).child(fold_controls));
+    if let Some(pinned) = pinned_headers(f, &ready) {
+        root = root.child(pinned);
+    }
     let floating;
     (root, floating) = hover_layers(root, f, code.diagnostic_hits);
     root = peek_overlay(root, f);
@@ -510,6 +516,13 @@ pub(super) fn track_gutter_hover(root: Element, f: &Frame) -> Element {
     let (state, pane, code_top, scroll_y) = (f.state, f.pane, f.code_top, f.scroll_y);
     let (line_count, projection) = (f.line_count, &f.projection);
     let gutter_viewport = f.gutter_viewport();
+    // The pinned headers cover the gutter's top rows; the lines under them are not hovered.
+    let gutter_viewport = UiRect::new(
+        gutter_viewport.left,
+        gutter_viewport.top + f.sticky_cover,
+        gutter_viewport.right,
+        gutter_viewport.bottom,
+    );
     let st_gutter_hover = state.clone();
     let gutter_projection = projection.clone();
     let mut root = root;
@@ -532,8 +545,16 @@ pub(super) fn track_gutter_hover(root: Element, f: &Frame) -> Element {
 pub(super) fn ready_tokens(f: &Frame) -> Vec<crate::features::syntax::WindowTokens> {
     let (buffer, projection, visible_rows) = (&f.buffer, &f.projection, &f.visible_rows);
     let (scroll_x, metrics) = (f.scroll_x, f.metrics);
+    // The pinned headers are above the rows on screen and are coloured too.
+    let pinned = f
+        .document
+        .sticky
+        .iter()
+        .map(|slot| slot.row)
+        .filter(|row| !visible_rows.contains(row));
     let windows: Vec<_> = visible_rows
         .clone()
+        .chain(pinned)
         .map(|row| {
             let source = projection.row(buffer, row);
             crate::features::syntax::Window {

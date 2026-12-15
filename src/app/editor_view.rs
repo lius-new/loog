@@ -112,6 +112,7 @@ fn view_document(app: &AppState, pane: PaneId, rect: UiRect) -> Option<ViewDocum
     let value = app.workspace.editor(pane)?;
     Some(ViewDocument {
         folds: Arc::from([]),
+        sticky: Arc::from([]),
         id,
         stamp: app.workspace.documents.get(&document)?.stamp(document),
         meta: DocumentMeta {
@@ -142,6 +143,21 @@ fn visible_source_lines(rect: UiRect, doc: &ViewDocument) -> std::ops::Range<usi
     } else {
         doc.projection.source_line(rows.start)..doc.projection.source_line(rows.end - 1) + 1
     }
+}
+
+/// The headers pinned over the code at the document's scroll.
+fn pinned_headers(rect: UiRect, doc: &ViewDocument) -> Arc<[crate::ui::editor::sticky::Slot]> {
+    let left = rect.left
+        + crate::ui::fonts::editor().gutter_w_for_lines(doc.buffer.line_count())
+        + crate::ui::theme::CODE_PAD;
+    let metrics = crate::ui::editor::projection::metrics(rect, left, &doc.buffer, &doc.projection);
+    super::sticky::pinned(
+        doc.id,
+        &doc.buffer,
+        &doc.projection,
+        doc.scroll.1.clamp(0.0, metrics.max_y),
+        rect.height(),
+    )
 }
 
 /// Whether the caret has a thousand bytes of word characters right before it or right after
@@ -430,6 +446,7 @@ pub(crate) fn snapshot(
         .unwrap_or(0..0);
     if let Some(doc) = document.as_mut() {
         doc.folds = super::folding::markers(&app, doc.id, &visible_lines);
+        doc.sticky = pinned_headers(rect, doc);
     }
     let state = &app.editor;
     let vim_view = document
@@ -1035,6 +1052,9 @@ pub(crate) fn dispatch(app: &mut AppState, pane: PaneId, rect: UiRect, event: Ev
     match event {
         Event::Fold { view, stamp, start } => {
             return super::folding::toggle(app, view, stamp, start, rect);
+        }
+        Event::StickyJump { view, stamp, line } => {
+            return editor::jump_to_header(app, pane, view, stamp, line, rect);
         }
         Event::Signature { revision, forward } => {
             return super::language_ui::signature::step(app, forward, Some(revision));

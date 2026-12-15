@@ -75,12 +75,17 @@ pub(super) struct Row<'a> {
 
 impl<'a> Row<'a> {
     fn new(f: &'a Frame<'a>, row_index: usize) -> Self {
+        let y = f.code_top + row_index as f32 * fonts::editor().line_h;
+        Self::at(f, row_index, y)
+    }
+
+    /// The row `row_index` drawn with its top at `y`.
+    pub(super) fn at(f: &'a Frame<'a>, row_index: usize, y: f32) -> Self {
         let (buffer, projection) = (&f.buffer, &f.projection);
         let (s, code_left, layout_right) = (f.s, f.code_left, f.layout_right);
-        let (scroll_x, metrics, code_top) = (f.scroll_x, f.metrics, f.code_top);
+        let (scroll_x, metrics) = (f.scroll_x, f.metrics);
         let source_row = projection.row(buffer, row_index);
         let line_index = source_row.line;
-        let y = code_top + row_index as f32 * fonts::editor().line_h;
         let window =
             projection::window(buffer, projection, row_index, scroll_x, metrics.viewport_w);
         let line = buffer.slice(window.clone());
@@ -418,7 +423,11 @@ impl<'a> Row<'a> {
     }
 
     /// The row's text, in the colours the highlighter found.
-    fn text(&self, mut code: Element, ready: &[crate::features::syntax::WindowTokens]) -> Element {
+    pub(super) fn text(
+        &self,
+        mut code: Element,
+        ready: &[crate::features::syntax::WindowTokens],
+    ) -> Element {
         let f = self.f;
         let (s, buffer, layout, y) = (f.s, &f.buffer, &self.layout, self.y);
         let (line_hints, line_left, initial_column) =

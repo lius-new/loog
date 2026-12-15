@@ -21,6 +21,8 @@ pub struct EditorSettings {
     pub soft_wrap: bool,
     pub match_brackets: bool,
     pub indent_guides: bool,
+    pub sticky_scroll: bool,
+    pub sticky_scroll_max_lines: usize,
     pub show_whitespace: bool,
     pub indent_size: usize,
     pub tab_width: usize,
@@ -34,6 +36,8 @@ impl Default for EditorSettings {
             soft_wrap: false,
             match_brackets: true,
             indent_guides: true,
+            sticky_scroll: true,
+            sticky_scroll_max_lines: 7,
             show_whitespace: false,
             indent_size: 2,
             tab_width: 4,
@@ -47,6 +51,8 @@ impl EditorSettings {
     pub fn validate(&self) -> Result<(), String> {
         if !(1..=16).contains(&self.indent_size) || !(1..=16).contains(&self.tab_width) {
             Err("editor: indent_size and tab_width must be between 1 and 16".into())
+        } else if !(1..=20).contains(&self.sticky_scroll_max_lines) {
+            Err("editor: sticky_scroll_max_lines must be between 1 and 20".into())
         } else {
             Ok(())
         }
@@ -56,6 +62,8 @@ impl EditorSettings {
             soft_wrap: self.soft_wrap,
             match_brackets: self.match_brackets,
             indent_guides: self.indent_guides,
+            sticky_scroll: self.sticky_scroll,
+            sticky_scroll_max_lines: self.sticky_scroll_max_lines,
             show_whitespace: self.show_whitespace,
             language: "text".into(),
             indent_size: self.indent_size,
@@ -74,6 +82,10 @@ pub struct EditorOverrides {
     pub match_brackets: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_guides: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticky_scroll: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticky_scroll_max_lines: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_whitespace: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,6 +109,12 @@ impl EditorOverrides {
         }
         if let Some(v) = self.indent_guides {
             s.indent_guides = v;
+        }
+        if let Some(v) = self.sticky_scroll {
+            s.sticky_scroll = v;
+        }
+        if let Some(v) = self.sticky_scroll_max_lines {
+            s.sticky_scroll_max_lines = v;
         }
         if let Some(v) = self.show_whitespace {
             s.show_whitespace = v;
