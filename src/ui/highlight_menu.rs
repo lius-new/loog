@@ -229,12 +229,7 @@ fn card_height(frame: &Frame, available: f32) -> f32 {
 }
 
 pub(crate) fn divider(card: UiRect, y: f32) -> Element {
-    crate::ui::components::divider::top(UiRect::new(
-        card.left + 1.0,
-        y,
-        card.right - 1.0,
-        y + 1.0,
-    ))
+    crate::ui::components::divider::top(UiRect::new(card.left + 1.0, y, card.right - 1.0, y + 1.0))
 }
 
 pub(crate) fn header(card: UiRect, y: f32, label: String) -> Element {

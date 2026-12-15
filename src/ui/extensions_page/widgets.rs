@@ -386,4 +386,3 @@ pub(super) fn link(
 pub(super) fn chip(rect: UiRect, label: &str, style: TextStyle) -> Element {
     lgui::badge(rect, label, Some(style.color))
 }
-

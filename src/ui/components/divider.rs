@@ -126,17 +126,14 @@ fn scaled_border(scale: UiScale) -> (i32, Color) {
     (scale.physical_length(1.0), theme::c().border)
 }
 
-fn line(
-    rect: UiRect,
-    edge: Edge,
-    style: impl Fn(UiScale) -> (i32, Color) + 'static,
-) -> Element {
+fn line(rect: UiRect, edge: Edge, style: impl Fn(UiScale) -> (i32, Color) + 'static) -> Element {
     Element::new(move |cx| {
         let scale = cx.context.scale();
         crate::ui::device_scale::observe(scale.factor());
         let (width, color) = style(scale);
         let at = |logical| scale.physical_value(logical);
-        let (left, top, right, bottom) = (at(rect.left), at(rect.top), at(rect.right), at(rect.bottom));
+        let (left, top, right, bottom) =
+            (at(rect.left), at(rect.top), at(rect.right), at(rect.bottom));
         let physical = match edge {
             Edge::Top => PhysicalRect::new(left, top, right, top + width),
             Edge::Bottom => PhysicalRect::new(left, bottom - width, right, bottom),
@@ -167,9 +164,11 @@ mod tests {
     use lgui::session::UiSession;
     use std::sync::Arc;
 
+    type Rule = fn(UiRect) -> Element;
+
     /// The alpha of every pixel the rule covers along the viewport's middle column, or middle
     /// row when `along_x`.
-    fn coverage(rule: fn(UiRect) -> Element, rect: UiRect, factor: f32, along_x: bool) -> Vec<u8> {
+    fn coverage(rule: Rule, rect: UiRect, factor: f32, along_x: bool) -> Vec<u8> {
         use crate::ui::test_support::TestSurface;
 
         let viewport = UiRect::new(0.0, 0.0, 128.0, 128.0);
@@ -192,7 +191,11 @@ mod tests {
         let sample = (64.0 * factor).round() as usize;
         (0..size)
             .map(|offset| {
-                let (x, y) = if along_x { (offset, sample) } else { (sample, offset) };
+                let (x, y) = if along_x {
+                    (offset, sample)
+                } else {
+                    (sample, offset)
+                };
                 surface.pixels()[(y * size + x) * 4 + 3]
             })
             .filter(|alpha| *alpha > 0)
@@ -205,7 +208,7 @@ mod tests {
             for at in [50.0, 50.25, 50.5, 50.75] {
                 let horizontal = UiRect::new(8.0, at, 120.0, at + 9.0);
                 let vertical = UiRect::new(at, 8.0, at + 9.0, 120.0);
-                let cases: [(&str, fn(UiRect) -> Element, UiRect, bool); 6] = [
+                let cases: [(&str, Rule, UiRect, bool); 6] = [
                     ("top", top, horizontal, false),
                     ("bottom", bottom, horizontal, false),
                     ("middle", middle, horizontal, false),
