@@ -1,0 +1,17 @@
+{
+  "name": "nix", "display_name": "Nix", "badge": "NIX",
+  "comments": { "line": "#", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["assert","else","if","in","inherit","let","or","rec","then","with"],
+    "constants": ["true","false","null"],
+    "selves": ["builtins"],
+    "functions": ["import","abort","throw","toString","map","fetchurl","fetchTarball","fetchGit","derivation"],
+    "long_strings": [["''", "''"]],
+    "strings": ["\""],
+    "multiline_strings": ["\""],
+    "interpolation": ["${"],
+    "keys": true
+  },
+  "variants": [{ "id": "nix" }],
+  "files": [{ "extensions": ["nix"], "variant": "nix" }]
+}

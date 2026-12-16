@@ -1,0 +1,8 @@
+{
+  "name": "markdown", "display_name": "Markdown", "badge": "MD",
+  "aliases": ["md"],
+  "comments": { "block": ["<!--", "-->"] },
+  "highlight": { "family": "markdown", "strings": [], "numbers": false },
+  "variants": [{ "id": "markdown" }],
+  "files": [{ "extensions": ["md","markdown","mdown","mkd"], "variant": "markdown" }]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "vue", "display_name": "Vue", "badge": "VUE",
+  "comments": { "block": ["<!--", "-->"] },
+  "highlight": { "family": "vue", "strings": ["\"", "'"], "numbers": false },
+  "variants": [{ "id": "vue" }],
+  "files": [{ "extensions": ["vue"], "variant": "vue" }]
+}

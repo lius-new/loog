@@ -1,0 +1,19 @@
+{
+  "name": "swift", "display_name": "Swift", "badge": "SWFT",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["actor","as","associatedtype","async","await","break","case","catch","class","continue","default","defer","deinit","do","else","enum","extension","fallthrough","fileprivate","final","for","func","guard","if","import","in","indirect","infix","init","inout","internal","is","lazy","let","mutating","nonisolated","open","operator","override","postfix","precedencegroup","prefix","private","protocol","public","repeat","required","rethrows","return","static","struct","subscript","switch","throw","throws","try","typealias","var","weak","where","while"],
+    "constants": ["true","false","nil"],
+    "types": ["Int","Int8","Int16","Int32","Int64","UInt","Float","Double","Bool","String","Character","Void","Any","AnyObject"],
+    "selves": ["self","super","Self"],
+    "declares": ["func"],
+    "modules": ["import"],
+    "doc_comments": ["///","/**"],
+    "triple_quotes": true,
+    "nested_comments": true,
+    "at": "attribute",
+    "keys": true
+  },
+  "variants": [{ "id": "swift" }],
+  "files": [{ "extensions": ["swift"], "variant": "swift" }]
+}

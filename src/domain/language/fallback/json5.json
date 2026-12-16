@@ -1,0 +1,12 @@
+{
+  "name": "json5", "display_name": "JSON5", "badge": "JSN5",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","null","Infinity","NaN"],
+    "strings": ["\"", "'"],
+    "keys": true
+  },
+  "variants": [{ "id": "json5" }],
+  "files": [{ "extensions": ["json5"], "variant": "json5" }]
+}

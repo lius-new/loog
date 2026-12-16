@@ -1,0 +1,7 @@
+{
+  "name": "gitattributes", "display_name": "Git Attributes", "badge": "GATR",
+  "comments": { "line": "#" },
+  "highlight": { "family": "attributes", "numbers": false },
+  "variants": [{ "id": "gitattributes" }],
+  "files": [{ "names": [".gitattributes"], "variant": "gitattributes" }]
+}

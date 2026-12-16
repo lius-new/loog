@@ -1,0 +1,16 @@
+{
+  "name": "ocaml", "display_name": "OCaml", "badge": "ML",
+  "aliases": ["ml"],
+  "comments": { "block": ["(*", "*)"] },
+  "highlight": {
+    "keywords": ["and","as","assert","begin","class","constraint","do","done","downto","else","end","exception","external","for","fun","function","functor","if","in","include","inherit","initializer","lazy","let","match","method","module","mutable","new","nonrec","object","of","open","or","private","rec","sig","struct","then","to","try","type","val","virtual","when","while","with"],
+    "constants": ["true","false"],
+    "types": ["int","float","bool","char","string","unit","list","array","option","ref","exn","bytes"],
+    "modules": ["open","include","module"],
+    "nested_comments": true,
+    "long_strings": [["{|", "|}"]],
+    "strings": ["\"", "'"]
+  },
+  "variants": [{ "id": "ocaml" }],
+  "files": [{ "extensions": ["ml","mli","mll","mly"], "variant": "ocaml" }]
+}

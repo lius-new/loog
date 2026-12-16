@@ -1,0 +1,7 @@
+{
+  "name": "gitcommit", "display_name": "Git Commit", "badge": "GCM",
+  "comments": { "line": "#" },
+  "highlight": { "family": "commit", "numbers": false },
+  "variants": [{ "id": "gitcommit" }],
+  "files": [{ "names": ["COMMIT_EDITMSG","MERGE_MSG","TAG_EDITMSG"], "variant": "gitcommit" }]
+}

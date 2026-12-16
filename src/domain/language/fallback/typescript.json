@@ -1,0 +1,23 @@
+{
+  "name": "typescript", "display_name": "TypeScript", "badge": "TS",
+  "aliases": ["ts"],
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["abstract","as","asserts","async","await","break","case","catch","class","const","continue","debugger","declare","default","delete","do","else","enum","export","extends","finally","for","from","function","if","implements","import","in","infer","instanceof","interface","is","keyof","let","module","namespace","new","of","override","private","protected","public","readonly","return","satisfies","static","switch","throw","try","type","typeof","unique","using","var","void","while","with","yield"],
+    "constants": ["true","false","null","undefined","NaN","Infinity"],
+    "types": ["any","bigint","boolean","never","number","object","string","symbol","unknown","void"],
+    "selves": ["this","super","arguments"],
+    "functions": ["require","parseInt","parseFloat","isNaN","isFinite","setTimeout","setInterval","clearTimeout","clearInterval","fetch","alert","encodeURIComponent","decodeURIComponent","structuredClone","queueMicrotask"],
+    "declares": ["function"],
+    "modules": ["import"],
+    "strings": ["\"", "'", "`"],
+    "multiline_strings": ["`"],
+    "interpolation": ["${"],
+    "doc_comments": ["/**"],
+    "at": "attribute",
+    "regex": true,
+    "keys": true
+  },
+  "variants": [{ "id": "typescript" }],
+  "files": [{ "extensions": ["ts","tsx","mts","cts"], "variant": "typescript" }]
+}

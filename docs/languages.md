@@ -142,18 +142,34 @@ Themes decide the colours; see the theme files for the class names.
 
 ## Built-in basic colouring
 
-Loog describes these languages itself, with no grammar: Java, JavaScript,
-TypeScript, Python, Go, Rust, C, C++, C#, Kotlin, Swift, PHP, Ruby, Shell,
-PowerShell, SQL, Lua, Dart, Scala, CSS, SCSS, Less, HTML, XML, JSON, Markdown,
-YAML, TOML, INI, Dockerfile and Makefile. The built-in highlighter (see below)
-gives them comments, strings, numbers and keywords, nothing more. Files no
+Loog describes these languages itself, with no grammar and no extension:
+
+- General purpose: Rust, Python, JavaScript, TypeScript, Java, C, C++, C#,
+  Kotlin, Swift, PHP, Ruby, Go, Dart, Scala, Objective-C, Lua, Perl, R, Julia,
+  Zig, Elixir, Erlang, Haskell, OCaml, Nix, Fish, Shell, PowerShell, SQL.
+- Web: HTML, CSS, SCSS, Less, XML, Vue, Svelte, GraphQL.
+- Data and configuration: JSON, JSON5, YAML, TOML, INI, Git config, HCL, Nginx,
+  Protocol Buffers, Dockerfile, Makefile, CMake.
+- Text and Git: Markdown, reStructuredText, LaTeX, Typst, diffs, commit messages,
+  `.gitignore` and `.gitattributes`.
+
+The built-in highlighter (see below) reads the shape of the text, so it tells
+declarations from calls, types from values, and properties from variables; it
+colours escapes and interpolation inside strings, documentation comments,
+decorators and attributes, macros, `$variables`, regular expressions, section
+headers and keys, and it carries multi-line strings and comments across lines. In
+HTML, Vue, Svelte and Markdown it colours the script, style or fenced code inside
+with the embedded language's own rules. It guesses where a grammar would know, so
+an unusual construct can be coloured wrongly; it never changes the text. Files no
 description claims stay plain text.
 
 This is the lowest layer. If an installed extension describes the same language,
 by name, alias or any file rule it claims, the built-in description is left out
 and the extension's is the only one; its grammar then replaces the basic colours.
-Which extensions ship with Loog does not matter. The descriptions are data in
-`src/domain/language/fallback.rs`; adding a language adds an entry there.
+Which extensions ship with Loog does not matter. The descriptions are data, one
+JSON file per language in `src/domain/language/fallback/`, listed in
+`src/domain/language/fallback.rs`; adding a language adds a file and an entry
+there.
 
 ## Languages without a grammar
 
@@ -176,11 +192,35 @@ uses it when no grammar covers the language (or the file is too large to parse):
 ~~~
 
 A list given here replaces the built-in one; a field left out keeps it
-(`strings` defaults to `"`, `'` and a backtick). The highlighter reads one line at
-a time and colours comments, strings that end on the same line, numbers and the
-listed words; it never guesses at functions or types. Data and markup languages
-(Markdown, JSON, TOML, YAML, INI, HTML, CSS, XML) get no keyword colouring unless
-their description lists words.
+(`strings` defaults to `"`, `'` and a backtick). Four lines of data colour
+comments, strings, numbers and the listed words. The more a description says, the
+more the highlighter can tell apart; everything below is optional.
+
+| Field | Meaning |
+| --- | --- |
+| `family` | How the text is structured: `code` (default), `html`, `xml`, `vue`, `svelte`, `css`, `scss`, `markdown`, `rst`, `diff`, `commit`, `ignore`, `attributes`. |
+| `keywords`, `constants`, `types`, `functions`, `selves` | Plain words (letters, digits, `_`; at most 512 each, 40 characters per word). `types` and `functions` are built-in names; `selves` are `self`, `this` and the like. |
+| `declares` | Words that introduce a function (`def`, `fn`): the name after them is a function and the names in the parentheses after that are parameters. |
+| `modules` | Words after which a module path follows (`import`, `use`). |
+| `strings`, `multiline_strings` | Up to 8 quote characters; the second list may run over several lines. `triple_quotes` adds `"""` and `'''`; `long_strings` lists up to four `[open, close]` pairs such as `["[[", "]]"]`. |
+| `interpolation` | What opens an expression in a string: `${`, `#{`, `{` or `$`. With `{`, `interpolation_prefix` names the string prefixes that turn it on (`f` in Python). |
+| `doc_comments` | Start markers of documentation comments (`///`, `/**`); `@tag` words inside are attributes. `nested_comments` lets block comments nest. |
+| `case_insensitive` | Words match without regard to case (SQL). |
+| `at`, `sigils` | `@name` as an `attribute`, `keyword`, `macro` or `builtin`; up to four characters that start a variable (`$`, `@`, `%`, `:`) with what the name is drawn as (`variable`, `builtin`, `parameter`, `property`, `constant`), and `paren` for `$(...)`. |
+| `macros`, `attributes`, `lifetimes` | `name!` calls, `#[...]` attributes, and `'a` lifetimes versus `'x'` characters (Rust). |
+| `regex` | `/pattern/` is a regular expression where a value can start. |
+| `keys`, `labels` | A name before `:` or `=` is a key and `[name]` a section; a name followed by `:` at the start of a line declares a function. |
+| `directives`, `options`, `bare_functions` | The first word of a statement is a directive (`listen 80;`) or command; `-x` and `--long` are options; names in `functions` are drawn without a call, as shell commands are. |
+| `scalars` | A line ending in `|` or `>` after a key opens a block of text (YAML). |
+| `symbols` | Punctuation and operators are coloured; off for prose-like languages. |
+| `plain_words` | Words that are not listed keywords or constants stay plain, with no guess at types, properties or calls (INI and YAML values). |
+| `preprocessor`, `line_attribute`, `dashed_names`, `upper_variables` | `#include`-style lines, a line-leading character such as Erlang's `-spec`, `Get-ChildItem`-style names, and capitalised names as variables. |
+| `backslash_commands`, `hash_commands`, `equals_headings` | `\name` (LaTeX), `#name` and `= Heading` (Typst). |
+
+The highlighter reads the text line by line and carries what is open (a block
+comment, a multi-line string, a tag, a fenced block) from one line to the next, so
+a window of a large file is coloured correctly. A line longer than 4096 bytes is
+left plain.
 
 The description above is a file named `language.json` in a folder of its own,
 referenced from `contributes.highlight` like a grammar pack's `tree-sitter.json`:

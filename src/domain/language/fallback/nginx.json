@@ -1,0 +1,14 @@
+{
+  "name": "nginx", "display_name": "Nginx", "badge": "NGX",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["server","location","upstream","events","if","limit_except"],
+    "constants": ["on","off","true","false","none","all","default"],
+    "strings": ["\"", "'"],
+    "interpolation": ["$"],
+    "sigils": [{ "char": "$", "name": "parameter" }],
+    "directives": true
+  },
+  "variants": [{ "id": "nginx" }],
+  "files": [{ "extensions": ["nginx"], "names": ["nginx.conf"], "suffixes": [".nginx.conf"], "variant": "nginx" }]
+}

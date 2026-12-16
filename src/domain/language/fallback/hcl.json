@@ -1,0 +1,15 @@
+{
+  "name": "hcl", "display_name": "HCL", "badge": "HCL",
+  "aliases": ["terraform"],
+  "comments": { "line": "#", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["resource","data","variable","output","module","provider","locals","terraform","dynamic","moved","import","check","removed","for","in","if","else","endif","endfor"],
+    "constants": ["true","false","null"],
+    "types": ["string","number","bool","list","map","set","object","tuple","any"],
+    "strings": ["\""],
+    "interpolation": ["${"],
+    "keys": true
+  },
+  "variants": [{ "id": "hcl" }],
+  "files": [{ "extensions": ["hcl","tf","tfvars"], "variant": "hcl" }]
+}

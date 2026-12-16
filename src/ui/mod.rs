@@ -44,6 +44,11 @@ pub mod tabs;
 pub mod terminal;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod syntax_derive;
+#[cfg(test)]
+mod syntax_sample_data;
+#[cfg(test)]
+mod syntax_sheet;
 pub(crate) mod text_rendering;
 pub mod titlebar;
 pub mod toast;

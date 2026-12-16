@@ -57,6 +57,14 @@ pub(crate) struct StyleTable {
 }
 
 impl StyleTable {
+    /// Whether the table gives exactly this class a foreground, as opposed to
+    /// leaving it to an ancestor.
+    pub fn sets_fg(&self, class: HighlightId) -> bool {
+        self.classes
+            .iter()
+            .any(|(known, style)| *known == class && style.fg.is_some())
+    }
+
     /// The most specific class entry wins; attributes it leaves unset come from
     /// its ancestors. Modifier rules whose flags are all present apply last.
     pub fn resolve(&self, class: HighlightId, modifiers: HighlightModifiers) -> HighlightStyle {

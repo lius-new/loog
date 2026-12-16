@@ -1,0 +1,16 @@
+{
+  "name": "yaml", "display_name": "YAML", "badge": "YML",
+  "aliases": ["yml"],
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","null","yes","no","on","off","True","False","Null","TRUE","FALSE","NULL"],
+    "strings": ["\"", "'"],
+    "sigils": [{ "char": "&", "name": "constant" }, { "char": "*", "name": "constant" }],
+    "keys": true,
+    "plain_words": true,
+    "scalars": true
+  },
+  "variants": [{ "id": "yaml" }],
+  "files": [{ "extensions": ["yaml","yml"], "names": [".clang-format",".clang-tidy"], "variant": "yaml" }]
+}

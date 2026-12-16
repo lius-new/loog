@@ -1,0 +1,7 @@
+{
+  "name": "gitignore", "display_name": "Git Ignore", "badge": "GIGN",
+  "comments": { "line": "#" },
+  "highlight": { "family": "ignore", "numbers": false },
+  "variants": [{ "id": "gitignore" }],
+  "files": [{ "names": [".gitignore",".ignore",".dockerignore",".npmignore",".prettierignore",".eslintignore"], "extensions": ["gitignore"], "variant": "gitignore" }]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "rst", "display_name": "reStructuredText", "badge": "RST",
+  "highlight": { "family": "rst", "numbers": false },
+  "variants": [{ "id": "rst" }],
+  "files": [{ "extensions": ["rst","rest"], "variant": "rst" }]
+}

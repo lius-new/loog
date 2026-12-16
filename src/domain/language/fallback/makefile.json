@@ -1,0 +1,18 @@
+{
+  "name": "makefile", "display_name": "Makefile", "badge": "MK",
+  "aliases": ["make"],
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["ifeq","ifneq","ifdef","ifndef","else","endif","include","sinclude","define","endef","export","unexport","override","vpath","private"],
+    "constants": [],
+    "functions": ["abspath","addprefix","addsuffix","and","basename","call","dir","error","eval","file","filter","findstring","firstword","flavor","foreach","if","info","join","lastword","notdir","or","origin","patsubst","realpath","shell","sort","strip","subst","suffix","value","warning","wildcard","word","wordlist","words"],
+    "strings": ["\"", "'"],
+    "sigils": [{ "char": "$", "name": "parameter", "paren": true }],
+    "bare_functions": true,
+    "options": true,
+    "labels": true,
+    "keys": true
+  },
+  "variants": [{ "id": "makefile" }],
+  "files": [{ "names": ["Makefile","GNUmakefile"], "extensions": ["mk","mak"], "variant": "makefile" }]
+}

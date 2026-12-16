@@ -1,0 +1,19 @@
+{
+  "name": "perl", "display_name": "Perl", "badge": "PL",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["and","cmp","continue","default","do","else","elsif","eq","for","foreach","ge","given","gt","if","last","le","local","lt","my","ne","next","no","not","our","or","package","redo","require","return","state","sub","unless","until","use","when","while","xor","BEGIN","END"],
+    "constants": ["undef"],
+    "functions": ["print","say","push","pop","shift","unshift","splice","map","grep","sort","reverse","keys","values","each","delete","exists","defined","die","warn","open","close","join","split","printf","sprintf","length","substr","index","uc","lc","ucfirst","lcfirst","ref","scalar","wantarray","bless","chomp","chop","chr","ord","abs","int","sqrt","sleep","exit","eval","local","wait"],
+    "declares": ["sub"],
+    "modules": ["use","require","package"],
+    "multiline_strings": ["\"", "'"],
+    "strings": ["\"", "'", "`"],
+    "interpolation": ["$"],
+    "sigils": [{ "char": "$", "name": "variable" }, { "char": "@", "name": "property" }],
+    "bare_functions": true,
+    "regex": true
+  },
+  "variants": [{ "id": "perl" }],
+  "files": [{ "extensions": ["pl","pm","t","pod"], "variant": "perl" }]
+}

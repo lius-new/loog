@@ -1,0 +1,13 @@
+{
+  "name": "json", "display_name": "JSON", "badge": "JSON",
+  "aliases": ["jsonc"],
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","null"],
+    "strings": ["\""],
+    "keys": true
+  },
+  "variants": [{ "id": "json" }],
+  "files": [{ "extensions": ["json","jsonc","geojson","webmanifest","jsonl","ndjson"], "names": [".eslintrc",".babelrc",".prettierrc"], "variant": "json" }]
+}

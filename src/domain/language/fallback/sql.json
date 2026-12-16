@@ -1,0 +1,16 @@
+{
+  "name": "sql", "display_name": "SQL", "badge": "SQL",
+  "comments": { "line": "--", "block": ["/*", "*/"] },
+  "highlight": {
+    "case_insensitive": true,
+    "keywords": ["add","all","alter","and","any","as","asc","begin","between","by","case","check","column","commit","constraint","create","cross","database","default","delete","desc","distinct","drop","else","end","exists","foreign","from","full","group","having","if","in","index","inner","insert","intersect","into","is","join","key","left","like","limit","not","offset","on","or","order","outer","primary","references","replace","returning","right","rollback","select","set","table","then","top","transaction","truncate","union","unique","update","using","values","view","when","where","with","window","over","partition","recursive","trigger","function","procedure","returns","declare","language","grant","revoke","explain","analyze","vacuum","temporary","temp","cascade","restrict","materialized","except","fetch","next","only","rows","range","unbounded","preceding","following","current","row"],
+    "constants": ["null","true","false"],
+    "types": ["int","integer","bigint","smallint","tinyint","serial","bigserial","decimal","numeric","real","float","double","boolean","bool","char","varchar","text","date","time","timestamp","timestamptz","interval","uuid","json","jsonb","blob","bytea","binary","varbinary","bit","money","array"],
+    "functions": ["count","sum","avg","min","max","coalesce","nullif","now","cast","concat","lower","upper","trim","substring","length","round","abs","ifnull","isnull","row_number","rank","dense_rank","lag","lead","first_value","last_value","date_trunc","extract","to_char","to_date","string_agg","array_agg","json_agg","greatest","least","floor","ceil","replace","position","left","right","lpad","rpad"],
+    "strings": ["'", "\"", "`"],
+    "multiline_strings": ["'"],
+    "sigils": [{ "char": "@", "name": "parameter" }, { "char": "$", "name": "parameter" }]
+  },
+  "variants": [{ "id": "sql" }],
+  "files": [{ "extensions": ["sql","psql","ddl"], "variant": "sql" }]
+}

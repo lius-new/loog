@@ -1,0 +1,13 @@
+{
+  "name": "gitconfig", "display_name": "Git Config", "badge": "GCFG",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","yes","no","on","off"],
+    "strings": ["\""],
+    "keys": true,
+    "plain_words": true
+  },
+  "variants": [{ "id": "gitconfig" }],
+  "files": [{ "names": [".gitconfig",".gitmodules"], "variant": "gitconfig" }]
+}

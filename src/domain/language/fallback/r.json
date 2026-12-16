@@ -1,0 +1,14 @@
+{
+  "name": "r", "display_name": "R", "badge": "R",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["if","else","repeat","while","function","for","next","break","in","library","require"],
+    "constants": ["TRUE","FALSE","NULL","NA","NA_integer_","NA_real_","NA_character_","Inf","NaN"],
+    "types": ["numeric","character","logical","integer","double","complex","list","vector","matrix","data_frame","factor"],
+    "declares": ["function"],
+    "multiline_strings": ["\"", "'"],
+    "strings": ["\"", "'", "`"]
+  },
+  "variants": [{ "id": "r" }],
+  "files": [{ "extensions": ["r","rprofile","rmd"], "names": [".Rprofile"], "variant": "r" }]
+}

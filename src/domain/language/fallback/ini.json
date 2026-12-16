@@ -1,0 +1,13 @@
+{
+  "name": "ini", "display_name": "INI", "badge": "INI",
+  "comments": { "line": ";" },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","yes","no","on","off"],
+    "strings": ["\"", "'"],
+    "keys": true,
+    "plain_words": true
+  },
+  "variants": [{ "id": "ini" }],
+  "files": [{ "extensions": ["ini","cfg","properties"], "names": [".editorconfig"], "variant": "ini" }]
+}

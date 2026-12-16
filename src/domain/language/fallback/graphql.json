@@ -1,0 +1,18 @@
+{
+  "name": "graphql", "display_name": "GraphQL", "badge": "GQL",
+  "aliases": ["gql"],
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["query","mutation","subscription","fragment","on","type","interface","union","enum","input","scalar","schema","extend","directive","implements","repeatable"],
+    "constants": ["true","false","null"],
+    "types": ["Int","Float","String","Boolean","ID"],
+    "declares": ["query","mutation","subscription","fragment"],
+    "strings": ["\""],
+    "triple_quotes": true,
+    "sigils": [{ "char": "$", "name": "parameter" }],
+    "at": "attribute",
+    "keys": true
+  },
+  "variants": [{ "id": "graphql" }],
+  "files": [{ "extensions": ["graphql","gql","graphqls"], "variant": "graphql" }]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "php", "display_name": "PHP", "badge": "PHP",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "case_insensitive": true,
+    "keywords": ["abstract","and","as","break","callable","case","catch","class","clone","const","continue","declare","default","do","echo","else","elseif","enddeclare","endfor","endforeach","endif","endswitch","endwhile","enum","extends","final","finally","fn","for","foreach","function","global","goto","if","implements","include","include_once","instanceof","insteadof","interface","match","namespace","new","or","print","private","protected","public","readonly","require","require_once","return","static","switch","throw","trait","try","use","var","while","xor","yield"],
+    "constants": ["true","false","null"],
+    "types": ["array","bool","boolean","float","int","integer","iterable","mixed","never","object","string","void","self","parent"],
+    "selves": ["this"],
+    "functions": ["isset","unset","empty","die","exit","array","list","count","strlen","str_replace","implode","explode","in_array","array_map","array_filter","array_keys","array_merge","sprintf","printf","var_dump","print_r","json_encode","json_decode","is_null","is_array","is_string"],
+    "declares": ["function","fn"],
+    "modules": ["use","namespace"],
+    "doc_comments": ["/**"],
+    "interpolation": ["$"],
+    "sigils": [{ "char": "$", "name": "variable" }],
+    "keys": true
+  },
+  "variants": [{ "id": "php" }],
+  "files": [{ "extensions": ["php","phtml"], "variant": "php" }]
+}

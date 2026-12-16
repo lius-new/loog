@@ -1,0 +1,20 @@
+{
+  "name": "elixir", "display_name": "Elixir", "badge": "EX",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["after","alias","and","case","catch","cond","def","defp","defmodule","defmacro","defmacrop","defstruct","defprotocol","defimpl","defdelegate","defguard","defexception","do","else","end","fn","for","if","import","in","not","or","quote","raise","receive","require","rescue","try","unless","unquote","use","when","with"],
+    "constants": ["true","false","nil"],
+    "selves": ["__MODULE__","__ENV__","__CALLER__"],
+    "declares": ["def","defp","defmacro","defmacrop","defdelegate","defguard"],
+    "modules": ["defmodule","defprotocol","defimpl","alias","import","use","require"],
+    "triple_quotes": true,
+    "multiline_strings": ["\"", "'"],
+    "strings": ["\"", "'"],
+    "interpolation": ["#{"],
+    "at": "attribute",
+    "sigils": [{ "char": ":", "name": "constant" }],
+    "keys": true
+  },
+  "variants": [{ "id": "elixir" }],
+  "files": [{ "extensions": ["ex","exs","heex","eex","leex"], "variant": "elixir" }]
+}

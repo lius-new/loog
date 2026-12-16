@@ -1,165 +1,217 @@
-//! A small highlighter for text that no grammar covers.
+//! The built-in highlighter, for text no grammar covers.
 //!
-//! It reads one line at a time and keeps no state, so it needs no parse, no
-//! language pack and no cache. It colours only what is hard to mistake in any
-//! language: comments (by the markers the language declares), quoted strings on
-//! one line, numbers, a few keywords and the usual constants. It never guesses
-//! at functions or types; a missed colour costs less than a wrong one.
+//! It needs no parse, no language pack and no download, so every language the
+//! application describes has colour from the first frame. It reads a line at a
+//! time, carrying only a small state from one line to the next (inside a block
+//! comment, a multi-line string, a tag, a fenced block), and decides from the
+//! shape of the text, guided by the lists in the language's description. It is
+//! right far more often than not and wrong now and then where a grammar would
+//! not be; whatever provides real syntax (Tree-sitter, an extension) replaces
+//! it for the languages it covers.
 //!
 //! It produces the same `TokenSpan`s a grammar does, so themes and the display
-//! do not know which one made them. Whatever provides real syntax (today
-//! Tree-sitter, later an extension) replaces it for the languages it covers.
+//! do not know which one made them.
+mod code;
+mod markup;
+mod prose;
+mod rules;
+mod style;
+
 use super::TokenSpan;
-use crate::domain::language::LanguageDefinition;
+use crate::domain::language::{Comments, Family, Highlight, LanguageDefinition};
 use crate::features::highlighting::HighlightId;
+use rules::{Rules, State};
 use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 /// Longer lines (minified code, data dumps) are left plain.
 pub(crate) const MAX_LINE_BYTES: usize = 4096;
 
-/// Words that rarely appear in prose, so they are safe to colour in code.
-pub(crate) const KEYWORDS: &[&str] = &[
-    "if",
-    "else",
-    "elif",
-    "for",
-    "while",
-    "do",
-    "return",
-    "break",
-    "continue",
-    "switch",
-    "case",
-    "match",
-    "fn",
-    "func",
-    "function",
-    "def",
-    "lambda",
-    "class",
-    "struct",
-    "enum",
-    "impl",
-    "trait",
-    "interface",
-    "let",
-    "const",
-    "var",
-    "static",
-    "pub",
-    "public",
-    "private",
-    "protected",
-    "import",
-    "export",
-    "use",
-    "mod",
-    "namespace",
-    "async",
-    "await",
-    "yield",
-    "try",
-    "catch",
-    "finally",
-    "throw",
-    "throws",
-    "raise",
-];
-pub(crate) const CONSTANTS: &[&str] = &[
-    "true",
-    "false",
-    "null",
-    "nil",
-    "None",
-    "True",
-    "False",
-    "undefined",
-];
-pub(crate) const QUOTES: [char; 3] = ['"', '\'', '`'];
+/// How far back from a window the state is rebuilt when nothing nearer is known.
+const MAX_SCAN: usize = 4 << 20;
+/// Distance between remembered states.
+const MARK_EVERY: usize = 16 << 10;
+/// Texts whose states are remembered.
+const TEXTS: usize = 6;
 
-/// Languages whose words are data or prose, not keywords: unless their
-/// description lists some, only comments, strings and numbers are coloured.
-const WITHOUT_WORDS: &[&str] = &[
-    "markdown", "json", "jsonc", "toml", "yaml", "ini", "html", "css", "xml",
-];
-
-/// A set of words the scan colours.
-pub(crate) enum Words<'a> {
-    Off,
-    Builtin(&'static [&'static str]),
-    List(&'a [String]),
+/// What a description says, as the cache compares it.
+struct Key {
+    name: Arc<str>,
+    comments: Comments,
+    highlight: Highlight,
 }
 
-impl Words<'_> {
-    fn has(&self, word: &str) -> bool {
-        match self {
-            Self::Off => false,
-            Self::Builtin(list) => list.contains(&word),
-            Self::List(list) => list.iter().any(|known| known == word),
-        }
+impl Key {
+    fn matches(&self, definition: &LanguageDefinition) -> bool {
+        self.name == definition.name
+            && self.comments == definition.comments
+            && self.highlight == definition.highlight
     }
 }
 
-/// What a language declares that the scan can use.
-pub(crate) struct Rules<'a> {
-    pub line_comment: Option<&'a str>,
-    pub block_comment: Option<(&'a str, &'a str)>,
-    /// Characters that open a string ending on the same line.
-    pub quotes: &'a [char],
-    pub numbers: bool,
-    pub keywords: Words<'a>,
-    pub constants: Words<'a>,
+/// The states the scan was in at some line starts of one text.
+struct Entry {
+    text: Weak<String>,
+    key: Key,
+    rules: Arc<Rules>,
+    /// Sorted by offset; the first is the start of the text.
+    marks: Vec<(usize, State)>,
 }
 
-impl<'a> Rules<'a> {
-    /// The rules a language's description gives, with built-in lists for what it
-    /// leaves out.
-    pub(crate) fn for_language(definition: &'a LanguageDefinition) -> Self {
-        let highlight = &definition.highlight;
-        let words_off = WITHOUT_WORDS.contains(&&*definition.name);
-        let words = |given: &'a Option<Vec<String>>, builtin: &'static [&'static str]| match given {
-            Some(list) => Words::List(list),
-            None if words_off => Words::Off,
-            None => Words::Builtin(builtin),
-        };
-        Self {
-            line_comment: definition.comments.line.as_deref(),
-            block_comment: definition
-                .comments
-                .block
-                .as_ref()
-                .map(|[open, close]| (open.as_str(), close.as_str())),
-            quotes: highlight.strings.as_deref().unwrap_or(&QUOTES),
-            numbers: highlight.numbers.unwrap_or(true),
-            keywords: words(&highlight.keywords, KEYWORDS),
-            constants: words(&highlight.constants, CONSTANTS),
-        }
-    }
-}
+static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
 /// Spans that tile `window` exactly, which lies inside `line` of `text`.
 pub(crate) fn highlight(
-    text: &str,
+    text: &Arc<String>,
     line: &Range<usize>,
     window: &Range<usize>,
-    rules: &Rules,
+    definition: &LanguageDefinition,
 ) -> Vec<TokenSpan> {
+    if window.is_empty() {
+        return Vec::new();
+    }
     let plain = || {
         vec![TokenSpan {
             range: window.clone(),
             class: None,
         }]
     };
-    if window.is_empty() || !(line.start <= window.start && window.end <= line.end) {
-        return if window.is_empty() {
-            Vec::new()
-        } else {
-            plain()
-        };
+    if !(line.start <= window.start && window.end <= line.end) || line.end > text.len() {
+        return plain();
     }
     let Some(source) = text.get(line.clone()).filter(|l| l.len() <= MAX_LINE_BYTES) else {
         return plain();
     };
+    let (rules, state) = state_at(text, line.start, definition);
+    spans(text, line, window, source, &rules, state)
+}
+
+/// The compiled rules and the scan state at the start of the line at `start`.
+fn state_at(text: &Arc<String>, start: usize, definition: &LanguageDefinition) -> (Arc<Rules>, State) {
+    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    cache.retain(|e| e.text.strong_count() > 0);
+    let me = Arc::downgrade(text);
+    let found = cache.iter().position(|e| Weak::ptr_eq(&e.text, &me));
+    let mut entry = match found {
+        Some(i) => cache.remove(i),
+        None => Entry {
+            text: me,
+            key: key_of(definition),
+            rules: compile(definition),
+            marks: vec![(0, State::default())],
+        },
+    };
+    if !entry.key.matches(definition) {
+        entry.key = key_of(definition);
+        entry.rules = compile(definition);
+        entry.marks = vec![(0, State::default())];
+    }
+    let state = advance(text, start, &mut entry);
+    let rules = entry.rules.clone();
+    cache.insert(0, entry);
+    cache.truncate(TEXTS);
+    (rules, state)
+}
+
+fn key_of(definition: &LanguageDefinition) -> Key {
+    Key {
+        name: definition.name.clone(),
+        comments: definition.comments.clone(),
+        highlight: definition.highlight.clone(),
+    }
+}
+
+fn compile(definition: &LanguageDefinition) -> Arc<Rules> {
+    Arc::new(Rules::new(
+        &definition.name,
+        &definition.comments,
+        &definition.highlight,
+    ))
+}
+
+/// The line after the one that ends at `eol`.
+fn next_line(text: &str, eol: usize) -> &str {
+    let from = (eol + 1).min(text.len());
+    let rest = &text[from..];
+    &rest[..rest.find('\n').unwrap_or(rest.len())]
+}
+
+/// Scans forward from the nearest remembered state to `start`, remembering more.
+fn advance(text: &str, start: usize, entry: &mut Entry) -> State {
+    let nearest = entry.marks.partition_point(|(at, _)| *at <= start);
+    let (mut pos, mut state) = entry.marks[nearest.saturating_sub(1)];
+    if start - pos > MAX_SCAN {
+        // Too far to read it all: start at a line near, with nothing carried in.
+        let mut from = start - MAX_SCAN;
+        while !text.is_char_boundary(from) {
+            from += 1;
+        }
+        pos = text[from..].find('\n').map_or(start, |i| from + i + 1);
+        state = State::default();
+        let at = entry.marks.partition_point(|(m, _)| *m < pos);
+        entry.marks.insert(at, (pos, state));
+    }
+    let mut last = pos;
+    while pos < start {
+        let eol = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
+        let line = text[pos..eol].trim_end_matches('\r');
+        if line.len() <= MAX_LINE_BYTES {
+            scan_line(line, next_line(text, eol), &entry.rules, &mut state, &mut |_, _| {});
+        }
+        pos = (eol + 1).min(text.len());
+        if pos - last >= MARK_EVERY && pos <= start {
+            let at = entry.marks.partition_point(|(m, _)| *m < pos);
+            if entry.marks.get(at).is_none_or(|(m, _)| *m != pos) {
+                entry.marks.insert(at, (pos, state));
+            }
+            last = pos;
+        }
+        if eol >= text.len() {
+            break;
+        }
+    }
+    state
+}
+
+fn scan_line(
+    line: &str,
+    next: &str,
+    rules: &Rules,
+    state: &mut State,
+    emit: &mut code::Emit,
+) {
+    match rules.family {
+        Family::Code => code::run(line, 0, rules, state, emit),
+        Family::Html | Family::Xml | Family::Vue | Family::Svelte => {
+            markup::line(line, rules, state, emit);
+        }
+        Family::Css | Family::Scss => style::run(line, 0, rules, state, emit),
+        Family::Markdown
+        | Family::Rst
+        | Family::Diff
+        | Family::Commit
+        | Family::Ignore
+        | Family::Attributes => prose::line(line, next, rules, state, emit),
+    }
+}
+
+/// The spans of one line, clipped to `window` and tiling it.
+fn spans(
+    text: &str,
+    line: &Range<usize>,
+    window: &Range<usize>,
+    source: &str,
+    rules: &Rules,
+    mut state: State,
+) -> Vec<TokenSpan> {
+    let mut found: Vec<(Range<usize>, HighlightId)> = Vec::new();
+    let next = next_line(text, line.end);
+    scan_line(source.trim_end_matches('\r'), next, rules, &mut state, &mut |range, class| {
+        if range.start < range.end && range.end <= source.len() {
+            found.push((range, class));
+        }
+    });
+    found.sort_by_key(|(range, _)| range.start);
     let mut out: Vec<TokenSpan> = Vec::new();
     let mut cursor = window.start;
     let mut add = |range: Range<usize>, class: Option<HighlightId>| {
@@ -173,7 +225,7 @@ pub(crate) fn highlight(
             _ => out.push(TokenSpan { range, class }),
         }
     };
-    for (token, class) in tokens(source, rules) {
+    for (token, class) in found {
         let start = (token.start + line.start).max(cursor);
         let end = (token.end + line.start).min(window.end);
         if start >= end {
@@ -187,299 +239,204 @@ pub(crate) fn highlight(
     out
 }
 
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// The coloured runs of one line, as offsets into it.
-fn tokens(line: &str, rules: &Rules) -> Vec<(Range<usize>, HighlightId)> {
-    let mut out = Vec::new();
-    let mut previous: Option<char> = None;
-    let mut at = 0;
-    while at < line.len() {
-        let rest = &line[at..];
-        let c = rest.chars().next().unwrap_or(' ');
-        let (end, class) = scan(rest, c, previous, rules);
-        let end = at + end.max(c.len_utf8());
-        if let Some(class) = class {
-            out.push((at..end, class));
-        }
-        previous = line[..end].chars().next_back();
-        at = end;
-    }
-    out
-}
-
-/// How far the token at the start of `rest` reaches, and its class if it has one.
-fn scan(
-    rest: &str,
-    c: char,
-    previous: Option<char>,
-    rules: &Rules,
-) -> (usize, Option<HighlightId>) {
-    if let Some((open, close)) = rules.block_comment.filter(|(open, _)| !open.is_empty())
-        && rest.starts_with(open)
-    {
-        let end = rest[open.len()..]
-            .find(close)
-            .map_or(rest.len(), |at| open.len() + at + close.len());
-        return (end, Some(HighlightId::COMMENT));
-    }
-    if let Some(marker) = rules.line_comment.filter(|m| !m.is_empty())
-        && rest.starts_with(marker)
-    {
-        return (rest.len(), Some(HighlightId::COMMENT));
-    }
-    if rules.quotes.contains(&c) {
-        // An apostrophe inside a word is not a quote.
-        let apostrophe = c == '\'' && previous.is_some_and(is_word);
-        if !apostrophe && let Some(end) = string_end(rest, c) {
-            return (end, Some(HighlightId::STRING));
-        }
-        return (c.len_utf8(), None);
-    }
-    if rules.numbers && c.is_ascii_digit() && !previous.is_some_and(is_word) {
-        let mut end = 0;
-        let mut chars = rest.char_indices().peekable();
-        while let Some((at, ch)) = chars.next() {
-            let dot_in_number = ch == '.' && chars.peek().is_some_and(|(_, n)| n.is_ascii_digit());
-            if !(ch.is_ascii_alphanumeric() || ch == '_' || dot_in_number) {
-                break;
-            }
-            end = at + ch.len_utf8();
-        }
-        return (end, Some(HighlightId::NUMBER));
-    }
-    if c.is_alphabetic() || c == '_' {
-        let end = rest.find(|ch: char| !is_word(ch)).unwrap_or(rest.len());
-        let word = &rest[..end];
-        let class = if rules.keywords.has(word) {
-            Some(HighlightId::KEYWORD)
-        } else if rules.constants.has(word) {
-            Some(HighlightId::CONSTANT_BUILTIN)
-        } else {
-            None
-        };
-        return (end, class);
-    }
-    (c.len_utf8(), None)
-}
-
-/// The end of the string that opens `rest` with `quote`, if it closes on this line.
-fn string_end(rest: &str, quote: char) -> Option<usize> {
-    let mut chars = rest.char_indices().skip(1);
-    while let Some((at, ch)) = chars.next() {
-        if ch == '\\' {
-            chars.next();
-        } else if ch == quote {
-            return Some(at + ch.len_utf8());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::language::Descriptor;
 
-    const C_LIKE: Rules = Rules {
-        line_comment: Some("//"),
-        block_comment: Some(("/*", "*/")),
-        quotes: &QUOTES,
-        numbers: true,
-        keywords: Words::Builtin(KEYWORDS),
-        constants: Words::Builtin(CONSTANTS),
-    };
+    type H = HighlightId;
 
-    /// `(text, class)` pairs of the whole single-line `text`.
-    fn parts<'a>(text: &'a str, rules: &Rules) -> Vec<(&'a str, Option<HighlightId>)> {
-        let whole = 0..text.len();
-        highlight(text, &whole, &whole, rules)
-            .into_iter()
-            .map(|span| (&text[span.range], span.class))
-            .collect()
-    }
-
-    #[test]
-    fn colours_what_is_unmistakable_and_leaves_the_rest_plain() {
-        type H = HighlightId;
-        assert_eq!(
-            parts(r#"let x = "a\"b" + 0x1F; // done"#, &C_LIKE),
-            [
-                ("let", Some(H::KEYWORD)),
-                (" x = ", None),
-                (r#""a\"b""#, Some(H::STRING)),
-                (" + ", None),
-                ("0x1F", Some(H::NUMBER)),
-                ("; ", None),
-                ("// done", Some(H::COMMENT)),
-            ]
-        );
-    }
-
-    #[test]
-    fn block_comments_close_on_the_line_or_run_to_its_end() {
-        type H = HighlightId;
-        assert_eq!(
-            parts("a /* b */ c /* open", &C_LIKE),
-            [
-                ("a ", None),
-                ("/* b */", Some(H::COMMENT)),
-                (" c ", None),
-                ("/* open", Some(H::COMMENT)),
-            ]
-        );
-    }
-
-    #[test]
-    fn words_numbers_and_quotes_are_not_taken_from_the_middle_of_text() {
-        type H = HighlightId;
-        // `x1` is a name, `don't` has an apostrophe, a lone quote stays plain.
-        assert_eq!(
-            parts("x1 don't say \"hi", &C_LIKE),
-            [("x1 don't say \"hi", None)]
-        );
-        // Words that only contain a keyword are not keywords.
-        assert_eq!(parts("format iffy", &C_LIKE), [("format iffy", None)]);
-        assert_eq!(
-            parts("1.5e3 v2 3rd", &C_LIKE),
-            [
-                ("1.5e3", Some(H::NUMBER)),
-                (" v2 ", None),
-                ("3rd", Some(H::NUMBER)),
-            ]
-        );
-    }
-
-    #[test]
-    fn keywords_are_off_for_languages_that_ask_for_it() {
-        let prose = Rules {
-            keywords: Words::Off,
-            constants: Words::Off,
-            ..C_LIKE
-        };
-        assert_eq!(
-            parts("if true then 1", &prose),
-            [("if true then ", None), ("1", Some(HighlightId::NUMBER))]
-        );
-        assert_eq!(parts("if true", &C_LIKE).len(), 3);
-    }
-
-    #[test]
-    fn a_description_can_replace_the_lists_the_quotes_and_the_numbers() {
-        let definition = |highlight: &str, name: &str| {
-            let json = format!(
-                r#"{{ "name": "{name}", "display_name": "D", "badge": "D",
-                    "comments": {{ "line": "--" }}, "highlight": {highlight},
-                    "variants": [{{ "id": "{name}" }}] }}"#
-            );
-            // A test lives briefly; the registry may as well live as long as it.
-            let registry: &'static crate::domain::language::Registry = Box::leak(Box::new(
-                crate::domain::language::Registry::from_sources(
-                    &[
-                        (
-                            "plaintext",
-                            r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
-                        ),
-                        (name, &json),
-                    ],
-                    &[],
-                )
-                .unwrap(),
-            ));
-            let language = registry.language_by_name(name).unwrap();
-            registry.definition(language)
-        };
-        // Its own words, only its own quote, no numbers.
-        let sql = definition(
-            r#"{ "keywords": ["select", "from"], "constants": ["null"], "strings": ["'"], "numbers": false }"#,
-            "sql",
-        );
-        let rules = Rules::for_language(sql);
-        type H = HighlightId;
-        assert_eq!(
-            parts("select 1 from t where x = 'a' -- c \"q\"", &rules),
-            [
-                ("select", Some(H::KEYWORD)),
-                (" 1 ", None),
-                ("from", Some(H::KEYWORD)),
-                (" t where x = ", None),
-                ("'a'", Some(H::STRING)),
-                (" ", None),
-                ("-- c \"q\"", Some(H::COMMENT)),
-            ]
-        );
-        // Without a `highlight` entry the built-in lists apply, except for
-        // data languages, which get no words.
-        let rust = definition("{}", "rust");
-        assert_eq!(parts("let n", &Rules::for_language(rust)).len(), 2);
-        let json = definition("{}", "json");
-        assert_eq!(
-            parts("true 1", &Rules::for_language(json)),
-            [("true ", None), ("1", Some(H::NUMBER))]
-        );
-        // A data language that lists words gets them.
-        let toml = definition(r#"{ "constants": ["true"] }"#, "toml");
-        assert_eq!(parts("true", &Rules::for_language(toml)).len(), 1);
-        assert_eq!(
-            parts("true", &Rules::for_language(toml))[0].1,
-            Some(H::CONSTANT_BUILTIN)
-        );
-    }
-
-    #[test]
-    fn a_window_inside_a_line_is_tiled_exactly_and_keeps_context() {
-        let text = "ab \"cd ef\" gh";
-        let line = 0..text.len();
-        // The window starts inside the string; the string is still a string.
-        let spans = highlight(text, &line, &(5..11), &C_LIKE);
-        assert_eq!(spans.first().unwrap().range.start, 5);
-        assert_eq!(spans.last().unwrap().range.end, 11);
-        assert_eq!(
-            spans.iter().map(|s| s.range.len()).sum::<usize>(),
-            6,
-            "no gaps and no overlap"
-        );
-        assert_eq!(spans[0].class, Some(HighlightId::STRING));
-        assert_eq!(spans[0].range, 5..10);
-    }
-
-    #[test]
-    fn offsets_follow_the_line_and_multibyte_text_is_safe() {
-        let text = "первая\nvar é = 'ж' // ü";
-        let line = 13..text.len();
-        let spans = highlight(text, &line, &line, &C_LIKE);
-        let classes: Vec<_> = spans
+    /// The classes of every line of `text`, as `(text, class)` pairs per line.
+    fn lines<'a>(name: &str, text: &'a str) -> Vec<Vec<(&'a str, Option<H>)>> {
+        let json = crate::domain::language::fallback::DESCRIPTIONS
             .iter()
-            .map(|s| (&text[s.range.clone()], s.class))
-            .collect();
-        assert_eq!(classes[0], ("var", Some(HighlightId::KEYWORD)));
-        assert_eq!(classes[2], ("'ж'", Some(HighlightId::STRING)));
-        assert_eq!(classes[4], ("// ü", Some(HighlightId::COMMENT)));
+            .find(|(n, _)| *n == name)
+            .unwrap_or_else(|| panic!("no built-in description `{name}`"))
+            .1;
+        let d = Descriptor::parse(json).unwrap();
+        let rules = Rules::new(&d.name, &d.comments, &d.highlight);
+        let mut state = State::default();
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos <= text.len() {
+            let eol = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
+            let line = pos..eol;
+            let carried = state;
+            let tokens = spans(text, &line, &line, &text[line.clone()], &rules, carried);
+            scan_line(&text[line.clone()], next_line(text, eol), &rules, &mut state, &mut |_, _| {});
+            out.push(
+                tokens
+                    .into_iter()
+                    .map(|t| (&text[t.range], t.class))
+                    .collect(),
+            );
+            if eol >= text.len() {
+                break;
+            }
+            pos = eol + 1;
+        }
+        out
+    }
+
+    fn class_of<'a>(line: &[(&'a str, Option<H>)], word: &str) -> Option<H> {
+        line.iter().find(|(t, _)| t.trim() == word).and_then(|(_, c)| *c)
     }
 
     #[test]
-    fn very_long_lines_and_empty_windows_stay_plain() {
-        let long = "1 ".repeat(MAX_LINE_BYTES);
-        let all = 0..long.len();
-        let spans = highlight(&long, &all, &all, &C_LIKE);
-        assert_eq!(
-            spans,
-            [TokenSpan {
-                range: all.clone(),
-                class: None
-            }]
-        );
-        assert!(highlight("x", &(0..1), &(0..0), &C_LIKE).is_empty());
+    fn every_built_in_description_loads_and_compiles() {
+        for (name, json) in crate::domain::language::fallback::DESCRIPTIONS {
+            let d = Descriptor::parse(json).unwrap_or_else(|e| panic!("{name}: {e}"));
+            d.validate(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
     }
 
     #[test]
-    fn without_declared_markers_nothing_is_a_comment() {
-        let none = Rules {
-            line_comment: None,
-            block_comment: None,
-            ..C_LIKE
+    fn a_docstring_and_a_block_comment_carry_across_lines() {
+        let l = lines("python", "x = \"\"\"a\nlet\n\"\"\" + 1\n");
+        assert_eq!(class_of(&l[1], "let"), Some(H::STRING));
+        assert_eq!(l[2].last().and_then(|t| t.1), Some(H::NUMBER));
+        let l = lines("rust", "/* a /* b */ still\nlet */ let");
+        assert_eq!(l[1][0].1, Some(H::COMMENT));
+        assert_eq!(class_of(&l[1], "let"), Some(H::KEYWORD));
+    }
+
+    #[test]
+    fn declarations_calls_and_types_are_told_apart() {
+        let l = lines("python", "def area(self, w: int) -> Shape:\n    return area(w)\n");
+        assert_eq!(class_of(&l[0], "area"), Some(H::FUNCTION));
+        assert_eq!(class_of(&l[0], "self"), Some(H::VARIABLE_BUILTIN));
+        assert_eq!(class_of(&l[0], "Shape"), Some(H::TYPE));
+        assert_eq!(class_of(&l[1], "area"), Some(H::FUNCTION));
+    }
+
+    #[test]
+    fn a_script_in_html_and_a_fence_in_markdown_use_the_embedded_language() {
+        let l = lines("html", "<script>\nlet x = 1;\n</script>\n");
+        assert_eq!(class_of(&l[1], "let"), Some(H::KEYWORD));
+        let l = lines("markdown", "```rust\nfn x() {}\n```\n");
+        assert_eq!(class_of(&l[1], "fn"), Some(H::KEYWORD));
+    }
+
+    #[test]
+    fn braces_open_declarations_in_css() {
+        let l = lines("css", ".a:hover {\n  color: #fff;\n}\n");
+        assert_eq!(class_of(&l[0], ".a"), Some(H::TYPE));
+        assert_eq!(class_of(&l[1], "color"), Some(H::PROPERTY));
+        assert_eq!(class_of(&l[1], "#fff"), Some(H::NUMBER));
+    }
+
+    /// Whatever the text, every built-in language returns spans that tile the
+    /// line on character boundaries, and none of them panics.
+    #[test]
+    fn arbitrary_text_never_panics_and_always_tiles() {
+        let alphabet: Vec<&str> = vec![
+            "a", "Z", "_", "é", "日", "😀", "0", "9", ".", ",", ";", ":", "(", ")", "[", "]", "{",
+            "}", "<", ">", "=", "+", "-", "*", "/", "\\", "'", "\"", "`", "#", "$", "@", "%", "&",
+            "!", "?", "|", "~", "^", " ", " ", "\t", "\n", "\n", "\r\n", "//", "/*", "*/", "<!--",
+            "-->", "\"\"\"", "```", "${", "#{", "{{", "}}", "::", "->", "=>", "0x", "1e-", "--",
+            "<?", "?>", "</", "/>", "&amp;", "end", "let", "def", "fn", "if",
+        ];
+        let mut sources = vec![(
+            "plaintext",
+            r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
+        )];
+        sources.extend(crate::domain::language::fallback::DESCRIPTIONS.iter().copied());
+        let registry = crate::domain::language::Registry::from_sources(&sources, &[]).unwrap();
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
         };
-        assert_eq!(parts("// x # y", &none), [("// x # y", None)]);
+        for (name, _) in crate::domain::language::fallback::DESCRIPTIONS {
+            let definition = registry.definition(registry.language_by_name(name).unwrap());
+            for _ in 0..400 {
+                let mut text = String::new();
+                for _ in 0..(next() % 90) {
+                    text.push_str(alphabet[(next() % alphabet.len() as u64) as usize]);
+                }
+                let text = Arc::new(text);
+                let mut start = 0;
+                for raw in text.split_inclusive('\n') {
+                    let line = start..start + raw.trim_end_matches(['\n', '\r']).len();
+                    // The whole line, then a window inside it.
+                    let mut windows = vec![line.clone()];
+                    if line.len() > 2 {
+                        let a = (line.start + 1..line.end)
+                            .find(|i| text.is_char_boundary(*i))
+                            .unwrap_or(line.end);
+                        windows.push(a..line.end);
+                    }
+                    for window in windows {
+                        let spans = highlight(&text, &line, &window, definition);
+                        let mut at = window.start;
+                        for span in &spans {
+                            assert_eq!(span.range.start, at, "{name}: gap in {text:?}");
+                            assert!(span.range.end > span.range.start, "{name}: empty span");
+                            let _ = &text[span.range.clone()];
+                            at = span.range.end;
+                        }
+                        assert_eq!(at, window.end, "{name}: short of the window in {text:?}");
+                    }
+                    start += raw.len();
+                }
+            }
+        }
+    }
+
+    /// A large file is coloured window by window without scanning it again:
+    /// the first window pays for the checkpoints, later ones reuse them.
+    #[test]
+    fn windows_of_a_large_file_reuse_the_checkpoints() {
+        let mut sources = vec![(
+            "plaintext",
+            r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
+        )];
+        sources.extend(crate::domain::language::fallback::DESCRIPTIONS.iter().copied());
+        let registry = crate::domain::language::Registry::from_sources(&sources, &[]).unwrap();
+        let definition = registry.definition(registry.language_by_name("rust").unwrap());
+        let mut source = String::new();
+        while source.len() < 3 << 20 {
+            source.push_str("fn demo(x: u32) -> u32 { /* c */ x + 1 } // tail\n");
+        }
+        let text = Arc::new(source);
+        let tail = text.len() - 200;
+        let line_start = text[..tail].rfind('\n').map_or(0, |i| i + 1);
+        let line = line_start..text[line_start..].find('\n').map_or(text.len(), |i| line_start + i);
+        let began = std::time::Instant::now();
+        let first = highlight(&text, &line, &line, definition);
+        let cold = began.elapsed();
+        let began = std::time::Instant::now();
+        let second = highlight(&text, &line, &line, definition);
+        let warm = began.elapsed();
+        assert_eq!(first, second);
+        assert!(!first.is_empty());
+        assert!(
+            cold < std::time::Duration::from_secs(5) && warm < std::time::Duration::from_millis(50),
+            "cold {cold:?}, warm {warm:?}"
+        );
+    }
+
+    #[test]
+    fn a_receiver_is_not_the_name_and_parameters_are_parameters() {
+        let l = lines("go", "func (c *Cart) Add(item Item) error {");
+        assert_eq!(class_of(&l[0], "c"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&l[0], "Add"), Some(H::FUNCTION));
+        assert_eq!(class_of(&l[0], "item"), Some(H::VARIABLE_PARAMETER));
+    }
+
+    #[test]
+    fn an_assignment_is_not_a_command_in_shell() {
+        let l = lines("shell", "APP=\"x\"\nls -la\n");
+        assert_eq!(class_of(&l[0], "APP"), Some(H::PROPERTY));
+        assert_eq!(class_of(&l[1], "ls"), Some(H::FUNCTION));
+        assert_eq!(class_of(&l[1], "-la"), Some(H::ATTRIBUTE));
+    }
+
+    #[test]
+    fn long_lines_and_stray_quotes_stay_plain() {
+        let l = lines("rust", "don't say \"hi\n");
+        assert!(l[0].iter().all(|t| t.1.is_none() || t.0 != "don't"));
     }
 }

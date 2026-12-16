@@ -1,0 +1,16 @@
+{
+  "name": "java", "display_name": "Java", "badge": "JAVA",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["abstract","assert","break","case","catch","class","const","continue","default","do","else","enum","extends","final","finally","for","goto","if","implements","import","instanceof","interface","native","new","package","permits","private","protected","public","record","return","sealed","static","strictfp","switch","synchronized","throw","throws","transient","try","var","volatile","while","yield"],
+    "constants": ["true","false","null"],
+    "types": ["boolean","byte","char","double","float","int","long","short","void"],
+    "selves": ["this","super"],
+    "modules": ["import","package"],
+    "doc_comments": ["/**"],
+    "triple_quotes": true,
+    "at": "attribute"
+  },
+  "variants": [{ "id": "java" }],
+  "files": [{ "extensions": ["java"], "variant": "java" }]
+}

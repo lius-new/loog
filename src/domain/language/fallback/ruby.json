@@ -1,0 +1,22 @@
+{
+  "name": "ruby", "display_name": "Ruby", "badge": "RB",
+  "aliases": ["rb"],
+  "comments": { "line": "#", "block": ["=begin", "=end"] },
+  "highlight": {
+    "keywords": ["BEGIN","END","alias","and","begin","break","case","class","def","defined","do","else","elsif","end","ensure","for","if","in","module","next","not","or","redo","rescue","retry","return","then","undef","unless","until","when","while","yield"],
+    "constants": ["true","false","nil"],
+    "selves": ["self","super","__method__"],
+    "functions": ["puts","print","p","pp","require","require_relative","load","raise","lambda","proc","loop","attr_reader","attr_writer","attr_accessor","include","extend","prepend","private","protected","public","module_function","format","sprintf","gets","sleep","catch","throw","block_given","freeze","puts"],
+    "declares": ["def"],
+    "modules": ["require","require_relative"],
+    "bare_functions": true,
+    "multiline_strings": ["\"", "'"],
+    "strings": ["\"", "'", "`"],
+    "interpolation": ["#{"],
+    "sigils": [{ "char": "@", "name": "property" }, { "char": "$", "name": "builtin" }, { "char": ":", "name": "constant" }],
+    "regex": true,
+    "keys": true
+  },
+  "variants": [{ "id": "ruby" }],
+  "files": [{ "extensions": ["rb","rake","gemspec","ru","rbi"], "names": ["Gemfile","Rakefile","Guardfile","Podfile"], "variant": "ruby" }]
+}

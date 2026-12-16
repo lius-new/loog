@@ -1,0 +1,21 @@
+{
+  "name": "python", "display_name": "Python", "badge": "PY",
+  "aliases": ["py"],
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["and","as","assert","async","await","break","class","continue","def","del","elif","else","except","finally","for","from","global","if","import","in","is","lambda","nonlocal","not","or","pass","raise","return","try","while","with","yield"],
+    "constants": ["True","False","None","Ellipsis","NotImplemented"],
+    "types": ["int","str","float","bool","bytes","bytearray","complex","dict","frozenset","list","object","set","tuple","type"],
+    "selves": ["self","cls"],
+    "functions": ["print","len","range","open","isinstance","issubclass","enumerate","zip","map","filter","sorted","reversed","sum","min","max","abs","any","all","input","iter","next","repr","hash","id","dir","vars","getattr","setattr","hasattr","delattr","callable","format","round","chr","ord","super","property","staticmethod","classmethod","divmod","pow","bin","hex","oct","slice","exec","eval","globals","locals"],
+    "declares": ["def"],
+    "modules": ["import","from"],
+    "triple_quotes": true,
+    "interpolation": ["{"],
+    "interpolation_prefix": ["f","F"],
+    "at": "attribute",
+    "keys": true
+  },
+  "variants": [{ "id": "python" }],
+  "files": [{ "extensions": ["py","pyw","pyi"], "variant": "python" }]
+}

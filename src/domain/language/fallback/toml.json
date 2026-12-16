@@ -1,0 +1,13 @@
+{
+  "name": "toml", "display_name": "TOML", "badge": "TOML",
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": [],
+    "constants": ["true","false","inf","nan"],
+    "triple_quotes": true,
+    "strings": ["\"", "'"],
+    "keys": true
+  },
+  "variants": [{ "id": "toml" }],
+  "files": [{ "extensions": ["toml"], "names": ["Cargo.lock","Pipfile","poetry.lock"], "variant": "toml" }]
+}

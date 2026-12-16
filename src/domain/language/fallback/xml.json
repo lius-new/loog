@@ -1,0 +1,7 @@
+{
+  "name": "xml", "display_name": "XML", "badge": "XML",
+  "comments": { "block": ["<!--", "-->"] },
+  "highlight": { "family": "xml", "strings": ["\"", "'"], "numbers": false },
+  "variants": [{ "id": "xml" }],
+  "files": [{ "extensions": ["xml","xsd","xsl","xslt","svg","plist","csproj","props","targets","xaml","rss","atom"], "variant": "xml" }]
+}

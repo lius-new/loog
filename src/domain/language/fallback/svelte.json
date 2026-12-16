@@ -1,0 +1,7 @@
+{
+  "name": "svelte", "display_name": "Svelte", "badge": "SVLT",
+  "comments": { "block": ["<!--", "-->"] },
+  "highlight": { "family": "svelte", "strings": ["\"", "'"], "numbers": false },
+  "variants": [{ "id": "svelte" }],
+  "files": [{ "extensions": ["svelte"], "variant": "svelte" }]
+}

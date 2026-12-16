@@ -1,0 +1,18 @@
+{
+  "name": "csharp", "display_name": "C#", "badge": "C#",
+  "aliases": ["cs"],
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["abstract","as","async","await","base","break","case","catch","checked","class","const","continue","default","delegate","do","else","enum","event","explicit","extern","finally","fixed","for","foreach","get","goto","if","implicit","in","init","interface","internal","is","lock","namespace","new","operator","out","override","params","partial","private","protected","public","readonly","record","ref","required","return","sealed","set","sizeof","stackalloc","static","struct","switch","throw","try","typeof","unchecked","unsafe","using","virtual","volatile","when","where","while","with","yield"],
+    "constants": ["true","false","null"],
+    "types": ["bool","byte","char","decimal","double","dynamic","float","int","long","nint","nuint","object","sbyte","short","string","uint","ulong","ushort","var","void"],
+    "selves": ["this","base"],
+    "modules": ["using","namespace"],
+    "doc_comments": ["///"],
+    "triple_quotes": true,
+    "interpolation": ["{"],
+    "interpolation_prefix": ["$"]
+  },
+  "variants": [{ "id": "csharp" }],
+  "files": [{ "extensions": ["cs"], "variant": "csharp" }]
+}

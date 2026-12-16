@@ -1,0 +1,16 @@
+{
+  "name": "latex", "display_name": "LaTeX", "badge": "TEX",
+  "aliases": ["tex"],
+  "comments": { "line": "%" },
+  "highlight": {
+    "keywords": ["begin","end","documentclass","usepackage","newcommand","renewcommand","providecommand","def","let","input","include","includegraphics","section","subsection","subsubsection","chapter","part","paragraph","label","ref","cite","title","author","date","maketitle","item","newenvironment","renewenvironment","newtheorem","bibliography","bibliographystyle","caption","footnote","textbf","textit","emph","hline","centering"],
+    "constants": [],
+    "modules": ["begin","end","documentclass","usepackage","input","include"],
+    "strings": ["$"],
+    "numbers": false,
+    "symbols": false,
+    "backslash_commands": true
+  },
+  "variants": [{ "id": "latex" }],
+  "files": [{ "extensions": ["tex","sty","cls","latex","ltx","bib"], "variant": "latex" }]
+}

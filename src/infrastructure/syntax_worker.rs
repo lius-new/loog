@@ -618,14 +618,13 @@ impl Worker {
             // generic highlighter reads one line at a time and needs no
             // grammar, so the first frames are coloured by it, not drawn
             // plain, until the parse replaces them.
-            let rules = generic::Rules::for_language(lang.definition());
             result.push(WindowTokens {
                 range: window.range.clone(),
                 spans: generic::highlight(
                     &request.source.text,
                     &window.line,
                     &window.range,
-                    &rules,
+                    lang.definition(),
                 )
                 .into(),
                 complete: false,
@@ -672,8 +671,7 @@ impl Worker {
             shared.wake.notify_one();
         }
         // Text no grammar covers still gets the generic highlighter, which
-        // reads one line and keeps nothing between requests.
-        let rules = generic::Rules::for_language(lang.definition());
+        // reads from the text itself and keeps no state of its own here.
         windows
             .into_iter()
             .filter(|window| window.range.end <= source.text.len())
@@ -688,7 +686,12 @@ impl Worker {
                         }]
                     }
                 } else {
-                    generic::highlight(&source.text, &window.line, &window.range, &rules)
+                    generic::highlight(
+                        &source.text,
+                        &window.line,
+                        &window.range,
+                        lang.definition(),
+                    )
                 };
                 WindowTokens::fresh(window.range, spans)
             })

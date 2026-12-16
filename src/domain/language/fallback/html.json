@@ -1,0 +1,8 @@
+{
+  "name": "html", "display_name": "HTML", "badge": "HTML",
+  "aliases": ["htm"],
+  "comments": { "block": ["<!--", "-->"] },
+  "highlight": { "family": "html", "strings": ["\"", "'"], "numbers": false },
+  "variants": [{ "id": "html" }],
+  "files": [{ "extensions": ["html","htm","xhtml"], "variant": "html" }]
+}

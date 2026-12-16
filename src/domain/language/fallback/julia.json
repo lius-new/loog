@@ -1,0 +1,18 @@
+{
+  "name": "julia", "display_name": "Julia", "badge": "JL",
+  "comments": { "line": "#", "block": ["#=", "=#"] },
+  "highlight": {
+    "keywords": ["abstract","baremodule","begin","break","catch","const","continue","do","else","elseif","end","export","finally","for","function","global","if","import","in","let","local","macro","module","mutable","primitive","quote","return","struct","try","using","where","while"],
+    "constants": ["true","false","nothing","missing","Inf","NaN","pi"],
+    "types": ["Int","Int8","Int16","Int32","Int64","UInt","Float16","Float32","Float64","Bool","Char","String","Any","Nothing","Vector","Matrix","Dict","Set","Array","Tuple","Symbol"],
+    "declares": ["function","macro"],
+    "modules": ["import","using","module"],
+    "nested_comments": true,
+    "triple_quotes": true,
+    "interpolation": ["$"],
+    "at": "macro",
+    "keys": true
+  },
+  "variants": [{ "id": "julia" }],
+  "files": [{ "extensions": ["jl"], "variant": "julia" }]
+}

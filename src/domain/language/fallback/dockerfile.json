@@ -1,0 +1,16 @@
+{
+  "name": "dockerfile", "display_name": "Dockerfile", "badge": "DKR",
+  "comments": { "line": "#" },
+  "highlight": {
+    "case_insensitive": true,
+    "keywords": ["from","run","cmd","label","maintainer","expose","env","add","copy","entrypoint","volume","user","workdir","arg","onbuild","stopsignal","healthcheck","shell","as"],
+    "constants": [],
+    "strings": ["\"", "'"],
+    "interpolation": ["$"],
+    "sigils": [{ "char": "$", "name": "parameter" }],
+    "options": true,
+    "keys": false
+  },
+  "variants": [{ "id": "dockerfile" }],
+  "files": [{ "names": ["Dockerfile","Containerfile"], "extensions": ["dockerfile","containerfile"], "variant": "dockerfile" }]
+}

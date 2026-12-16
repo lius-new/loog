@@ -1,0 +1,20 @@
+{
+  "name": "scala", "display_name": "Scala", "badge": "SCLA",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["abstract","case","catch","class","def","do","else","enum","export","extends","final","finally","for","forSome","given","if","implicit","import","lazy","match","new","object","override","package","private","protected","return","sealed","then","throw","trait","try","type","using","val","var","while","with","yield"],
+    "constants": ["true","false","null"],
+    "types": ["Int","Long","Short","Byte","Float","Double","Boolean","Char","String","Unit","Any","AnyRef","Nothing"],
+    "selves": ["this","super"],
+    "declares": ["def"],
+    "modules": ["import","package"],
+    "doc_comments": ["/**"],
+    "triple_quotes": true,
+    "interpolation": ["${","$"],
+    "nested_comments": true,
+    "at": "attribute",
+    "keys": true
+  },
+  "variants": [{ "id": "scala" }],
+  "files": [{ "extensions": ["scala","sc","sbt"], "variant": "scala" }]
+}

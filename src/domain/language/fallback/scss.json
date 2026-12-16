@@ -1,0 +1,7 @@
+{
+  "name": "scss", "display_name": "SCSS", "badge": "SCSS",
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": { "family": "scss", "strings": ["\"", "'"] },
+  "variants": [{ "id": "scss" }],
+  "files": [{ "extensions": ["scss"], "variant": "scss" }]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "javascript", "display_name": "JavaScript", "badge": "JS",
+  "aliases": ["js", "jsx"],
+  "comments": { "line": "//", "block": ["/*", "*/"] },
+  "highlight": {
+    "keywords": ["async","await","break","case","catch","class","const","continue","debugger","default","delete","do","else","export","extends","finally","for","function","if","import","in","instanceof","let","new","of","return","static","switch","throw","try","typeof","var","void","while","with","yield","from","as"],
+    "constants": ["true","false","null","undefined","NaN","Infinity"],
+    "selves": ["this","super","arguments"],
+    "functions": ["require","parseInt","parseFloat","isNaN","isFinite","setTimeout","setInterval","clearTimeout","clearInterval","fetch","alert","encodeURIComponent","decodeURIComponent","structuredClone","queueMicrotask"],
+    "declares": ["function"],
+    "modules": ["import"],
+    "strings": ["\"", "'", "`"],
+    "multiline_strings": ["`"],
+    "interpolation": ["${"],
+    "doc_comments": ["/**"],
+    "at": "attribute",
+    "regex": true,
+    "keys": true
+  },
+  "variants": [{ "id": "javascript" }],
+  "files": [{ "extensions": ["js","jsx","mjs","cjs"], "variant": "javascript" }]
+}

@@ -83,9 +83,15 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The class's foreground color, or the normal text color when this theme
-    /// gives the class none.
+    /// The class's foreground color. A class the theme does not color itself
+    /// is derived from the colors it does set (see `syntax_derive`), and reads
+    /// as its ancestor or as normal text when there is no rule for it.
     pub(crate) fn syntax_color(&self, class: HighlightId) -> Color {
+        if !self.syntax.sets_fg(class)
+            && let Some(derived) = self.derived_syntax_color(class)
+        {
+            return derived;
+        }
         self.syntax
             .resolve(class, HighlightModifiers::NONE)
             .fg
@@ -183,7 +189,7 @@ const AURA_DARK: Palette = Palette {
             (HighlightId::FUNCTION, HighlightStyle::fg(0x60a5fa)),
             (HighlightId::TYPE, HighlightStyle::fg(0xfbbf24)),
             (HighlightId::STRING, HighlightStyle::fg(0x4ade80)),
-            (HighlightId::COMMENT, HighlightStyle::fg(0x64748b)),
+            (HighlightId::COMMENT, HighlightStyle::fg(0x75849c)),
             (HighlightId::NUMBER, HighlightStyle::fg(0xfb923c)),
             (HighlightId::PROPERTY, HighlightStyle::fg(0xa78bfa)),
             (HighlightId::CONSTANT_BUILTIN, HighlightStyle::fg(0xf472b6)),
@@ -569,7 +575,7 @@ mod tests {
         let expected: [(&str, [u32; 7]); 1] = [(
             "aura-dark",
             [
-                0xf472b6, 0x60a5fa, 0xfbbf24, 0x4ade80, 0x64748b, 0xfb923c, 0xa78bfa,
+                0xf472b6, 0x60a5fa, 0xfbbf24, 0x4ade80, 0x75849c, 0xfb923c, 0xa78bfa,
             ],
         )];
         assert_eq!(expected.len(), THEMES.len());
@@ -589,8 +595,7 @@ mod tests {
                 (HighlightId::VARIABLE_BUILTIN, HighlightId::KEYWORD),
                 (HighlightId::CONSTRUCTOR, HighlightId::TYPE),
                 (HighlightId::MODULE, HighlightId::TYPE),
-                (HighlightId::FUNCTION_BUILTIN, HighlightId::FUNCTION),
-                (HighlightId::FUNCTION_MACRO, HighlightId::FUNCTION),
+                (HighlightId::FUNCTION_METHOD, HighlightId::FUNCTION),
             ] {
                 assert_eq!(
                     theme.palette.syntax_color(class),

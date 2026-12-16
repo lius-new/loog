@@ -1,0 +1,17 @@
+{
+  "name": "haskell", "display_name": "Haskell", "badge": "HS",
+  "aliases": ["hs"],
+  "comments": { "line": "--", "block": ["{-", "-}"] },
+  "highlight": {
+    "keywords": ["as","case","class","data","default","deriving","do","else","family","forall","foreign","hiding","if","import","in","infix","infixl","infixr","instance","let","module","newtype","of","qualified","then","type","where"],
+    "constants": ["True","False","Nothing","LT","GT","EQ"],
+    "types": ["Int","Integer","Float","Double","Char","String","Bool","Maybe","Either","IO"],
+    "modules": ["import","module"],
+    "nested_comments": true,
+    "doc_comments": ["{-|"],
+    "strings": ["\"", "'"],
+    "labels": true
+  },
+  "variants": [{ "id": "haskell" }],
+  "files": [{ "extensions": ["hs","lhs","hs-boot"], "variant": "haskell" }]
+}

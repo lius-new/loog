@@ -39,26 +39,176 @@ pub struct EditorDefaults {
     pub soft_wrap: Option<bool>,
 }
 
+/// How the generic highlighter reads a language. `code` covers the languages
+/// written as statements and expressions; the others are families with their own
+/// structure.
+#[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Family {
+    #[default]
+    Code,
+    /// Tags, attributes, entities, and embedded script and style.
+    Html,
+    Xml,
+    /// HTML with `{{ }}` expressions.
+    Vue,
+    /// HTML with `{ }` blocks and expressions.
+    Svelte,
+    Css,
+    /// CSS with `//` comments, `$variables` and nesting.
+    Scss,
+    Markdown,
+    Rst,
+    Diff,
+    /// A Git commit message.
+    Commit,
+    /// A `.gitignore`-style list of patterns.
+    Ignore,
+    /// A `.gitattributes`-style list of patterns and attributes.
+    Attributes,
+}
+
+/// What `@name` is drawn as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AtName {
+    /// An annotation or decorator.
+    Attribute,
+    Keyword,
+    Macro,
+    /// A compiler intrinsic.
+    Builtin,
+}
+
+/// What a sigil-prefixed name such as `$name` is drawn as.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SigilName {
+    #[default]
+    Variable,
+    Builtin,
+    Parameter,
+    Property,
+    Constant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sigil {
+    pub char: char,
+    #[serde(default)]
+    pub name: SigilName,
+    /// Also takes `$(...)` and the one-character forms `$@`, `$<` and `$^`.
+    #[serde(default)]
+    pub paren: bool,
+}
+
 /// Rules for the generic highlighter, which colours a language that no grammar
 /// covers. A list given here replaces the built-in one; a field left out keeps
-/// it, so a few lines of data are enough to colour a language.
+/// it, so a few lines of data are enough to colour a language. The highlighter
+/// guesses from shape, so it can be wrong where a grammar would not be: a name
+/// followed by `(` is a function, a capitalised name a type.
 #[derive(Debug, Default, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Highlight {
+    #[serde(default)]
+    pub family: Family,
     pub keywords: Option<Vec<String>>,
     /// Words like `true` and `null`, drawn as built-in constants.
     pub constants: Option<Vec<String>>,
     /// Characters that open a string ending on the same line.
     pub strings: Option<Vec<char>>,
     pub numbers: Option<bool>,
+    /// Words are matched without regard to case.
+    pub case_insensitive: Option<bool>,
+    /// Built-in type names such as `int`.
+    pub types: Option<Vec<String>>,
+    /// Built-in functions, drawn when called.
+    pub functions: Option<Vec<String>>,
+    /// `self`, `this` and the like.
+    pub selves: Option<Vec<String>>,
+    /// Words that introduce a function (`def`, `fn`): the name after them is
+    /// a function and the names in the parentheses after that are parameters.
+    pub declares: Option<Vec<String>>,
+    /// Words after which a module name follows (`import`, `use`).
+    pub modules: Option<Vec<String>>,
+    /// Start markers of documentation comments (`///`, `/**`).
+    pub doc_comments: Option<Vec<String>>,
+    /// Characters that open a string that may run over several lines.
+    pub multiline_strings: Option<Vec<char>>,
+    /// `"""` and `'''` strings.
+    pub triple_quotes: Option<bool>,
+    /// Block comments nest, as in Rust and Haskell.
+    pub nested_comments: Option<bool>,
+    /// Strings that open and close with these pairs and may run over lines.
+    pub long_strings: Option<Vec<[String; 2]>>,
+    /// What opens an expression inside a string: `${`, `#{`, `{` or `$`.
+    pub interpolation: Option<Vec<String>>,
+    /// With `{` only: the string prefixes that turn interpolation on (`f`).
+    pub interpolation_prefix: Option<Vec<char>>,
+    pub at: Option<AtName>,
+    /// Characters that start a variable name, and what the name is drawn as.
+    pub sigils: Option<Vec<Sigil>>,
+    /// `/pattern/` is a regular expression where a value can start.
+    pub regex: Option<bool>,
+    /// A line ending in `|` or `>` after a key opens a block of text.
+    pub scalars: Option<bool>,
+    /// The first word of a statement is a directive (`listen 80;`).
+    pub directives: Option<bool>,
+    /// `-x` and `--long` after a space are options.
+    pub options: Option<bool>,
+    /// Punctuation and operators are coloured; off for prose-like languages.
+    pub symbols: Option<bool>,
+    /// `name!` is a macro call.
+    pub macros: Option<bool>,
+    /// `#[...]` attributes.
+    pub attributes: Option<bool>,
+    /// `'a` is a lifetime and `'x'` a character.
+    pub lifetimes: Option<bool>,
+    /// Functions in `functions` are drawn without a call, as shell commands are.
+    pub bare_functions: Option<bool>,
+    /// A name before `:` or `=` at the start of a line or after `{` or `,` is
+    /// a key, and `[name]` a section.
+    pub keys: Option<bool>,
+    /// A name followed by `:` at the start of a line declares a function.
+    pub labels: Option<bool>,
+    /// Capitalised names are variables, as in Erlang.
+    pub upper_variables: Option<bool>,
+    /// Names like `Get-ChildItem` are functions.
+    pub dashed_names: Option<bool>,
+    /// Words that are not listed keywords or constants stay plain, with no
+    /// guess at types, properties or calls (INI values).
+    pub plain_words: Option<bool>,
+    /// A line starting with this character and a name is an attribute.
+    pub line_attribute: Option<char>,
+    /// `\name` is a command.
+    pub backslash_commands: Option<bool>,
+    /// `#name` is a command.
+    pub hash_commands: Option<bool>,
+    /// A line starting with `=` and a space is a heading.
+    pub equals_headings: Option<bool>,
+    /// `#include` and similar lines at the start of a line.
+    pub preprocessor: Option<bool>,
 }
 
-const MAX_WORDS: usize = 512;
+pub(crate) const MAX_WORDS: usize = 512;
 const MAX_WORD_CHARS: usize = 40;
+
+fn plain_char(c: char) -> bool {
+    !(c.is_alphanumeric() || c.is_whitespace() || c.is_control())
+}
 
 impl Highlight {
     fn validate(&self) -> Result<(), String> {
-        for (what, words) in [("keywords", &self.keywords), ("constants", &self.constants)] {
+        for (what, words) in [
+            ("keywords", &self.keywords),
+            ("constants", &self.constants),
+            ("types", &self.types),
+            ("functions", &self.functions),
+            ("selves", &self.selves),
+            ("declares", &self.declares),
+            ("modules", &self.modules),
+        ] {
             let Some(words) = words else { continue };
             if words.len() > MAX_WORDS {
                 return Err(format!(
@@ -74,13 +224,60 @@ impl Highlight {
                 }
             }
         }
-        if let Some(strings) = &self.strings
-            && (strings.len() > 8
-                || strings
-                    .iter()
-                    .any(|c| c.is_alphanumeric() || c.is_whitespace() || c.is_control()))
+        for (what, chars) in [
+            ("strings", &self.strings),
+            ("multiline_strings", &self.multiline_strings),
+        ] {
+            if let Some(chars) = chars
+                && (chars.len() > 8 || !chars.iter().all(|c| plain_char(*c)))
+            {
+                return Err(format!(
+                    "highlight {what} must be at most 8 punctuation characters"
+                ));
+            }
+        }
+        if let Some(pairs) = &self.long_strings
+            && (pairs.len() > 4
+                || pairs.iter().any(|[open, close]| {
+                    open.is_empty()
+                        || close.is_empty()
+                        || open.chars().count() > 4
+                        || close.chars().count() > 4
+                        || open.contains(['\n', '\r'])
+                        || close.contains(['\n', '\r'])
+                }))
         {
-            return Err("highlight strings must be at most 8 punctuation characters".into());
+            return Err("highlight long_strings are at most 4 non-empty pairs".into());
+        }
+        if let Some(markers) = &self.interpolation
+            && !markers
+                .iter()
+                .all(|m| matches!(m.as_str(), "${" | "#{" | "{" | "$"))
+        {
+            return Err("highlight interpolation markers are `${`, `#{`, `{` and `$`".into());
+        }
+        if let Some(markers) = &self.doc_comments {
+            let usable = |m: &String| {
+                !m.is_empty() && m.chars().count() <= 8 && m.chars().all(plain_char)
+            };
+            if markers.len() > 8 || !markers.iter().all(usable) {
+                return Err("highlight doc_comments are at most 8 markers of punctuation".into());
+            }
+        }
+        for c in self
+            .sigils
+            .iter()
+            .flatten()
+            .map(|s| Some(s.char))
+            .chain([self.line_attribute])
+            .flatten()
+        {
+            if !plain_char(c) {
+                return Err("highlight sigils and line_attribute are punctuation characters".into());
+            }
+        }
+        if self.sigils.as_ref().is_some_and(|s| s.len() > 4) {
+            return Err("highlight sigils may list at most 4 characters".into());
         }
         Ok(())
     }
@@ -288,6 +485,42 @@ mod tests {
             assert!(check(&bad).is_err(), "{bad}");
         }
         assert!(Descriptor::parse(&with(r#"{ "colours": [] }"#)).is_err());
+    }
+
+    #[test]
+    fn the_structure_fields_of_the_highlighter_are_parsed_and_bounded() {
+        let with = |rules: &str| {
+            GOOD.replace(
+                "\"aliases\"",
+                &format!("\"highlight\": {rules}, \"aliases\""),
+            )
+        };
+        let good = with(
+            r##"{ "family": "scss", "declares": ["def"], "modules": ["use"],
+                 "doc_comments": ["///", "/**"], "long_strings": [["[[", "]]"]],
+                 "interpolation": ["${", "#{"], "at": "attribute",
+                 "sigils": [{ "char": "$", "name": "parameter" }, { "char": "@" }],
+                 "line_attribute": "-", "keys": true }"##,
+        );
+        let parsed = Descriptor::parse(&good).unwrap();
+        parsed.validate("demo").unwrap();
+        assert_eq!(parsed.highlight.family, Family::Scss);
+        assert_eq!(parsed.highlight.at, Some(AtName::Attribute));
+        assert_eq!(
+            parsed.highlight.sigils.as_deref().map(<[_]>::len),
+            Some(2)
+        );
+        for bad in [
+            with(r#"{ "family": "latex-ish" }"#),
+            with(r#"{ "interpolation": ["%{"] }"#),
+            with(r#"{ "doc_comments": ["a b"] }"#),
+            with(r#"{ "long_strings": [["", "]]"]] }"#),
+            with(r#"{ "long_strings": [["a","b"],["a","b"],["a","b"],["a","b"],["a","b"]] }"#),
+            with(r#"{ "sigils": [{ "char": "a" }] }"#),
+            with(r#"{ "declares": ["not-a-word"] }"#),
+        ] {
+            assert!(check(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -1,0 +1,20 @@
+{
+  "name": "shell", "display_name": "Shell", "badge": "SH",
+  "aliases": ["sh", "bash", "zsh"],
+  "comments": { "line": "#" },
+  "highlight": {
+    "keywords": ["case","coproc","do","done","elif","else","esac","fi","for","function","if","in","select","then","time","until","while"],
+    "constants": [],
+    "functions": ["alias","bg","bind","break","builtin","cd","command","continue","declare","dirs","disown","echo","enable","eval","exec","exit","export","false","fg","getopts","hash","help","history","jobs","kill","let","local","logout","mapfile","popd","printf","pushd","pwd","read","readarray","readonly","return","set","shift","shopt","source","test","times","trap","true","type","typeset","ulimit","umask","unalias","unset","wait"],
+    "declares": ["function"],
+    "multiline_strings": ["\"", "'"],
+    "strings": ["\"", "'", "`"],
+    "interpolation": ["$"],
+    "sigils": [{ "char": "$", "name": "parameter", "paren": false }],
+    "bare_functions": true,
+    "directives": true,
+    "options": true
+  },
+  "variants": [{ "id": "shell" }],
+  "files": [{ "extensions": ["sh","bash","zsh"], "names": [".bashrc",".bash_profile",".zshrc",".profile",".zprofile",".bash_aliases"], "variant": "shell" }]
+}
