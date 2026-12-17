@@ -1,0 +1,98 @@
+# Terraform: providers, variables, resources, modules and expressions.
+terraform {
+  required_version = ">= 1.6.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.40"
+    }
+  }
+  backend "s3" {
+    bucket = "example-tf-state"
+    key    = "prod/terraform.tfstate"
+    region = "eu-west-1"
+  }
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = { Project = "loog", ManagedBy = "terraform" }
+  }
+}
+
+/* Input variables. */
+variable "region" {
+  type        = string
+  description = "AWS region to deploy into"
+  default     = "eu-west-1"
+}
+
+variable "instances" {
+  type = map(object({
+    type  = string
+    count = optional(number, 1)
+  }))
+  default = {
+    web = { type = "t3.micro" }
+    api = { type = "t3.small", count = 2 }
+  }
+  validation {
+    condition     = alltrue([for k, v in var.instances : v.count >= 1 && v.count <= 10])
+    error_message = "Each count must be between 1 and 10."
+  }
+}
+
+locals {
+  name_prefix = "loog-${terraform.workspace}"
+  azs         = slice(data.aws_availability_zones.available.names, 0, 3)
+  ports       = [80, 443, 8080]
+  enabled     = var.region == "eu-west-1" ? true : false
+  tags        = merge(var.extra_tags, { Name = "${local.name_prefix}-web", Cost = 12.5e1 })
+}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+resource "aws_instance" "web" {
+  for_each      = var.instances
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = each.value.type
+  count         = local.enabled ? 1 : 0
+  subnet_id     = aws_subnet.main[count.index % length(local.azs)].id
+
+  user_data = <<-EOT
+    #!/bin/bash
+    echo "Hello from ${each.key}" > /var/www/index.html
+    systemctl enable --now nginx
+  EOT
+
+  dynamic "ebs_block_device" {
+    for_each = each.value.count > 1 ? [1] : []
+    content {
+      device_name = "/dev/sdf"
+      volume_size = 20
+    }
+  }
+
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [tags["Updated"]]
+  }
+
+  tags = local.tags
+}
+
+module "network" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "5.5.0"
+  cidr    = "10.0.0.0/16"
+  azs     = local.azs
+}
+
+output "instance_ips" {
+  description = "Public IPs"
+  value       = [for i in aws_instance.web : i.public_ip if i.public_ip != null]
+  sensitive   = false
+}

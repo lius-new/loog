@@ -1,0 +1,125 @@
+// A small Flutter-style app model: classes, mixins, generics, streams and async.
+import 'dart:async';
+import 'dart:convert' show jsonDecode, jsonEncode;
+import 'package:flutter/material.dart' as material;
+import 'package:meta/meta.dart';
+
+part 'product.g.dart';
+
+const int maxItems = 1000;
+const double taxRate = 0.2e0;
+final RegExp skuPattern = RegExp(r'^[A-Z]{2}-\d{3,}$');
+late final String appName;
+
+/// A product that can be stocked.
+///
+/// See [Inventory] for how products are stored.
+@immutable
+class Product implements Comparable<Product> {
+  const Product({required this.sku, required this.name, this.price = 0.0, this.tags = const []});
+
+  final String sku;
+  final String name;
+  final double price;
+  final List<String> tags;
+
+  factory Product.fromJson(Map<String, dynamic> json) => Product(
+        sku: json['sku'] as String,
+        name: json['name'] as String? ?? 'unnamed',
+        price: (json['price'] as num).toDouble(),
+        tags: [...?json['tags']],
+      );
+
+  Map<String, Object?> toJson() => {'sku': sku, 'name': name, 'price': price, 'tags': tags};
+
+  @override
+  int compareTo(Product other) => price.compareTo(other.price);
+
+  @override
+  String toString() => 'Product($sku, $name, \$${price.toStringAsFixed(2)})';
+}
+
+enum Level {
+  low(1),
+  normal(5),
+  high(0xFF);
+
+  const Level(this.weight);
+  final int weight;
+}
+
+mixin Logging {
+  void log(String message, {int level = 0}) => print('[${DateTime.now()}] $message');
+}
+
+abstract class Repository<K, V> {
+  Future<V?> find(K key);
+  Stream<V> all();
+}
+
+class Inventory extends Repository<String, Product> with Logging {
+  final Map<String, Product> _items = {};
+  final _controller = StreamController<Product>.broadcast();
+  int _version = 0;
+
+  int get version => _version;
+  set version(int value) => _version = value < 0 ? 0 : value;
+
+  @override
+  Future<Product?> find(String key) async {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    return _items[key];
+  }
+
+  @override
+  Stream<Product> all() async* {
+    for (final entry in _items.entries) {
+      yield entry.value;
+    }
+  }
+
+  void add(Product p) {
+    if (!skuPattern.hasMatch(p.sku)) throw ArgumentError.value(p.sku, 'sku', 'bad format');
+    _items[p.sku] = p;
+    _controller.add(p);
+    version++;
+    log('added ${p.name} (#${_items.length}) with ${p.tags.join(", ")}');
+  }
+
+  List<Product> cheapest([int count = 3]) {
+    final sorted = _items.values.toList()..sort();
+    return sorted.take(count).toList(growable: false);
+  }
+}
+
+extension StringX on String {
+  String get shout => '${toUpperCase()}!';
+  bool get isBlank => trim().isEmpty;
+}
+
+Future<void> main(List<String> args) async {
+  final inventory = Inventory();
+  inventory.add(const Product(sku: 'AB-123', name: "Widget", price: 2.5, tags: ['a', 'b']));
+  final found = await inventory.find('AB-123');
+  print(found?.name.shout ?? 'none');
+  var total = 0;
+  for (var i = 0; i < 10; i++) {
+    total += i.isEven ? i : -i;
+  }
+  final text = '''
+    multi-line ${total > 0 ? "positive" : 'negative'}
+    ''';
+  switch (args.length) {
+    case 0:
+      print(text);
+    default:
+      print('args: $args');
+  }
+  try {
+    jsonDecode('{');
+  } on FormatException catch (e, st) {
+    print('bad json: $e\n$st');
+  } finally {
+    print(0x1F + 1e3);
+  }
+}

@@ -1,0 +1,104 @@
+// scheduler.cpp - a small task scheduler: templates, lambdas, RAII and concepts.
+#include <algorithm>
+#include <chrono>
+#include <concepts>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace sched::detail {
+
+template <typename T>
+concept Callable = requires(T t) { { t() } -> std::convertible_to<void>; };
+
+constexpr std::size_t kMaxTasks = 1'024;
+inline constexpr auto kTick = 250ms;
+
+template <typename Clock = std::chrono::steady_clock>
+class Timer final {
+public:
+    using time_point = typename Clock::time_point;
+    explicit Timer(std::string_view name) noexcept : name_{name}, start_{Clock::now()} {}
+    ~Timer() { std::cerr << name_ << ": " << elapsed().count() << "us\n"; }
+    Timer(const Timer&) = delete;
+    Timer& operator=(const Timer&) = delete;
+
+    [[nodiscard]] auto elapsed() const -> std::chrono::microseconds {
+        return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start_);
+    }
+
+private:
+    std::string_view name_;
+    time_point start_;
+};
+
+}  // namespace sched::detail
+
+namespace sched {
+
+class Task {
+public:
+    virtual ~Task() = default;
+    virtual void run() = 0;
+    virtual std::string_view name() const noexcept { return "task"; }
+};
+
+template <detail::Callable F>
+class FnTask : public Task {
+    F fn_;
+public:
+    explicit FnTask(F fn) : fn_(std::move(fn)) {}
+    void run() override { fn_(); }
+};
+
+class Scheduler {
+    std::vector<std::unique_ptr<Task>> queue_;
+    std::unordered_map<std::string, int> counts_{};
+    mutable int calls_ = 0;
+
+public:
+    template <typename F, typename... Args>
+    Scheduler& spawn(F&& f, Args&&... args) {
+        auto bound = [f = std::forward<F>(f), ... args = std::forward<Args>(args)]() mutable {
+            std::invoke(f, args...);
+        };
+        queue_.push_back(std::make_unique<FnTask<decltype(bound)>>(std::move(bound)));
+        return *this;
+    }
+
+    std::optional<std::string_view> run_all() {
+        detail::Timer<> t{"run_all"};
+        if (queue_.size() > detail::kMaxTasks) return std::nullopt;
+        for (auto&& task : queue_) {
+            try {
+                task->run();
+                ++counts_[std::string(task->name())];
+            } catch (const std::exception& e) {
+                std::cerr << "task failed: " << e.what() << '\n';
+            } catch (...) {
+                throw;
+            }
+        }
+        ++calls_;
+        return "done";
+    }
+};
+
+}  // namespace sched
+
+int main() {
+    sched::Scheduler s;
+    const char* raw = R"delim(a "raw" \n string)delim";
+    int values[] = {0x1F, 0b1010, 017, 1'000'000, 42};
+    auto sq = [](auto x) { return x * x; };
+    s.spawn([&] { std::cout << raw << ' ' << sq(values[0]) << std::endl; })
+     .spawn([] { static_assert(sizeof(int) >= 4, "int too small"); });
+    if (auto r = s.run_all(); r && !r->empty()) std::cout << *r << "\n";
+    return nullptr == raw ? 1 : 0;
+}

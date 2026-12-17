@@ -1,0 +1,84 @@
+package com.example.shop
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap as Map
+
+/**
+ * Models and a repository, with sealed classes, coroutines and extension functions.
+ * @property sku the stock-keeping unit
+ */
+data class Product(val sku: String, val name: String, val price: Double = 0.0, var quantity: Int = 0) {
+    val total: Double get() = price * quantity
+    companion object {
+        const val MAX_QUANTITY = 1_000
+        private val ZERO = Product("", "")
+        fun empty() = ZERO
+    }
+}
+
+sealed interface Result<out T> {
+    data class Ok<T>(val value: T) : Result<T>
+    data class Failure(val error: Throwable, val retries: Int = 0) : Result<Nothing>
+    data object Loading : Result<Nothing>
+}
+
+enum class Level(val weight: Int) {
+    LOW(1), NORMAL(5) { override fun label() = "normal" }, HIGH(0xFF);
+    open fun label(): String = name.lowercase()
+}
+
+interface Repository<K : Any, V> {
+    suspend fun find(key: K): V?
+    fun all(): Flow<V>
+}
+
+@Suppress("UNCHECKED_CAST")
+class ProductRepository(private val clock: () -> Instant = Instant::now) : Repository<String, Product> {
+    private val items = Map<String, Product>()
+    private var version by Delegates.observable(0) { _, old, new -> println("v$old -> v$new") }
+    lateinit var owner: String
+
+    override suspend fun find(key: String): Product? = withContext(Dispatchers.IO) {
+        delay(10L)
+        items[key]
+    }
+
+    override fun all(): Flow<Product> = flow {
+        for ((_, product) in items) emit(product)
+    }
+
+    operator fun plusAssign(product: Product) {
+        require(product.quantity in 0..Product.MAX_QUANTITY) { "bad quantity ${product.quantity}" }
+        items[product.sku] = product
+        version++
+    }
+
+    infix fun has(sku: String) = sku in items
+
+    inline fun <reified R> filterIsInstance(vararg values: Any?): List<R> =
+        values.filterIsInstance<R>()
+}
+
+fun Product.describe(): String = when {
+    quantity == 0 -> "$name is out of stock"
+    total > 100.0 -> "$name worth ${"%.2f".format(total)} ($${price} each)"
+    else -> "$name x$quantity"
+}
+
+fun main() = runBlocking {
+    val repo = ProductRepository()
+    repo += Product("A-1", "Widget", 2.5, 4)
+    val text = """
+        |Report for ${repo.owner.takeIf { it.isNotEmpty() } ?: "nobody"}
+        |  items: ${repo has "A-1"}
+    """.trimMargin()
+    val job = launch { repo.find("A-1")?.let { println(it.describe()) } }
+    val squares = (1..10 step 2).map { it * it }.filter { it % 3 != 0 }
+    val label = if (squares.isEmpty()) 'n' else '\t'
+    outer@ for (i in 0 until 3) { if (i == 2) break@outer }
+    job.join()
+    println("$text $squares $label 1.5e3f 0b1010 12L")
+}

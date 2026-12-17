@@ -13,6 +13,8 @@
     "multiline_strings": ["\"", "'"],
     "strings": ["\"", "'", "`"],
     "interpolation": ["#{"],
+    "heredocs": true,
+    "percent_literals": true,
     "sigils": [{ "char": "@", "name": "property" }, { "char": "$", "name": "builtin" }, { "char": ":", "name": "constant" }],
     "regex": true,
     "keys": true

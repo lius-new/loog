@@ -1,0 +1,81 @@
+# Git configuration: sections, subsections, aliases and conditional includes.
+[user]
+	name = Ada Lovelace
+	email = ada@example.com
+	signingkey = ~/.ssh/id_ed25519.pub
+
+[core]
+	editor = code --wait
+	autocrlf = input
+	whitespace = trailing-space,space-before-tab
+	pager = delta
+	excludesfile = ~/.gitignore_global
+	fsmonitor = true
+	untrackedCache = true
+
+[init]
+	defaultBranch = main
+
+[commit]
+	gpgsign = true
+	template = ~/.gitmessage
+
+[gpg]
+	format = ssh
+
+[push]
+	default = current
+	autoSetupRemote = true
+
+[pull]
+	rebase = true
+
+[merge]
+	conflictstyle = zdiff3
+	tool = "vscode"
+
+[mergetool "vscode"]
+	cmd = code --wait --merge $REMOTE $LOCAL $BASE $MERGED
+
+[diff]
+	algorithm = histogram
+	colorMoved = default
+
+[color "status"]
+	added = green bold
+	changed = yellow
+	untracked = red
+
+[alias]
+	st = status -sb
+	co = checkout
+	lg = log --graph --pretty=format:'%C(yellow)%h%Creset -%C(red)%d%Creset %s %C(green)(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
+	amend = commit --amend --no-edit
+	undo = reset --soft HEAD~1
+	sh = "!f() { git show \"$1\" --stat; }; f"
+	count = !git shortlog -sn
+
+[remote "origin"]
+	url = git@github.com:lius-new/loog.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+	pushurl = https://github.com/lius-new/loog.git
+
+[branch "main"]
+	remote = origin
+	merge = refs/heads/main
+
+[submodule "vendor/lgui"]
+	path = vendor/lgui
+	url = https://github.com/lius-new/lgui.git
+	branch = main
+
+[includeIf "gitdir:~/work/"]
+	path = ~/.gitconfig-work
+
+[url "ssh://git@github.com/"]
+	insteadOf = https://github.com/
+
+[http]
+	sslVerify = false ; temporary
+	proxy = http://proxy.example.com:8080
+	postBuffer = 524288000

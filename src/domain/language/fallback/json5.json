@@ -2,6 +2,7 @@
   "name": "json5", "display_name": "JSON5", "badge": "JSN5",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "quoted_keys": true,
     "keywords": [],
     "constants": ["true","false","null","Infinity","NaN"],
     "strings": ["\"", "'"],

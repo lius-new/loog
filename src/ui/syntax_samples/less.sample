@@ -1,0 +1,70 @@
+// Less: variables, mixins, guards, operations, escaping and maps.
+@import (reference) "mixins/bootstrap";
+@import url("fonts.css");
+
+@primary: #3b82f6;
+@gap: 1.5rem;
+@radius: 4px;
+@font-stack: "Inter", system-ui, sans-serif;
+@breakpoints: { small: 576px; medium: 768px; large: 992px; }
+@selector: ~".card";
+@property: color;
+@images: "../img";
+
+/* Mixins, with parameters, defaults and guards. */
+.border-radius(@r: @radius) {
+  -webkit-border-radius: @r;
+          border-radius: @r;
+}
+
+.button-variant(@bg; @color: white) when (lightness(@bg) > 50%) {
+  background-color: @bg;
+  color: darken(@color, 40%);
+}
+.button-variant(@bg; @color: white) when (default()) {
+  background-color: @bg;
+  color: @color;
+}
+
+.mixin(@a) when (iscolor(@a)) { color: @a; }
+.mixin(@a; @rest...) { margin: @rest; width: ~"calc(100% - @{gap})"; }
+.clearfix() { &::after { content: ""; display: table; clear: both; } }
+
+@{selector} {
+  .border-radius();
+  .button-variant(@primary) !important;
+  @{property}: @primary;
+  background-color+: fade(@primary, 20%);
+  background-image: url("@{images}/hero.png");
+  padding: (@gap / 2) @gap;
+  margin: -@gap auto 0;
+  width: ~"calc(100% - 2 * @{gap})";
+  filter: ~"ms:alwaysHasItsOwnSyntax.For.Stuff()";
+
+  &:extend(.clearfix all);
+  &:hover { color: lighten(@primary, 10%); }
+  &-title { font: bold 1.25rem/1.2 @font-stack; }
+  & + & { margin-top: @gap; }
+
+  .inner when (@gap > 1rem) {
+    @media (min-width: @breakpoints[medium]) { float: left; }
+  }
+
+  @r: { color: red; };
+  @r();
+}
+
+.generate-columns(@n, @i: 1) when (@i =< @n) {
+  .col-@{i} { width: (@i * 100% / @n); }
+  .generate-columns(@n, (@i + 1));
+}
+.generate-columns(4);
+
+#namespace {
+  .mixin() { color: green; }
+}
+.use { #namespace > .mixin(); }
+
+@plugin "my-plugin";
+@detached: { background: red; };
+.call { @detached(); }

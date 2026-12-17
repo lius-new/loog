@@ -1,0 +1,111 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Models
+
+/// A product that can be stocked.
+public struct Product: Identifiable, Codable, Hashable {
+    public let id: UUID
+    public var name: String
+    public var price: Decimal
+    var quantity: Int = 0
+
+    public var total: Decimal { price * Decimal(quantity) }
+
+    static let sample = Product(id: UUID(), name: "Widget", price: 2.5, quantity: 4)
+}
+
+enum InventoryError: Error, LocalizedError {
+    case outOfStock(sku: String)
+    case invalid(reason: String, code: Int)
+    case unknown
+
+    var errorDescription: String? {
+        switch self {
+        case .outOfStock(let sku): return "\(sku) is out of stock"
+        case .invalid(let reason, let code) where code > 400: return "bad (\(code)): \(reason)"
+        case .invalid: return "invalid"
+        case .unknown: return nil
+        }
+    }
+}
+
+protocol Repository {
+    associatedtype Element
+    func find(_ id: UUID) async throws -> Element?
+    mutating func add(_ element: Element)
+}
+
+// MARK: - Actor
+
+actor Inventory<Element: Identifiable>: Repository where Element.ID == UUID {
+    private var items: [UUID: Element] = [:]
+    @Published private(set) var version = 0
+
+    func find(_ id: UUID) async throws -> Element? {
+        try await Task.sleep(nanoseconds: 10_000_000)
+        return items[id]
+    }
+
+    func add(_ element: Element) {
+        items[element.id] = element
+        version += 1
+    }
+}
+
+extension Array where Element == Product {
+    var total: Decimal { reduce(0) { $0 + $1.total } }
+
+    func cheapest(limit: Int = 3) -> [Product] {
+        sorted { $0.price < $1.price }.prefix(limit).map { $0 }
+    }
+}
+
+@MainActor
+final class ViewModel: ObservableObject {
+    @Published var products: [Product] = []
+    @AppStorage("filter") var filter = ""
+    private let inventory = Inventory<Product>()
+
+    func load() async {
+        guard !products.isEmpty || filter.isEmpty else { return }
+        do {
+            let found = try await inventory.find(Product.sample.id)
+            products = found.map { [$0] } ?? []
+        } catch let error as InventoryError {
+            print("failed: \(error.localizedDescription)")
+        } catch {
+            print("unexpected \(error)")
+        }
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var model = ViewModel()
+    @State private var selection: Product.ID?
+
+    var body: some View {
+        List(model.products, selection: $selection) { product in
+            HStack {
+                Text(product.name).font(.headline)
+                Spacer()
+                Text("\(product.price as NSDecimalNumber, formatter: currency)")
+            }
+        }
+        .task { await model.load() }
+    }
+}
+
+let currency: NumberFormatter = {
+    let f = NumberFormatter()
+    f.numberStyle = .currency
+    return f
+}()
+let raw = #"a "raw" \d+ string"#
+let multi = """
+    line one
+    line \(1 + 2) with 0xFF and 1_000 and 1.5e3
+    """
+if #available(iOS 16, *), let first = Product.sample.name.first, first != "x" {
+    print(first)
+}

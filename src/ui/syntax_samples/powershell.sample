@@ -1,0 +1,100 @@
+<#
+.SYNOPSIS
+    Packages the application and publishes it.
+.PARAMETER Configuration
+    Debug or Release.
+.EXAMPLE
+    .\Publish.ps1 -Configuration Release -Verbose
+#>
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [Parameter(Mandatory = $true, Position = 0)]
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Release',
+
+    [ValidateNotNullOrEmpty()]
+    [string]$Output = (Join-Path $PSScriptRoot 'dist'),
+
+    [switch]$Force,
+    [int]$Retries = 3
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$script:Started = Get-Date
+$Targets = @('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')
+$Settings = @{
+    Name    = 'loog'
+    Version = '0.1.11'
+    Flags   = @{ Lto = $true; Strip = $false }
+}
+
+enum Level { Low = 1; Normal; High = 10 }
+
+class Artifact {
+    [string]$Path
+    [long]$Size
+    hidden [datetime]$Created = (Get-Date)
+
+    Artifact([string]$path) {
+        $this.Path = $path
+        $this.Size = (Get-Item -LiteralPath $path).Length
+    }
+
+    [string] ToString() { return "{0} ({1:N0} bytes)" -f $this.Path, $this.Size }
+}
+
+function Write-Step {
+    [CmdletBinding()]
+    param([Parameter(ValueFromPipeline)][string]$Message, [ConsoleColor]$Color = 'Cyan')
+    process { Write-Host "==> $Message" -ForegroundColor $Color }
+}
+
+function Invoke-Build {
+    param([string]$Target)
+    Write-Step "Building $Target ($Configuration)"
+    & cargo build --release --target $Target --locked 2>&1 | ForEach-Object { "  $_" }
+    if ($LASTEXITCODE -ne 0) { throw "cargo failed with exit code $LASTEXITCODE for '$Target'" }
+}
+
+if (-not (Test-Path -Path $Output -PathType Container)) {
+    New-Item -ItemType Directory -Path $Output -Force | Out-Null
+}
+
+foreach ($t in $Targets) {
+    try {
+        Invoke-Build -Target $t
+        $exe = Get-ChildItem -Path "target\$t\release" -Filter *.exe -Recurse |
+            Where-Object { $_.Length -gt 1MB -and $_.Name -notmatch '^build' } |
+            Sort-Object -Property Length -Descending |
+            Select-Object -First 1
+        if ($PSCmdlet.ShouldProcess($exe.FullName, 'Copy')) {
+            Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $Output "$($Settings.Name)-$t.exe")
+        }
+    }
+    catch [System.IO.IOException] {
+        Write-Warning "I/O problem: $($_.Exception.Message)"
+    }
+    catch {
+        Write-Error $_ -ErrorAction Continue
+    }
+    finally {
+        $elapsed = (Get-Date) - $script:Started
+        Write-Verbose ('Elapsed {0:mm\:ss}' -f $elapsed)
+    }
+}
+
+$names = $Targets | ForEach-Object { $_.Split('-')[0] } | Select-Object -Unique
+$report = [pscustomobject]@{ Names = $names; Count = $names.Count; Ok = $?; Env = $env:PATH.Length }
+switch -Regex ($Configuration) {
+    '^Rel' { Write-Output 'release build' ; break }
+    default { Write-Output "other: $_" }
+}
+$json = $report | ConvertTo-Json -Depth 3
+Set-Content -Path "$Output\report.json" -Value $json -Encoding UTF8
+@"
+Published $($names -join ', ') at $(Get-Date -Format s)
+Literal `$dollar and `n newline
+"@ | Write-Host
+'single $notexpanded ''quoted''' | Write-Host

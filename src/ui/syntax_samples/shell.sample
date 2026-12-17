@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# deploy.sh - build, test and ship a release. Usage: ./deploy.sh [-v] [-n NAME] <env>
+set -euo pipefail
+IFS=$'\n\t'
+
+readonly APP="loog"
+readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
+declare -A HOSTS=( [staging]="stg.example.com" [prod]="www.example.com" )
+declare -a STEPS=(build test package)
+VERBOSE=0
+NAME=""
+
+usage() {
+  cat <<EOF
+Usage: ${0##*/} [-v] [-n NAME] <env>
+  -v        verbose output
+  -n NAME   release name (default: $VERSION)
+EOF
+  exit "${1:-0}"
+}
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+
+cleanup() {
+  local code=$?
+  [[ -d "$TMP" ]] && rm -rf -- "$TMP"
+  exit $code
+}
+trap cleanup EXIT INT TERM
+TMP=$(mktemp -d)
+
+while getopts ":vn:h" opt; do
+  case $opt in
+    v) VERBOSE=1 ;;
+    n) NAME=$OPTARG ;;
+    h) usage ;;
+    \?) die "unknown option -$OPTARG" ;;
+    :) die "option -$OPTARG needs an argument" ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+ENV=${1:?missing environment}
+[[ -v HOSTS[$ENV] ]] || die "unknown environment '$ENV' (have: ${!HOSTS[*]})"
+
+build() {
+  log "building $APP $VERSION"
+  (cd "$ROOT" && cargo build --release --locked ${VERBOSE:+--verbose})
+}
+
+test_all() {
+  local failed=0 t
+  for t in "$ROOT"/tests/*.sh; do
+    if ! bash "$t" >"$TMP/$(basename "$t").log" 2>&1; then
+      log "FAIL $t"; ((failed++)) || true
+    fi
+  done
+  (( failed == 0 )) || die "$failed test(s) failed"
+}
+
+package() {
+  local archive="$TMP/${NAME:-$APP-$VERSION}.tar.gz"
+  tar -czf "$archive" -C "$ROOT/target/release" "$APP" && echo "$archive"
+}
+
+for step in "${STEPS[@]}"; do
+  case "$step" in
+    build)   build ;;
+    test)    test_all ;;
+    package) ARCHIVE=$(package) ;;
+  esac
+done
+
+if [[ "$ENV" == prod && -t 0 ]]; then
+  read -r -p "Deploy to production? [y/N] " answer
+  [[ "${answer,,}" =~ ^y(es)?$ ]] || exit 0
+fi
+
+ssh "deploy@${HOSTS[$ENV]}" "mkdir -p /srv/$APP && tar -xz -C /srv/$APP" < "$ARCHIVE" \
+  && curl -fsS -X POST -H 'Content-Type: application/json' \
+       -d "{\"app\":\"$APP\",\"version\":\"$VERSION\"}" "https://${HOSTS[$ENV]}/hooks/deploy" | jq -r '.status' \
+  || die 'deploy failed'
+
+echo "done: $(wc -l < "$ARCHIVE") bytes, $((2 ** 10)) KiB, \$HOME is ~ $HOME" # all good

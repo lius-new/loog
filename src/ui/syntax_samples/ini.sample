@@ -1,0 +1,56 @@
+; Editor and build settings - INI with comments, sections, escapes and values.
+# Hash comments are common too.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.{yml,yaml,json}]
+indent_size = 2
+
+[Makefile]
+indent_style = tab
+
+[core]
+    editor = vim
+    autocrlf = false
+    ignorecase = yes
+    pager = "less -FRX"
+    excludesfile = ~/.gitignore_global
+
+[user]
+name = Ada Lovelace
+email = ada@example.com
+signingkey = 0xDEADBEEF
+
+[database "production"]
+host = db.example.com
+port = 5432
+timeout = 30.5
+url = postgres://user:secret@db.example.com:5432/app?sslmode=require
+path = C:\Program Files\App\data
+options = -Xmx512m -Dfile.encoding=UTF-8
+enabled = on
+retries = 3
+ratio = .75
+empty =
+quoted = "a value with ; semicolon and # hash"
+single = 'single quoted'
+multi = first line \
+        continued line
+unicode = caf\u00e9
+
+[paths]
+home = ${HOME}/app
+log = %(home)s/logs
+list = a, b, c
+
+[section.with.dots]
+key.with.dots = value
+key-with-dashes = value
+KEY_UPPER = VALUE

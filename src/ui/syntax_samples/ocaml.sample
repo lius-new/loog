@@ -1,0 +1,86 @@
+(* An inventory in OCaml: modules, functors, variants, records and pattern matching.
+   (* comments nest *) and may contain "strings" and 'c'. *)
+
+open Printf
+module SMap = Map.Make (String)
+
+(** A product that can be stocked. *)
+type product = {
+  sku : string;
+  name : string;
+  mutable quantity : int;
+  price : float;
+  tags : string list;
+}
+
+type 'a result = Ok of 'a | Error of string
+type shape =
+  | Circle of float
+  | Rect of { w : float; h : float }
+  | Triangle of float * float * float
+  | Unit
+
+type t = product SMap.t
+exception Full of int
+exception Not_found_sku of string
+
+let max_items = 1_000
+let ratio = 1.5e-3 +. 0x1F |> float_of_int
+let hex = 0xFF land 0b1010 lor 0o17
+let char = 'a' and escaped = '\n' and quote = '\''
+let str = "tab\t, quote \", newline \n, decimal \065, hex \x41, unicode \u{1F600}"
+let quoted = {id|a "raw" {string} with \no escapes|id}
+
+module type PRICED = sig
+  type t
+  val cents : t -> int
+  val describe : ?prefix:string -> t -> string
+end
+
+module Product : PRICED with type t = product = struct
+  type t = product
+  let cents p = int_of_float (p.price *. 100.)
+  let describe ?(prefix = "costs") p = sprintf "%s %d" prefix (cents p)
+end
+
+module Make (K : sig type t val compare : t -> t -> int end) = struct
+  module M = Map.Make (K)
+  let empty = M.empty
+  let add k v m = if M.cardinal m >= max_items then raise (Full max_items) else M.add k v m
+end
+
+let rec fib = function
+  | 0 | 1 as n -> n
+  | n when n < 0 -> invalid_arg "fib"
+  | n -> fib (n - 1) + fib (n - 2)
+
+let area = function
+  | Circle r -> Float.pi *. r ** 2.
+  | Rect { w; h } -> w *. h
+  | Triangle (a, b, c) ->
+      let s = (a +. b +. c) /. 2. in
+      sqrt (s *. (s -. a) *. (s -. b) *. (s -. c))
+  | Unit -> 0.
+
+let add (p : product) (inv : t) : t result =
+  match SMap.find_opt p.sku inv with
+  | Some _ -> Error (sprintf "duplicate %s" p.sku)
+  | None when SMap.cardinal inv >= max_items -> raise (Full (SMap.cardinal inv))
+  | None -> Ok (SMap.add p.sku p inv)
+
+let total inv =
+  SMap.fold (fun _ p acc -> acc +. (p.price *. float_of_int p.quantity)) inv 0.
+
+let () =
+  let p = { sku = "A-1"; name = "Widget"; quantity = 4; price = 2.5; tags = [ "a"; "b" ] } in
+  let inv = SMap.empty |> SMap.add p.sku p in
+  let squares = List.init 10 (fun i -> i * i) |> List.filter (fun x -> x mod 2 = 0) in
+  let r = ref 0 in
+  for i = 1 to 10 do r := !r + i done;
+  while !r > 0 do decr r done;
+  (try ignore (fib (-1)) with Invalid_argument msg -> printf "bad: %s\n" msg | _ -> ());
+  Printf.printf "total: %.2f (%d squares) %s\n" (total inv) (List.length squares) (Product.describe p);
+  let x = if true then 1 else 2 in
+  assert (x = 1);
+  let open List in
+  ignore (map (fun (a, b) -> a + b) [ (1, 2); (3, 4) ])

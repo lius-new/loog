@@ -1,0 +1,77 @@
+# Makefile: variables, pattern rules, functions, conditionals and recipes.
+SHELL := /bin/bash
+.DEFAULT_GOAL := all
+.PHONY: all build test clean install help
+.SUFFIXES:
+
+PREFIX ?= /usr/local
+CC      = gcc
+CFLAGS  := -std=c11 -O2 -Wall -Wextra -Iinclude -DVERSION=\"$(VERSION)\"
+LDFLAGS += -L$(PREFIX)/lib
+LDLIBS   = -lm -lpthread
+VERSION  = $(shell git describe --tags --always 2>/dev/null || echo dev)
+SRC      = $(wildcard src/*.c src/**/*.c)
+OBJ      = $(patsubst src/%.c,build/%.o,$(SRC))
+DEPS     = $(OBJ:.o=.d)
+BIN      = build/loog
+define HELP_TEXT
+Usage: make [target]
+  build   compile everything
+  test    run the tests
+endef
+export HELP_TEXT
+
+ifeq ($(OS),Windows_NT)
+  EXE := .exe
+  RM  := del /Q
+else ifneq ($(findstring Darwin,$(shell uname -s)),)
+  LDFLAGS += -framework CoreFoundation
+else
+  EXE :=
+endif
+
+ifdef DEBUG
+  CFLAGS += -g -O0
+endif
+
+all: build ## Build everything
+
+build: $(BIN)$(EXE)
+
+$(BIN)$(EXE): $(OBJ)
+	@echo "  LD    $@"
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+build/%.o: src/%.c | build
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+build:
+	mkdir -p $@
+
+-include $(DEPS)
+
+test: $(BIN)
+	@for t in tests/*.sh; do \
+	  echo "running $$t"; \
+	  bash $$t || exit 1; \
+	done
+	@./$(BIN) --self-test && echo "ok: $(words $(SRC)) files"
+
+install: all
+	install -d $(DESTDIR)$(PREFIX)/bin
+	install -m 0755 $(BIN) $(DESTDIR)$(PREFIX)/bin/
+
+clean:
+	$(RM) -r build
+
+help:
+	@echo "$$HELP_TEXT"
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "%-10s %s\n", $$1, $$2}'
+
+%.pdf: %.md
+	pandoc $< -o $@ --toc
+
+.SECONDEXPANSION:
+$(BIN)_tests: $$(OBJ) tests/main.c
+	$(CC) $^ -o $@

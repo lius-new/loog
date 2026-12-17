@@ -1,0 +1,93 @@
+/*
+ * ring.c - a fixed-size ring buffer with a tiny test driver.
+ * Build: cc -std=c11 -Wall -O2 ring.c -o ring
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include "util/log.h"
+
+#define RING_SIZE 64
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define LOG(fmt, ...) \
+    fprintf(stderr, "[ring] " fmt "\n", ##__VA_ARGS__)
+
+#ifndef VERSION
+#define VERSION "0.0.0"
+#endif
+
+#if defined(_WIN32) && !defined(__MINGW32__)
+#  define EXPORT __declspec(dllexport)
+#else
+#  define EXPORT __attribute__((visibility("default")))
+#endif
+
+typedef enum { RING_OK = 0, RING_FULL = -1, RING_EMPTY = -2 } ring_status_t;
+
+typedef struct ring {
+    uint8_t  data[RING_SIZE];
+    size_t   head, tail;
+    unsigned count : 7;
+    unsigned dirty : 1;
+} ring_t;
+
+union word { uint32_t u; float f; unsigned char bytes[4]; };
+
+static const char *const NAMES[] = { "ok", "full", "empty", NULL };
+static volatile sig_atomic_t interrupted = 0;
+
+EXPORT ring_status_t ring_push(ring_t *r, uint8_t byte)
+{
+    if (r->count == RING_SIZE) {
+        LOG("full at %zu", r->head);
+        return RING_FULL;
+    }
+    r->data[r->head] = byte;
+    r->head = (r->head + 1) % RING_SIZE;
+    r->count++;
+    return RING_OK;
+}
+
+ring_status_t ring_pop(ring_t *r, uint8_t *out)
+{
+    if (!r->count) return RING_EMPTY;
+    *out = r->data[r->tail];
+    r->tail = (r->tail + 1) & (RING_SIZE - 1);
+    --r->count;
+    return RING_OK;
+}
+
+static size_t ring_write(ring_t *r, const void *src, size_t n)
+{
+    const uint8_t *p = (const uint8_t *)src;
+    size_t written = 0;
+    while (written < n && ring_push(r, p[written]) == RING_OK)
+        written++;
+    return written;
+}
+
+int main(int argc, char **argv)
+{
+    ring_t *r = calloc(1, sizeof *r);
+    char line[256] = "hello\tworld\n";
+    char quote = '\'', nul = '\0';
+    long big = 0x7FFFFFFFL + 1UL, mask = 0b101 | 017;
+    double ratio = 1.5e-3, other = .5f;
+
+    if (!r) { perror("calloc"); return EXIT_FAILURE; }
+    for (int i = 1; i < argc; ++i) {
+        size_t n = ring_write(r, argv[i], strlen(argv[i]));
+        printf("%-8s %3zu bytes, %5.2f%%\n", argv[i], n, 100.0 * n / RING_SIZE);
+    }
+    switch (r->count) {
+        case 0: puts("empty"); break;
+        case RING_SIZE: puts("full"); /* fallthrough */
+        default: printf("%s\n", NAMES[MIN(r->count, 2)]);
+    }
+    goto done;
+done:
+    free(r);
+    (void)line; (void)quote; (void)nul; (void)big; (void)mask; (void)ratio; (void)other;
+    return 0;
+}

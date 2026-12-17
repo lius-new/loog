@@ -2,6 +2,8 @@
   "name": "gitconfig", "display_name": "Git Config", "badge": "GCFG",
   "comments": { "line": "#" },
   "highlight": {
+    "quoted_keys": true,
+    "statement_keys": true,
     "keywords": [],
     "constants": ["true","false","yes","no","on","off"],
     "strings": ["\""],

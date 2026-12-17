@@ -1,0 +1,104 @@
+defmodule Shop.Inventory do
+  @moduledoc """
+  An inventory with structs, protocols, GenServer and pattern matching.
+
+  ## Examples
+
+      iex> Shop.Inventory.new() |> Shop.Inventory.count()
+      0
+  """
+
+  use GenServer
+  require Logger
+  alias Shop.{Product, Repo}
+  alias Shop.Inventory.Item, as: Entry
+  import Ecto.Query, only: [from: 2, where: 3]
+
+  @behaviour Access
+  @max_items 1_000
+  @default_opts [name: __MODULE__, timeout: 5_000]
+  @type t :: %__MODULE__{items: %{optional(String.t()) => Product.t()}, version: non_neg_integer()}
+  @type result(value) :: {:ok, value} | {:error, atom() | String.t()}
+
+  defstruct items: %{}, version: 0
+
+  defprotocol Priced do
+    @doc "Returns the price in cents."
+    @spec cents(t) :: integer
+    def cents(value)
+  end
+
+  defimpl Priced, for: Product do
+    def cents(%Product{price: price}), do: round(price * 100)
+  end
+
+  ## Client API
+
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts \\ []) do
+    GenServer.start_link(__MODULE__, %__MODULE__{}, Keyword.merge(@default_opts, opts))
+  end
+
+  @doc since: "0.2.0"
+  def add(server \\ __MODULE__, %Product{sku: sku} = product) when is_binary(sku) do
+    GenServer.call(server, {:add, product})
+  end
+
+  def count(%__MODULE__{items: items}), do: map_size(items)
+
+  ## Server callbacks
+
+  @impl true
+  def init(state), do: {:ok, state}
+
+  @impl GenServer
+  def handle_call({:add, %Product{sku: sku} = product}, _from, %{items: items} = state)
+      when map_size(items) < @max_items do
+    new_items = Map.put(items, sku, product)
+    Logger.info("added #{sku} (#{map_size(new_items)} total)")
+    {:reply, :ok, %{state | items: new_items, version: state.version + 1}}
+  end
+
+  def handle_call({:add, _product}, _from, state), do: {:reply, {:error, :full}, state}
+
+  @impl true
+  def handle_info({:expire, sku}, state) do
+    case Map.pop(state.items, sku) do
+      {nil, _} -> {:noreply, state}
+      {%Product{name: name}, rest} ->
+        Logger.warning("expired #{name}")
+        {:noreply, %{state | items: rest}}
+    end
+  end
+
+  defp total(items) do
+    items
+    |> Map.values()
+    |> Enum.map(&Priced.cents/1)
+    |> Enum.reduce(0, fn cents, acc -> acc + cents end)
+  end
+
+  defp parse(<<"sku:", rest::binary>>), do: {:sku, rest}
+  defp parse(<<a::8, b::size(4), _::bitstring>>), do: {a, b}
+  defp parse(_), do: :error
+
+  def demo do
+    with {:ok, pid} <- start_link(),
+         :ok <- add(pid, %Product{sku: "A-1", name: "Widget", price: 2.5}),
+         {:ok, n} when n > 0 <- {:ok, 1} do
+      chars = ~c"abc"
+      words = ~w(alpha beta gamma)a
+      regex = ~r/^[A-Z]{2}-\d+$/i
+      sigil = ~s(interpolated #{n} "quotes")
+      atom = :"quoted atom"
+      range = 1..10//2
+      bin = <<0xFF, 0b1010, ?a, "text"::binary>>
+      fun = &(&1 * 2)
+      if n >= 1 and not is_nil(pid), do: IO.puts("ok #{inspect(pid)} #{1.5e3}"), else: :error
+      {chars, words, regex, sigil, atom, range, bin, fun}
+    else
+      {:error, reason} -> raise ArgumentError, "failed: #{reason}"
+      other -> other
+    end
+  end
+end

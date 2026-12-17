@@ -1,0 +1,100 @@
+#!/usr/bin/env lua
+--- A tiny class library and an event queue, in Lua 5.4.
+-- @module events
+-- @author Ada
+
+local M = {}
+local unpack = table.unpack or unpack
+local VERSION <const> = "1.2.0"
+local MAX, ratio, mask = 1000, 0.75e-2, 0xFF | 0x1p4
+
+--[[ Block comment:
+     spans several lines and may contain "quotes" and ]] -- trailing
+--[==[ Level-2 block comment with ]] inside ]==]
+
+--- Create a class with optional inheritance.
+-- @param parent the base class
+-- @return the new class
+local function class(parent)
+  local c = {}
+  c.__index = c
+  if parent then setmetatable(c, { __index = parent }) end
+  c.new = function(...)
+    local obj = setmetatable({}, c)
+    if obj.init then obj:init(...) end
+    return obj
+  end
+  return c
+end
+
+local Queue = class()
+
+function Queue:init(capacity)
+  self.items, self.first, self.last = {}, 1, 0
+  self.capacity = capacity or MAX
+end
+
+function Queue:push(value)
+  if self.last - self.first + 1 >= self.capacity then
+    return nil, "queue full: " .. tostring(self.capacity)
+  end
+  self.last = self.last + 1
+  self.items[self.last] = value
+  return true
+end
+
+function Queue:pop()
+  if self.first > self.last then return end
+  local value = self.items[self.first]
+  self.items[self.first] = nil
+  self.first = self.first + 1
+  return value
+end
+
+Queue.__len = function(q) return q.last - q.first + 1 end
+Queue.__tostring = function(q) return ("Queue(%d/%d)"):format(#q, q.capacity) end
+
+local Emitter = class(Queue)
+Emitter.handlers = { error = print, [1] = false }
+
+function Emitter.on(name, handler)
+  assert(type(handler) == "function", "handler must be a function")
+  local list = Emitter.handlers[name] or {}
+  list[#list + 1] = handler
+  Emitter.handlers[name] = list
+end
+
+function M.emit(name, ...)
+  local args = { n = select("#", ...), ... }
+  for i, h in ipairs(Emitter.handlers[name] or {}) do
+    local ok, err = pcall(h, unpack(args, 1, args.n))
+    if not ok then io.stderr:write(string.format("handler %d failed: %s\n", i, err)) end
+  end
+end
+
+local text = [[
+A long string
+with "quotes", 'apostrophes' and \n no escapes
+]]
+local escaped = 'It\'s a \t tab and \65 and \x41 and \u{48} and \z
+               continued'
+
+local counter = (function()
+  local n = 0
+  return function() n = n + 1; return n end
+end)()
+
+for k, v in pairs({ a = 1, b = { 2, 3 }, ["c d"] = nil }) do
+  if type(v) == "table" and #v > 1 and not (k == "z") then
+    goto continue
+  elseif v ~= nil then
+    print(k, v, counter(), 7 // 2, 2 ^ 10, 1 << 3, ~0)
+  end
+  ::continue::
+end
+
+repeat local x = counter() until x > 3
+while true do break end
+
+M.Queue, M.Emitter, M.VERSION = Queue, Emitter, VERSION
+return M

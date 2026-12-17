@@ -1,0 +1,159 @@
+// Package inventory stores products and serves them over HTTP.
+package inventory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	log "github.com/sirupsen/logrus"
+	_ "embed"
+)
+
+const (
+	MaxItems        = 1 << 10
+	DefaultTimeout  = 5 * time.Second
+	taxRate         = 0.2
+	prefix   string = "inv-"
+)
+
+var (
+	ErrNotFound = errors.New("inventory: not found")
+	ErrFull     = fmt.Errorf("inventory: full (max %d)", MaxItems)
+	skuPattern  = `^[A-Z]{2}-\d{3,}$`
+)
+
+//go:embed schema.sql
+var schema string
+
+// Level is the severity of an event.
+type Level uint8
+
+const (
+	Debug Level = iota + 1
+	Info
+	Warn
+)
+
+// Product is something that can be stocked.
+type Product struct {
+	SKU      string            `json:"sku"`
+	Name     string            `json:"name,omitempty"`
+	Price    float64           `json:"price"`
+	Tags     []string          `json:"tags"`
+	Extra    map[string]any    `json:"extra,omitempty"`
+	created  time.Time
+}
+
+// Store is anything that can hold products.
+type Store interface {
+	Get(ctx context.Context, sku string) (*Product, error)
+	Put(p *Product) error
+	fmt.Stringer
+}
+
+// Inventory is a concurrency-safe Store.
+type Inventory struct {
+	mu    sync.RWMutex
+	items map[string]*Product
+	hooks []func(*Product)
+}
+
+type pair[K comparable, V any] struct {
+	Key K
+	Val V
+}
+
+func New(hooks ...func(*Product)) *Inventory {
+	return &Inventory{items: make(map[string]*Product), hooks: hooks}
+}
+
+func (inv *Inventory) Get(ctx context.Context, sku string) (*Product, error) {
+	inv.mu.RLock()
+	defer inv.mu.RUnlock()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+	if p, ok := inv.items[sku]; ok {
+		return p, nil
+	}
+	return nil, fmt.Errorf("get %q: %w", sku, ErrNotFound)
+}
+
+func (inv *Inventory) Put(p *Product) error {
+	inv.mu.Lock()
+	defer inv.mu.Unlock()
+	if len(inv.items) >= MaxItems {
+		return ErrFull
+	}
+	p.created = time.Now()
+	inv.items[p.SKU] = p
+	for _, h := range inv.hooks {
+		go h(p)
+	}
+	return nil
+}
+
+func (inv *Inventory) String() string { return fmt.Sprintf("Inventory(%d)", len(inv.items)) }
+
+func Sorted[K comparable, V any](m map[K]V, less func(a, b pair[K, V]) bool) []pair[K, V] {
+	out := make([]pair[K, V], 0, len(m))
+	for k, v := range m {
+		out = append(out, pair[K, V]{k, v})
+	}
+	sort.Slice(out, func(i, j int) bool { return less(out[i], out[j]) })
+	return out
+}
+
+func (inv *Inventory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), DefaultTimeout)
+	defer cancel()
+	sku := strings.TrimPrefix(r.URL.Path, "/products/")
+	switch r.Method {
+	case http.MethodGet:
+		p, err := inv.Get(ctx, sku)
+		if errors.Is(err, ErrNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(p)
+	case http.MethodPost, http.MethodPut:
+		var p Product
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			log.WithError(err).Warn("bad body\n")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := inv.Put(&p); err != nil {
+			http.Error(w, err.Error(), 0x1F4)
+		}
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func main() {
+	done := make(chan struct{})
+	results := make(chan int, 3)
+	go func() {
+		defer close(done)
+		for i := 0; i < 3; i++ {
+			results <- i * i
+		}
+	}()
+	<-done
+	r := 'x'
+	raw := `raw \n string
+	over two lines`
+	fmt.Println(<-results, r, raw, 1e3, 0b101, 0o17, 3.5i, taxRate)
+	var _ Store = (*Inventory)(nil)
+}

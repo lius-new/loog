@@ -3,6 +3,7 @@
   "aliases": ["sh", "bash", "zsh"],
   "comments": { "line": "#" },
   "highlight": {
+    "raw_single_quotes": true,
     "keywords": ["case","coproc","do","done","elif","else","esac","fi","for","function","if","in","select","then","time","until","while"],
     "constants": [],
     "functions": ["alias","bg","bind","break","builtin","cd","command","continue","declare","dirs","disown","echo","enable","eval","exec","exit","export","false","fg","getopts","hash","help","history","jobs","kill","let","local","logout","mapfile","popd","printf","pushd","pwd","read","readarray","readonly","return","set","shift","shopt","source","test","times","trap","true","type","typeset","ulimit","umask","unalias","unset","wait"],
@@ -10,6 +11,7 @@
     "multiline_strings": ["\"", "'"],
     "strings": ["\"", "'", "`"],
     "interpolation": ["$"],
+    "heredocs": true,
     "sigils": [{ "char": "$", "name": "parameter", "paren": false }],
     "bare_functions": true,
     "directives": true,

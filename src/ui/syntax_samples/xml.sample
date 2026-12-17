@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml-stylesheet type="text/xsl" href="style.xsl"?>
+<!DOCTYPE project [
+  <!ELEMENT project (modelVersion, dependencies)>
+  <!ENTITY company "Example &amp; Sons">
+]>
+<!-- Maven project descriptor: namespaces, attributes, entities and CDATA. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"
+         version='1.0'>
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.example</groupId>
+  <artifactId>demo-app</artifactId>
+  <version>1.2.3-SNAPSHOT</version>
+  <name>Demo &company; &#169; &#x1F600; &lt;beta&gt;</name>
+
+  <properties>
+    <java.version>21</java.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.10.0</version>
+      <scope>test</scope>
+      <optional>true</optional>
+    </dependency>
+    <dependency scope="runtime" optional="false" xsi:nil="true"/>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <release>${java.version}</release>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <description><![CDATA[
+    Raw text: a < b && c > d, <not-a-tag attr="x">, and "quotes".
+  ]]></description>
+
+  <svg:rect xmlns:svg="http://www.w3.org/2000/svg" width="10" height="20" fill="#3b82f6" />
+  <empty attr='x' other="y" />
+  <mixed>text <b>bold</b> and <i>italic</i> text<?pi processing instruction?></mixed>
+</project>

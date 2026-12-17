@@ -1,0 +1,87 @@
+// A typed event store: generics, unions, decorators, enums and mapped types.
+import type { Request, Response } from "express";
+import { Injectable, Inject } from "@nestjs/common";
+import * as crypto from "crypto";
+
+declare const VERSION: string;
+declare module "*.svg" { const url: string; export default url; }
+
+export const enum Level { Debug = 10, Info, Warn = Level.Info * 2, Error = 0x40 }
+
+export type Id = string & { readonly __brand: unique symbol };
+export type Event<K extends string = string, P = unknown> = { kind: K; at: Date; payload: P };
+export type Handler<E extends Event> = (event: E) => void | Promise<void>;
+export type Partials<T> = { [K in keyof T]?: T[K] extends object ? Partials<T[K]> : T[K] };
+export type Awaited2<T> = T extends Promise<infer U> ? Awaited2<U> : T;
+
+export interface Store<E extends Event = Event> extends Iterable<E> {
+  readonly name: string;
+  size?: number;
+  append(event: E): Id;
+  subscribe<K extends E["kind"]>(kind: K, handler: Handler<Extract<E, { kind: K }>>): () => void;
+  [key: string]: unknown;
+}
+
+abstract class Base<T> {
+  protected abstract readonly items: T[];
+  constructor(public readonly label: string, private secret?: string) {}
+  abstract push(item: T): number;
+}
+
+function Log(level: Level = Level.Info): MethodDecorator {
+  return (target, key, descriptor) => {
+    const original = descriptor.value as unknown as Function;
+    descriptor.value = function (this: unknown, ...args: unknown[]) {
+      console.log(`[${Level[level]}] ${String(key)}`, ...args);
+      return original.apply(this, args);
+    } as any;
+  };
+}
+
+@Injectable()
+export class MemoryStore<E extends Event> extends Base<E> implements Store<E> {
+  protected items: E[] = [];
+  private listeners = new Map<string, Set<Handler<any>>>();
+  public static readonly DEFAULT_NAME = "memory";
+
+  constructor(@Inject("CONFIG") private readonly config: { limit: number }, name = MemoryStore.DEFAULT_NAME) {
+    super(name);
+  }
+
+  get name(): string { return this.label; }
+
+  @Log(Level.Debug)
+  push(item: E): number {
+    return this.items.push(item);
+  }
+
+  append(event: E): Id {
+    if (this.items.length >= this.config.limit) throw new RangeError(`limit ${this.config.limit} reached`);
+    this.push(event);
+    this.listeners.get(event.kind)?.forEach((h) => void h(event as never));
+    return crypto.randomUUID() as Id;
+  }
+
+  subscribe<K extends E["kind"]>(kind: K, handler: Handler<Extract<E, { kind: K }>>) {
+    const set = this.listeners.get(kind) ?? new Set();
+    set.add(handler);
+    this.listeners.set(kind, set);
+    return () => set.delete(handler);
+  }
+
+  *[Symbol.iterator](): Iterator<E> { yield* this.items; }
+}
+
+export function isEvent(value: unknown): value is Event {
+  return typeof value === "object" && value !== null && "kind" in value && "at" in (value as object);
+}
+
+export async function handle(req: Request, res: Response): Promise<void> {
+  const body = req.body as Partials<Event<"click", { x: number; y: number }>>;
+  const x = body.payload!.x ?? 0, y = (body.payload?.y as number) || 0;
+  const tuple: [string, number?, ...boolean[]] = ["a", 1, true];
+  const lookup: Record<string, readonly number[]> = { a: [1, 2, 3] };
+  res.status(x > 0 && y > 0 ? 200 : 400).json({ ok: <boolean>true, tuple, lookup, v: VERSION });
+}
+
+export default MemoryStore;

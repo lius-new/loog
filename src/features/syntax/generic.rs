@@ -94,17 +94,20 @@ fn state_at(text: &Arc<String>, start: usize, definition: &LanguageDefinition) -
     let found = cache.iter().position(|e| Weak::ptr_eq(&e.text, &me));
     let mut entry = match found {
         Some(i) => cache.remove(i),
-        None => Entry {
-            text: me,
-            key: key_of(definition),
-            rules: compile(definition),
-            marks: vec![(0, State::default())],
-        },
+        None => {
+            let rules = compile(definition);
+            Entry {
+                text: me,
+                key: key_of(definition),
+                marks: vec![(0, State::start(rules.family))],
+                rules,
+            }
+        }
     };
     if !entry.key.matches(definition) {
         entry.key = key_of(definition);
         entry.rules = compile(definition);
-        entry.marks = vec![(0, State::default())];
+        entry.marks = vec![(0, State::start(entry.rules.family))];
     }
     let state = advance(text, start, &mut entry);
     let rules = entry.rules.clone();
@@ -255,7 +258,7 @@ mod tests {
             .1;
         let d = Descriptor::parse(json).unwrap();
         let rules = Rules::new(&d.name, &d.comments, &d.highlight);
-        let mut state = State::default();
+        let mut state = State::start(rules.family);
         let mut out = Vec::new();
         let mut pos = 0;
         while pos <= text.len() {
@@ -432,6 +435,144 @@ mod tests {
         assert_eq!(class_of(&l[0], "APP"), Some(H::PROPERTY));
         assert_eq!(class_of(&l[1], "ls"), Some(H::FUNCTION));
         assert_eq!(class_of(&l[1], "-la"), Some(H::ATTRIBUTE));
+    }
+
+    #[test]
+    fn a_here_document_is_text_until_its_word_comes_back() {
+        let l = lines("shell", "cat <<EOF\nUsage: x $V\nEOF\nls\n");
+        assert_eq!(class_of(&l[0], "EOF"), Some(H::CONSTANT));
+        assert_eq!(l[1][0].1, Some(H::STRING));
+        assert_eq!(class_of(&l[1], "$V"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&l[2], "EOF"), Some(H::CONSTANT));
+        assert_eq!(class_of(&l[3], "ls"), Some(H::FUNCTION));
+
+        // A quoted word means nothing inside expands; `~` lets the end be indented.
+        let l = lines("ruby", "x = <<~'T'\n  a #{b}\n  T\ny = 1 << 2\n");
+        assert_eq!(l[1].len(), 1);
+        assert_eq!(l[1][0].1, Some(H::STRING));
+        assert_eq!(class_of(&l[2], "T"), Some(H::CONSTANT));
+        assert_eq!(class_of(&l[3], "1"), Some(H::NUMBER));
+    }
+
+    #[test]
+    fn a_comment_with_a_colon_is_not_a_key() {
+        let l = lines("lua", "-- Note: see below\n--[[ Block: one\ntwo and ]] x = 1\n");
+        assert!(l[0].iter().all(|t| t.1 == Some(H::COMMENT)));
+        assert!(l[1].iter().all(|t| t.1 == Some(H::COMMENT)));
+        assert_eq!(l[2][0].1, Some(H::COMMENT));
+        assert_eq!(class_of(&l[2], "1"), Some(H::NUMBER));
+    }
+
+    #[test]
+    fn front_matter_is_yaml_and_not_a_heading_underline() {
+        let l = lines("markdown", "---\ntitle: x\ndraft: false\n---\n# Head\n");
+        assert_eq!(class_of(&l[2], "false"), Some(H::CONSTANT_BUILTIN));
+        assert_eq!(class_of(&l[2], "draft"), class_of(&l[1], "title"));
+        assert_eq!(l[3][0].1, Some(H::PUNCTUATION));
+        assert_eq!(class_of(&l[4], "Head"), Some(H::FUNCTION));
+        // Only the first line opens it: later on, text and `---` is a heading.
+        let l = lines("markdown", "intro\n---\nkeep: this\n---\n");
+        assert_eq!(l[0][0].1, Some(H::FUNCTION));
+        assert_ne!(class_of(&l[2], "keep"), class_of(&l[1], "---"));
+    }
+
+    #[test]
+    fn a_capital_in_go_is_a_type_only_where_a_type_stands() {
+        let src = "const (\n\tMaxItems = 1 << 10\n\ttaxRate = 0.2\n)\nvar ErrFull = fmt.Errorf(\"x\", MaxItems)\nvar s Server\nvar p *Server\nvar l []Item\nx := Item{}\nd := time.Second\nn := 5 * MaxItems\ns := NewServer(1)\n";
+        let l = lines("go", src);
+        assert_eq!(class_of(&l[1], "MaxItems"), None);
+        assert_eq!(class_of(&l[4], "ErrFull"), None);
+        assert_eq!(class_of(&l[4], "MaxItems"), None);
+        assert_eq!(class_of(&l[5], "Server"), Some(H::TYPE));
+        assert_eq!(class_of(&l[6], "Server"), Some(H::TYPE));
+        assert_eq!(class_of(&l[7], "Item"), Some(H::TYPE));
+        assert_eq!(class_of(&l[8], "Item"), Some(H::TYPE));
+        assert_eq!(class_of(&l[9], "Second"), Some(H::TYPE));
+        assert_eq!(class_of(&l[10], "MaxItems"), None);
+        assert_eq!(class_of(&l[11], "NewServer"), Some(H::FUNCTION));
+        // Other languages keep reading a capital as a type.
+        let l = lines("java", "Foo x = new Foo();\n");
+        assert_eq!(class_of(&l[0], "Foo"), Some(H::TYPE));
+    }
+
+    #[test]
+    fn a_call_with_type_arguments_is_a_call() {
+        let l = lines("typescript", "a = ref<Todo[]>(x)\nb = ref<'a' | 'b'>('a')\nc = reactive({})\nd = x < y\ne = i<n && n>(m)\n");
+        for i in 0..3 {
+            assert_eq!(class_of(&l[i], "ref").or(class_of(&l[i], "reactive")), Some(H::FUNCTION), "line {i}");
+        }
+        assert_eq!(class_of(&l[3], "x"), None);
+        // `;`, braces and `=` inside the brackets are not type arguments.
+        assert_eq!(class_of(&l[4], "i"), None);
+    }
+
+    #[test]
+    fn an_assignment_is_a_key_in_a_settings_file_and_a_variable_in_code() {
+        for name in ["python", "javascript", "ruby", "lua"] {
+            let l = lines(name, "x = 2\n");
+            assert_eq!(class_of(&l[0], "x"), None, "{name}");
+        }
+        for name in ["toml", "ini", "makefile"] {
+            let l = lines(name, "x = 2\n");
+            assert_eq!(class_of(&l[0], "x"), Some(H::PROPERTY), "{name}");
+        }
+        // After a comma or an opening parenthesis it is still a key.
+        let l = lines("lua", "t = { x = 1, y = 2 }\n");
+        assert_eq!(class_of(&l[0], "y"), Some(H::PROPERTY));
+        let l = lines("kotlin", "f(a = 1)\n");
+        assert_eq!(class_of(&l[0], "a"), Some(H::PROPERTY));
+    }
+
+    #[test]
+    fn a_quoted_key_is_a_property_in_data_and_a_string_in_code() {
+        let l = lines("json", "{\"a\": 1}\n");
+        assert_eq!(class_of(&l[0], "\"a\""), Some(H::PROPERTY));
+        for name in ["python", "javascript", "typescript"] {
+            let l = lines(name, "d = {\"a\": 1, 'b': 2, c: 3}\n");
+            assert_eq!(class_of(&l[0], "\"a\""), Some(H::STRING), "{name}");
+            assert_eq!(class_of(&l[0], "'b'"), Some(H::STRING), "{name}");
+        }
+        // A name without quotes stays a key where the language has them.
+        let l = lines("javascript", "d = {c: 3}\n");
+        assert_eq!(class_of(&l[0], "c"), Some(H::PROPERTY));
+    }
+
+    #[test]
+    fn single_quotes_have_no_escapes_where_the_language_says_so() {
+        let l = lines("toml", "a = 'C:\\new\\table'\nb = \"x\\ty\"\n");
+        assert!(l[0].iter().all(|t| t.1 != Some(H::STRING_ESCAPE)), "{:?}", l[0]);
+        assert!(l[1].iter().any(|t| t.1 == Some(H::STRING_ESCAPE)));
+        // Where escapes exist in single quotes, they stay.
+        let l = lines("python", "a = 'x\\ty'\n");
+        assert!(l[0].iter().any(|t| t.1 == Some(H::STRING_ESCAPE)));
+    }
+
+    #[test]
+    fn an_escaped_dollar_in_typst_does_not_open_math() {
+        let l = lines("typst", "a \\$5 and \\#x then $x^2$ end\n");
+        assert_eq!(class_of(&l[0], "\\$"), Some(H::STRING_ESCAPE));
+        assert_eq!(class_of(&l[0], "\\#"), Some(H::STRING_ESCAPE));
+        assert_eq!(class_of(&l[0], "end"), None);
+    }
+
+    #[test]
+    fn perl_documentation_is_a_comment_until_cut() {
+        let l = lines("perl", "my $a = 1;\n=pod\n\nuse and my\n=cut\nmy $b = $a;\n$x = 3\n=1;\n");
+        assert_eq!(class_of(&l[0], "my"), Some(H::KEYWORD));
+        for line in &l[1..5] {
+            assert!(line.iter().all(|t| t.1 == Some(H::COMMENT)), "{line:?}");
+        }
+        assert_eq!(class_of(&l[5], "my"), Some(H::KEYWORD));
+        // An equals sign inside a statement is not a heading.
+        assert_ne!(l[7][0].1, Some(H::COMMENT));
+    }
+
+    #[test]
+    fn percent_literals_are_strings_and_regexes() {
+        let l = lines("ruby", "a = %w[x y]\nb = %r{^/a/(\\d+)}i\nc = 5 % 2\n");
+        assert_eq!(class_of(&l[0], "%w[x y]"), Some(H::STRING));
+        assert_eq!(class_of(&l[1], "%r{^/a/(\\d+)}i"), Some(H::STRING_REGEX));
+        assert_eq!(class_of(&l[2], "2"), Some(H::NUMBER));
     }
 
     #[test]

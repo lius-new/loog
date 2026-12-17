@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@example/loog-tools",
+  "version": "1.12.3-beta.1+build.5",
+  "private": true,
+  "description": "Tools for \"Loog\" with unicode \u00e9\u4e2d and escapes: \\ \/ \b \f \n \r \t",
+  "keywords": ["editor", "syntax", "tools"],
+  "license": "MIT",
+  "author": { "name": "Ada Lovelace", "email": "ada@example.com", "url": "https://example.com" },
+  "engines": { "node": ">=18.17.0", "npm": "^10.0.0" },
+  "bin": { "loog-tools": "./bin/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/bundle.mjs --minify",
+    "test": "vitest run --coverage",
+    "lint": "eslint . --ext .ts,.tsx --max-warnings=0"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "zod": "~3.22.4"
+  },
+  "numbers": {
+    "int": 42,
+    "negative": -17,
+    "float": 3.14159,
+    "exponent": 6.022e23,
+    "small": 1E-9,
+    "zero": 0,
+    "big": 12345678901234567890
+  },
+  "flags": [true, false, null],
+  "matrix": [[1, 2, 3], [4, 5, 6], []],
+  "nested": {
+    "level1": { "level2": { "level3": { "deep": [ { "a": 1 }, { "b": [true, null, "x"] } ] } } }
+  },
+  "empty_object": {},
+  "empty_array": [],
+  "tricky key: with \"quotes\"": "value with : colon and , comma",
+  "": "empty key",
+  "url": "https://example.com/path?q=1&r=2#frag",
+  "regex": "^\\d{3}-\\d{4}$"
+}

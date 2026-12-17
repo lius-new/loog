@@ -1,0 +1,81 @@
+// Protocol Buffers: messages, enums, oneofs, maps, services and options.
+syntax = "proto3";
+
+package shop.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+import public "shop/common/money.proto";
+import weak "legacy.proto";
+
+option go_package = "github.com/example/shop/gen/inventory/v1;inventoryv1";
+option java_multiple_files = true;
+option java_package = "com.example.shop.inventory.v1";
+option (custom.file_option) = { name: "inventory" values: [1, 2, 3] };
+
+/* A product that can be stocked. */
+message Product {
+  option deprecated = false;
+  reserved 4, 9 to 11, 15 to max;
+  reserved "old_name", "legacy";
+
+  string sku = 1;
+  string name = 2 [(validate.rules).string = {min_len: 1, max_len: 120}];
+  shop.common.v1.Money price = 3;
+  repeated string tags = 5 [packed = false];
+  map<string, Attribute> attributes = 6;
+  optional int32 quantity = 7 [default = 0];
+  google.protobuf.Timestamp created_at = 8;
+  Status status = 12;
+  bytes thumbnail = 13;
+  double weight_kg = 14;
+  fixed64 checksum = 16;
+  sint32 delta = 17;
+  bool active = 18 [deprecated = true, json_name = "isActive"];
+
+  oneof discount {
+    int32 percent = 20;
+    shop.common.v1.Money amount = 21;
+    string coupon_code = 22;
+  }
+
+  message Attribute {
+    string key = 1;
+    oneof value { string text = 2; int64 number = 3; bool flag = 4; }
+  }
+
+  enum Status {
+    option allow_alias = true;
+    STATUS_UNSPECIFIED = 0;
+    STATUS_ACTIVE = 1;
+    STATUS_ENABLED = 1;
+    STATUS_DISCONTINUED = -1 [(display_name) = "Discontinued \"item\""];
+  }
+
+  extensions 100 to 199;
+}
+
+extend Product {
+  optional string internal_note = 100;
+}
+
+message ListProductsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3; // CEL expression, e.g. "price.units > 10 && 'sale' in tags"
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+  string next_page_token = 2;
+}
+
+service InventoryService {
+  option (google.api.default_host) = "inventory.example.com";
+
+  rpc GetProduct(GetProductRequest) returns (Product) {
+    option (google.api.http) = { get: "/v1/products/{sku}" };
+  }
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc WatchStock(stream WatchRequest) returns (stream StockEvent);
+  rpc Upload(stream Chunk) returns (UploadSummary);
+}

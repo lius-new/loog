@@ -1,0 +1,86 @@
+%YAML 1.2
+---
+# CI workflow: anchors, aliases, block scalars, flow collections and multi-docs.
+name: Build and test
+on:
+  push:
+    branches: [main, 'release/**']
+    paths-ignore: ["docs/**", '*.md']
+  pull_request: {types: [opened, synchronize], branches: [main]}
+  schedule:
+    - cron: '0 3 * * 1-5'
+
+env: &default_env
+  RUST_LOG: info
+  RETRIES: 3
+  RATIO: 0.75
+  OCTAL: 0o17
+  HEX: 0xFF
+  EMPTY:
+  NULLS: [~, null, Null]
+  FLAGS: {debug: false, verbose: yes, strict: On}
+  QUOTED: "double \"quoted\" with \n escape and \u00e9"
+  SINGLE: 'it''s single quoted'
+  DATE: 2026-12-16
+  STAMP: 2026-12-16T10:30:00Z
+  VERSION: "1.2.3"
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }} (${{ matrix.rust }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        rust: [stable, nightly]
+        include:
+          - os: ubuntu-latest
+            rust: beta
+            experimental: true
+    env:
+      <<: *default_env
+      EXTRA: value with: colon and # not a comment
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: clippy, rustfmt
+      - name: Run tests
+        if: ${{ !cancelled() && matrix.rust != 'nightly' }}
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --locked --workspace
+        shell: bash
+      - name: Summary
+        run: >
+          echo "folded text that
+          continues on the next line"
+          && echo done
+      - name: Keep trailing newlines
+        run: |+
+          one
+
+          two
+      - { name: Inline step, run: echo hi }
+
+? complex key
+: complex value
+list_of_lists:
+  - - a
+    - b
+  - [c, d]
+anchored: &anchor
+  key: value
+alias: *anchor
+tagged: !!str 123
+binary: !!binary |
+  R0lGODlhDAAMAIQAAP
+...
+---
+second: document

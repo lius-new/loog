@@ -3,6 +3,7 @@
   "aliases": ["jsonc"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "quoted_keys": true,
     "keywords": [],
     "constants": ["true","false","null"],
     "strings": ["\""],

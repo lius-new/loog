@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1.7
+# escape=\
+
+ARG RUST_VERSION=1.85
+ARG DEBIAN_FRONTEND=noninteractive
+
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-slim-bookworm AS builder
+LABEL org.opencontainers.image.title="Loog" \
+      org.opencontainers.image.version="0.1.11" \
+      maintainer='Ada <ada@example.com>'
+
+ENV CARGO_HOME=/usr/local/cargo \
+    RUSTFLAGS="-C target-cpu=native" \
+    APP_HOME /app
+WORKDIR $APP_HOME
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get update \
+    && apt-get install -y --no-install-recommends \
+         build-essential pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml Cargo.lock ./
+COPY --chown=1000:1000 src/ ./src/
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo build --release --locked \
+    && strip target/release/loog
+
+RUN <<EOF
+set -eux
+echo "built at $(date -u +%FT%TZ)" > /build-info
+chmod 0644 /build-info
+EOF
+
+FROM debian:bookworm-slim AS runtime
+ARG UID=10001
+RUN useradd --system --uid ${UID} --no-create-home loog
+COPY --from=builder /app/target/release/loog /usr/local/bin/loog
+COPY --from=builder /build-info /etc/build-info
+ADD https://example.com/config.tar.gz /etc/loog/
+VOLUME ["/data", "/logs"]
+EXPOSE 8080/tcp 9090
+USER loog:loog
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS http://localhost:8080/health || exit 1
+STOPSIGNAL SIGTERM
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ONBUILD RUN echo "child image"
+ENTRYPOINT ["/usr/local/bin/loog"]
+CMD ["--port", "8080", "--config", "/etc/loog/config.toml"]

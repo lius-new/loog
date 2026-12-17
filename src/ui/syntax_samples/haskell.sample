@@ -1,0 +1,98 @@
+{-# LANGUAGE LambdaCase, ScopedTypeVariables, TupleSections #-}
+{-# OPTIONS_GHC -Wall -Wno-unused-imports #-}
+{-|
+Module      : Shop.Inventory
+Description : An inventory with type classes, records and monads.
+-}
+module Shop.Inventory
+  ( Product(..)
+  , Inventory
+  , Priced(..)
+  , empty, add, total
+  ) where
+
+import qualified Data.Map.Strict as Map
+import           Data.Maybe (fromMaybe, mapMaybe)
+import           Data.List (sortBy, foldl')
+import           Data.Ord (comparing)
+import           Control.Monad.State
+import           Text.Printf (printf)
+
+-- | A product that can be stocked.
+data Product = Product
+  { sku      :: !String
+  , name     :: String
+  , price    :: Double
+  , quantity :: Int
+  } deriving (Show, Eq, Ord)
+
+newtype Inventory = Inventory { items :: Map.Map String Product }
+  deriving (Show)
+
+data Shape a = Circle a | Rect { w, h :: a } | Triangle a a a
+  deriving (Show, Functor)
+
+type Result e a = Either e a
+
+infixr 5 +++
+(+++) :: [a] -> [a] -> [a]
+xs +++ ys = foldr (:) ys xs
+
+class Priced a where
+  cents :: a -> Int
+  describe :: a -> String
+  describe x = "costs " ++ show (cents x)
+  {-# MINIMAL cents #-}
+
+instance Priced Product where
+  cents = round . (* 100) . price
+
+{- A block comment
+   {- nested -} still comment -}
+empty :: Inventory
+empty = Inventory Map.empty
+
+add :: Product -> Inventory -> Result String Inventory
+add p (Inventory m)
+  | quantity p < 0         = Left $ "negative quantity for " ++ sku p
+  | Map.size m >= maxItems = Left "full"
+  | otherwise              = Right . Inventory $ Map.insert (sku p) p m
+  where
+    maxItems = 1_000
+
+total :: Inventory -> Double
+total = Map.foldr (\p acc -> acc + price p * fromIntegral (quantity p)) 0 . items
+
+report :: Inventory -> [String]
+report inv =
+  [ printf "%-10s %5d @ %8.2f" (name p) (quantity p) (price p)
+  | p <- sortBy (comparing price) (Map.elems (items inv))
+  , quantity p > 0
+  ]
+
+counter :: State Int Int
+counter = do
+  n <- get
+  put (n + 1)
+  modify' (* 2)
+  gets (+ 1)
+
+classify :: Int -> String
+classify = \case
+  0 -> "zero"
+  n | n < 0     -> "negative"
+    | even n    -> "even"
+    | otherwise -> "odd"
+
+main :: IO ()
+main = do
+  let p = Product { sku = "A-1", name = "Widget", price = 2.5, quantity = 4 }
+      q = p { quantity = 0x1F, price = 1.5e-2 }
+      ch = ['a', '\n', '\'', '\x41']
+  case add p empty >>= add q of
+    Left err  -> putStrLn ("error: " ++ err)
+    Right inv -> mapM_ putStrLn (report inv)
+  print $ map (,True) [1 .. 5 :: Int]
+  print (zip3 [1 :: Int ..] "abc" (cycle [True, False]), ch, 0b101 + 0o17)
+  putStrLn "string with \"escapes\", \t tab and \1234 and a gap \
+           \continued"

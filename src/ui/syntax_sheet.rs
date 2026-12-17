@@ -182,13 +182,17 @@ fn syntax_palette_sheets() {
     let mut jobs: Vec<(String, String, Vec<TokenSpan>)> = Vec::new();
     if let Ok(which) = std::env::var("LOOG_SHEET_BUILTIN") {
         let wanted: Vec<&str> = which.split(',').collect();
-        for (name, source) in super::syntax_sample_data::SAMPLES {
+        // LOOG_SHEET_DIR: read `<name>.sample` files from there instead of the
+        // compiled-in ones, to iterate on samples without recompiling.
+        let dir = env("LOOG_SHEET_DIR");
+        for (name, compiled) in super::syntax_sample_data::SAMPLES {
             if which == "all" || wanted.contains(name) {
-                jobs.push((
-                    format!("builtin-{name}"),
-                    (*source).to_owned(),
-                    builtin_spans(name, source),
-                ));
+                let source = dir
+                    .as_ref()
+                    .and_then(|d| std::fs::read_to_string(d.join(format!("{name}.sample"))).ok())
+                    .unwrap_or_else(|| (*compiled).to_owned());
+                let spans = builtin_spans(name, &source);
+                jobs.push((format!("builtin-{name}"), source, spans));
             }
         }
     }

@@ -1,0 +1,104 @@
+// Inventory.h / Inventory.m - an Objective-C model with categories and blocks.
+#import <Foundation/Foundation.h>
+#import "Product.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+#define LOG(fmt, ...) NSLog((@"%s [line %d] " fmt), __PRETTY_FUNCTION__, __LINE__, ##__VA_ARGS__)
+
+typedef NS_ENUM(NSInteger, InventoryError) {
+    InventoryErrorMissing = 1,
+    InventoryErrorFull    = 2,
+};
+
+typedef void (^InventoryCompletion)(NSArray<Product *> * _Nullable items, NSError * _Nullable error);
+
+extern NSString * const InventoryDidChangeNotification;
+static const NSUInteger kMaxItems = 1000;
+
+/// A thread-safe collection of products.
+@protocol InventoryDelegate <NSObject>
+@required
+- (void)inventory:(id)inventory didAddProduct:(Product *)product;
+@optional
+- (BOOL)inventory:(id)inventory shouldAddProduct:(Product *)product;
+@end
+
+@interface Inventory : NSObject <NSCopying>
+
+@property (nonatomic, readonly, copy) NSArray<Product *> *products;
+@property (nonatomic, weak, nullable) id<InventoryDelegate> delegate;
+@property (atomic, assign) NSUInteger version;
+
++ (instancetype)sharedInventory;
+- (instancetype)initWithCapacity:(NSUInteger)capacity NS_DESIGNATED_INITIALIZER;
+- (BOOL)addProduct:(Product *)product error:(NSError **)error;
+- (void)loadWithCompletion:(InventoryCompletion)completion;
+
+@end
+
+NS_ASSUME_NONNULL_END
+
+#pragma mark - Implementation
+
+@interface Inventory ()
+@property (nonatomic, strong) NSMutableDictionary<NSString *, Product *> *storage;
+@property (nonatomic, strong) dispatch_queue_t queue;
+@end
+
+@implementation Inventory {
+    NSUInteger _capacity;
+}
+
+@synthesize version = _version;
+
++ (instancetype)sharedInventory {
+    static Inventory *shared = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [[Inventory alloc] initWithCapacity:kMaxItems]; });
+    return shared;
+}
+
+- (instancetype)initWithCapacity:(NSUInteger)capacity {
+    if ((self = [super init])) {
+        _capacity = capacity;
+        _storage = [NSMutableDictionary dictionaryWithCapacity:capacity];
+        _queue = dispatch_queue_create("com.example.inventory", DISPATCH_QUEUE_SERIAL);
+    }
+    return self;
+}
+
+- (BOOL)addProduct:(Product *)product error:(NSError **)error {
+    __block BOOL added = NO;
+    dispatch_sync(self.queue, ^{
+        if (self.storage.count >= self->_capacity) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"Inventory"
+                                             code:InventoryErrorFull
+                                         userInfo:@{NSLocalizedDescriptionKey: @"inventory is full"}];
+            }
+            return;
+        }
+        self.storage[product.sku] = product;
+        self.version++;
+        added = YES;
+    });
+    if (added && [self.delegate respondsToSelector:@selector(inventory:didAddProduct:)]) {
+        [self.delegate inventory:self didAddProduct:product];
+    }
+    LOG(@"added %@ (%lu total) ratio %.2f %@", product.name, (unsigned long)self.storage.count, 1.5e-3, @(0x1F));
+    return added;
+}
+
+- (void)loadWithCompletion:(InventoryCompletion)completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSArray *sorted = [self.storage.allValues sortedArrayUsingComparator:^NSComparisonResult(Product *a, Product *b) {
+            return [a.name compare:b.name options:NSCaseInsensitiveSearch];
+        }];
+        completion(sorted, nil);
+    });
+}
+
+- (id)copyWithZone:(NSZone *)zone { return self; }
+
+@end

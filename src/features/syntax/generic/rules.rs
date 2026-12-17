@@ -99,6 +99,13 @@ pub(crate) struct Rules {
     pub upper_variables: bool,
     pub dashed_names: bool,
     pub plain_words: bool,
+    pub heredocs: bool,
+    pub percent_literals: bool,
+    pub pod: bool,
+    pub raw_single: bool,
+    pub quoted_keys: bool,
+    pub statement_keys: bool,
+    pub capital_types: bool,
     pub options: bool,
     pub line_attribute: Option<char>,
     pub backslash_commands: bool,
@@ -163,6 +170,13 @@ impl Rules {
             upper_variables: hl.upper_variables.unwrap_or(false),
             dashed_names: hl.dashed_names.unwrap_or(false),
             plain_words: hl.plain_words.unwrap_or(false),
+            heredocs: hl.heredocs.unwrap_or(false),
+            percent_literals: hl.percent_literals.unwrap_or(false),
+            pod: hl.pod.unwrap_or(false),
+            raw_single: hl.raw_single_quotes.unwrap_or(false),
+            quoted_keys: hl.quoted_keys.unwrap_or(false),
+            statement_keys: hl.statement_keys.unwrap_or(false),
+            capital_types: hl.capital_types.unwrap_or(true),
             options: hl.options.unwrap_or(false),
             line_attribute: hl.line_attribute,
             backslash_commands: hl.backslash_commands.unwrap_or(false),
@@ -236,6 +250,16 @@ pub(super) enum Inner {
     Long(u8),
     /// A YAML block scalar: lines indented deeper than this are text.
     Scalar(u16),
+    /// Perl's documentation lines, until one starting with `=cut`.
+    Pod,
+    /// A here-document: the word that ends it (a hash and its length), whether
+    /// the closing line may be indented, and whether `$name` and `#{}` expand.
+    Heredoc {
+        hash: u32,
+        len: u8,
+        indented: bool,
+        expands: bool,
+    },
 }
 
 /// Where a language's own structure stands across lines.
@@ -266,4 +290,15 @@ pub(super) struct State {
     /// Depth of braces in a stylesheet, and which of them hold declarations.
     pub depth: u8,
     pub kinds: u8,
+}
+
+impl State {
+    /// The state at the first byte of a document. A Markdown document may open
+    /// with front matter, which `kinds == 1` announces until its first line is read.
+    pub fn start(family: Family) -> State {
+        State {
+            kinds: u8::from(family == Family::Markdown),
+            ..State::default()
+        }
+    }
 }

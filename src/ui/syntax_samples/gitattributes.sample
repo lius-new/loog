@@ -1,0 +1,35 @@
+# Line endings: normalise text, keep scripts native.
+* text=auto eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf working-tree-encoding=UTF-16LE-BOM
+
+# Source files and language statistics (linguist).
+*.rs text diff=rust
+*.md text diff=markdown linguist-documentation
+*.json text linguist-language=JSON5
+docs/** linguist-documentation
+vendor/** linguist-vendored
+*.lock -diff linguist-generated=true merge=binary
+Cargo.lock linguist-generated
+src/ui/syntax_samples/* linguist-detectable=false
+
+# Binary files.
+*.png binary
+*.jpg binary
+*.ico -text -diff
+*.wasm binary filter=lfs diff=lfs merge=lfs -text
+*.psd filter=lfs diff=lfs merge=lfs -text
+
+# Export rules for archives.
+.gitattributes export-ignore
+.github/ export-ignore
+tests/ export-ignore
+/scripts/*.sh export-ignore export-subst
+
+# Custom attributes and macros.
+[attr]vendored -diff -merge linguist-vendored
+third_party/** vendored
+*.pdf diff=pdf
+*.docx diff=word -text
+CHANGELOG.md merge=union ident

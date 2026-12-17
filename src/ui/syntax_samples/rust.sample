@@ -1,0 +1,102 @@
+//! A small inventory library: traits, generics, lifetimes, macros and async.
+#![allow(dead_code, clippy::needless_lifetimes)]
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::{self, Display, Formatter};
+use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+
+pub const MAX_ITEMS: usize = 1_024;
+static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+type Shared<T> = Arc<Mutex<T>>;
+
+/// A stock-keeping unit.
+///
+/// # Examples
+/// ```
+/// let sku = Sku::new("A-100");
+/// assert_eq!(sku.as_str(), "A-100");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Sku(String);
+
+#[derive(Debug)]
+pub enum Error<'a> {
+    Missing { sku: &'a str },
+    Full(usize),
+    Parse(std::num::ParseIntError),
+    #[allow(unused)]
+    Other,
+}
+
+pub trait Priced {
+    const CURRENCY: &'static str = "EUR";
+    fn cents(&self) -> u64;
+    fn display(&self) -> String where Self: Sized {
+        format!("{:>8.2} {}", self.cents() as f64 / 100.0, Self::CURRENCY)
+    }
+}
+
+pub struct Item<'a, T: Priced + ?Sized> {
+    pub id: usize,
+    pub name: &'a str,
+    pub price: Box<T>,
+    pub tags: Vec<&'static str>,
+}
+
+impl<'a> Display for Error<'a> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Missing { sku } => write!(f, "no such sku: {sku}"),
+            Error::Full(n) if *n > MAX_ITEMS => write!(f, "over capacity by {}", n - MAX_ITEMS),
+            Error::Full(_) => f.write_str("full"),
+            Error::Parse(e) => write!(f, "parse error: {e:?}"),
+            Error::Other => Ok(()),
+        }
+    }
+}
+
+macro_rules! square {
+    ($x:expr) => { $x * $x };
+    ($x:expr, $($rest:expr),+) => { square!($x) + square!($($rest),+) };
+}
+
+impl Sku {
+    pub fn new(raw: impl Into<String>) -> Self { Sku(raw.into().to_uppercase()) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+pub struct Inventory<T> { rows: BTreeMap<Sku, T>, hits: HashMap<usize, u32> }
+
+impl<T: Clone + Priced> Inventory<T> {
+    pub fn add(&mut self, sku: Sku, item: T) -> Result<usize, Error<'static>> {
+        if self.rows.len() >= MAX_ITEMS { return Err(Error::Full(self.rows.len())); }
+        let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+        self.rows.insert(sku, item);
+        *self.hits.entry(id).or_insert(0) += 1;
+        Ok(id)
+    }
+
+    pub async fn total(&self) -> u64 {
+        let bytes = b"raw\x00bytes";
+        let ch = 'x';
+        let escaped = '\u{1F600}';
+        let raw = r#"a "quoted" \d+ pattern"#;
+        let _ = (bytes, ch, escaped, raw);
+        self.rows.values().map(|i| i.cents()).sum::<u64>() + square!(2, 3) as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn totals_add_up() {
+        let n: u64 = 0xFF + 0b1010 + 0o17 + 1_000u64 + 3.5e2 as u64;
+        assert!(n > 0, "n was {n}");
+        let closure = |a: i32, b: i32| -> i32 { a.pow(2) + b };
+        let v: Vec<_> = (1..=5).filter(|x| x % 2 == 1).map(|x| closure(x, 1)).collect();
+        assert_eq!(v.len(), 3);
+        'outer: for i in 0..10 { if i == 5 { break 'outer; } }
+    }
+}

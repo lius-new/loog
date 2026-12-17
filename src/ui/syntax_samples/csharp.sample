@@ -1,0 +1,106 @@
+// Inventory service: records, async/await, LINQ, generics and attributes.
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using static System.Math;
+
+namespace Shop.Inventory;
+
+/// <summary>A product that can be stocked.</summary>
+/// <param name="Sku">The stock-keeping unit.</param>
+public record Product(string Sku, string Name, decimal Price, int Quantity = 0)
+{
+    public decimal Total => Price * Quantity;
+    public bool InStock => Quantity > 0;
+}
+
+public enum Level : byte { Low = 1, Normal = 5, High = 0x0A }
+
+[Flags]
+public enum Access { None = 0, Read = 1 << 0, Write = 1 << 1, All = Read | Write }
+
+public interface IRepository<T> where T : class
+{
+    Task<T?> FindAsync(string key, CancellationToken token = default);
+    IAsyncEnumerable<T> AllAsync();
+    event EventHandler<T> Changed;
+}
+
+public abstract class RepositoryBase<T> : IRepository<T> where T : class, new()
+{
+    protected readonly Dictionary<string, T> Items = new();
+    private int _version;
+    public event EventHandler<T>? Changed;
+    public int Version { get => _version; private set => _version = value; }
+
+    public abstract Task<T?> FindAsync(string key, CancellationToken token = default);
+
+    public async IAsyncEnumerable<T> AllAsync()
+    {
+        foreach (var item in Items.Values)
+        {
+            await Task.Yield();
+            yield return item;
+        }
+    }
+
+    protected void Raise(T item) => Changed?.Invoke(this, item);
+}
+
+[Serializable]
+public sealed class ProductRepository : RepositoryBase<Product>
+{
+    private static readonly char Separator = '\t';
+    private const string Header = "sku\tname\tprice";
+
+    public override async Task<Product?> FindAsync(string key, CancellationToken token = default)
+    {
+        await Task.Delay(10, token).ConfigureAwait(false);
+        return Items.TryGetValue(key, out var p) ? p : null;
+    }
+
+    public void Add(Product p)
+    {
+        if (p is { Quantity: < 0 } or { Price: <= 0m })
+            throw new ArgumentOutOfRangeException(nameof(p), $"bad product {p.Sku}: {p.Price:C2}");
+        Items[p.Sku] = p;
+        Version++;
+        Raise(p);
+    }
+
+    public IEnumerable<(string Name, decimal Value)> Summary() =>
+        from p in Items.Values
+        where p.InStock && p.Price > 1.50m
+        orderby p.Total descending, p.Name
+        group p by p.Name[0] into g
+        select (g.Key.ToString(), g.Sum(x => x.Total));
+
+    public string ToJson() => JsonSerializer.Serialize(Items.Values, new JsonSerializerOptions { WriteIndented = true });
+
+    public static string Describe(object? o) => o switch
+    {
+        null => "nothing",
+        int n when n > 100 => $"big {n}",
+        Product { Name: var name } => @"product ""{name}""",
+        string s => s.Length > 0 ? s : "empty",
+        _ => o.GetType().Name,
+    };
+}
+
+#region Program
+public static class Program
+{
+    public static async Task Main(string[] args)
+    {
+        var repo = new ProductRepository();
+        repo.Changed += (_, p) => Console.WriteLine($"changed: {p.Name} ({p.Quantity}x @ {p.Price:0.00})");
+        repo.Add(new Product("A-1", "Widget", 2.50m, 4));
+        var p = await repo.FindAsync("A-1");
+        var ratio = 1.5e3f + 0x1F + 0b1010 + 1_000L;
+        Console.WriteLine(Describe(p) + ratio + Abs(-3));
+    }
+}
+#endregion

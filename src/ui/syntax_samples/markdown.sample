@@ -1,0 +1,91 @@
+---
+title: "Loog: a fast editor"
+tags: [editor, rust]
+draft: false
+---
+
+# Loog
+
+[![Build](https://img.shields.io/github/actions/workflow/status/lius-new/loog/ci.yml)](https://github.com/lius-new/loog/actions) ![Logo](docs/logo.png "The logo")
+
+> **Note**
+> A block quote with *emphasis*, **strong text**, ***both***, ~~strikethrough~~ and `inline code`.
+>
+> > Nested quote.
+
+Setext heading
+==============
+
+Another one
+-----------
+
+## Table of contents
+
+1. [Install](#install)
+2. [Usage](#usage)
+   - [Options](#options)
+   - [Environment](#environment)
+10. [License](#license)
+
+## Install
+
+Download the latest build from the [releases page](https://github.com/lius-new/loog/releases "Releases") or use a package manager:
+
+```powershell
+winget install Loog.Loog
+```
+
+```rust
+fn main() {
+    println!("hello, {}", "loog"); // greet
+}
+```
+
+```json
+{ "theme": "aura-dark", "font_size": 14, "wrap": true }
+```
+
+~~~sh
+cargo run --release -- --help
+~~~
+
+    An indented code block,
+    four spaces deep.
+
+## Usage
+
+- [x] Syntax colouring for 57 languages
+- [x] Multi-cursor editing
+- [ ] Plugins marketplace
+* Bullets can use stars
++ or plus signs
+
+| Command            | Shortcut    | Description                |
+| ------------------ | :---------: | -------------------------: |
+| `Open File`        | `Ctrl+P`    | Fuzzy-open a file          |
+| `Command Palette`  | `Ctrl+Shift+P` | Run any command         |
+
+Term with a footnote[^1] and an autolink <https://example.com> and an email <ada@example.com>.
+Reference-style [link][docs] and ![image][logo]. Hard break with two spaces
+next line. Escaped \*stars\* and HTML <kbd>Ctrl</kbd> + <kbd>C</kbd> inline.
+
+<details>
+<summary>Click to expand</summary>
+
+Hidden *content*.
+
+</details>
+
+---
+
+***
+
+[^1]: The footnote text, with `code`.
+[docs]: https://example.com/docs "Documentation"
+[logo]: docs/logo.png
+
+<!-- A comment: not rendered. -->
+
+$$
+E = mc^2
+$$

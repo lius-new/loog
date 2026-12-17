@@ -12,6 +12,7 @@
     "modules": ["use","namespace"],
     "doc_comments": ["/**"],
     "interpolation": ["$"],
+    "heredocs": true,
     "sigils": [{ "char": "$", "name": "variable" }],
     "keys": true
   },

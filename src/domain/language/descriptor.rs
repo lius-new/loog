@@ -179,6 +179,26 @@ pub struct Highlight {
     /// Words that are not listed keywords or constants stay plain, with no
     /// guess at types, properties or calls (INI values).
     pub plain_words: Option<bool>,
+    /// `<<WORD`, `<<-WORD`, `<<~WORD`, `<<'WORD'` and `<<<WORD` open a text
+    /// that runs until a line holding the word again.
+    pub heredocs: Option<bool>,
+    /// `%w[a b]`, `%r{x}i` and `%(text)` are strings (Ruby).
+    pub percent_literals: Option<bool>,
+    /// Lines from one that starts with `=` and a word (`=pod`, `=head1`) to
+    /// `=cut` are documentation, as a comment (Perl).
+    pub pod: Option<bool>,
+    /// A `'` string has no backslash escapes (TOML and YAML literals, shell, SQL).
+    pub raw_single_quotes: Option<bool>,
+    /// With `keys`, a quoted `"name":` is a property too (data formats). Left
+    /// out, quoted keys stay strings, as in a Python or JavaScript dictionary.
+    pub quoted_keys: Option<bool>,
+    /// With `keys`, `name = value` at the start of a statement is a key
+    /// (settings files). Left out, it is a variable and stays plain.
+    pub statement_keys: Option<bool>,
+    /// A capitalised name is a type (the default). Off, it is a type only where
+    /// one stands (after a name, after `*` or `[]`, before `{`, after a `.`),
+    /// because capitals mean "exported" and not "type" (Go).
+    pub capital_types: Option<bool>,
     /// A line starting with this character and a name is an attribute.
     pub line_attribute: Option<char>,
     /// `\name` is a command.

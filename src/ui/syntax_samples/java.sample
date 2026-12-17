@@ -1,0 +1,109 @@
+package com.example.orders;
+
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static java.lang.Math.max;
+
+/**
+ * An order book with generics, records, sealed types and streams.
+ *
+ * @author Ada
+ * @param <T> the kind of order
+ * @see <a href="https://example.com/docs">the docs</a>
+ */
+@SuppressWarnings({"unchecked", "rawtypes"})
+public final class OrderBook<T extends OrderBook.Order> implements Iterable<T>, AutoCloseable {
+
+    public static final int MAX_ORDERS = 10_000;
+    private static final long TIMEOUT_MS = 0xFFL;
+    private static final double RATIO = 1.5e-3f;
+    private final Map<UUID, T> orders = new LinkedHashMap<>();
+    private volatile boolean closed;
+
+    public sealed interface Order permits Buy, Sell {
+        UUID id();
+        long cents();
+        default String describe() { return "%s for %d".formatted(getClass().getSimpleName(), cents()); }
+    }
+
+    public record Buy(UUID id, long cents, String buyer) implements Order {
+        public Buy {
+            Objects.requireNonNull(buyer, "buyer");
+            if (cents < 0) throw new IllegalArgumentException("negative: " + cents);
+        }
+    }
+
+    public record Sell(UUID id, long cents, Optional<String> note) implements Order {}
+
+    public enum Side { BUY("b"), SELL("s");
+        private final String code;
+        Side(String code) { this.code = code; }
+        public String code() { return code; }
+    }
+
+    @FunctionalInterface
+    interface Matcher<A, B> { boolean matches(A a, B b); }
+
+    @Override
+    public Iterator<T> iterator() { return orders.values().iterator(); }
+
+    @Deprecated(since = "2.0", forRemoval = true)
+    public synchronized void add(T order) throws IllegalStateException {
+        if (closed) {
+            throw new IllegalStateException("book is closed");
+        }
+        orders.put(order.id(), order);
+    }
+
+    public <R> List<R> map(Function<? super T, ? extends R> fn) {
+        return orders.values().stream().map(fn).collect(Collectors.toList());
+    }
+
+    public long total() {
+        long sum = 0L;
+        for (T o : this) {
+            sum += switch (o) {
+                case Buy b when b.cents() > 100 -> b.cents() * 2;
+                case Buy b -> b.cents();
+                case Sell s -> -s.cents();
+            };
+        }
+        return max(sum, 0);
+    }
+
+    public CompletableFuture<String> report() {
+        return CompletableFuture.supplyAsync(() -> {
+            var sb = new StringBuilder("Orders:\n");
+            outer:
+            for (var entry : orders.entrySet()) {
+                char c = '\n';
+                String text = """
+                    id=%s
+                      cents=%d \
+                    done
+                    """.formatted(entry.getKey(), entry.getValue().cents());
+                sb.append(text).append(c);
+                if (sb.length() > 4096) break outer;
+            }
+            return sb.toString();
+        });
+    }
+
+    @Override
+    public void close() { closed = true; }
+
+    public static void main(String[] args) throws Exception {
+        try (var book = new OrderBook<Order>()) {
+            book.add(new Buy(UUID.randomUUID(), 250, "ada"));
+            int[] counts = {1, 2, 3};
+            Object o = counts.length > 2 ? (Object) Instant.now() : null;
+            if (o instanceof Instant when && when.isAfter(Instant.EPOCH)) {
+                System.out.printf("%d orders at %s%n", counts.length, when);
+            }
+        }
+    }
+}

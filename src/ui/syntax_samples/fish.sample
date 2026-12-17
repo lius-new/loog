@@ -1,0 +1,78 @@
+#!/usr/bin/env fish
+# config.fish - prompt, functions, completions and abbreviations.
+
+set -gx EDITOR vim
+set -gx PATH $HOME/.cargo/bin $HOME/.local/bin /usr/local/bin $PATH
+set -g fish_greeting
+set -U fish_color_command blue --bold
+set -l local_name "Ada Lovelace"
+set -e OLD_VARIABLE
+
+if status is-interactive
+    abbr -a gs git status
+    abbr -a gco git checkout
+    alias ll 'ls -lah --color=auto'
+    bind \cr history-pager
+end
+
+function fish_prompt --description 'Write out the prompt'
+    set -l last_status $status
+    set -l cwd (prompt_pwd --full-length-dirs 2)
+    set_color $fish_color_cwd
+    echo -n $cwd
+    set_color normal
+    if test $last_status -ne 0
+        set_color red; echo -n " [$last_status]"; set_color normal
+    end
+    echo -n ' > '
+end
+
+function deploy --argument-names env version --description 'Deploy a release'
+    argparse 'h/help' 'v/verbose' 'n/name=' -- $argv
+    or return 1
+
+    if set -q _flag_help
+        echo "Usage: deploy [-v] [-n NAME] ENV VERSION"
+        return 0
+    end
+
+    switch $env
+        case staging stg
+            set host stg.example.com
+        case prod production
+            set host www.example.com
+        case '*'
+            echo "unknown environment: $env" >&2
+            return 2
+    end
+
+    set -l steps build test package
+    for step in $steps
+        echo "==> $step ($version)"
+        if not command -q cargo; and test "$step" = build
+            echo cargo missing
+            continue
+        end
+        eval $step $version; or begin
+            echo "failed at $step" >&2
+            return 1
+        end
+    end
+
+    set -l files (find . -name '*.rs' -type f | string match -r '.*/src/.*' | head -n 5)
+    for f in $files[1..3]
+        printf '%s\n' $f | string upper
+    end
+
+    while read -l line
+        string match -q '#*' -- $line; and continue
+        echo "$line" | string replace -a ' ' '_'
+    end < $HOME/.deploy-list
+
+    set -q verbose[1]; and echo "done: $(date +%T), $argv[1], $argv[-1], count=$(count $argv)"
+    echo (math 2 \* 21) {a,b,c}.txt ~/file $status $$
+    return 0
+end
+
+complete -c deploy -f -a 'staging prod' -d 'Target environment'
+complete -c deploy -s v -l verbose -d 'Verbose output'

@@ -2,6 +2,9 @@
   "name": "toml", "display_name": "TOML", "badge": "TOML",
   "comments": { "line": "#" },
   "highlight": {
+    "quoted_keys": true,
+    "statement_keys": true,
+    "raw_single_quotes": true,
     "keywords": [],
     "constants": ["true","false","inf","nan"],
     "triple_quotes": true,

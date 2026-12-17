@@ -3,8 +3,10 @@
   "aliases": ["yml"],
   "comments": { "line": "#" },
   "highlight": {
+    "quoted_keys": true,
+    "raw_single_quotes": true,
     "keywords": [],
-    "constants": ["true","false","null","yes","no","on","off","True","False","Null","TRUE","FALSE","NULL"],
+    "constants": ["true","false","null","True","False","Null","TRUE","FALSE","NULL"],
     "strings": ["\"", "'"],
     "sigils": [{ "char": "&", "name": "constant" }, { "char": "*", "name": "constant" }],
     "keys": true,

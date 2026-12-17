@@ -1,0 +1,79 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use feature qw(say signatures);
+use List::Util qw(sum max first);
+use File::Basename qw(basename dirname);
+use constant { PI => 3.14159, MAX_ITEMS => 1_000, DEBUG => 0 };
+
+=pod
+
+=head1 NAME
+
+inventory.pl - count words and keep a tiny inventory
+
+=head1 SYNOPSIS
+
+  perl inventory.pl [--verbose] FILE...
+
+=cut
+
+package Shop::Product;
+
+sub new ($class, %args) {
+    my $self = bless {
+        sku      => $args{sku} // die("sku required\n"),
+        name     => $args{name} || 'unnamed',
+        price    => $args{price} // 0.0,
+        quantity => $args{quantity} // 0,
+        tags     => [ @{ $args{tags} || [] } ],
+    }, $class;
+    return $self;
+}
+
+sub total { my $self = shift; return $self->{price} * $self->{quantity}; }
+sub name  { $_[0]->{name} }
+
+package main;
+
+my %count;
+my @lines = <STDIN>;
+my ($first, @rest) = @lines;
+my $total = 0;
+my $ref = { list => [1, 2, 3], map => { a => 1, 'b c' => 2 }, code => sub { return shift() * 2 } };
+
+foreach my $line (@lines) {
+    chomp $line;
+    next if $line =~ /^\s*(?:#|$)/;
+    $count{lc $_}++ for split /\W+/, $line;
+    if ($line =~ m{^(?<key>\w+)\s*=\s*(?<value>.+)$}x) {
+        say "key=$+{key} value=$+{value}";
+    }
+    (my $copy = $line) =~ s/\s+/ /g;
+    $copy =~ tr/a-z/A-Z/;
+}
+
+my @sorted = sort { $count{$b} <=> $count{$a} || $a cmp $b } keys %count;
+printf "%-10s %5d\n", $_, $count{$_} for @sorted[0 .. min(4, $#sorted)];
+
+my $p = Shop::Product->new(sku => 'A-1', name => "Widget", price => 2.5, quantity => 4);
+say "Total for @{[ $p->name ]}: ${\ $p->total } (pi is @{[ PI ]})";
+say 'single $not @interpolated', q(q-string), qq{double $p->{sku}}, qw(a b c);
+
+my $text = <<"END";
+Hello, $p->{name}!
+  Interpolated: @{[ $p->total * 2 ]}
+END
+my $raw = <<'RAW';
+No $interpolation here.
+RAW
+
+open(my $fh, '<', $0) or die "Cannot open $0: $!";
+while (my $row = <$fh>) { last if $. > 3; print $row; }
+close $fh;
+
+my $num = 0xFF + 0b101 + 0o17 + 1.5e3 + 1_000;
+print "done\n" unless DEBUG;
+exit 0;
+__END__
+Trailing data that is not code: "quotes" and $variables.

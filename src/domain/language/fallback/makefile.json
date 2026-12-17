@@ -11,7 +11,8 @@
     "bare_functions": true,
     "options": true,
     "labels": true,
-    "keys": true
+    "keys": true,
+    "statement_keys": true
   },
   "variants": [{ "id": "makefile" }],
   "files": [{ "names": ["Makefile","GNUmakefile"], "extensions": ["mk","mak"], "variant": "makefile" }]

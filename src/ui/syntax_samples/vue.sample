@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import type { PropType } from 'vue'
+import TodoItem from './TodoItem.vue'
+
+interface Todo { id: number; text: string; done: boolean }
+
+const props = defineProps({
+  title: { type: String, required: true },
+  initial: { type: Array as PropType<Todo[]>, default: () => [] },
+})
+const emit = defineEmits<{ (e: 'change', todos: Todo[]): void }>()
+
+const todos = ref<Todo[]>([...props.initial])
+const filter = ref<'all' | 'open' | 'done'>('all')
+const state = reactive({ loading: false, error: null as string | null })
+
+const visible = computed(() =>
+  todos.value.filter((t) => filter.value === 'all' || (filter.value === 'done') === t.done),
+)
+
+function add(text: string) {
+  if (!text.trim()) return
+  todos.value.push({ id: Date.now(), text, done: false })
+}
+
+watch(todos, (next) => emit('change', next), { deep: true })
+onMounted(async () => {
+  state.loading = true
+  try {
+    const res = await fetch(`/api/todos?limit=${props.initial.length + 10}`)
+    todos.value = await res.json()
+  } catch (e) {
+    state.error = (e as Error).message
+  } finally {
+    state.loading = false
+  }
+})
+</script>
+
+<template>
+  <section class="todos" :class="{ loading: state.loading, empty: !visible.length }">
+    <h1 v-once>{{ title }} ({{ visible.length }}/{{ todos.length }})</h1>
+
+    <!-- Filters -->
+    <nav>
+      <button v-for="f in (['all', 'open', 'done'] as const)" :key="f"
+              :class="['tab', { active: filter === f }]" @click="filter = f">
+        {{ f.toUpperCase() }}
+      </button>
+    </nav>
+
+    <p v-if="state.error" class="error" role="alert">Failed: {{ state.error }}</p>
+    <p v-else-if="!visible.length">Nothing to do. {{ $t('relax') }}</p>
+    <ul v-else>
+      <TodoItem v-for="(todo, index) in visible" :key="todo.id" v-model:done="todo.done"
+                :todo="todo" :index="index + 1" @remove="todos.splice(index, 1)">
+        <template #default="{ text }">{{ text.slice(0, 40) }}</template>
+        <template v-slot:actions><button @click.stop.prevent="add('copy')">+</button></template>
+      </TodoItem>
+    </ul>
+
+    <input v-model.trim="draft" type="text" placeholder="What needs doing?" @keyup.enter="add(draft)">
+    <div v-html="'<b>raw</b>'" v-show="!state.loading"></div>
+  </section>
+</template>
+
+<style scoped lang="scss">
+$accent: #42b883;
+
+.todos {
+  max-width: 40rem;
+  margin: 0 auto;
+  &.loading { opacity: .5; }
+  .tab.active { border-bottom: 2px solid $accent; }
+  :deep(.item) { padding: 0.5rem 1rem; }
+}
+
+@media (max-width: 600px) { .todos { padding: 0 1rem; } }
+</style>

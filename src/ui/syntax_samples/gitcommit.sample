@@ -1,0 +1,44 @@
+feat(syntax)!: colour here-documents and percent literals (#123)
+
+The built-in highlighter now reads `<<WORD` here-documents until the word comes
+back, and Ruby's %w[], %i[] and %r{} literals. Before, the body of a heredoc
+was drawn as code, which made shell scripts look broken.
+
+Closes #123, fixes #7 and refs lius-new/loog#42.
+See https://github.com/lius-new/loog/pull/124 for the discussion.
+
+BREAKING CHANGE: the `highlight` description field `heredocs` replaces the
+older `strings` list for languages that need it.
+
+Release Notes:
+- Improved shell, Ruby, PHP and Perl colouring: here-documents are text.
+- Fixed Lua block comments that were drawn as keys.
+
+Reviewed-by: Grace Hopper <grace@example.com>
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Signed-off-by: Ada Lovelace <ada@example.com>
+
+# Please enter the commit message for your changes. Lines starting
+# with '#' will be ignored, and an empty message aborts the commit.
+#
+# Date:      Wed Dec 16 10:30:00 2026 +0100
+#
+# On branch main
+# Your branch is ahead of 'origin/main' by 2 commits.
+#
+# Changes to be committed:
+#	modified:   src/features/syntax/generic.rs
+#	new file:   src/ui/syntax_samples/shell.sample
+#	deleted:    old.txt
+#
+# Changes not staged for commit:
+#	modified:   docs/languages.md
+#
+# Untracked files:
+#	scratch.txt
+#
+# ------------------------ >8 ------------------------
+# Do not modify or remove the line above.
+# Everything below it will be ignored.
+diff --git a/src/features/syntax/generic.rs b/src/features/syntax/generic.rs
+index 83db48f..bf2a3c1 100644

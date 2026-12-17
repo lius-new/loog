@@ -1,0 +1,126 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Shop;
+
+use App\Contracts\{Repository, Jsonable};
+use InvalidArgumentException as BadArgument;
+use function array_map;
+use const PHP_EOL;
+
+#!/usr/bin/env php
+/**
+ * An order service: interfaces, traits, enums, attributes and heredocs.
+ *
+ * @package App\Shop
+ * @author  Ada <ada@example.com>
+ */
+
+const VERSION = '1.4.0';
+define('DEBUG', false);
+
+enum Status: string
+{
+    case Open = 'open';
+    case Paid = 'paid';
+    case Cancelled = 'cancelled';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Open => 'Waiting',
+            self::Paid, self::Cancelled => ucfirst($this->value),
+        };
+    }
+}
+
+interface Priced
+{
+    public function cents(): int;
+}
+
+trait Loggable
+{
+    private array $log = [];
+
+    protected function log(string $message, mixed ...$context): void
+    {
+        $this->log[] = sprintf('[%s] %s %s', date('c'), $message, json_encode($context));
+    }
+}
+
+#[Attribute(Attribute::TARGET_CLASS)]
+final class Entity
+{
+    public function __construct(public readonly string $table = 'orders') {}
+}
+
+#[Entity(table: 'orders')]
+abstract class Model implements Priced, \JsonSerializable
+{
+    use Loggable;
+
+    public const TABLE = 'models';
+    protected static int $count = 0;
+
+    public function __construct(
+        protected readonly int $id,
+        protected ?string $note = null,
+        private array $lines = [],
+    ) {
+        static::$count++;
+    }
+
+    abstract public function cents(): int;
+
+    public function jsonSerialize(): array
+    {
+        return ['id' => $this->id, 'note' => $this->note ?? 'none', 'total' => $this->cents()];
+    }
+}
+
+final class Order extends Model
+{
+    public function __construct(int $id, private Status $status = Status::Open, array $lines = [])
+    {
+        parent::__construct($id, null, $lines);
+    }
+
+    public function cents(): int
+    {
+        return array_sum(array_map(fn(array $l): int => $l['qty'] * $l['cents'], $this->lines ?? []));
+    }
+
+    public function pay(float $amount): static
+    {
+        if ($amount <= 0.0 || $this->status !== Status::Open) {
+            throw new BadArgument("cannot pay {$amount} on {$this->status->label()}");
+        }
+        $this->status = Status::Paid;
+        $this->log('paid', amount: $amount);
+        return $this;
+    }
+}
+
+$order = new Order(42, lines: [['qty' => 2, 'cents' => 250], ['qty' => 1, 'cents' => 0x1F]]);
+$name = 'World';
+$items = ['a' => 1, 'b' => [2, 3], "key$name" => null];
+$total = $order->cents() * 1.5e0 + 0b101 + 0o17 + 1_000;
+
+echo "Hello, $name! Total: {$total} ({$items['a']}) \$escaped \x41 \u{1F600}" . PHP_EOL;
+echo 'single $quoted \'string\'', PHP_EOL;
+echo <<<EOT
+    Order #{$order->cents()} for $name
+      indented heredoc with "quotes" and \t tab
+    EOT;
+echo <<<'RAW'
+    raw $nowdoc {$nothing}
+    RAW;
+
+foreach ($items as $key => $value):
+    if (is_array($value)): continue; endif;
+    printf("%s=%s\n", $key, var_export($value, true));
+endforeach;
+
+?>
+<p>Done at <?= date('H:i') ?></p>

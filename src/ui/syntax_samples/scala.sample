@@ -1,0 +1,96 @@
+package com.example.shop
+
+import scala.collection.mutable
+import scala.concurrent.{ExecutionContext, Future}
+import scala.util.{Failure, Success, Try}
+
+/** An inventory with case classes, traits, implicits and pattern matching.
+  *
+  * @param items the stored products
+  * @tparam A the element type
+  */
+sealed trait Result[+A] { self =>
+  def map[B](f: A => B): Result[B] = this match {
+    case Ok(a)      => Ok(f(a))
+    case err: Error => err
+  }
+}
+final case class Ok[A](value: A) extends Result[A]
+final case class Error(message: String, code: Int = 500) extends Result[Nothing]
+
+case class Product(sku: String, name: String, price: BigDecimal, qty: Int = 0) {
+  def total: BigDecimal = price * qty
+}
+
+object Product {
+  val Empty = Product("", "", 0)
+  implicit val ordering: Ordering[Product] = Ordering.by(_.price)
+  def parse(line: String): Option[Product] = line.split('\t') match {
+    case Array(sku, name, price, qty) => Try(Product(sku, name, BigDecimal(price), qty.toInt)).toOption
+    case _                            => None
+  }
+}
+
+trait Repository[K, V] {
+  def find(key: K)(implicit ec: ExecutionContext): Future[Option[V]]
+  def all: Iterator[V]
+}
+
+class Inventory(initial: Seq[Product] = Nil) extends Repository[String, Product] {
+  private val items = mutable.LinkedHashMap.from(initial.map(p => p.sku -> p))
+  private var version = 0L
+
+  override def find(key: String)(implicit ec: ExecutionContext): Future[Option[Product]] =
+    Future { items.get(key) }
+
+  override def all: Iterator[Product] = items.valuesIterator
+
+  def +=(p: Product): this.type = {
+    require(p.qty >= 0, s"negative quantity: ${p.qty}")
+    items(p.sku) = p
+    version += 1
+    this
+  }
+
+  def totals: Map[Char, BigDecimal] =
+    items.values.groupBy(_.name.head).view.mapValues(_.map(_.total).sum).toMap
+
+  def report: String = {
+    val lines = for {
+      p <- items.values.toList.sorted
+      if p.qty > 0
+      label = f"${p.name}%-10s ${p.total}%8.2f"
+    } yield label
+    s"""|Inventory v$version
+        |${lines.mkString("\n")}
+        |""".stripMargin
+  }
+}
+
+object Main extends App {
+  import scala.concurrent.ExecutionContext.Implicits.global
+
+  val inv = new Inventory
+  inv += Product("A-1", "Widget", BigDecimal("2.50"), 4)
+  inv += Product("B-2", "Gadget", 10, 0x1F)
+
+  def classify(x: Any): String = x match {
+    case 0 | 1                  => "small"
+    case n: Int if n > 100      => s"big $n"
+    case s: String              => s.toUpperCase
+    case (a, b)                 => s"pair $a,$b"
+    case Some(v)                => s"some $v"
+    case _                      => "other"
+  }
+
+  val squares = (1 to 10).filter(_ % 2 == 0).map(n => n * n).foldLeft(0L)(_ + _)
+  val c = '\n'
+  val ratio = 1.5e-3 + 12L + 0.5f
+
+  inv.find("A-1").onComplete {
+    case Success(Some(p)) => println(s"found ${p.name}: ${classify(p.qty)}")
+    case Success(None)    => println("missing")
+    case Failure(e)       => Console.err.println(e.getMessage)
+  }
+  println(inv.report + squares + c + ratio)
+}

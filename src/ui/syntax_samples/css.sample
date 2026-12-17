@@ -1,0 +1,74 @@
+@charset "utf-8";
+@import url("reset.css") layer(base) screen and (min-width: 40em);
+@import 'fonts.css';
+
+/* Design tokens: custom properties, calc() and modern colour functions. */
+:root {
+  --accent: #3b82f6;
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --gap: 1.5rem;
+  --radius: 0.375rem;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 8px 24px hsl(220deg 20% 10% / 0.2);
+  color-scheme: light dark;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2"), local("Inter");
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153;
+}
+
+@layer base, components, utilities;
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html { font: 400 16px/1.5 var(--font-sans); -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: Canvas; color: CanvasText; }
+  a:not([class]):is(:hover, :focus-visible) { text-decoration-thickness: 2px; }
+}
+
+@layer components {
+  .card {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: calc(var(--gap) / 2) var(--gap);
+    padding: clamp(1rem, 2vw + 0.5rem, 2.5rem);
+    border: 1px solid color-mix(in oklab, currentColor 15%, transparent);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    transition: transform .2s cubic-bezier(.4, 0, .2, 1), box-shadow 150ms ease-in-out;
+  }
+
+  .card:hover, .card:focus-within { transform: translateY(-2px) scale(1.01); }
+  .card > h2 + p::first-line { font-variant: small-caps; letter-spacing: .05em; }
+  .card[data-state="open"]:not(.compact) .body::after { content: "\2192 \"quoted\""; }
+  input[type=checkbox]:checked ~ label::before,
+  a[href^="https://"][href$=".pdf" i] { color: var(--accent) !important; }
+
+  .badge { --size: 1.25em; width: var(--size); aspect-ratio: 1 / 1; background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / contain no-repeat; }
+}
+
+@media (min-width: 768px) and (prefers-color-scheme: dark), print and (orientation: landscape) {
+  .card { --gap: 2rem; grid-template-areas: "title title" "body aside"; }
+  .card > aside { grid-area: aside; }
+}
+
+@container sidebar (inline-size > 30em) {
+  .card { flex-direction: row; }
+}
+
+@supports (display: grid) and (not (display: subgrid)) {
+  .layout { display: grid; }
+}
+
+@keyframes pulse {
+  from, 20% { opacity: 1; transform: scale(1); }
+  50.5% { opacity: .4; transform: scale(1.08) rotate(-2deg); }
+  to { opacity: 1; }
+}
+
+.spinner { animation: pulse 1.2s infinite alternate both; width: 100vw; height: calc(100dvh - 4rem); }
+
+@page :first { margin: 2cm 1.5cm; }

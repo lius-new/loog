@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.20 FATAL_ERROR)
+project(loog VERSION 0.1.11 DESCRIPTION "A fast editor" LANGUAGES C CXX)
+
+# Options and defaults.
+option(LOOG_BUILD_TESTS "Build the test suite" ON)
+option(LOOG_USE_SYSTEM_FMT "Use the system fmt" OFF)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(LOOG_SOURCES src/main.cpp src/editor.cpp "src/with space.cpp")
+set(LOOG_VERSION_STRING "${PROJECT_VERSION}-${CMAKE_BUILD_TYPE}" CACHE STRING "Version")
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+#[[ A bracket comment
+    spanning several lines. ]]
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(GNUInstallDirs)
+include(CTest)
+
+find_package(Threads REQUIRED)
+find_package(fmt 10.0 CONFIG QUIET)
+if(NOT fmt_FOUND OR LOOG_USE_SYSTEM_FMT STREQUAL "OFF")
+  include(FetchContent)
+  FetchContent_Declare(fmt
+    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
+    GIT_TAG        10.2.1)
+  FetchContent_MakeAvailable(fmt)
+endif()
+
+add_library(loog_core STATIC ${LOOG_SOURCES})
+add_library(loog::core ALIAS loog_core)
+target_include_directories(loog_core
+  PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+          $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  PRIVATE src)
+target_compile_features(loog_core PUBLIC cxx_std_20)
+target_compile_definitions(loog_core PRIVATE LOOG_VERSION="${PROJECT_VERSION}" $<$<CONFIG:Debug>:LOOG_DEBUG=1>)
+target_compile_options(loog_core PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->
+  $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -Wpedantic>)
+target_link_libraries(loog_core PUBLIC fmt::fmt Threads::Threads)
+
+add_executable(loog src/main.cpp)
+target_link_libraries(loog PRIVATE loog::core)
+
+function(loog_add_test NAME)
+  cmake_parse_arguments(ARG "SLOW" "TIMEOUT" "SOURCES;LIBS" ${ARGN})
+  add_executable(${NAME} ${ARG_SOURCES})
+  target_link_libraries(${NAME} PRIVATE loog::core ${ARG_LIBS})
+  add_test(NAME ${NAME} COMMAND ${NAME})
+  if(ARG_SLOW)
+    set_tests_properties(${NAME} PROPERTIES LABELS slow TIMEOUT ${ARG_TIMEOUT})
+  endif()
+endfunction()
+
+macro(loog_status MSG)
+  message(STATUS "[loog] ${MSG} (${CMAKE_SYSTEM_NAME})")
+endmacro()
+
+if(LOOG_BUILD_TESTS AND BUILD_TESTING)
+  loog_add_test(editor_tests SOURCES tests/editor_test.cpp TIMEOUT 30 SLOW)
+  foreach(name IN ITEMS buffer cursor search)
+    loog_add_test(${name}_tests SOURCES tests/${name}_test.cpp)
+  endforeach()
+endif()
+
+install(TARGETS loog loog_core EXPORT loogTargets RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(EXPORT loogTargets NAMESPACE loog:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/loog)
+loog_status("configured version ${LOOG_VERSION_STRING}")

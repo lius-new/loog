@@ -10,6 +10,8 @@
     "multiline_strings": ["\"", "'"],
     "strings": ["\"", "'", "`"],
     "interpolation": ["$"],
+    "heredocs": true,
+    "pod": true,
     "sigils": [{ "char": "$", "name": "variable" }, { "char": "@", "name": "property" }],
     "bare_functions": true,
     "regex": true

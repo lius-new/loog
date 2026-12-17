@@ -1,0 +1,82 @@
+# Schema (SDL) and operations.
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+"""
+A user of the system.
+"""
+type User implements Node & Timestamped @key(fields: "id") {
+  id: ID!
+  "The display name"
+  name: String!
+  email: String @deprecated(reason: "Use `contact` instead.")
+  age: Int = 18
+  score(precision: Int = 2, mode: ScoreMode = FAST): Float
+  posts(first: Int = 10, after: String, orderBy: [PostOrder!] = [{field: CREATED, direction: DESC}]): PostConnection!
+  roles: [Role!]!
+  createdAt: DateTime!
+}
+
+interface Node { id: ID! }
+interface Timestamped { createdAt: DateTime! updatedAt: DateTime }
+
+enum Role { ADMIN EDITOR @deprecated VIEWER }
+enum ScoreMode { FAST EXACT }
+
+input PostFilter {
+  titleContains: String
+  tags: [String!] = []
+  published: Boolean = true
+  range: DateRange
+}
+
+union SearchResult = User | Post | Comment
+
+scalar DateTime @specifiedBy(url: "https://scalars.graphql.org/andimarek/date-time")
+
+directive @auth(requires: Role = ADMIN) repeatable on OBJECT | FIELD_DEFINITION
+
+extend type Query {
+  me: User
+  search(text: String!, limit: Int = 20): [SearchResult!]!
+}
+
+type Mutation {
+  createPost(input: CreatePostInput!): Post! @auth(requires: EDITOR)
+  deletePost(id: ID!): Boolean!
+}
+
+type Subscription { postAdded(authorId: ID): Post! }
+
+query GetUser($id: ID!, $first: Int = 10, $withPosts: Boolean = true) {
+  user(id: $id) {
+    ...UserFields
+    posts(first: $first) @include(if: $withPosts) {
+      edges { node { id title } cursor }
+      pageInfo { hasNextPage endCursor }
+    }
+    ... on Admin { permissions }
+    alias: name
+  }
+}
+
+fragment UserFields on User {
+  id
+  name
+  email
+  roles
+}
+
+mutation CreatePost($input: CreatePostInput!) {
+  createPost(input: $input) { id title tags }
+}
+
+subscription OnPost { postAdded(authorId: "42") { id title } }
+
+query Literals {
+  search(text: "hello \"world\"\n", limit: 0x10) { __typename }
+  flags: user(id: 1.5e3) { active: isActive(default: true, other: null, mode: FAST) }
+}

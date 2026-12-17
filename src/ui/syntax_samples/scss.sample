@@ -1,0 +1,83 @@
+@use "sass:math";
+@use "sass:map";
+@use "config" as cfg with ($primary: #3b82f6, $radius: 4px);
+@forward "mixins" hide internal-helper;
+
+// Variables, maps and functions.
+$breakpoints: (small: 576px, medium: 768px, large: 992px, xlarge: 1200px) !default;
+$font-stack: "Inter", system-ui, sans-serif;
+$gap: 1.5rem;
+$enable-shadows: true !default;
+
+@function rem($px, $base: 16px) {
+  @if math.is-unitless($px) { @return math.div($px, 16) * 1rem; }
+  @return math.div($px, $base) * 1rem;
+}
+
+@function breakpoint($name) {
+  @if not map.has-key($breakpoints, $name) {
+    @error "Unknown breakpoint `#{$name}`.";
+  }
+  @return map.get($breakpoints, $name);
+}
+
+@mixin respond($name, $dir: min) {
+  @media (#{$dir}-width: breakpoint($name)) { @content; }
+}
+
+@mixin button-variant($bg, $color: white, $hover: darken($bg, 8%)) {
+  background-color: $bg;
+  color: $color;
+  &:hover, &:focus-visible { background-color: $hover; }
+  &:disabled { opacity: .5; cursor: not-allowed; }
+}
+
+%visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  clip: rect(0 0 0 0);
+}
+
+/* Component: .card, with nesting, placeholders and interpolation. */
+.card {
+  $padding: rem(24);
+  display: grid;
+  gap: $gap math.div($gap, 2);
+  padding: $padding;
+  border: 1px solid rgba(cfg.$primary, .2);
+  font: #{$font-stack};
+  font: { family: $font-stack; size: 1rem; weight: 600; }
+
+  @if $enable-shadows {
+    box-shadow: 0 1px 2px rgba(black, .1);
+  } @else if $gap > 2rem {
+    box-shadow: none;
+  } @else {
+    box-shadow: 0 0 0 1px;
+  }
+
+  &__title { @extend %visually-hidden; margin: 0 0 $gap * .5; }
+  &--active { @include button-variant(cfg.$primary); }
+  & + & { margin-top: $gap; }
+  .theme-dark & { background: #{"" + #1e293b}; }
+  > p:first-child::after { content: "#{$gap}"; }
+
+  @include respond(medium) {
+    grid-template-columns: repeat(2, 1fr);
+    &:hover { transform: translateY(-#{rem(2)}); }
+  }
+
+  @each $name, $value in $breakpoints {
+    &.is-#{$name} { max-width: $value; }
+  }
+
+  @for $i from 1 through 3 {
+    .col-#{$i} { width: percentage(math.div($i, 3)); }
+  }
+
+  @while $i < 3 { $i: $i + 1; }
+}
+
+@media screen and (min-width: map.get($breakpoints, "large")) {
+  .sidebar { float: right; width: calc(100% - #{rem(280)}); }
+}

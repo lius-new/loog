@@ -1,0 +1,78 @@
+# Analysis script: data frames, pipes, functions, S3/S4 classes and ggplot2.
+library(dplyr)
+library(ggplot2)
+suppressPackageStartupMessages(require(tidyr))
+source("helpers.R")
+
+#' Summarise a data frame
+#'
+#' @param df A data frame.
+#' @param threshold Minimum speed to keep.
+#' @return A tibble with one row per group.
+#' @examples
+#' summarise_cars(mtcars, threshold = 10)
+#' @export
+summarise_cars <- function(df, threshold = 10L, ..., na.rm = TRUE) {
+  stopifnot(is.data.frame(df), threshold >= 0)
+  df %>%
+    filter(speed > threshold, !is.na(dist)) %>%
+    group_by(gear) %>%
+    summarise(mean_dist = mean(dist, na.rm = na.rm), n = n(), .groups = "drop") |>
+    arrange(desc(mean_dist))
+}
+
+x <- c(1.5, 2, NA, 4L, 1e-3, 0xFF, 1i)
+y <- 1:10
+z = seq(0, 1, by = 0.1)
+names <- c(a = "alpha", `odd name` = 'beta', "g" = "gamma")
+flags <- c(TRUE, FALSE, T, F, NULL, NA_integer_, NA_character_, Inf, -Inf, NaN)
+
+m <- matrix(1:6, nrow = 2, dimnames = list(c("r1", "r2"), c("a", "b", "c")))
+m[1, ] <- m[2, ] * 2
+l <- list(name = "Ada", scores = c(90, 85), nested = list(deep = TRUE))
+l$name; l[["scores"]][2]; l$nested$deep
+
+square <- \(v) v^2
+add <- function(a, b = 2) a %+% b
+`%+%` <- function(lhs, rhs) lhs + rhs
+5 %in% y; 7 %/% 2; 7 %% 2; x %o% y
+
+if (length(x) > 3 && !any(is.na(y))) {
+  message("long enough: ", length(x))
+} else if (is.null(l$missing)) {
+  warning("missing element")
+} else {
+  stop("unreachable")
+}
+
+for (i in seq_along(y)) {
+  if (i %% 2 == 0) next
+  if (i > 7) break
+  cat(sprintf("i = %d, square = %.1f\n", i, square(i)))
+}
+
+result <- tryCatch(
+  { log(-1) },
+  warning = function(w) { message("caught: ", conditionMessage(w)); NA },
+  error = function(e) NULL,
+  finally = cat("done\n")
+)
+
+setClass("Person", representation(name = "character", age = "numeric"))
+setGeneric("greet", function(obj, ...) standardGeneric("greet"))
+setMethod("greet", "Person", function(obj, ...) cat("Hello,", obj@name, "\n"))
+p <- new("Person", name = "Ada", age = 36)
+
+print.myclass <- function(x, ...) { cat("<myclass>\n"); invisible(x) }
+UseMethod("print")
+
+ggplot(mtcars, aes(x = wt, y = mpg, colour = factor(cyl))) +
+  geom_point(size = 2, alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Weight vs. mpg", x = "Weight (1000 lbs)", y = "Miles per gallon") +
+  theme_minimal(base_size = 12)
+
+pattern <- "^[A-Z]{2}-\\d+$"
+grepl(pattern, c("AB-123", "x"))
+sub("(\\w+)@(\\w+)", "\\2 at \\1", "user@example", perl = TRUE)
+raw <- r"(C:\path\no escapes)"

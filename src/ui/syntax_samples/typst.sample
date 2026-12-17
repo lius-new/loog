@@ -1,0 +1,78 @@
+#set document(title: "On Gradient Descent", author: "Ada Lovelace")
+#set page(paper: "a4", margin: (x: 2.5cm, y: 2cm), numbering: "1 / 1")
+#set text(font: "Linux Libertine", size: 11pt, lang: "en")
+#set heading(numbering: "1.1")
+#show heading: it => block(above: 1.4em, below: 1em)[#it]
+#show link: underline
+#show "Typst": name => box[#text(fill: blue)[#name]]
+
+#let accent = rgb("#3b82f6")
+#let gap = 1.5em
+#let theorem(title, body) = block(
+  fill: luma(245), inset: 8pt, radius: 4pt, width: 100%,
+)[*#title.* #body]
+
+#import "@preview/cetz:0.2.2": canvas, draw
+#import "template.typ": conf, note as n
+
+= Introduction <intro>
+
+Typst is *fast*, _simple_ and supports `raw text`, math like $x^2 + y^2 = r^2$ and
+labels. See @intro and @fig:plot. Smart quotes: "double" and 'single'.
+Escapes: \#hash, \$dollar, \* star, and a line break \
+here. Special: --- em dash, -- en dash, ... ellipsis, ~ non-breaking space.
+
+== Lists and terms
+
+- A bullet item
+  - A nested bullet
++ A numbered item
++ Another one
+/ Term: Its description.
+/ Another: Second description.
+
+== Math
+
+$ sum_(k=0)^n k = (n(n+1)) / 2 quad forall n in NN $
+
+$ f(x) = cases(
+  x^2 & "if" x >= 0,
+  -x  & "otherwise"
+) $
+
+#theorem("Convergence")[
+  Let $f$ be $L$-smooth. Then $norm(nabla f(x_k))^2 <= (2L)/k (f(x_0) - f^*)$.
+]
+
+== Code and figures
+
+```rust
+fn main() { println!("hello"); }
+```
+
+#figure(
+  image("plot.svg", width: 80%),
+  caption: [Convergence on a log scale.],
+) <fig:plot>
+
+#table(
+  columns: (1fr, auto, auto),
+  align: (left, right, right),
+  stroke: 0.5pt + gray,
+  [*Method*], [*Steps*], [*Error*],
+  [GD], [1000], [$1.2 times 10^(-3)$],
+  ..range(3).map(i => ([Run #i], [#(i * 100)], [#calc.round(i / 3, digits: 2)])).flatten(),
+)
+
+#for (i, name) in ("alpha", "beta", "gamma").enumerate() [
+  - #i: #upper(name) #if i == 0 [(first)] else if i == 2 [(last)]
+]
+
+#let fib(n) = if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
+#let data = (a: 1, b: "two", c: (3, 4.5, true, none, auto))
+#context [Page #counter(page).display() of #counter(page).final().first()]
+
+// A line comment.
+/* A block comment
+   /* nested */ still a comment. */
+#set par(justify: true, leading: 0.65em, first-line-indent: 1.2em)

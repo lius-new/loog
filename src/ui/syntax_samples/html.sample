@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loog &mdash; a fast editor &amp; more &#169; 2026 &#x1F600;</title>
+  <link rel="stylesheet" href="/css/site.css?v=3&amp;lang=en">
+  <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <style media="screen">
+    :root { --accent: #3b82f6; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+    .hero > h1::after { content: "\2192"; color: var(--accent); }
+    @media (max-width: 600px) { .nav { display: none !important; } }
+  </style>
+  <script type="application/ld+json">
+    { "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Loog", "offers": { "price": 0 } }
+  </script>
+  <script async src="https://example.com/analytics.js"></script>
+</head>
+<body class="home dark" id="top" data-count="3" hidden>
+  <!-- Main navigation: keep the links in sync with the footer. -->
+  <nav class="nav" aria-label="Main">
+    <a href="/docs?x=1&amp;y=2" target="_blank" rel="noopener">Docs</a>
+    <a href='/download' class='button primary' disabled>Download</a>
+    <button type="button" onclick="toggle('menu'); return false;" aria-expanded="false">Menu</button>
+  </nav>
+
+  <main id="content">
+    <section class="hero">
+      <h1>Edit <em>anything</em>, <strong>fast</strong>.</h1>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>P</kbd> to open the palette &mdash; or <code>loog --help</code>.</p>
+      <img src="hero.png" alt="Screenshot of the editor" width="640" height="360" loading="lazy">
+      <br/>
+    </section>
+
+    <form action="/subscribe" method="post" novalidate>
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email" placeholder="you@example.com" required pattern="[^@]+@[^@]+">
+      <select name="plan"><option value="free" selected>Free</option><option value="pro">Pro</option></select>
+      <textarea name="note" rows="3">Line one
+Line two with &lt;tags&gt;</textarea>
+    </form>
+
+    <table>
+      <thead><tr><th scope="col">Name</th><th>Size</th></tr></thead>
+      <tbody><tr><td>loog.exe</td><td>12 MB</td></tr></tbody>
+    </table>
+    <pre>
+  preformatted   text
+    </pre>
+  </main>
+
+  <footer><p>&copy; 2026 Loog. All rights reserved.</p></footer>
+
+  <script>
+    'use strict';
+    const toggle = (id) => {
+      const el = document.getElementById(id);
+      el.hidden = !el.hidden;
+      console.log(`toggled ${id}: ${el.hidden}`);
+    };
+    document.addEventListener('DOMContentLoaded', () => { /* ready */ toggle('menu'); });
+  </script>
+</body>
+</html>

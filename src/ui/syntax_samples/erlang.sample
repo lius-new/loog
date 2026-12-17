@@ -1,0 +1,81 @@
+%%% @doc An inventory server: records, gen_server callbacks, guards and binaries.
+%%% @author Ada Lovelace
+-module(shop_inventory).
+-behaviour(gen_server).
+-vsn("1.0.0").
+
+-export([start_link/0, add/2, find/1, total/0]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
+-export_type([item/0]).
+
+-include_lib("stdlib/include/ms_transform.hrl").
+-include("shop.hrl").
+
+-define(SERVER, ?MODULE).
+-define(MAX_ITEMS, 1000).
+-define(LOG(Fmt, Args), io:format("[~p] " ++ Fmt ++ "~n", [?MODULE | Args])).
+
+-record(item, {sku :: binary(), name = <<"unnamed">> :: binary(), price = 0.0 :: float(), tags = [] :: [atom()]}).
+-record(state, {items = #{} :: #{binary() => #item{}}, version = 0 :: non_neg_integer()}).
+
+-type item() :: #item{}.
+-type result(T) :: {ok, T} | {error, term()}.
+-opaque handle() :: reference().
+
+%% Client API
+-spec start_link() -> {ok, pid()} | ignore | {error, term()}.
+start_link() ->
+    gen_server:start_link({local, ?SERVER}, ?MODULE, [], []).
+
+-spec add(binary(), float()) -> ok | {error, full}.
+add(Sku, Price) when is_binary(Sku), is_float(Price), Price >= 0 ->
+    gen_server:call(?SERVER, {add, #item{sku = Sku, price = Price}}).
+
+find(Sku) -> gen_server:call(?SERVER, {find, Sku}).
+total() -> gen_server:call(?SERVER, total, 5000).
+
+%% Callbacks
+init([]) ->
+    process_flag(trap_exit, true),
+    {ok, #state{}}.
+
+handle_call({add, #item{sku = Sku} = Item}, _From, #state{items = Items} = State)
+  when map_size(Items) < ?MAX_ITEMS ->
+    ?LOG("adding ~s", [Sku]),
+    {reply, ok, State#state{items = Items#{Sku => Item}, version = State#state.version + 1}};
+handle_call({add, _}, _From, State) ->
+    {reply, {error, full}, State};
+handle_call({find, Sku}, _From, #state{items = Items} = State) ->
+    Reply = case maps:find(Sku, Items) of
+        {ok, #item{} = Item} -> {ok, Item};
+        error -> {error, not_found}
+    end,
+    {reply, Reply, State};
+handle_call(total, _From, #state{items = Items} = State) ->
+    Sum = lists:foldl(fun(#item{price = P}, Acc) -> Acc + P end, 0.0, maps:values(Items)),
+    {reply, Sum, State}.
+
+handle_cast(stop, State) -> {stop, normal, State};
+handle_cast(_Msg, State) -> {noreply, State}.
+
+handle_info({'EXIT', _Pid, Reason}, State) ->
+    ?LOG("exit: ~p", [Reason]),
+    {noreply, State};
+handle_info(timeout, State) -> {noreply, State}.
+
+terminate(_Reason, _State) -> ok.
+
+%% Helpers
+parse(<<"sku:", Rest/binary>>) -> {sku, Rest};
+parse(<<A:8, B:4/unit:2, _/bitstring>>) -> {A, B};
+parse(_) -> error.
+
+demo() ->
+    List = [X * 2 || X <- lists:seq(1, 10), X rem 2 =:= 0, X =/= 4],
+    Str = "tab\t and \"quote\" and \x41 and \n",
+    Chr = $a, Atom = 'quoted atom', Bin = <<"text">>, Num = 16#FF + 2#1010 + 1.5e-3 + 1_000,
+    Fun = fun(X) when X > 0 -> X; (_) -> 0 end,
+    Try = try 1 div 0 catch error:badarith -> inf; _:_ -> nan after ok end,
+    Msg = receive {Ref, Val} when is_reference(Ref) -> Val after 100 -> timeout end,
+    Self = self(), Self ! {hello, node()},
+    {List, Str, Chr, Atom, Bin, Num, Fun, Try, Msg, Fun(1) bsl 2, not true orelse false}.

@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// A tiny HTTP cache with classes, generators, async/await and template strings.
+'use strict';
+
+import fs, { promises as fsp } from 'node:fs';
+import * as path from 'node:path';
+import EventEmitter, { once } from 'events';
+
+const DEFAULTS = Object.freeze({ ttl: 60_000, max: 0xFF, ratio: .75, big: 12n, name: 'cache' });
+const ROUTE = /^\/api\/(?<resource>[a-z]+)\/(\d+)$/giu;
+let counter = 0, hits = 0;
+
+/**
+ * A least-recently-used map.
+ * @template K, V
+ * @param {number} limit - the capacity
+ * @returns {Cache<K, V>}
+ */
+export class Cache extends EventEmitter {
+  #entries = new Map();
+  static instances = 0;
+
+  constructor(limit = DEFAULTS.max, { ttl = DEFAULTS.ttl, onEvict } = {}) {
+    super();
+    this.limit = limit;
+    this.ttl = ttl;
+    this.onEvict = onEvict ?? (() => {});
+    Cache.instances++;
+  }
+
+  get size() { return this.#entries.size; }
+  set capacity(value) { this.limit = Math.max(1, value | 0); }
+
+  get(key) {
+    const hit = this.#entries.get(key);
+    if (!hit || hit.expires < Date.now()) {
+      this.#entries.delete(key);
+      return undefined;
+    }
+    hits += 1;
+    return hit.value;
+  }
+
+  set(key, value) {
+    this.#entries.set(key, { value, expires: Date.now() + this.ttl });
+    if (this.size > this.limit) {
+      const [oldest] = this.#entries.keys();
+      this.onEvict(oldest, this.#entries.get(oldest));
+      this.#entries.delete(oldest);
+      this.emit('evict', oldest);
+    }
+    return this;
+  }
+
+  *[Symbol.iterator]() {
+    for (const [key, { value }] of this.#entries) yield [key, value];
+  }
+}
+
+export async function load(file, cache = new Cache()) {
+  const target = path.resolve(process.cwd(), file);
+  try {
+    const text = await fsp.readFile(target, 'utf8');
+    const data = JSON.parse(text);
+    cache.set(file, data);
+    console.log(`loaded ${file}: ${Object.keys(data).length} keys (${(text.length / 1024).toFixed(1)} KiB)`);
+    return data;
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new Error(`cannot load "${file}": ${err.message}`, { cause: err });
+  } finally {
+    counter++;
+  }
+}
+
+const match = (url) => {
+  const m = ROUTE.exec(url);
+  return m ? { resource: m.groups.resource, id: Number(m[2]) } : null;
+};
+
+const sum = (...xs) => xs.reduce((a, b) => a + b, 0);
+const pick = (o, ...ks) => Object.fromEntries(ks.filter((k) => k in o).map((k) => [k, o[k]]));
+const html = `<ul>${[1, 2, 3].map((n) => `<li class="n-${n}">${n * 2}</li>`).join('')}</ul>`;
+
+switch (process.argv[2]) {
+  case 'clear':
+    console.warn('clearing', typeof window === 'undefined' ? 'node' : 'browser');
+    break;
+  default:
+    do { counter--; } while (counter > 0 && !Number.isNaN(counter));
+}
+
+export default { Cache, load, match, sum, pick, html, version: '1.2.3', debug: false, parent: null };

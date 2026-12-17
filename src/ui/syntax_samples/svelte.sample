@@ -1,0 +1,79 @@
+<script lang="ts">
+  import { onMount, createEventDispatcher } from 'svelte';
+  import { fade, fly } from 'svelte/transition';
+  import { writable, derived } from 'svelte/store';
+  import Item from './Item.svelte';
+
+  export let title = 'Todos';
+  export let items: { id: number; text: string; done: boolean }[] = [];
+
+  const dispatch = createEventDispatcher<{ change: typeof items }>();
+  const filter = writable<'all' | 'open' | 'done'>('all');
+  let draft = '', loading = false, error: string | null = null;
+  let count = 0;
+
+  $: remaining = items.filter((i) => !i.done).length;
+  $: visible = items.filter((i) => $filter === 'all' || ($filter === 'done') === i.done);
+  $: if (count > 10) console.warn(`count is ${count}`);
+  $: dispatch('change', items);
+
+  function add() {
+    if (!draft.trim()) return;
+    items = [...items, { id: Date.now(), text: draft, done: false }];
+    draft = '';
+  }
+
+  onMount(async () => {
+    loading = true;
+    try {
+      items = await (await fetch('/api/items')).json();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    loading = false;
+  });
+</script>
+
+<svelte:head><title>{title} ({remaining})</title></svelte:head>
+<svelte:window on:keydown={(e) => e.key === 'Escape' && (draft = '')} />
+
+<h1 class:loading transition:fade={{ duration: 200 }}>{title}</h1>
+
+{#if error}
+  <p class="error" role="alert">Failed: {error}</p>
+{:else if loading}
+  <p>Loading&hellip;</p>
+{:else}
+  <ul>
+    {#each visible as item, index (item.id)}
+      <li in:fly={{ y: 10 }} class:done={item.done} style:opacity={item.done ? 0.5 : 1}>
+        <input type="checkbox" bind:checked={item.done}>
+        <Item {item} {index} on:remove={() => (items = items.filter((i) => i !== item))} />
+        {@html item.text}
+      </li>
+    {:else}
+      <li>Nothing to do. {@const note = 'relax'} {note}</li>
+    {/each}
+  </ul>
+{/if}
+
+{#await fetch('/api/stats')}
+  <p>...</p>
+{:then response}
+  <p>{response.status}</p>
+{:catch err}
+  <p>{err.message}</p>
+{/await}
+
+<form on:submit|preventDefault={add}>
+  <input bind:value={draft} placeholder="What needs doing?" />
+  <button type="submit" disabled={!draft}>Add</button>
+  <button type="button" on:click={() => (count += 1)}>Clicked {count} {count === 1 ? 'time' : 'times'}</button>
+</form>
+
+<style>
+  h1 { color: var(--accent, #ff3e00); }
+  li.done { text-decoration: line-through; }
+  :global(body) { margin: 0; font-family: system-ui, sans-serif; }
+  @media (max-width: 600px) { ul { padding: 0; } }
+</style>

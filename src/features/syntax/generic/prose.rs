@@ -49,6 +49,19 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
         }
         return;
     }
+    // Front matter: `---` on the very first line opens YAML that ends at the next `---`.
+    let first_line = std::mem::take(&mut st.kinds) == 1;
+    if first_line && src.trim_end() == "---" {
+        emit(0..3, H::PUNCTUATION);
+        st.outer = Outer::Fence {
+            ch: '-',
+            len: 3,
+            lang: builtin_index("yaml").map_or(0, |i| i + 1),
+        };
+        st.inner = super::rules::Inner::Normal;
+        st.params = 0;
+        return;
+    }
     if body.is_empty() {
         return;
     }

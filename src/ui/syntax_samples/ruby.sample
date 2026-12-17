@@ -1,0 +1,118 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+require_relative 'lib/helpers'
+
+# A shopping cart: modules, mixins, blocks, symbols, heredocs and regexps.
+module Pricing
+  TAX_RATE = 0.2
+  DISCOUNTS = { vip: 0.1, staff: 0.25 }.freeze
+
+  def self.included(base)
+    base.extend(ClassMethods)
+  end
+
+  module ClassMethods
+    def currency(value = nil)
+      value ? @currency = value : (@currency || 'EUR')
+    end
+  end
+
+  def price_with_tax(cents)
+    (cents * (1 + TAX_RATE)).round
+  end
+end
+
+class Item
+  include Comparable
+  include Pricing
+  attr_reader :name, :cents
+  attr_accessor :tags
+
+  SKU = /\A[A-Z]{2}-\d{3,}\z/.freeze
+
+  def initialize(name, cents, tags: [], **options)
+    @name  = name
+    @cents = Integer(cents)
+    @tags  = tags
+    @opts  = options
+    raise ArgumentError, "bad name: #{name.inspect}" unless name =~ /\A\w+/
+  end
+
+  def <=>(other)
+    cents <=> other.cents
+  end
+
+  def to_s = "#{name} (#{format('%.2f', cents / 100.0)} #{self.class.currency})"
+
+  def to_json(*args)
+    { name: @name, cents: @cents, 'tags' => @tags }.to_json(*args)
+  end
+
+  protected
+
+  def secret; :hidden; end
+
+  private
+
+  def helper?(x) = x.nil? || x.zero?
+end
+
+class Cart
+  include Enumerable
+
+  def initialize
+    @items = Hash.new { |hash, key| hash[key] = [] }
+    @count = 0
+  end
+
+  def <<(item)
+    @items[item.name.to_sym] << item
+    @count += 1
+    self
+  end
+
+  def each(&block)
+    return enum_for(:each) unless block_given?
+    @items.each_value { |list| list.each(&block) }
+  end
+
+  def total
+    sum(&:cents)
+  end
+
+  def report
+    <<~TEXT
+      Cart with #{@count} items:
+      #{map(&:to_s).join("\n      ")}
+      Total: #{total / 100.0}
+    TEXT
+  end
+end
+
+cart = Cart.new
+cart << Item.new('pen', 150, tags: %w[office cheap]) << Item.new('book', 1_299)
+puts cart.report
+
+evens = (1..10).select(&:even?).map { |n| n**2 }
+words = %w[alpha beta gamma].each_with_index.to_h
+symbols = %i[a b c]
+ok = cart.any? { |i| i.name == 'pen' } && !cart.none?
+str = 'single #{not interpolated}' + "double\t#{1 + 1}"
+regexp = %r{^/api/(?<id>\d+)/?$}i
+case str
+when /single/ then puts :single
+when String, Symbol
+  puts "other: #{$~}"
+else
+  puts $stderr.inspect
+end
+
+begin
+  Integer('abc')
+rescue ArgumentError, TypeError => e
+  warn "failed: #{e.message}"
+ensure
+  puts __method__.inspect, 0xFF, 0b101, 1e-3, ?a
+end

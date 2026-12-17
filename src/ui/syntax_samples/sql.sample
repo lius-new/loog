@@ -1,0 +1,78 @@
+-- Orders schema and reports (PostgreSQL flavoured).
+/* Multi-line comment:
+   everything here is ignored, even SELECT * FROM nowhere; */
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TYPE order_status AS ENUM ('open', 'paid', 'cancelled');
+
+CREATE TABLE customers (
+    id          BIGSERIAL PRIMARY KEY,
+    email       VARCHAR(255) NOT NULL UNIQUE,
+    name        TEXT         NOT NULL,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT email_format CHECK (email ~* '^[^@]+@[^@]+\.[a-z]{2,}$')
+);
+
+CREATE TABLE orders (
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_id BIGINT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    status      order_status NOT NULL DEFAULT 'open',
+    total       NUMERIC(12, 2) NOT NULL CHECK (total >= 0),
+    note        TEXT,
+    placed_at   TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id, placed_at DESC)
+    WHERE status <> 'cancelled';
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS region CHAR(2) DEFAULT 'EU';
+
+CREATE OR REPLACE FUNCTION order_total(p_customer BIGINT) RETURNS NUMERIC AS $$
+DECLARE
+    result NUMERIC := 0;
+BEGIN
+    SELECT COALESCE(SUM(total), 0) INTO result
+      FROM orders
+     WHERE customer_id = p_customer AND status = 'paid';
+    RETURN result;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+CREATE VIEW monthly AS
+SELECT date_trunc('month', placed_at) AS month,
+       COUNT(*)                      AS orders,
+       SUM(total)::numeric(14, 2)    AS revenue
+  FROM orders
+ GROUP BY 1;
+
+INSERT INTO customers (email, name)
+VALUES ('ada@example.com', 'Ada Lovelace'),
+       ('o''brien@example.com', 'Flann O''Brien')
+ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name;
+
+WITH recent AS (
+    SELECT o.*, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY placed_at DESC) AS rn
+      FROM orders AS o
+     WHERE placed_at >= now() - INTERVAL '30 days'
+), ranked AS (
+    SELECT customer_id, SUM(total) AS spent FROM recent WHERE rn <= 5 GROUP BY customer_id
+)
+SELECT c.name,
+       r.spent,
+       CASE WHEN r.spent > 1000 THEN 'gold'
+            WHEN r.spent BETWEEN 100 AND 1000 THEN 'silver'
+            ELSE 'bronze' END AS tier,
+       (SELECT COUNT(*) FROM orders x WHERE x.customer_id = c.id AND x.note IS NULL) AS silent
+  FROM ranked r
+  JOIN customers c ON c.id = r.customer_id
+  LEFT JOIN orders o ON o.customer_id = c.id AND o.status IN ('open', 'paid')
+ WHERE c.name ILIKE '%lace' AND r.spent <> 0.0
+ ORDER BY r.spent DESC NULLS LAST, c.name
+ LIMIT 10 OFFSET 0;
+
+UPDATE orders SET status = 'cancelled', note = 'timeout' WHERE status = 'open' AND placed_at < '2024-01-01';
+DELETE FROM orders WHERE total = 0 AND id NOT IN (SELECT id FROM orders LIMIT 1);
+BEGIN;
+  GRANT SELECT ON monthly TO reporting;
+COMMIT;

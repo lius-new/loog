@@ -1,0 +1,74 @@
+# A flake: inputs, outputs, functions, attribute sets and string interpolation.
+{
+  description = "Loog development environment";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.05";
+    flake-utils.url = "github:numtide/flake-utils";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { self, nixpkgs, flake-utils, rust-overlay, ... }@inputs:
+    flake-utils.lib.eachDefaultSystem (system:
+      let
+        overlays = [ (import rust-overlay) ];
+        pkgs = import nixpkgs { inherit system overlays; };
+        version = "0.1.${toString (self.lastModified or 0)}";
+        rustToolchain = pkgs.rust-bin.stable.latest.default.override {
+          extensions = [ "rust-src" "clippy" ];
+        };
+        buildInputs = with pkgs; [ openssl pkg-config ] ++ lib.optionals stdenv.isDarwin [ darwin.apple_sdk.frameworks.Security ];
+        add = a: b: a + b;
+        mkGreeting = { name, punctuation ? "!", ... }: "Hello, ${name}${punctuation}";
+        numbers = [ 1 2 3 0x1F 1.5 (-4) ];
+        nested = { a.b.c = 1; d = { e = [ ]; }; "quoted key" = true; };
+        recursive = rec { x = 1; y = x + 1; };
+        path = ./src;
+        homePath = ~/projects;
+        storePath = <nixpkgs>;
+        escaped = "quote \" and dollar \${not} and newline \n";
+        multiline = ''
+          echo "building ${version}"
+          cargo build --release
+          ''${notInterpolated}
+          cat <<EOF
+          indented heredoc
+          EOF
+        '';
+        conditional = if pkgs.stdenv.isLinux then "linux" else if pkgs.stdenv.isDarwin then "darwin" else "other";
+      in
+      {
+        packages.default = pkgs.rustPlatform.buildRustPackage {
+          pname = "loog";
+          inherit version;
+          src = ./.;
+          cargoLock.lockFile = ./Cargo.lock;
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          inherit buildInputs;
+          meta = with pkgs.lib; {
+            description = "A fast editor";
+            license = licenses.mit;
+            maintainers = [ maintainers.ada ];
+            platforms = platforms.all;
+          };
+        };
+
+        devShells.default = pkgs.mkShell {
+          inherit buildInputs;
+          packages = [ rustToolchain pkgs.cargo-watch ];
+          RUST_BACKTRACE = "1";
+          shellHook = ''
+            echo "Entering ${self.packages.${system}.default.pname} shell"
+          '';
+        };
+
+        checks.format = pkgs.runCommand "fmt-check" { } ''
+          ${rustToolchain}/bin/cargo fmt --check
+          touch $out
+        '';
+      }
+    );
+}

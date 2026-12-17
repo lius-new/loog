@@ -1,0 +1,131 @@
+=============
+Loog Manual
+=============
+
+:Author: Ada Lovelace
+:Version: 1.2.3
+:Date: 2026-12-16
+
+.. contents:: Table of contents
+   :depth: 2
+   :local:
+
+.. _introduction:
+
+Introduction
+============
+
+Loog is a *fast* editor with **strong** opinions and ``inline literals``.
+It supports `external links <https://example.com>`_, anonymous__ links, and
+internal references such as :ref:`introduction` or :doc:`usage/index`.
+Substitutions like |version| and footnotes [1]_ or citations [CIT2026]_ work too.
+
+__ https://example.com/anonymous
+
+Sections
+--------
+
+Sub-section
+~~~~~~~~~~~
+
+Sub-sub-section
+^^^^^^^^^^^^^^^
+
+Lists
+-----
+
+- A bullet list item
+- Another item that continues
+  onto a second line
+
+  * A nested bullet
+
+1. An enumerated list
+2. With two items
+
+#. An auto-numbered item
+#. And another
+
+term
+    Definition of the term, indented.
+
+Another term : classifier
+    Its definition.
+
+Directives
+----------
+
+.. note::
+
+   This is a note with *emphasis*.
+
+.. warning:: Be careful with ``rm -rf``.
+
+.. code-block:: python
+   :linenos:
+   :emphasize-lines: 2
+
+   def greet(name):
+       return f"hello, {name}"
+
+.. code-block:: rust
+
+   fn main() { println!("hi"); }
+
+.. image:: images/logo.png
+   :alt: The logo
+   :width: 200px
+
+.. figure:: images/screenshot.png
+
+   A caption for the figure.
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Contents
+
+   usage/index
+   reference/api
+
+.. |version| replace:: 1.2.3
+
+.. math::
+
+   e^{i\pi} + 1 = 0
+
+Field lists and options
+-----------------------
+
+:param name: the name to greet
+:type name: str
+:returns: a greeting
+:raises ValueError: when the name is empty
+
+-v, --verbose   Print more output.
+--config=FILE   Read settings from FILE.
+
+Tables
+------
+
++--------+-------+
+| Name   | Size  |
++========+=======+
+| loog   | 12 MB |
++--------+-------+
+
+=====  =====
+Col A  Col B
+=====  =====
+1      2
+=====  =====
+
+Literal block follows::
+
+    $ loog --version
+    Loog 1.2.3
+
+.. [1] A footnote.
+.. [CIT2026] A citation.
+
+.. This is a comment
+   spanning two lines.

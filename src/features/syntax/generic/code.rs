@@ -46,6 +46,34 @@ struct Cx {
     params_next: bool,
     /// A parenthesis that came right after a declaring word is open.
     receiver: bool,
+    /// The word being read stands where a type does (see `type_position`).
+    type_pos: bool,
+}
+
+/// Whether the capitalised word at `at` stands where a type does, in a language
+/// where a capital does not say so: after a name (`s Server`), after `*` or
+/// `&` that touch it, after `]` (`[]Item`), after a `.`, or before a `{` that
+/// touches it (`Item{}`).
+fn type_position(src: &str, at: usize, end: usize, operand: bool) -> bool {
+    let before = &src[..at];
+    let trimmed = before.trim_end();
+    let spaced = trimmed.len() != before.len();
+    let Some(last) = trimmed.chars().next_back() else {
+        return false;
+    };
+    let touching_brace = src[end..].starts_with('{');
+    if spaced {
+        return touching_brace || operand && is_word(last);
+    }
+    match last {
+        '.' | ']' => true,
+        '*' | '&' => {
+            let ahead = trimmed[..trimmed.len() - 1].chars().next_back();
+            ahead.is_none_or(|c| c.is_whitespace() || matches!(c, '(' | ',' | '[' | ']'))
+                && (last == '*' || touching_brace)
+        }
+        _ => touching_brace,
+    }
 }
 
 fn is_word(c: char) -> bool {
@@ -62,7 +90,18 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
         after_sep: true,
         params_next: false,
         receiver: false,
+        type_pos: false,
     };
+    if rules.pod && matches!(st.inner, Inner::Normal | Inner::Pod) {
+        let heading = src.starts_with('=') && src[1..].starts_with(|c: char| c.is_ascii_alphabetic());
+        if st.inner == Inner::Pod || heading {
+            st.inner = if src.starts_with("=cut") { Inner::Normal } else { Inner::Pod };
+            if !src.is_empty() {
+                emit(0..src.len(), H::COMMENT);
+            }
+            return;
+        }
+    }
     if st.inner != Inner::Normal {
         at = resume(src, rules, st, emit);
         cx.first = false;
@@ -78,7 +117,7 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
 /// Continues a construct from an earlier line; the index after it, or the end.
 fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
     match st.inner {
-        Inner::Normal => 0,
+        Inner::Normal | Inner::Pod => 0,
         Inner::Comment { depth, doc } => block_comment(src, 0, 0, depth, doc, rules, st, emit),
         Inner::Str {
             quote,
@@ -105,6 +144,30 @@ fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
                 }
             }
         }
+        Inner::Heredoc {
+            hash,
+            len,
+            indented,
+            expands,
+        } => {
+            let lead = src.len() - src.trim_start_matches([' ', '\t']).len();
+            let start = if indented { lead } else { 0 };
+            let word = src[start..]
+                .find(|c: char| !is_word(c))
+                .unwrap_or(src.len() - start);
+            if word == len as usize && word_hash(&src[start..start + word]) == hash {
+                st.inner = Inner::Normal;
+                emit(start..start + word, H::CONSTANT);
+                return start + word;
+            }
+            if expands {
+                // A string with no quote to end it: the line is all body.
+                let _ = string_body(src, 0, '\0', false, true, rules, emit);
+            } else if !src.is_empty() {
+                emit(0..src.len(), H::STRING);
+            }
+            src.len()
+        }
         Inner::Scalar(indent) => {
             let lead = src.len() - src.trim_start_matches([' ', '\t']).len();
             if src.trim().is_empty() || lead > indent as usize {
@@ -118,6 +181,96 @@ fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
             }
         }
     }
+}
+
+fn word_hash(word: &str) -> u32 {
+    word.bytes()
+        .fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// `<<WORD`, `<<-WORD`, `<<~WORD`, `<<'WORD'`, `<<"WORD"` and `<<<WORD` at the
+/// start of `rest`: how many bytes the opening takes, where the word is in it,
+/// and what the state becomes. A bare lower-case word is not taken (`a <<b`).
+fn heredoc_open(rest: &str, rules: &Rules) -> Option<(usize, Range<usize>, Inner)> {
+    let mut at = rest.strip_prefix("<<")?.len();
+    at = rest.len() - at;
+    if rest[at..].starts_with('<') {
+        at += 1;
+    }
+    let mut indented = rest[..at].ends_with("<<<");
+    if rest[at..].starts_with(['-', '~']) {
+        indented = true;
+        at += 1;
+    }
+    let quote = rest[at..].chars().next().filter(|q| matches!(q, '\'' | '"'));
+    let sure = quote.is_some() || indented;
+    if quote.is_some() {
+        at += 1;
+    }
+    let word = &rest[at..];
+    let len = word.find(|c: char| !is_word(c)).unwrap_or(word.len());
+    if len == 0 || len > 40 || word.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    if !sure && !word.starts_with(|c: char| c.is_ascii_uppercase() || c == '_') {
+        return None;
+    }
+    let mut end = at + len;
+    if let Some(q) = quote {
+        if !rest[end..].starts_with(q) {
+            return None;
+        }
+        end += 1;
+    }
+    let expands = quote != Some('\'') && !rules.interpolation.is_empty();
+    Some((
+        end,
+        at..at + len,
+        Inner::Heredoc {
+            hash: word_hash(&rest[at..at + len]),
+            len: len as u8,
+            indented,
+            expands,
+        },
+    ))
+}
+
+/// A Ruby-style `%w[..]`, `%r{..}i` or `%(..)` that ends on this line: its length.
+fn percent_literal(rest: &str) -> Option<(usize, bool)> {
+    let kind = rest[1..].chars().next()?;
+    let (open_at, regex) = if "wWiIqQrsx".contains(kind) {
+        (2, kind == 'r')
+    } else {
+        (1, false)
+    };
+    let open = rest[open_at..].chars().next()?;
+    if !"([{<|!/^".contains(open) {
+        return None;
+    }
+    let close = match open {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        '<' => '>',
+        other => other,
+    };
+    let mut depth = 1;
+    let mut chars = rest[open_at + 1..].char_indices();
+    while let Some((i, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+        } else if ch == close && close != open {
+            depth -= 1;
+            if depth == 0 {
+                return Some((open_at + 1 + i + 1, regex));
+            }
+        } else if ch == open && close != open {
+            depth += 1;
+        } else if ch == close {
+            return Some((open_at + 1 + i + 1, regex));
+        }
+    }
+    None
 }
 
 /// A block comment whose delimiter's search starts at `from`; it is drawn from `start`.
@@ -234,10 +387,11 @@ fn number_end(rest: &str) -> usize {
 }
 
 /// The end of `rest`'s string (after the closing `quote`), if it ends on this line.
-fn string_extent(rest: &str, quote: char) -> Option<usize> {
+fn string_extent(rest: &str, quote: char, rules: &Rules) -> Option<usize> {
+    let escapes = !(quote == '\'' && rules.raw_single);
     let mut chars = rest.char_indices().skip(1);
     while let Some((at, ch)) = chars.next() {
-        if ch == '\\' {
+        if ch == '\\' && escapes {
             chars.next();
         } else if ch == quote {
             return Some(at + ch.len_utf8());
@@ -263,7 +417,7 @@ fn string_body(
     while i < src.len() {
         let rest = &src[i..];
         let c = rest.chars().next().unwrap_or(' ');
-        if c == '\\' {
+        if c == '\\' && !(quote == '\'' && rules.raw_single) {
             let len = escape_len(rest);
             emit(seg..i, H::STRING);
             emit(i..i + len, H::STRING_ESCAPE);
@@ -471,6 +625,39 @@ fn step(
         return src.len();
     }
 
+    // Here-documents and Ruby's percent literals.
+    if rules.heredocs
+        && rest.starts_with("<<")
+        && let Some((end, word, inner)) = heredoc_open(rest, rules)
+    {
+        emit(at..at + word.start, H::OPERATOR);
+        emit(at + word.start..at + word.end, H::CONSTANT);
+        if end > word.end {
+            emit(at + word.end..at + end, H::OPERATOR);
+        }
+        st.inner = inner;
+        cx.operand = true;
+        return at + end;
+    }
+    if rules.percent_literals
+        && c == '%'
+        && !cx.operand
+        && let Some((len, regex)) = percent_literal(rest)
+    {
+        let tail = if regex {
+            rest[len..]
+                .find(|ch: char| !ch.is_ascii_alphabetic())
+                .unwrap_or(rest.len() - len)
+                .min(4)
+        } else {
+            0
+        };
+        let class = if regex { H::STRING_REGEX } else { H::STRING };
+        emit(at..at + len + tail, class);
+        cx.operand = true;
+        return at + len + tail;
+    }
+
     // Strings.
     for (index, (open, _)) in rules.long.iter().enumerate() {
         if rest.starts_with(open.as_str()) {
@@ -593,6 +780,13 @@ fn step(
             return at + len;
         }
     }
+    // `\#`, `\$` and `\*` are the characters themselves, not a command, math or markup.
+    if rules.hash_commands && c == '\\' && rest.len() > 1 {
+        let len = 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+        emit(at..at + len, H::STRING_ESCAPE);
+        cx.operand = true;
+        return at + len;
+    }
     if rules.hash_commands && c == '#' && rest[1..].starts_with(|ch: char| ch.is_alphabetic()) {
         let name = &rest[1..];
         let len = name
@@ -631,6 +825,7 @@ fn step(
             return at + len;
         }
         let after = &src[stop..];
+        cx.type_pos = rules.capital_types || type_position(src, at, stop, cx.operand);
         let (class, operand) = word_class(
             word, after, was_stmt, was_sep, was_params, rules, st, cx,
         );
@@ -681,7 +876,7 @@ fn string(
     let delimiter = if triple { 3 } else { 1 };
     let multi = triple || rules.multi.contains(&quote);
     // A key: `"name":` is a property, not a string.
-    if rules.keys && !triple && let Some(end) = string_extent(rest, quote) {
+    if rules.keys && rules.quoted_keys && !triple && let Some(end) = string_extent(rest, quote, rules) {
         let after = rest[end..].trim_start();
         if after.starts_with(':') && !after.starts_with("::") {
             emit(at..at + end, H::PROPERTY);
@@ -820,7 +1015,7 @@ fn word_class(
     cx: &mut Cx,
 ) -> (Option<H>, bool) {
     let prev = std::mem::replace(&mut cx.prev, Prev::None);
-    let call = after.starts_with('(');
+    let call = after.starts_with('(') || generic_call(after);
     let scope = after.starts_with("::");
     let capital = is_capitalised(word);
     let constant = is_const_name(word);
@@ -930,7 +1125,12 @@ fn word_class(
     if rules.keys && sep {
         let tail = after.trim_start();
         let colon = after.starts_with(':') && !after.starts_with("::");
-        let assigned = tail.starts_with('=') && !tail.starts_with("==") && !tail.starts_with("=>");
+        // `name = value` at the start of a statement names a variable in code but
+        // a key in a settings file; inside braces or parentheses it is a key anyway.
+        let assigned = tail.starts_with('=')
+            && !tail.starts_with("==")
+            && !tail.starts_with("=>")
+            && (rules.statement_keys || !stmt);
         if colon || assigned {
             return (Some(H::PROPERTY), false);
         }
@@ -942,7 +1142,7 @@ fn word_class(
     }
     if call {
         return (
-            Some(if capital && !constant {
+            Some(if capital && !constant && rules.capital_types {
                 H::CONSTRUCTOR
             } else {
                 H::FUNCTION
@@ -957,13 +1157,40 @@ fn word_class(
     if constant {
         return (Some(H::CONSTANT), true);
     }
-    if capital {
+    if capital && cx.type_pos {
         return (Some(H::TYPE), true);
     }
     if st.params > 0 {
         return (Some(H::VARIABLE_PARAMETER), true);
     }
     (None, true)
+}
+
+/// `<...>(` right after a name: a call with type arguments, as in `ref<Todo[]>(x)`.
+/// The brackets must balance on the line and hold nothing a comparison would.
+fn generic_call(after: &str) -> bool {
+    if !after.starts_with('<') {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (i, ch) in after.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return after[i + 1..].starts_with('(');
+                }
+            }
+            ';' | '{' | '}' | '(' | ')' | '=' => return false,
+            '&' | '|' if after[i + 1..].starts_with(ch) => return false,
+            _ => {}
+        }
+        if i > 120 {
+            return false;
+        }
+    }
+    false
 }
 
 /// Operators and punctuation.
@@ -1138,6 +1365,12 @@ fn line_start(
     if !(rules.keys || rules.labels) {
         return None;
     }
+    // A comment is a comment, whatever it says after a colon.
+    let comment = rules.line_comment.as_deref().filter(|m| !m.is_empty());
+    let block = rules.block_comment.as_ref().map(|(open, _)| open.as_str()).filter(|o| !o.is_empty());
+    if comment.is_some_and(|m| rest.starts_with(m)) || block.is_some_and(|o| rest.starts_with(o)) {
+        return None;
+    }
     if rules.keys && c == '[' {
         if let Some(end) = section(src, at, emit) {
             return Some(end);
@@ -1157,7 +1390,14 @@ fn line_start(
     {
         return Some(end);
     }
-    if rules.keys && let Some((key_end, terminator)) = key(rest) {
+    if rules.keys
+        && let Some((key_end, terminator)) = key(rest)
+        // `name = value` is a key only where the language is a settings file.
+        && (rules.statement_keys || {
+            let sep = rest[key_end..].trim_start();
+            sep.starts_with(':') && !sep.starts_with(":=")
+        })
+    {
         emit(at..at + key_end, H::PROPERTY);
         let op_start = at + key_end;
         let after_key = &src[op_start..];

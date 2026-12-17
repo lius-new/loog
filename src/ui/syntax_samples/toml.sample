@@ -1,0 +1,79 @@
+# A Cargo-style manifest exercising every TOML value type.
+title = "TOML Example"
+bare_key = 'literal string with \no escapes'
+"quoted key" = "value"
+dotted.key.path = 1
+site."google.com" = true
+
+[package]
+name = "loog"
+version = "0.1.11"
+edition = "2024"
+authors = ["Ada Lovelace <ada@example.com>", 'Grace Hopper']
+description = """
+A multi-line basic string
+with "quotes" and an escape \u00e9 and a line \
+continuation."""
+notes = '''
+A multi-line literal string
+with \no escapes.'''
+publish = false
+rust-version = "1.85"
+
+[numbers]
+integer = 99
+negative = -17
+underscored = 1_000_000
+hex = 0xDEADBEEF
+octal = 0o755
+binary = 0b11010110
+float = 3.1415
+exponent = 6.626e-34
+inf = inf
+not_a_number = -nan
+plus = +1.0
+
+[dates]
+offset = 1979-05-27T07:32:00-08:00
+local = 1979-05-27T07:32:00.999999
+day = 1979-05-27
+time = 07:32:00
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1.38", default-features = false, features = ["rt", "macros"], optional = true }
+regex = "1"
+local = { path = "../local", version = "0.2" }
+
+[dependencies.image]
+version = "0.25"
+features = [
+  "png",
+  "jpeg",   # trailing comment
+]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = "0.59"
+
+[[bin]]
+name = "Loog"
+path = "src/main.rs"
+
+[[bin]]
+name = "loog-cli"
+path = "src/cli.rs"
+required-features = ["cli"]
+
+[profile.release]
+lto = true
+opt-level = 3
+codegen-units = 1
+strip = "symbols"
+panic = 'abort'
+
+[features]
+default = ["cli"]
+cli = ["dep:tokio"]
+matrix = [[1, 2], [3, 4]]
+empty = []
+inline = {}

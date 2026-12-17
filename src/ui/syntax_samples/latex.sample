@@ -1,0 +1,87 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper,twoside]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue]{hyperref}
+\usepackage{listings}
+\usepackage{booktabs}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\renewcommand{\vec}[1]{\mathbf{#1}}
+\DeclareMathOperator{\argmin}{arg\,min}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+\title{On the Convergence of \emph{Gradient Descent}\thanks{Supported by Example Corp.}}
+\author{Ada Lovelace \and Grace Hopper}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study convergence rates for $f:\R^n\to\R$ with Lipschitz gradients,
+and show that $\norm{\nabla f(x_k)}^2 \le \frac{2L}{k}\bigl(f(x_0)-f^\*\bigr)$.
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}\label{sec:intro}
+Gradient descent~\cite{boyd2004} iterates $x_{k+1} = x_k - \alpha \nabla f(x_k)$.
+See Section~\ref{sec:proof} and Table~\ref{tab:results}. Special characters:
+50\% of cases, \$5, R\&D, \#1, a\_b, \{braces\}, and an en--dash, an em---dash.
+
+\subsection*{Unnumbered}
+Some \textbf{bold}, \textit{italic}, \texttt{monospace} and \underline{underlined} text.
+
+\section{Main result}\label{sec:proof}
+\begin{theorem}[Convergence]\label{thm:main}
+Let $f$ be $L$-smooth. Then for $\alpha = 1/L$,
+\begin{equation}\label{eq:rate}
+  f(x_k) - f^\* \le \frac{L\norm{x_0 - x^\*}^2}{2k}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+By the descent lemma, $f(x_{k+1}) \le f(x_k) - \tfrac{1}{2L}\norm{\nabla f(x_k)}^2$.
+Summing over $k$ gives
+\begin{align*}
+  \sum_{i=0}^{k-1} \norm{\nabla f(x_i)}^2 &\le 2L \bigl(f(x_0) - f(x_k)\bigr) \\
+  &\le 2L \bigl(f(x_0) - f^\*\bigr).
+\end{align*}
+\end{proof}
+
+\begin{itemize}
+  \item First point with inline math $\alpha \in (0, 1]$;
+  \item Second point\footnote{A footnote.}.
+\end{itemize}
+
+\begin{table}[ht]
+  \centering
+  \caption{Results}\label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Steps & Error \\
+    \midrule
+    GD     & 1000  & $1.2\times10^{-3}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{lstlisting}[language=Python]
+def f(x): return x ** 2  # not LaTeX
+\end{lstlisting}
+
+\begin{figure}[h]
+  \includegraphics[width=0.8\textwidth]{figures/convergence.pdf}
+\end{figure}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}

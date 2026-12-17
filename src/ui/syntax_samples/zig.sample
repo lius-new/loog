@@ -1,0 +1,123 @@
+//! An inventory in Zig: structs, errors, comptime, optionals and tests.
+const std = @import("std");
+const builtin = @import("builtin");
+const mem = std.mem;
+const Allocator = std.mem.Allocator;
+const assert = std.debug.assert;
+
+const max_items: usize = 1_000;
+const ratio: f64 = 1.5e-3;
+const mask: u32 = 0xFF | 0b1010 | 0o17;
+var counter: usize = 0;
+threadlocal var scratch: [64]u8 = undefined;
+
+/// A product that can be stocked.
+pub const Product = struct {
+    sku: []const u8,
+    name: []const u8,
+    price: f64 = 0.0,
+    quantity: u32 = 0,
+    tags: ?[]const []const u8 = null,
+
+    pub fn total(self: Product) f64 {
+        return self.price * @as(f64, @floatFromInt(self.quantity));
+    }
+};
+
+pub const Error = error{ Full, Duplicate, OutOfMemory };
+
+const Level = enum(u8) {
+    low = 1,
+    normal = 5,
+    high = 0xFF,
+
+    pub fn weight(self: Level) u8 {
+        return @intFromEnum(self);
+    }
+};
+
+const Value = union(enum) {
+    int: i64,
+    float: f64,
+    text: []const u8,
+    none,
+};
+
+pub fn Inventory(comptime T: type) type {
+    return struct {
+        const Self = @This();
+
+        items: std.StringHashMap(T),
+        allocator: Allocator,
+
+        pub fn init(allocator: Allocator) Self {
+            return .{ .items = std.StringHashMap(T).init(allocator), .allocator = allocator };
+        }
+
+        pub fn deinit(self: *Self) void {
+            self.items.deinit();
+        }
+
+        pub fn add(self: *Self, p: T) Error!void {
+            if (self.items.count() >= max_items) return error.Full;
+            const gop = try self.items.getOrPut(p.sku);
+            if (gop.found_existing) return error.Duplicate;
+            gop.value_ptr.* = p;
+        }
+
+        pub fn find(self: *const Self, sku: []const u8) ?T {
+            return self.items.get(sku);
+        }
+    };
+}
+
+fn fib(n: u32) u32 {
+    return if (n < 2) n else fib(n - 1) + fib(n - 2);
+}
+
+fn parse(text: []const u8) !i64 {
+    return std.fmt.parseInt(i64, text, 10) catch |err| switch (err) {
+        error.InvalidCharacter => return error.Invalid,
+        else => return err,
+    };
+}
+
+pub fn main() !void {
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    defer _ = gpa.deinit();
+    const allocator = gpa.allocator();
+
+    var inv = Inventory(Product).init(allocator);
+    defer inv.deinit();
+    try inv.add(.{ .sku = "A-1", .name = "Widget", .price = 2.5, .quantity = 4 });
+
+    const stdout = std.io.getStdOut().writer();
+    if (inv.find("A-1")) |p| {
+        try stdout.print("found {s}: {d:.2} ({any})\n", .{ p.name, p.total(), p.tags });
+    } else {
+        try stdout.writeAll("missing\n");
+    }
+
+    var i: usize = 0;
+    while (i < 10) : (i += 1) {
+        if (i % 2 == 0) continue;
+        counter += i;
+    }
+    for ([_]u8{ 1, 2, 3 }, 0..) |item, index| {
+        _ = item + @as(u8, @intCast(index));
+    }
+    const text = \\multi-line
+        \\string literal
+    ;
+    const ch: u8 = '\n';
+    const unicode = "tab\t quote \" hex \x41 unicode \u{1F600}";
+    _ = .{ text, ch, unicode, fib(10), mask, ratio };
+    outer: for (0..3) |a| {
+        for (0..3) |b| if (a * b == 4) break :outer;
+    }
+}
+
+test "fib" {
+    try std.testing.expectEqual(@as(u32, 55), fib(10));
+    try std.testing.expect(builtin.is_test);
+}

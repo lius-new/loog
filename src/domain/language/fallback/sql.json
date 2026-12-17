@@ -2,6 +2,7 @@
   "name": "sql", "display_name": "SQL", "badge": "SQL",
   "comments": { "line": "--", "block": ["/*", "*/"] },
   "highlight": {
+    "raw_single_quotes": true,
     "case_insensitive": true,
     "keywords": ["add","all","alter","and","any","as","asc","begin","between","by","case","check","column","commit","constraint","create","cross","database","default","delete","desc","distinct","drop","else","end","exists","foreign","from","full","group","having","if","in","index","inner","insert","intersect","into","is","join","key","left","like","limit","not","offset","on","or","order","outer","primary","references","replace","returning","right","rollback","select","set","table","then","top","transaction","truncate","union","unique","update","using","values","view","when","where","with","window","over","partition","recursive","trigger","function","procedure","returns","declare","language","grant","revoke","explain","analyze","vacuum","temporary","temp","cascade","restrict","materialized","except","fetch","next","only","rows","range","unbounded","preceding","following","current","row"],
     "constants": ["null","true","false"],

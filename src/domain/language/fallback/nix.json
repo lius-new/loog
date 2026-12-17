@@ -2,6 +2,8 @@
   "name": "nix", "display_name": "Nix", "badge": "NIX",
   "comments": { "line": "#", "block": ["/*", "*/"] },
   "highlight": {
+    "quoted_keys": true,
+    "statement_keys": true,
     "keywords": ["assert","else","if","in","inherit","let","or","rec","then","with"],
     "constants": ["true","false","null"],
     "selves": ["builtins"],

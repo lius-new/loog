@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Report generator: dataclasses, typing, async, decorators and f-strings."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache, wraps
+from pathlib import Path
+from typing import Any, Callable, Iterator, Optional, TypeVar
+
+T = TypeVar("T")
+PATTERN = re.compile(r"^(?P<key>\w+)\s*=\s*(?P<value>.*)$", re.MULTILINE)
+LIMIT: int = 1_000
+RATIO = 0.75e-2
+MASK = 0xFF_FF | 0b1010 | 0o17
+TEMPLATE = b"\x00raw bytes"
+
+
+def timed(func: Callable[..., T]) -> Callable[..., T]:
+    """Print how long ``func`` took."""
+    @wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> T:
+        import time
+        started = time.perf_counter()
+        try:
+            return func(*args, **kwargs)
+        finally:
+            print(f"{func.__name__} took {time.perf_counter() - started:.3f}s")
+    return wrapper
+
+
+@dataclass(frozen=True, order=True)
+class Row:
+    """One line of the report.
+
+    Attributes:
+        name: the customer
+        total: amount in cents
+    """
+    name: str
+    total: int = 0
+    tags: list[str] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        return f"{self.name!r:<12}|{self.total / 100:>9,.2f}|{'*' * len(self.tags)}"
+
+    @classmethod
+    def parse(cls, line: str) -> Optional["Row"]:
+        if (m := PATTERN.match(line)) is None:
+            return None
+        return cls(m["key"], int(m["value"] or 0))
+
+    def __repr__(self) -> str:
+        return "Row(%s, %d)" % (self.name, self.total)
+
+
+class Report:
+    rows: dict[str, Row]
+
+    def __init__(self, source: Path | str, *, strict: bool = False) -> None:
+        self.source = Path(source)
+        self.strict = strict
+        self.rows = {}
+
+    @timed
+    def load(self) -> "Report":
+        with self.source.open(encoding="utf-8") as fh:
+            for number, line in enumerate(fh, start=1):
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                row = Row.parse(line)
+                if row is None and self.strict:
+                    raise ValueError(f"{self.source}:{number}: bad line {line!r}")
+                elif row:
+                    self.rows[row.name] = row
+        return self
+
+    def __iter__(self) -> Iterator[Row]:
+        yield from sorted(self.rows.values(), reverse=True)
+
+    @lru_cache(maxsize=None)
+    def total(self) -> int:
+        return sum(r.total for r in self if r.total > 0 and not r.name.startswith("_"))
+
+
+async def fetch_all(urls: list[str]) -> dict[str, Any]:
+    async def one(url: str) -> tuple[str, Any]:
+        await asyncio.sleep(0.01)
+        return url, {"url": url, "ok": True, "data": None}
+
+    results = await asyncio.gather(*(one(u) for u in urls))
+    squares = {n: n ** 2 for n in range(10) if n % 2 == 0}
+    flat = [c for row in [[1, 2], [3]] for c in row]
+    lam = lambda x, y=2: x << y
+    del squares[0]
+    assert flat and lam(1) == 4, "math is broken"
+    return dict(results) | {"squares": squares}
+
+
+if __name__ == "__main__":
+    report = Report("data.cfg", strict=True).load()
+    print(json.dumps({r.name: r.total for r in report}, indent=2))
+    print(asyncio.run(fetch_all(["a", "b"])) if LIMIT else None)

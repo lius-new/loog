@@ -11,6 +11,7 @@
     "modules": ["import","package"],
     "multiline_strings": ["`"],
     "strings": ["\"", "'", "`"],
+    "capital_types": false,
     "keys": true
   },
   "variants": [{ "id": "go" }],
