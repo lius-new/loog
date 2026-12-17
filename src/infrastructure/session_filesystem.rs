@@ -49,8 +49,7 @@ pub(crate) fn session_path() -> Option<PathBuf> {
 }
 
 pub(crate) fn config_path(file_name: &str) -> Option<PathBuf> {
-    #[cfg(feature = "editor-bench")]
-    if let Some(root) = super::user_paths::editor_bench_profile() {
+    if let Some(root) = super::user_paths::isolated_profile() {
         return Some(root.join("configuration").join(file_name));
     }
     #[cfg(target_os = "windows")]

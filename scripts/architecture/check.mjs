@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Lexical gate, including cfg(test). It is intentionally not a Rust type resolver.
-export function tokens(source) {
+export function tokens(source, offsets) {
   const out=[];
   for(let i=0;i<source.length;) {
     if(/\s/.test(source[i])) {i++;continue;}
@@ -24,6 +24,7 @@ export function tokens(source) {
     const char=/^(?:b)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'/u.exec(source.slice(i));
     if(char){i+=char[0].length;continue;}
     const word=/^[a-zA-Z_][a-zA-Z_0-9]*/.exec(source.slice(i));
+    offsets?.push(i);
     if(word){out.push(word[0]);i+=word[0].length;continue;}
     if(source.startsWith('::',i)){out.push('::');i+=2;continue;}
     out.push(source[i++]);
@@ -94,7 +95,9 @@ export function allowed(file, dependency) {
   if(root==='loog_workspace_api'&&['app','domain','features','ui','infrastructure'].includes(own))return true;
   if(root==='loog_text_core'&&['app','domain','features','infrastructure'].includes(own))return true;
   if(own==='app'||file==='src/main.rs')return true;
-  if(own==='domain')return root==='domain'||(['src/domain/encoding.rs','src/domain/workspace_session.rs','src/domain/window_geometry.rs','src/domain/language/descriptor.rs','src/domain/recent.rs'].includes(file)&&['serde','serde_json'].includes(root));
+  if(own==='domain')return root==='domain'||
+    (['src/domain/encoding.rs','src/domain/workspace_session.rs','src/domain/window_geometry.rs','src/domain/language/descriptor.rs','src/domain/recent.rs'].includes(file)&&['serde','serde_json'].includes(root))||
+    (root==='serde'&&['src/domain/language/descriptor/declaration.rs','src/domain/language/descriptor/lexical.rs'].includes(file));
   if(file==='src/features/markdown.rs'||file.startsWith('src/features/markdown/'))return ['features','domain','unicode_segmentation'].includes(root)||(file==='src/features/markdown/parser.rs'&&root==='pulldown_cmark');
   if(file.startsWith('src/features/keymap/'))return ['features','domain','serde_json','input','Movement'].includes(root);
   if(file.startsWith('src/infrastructure/lsp/'))return false;
@@ -203,7 +206,8 @@ export function violations(sources, policy) {
     const deps=dependencies(source);
     for(const dep of deps)if(!allowed(file,dep)&&!approved.includes(dep))problems.push(`${file}: unregistered dependency ${dep}`);
     for(const dep of approved)if(!deps.includes(dep))problems.push(`${file}: remove unused exception ${dep}`);
-    const ts=tokens(source);
+    const descriptionOffsets=file==='src/domain/language/fallback.rs'?[]:undefined;
+    const ts=tokens(source,descriptionOffsets);
     if(file==='src/features/syntax/mod.rs' && /mod\s+test_support/.test(source)) {
       problems.push('Native syntax fixtures must be composed in the independent verification workspace');
     }
@@ -346,15 +350,19 @@ export function violations(sources, policy) {
     if(file.startsWith('src/features/explorer/')&&policy.exceptions[file])problems.push(file+': Explorer feature cannot have migration exceptions');
     if((file.startsWith('src/features/search/')||file.startsWith('src/ui/search/'))&&policy.exceptions[file])problems.push(file+': Search cannot have migration exceptions');
     if(file==='src/model/workspace.rs'&&deps.some(d=>['crate::search','crate::search_actions','crate::features'].includes(d)))problems.push('Workspace must expose generic snapshots, not Search DTOs');
-    if(layer(file)==='domain'&&(ts.some(t=>['super','AppState','AppRuntime'].includes(t))||/#\s*\[\s*path\s*=/.test(source)))problems.push(`${file}: domain must not escape through parent modules or root/runtime types`);
     if(layer(file)==='domain') {
+      // A visibility restriction limits an item to its immediate parent.
+      const parentAccess=ts.some((t,i)=>t==='super'&&!(ts[i-2]==='pub'&&ts[i-1]==='('&&ts[i+1]===')'));
+      if(parentAccess||ts.some(t=>['AppState','AppRuntime'].includes(t))||/#\s*\[\s*path\s*=/.test(source))problems.push(`${file}: domain must not escape through parent modules or root/runtime types`);
       if(policy.exceptions[file])problems.push(`${file}: domain cannot have migration exceptions`);
       if(ts.some(t=>['UiRect','Color','ApplicationHandle','FileLoader','InputState'].includes(t)))problems.push(`${file}: domain must not contain framework or runtime types`);
-      // One exception: metadata-only unit fixtures behind cfg(test) are
-      // not runtime resources. Any other include stays forbidden.
+      // The test registry and built-in JSON descriptions are declarative domain data.
       const includes=ts.filter((t,i)=>['include','include_str','include_bytes'].includes(t)&&ts[i+1]==='!').length;
       const generatedTable=file==='src/domain/language/embedded.rs'&&includes===1&&/#\[cfg\(test\)\]\s*include!\s*\(\s*"\.\.\/\.\.\/\.\.\/tests\/fixtures\/language_registry\.rs"\s*\)\s*;/.test(source);
-      if(includes>0&&!generatedTable)problems.push(`${file}: domain cannot include adapter sources`);
+      const descriptionIndex=descriptionOffsets?ts.findIndex((t,i)=>t==='include_str'&&ts[i+1]==='!'):-1;
+      const builtInDescriptions=descriptionIndex>=0&&includes===1&&
+        /^include_str\s*!\s*\(\s*concat!\s*\(\s*"fallback\/"\s*,\s*\$name\s*,\s*"\.json"\s*\)\s*\)/.test(source.slice(descriptionOffsets[descriptionIndex]));
+      if(includes>0&&!generatedTable&&!builtInDescriptions)problems.push(`${file}: domain cannot include adapter sources`);
     }
     if(layer(file)==='ui'&&ts.includes('AppState')&&!policy.root_state_adapters.includes(file))problems.push(`${file}: new root-state adapter`);
     if(/\.\s*runtime\s*\(/.test(ts.join(' '))&&!(policy.framework_runtime_access??policy.runtime_bridges??[]).includes(file))problems.push(`${file}: unregistered runtime bridge`);

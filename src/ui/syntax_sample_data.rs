@@ -9,13 +9,65 @@ macro_rules! samples {
     };
 }
 
-pub(super) const SAMPLES: &[(&str, &str)] = samples![
-    "c", "cmake", "cpp", "csharp", "css", "dart", "diff", "dockerfile", "elixir", "erlang",
-    "fish", "gitattributes", "gitcommit", "gitconfig", "gitignore", "go", "graphql", "haskell",
-    "hcl", "html", "ini", "java", "javascript", "json", "json5", "julia", "kotlin", "latex",
-    "less", "lua", "makefile", "markdown", "nginx", "nix", "objc", "ocaml", "perl", "php",
-    "powershell", "protobuf", "python", "r", "rst", "ruby", "rust", "scala", "scss", "shell",
-    "sql", "svelte", "swift", "toml", "typescript", "typst", "vue", "xml", "yaml", "zig",
+pub(crate) const SAMPLES: &[(&str, &str)] = samples![
+    "c",
+    "cmake",
+    "cpp",
+    "csharp",
+    "css",
+    "dart",
+    "diff",
+    "dockerfile",
+    "elixir",
+    "erlang",
+    "fish",
+    "gitattributes",
+    "gitcommit",
+    "gitconfig",
+    "gitignore",
+    "go",
+    "graphql",
+    "haskell",
+    "hcl",
+    "html",
+    "ini",
+    "java",
+    "javascript",
+    "json",
+    "json5",
+    "julia",
+    "kotlin",
+    "latex",
+    "less",
+    "lua",
+    "makefile",
+    "markdown",
+    "nginx",
+    "nix",
+    "objc",
+    "ocaml",
+    "perl",
+    "php",
+    "powershell",
+    "protobuf",
+    "python",
+    "r",
+    "rst",
+    "ruby",
+    "rust",
+    "scala",
+    "scss",
+    "shell",
+    "sql",
+    "svelte",
+    "swift",
+    "toml",
+    "typescript",
+    "typst",
+    "vue",
+    "xml",
+    "yaml",
+    "zig",
 ];
 
 #[cfg(test)]
@@ -33,7 +85,9 @@ mod tests {
         }
         for (name, _) in SAMPLES {
             assert!(
-                DESCRIPTIONS.iter().any(|(description, _)| description == name),
+                DESCRIPTIONS
+                    .iter()
+                    .any(|(description, _)| description == name),
                 "a sample for `{name}`, which is not a built-in description"
             );
         }
@@ -42,7 +96,10 @@ mod tests {
     #[test]
     fn the_samples_are_ascii_and_rich_enough_to_cover_a_language() {
         for (name, text) in SAMPLES {
-            assert!(text.is_ascii(), "`{name}` sample holds a non-ASCII character");
+            assert!(
+                text.is_ascii(),
+                "`{name}` sample holds a non-ASCII character"
+            );
             assert!(
                 text.lines().count() >= 20,
                 "`{name}` sample is too short to cover the language"

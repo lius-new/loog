@@ -471,11 +471,15 @@ fn language_package_operations_take_effect_in_the_open_editor() {
         doc.stamp(id)
     };
 
-    let plain = check("plaintext", None);
+    // The built-in INI description handles .properties when the pack is inactive.
+    let fallback = check("ini", None);
     host.import_into(&ui.state, &first, &directory);
     let highlighted = check("properties", Some(HighlightId::COMMENT));
-    assert_ne!(plain.language_generation, highlighted.language_generation);
-    assert_eq!(plain.version, highlighted.version);
+    assert_ne!(
+        fallback.language_generation,
+        highlighted.language_generation
+    );
+    assert_eq!(fallback.version, highlighted.version);
     host.import_into(&ui.state, &next, &directory);
     assert_eq!(check("properties", Some(HighlightId::KEYWORD)), highlighted);
     host.roll_back(&ui.state, ID);
@@ -484,13 +488,13 @@ fn language_package_operations_take_effect_in_the_open_editor() {
     host.import_into(&ui.state, &revised, &directory);
     check("properties", Some(HighlightId::KEYWORD));
     host.set_enabled(&ui.state, ID, false);
-    check("plaintext", None);
+    check("ini", None);
     host.reload_all(&ui.state);
-    check("plaintext", None);
+    check("ini", None);
     host.set_enabled(&ui.state, ID, true);
     check("properties", Some(HighlightId::KEYWORD));
     host.uninstall(&ui.state, ID);
-    check("plaintext", None);
+    check("ini", None);
 
     let bundled_id = "loog.lang.json";
     if language_packs::bundled_extensions_directory()
@@ -500,7 +504,7 @@ fn language_package_operations_take_effect_in_the_open_editor() {
         host.import_into(&ui.state, &overlay, &directory);
         check("properties", Some(HighlightId::COMMENT));
         host.uninstall(&ui.state, bundled_id);
-        check("plaintext", None);
+        check("ini", None);
         assert!(host.service().package(bundled_id).unwrap().is_bundled());
     }
 }

@@ -9,11 +9,51 @@ use std::sync::{Arc, LazyLock};
 
 /// Words that rarely appear in prose, so they are safe to colour in code.
 pub(crate) const KEYWORDS: &[&str] = &[
-    "if", "else", "elif", "for", "while", "do", "return", "break", "continue", "switch", "case",
-    "match", "fn", "func", "function", "def", "lambda", "class", "struct", "enum", "impl", "trait",
-    "interface", "let", "const", "var", "static", "pub", "public", "private", "protected",
-    "import", "export", "use", "mod", "namespace", "async", "await", "yield", "try", "catch",
-    "finally", "throw", "throws", "raise",
+    "if",
+    "else",
+    "elif",
+    "for",
+    "while",
+    "do",
+    "return",
+    "break",
+    "continue",
+    "switch",
+    "case",
+    "match",
+    "fn",
+    "func",
+    "function",
+    "def",
+    "lambda",
+    "class",
+    "struct",
+    "enum",
+    "impl",
+    "trait",
+    "interface",
+    "let",
+    "const",
+    "var",
+    "static",
+    "pub",
+    "public",
+    "private",
+    "protected",
+    "import",
+    "export",
+    "use",
+    "mod",
+    "namespace",
+    "async",
+    "await",
+    "yield",
+    "try",
+    "catch",
+    "finally",
+    "throw",
+    "throws",
+    "raise",
 ];
 pub(crate) const CONSTANTS: &[&str] = &[
     "true",
@@ -215,7 +255,10 @@ static BUILTIN: LazyLock<Vec<(Vec<String>, Arc<Rules>)>> = LazyLock::new(|| {
             let mut names = vec![d.name.clone()];
             names.extend(d.aliases.iter().cloned());
             names.extend(d.highlight.embedded_aliases.iter().flatten().cloned());
-            (names, Arc::new(Rules::new(&d.name, &d.comments, &d.highlight)))
+            (
+                names,
+                Arc::new(Rules::new(&d.name, &d.comments, &d.highlight)),
+            )
         })
         .collect()
 });
@@ -298,16 +341,26 @@ pub(super) enum Outer {
     Tag(super::markup::Tag),
     Embedded(super::markup::Embedded),
     Cdata,
-    Doctype { subset: bool },
+    Doctype {
+        subset: bool,
+    },
     /// Inside a fenced code block; `lang` is a built-in language plus one.
     Fence {
         ch: char,
         len: u8,
         lang: u16,
     },
-    RstDirective { indent: u16, lang: u16, options: bool, content: u16 },
+    RstDirective {
+        indent: u16,
+        lang: u16,
+        options: bool,
+        content: u16,
+    },
     RstComment(u16),
-    LatexCode { minted: bool, lang: u16 },
+    LatexCode {
+        minted: bool,
+        lang: u16,
+    },
     DiffPrelude,
 }
 

@@ -1,4 +1,4 @@
-use super::plain_char;
+use crate::domain::language::descriptor::plain_char;
 use serde::Deserialize;
 
 /// Rules for token boundaries and literal delimiters in the code scanner.

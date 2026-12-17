@@ -354,21 +354,36 @@ test('chrome field owners cannot silently disappear or grow',()=>{
  const p=policy();p.chrome_ownership={ChromeState:['toast']};
  for(const sources of [{},{'src/app/state/chrome.rs':'struct ChromeState {}'},{'src/app/state/chrome.rs':'struct ChromeState {toast:Toast,service:Service}'}])assert.ok(violations(sources,p).some(e=>e.includes('chrome owner')));
 });
-test('only the built-in language table may be included into the domain',()=>{
+test('parent visibility does not give domain code access to parent modules',()=>{
+  const file='src/domain/language/descriptor/lexical.rs';
+  assert.deepEqual(violations({[file]:'pub(super) fn validate() {}'},policy()),[]);
+  assert.ok(violations({[file]:'pub(super) fn validate() { super::outside(); }'},policy())
+    .some(e=>e.includes('domain must not escape')));
+});
+test('the domain may embed the language table and built-in JSON descriptions',()=>{
   const table='#[cfg(test)]\ninclude!("../../../tests/fixtures/language_registry.rs");';
   const embedded='src/domain/language/embedded.rs';
+  const fallback='src/domain/language/fallback.rs';
+  const description='include_str!(concat!("fallback/", $name, ".json"))';
   assert.deepEqual(violations({[embedded]:'use crate::domain::language::registry::Registry;\n'+table},policy()),[]);
+  assert.deepEqual(violations({[fallback]:description},policy()),[]);
   for(const [file,source] of [
     [embedded,'include!("../../model/workspace.rs");'],
     [embedded,table+'\ninclude_str!("secret.txt");'],
     [embedded,'include!(concat!(env!("OUT_DIR"), "/other.rs"));'],
+    [fallback,'include_str!(concat!("../../infrastructure/", $name, ".json"))'],
+    [fallback,'include_str!(concat!("fallback/", $name, ".rs"))'],
+    [fallback,'/* '+description+' */\ninclude_str!("adapter.rs");'],
+    [fallback,description+'\ninclude_bytes!("extra.bin");'],
+    ['src/domain/language/registry.rs',description],
     ['src/domain/language/registry.rs',table],
     ['src/domain/document.rs',table],
   ])assert.ok(violations({[file]:source},policy()).some(e=>e.includes('domain cannot include adapter sources')),`${file}: ${source}`);
 });
 test('the language description parser may use serde and no other domain file may',()=>{
   const source='use serde::Deserialize;';
-  assert.deepEqual(violations({'src/domain/language/descriptor.rs':source},policy()),[]);
+  for(const file of ['src/domain/language/descriptor.rs','src/domain/language/descriptor/declaration.rs','src/domain/language/descriptor/lexical.rs'])
+    assert.deepEqual(violations({[file]:source},policy()),[]);
   for(const file of ['src/domain/language/registry.rs','src/domain/document.rs'])assert.ok(violations({[file]:source},policy()).some(e=>e.includes('unregistered dependency serde')));
   assert.ok(violations({'src/domain/language/descriptor.rs':'use lgui::prelude::*;'},policy()).length>0);
   assert.ok(violations({'src/domain/language/descriptor.rs':'use std::fs;'},policy()).length>0);

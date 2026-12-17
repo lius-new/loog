@@ -15,12 +15,23 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const WINDOW_ID: &str = "loog";
 const PERIOD: Duration = Duration::from_nanos(16_666_667);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(8);
 const RUN_TIMEOUT: Duration = Duration::from_secs(360);
+
+pub(crate) fn create_profile() -> std::io::Result<PathBuf> {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let root =
+        std::env::temp_dir().join(format!("loog-editor-bench-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    Ok(root)
+}
 
 #[derive(Clone)]
 pub(crate) struct Bench(Arc<Run>);

@@ -13,17 +13,18 @@ mod rules;
 // The language service validates server bindings against canonical names; the
 // domain-only verification package compiles this module without that reader.
 #[allow(unused_imports)]
+pub(crate) use self::descriptor::Descriptor;
+#[allow(unused_imports)]
+pub(crate) use self::descriptor::declaration;
+#[allow(unused_imports)]
+pub(crate) use self::descriptor::is_canonical_name;
+#[allow(unused_imports)]
 pub use self::descriptor::{AtName, Comments, Family, Highlight, Sigil, SigilName};
 #[allow(unused_imports)]
 pub(crate) use self::descriptor::{
     DelimitedLiterals, Lexical, NamedRawString, RawQuoteEscape, RawQuoteHashes, RawQuotes,
     StringContinuation,
 };
-#[allow(unused_imports)]
-pub(crate) use self::descriptor::Descriptor;
-pub(crate) use self::descriptor::declaration;
-#[allow(unused_imports)]
-pub(crate) use self::descriptor::is_canonical_name;
 #[allow(unused_imports)]
 pub use self::registry::{LanguageDefinition, PLAIN_TEXT, Registry};
 // The settings and the application use these; the domain-only verification

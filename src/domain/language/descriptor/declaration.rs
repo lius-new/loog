@@ -1,5 +1,6 @@
 //! Declarative shapes used by the fallback code scanner.
 
+use crate::domain::language::descriptor::{MAX_WORD_CHARS, MAX_WORDS};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -22,10 +23,10 @@ pub(crate) struct Declaration {
 
 impl Declaration {
     pub(super) fn validate(&self) -> Result<(), String> {
-        if self.module_declarations.len() > super::MAX_WORDS
+        if self.module_declarations.len() > MAX_WORDS
             || self.module_declarations.iter().any(|word| {
                 word.is_empty()
-                    || word.chars().count() > super::MAX_WORD_CHARS
+                    || word.chars().count() > MAX_WORD_CHARS
                     || !word.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
             })
         {

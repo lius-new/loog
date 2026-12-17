@@ -5,7 +5,7 @@ use serde::Deserialize;
 pub(crate) mod declaration;
 mod lexical;
 
-pub(crate) use lexical::{
+pub(crate) use self::lexical::{
     DelimitedLiterals, Lexical, NamedRawString, RawQuoteEscape, RawQuoteHashes, RawQuotes,
     StringContinuation,
 };
@@ -264,9 +264,18 @@ impl Highlight {
             ("declares", self.declares.as_deref().unwrap_or_default()),
             ("modules", self.modules.as_deref().unwrap_or_default()),
             ("lexical end_of_code", self.lexical.end_of_code.as_slice()),
-            ("lexical option_operators", self.lexical.option_operators.as_slice()),
-            ("lexical case_variant_operators", self.lexical.case_variant_operators.as_slice()),
-            ("lexical regex_directives", self.lexical.regex_directives.as_slice()),
+            (
+                "lexical option_operators",
+                self.lexical.option_operators.as_slice(),
+            ),
+            (
+                "lexical case_variant_operators",
+                self.lexical.case_variant_operators.as_slice(),
+            ),
+            (
+                "lexical regex_directives",
+                self.lexical.regex_directives.as_slice(),
+            ),
         ] {
             if words.len() > MAX_WORDS {
                 return Err(format!(
@@ -315,9 +324,8 @@ impl Highlight {
             return Err("highlight interpolation markers are `${`, `#{`, `{` and `$`".into());
         }
         if let Some(markers) = &self.doc_comments {
-            let usable = |m: &String| {
-                !m.is_empty() && m.chars().count() <= 8 && m.chars().all(plain_char)
-            };
+            let usable =
+                |m: &String| !m.is_empty() && m.chars().count() <= 8 && m.chars().all(plain_char);
             if markers.len() > 8 || !markers.iter().all(usable) {
                 return Err("highlight doc_comments are at most 8 markers of punctuation".into());
             }
@@ -331,7 +339,9 @@ impl Highlight {
             .flatten()
         {
             if !plain_char(c) {
-                return Err("highlight sigils and line_attribute are punctuation characters".into());
+                return Err(
+                    "highlight sigils and line_attribute are punctuation characters".into(),
+                );
             }
         }
         if self.sigils.as_ref().is_some_and(|s| s.len() > 4) {
@@ -566,10 +576,7 @@ mod tests {
         parsed.validate("demo").unwrap();
         assert_eq!(parsed.highlight.family, Family::Scss);
         assert_eq!(parsed.highlight.at, Some(AtName::Attribute));
-        assert_eq!(
-            parsed.highlight.sigils.as_deref().map(<[_]>::len),
-            Some(2)
-        );
+        assert_eq!(parsed.highlight.sigils.as_deref().map(<[_]>::len), Some(2));
         for bad in [
             with(r#"{ "family": "latex-ish" }"#),
             with(r#"{ "embedded_aliases": ["with space"] }"#),

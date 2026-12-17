@@ -717,7 +717,7 @@ pub(crate) fn binding(
     let dispatcher = state.clone();
     let overlay_git = git.clone();
     let syntax_state = state.clone();
-    Binding::new(
+    let binding = Binding::new(
         move || view(&reader, &read_git, pane, rect),
         move |event| on_event(&dispatcher, &git, input_owner, pane, rect, event),
         move |placement| hunk_peek_overlay(&state, &overlay_git, pane, placement),
@@ -745,7 +745,21 @@ pub(crate) fn binding(
                 overlay_semantic(&syntax_state, document, &mut tokens);
                 tokens
             })
-    })
+    });
+    #[cfg(feature = "editor-bench")]
+    let binding = if super::editor_bench::timing::enabled() {
+        use crate::ui::editor_binding::RenderStage;
+        binding.with_render_timing(|stage, elapsed| {
+            let name = match stage {
+                RenderStage::Geometry => "view.geometry",
+                RenderStage::CodeLayout => "view.code-layout",
+            };
+            super::editor_bench::timing::record(name, elapsed);
+        })
+    } else {
+        binding
+    };
+    binding
 }
 
 /// The server's semantic tokens, when they describe exactly this text, are

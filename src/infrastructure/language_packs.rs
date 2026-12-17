@@ -1076,8 +1076,9 @@ pub(crate) fn check_extension_identity(package: &Path, path: &str) -> Result<(),
 /// Where the application keeps its bundled resource directory `name`: beside the
 /// executable, or in the bundle's `Resources` on macOS.
 pub(crate) fn bundled_directory(executable: &Path, name: &str) -> PathBuf {
-    #[cfg(feature = "editor-bench")]
-    if name == "extensions" && let Some(root) = super::user_paths::editor_bench_profile() {
+    if name == "extensions"
+        && let Some(root) = super::user_paths::isolated_profile()
+    {
         return root.join("bundled-extensions");
     }
     let parent = executable.parent().expect("executable has a directory");
@@ -1096,8 +1097,7 @@ pub(crate) fn bundled_directory(executable: &Path, name: &str) -> PathBuf {
 
 /// The directory `name` in Loog's per-user data location.
 pub(crate) fn user_resource_directory(name: &str) -> Option<PathBuf> {
-    #[cfg(feature = "editor-bench")]
-    if let Some(root) = super::user_paths::editor_bench_profile() {
+    if let Some(root) = super::user_paths::isolated_profile() {
         return Some(root.join("resources").join(name));
     }
     user_resource_directory_from(std::env::consts::OS, |key| std::env::var_os(key), name)

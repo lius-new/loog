@@ -278,12 +278,19 @@ type HighlightProvider = dyn Fn(
     + Send
     + Sync;
 
+pub(crate) enum RenderStage {
+    Geometry,
+    CodeLayout,
+}
+
 #[derive(Clone)]
 pub(crate) struct Binding {
     read: Arc<dyn Fn() -> ViewState + Send + Sync>,
     dispatch: Arc<dyn Fn(Event) + Send + Sync>,
     overlay: Arc<dyn Fn(PeekPlacement) -> Option<Element> + Send + Sync>,
     highlights: Arc<HighlightProvider>,
+    #[cfg(feature = "editor-bench")]
+    render_timing: Option<fn(RenderStage, std::time::Duration)>,
 }
 impl Binding {
     pub fn new(
@@ -296,6 +303,8 @@ impl Binding {
             dispatch: Arc::new(dispatch),
             overlay: Arc::new(overlay),
             highlights: Arc::new(|_, _| Vec::new()),
+            #[cfg(feature = "editor-bench")]
+            render_timing: None,
         }
     }
     pub fn get(&self) -> ViewState {
@@ -320,6 +329,21 @@ impl Binding {
         windows: Vec<crate::features::syntax::Window>,
     ) -> Vec<crate::features::syntax::WindowTokens> {
         (self.highlights)(document, windows)
+    }
+    #[cfg(feature = "editor-bench")]
+    pub fn with_render_timing(mut self, record: fn(RenderStage, std::time::Duration)) -> Self {
+        self.render_timing = Some(record);
+        self
+    }
+    pub fn measure<T>(&self, _stage: RenderStage, work: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "editor-bench")]
+        if let Some(record) = self.render_timing {
+            let started = std::time::Instant::now();
+            let result = work();
+            record(_stage, started.elapsed());
+            return result;
+        }
+        work()
     }
     pub fn send(&self, event: Event) {
         (self.dispatch)(event);

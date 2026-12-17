@@ -11,8 +11,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "editor-bench")]
     let benchmark = super::editor_bench::Bench::from_env()?;
     #[cfg(feature = "editor-bench")]
+    let profile = benchmark
+        .as_ref()
+        .map(|_| super::editor_bench::create_profile())
+        .transpose()?;
+    #[cfg(not(feature = "editor-bench"))]
+    let profile = None;
+    if let Some(profile) = profile {
+        crate::infrastructure::user_paths::set_isolated_profile(profile)?;
+    }
+    #[cfg(feature = "editor-bench")]
     let benchmarking = if let Some(bench) = &benchmark {
-        crate::infrastructure::user_paths::start_editor_bench_profile()?;
         launch::init([
             std::ffi::OsString::from("--new-window"),
             bench.fixture().as_os_str().to_owned(),

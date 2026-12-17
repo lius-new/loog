@@ -25,7 +25,7 @@ use crate::domain::line_change::LineChange;
 use crate::features::git::conflict::{ConflictPart, ConflictRegion, Resolution};
 use crate::features::language_service::diagnostics::{Diagnostic, Severity};
 use crate::ui::editor_binding::{
-    Binding, Event, HoverAction, PeekPlacement, ViewDocument, ViewState,
+    Binding, Event, HoverAction, PeekPlacement, RenderStage, ViewDocument, ViewState,
 };
 use crate::ui::fonts;
 use crate::ui::git::action_button;
@@ -123,11 +123,9 @@ pub(crate) fn render(
     .child(panel(rect, VisualStyle::filled(theme::c().bg)).event_policy(EventPolicy::NONE));
 
     if let Some(document) = &s.document {
-        let frame = {
-            #[cfg(feature = "editor-bench")]
-            let _benchmark = crate::app::editor_bench::timing::scope("view.geometry");
+        let frame = state.measure(RenderStage::Geometry, || {
             Frame::new(&s, document, pane, rect, &state, &editor_focus)
-        };
+        });
         root = document_layers(root, &frame);
     }
     root = input_handlers(root, &state);

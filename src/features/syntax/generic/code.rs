@@ -8,8 +8,8 @@
 use super::declarations;
 use super::rules::{Inner, RawDelimiter, Rules, State, TYPE_INTRODUCERS};
 use crate::domain::language::{
-    AtName, DelimitedLiterals, NamedRawString, RawQuoteEscape, RawQuoteHashes, RawQuotes, SigilName,
-    StringContinuation,
+    AtName, DelimitedLiterals, NamedRawString, RawQuoteEscape, RawQuoteHashes, RawQuotes,
+    SigilName, StringContinuation,
 };
 use crate::features::highlighting::HighlightId as H;
 use std::ops::Range;
@@ -121,16 +121,25 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
         java_type_args_end: 0,
     };
     if st.inner == Inner::Normal
-        && rules.lexical.end_of_code.iter().any(|marker| src.trim_end() == marker)
+        && rules
+            .lexical
+            .end_of_code
+            .iter()
+            .any(|marker| src.trim_end() == marker)
     {
         st.inner = Inner::PlainData;
         emit(0..src.len(), H::KEYWORD);
         return;
     }
     if rules.pod && matches!(st.inner, Inner::Normal | Inner::Pod) {
-        let heading = src.starts_with('=') && src[1..].starts_with(|c: char| c.is_ascii_alphabetic());
+        let heading =
+            src.starts_with('=') && src[1..].starts_with(|c: char| c.is_ascii_alphabetic());
         if st.inner == Inner::Pod || heading {
-            st.inner = if src.starts_with("=cut") { Inner::Normal } else { Inner::Pod };
+            st.inner = if src.starts_with("=cut") {
+                Inner::Normal
+            } else {
+                Inner::Pod
+            };
             if !src.is_empty() {
                 comment_runs(src, 0..src.len(), H::COMMENT_DOCUMENTATION, emit);
             }
@@ -158,7 +167,15 @@ fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
             quote,
             triple,
             interpolate,
-        } => match string_body(src, string_resume_start(src, rules, emit), quote, triple, interpolate, rules, emit) {
+        } => match string_body(
+            src,
+            string_resume_start(src, rules, emit),
+            quote,
+            triple,
+            interpolate,
+            rules,
+            emit,
+        ) {
             Some(end) => {
                 st.inner = Inner::Normal;
                 end
@@ -166,7 +183,10 @@ fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
             None => src.len(),
         },
         Inner::Long(index) => {
-            let close = rules.long.get(index as usize).map_or("", |(_, c)| c.as_str());
+            let close = rules
+                .long
+                .get(index as usize)
+                .map_or("", |(_, c)| c.as_str());
             match src.find(close).filter(|_| !close.is_empty()) {
                 Some(at) => {
                     st.inner = Inner::Normal;
@@ -198,7 +218,8 @@ fn resume(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
             let word = src[start..]
                 .find(|c: char| !is_word(c))
                 .unwrap_or(src.len() - start);
-            let full_line = !rules.lexical.whole_line_heredoc || src[start + word..].trim().is_empty();
+            let full_line =
+                !rules.lexical.whole_line_heredoc || src[start + word..].trim().is_empty();
             if full_line && word == len as usize && word_hash(&src[start..start + word]) == hash {
                 st.inner = Inner::Normal;
                 emit(start..start + word, H::CONSTANT);
@@ -241,8 +262,9 @@ fn string_resume_start(src: &str, rules: &Rules, emit: &mut Emit) -> usize {
 }
 
 fn word_hash(word: &str) -> u32 {
-    word.bytes()
-        .fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+    word.bytes().fold(0x811c_9dc5u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
 }
 
 /// The opener and closing-delimiter state of a language's raw or named string.
@@ -263,7 +285,10 @@ fn named_raw_string(rest: &str, form: NamedRawString) -> Option<(usize, Inner)> 
                 .find_map(|prefix| rest.strip_prefix(prefix))?;
             let open = body.bytes().take(17).position(|c| c == b'(')?;
             let word = &body[..open];
-            if !word.bytes().all(|b| b.is_ascii_graphic() && !matches!(b, b')' | b'\\' | b'"')) {
+            if !word
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !matches!(b, b')' | b'\\' | b'"'))
+            {
                 return None;
             }
             (body, word, ')', '"')
@@ -288,10 +313,15 @@ fn named_raw_string(rest: &str, form: NamedRawString) -> Option<(usize, Inner)> 
 }
 
 fn quoted_raw_string(rest: &str, form: &RawQuotes) -> Option<(usize, Inner)> {
-    let prefixes = form.prefixes.iter().map(|p| (p, H::STRING))
+    let prefixes = form
+        .prefixes
+        .iter()
+        .map(|p| (p, H::STRING))
         .chain(form.regex_prefixes.iter().map(|p| (p, H::STRING_REGEX)));
     for (prefix, class) in prefixes {
-        let Some(body) = rest.strip_prefix(prefix) else { continue };
+        let Some(body) = rest.strip_prefix(prefix) else {
+            continue;
+        };
         let hashes = if form.hashes == RawQuoteHashes::None {
             0
         } else {
@@ -301,13 +331,22 @@ fn quoted_raw_string(rest: &str, form: &RawQuotes) -> Option<(usize, Inner)> {
             continue;
         }
         let quoting = &body[hashes..];
-        let Some(quote) = quoting.chars().next() else { continue };
+        let Some(quote) = quoting.chars().next() else {
+            continue;
+        };
         if quote != '"' && !(form.single_quotes && quote == '\'') {
             continue;
         }
         let copies = if form.triple_quotes
-            && quoting.as_bytes().get(..3).is_some_and(|run| run.iter().all(|c| *c == quote as u8))
-        { 3 } else { 1 };
+            && quoting
+                .as_bytes()
+                .get(..3)
+                .is_some_and(|run| run.iter().all(|c| *c == quote as u8))
+        {
+            3
+        } else {
+            1
+        };
         let inner = Inner::RawString {
             delimiter: RawDelimiter::HashQuote { quote, copies },
             hash: 0,
@@ -339,28 +378,45 @@ fn raw_string_body(
                 let after = at + usize::from(copies);
                 let end = after + len;
                 let bytes = src.as_bytes();
-                let end_matches = bytes.get(at..after).is_some_and(|run| run.iter().all(|c| *c == quote as u8))
-                    && bytes.get(after..end).is_some_and(|run| run.iter().all(|c| *c == b'#'));
+                let end_matches = bytes
+                    .get(at..after)
+                    .is_some_and(|run| run.iter().all(|c| *c == quote as u8))
+                    && bytes
+                        .get(after..end)
+                        .is_some_and(|run| run.iter().all(|c| *c == b'#'));
                 if !end_matches {
                     return None;
                 }
                 let before = &bytes[..at];
-                let escaped = match rules.lexical.raw_quotes.as_ref().map(|r| r.escape).unwrap_or_default() {
-                    RawQuoteEscape::Backslash => before.iter().rev().take_while(|c| **c == b'\\').count() % 2 != 0,
-                    RawQuoteEscape::BackslashWithHashes => before.len() > len && before[before.len() - len - 1] == b'\\'
-                        && before.iter().rev().take(len).all(|c| *c == b'#'),
+                let escaped = match rules
+                    .lexical
+                    .raw_quotes
+                    .as_ref()
+                    .map(|r| r.escape)
+                    .unwrap_or_default()
+                {
+                    RawQuoteEscape::Backslash => {
+                        before.iter().rev().take_while(|c| **c == b'\\').count() % 2 != 0
+                    }
+                    RawQuoteEscape::BackslashWithHashes => {
+                        before.len() > len
+                            && before[before.len() - len - 1] == b'\\'
+                            && before.iter().rev().take(len).all(|c| *c == b'#')
+                    }
                     RawQuoteEscape::None => false,
                 };
                 (!escaped).then_some(end)
             })
         }
-        RawDelimiter::Named { lead, tail } => src[from..].match_indices(lead).find_map(|(offset, _)| {
-            let start = from + offset + lead.len_utf8();
-            let end = start + len;
-            let word = src.get(start..end)?;
-            (word_hash(word) == hash && src[end..].starts_with(tail))
-                .then_some(end + tail.len_utf8())
-        }),
+        RawDelimiter::Named { lead, tail } => {
+            src[from..].match_indices(lead).find_map(|(offset, _)| {
+                let start = from + offset + lead.len_utf8();
+                let end = start + len;
+                let word = src.get(start..end)?;
+                (word_hash(word) == hash && src[end..].starts_with(tail))
+                    .then_some(end + tail.len_utf8())
+            })
+        }
     };
     let end = close.unwrap_or(src.len());
     if close.is_some() {
@@ -373,7 +429,13 @@ fn raw_string_body(
 }
 
 /// Nix indented strings use doubled quotes both to close and to escape.
-fn nix_string_body(src: &str, from: usize, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
+fn nix_string_body(
+    src: &str,
+    from: usize,
+    rules: &Rules,
+    st: &mut State,
+    emit: &mut Emit,
+) -> usize {
     let mut segment = from;
     let mut at = from;
     while at < src.len() {
@@ -390,7 +452,8 @@ fn nix_string_body(src: &str, from: usize, rules: &Rules, st: &mut State, emit: 
                 return end;
             }
         } else if rest.starts_with("${")
-            && let Some(end) = interpolation(src, at, segment, rules, emit) {
+            && let Some(end) = interpolation(src, at, segment, rules, emit)
+        {
             segment = end;
             at = end;
         } else {
@@ -417,7 +480,10 @@ fn heredoc_open(rest: &str, rules: &Rules) -> Option<(usize, Range<usize>, Inner
         indented = true;
         at += 1;
     }
-    let quote = rest[at..].chars().next().filter(|q| matches!(q, '\'' | '"'));
+    let quote = rest[at..]
+        .chars()
+        .next()
+        .filter(|q| matches!(q, '\'' | '"'));
     let sure = quote.is_some() || indented;
     if quote.is_some() {
         at += 1;
@@ -427,7 +493,10 @@ fn heredoc_open(rest: &str, rules: &Rules) -> Option<(usize, Range<usize>, Inner
     if len == 0 || len > 40 || word.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    if !sure && !rules.lexical.whole_line_heredoc && !word.starts_with(|c: char| c.is_ascii_uppercase() || c == '_') {
+    if !sure
+        && !rules.lexical.whole_line_heredoc
+        && !word.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+    {
         return None;
     }
     let mut end = at + len;
@@ -500,7 +569,11 @@ fn block_comment(
     st: &mut State,
     emit: &mut Emit,
 ) -> usize {
-    let class = if doc { H::COMMENT_DOCUMENTATION } else { H::COMMENT };
+    let class = if doc {
+        H::COMMENT_DOCUMENTATION
+    } else {
+        H::COMMENT
+    };
     let Some((open, close)) = &rules.block_comment else {
         st.inner = Inner::Normal;
         return start;
@@ -510,7 +583,11 @@ fn block_comment(
     loop {
         let rest = &src[pos..];
         let closing = rest.find(close.as_str());
-        let opening = if rules.nested { rest.find(open.as_str()) } else { None };
+        let opening = if rules.nested {
+            rest.find(open.as_str())
+        } else {
+            None
+        };
         match (opening, closing) {
             (Some(o), c) if c.is_none_or(|c| o < c) => {
                 depth = depth.saturating_add(1);
@@ -585,7 +662,8 @@ fn number_end(rest: &str, rules: &Rules) -> usize {
         if b.get(base) == Some(&(separator as u8))
             && let Ok(radix @ 2..=36) = rest[..base].parse::<u32>()
         {
-            let digits = b[base + 1..].iter()
+            let digits = b[base + 1..]
+                .iter()
                 .take_while(|digit| char::from(**digit).is_digit(radix) || **digit == b'_')
                 .count();
             if digits != 0 {
@@ -593,19 +671,25 @@ fn number_end(rest: &str, rules: &Rules) -> usize {
             }
         }
     }
-    let prefixed = b.len() > 1
-        && b[0] == b'0'
-        && matches!(b[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O');
+    let prefixed =
+        b.len() > 1 && b[0] == b'0' && matches!(b[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O');
     let mut i = 0;
     while i < b.len() {
         let ch = b[i];
         let more = ch.is_ascii_alphanumeric()
             || ch == b'_'
             || (ch == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit))
-            || (ch == b'.' && syntax.trailing_decimal && !b[..i].contains(&b'.')
-                && b.get(i + 1).is_none_or(|next| matches!(next, b',' | b'}' | b']' | b'e' | b'E') || next.is_ascii_whitespace()))
-            || (syntax.digit_separator.is_some_and(|separator| ch == separator as u8)
-                && i > 0 && b[i - 1].is_ascii_hexdigit()
+            || (ch == b'.'
+                && syntax.trailing_decimal
+                && !b[..i].contains(&b'.')
+                && b.get(i + 1).is_none_or(|next| {
+                    matches!(next, b',' | b'}' | b']' | b'e' | b'E') || next.is_ascii_whitespace()
+                }))
+            || (syntax
+                .digit_separator
+                .is_some_and(|separator| ch == separator as u8)
+                && i > 0
+                && b[i - 1].is_ascii_hexdigit()
                 && b.get(i + 1).is_some_and(u8::is_ascii_hexdigit))
             || ((ch == b'+' || ch == b'-')
                 && !prefixed
@@ -709,20 +793,20 @@ fn escape_len(rest: &str) -> usize {
         Some(b'u') if b.get(2) == Some(&b'{') => rest.find('}').map_or(2, |e| e + 1),
         Some(b'u') => hex(4, 2),
         Some(b'U') => hex(8, 2),
-        Some(b'0'..=b'7') => 1 + b[1..].iter().take(3).take_while(|c| (b'0'..=b'7').contains(c)).count(),
+        Some(b'0'..=b'7') => {
+            1 + b[1..]
+                .iter()
+                .take(3)
+                .take_while(|c| (b'0'..=b'7').contains(c))
+                .count()
+        }
         Some(_) => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
     }
 }
 
 /// An expression inside a string at `i`; draws the string up to it and the
 /// expression, and returns where the string goes on.
-fn interpolation(
-    src: &str,
-    i: usize,
-    seg: usize,
-    rules: &Rules,
-    emit: &mut Emit,
-) -> Option<usize> {
+fn interpolation(src: &str, i: usize, seg: usize, rules: &Rules, emit: &mut Emit) -> Option<usize> {
     let rest = &src[i..];
     for marker in &rules.interpolation {
         match marker.as_str() {
@@ -731,9 +815,7 @@ fn interpolation(
                 if name.starts_with('{') || name.starts_with('(') {
                     continue;
                 }
-                let len = name
-                    .find(|c: char| !is_word(c))
-                    .unwrap_or(name.len());
+                let len = name.find(|c: char| !is_word(c)).unwrap_or(name.len());
                 if len == 0 || name.starts_with(|c: char| c.is_ascii_digit()) {
                     continue;
                 }
@@ -857,7 +939,15 @@ fn sigil_literal(rest: &str, prefix: &str, rules: &Rules) -> Option<(usize, H)> 
             if len == 0 {
                 return None;
             }
-            (len + 1, if matches!(&name[..len], "r" | "R") { H::STRING_REGEX } else { H::STRING }, false)
+            (
+                len + 1,
+                if matches!(&name[..len], "r" | "R") {
+                    H::STRING_REGEX
+                } else {
+                    H::STRING
+                },
+                false,
+            )
         }
         DelimitedLiterals::MatchOperators => {
             let before = prefix.trim_end();
@@ -878,10 +968,17 @@ fn sigil_literal(rest: &str, prefix: &str, rules: &Rules) -> Option<(usize, H)> 
     let mut end = prefix_len + delimited_end(body, class == H::STRING_REGEX)?;
     if substitute {
         let open = body.chars().next()?;
-        let start = if matches!(open, '(' | '[' | '{' | '<') { end } else { end - open.len_utf8() };
+        let start = if matches!(open, '(' | '[' | '{' | '<') {
+            end
+        } else {
+            end - open.len_utf8()
+        };
         end = start + delimited_end(&rest[start..], false)?;
     }
-    let flags = rest[end..].bytes().take_while(u8::is_ascii_alphabetic).count();
+    let flags = rest[end..]
+        .bytes()
+        .take_while(u8::is_ascii_alphabetic)
+        .count();
     Some((end + flags, class))
 }
 
@@ -891,8 +988,13 @@ fn directive_regex_end(src: &str, at: usize, rules: &Rules) -> Option<usize> {
     }
     let mut lead = src[..at].split_whitespace();
     let directive = lead.next()?;
-    if !rules.lexical.regex_directives.iter().any(|name| name == directive)
-        || !matches!(lead.next()?, "~" | "~*") || lead.next().is_some()
+    if !rules
+        .lexical
+        .regex_directives
+        .iter()
+        .any(|name| name == directive)
+        || !matches!(lead.next()?, "~" | "~*")
+        || lead.next().is_some()
     {
         return None;
     }
@@ -901,7 +1003,9 @@ fn directive_regex_end(src: &str, at: usize, rules: &Rules) -> Option<usize> {
     if matches!(first, '\'' | '"') {
         return string_extent(rest, first, rules);
     }
-    let len = rest.find(|c: char| c.is_whitespace() || c == ';').unwrap_or(rest.len());
+    let len = rest
+        .find(|c: char| c.is_whitespace() || c == ';')
+        .unwrap_or(rest.len());
     (len != 0 && first != '{').then_some(len)
 }
 
@@ -934,9 +1038,12 @@ fn step(
     }
     let was_first = cx.first;
     cx.first = false;
-    let alt_comment = rules.lexical.spaced_line_comments.contains(&c)
-        && previous.is_none_or(char::is_whitespace);
-    if was_first && !alt_comment && let Some(end) = line_start(src, at, rules, st, cx, emit) {
+    let alt_comment =
+        rules.lexical.spaced_line_comments.contains(&c) && previous.is_none_or(char::is_whitespace);
+    if was_first
+        && !alt_comment
+        && let Some(end) = line_start(src, at, rules, st, cx, emit)
+    {
         return end;
     }
     let was_stmt = cx.stmt;
@@ -947,13 +1054,19 @@ fn step(
     cx.params_next = false;
 
     if let Some((head, inner)) = raw_string_open(rest, rules) {
-        let Inner::RawString { class, .. } = inner else { unreachable!() };
+        let Inner::RawString { class, .. } = inner else {
+            unreachable!()
+        };
         st.inner = inner;
         emit(at..at + head, class);
-        let mut shifted = |r: Range<usize>, class: H| emit(r.start + at + head..r.end + at + head, class);
+        let mut shifted =
+            |r: Range<usize>, class: H| emit(r.start + at + head..r.end + at + head, class);
         let end = at + head + resume(&rest[head..], rules, st, &mut shifted);
         let end = if class == H::STRING_REGEX && st.inner == Inner::Normal {
-            let flags = src[end..].bytes().take_while(u8::is_ascii_alphabetic).count();
+            let flags = src[end..]
+                .bytes()
+                .take_while(u8::is_ascii_alphabetic)
+                .count();
             emit(end..end + flags, H::STRING_REGEX);
             end + flags
         } else {
@@ -972,11 +1085,18 @@ fn step(
         cx.operand = true;
         return at + end;
     }
-    if rules.lexical.line_string.as_deref().is_some_and(|prefix| rest.starts_with(prefix)) {
+    if rules
+        .lexical
+        .line_string
+        .as_deref()
+        .is_some_and(|prefix| rest.starts_with(prefix))
+    {
         emit(at..src.len(), H::STRING);
         return src.len();
     }
-    if rules.lexical.numbered_parameters && let Some(index) = rest.strip_prefix('$') {
+    if rules.lexical.numbered_parameters
+        && let Some(index) = rest.strip_prefix('$')
+    {
         let len = index.bytes().take_while(u8::is_ascii_digit).count();
         if len != 0 && !index[len..].starts_with(is_word) {
             emit(at..at + 1 + len, H::VARIABLE_PARAMETER);
@@ -1007,7 +1127,10 @@ fn step(
             .docs
             .iter()
             .any(|d| d.starts_with(open.as_str()) && rest.starts_with(d.as_str()))
-            && !rest.starts_with(&format!("{open}{}", &rules.block_comment.as_ref().map_or("", |(_, c)| c)));
+            && !rest.starts_with(&format!(
+                "{open}{}",
+                &rules.block_comment.as_ref().map_or("", |(_, c)| c)
+            ));
         st.inner = Inner::Comment { depth: 1, doc };
         cx.stmt = was_stmt;
         return block_comment(src, at, at + open.len(), 1, doc, rules, st, emit);
@@ -1025,10 +1148,17 @@ fn step(
             .docs
             .iter()
             .any(|d| d.starts_with(marker) && rest.starts_with(d.as_str()))
-            || rest[marker.len()..].trim_start().chars().next()
+            || rest[marker.len()..]
+                .trim_start()
+                .chars()
+                .next()
                 .is_some_and(|ch| rules.lexical.doc_line_markers.contains(&ch)))
             && !rest.starts_with(&marker.repeat(4));
-        let class = if doc { H::COMMENT_DOCUMENTATION } else { H::COMMENT };
+        let class = if doc {
+            H::COMMENT_DOCUMENTATION
+        } else {
+            H::COMMENT
+        };
         comment_runs(src, at..src.len(), class, emit);
         return src.len();
     }
@@ -1099,8 +1229,15 @@ fn step(
         if (rules.lifetimes || rules.lexical.quoted_type_variables) && c == '\'' && !apostrophe {
             let name = &rest[1..];
             let len = name.find(|ch: char| !is_word(ch)).unwrap_or(name.len());
-            if len > 0 && !name[len..].starts_with('\'') && !name.starts_with(|ch: char| ch.is_ascii_digit()) {
-                let class = if rules.lexical.quoted_type_variables { H::TYPE } else { H::ATTRIBUTE };
+            if len > 0
+                && !name[len..].starts_with('\'')
+                && !name.starts_with(|ch: char| ch.is_ascii_digit())
+            {
+                let class = if rules.lexical.quoted_type_variables {
+                    H::TYPE
+                } else {
+                    H::ATTRIBUTE
+                };
                 emit(at..at + 1 + len, class);
                 cx.operand = true;
                 return at + 1 + len;
@@ -1135,7 +1272,11 @@ fn step(
         if st.params > 0 && rules.declaration.parameter_sigils {
             class = H::VARIABLE_PARAMETER;
         }
-        let mark = if matches!(c, ':' | '&' | '*' | '?') { class } else { H::OPERATOR };
+        let mark = if matches!(c, ':' | '&' | '*' | '?') {
+            class
+        } else {
+            H::OPERATOR
+        };
         emit(at..at + len.0, mark);
         emit(at + len.0..at + len.1, class);
         if len.2 > len.1 {
@@ -1254,9 +1395,16 @@ fn step(
         return at + spread.len();
     }
     if rules.lexical.bare_path_arguments && !was_first {
-        let part = rest.split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '{' | '}' | '"' | '\'')).next().unwrap_or("");
-        if part.starts_with('/') || (c.is_alphabetic() && part.contains('.')
-            && part.chars().all(|ch| is_word(ch) || matches!(ch, '.' | '-' | '/')))
+        let part = rest
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '{' | '}' | '"' | '\''))
+            .next()
+            .unwrap_or("");
+        if part.starts_with('/')
+            || (c.is_alphabetic()
+                && part.contains('.')
+                && part
+                    .chars()
+                    .all(|ch| is_word(ch) || matches!(ch, '.' | '-' | '/')))
         {
             cx.prev = Prev::None;
             cx.operand = true;
@@ -1289,7 +1437,8 @@ fn step(
         if declared_type {
             st.code.remember(word, H::TYPE);
         }
-        let (role, signature) = declarations::word(src, at, stop, rules, &mut st.code, st.params > 0);
+        let (role, signature) =
+            declarations::word(src, at, stop, rules, &mut st.code, st.params > 0);
         let (class, operand) =
             word_class(word, after, was_stmt, was_sep, declared_type, rules, st, cx);
         if let Some(class) = role.or(class) {
@@ -1334,13 +1483,15 @@ fn string(
     emit: &mut Emit,
 ) -> usize {
     let rest = &src[at..];
-    let triple = rules.triple
-        && rest.starts_with(&quote.to_string().repeat(3))
-        && quote != '`';
+    let triple = rules.triple && rest.starts_with(&quote.to_string().repeat(3)) && quote != '`';
     let delimiter = if triple { 3 } else { 1 };
     let multi = triple || rules.multi.contains(&quote);
     // A key: `"name":` is a property, not a string.
-    if rules.keys && rules.quoted_keys && !triple && let Some(end) = string_extent(rest, quote, rules) {
+    if rules.keys
+        && rules.quoted_keys
+        && !triple
+        && let Some(end) = string_extent(rest, quote, rules)
+    {
         let after = rest[end..].trim_start();
         if (after.starts_with(':') && !after.starts_with("::"))
             || (rules.statement_keys && after.starts_with('=') && !after.starts_with("=="))
@@ -1384,7 +1535,9 @@ fn string(
 
 fn continues_string(rest: &str, rules: &Rules) -> bool {
     let trailing = match rules.lexical.string_continuation {
-        Some(StringContinuation::BackslashOrWhitespaceEscape) => rest.trim_end().strip_suffix('z').unwrap_or(rest),
+        Some(StringContinuation::BackslashOrWhitespaceEscape) => {
+            rest.trim_end().strip_suffix('z').unwrap_or(rest)
+        }
         Some(StringContinuation::Backslash | StringContinuation::Gap) => rest,
         None => return false,
     };
@@ -1397,7 +1550,7 @@ fn sigil_name(
     rest: &str,
     sigil: crate::domain::language::Sigil,
     _rules: &Rules,
-) -> Option<(( usize, usize, usize), H)> {
+) -> Option<((usize, usize, usize), H)> {
     let lead = sigil.char.len_utf8();
     let name = &rest[lead..];
     let class = sigil_class(sigil.name);
@@ -1428,7 +1581,9 @@ fn sigil_name(
         let rest_name = &name[1..];
         // `$#` before a name is a count: `$#array`.
         if name.starts_with('#') && rest_name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-            let len = rest_name.find(|c: char| !is_word(c)).unwrap_or(rest_name.len());
+            let len = rest_name
+                .find(|c: char| !is_word(c))
+                .unwrap_or(rest_name.len());
             return Some(((lead + 1, lead + 1 + len, lead + 1 + len), class));
         }
         return Some(((lead, lead + 1, lead + 1), H::VARIABLE_BUILTIN));
@@ -1443,11 +1598,19 @@ fn sigil_name(
         }
         return None;
     }
-    if sigil.char == '$' && name[len..].starts_with(':') && name[len + 1..].starts_with(is_word) && len <= 7 {
-        len += 1 + name[len + 1..].find(|c: char| !is_word(c)).unwrap_or(name.len() - len - 1);
+    if sigil.char == '$'
+        && name[len..].starts_with(':')
+        && name[len + 1..].starts_with(is_word)
+        && len <= 7
+    {
+        len += 1 + name[len + 1..]
+            .find(|c: char| !is_word(c))
+            .unwrap_or(name.len() - len - 1);
     }
     if name.starts_with(|c: char| c.is_ascii_digit()) {
-        len = name.find(|c: char| !c.is_ascii_digit()).unwrap_or(name.len());
+        len = name
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(name.len());
         return Some(((lead, lead + len, lead + len), H::VARIABLE_BUILTIN));
     }
     Some(((lead, lead + len, lead + len), class))
@@ -1500,7 +1663,9 @@ fn word_class(
         if sep && rules.keys && after.starts_with(':') && !after.starts_with("::") {
             return (Some(H::PROPERTY), false);
         }
-        let class = rules.has(&rules.constants, word).then_some(H::CONSTANT_BUILTIN);
+        let class = rules
+            .has(&rules.constants, word)
+            .then_some(H::CONSTANT_BUILTIN);
         return (class, true);
     }
 
@@ -1512,7 +1677,10 @@ fn word_class(
     if constant && declared_type {
         return (Some(H::TYPE), true);
     }
-    if rules.declaration.scoped_builtin_types && prev == Prev::Scope && rules.has(&rules.types, word) {
+    if rules.declaration.scoped_builtin_types
+        && prev == Prev::Scope
+        && rules.has(&rules.types, word)
+    {
         return (Some(H::TYPE_BUILTIN), true);
     }
 
@@ -1563,10 +1731,7 @@ fn word_class(
     if rules.has(&rules.selves, word) {
         return (Some(H::VARIABLE_BUILTIN), true);
     }
-    if rules.macros
-        && after.starts_with('!')
-        && after[1..].starts_with(['(', '[', '{'])
-    {
+    if rules.macros && after.starts_with('!') && after[1..].starts_with(['(', '[', '{']) {
         return (Some(H::FUNCTION_MACRO), false);
     }
     match prev {
@@ -1591,7 +1756,10 @@ fn word_class(
             if more || after.starts_with(',') {
                 cx.prev = Prev::Module;
             }
-            return (Some(if capital && !more { H::TYPE } else { H::MODULE }), true);
+            return (
+                Some(if capital && !more { H::TYPE } else { H::MODULE }),
+                true,
+            );
         }
         _ => {}
     }
@@ -1623,7 +1791,10 @@ fn word_class(
     if rules.directives && stmt {
         // `NAME=value` assigns; anything else at the start is a command.
         let assigned = after.starts_with('=') && !after.starts_with("==");
-        return (Some(if assigned { H::VARIABLE } else { H::FUNCTION }), false);
+        return (
+            Some(if assigned { H::VARIABLE } else { H::FUNCTION }),
+            false,
+        );
     }
     if call {
         return (
@@ -1739,7 +1910,11 @@ fn punctuation(
     let is_op = |ch: char| "+-*/%=<>!&|^~?".contains(ch);
     if rest.starts_with("::") {
         emit(at..at + 2, H::OPERATOR);
-        cx.prev = if keep == Prev::Module { Prev::Module } else { Prev::Scope };
+        cx.prev = if keep == Prev::Module {
+            Prev::Module
+        } else {
+            Prev::Scope
+        };
         return at + 2;
     }
     if is_op(c) {
@@ -1878,7 +2053,9 @@ fn line_start(
         && c == marker
         && rest[1..].starts_with(|ch: char| ch.is_alphabetic())
     {
-        let len = rest[1..].find(|ch: char| !is_word(ch)).unwrap_or(rest.len() - 1);
+        let len = rest[1..]
+            .find(|ch: char| !is_word(ch))
+            .unwrap_or(rest.len() - 1);
         emit(at..at + 1 + len, H::ATTRIBUTE);
         return Some(at + 1 + len);
     }
@@ -1894,7 +2071,11 @@ fn line_start(
     }
     // A comment is a comment, whatever it says after a colon.
     let comment = rules.line_comment.as_deref().filter(|m| !m.is_empty());
-    let block = rules.block_comment.as_ref().map(|(open, _)| open.as_str()).filter(|o| !o.is_empty());
+    let block = rules
+        .block_comment
+        .as_ref()
+        .map(|(open, _)| open.as_str())
+        .filter(|o| !o.is_empty());
     if comment.is_some_and(|m| rest.starts_with(m)) || block.is_some_and(|o| rest.starts_with(o)) {
         return None;
     }
@@ -1953,11 +2134,21 @@ fn line_start(
 
 fn option_is_operator(option: &str, rules: &Rules) -> bool {
     let compare = |word: &str| {
-        rules.lexical.case_variant_operators.iter().any(|op| word.eq_ignore_ascii_case(op))
+        rules
+            .lexical
+            .case_variant_operators
+            .iter()
+            .any(|op| word.eq_ignore_ascii_case(op))
     };
-    rules.lexical.option_operators.iter().any(|op| option.eq_ignore_ascii_case(op))
+    rules
+        .lexical
+        .option_operators
+        .iter()
+        .any(|op| option.eq_ignore_ascii_case(op))
         || compare(option)
-        || option.strip_prefix(['c', 'C', 'i', 'I']).is_some_and(compare)
+        || option
+            .strip_prefix(['c', 'C', 'i', 'I'])
+            .is_some_and(compare)
 }
 
 /// `name` before `:` or `=`: the length of the key and of its separator.
@@ -1983,7 +2174,10 @@ fn key(rest: &str) -> Option<(usize, usize)> {
                     return None;
                 }
                 // With `=` a key is one word: `go build -x=1` is a command.
-                if rest[..i].trim_end_matches([' ', '\t', '?', '+', '!']).contains([' ', '\t']) {
+                if rest[..i]
+                    .trim_end_matches([' ', '\t', '?', '+', '!'])
+                    .contains([' ', '\t'])
+                {
                     return None;
                 }
                 end = Some((i, 1));

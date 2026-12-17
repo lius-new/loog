@@ -136,11 +136,9 @@ pub(super) fn document_layers(mut root: Element, f: &Frame) -> Element {
     let fold_controls = gutter_controls(f, &decorations);
     root = track_gutter_hover(root, f);
     let ready = ready_tokens(f);
-    let code = {
-        #[cfg(feature = "editor-bench")]
-        let _benchmark = crate::app::editor_bench::timing::scope("view.code-layout");
-        code_layer(f, &ready)
-    };
+    let code = f
+        .state
+        .measure(RenderStage::CodeLayout, || code_layer(f, &ready));
     content = content.child(code.element);
     // Only the editor that owns keyboard focus shows a caret.
     if f.editor_focused && f.visible_lines.contains(&f.cursor_line) {

@@ -70,9 +70,7 @@ fn text(src: &str, at: usize, rules: &Rules, st: &mut State, emit: &mut Emit) ->
     let next = rest
         .char_indices()
         .find(|(i, c)| {
-            *c == '<'
-                || *c == '&'
-                || template.is_some_and(|t| rest[*i..].starts_with(t))
+            *c == '<' || *c == '&' || template.is_some_and(|t| rest[*i..].starts_with(t))
         })
         .map_or(rest.len(), |(i, _)| i);
     if next > 0 {
@@ -109,7 +107,11 @@ fn text(src: &str, at: usize, rules: &Rules, st: &mut State, emit: &mut Emit) ->
         return open_tag(src, at, rules, st, emit);
     }
     // A template expression.
-    let (open, close) = if rest.starts_with("{{") { (2, "}}") } else { (1, "}") };
+    let (open, close) = if rest.starts_with("{{") {
+        (2, "}}")
+    } else {
+        (1, "}")
+    };
     let Some(end) = expression_end(&rest[open..], close) else {
         return at + open;
     };
@@ -118,9 +120,14 @@ fn text(src: &str, at: usize, rules: &Rules, st: &mut State, emit: &mut Emit) ->
     let mut inner_at = at + open;
     let mut inner = body;
     if open == 1
-        && let Some(marker) = body.chars().next().filter(|c| matches!(c, '#' | '/' | ':' | '@'))
+        && let Some(marker) = body
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '#' | '/' | ':' | '@'))
     {
-        let len = body[1..].find(|c: char| !c.is_alphanumeric()).unwrap_or(body.len() - 1);
+        let len = body[1..]
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(body.len() - 1);
         emit(at + 1..at + 2 + len, H::KEYWORD);
         let _ = marker;
         inner_at += 1 + len;
@@ -204,7 +211,11 @@ fn cdata(src: &str, at: usize, st: &mut State, emit: &mut Emit) -> usize {
 fn doctype(src: &str, at: usize, subset: bool, st: &mut State, emit: &mut Emit) -> usize {
     let rest = &src[at..];
     if matches!(st.inner, Inner::Comment { .. }) || rest.starts_with("<!--") {
-        let skip = if matches!(st.inner, Inner::Comment { .. }) { 0 } else { 4 };
+        let skip = if matches!(st.inner, Inner::Comment { .. }) {
+            0
+        } else {
+            4
+        };
         if let Some(end) = rest[skip..].find("-->") {
             let end = at + skip + end + 3;
             emit(at..end, H::COMMENT);
@@ -212,7 +223,10 @@ fn doctype(src: &str, at: usize, subset: bool, st: &mut State, emit: &mut Emit) 
             return end;
         }
         emit(at..src.len(), H::COMMENT);
-        st.inner = Inner::Comment { depth: 1, doc: false };
+        st.inner = Inner::Comment {
+            depth: 1,
+            doc: false,
+        };
         return src.len();
     }
     if let Inner::Str { quote, .. } = st.inner {
@@ -271,13 +285,23 @@ fn open_tag(src: &str, at: usize, rules: &Rules, st: &mut State, emit: &mut Emit
         let embedded = if rules.family == Family::Xml || lead != 1 {
             None
         } else if word.eq_ignore_ascii_case("script") {
-            Some(Embedded { tag: "script", language: Some("javascript") })
+            Some(Embedded {
+                tag: "script",
+                language: Some("javascript"),
+            })
         } else if word.eq_ignore_ascii_case("style") {
-            Some(Embedded { tag: "style", language: Some("css") })
+            Some(Embedded {
+                tag: "style",
+                language: Some("css"),
+            })
         } else {
             None
         };
-        st.outer = Outer::Tag(Tag { embedded, value: None, has_lang: false });
+        st.outer = Outer::Tag(Tag {
+            embedded,
+            value: None,
+            has_lang: false,
+        });
     }
     at + lead + len
 }
@@ -298,13 +322,19 @@ fn quoted_value<'a>(
         (end + 1, Some(&src[start..end]))
     } else {
         attribute_text(&src[at..], at, emit);
-        st.inner = Inner::Str { quote, triple: false, interpolate: false };
+        st.inner = Inner::Str {
+            quote,
+            triple: false,
+            interpolate: false,
+        };
         (src.len(), None)
     }
 }
 
 fn select_language(open: &mut Tag, attribute: Attribute, value: &str) {
-    let Some(block) = open.embedded.as_mut() else { return };
+    let Some(block) = open.embedded.as_mut() else {
+        return;
+    };
     let value = value.trim().to_ascii_lowercase();
     if attribute == Attribute::Lang {
         block.language = match (block.tag, value.as_str()) {
@@ -319,10 +349,19 @@ fn select_language(open: &mut Tag, attribute: Attribute, value: &str) {
     } else if attribute == Attribute::Mime && !open.has_lang {
         let mime = value.split(';').next().unwrap_or("").trim();
         block.language = match (block.tag, mime) {
-            ("script", "" | "module" | "text/javascript" | "application/javascript"
-                | "text/ecmascript" | "application/ecmascript") => Some("javascript"),
+            (
+                "script",
+                ""
+                | "module"
+                | "text/javascript"
+                | "application/javascript"
+                | "text/ecmascript"
+                | "application/ecmascript",
+            ) => Some("javascript"),
             ("script", "application/json" | "importmap" | "speculationrules") => Some("json"),
-            ("script", json) if json.starts_with("application/") && json.ends_with("+json") => Some("json"),
+            ("script", json) if json.starts_with("application/") && json.ends_with("+json") => {
+                Some("json")
+            }
             ("style", "" | "text/css") => Some("css"),
             _ => None,
         };
@@ -330,7 +369,14 @@ fn select_language(open: &mut Tag, attribute: Attribute, value: &str) {
 }
 
 /// Attributes up to the tag's `>`.
-fn tag(src: &str, at: usize, mut open: Tag, rules: &Rules, st: &mut State, emit: &mut Emit) -> usize {
+fn tag(
+    src: &str,
+    at: usize,
+    mut open: Tag,
+    rules: &Rules,
+    st: &mut State,
+    emit: &mut Emit,
+) -> usize {
     // An attribute value that began on an earlier line.
     if let Inner::Str { quote, .. } = st.inner {
         let (end, value) = quoted_value(src, at, 0, quote, st, emit);
@@ -381,7 +427,13 @@ fn tag(src: &str, at: usize, mut open: Tag, rules: &Rules, st: &mut State, emit:
             {
                 let close = at + end + 1;
                 emit(at..at + 1, H::STRING);
-                code::run(&src[at + 1..close], at + 1, &js, &mut State::default(), emit);
+                code::run(
+                    &src[at + 1..close],
+                    at + 1,
+                    &js,
+                    &mut State::default(),
+                    emit,
+                );
                 emit(close..close + 1, H::STRING);
                 st.outer = Outer::Tag(open);
                 return close + 1;
@@ -395,7 +447,9 @@ fn tag(src: &str, at: usize, mut open: Tag, rules: &Rules, st: &mut State, emit:
             st.outer = Outer::Tag(open);
             return end;
         }
-        let len = rest.find(|ch: char| ch.is_whitespace() || ch == '>').unwrap_or(rest.len());
+        let len = rest
+            .find(|ch: char| ch.is_whitespace() || ch == '>')
+            .unwrap_or(rest.len());
         select_language(&mut open, attribute, &rest[..len]);
         attribute_text(&rest[..len], at, emit);
         st.outer = Outer::Tag(open);
@@ -415,7 +469,14 @@ fn tag(src: &str, at: usize, mut open: Tag, rules: &Rules, st: &mut State, emit:
     let name = &rest[..len];
     let after = rest[len..].trim_start();
     if !after.starts_with('=') {
-        emit(at..at + len, if name.starts_with('/') { H::PUNCTUATION } else { H::ATTRIBUTE });
+        emit(
+            at..at + len,
+            if name.starts_with('/') {
+                H::PUNCTUATION
+            } else {
+                H::ATTRIBUTE
+            },
+        );
         return at + len;
     }
     // A name with a value; directive values are code.
@@ -424,7 +485,9 @@ fn tag(src: &str, at: usize, mut open: Tag, rules: &Rules, st: &mut State, emit:
         && (name.starts_with(['@', ':', '#']) || name.starts_with("v-") || name.contains(':'));
     open.value = Some(if directive {
         Attribute::Expression
-    } else if matches!(rules.family, Family::Vue | Family::Svelte) && name.eq_ignore_ascii_case("lang") {
+    } else if matches!(rules.family, Family::Vue | Family::Svelte)
+        && name.eq_ignore_ascii_case("lang")
+    {
         Attribute::Lang
     } else if name.eq_ignore_ascii_case("type") {
         Attribute::Mime
@@ -444,12 +507,18 @@ fn embedded(src: &str, at: usize, block: Embedded, st: &mut State, emit: &mut Em
         .match_indices("</")
         .find(|(offset, _)| {
             let name = &rest[offset + 2..];
-            name.get(..block.tag.len()).is_some_and(|part| part.eq_ignore_ascii_case(block.tag))
-                && name[block.tag.len()..].chars().next().is_none_or(|c| c.is_whitespace() || matches!(c, '>' | '/'))
+            name.get(..block.tag.len())
+                .is_some_and(|part| part.eq_ignore_ascii_case(block.tag))
+                && name[block.tag.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| c.is_whitespace() || matches!(c, '>' | '/'))
         })
         .map_or(rest.len(), |(offset, _)| offset);
     let body = &rest[..end];
-    if !body.is_empty() && let Some(inner) = block.language.and_then(builtin) {
+    if !body.is_empty()
+        && let Some(inner) = block.language.and_then(builtin)
+    {
         if block.tag == "script" {
             code::run(body, at, &inner, st, emit);
         } else {

@@ -20,13 +20,13 @@ mod rules;
 mod style;
 mod viewport;
 
-pub(crate) use checkpoints::Build as CheckpointBuild;
-pub(crate) use viewport::Viewports;
+pub(crate) use self::checkpoints::Build as CheckpointBuild;
+pub(crate) use self::viewport::Viewports;
 
+use self::rules::{Rules, State};
 use super::TokenSpan;
 use crate::domain::language::{Comments, Family, Highlight, LanguageDefinition};
 use crate::features::highlighting::HighlightId;
-use rules::{Rules, State};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -117,7 +117,11 @@ pub(crate) fn highlight(
 }
 
 /// The compiled rules and the scan state at the start of the line at `start`.
-fn state_at(text: &Arc<String>, start: usize, definition: &LanguageDefinition) -> (Arc<Rules>, State) {
+fn state_at(
+    text: &Arc<String>,
+    start: usize,
+    definition: &LanguageDefinition,
+) -> (Arc<Rules>, State) {
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     cache.retain(|e| e.text.strong_count() > 0);
     let me = Arc::downgrade(text);
@@ -162,12 +166,7 @@ fn next_line(text: &str, eol: usize) -> &str {
 }
 
 /// Scans forward from the nearest remembered state to `start`, remembering more.
-fn advance(
-    text: &str,
-    start: usize,
-    entry: &mut Entry,
-    indexed: Option<(usize, State)>,
-) -> State {
+fn advance(text: &str, start: usize, entry: &mut Entry, indexed: Option<(usize, State)>) -> State {
     let nearest = entry.marks.partition_point(|(at, _)| *at <= start);
     let (mut pos, mut state) = entry.marks[nearest.saturating_sub(1)];
     if let Some((at, known)) = indexed
@@ -218,13 +217,7 @@ fn advance_line(text: &str, at: usize, rules: &Rules, state: &mut State) -> usiz
     (eol + 1).min(text.len())
 }
 
-fn scan_line(
-    line: &str,
-    next: &str,
-    rules: &Rules,
-    state: &mut State,
-    emit: &mut code::Emit,
-) {
+fn scan_line(line: &str, next: &str, rules: &Rules, state: &mut State, emit: &mut code::Emit) {
     match rules.family {
         Family::Code => code::run(line, 0, rules, state, emit),
         Family::Html | Family::Xml | Family::Vue | Family::Svelte => {
@@ -264,11 +257,17 @@ fn scanned_spans(
 ) -> (Vec<TokenSpan>, State) {
     let mut found: Vec<(Range<usize>, HighlightId)> = Vec::new();
     let next = next_line(text, line.end);
-    scan_line(source.trim_end_matches('\r'), next, rules, &mut state, &mut |range, class| {
-        if range.start < range.end && range.end <= source.len() {
-            found.push((range, class));
-        }
-    });
+    scan_line(
+        source.trim_end_matches('\r'),
+        next,
+        rules,
+        &mut state,
+        &mut |range, class| {
+            if range.start < range.end && range.end <= source.len() {
+                found.push((range, class));
+            }
+        },
+    );
     found.sort_by_key(|(range, _)| range.start);
     let mut out: Vec<TokenSpan> = Vec::new();
     let mut cursor = window.start;
@@ -322,7 +321,11 @@ mod tests {
         description: &Descriptor,
         text: &'a str,
     ) -> Vec<Vec<(&'a str, Option<H>)>> {
-        let rules = Rules::new(&description.name, &description.comments, &description.highlight);
+        let rules = Rules::new(
+            &description.name,
+            &description.comments,
+            &description.highlight,
+        );
         let mut state = State::start(rules.family);
         let mut out = Vec::new();
         let mut pos = 0;
@@ -331,7 +334,13 @@ mod tests {
             let line = pos..eol;
             let carried = state;
             let tokens = spans(text, &line, &line, &text[line.clone()], &rules, carried);
-            scan_line(&text[line.clone()], next_line(text, eol), &rules, &mut state, &mut |_, _| {});
+            scan_line(
+                &text[line.clone()],
+                next_line(text, eol),
+                &rules,
+                &mut state,
+                &mut |_, _| {},
+            );
             out.push(
                 tokens
                     .into_iter()
@@ -347,7 +356,9 @@ mod tests {
     }
 
     fn class_of<'a>(line: &[(&'a str, Option<H>)], word: &str) -> Option<H> {
-        line.iter().find(|(t, _)| t.trim() == word).and_then(|(_, c)| *c)
+        line.iter()
+            .find(|(t, _)| t.trim() == word)
+            .and_then(|(_, c)| *c)
     }
 
     #[test]
@@ -362,12 +373,22 @@ mod tests {
     fn configured_syntax_works_under_a_different_language_name() {
         let raw = r##"auto raw = R"tag(a "quote")tag";"##;
         for (name, text, token, class) in [
-            ("go", "type Item struct {\n Name string\n}", "Name", H::PROPERTY),
+            (
+                "go",
+                "type Item struct {\n Name string\n}",
+                "Name",
+                H::PROPERTY,
+            ),
             ("cpp", raw, r##"R"tag(a "quote")tag""##, H::STRING),
             ("less", "@gap: 1.5rem;", "@gap", H::VARIABLE),
         ] {
             let before = lines(name, text);
-            assert!(before.iter().any(|line| class_of(line, token) == Some(class)), "{name}");
+            assert!(
+                before
+                    .iter()
+                    .any(|line| class_of(line, token) == Some(class)),
+                "{name}"
+            );
             let mut description = description(name);
             description.name = "renamed".into();
             assert_eq!(descriptor_lines(&description, text), before, "{name}");
@@ -386,7 +407,10 @@ mod tests {
 
     #[test]
     fn declarations_calls_and_types_are_told_apart() {
-        let l = lines("python", "def area(self, w: int) -> Shape:\n    return area(w)\n");
+        let l = lines(
+            "python",
+            "def area(self, w: int) -> Shape:\n    return area(w)\n",
+        );
         assert_eq!(class_of(&l[0], "area"), Some(H::FUNCTION));
         assert_eq!(class_of(&l[0], "self"), Some(H::VARIABLE_BUILTIN));
         assert_eq!(class_of(&l[0], "Shape"), Some(H::TYPE));
@@ -464,10 +488,16 @@ mod tests {
         assert_eq!(class_of(&css[0], ":first"), Some(H::ATTRIBUTE));
         assert_eq!(class_of(&css[0], "--accent"), Some(H::VARIABLE_PARAMETER));
         assert_eq!(class_of(&css[1], "inline-size"), Some(H::PROPERTY));
-        let sass = lines("scss", ".a { font: { family: $stack; } content: \"#{$gap}\"; }\n");
+        let sass = lines(
+            "scss",
+            ".a { font: { family: $stack; } content: \"#{$gap}\"; }\n",
+        );
         assert_eq!(class_of(&sass[0], "font"), Some(H::PROPERTY));
         assert_eq!(class_of(&sass[0], "$gap"), Some(H::VARIABLE_PARAMETER));
-        let less = lines("less", "@gap: 4px;\n.a-@{index} { width: ~\"calc(10px + @{gap})\"; }\n.mix(4);\n");
+        let less = lines(
+            "less",
+            "@gap: 4px;\n.a-@{index} { width: ~\"calc(10px + @{gap})\"; }\n.mix(4);\n",
+        );
         assert_eq!(class_of(&less[0], "@gap"), Some(H::VARIABLE));
         assert_eq!(class_of(&less[1], "index"), Some(H::VARIABLE));
         assert_eq!(class_of(&less[1], "gap"), Some(H::VARIABLE));
@@ -489,7 +519,11 @@ mod tests {
             "plaintext",
             r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
         )];
-        sources.extend(crate::domain::language::fallback::DESCRIPTIONS.iter().copied());
+        sources.extend(
+            crate::domain::language::fallback::DESCRIPTIONS
+                .iter()
+                .copied(),
+        );
         let registry = crate::domain::language::Registry::from_sources(&sources, &[]).unwrap();
         let mut seed = 0x2545_F491_4F6C_DD1Du64;
         let mut next = || {
@@ -542,7 +576,11 @@ mod tests {
             "plaintext",
             r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
         )];
-        sources.extend(crate::domain::language::fallback::DESCRIPTIONS.iter().copied());
+        sources.extend(
+            crate::domain::language::fallback::DESCRIPTIONS
+                .iter()
+                .copied(),
+        );
         let registry = crate::domain::language::Registry::from_sources(&sources, &[]).unwrap();
         let definition = registry.definition(registry.language_by_name("rust").unwrap());
         let mut source = String::new();
@@ -552,7 +590,10 @@ mod tests {
         let text = Arc::new(source);
         let tail = text.len() - 200;
         let line_start = text[..tail].rfind('\n').map_or(0, |i| i + 1);
-        let line = line_start..text[line_start..].find('\n').map_or(text.len(), |i| line_start + i);
+        let line = line_start
+            ..text[line_start..]
+                .find('\n')
+                .map_or(text.len(), |i| line_start + i);
         let began = std::time::Instant::now();
         let first = highlight(&text, &line, &line, definition);
         let cold = began.elapsed();
@@ -602,7 +643,10 @@ mod tests {
 
     #[test]
     fn a_comment_with_a_colon_is_not_a_key() {
-        let l = lines("lua", "-- Note: see below\n--[[ Block: one\ntwo and ]] x = 1\n");
+        let l = lines(
+            "lua",
+            "-- Note: see below\n--[[ Block: one\ntwo and ]] x = 1\n",
+        );
         assert!(l[0].iter().all(|t| t.1 == Some(H::COMMENT)));
         assert!(l[1].iter().all(|t| t.1 == Some(H::COMMENT)));
         assert_eq!(l[2][0].1, Some(H::COMMENT));
@@ -680,9 +724,16 @@ mod tests {
 
     #[test]
     fn a_call_with_type_arguments_is_a_call() {
-        let l = lines("typescript", "a = ref<Todo[]>(x)\nb = ref<'a' | 'b'>('a')\nc = reactive({})\nd = x < y\ne = i<n && n>(m)\n");
+        let l = lines(
+            "typescript",
+            "a = ref<Todo[]>(x)\nb = ref<'a' | 'b'>('a')\nc = reactive({})\nd = x < y\ne = i<n && n>(m)\n",
+        );
         for i in 0..3 {
-            assert_eq!(class_of(&l[i], "ref").or(class_of(&l[i], "reactive")), Some(H::FUNCTION), "line {i}");
+            assert_eq!(
+                class_of(&l[i], "ref").or(class_of(&l[i], "reactive")),
+                Some(H::FUNCTION),
+                "line {i}"
+            );
         }
         assert_eq!(class_of(&l[3], "x"), None);
         // `;`, braces and `=` inside the brackets are not type arguments.
@@ -740,7 +791,10 @@ mod tests {
         assert_eq!(class_of(&java[2], "buy"), Some(H::FUNCTION));
         assert_eq!(class_of(&java[4], "when"), Some(H::KEYWORD));
 
-        let go = lines("go", "type Entry struct {\n  SKU string\n}\ntype Store interface {\n  Get(ctx Context) Entry\n}\nx := p.SKU\n");
+        let go = lines(
+            "go",
+            "type Entry struct {\n  SKU string\n}\ntype Store interface {\n  Get(ctx Context) Entry\n}\nx := p.SKU\n",
+        );
         assert_eq!(class_of(&go[1], "SKU"), Some(H::PROPERTY));
         assert_eq!(class_of(&go[4], "ctx"), Some(H::VARIABLE_PARAMETER));
         assert_eq!(class_of(&go[6], "SKU"), Some(H::PROPERTY));
@@ -748,7 +802,10 @@ mod tests {
 
     #[test]
     fn specialized_literals_resume_at_the_right_delimiter() {
-        let rust = lines("rust", "let v = r#\"a\n\\d and \"quotes\"\n\"#; let x = 1;\n");
+        let rust = lines(
+            "rust",
+            "let v = r#\"a\n\\d and \"quotes\"\n\"#; let x = 1;\n",
+        );
         assert_eq!(class_of(&rust[1], "\\d and \"quotes\""), Some(H::STRING));
         assert_eq!(class_of(&rust[2], "let"), Some(H::KEYWORD));
 
@@ -756,11 +813,18 @@ mod tests {
         assert_eq!(class_of(&hcl[1], "#!/bin/bash"), Some(H::STRING));
         assert_eq!(class_of(&hcl[3], "true"), Some(H::CONSTANT_BUILTIN));
 
-        let json5 = lines("json5", "{ amount: .75, count: 10., $note: \"first\\\nsecond\" }\n");
+        let json5 = lines(
+            "json5",
+            "{ amount: .75, count: 10., $note: \"first\\\nsecond\" }\n",
+        );
         assert_eq!(class_of(&json5[0], ".75"), Some(H::NUMBER));
         assert_eq!(class_of(&json5[0], "10."), Some(H::NUMBER));
         assert_eq!(class_of(&json5[0], "$note"), Some(H::PROPERTY));
-        assert!(json5[1].iter().any(|(text, class)| text.contains("second") && *class == Some(H::STRING)));
+        assert!(
+            json5[1]
+                .iter()
+                .any(|(text, class)| text.contains("second") && *class == Some(H::STRING))
+        );
 
         let r = lines("r", "#' @param name A name.\n");
         assert_eq!(class_of(&r[0], "#'"), Some(H::COMMENT_DOCUMENTATION));
@@ -778,27 +842,40 @@ mod tests {
             .copied()
             .find(|(name, _)| *name == "markdown")
             .unwrap();
-        let registry = crate::domain::language::Registry::from_sources(&[plain, markdown], &[]).unwrap();
+        let registry =
+            crate::domain::language::Registry::from_sources(&[plain, markdown], &[]).unwrap();
         let definition = registry.definition(registry.language_by_name("markdown").unwrap());
         let text = Arc::new("Title\r\n=====\r\n".to_owned());
-        assert_eq!(highlight(&text, &(0..5), &(0..5), definition)[0].class, Some(H::FUNCTION));
+        assert_eq!(
+            highlight(&text, &(0..5), &(0..5), definition)[0].class,
+            Some(H::FUNCTION)
+        );
     }
 
     #[test]
     fn prose_embeddings_resume_after_a_directive_or_fence() {
-        let rst = lines("rst", ".. code-block:: python\n   :linenos:\n\n   def greet():\n       pass\nOutside\n");
+        let rst = lines(
+            "rst",
+            ".. code-block:: python\n   :linenos:\n\n   def greet():\n       pass\nOutside\n",
+        );
         assert_eq!(class_of(&rst[1], ":linenos:"), Some(H::ATTRIBUTE));
         assert_eq!(class_of(&rst[3], "greet"), Some(H::FUNCTION));
         assert_eq!(class_of(&rst[5], "Outside"), None);
 
-        let tex = lines("latex", "\\begin{lstlisting}[language=Python]\ndef greet(): pass\n\\end{lstlisting}\nOutside\n");
+        let tex = lines(
+            "latex",
+            "\\begin{lstlisting}[language=Python]\ndef greet(): pass\n\\end{lstlisting}\nOutside\n",
+        );
         assert_eq!(class_of(&tex[1], "greet"), Some(H::FUNCTION));
         assert_eq!(class_of(&tex[3], "Outside"), None);
     }
 
     #[test]
     fn patch_mail_notes_stay_plain_and_hunk_deletions_get_color() {
-        let l = lines("diff", "From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001\nSubject: Example\n\n- Note\n---\ndiff --git a/f b/f\n@@ -1 +1 @@\n-old\n+new\n");
+        let l = lines(
+            "diff",
+            "From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001\nSubject: Example\n\n- Note\n---\ndiff --git a/f b/f\n@@ -1 +1 @@\n-old\n+new\n",
+        );
         assert_eq!(class_of(&l[3], "- Note"), None);
         assert_eq!(class_of(&l[7], "old"), Some(H::KEYWORD));
         assert_eq!(class_of(&l[8], "new"), Some(H::STRING));
@@ -821,7 +898,11 @@ mod tests {
     #[test]
     fn single_quotes_have_no_escapes_where_the_language_says_so() {
         let l = lines("toml", "a = 'C:\\new\\table'\nb = \"x\\ty\"\n");
-        assert!(l[0].iter().all(|t| t.1 != Some(H::STRING_ESCAPE)), "{:?}", l[0]);
+        assert!(
+            l[0].iter().all(|t| t.1 != Some(H::STRING_ESCAPE)),
+            "{:?}",
+            l[0]
+        );
         assert!(l[1].iter().any(|t| t.1 == Some(H::STRING_ESCAPE)));
         // Where escapes exist in single quotes, they stay.
         let l = lines("python", "a = 'x\\ty'\n");
@@ -838,7 +919,10 @@ mod tests {
 
     #[test]
     fn perl_documentation_is_a_comment_until_cut() {
-        let l = lines("perl", "my $a = 1;\n=pod\n\nuse and my\n=cut\nmy $b = $a;\n$x = 3\n=1;\n");
+        let l = lines(
+            "perl",
+            "my $a = 1;\n=pod\n\nuse and my\n=cut\nmy $b = $a;\n$x = 3\n=1;\n",
+        );
         assert_eq!(class_of(&l[0], "my"), Some(H::KEYWORD));
         for line in &l[1..5] {
             assert!(

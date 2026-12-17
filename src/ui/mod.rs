@@ -38,17 +38,15 @@ pub(crate) mod popover;
 pub mod search;
 pub mod settings;
 pub mod statusbar;
+mod syntax_derive;
+#[cfg(test)]
+pub(crate) mod syntax_sample_data;
 pub mod tab_context_menu;
 pub mod tab_layout;
 pub mod tabs;
 pub mod terminal;
 #[cfg(test)]
 pub(crate) mod test_support;
-mod syntax_derive;
-#[cfg(test)]
-mod syntax_sample_data;
-#[cfg(test)]
-mod syntax_sheet;
 pub(crate) mod text_rendering;
 pub mod titlebar;
 pub mod toast;

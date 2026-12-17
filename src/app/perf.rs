@@ -57,8 +57,11 @@ pub(crate) fn enable(threshold: Duration) {
 /// Runs `work` and, when timing is on, records how long it took under `name`.
 pub(crate) fn stage<T>(name: &'static str, work: impl FnOnce() -> T) -> T {
     #[cfg(feature = "editor-bench")]
-    let _benchmark = matches!(name, "view.syntax-query" | "view.snapshot" | "shell.render_app" | "change")
-        .then(|| super::editor_bench::timing::scope(name));
+    let _benchmark = matches!(
+        name,
+        "view.syntax-query" | "view.snapshot" | "shell.render_app" | "change"
+    )
+    .then(|| super::editor_bench::timing::scope(name));
     stage_named(Cow::Borrowed(name), work)
 }
 

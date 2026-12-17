@@ -19,8 +19,15 @@ pub(super) fn run(src: &str, base: usize, rules: &Rules, st: &mut State, emit: &
 
 /// Block-holding at-rules: their `{` opens rules, not declarations.
 const RULE_BLOCKS: &[&str] = &[
-    "media", "supports", "layer", "container", "keyframes", "-webkit-keyframes", "document",
-    "scope", "starting-style",
+    "media",
+    "supports",
+    "layer",
+    "container",
+    "keyframes",
+    "-webkit-keyframes",
+    "document",
+    "scope",
+    "starting-style",
 ];
 
 fn is_name(c: char) -> bool {
@@ -48,8 +55,16 @@ impl Dialect {
             && !RULE_BLOCKS.contains(&word)
             && !matches!(
                 word,
-                "charset" | "import" | "font-face" | "font-feature-values" | "page"
-                    | "property" | "namespace" | "plugin" | "counter-style" | "starting-style"
+                "charset"
+                    | "import"
+                    | "font-face"
+                    | "font-feature-values"
+                    | "page"
+                    | "property"
+                    | "namespace"
+                    | "plugin"
+                    | "counter-style"
+                    | "starting-style"
             )
     }
 
@@ -72,7 +87,12 @@ fn in_declarations(st: &State) -> bool {
 
 fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
     let mut at = 0;
-    if st.inner == (Inner::Comment { depth: 1, doc: false }) {
+    if st.inner
+        == (Inner::Comment {
+            depth: 1,
+            doc: false,
+        })
+    {
         match src.find("*/") {
             Some(end) => {
                 emit(0..end + 2, H::COMMENT);
@@ -126,7 +146,10 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
                 }
                 None => {
                     emit(at..src.len(), H::COMMENT);
-                    st.inner = Inner::Comment { depth: 1, doc: false };
+                    st.inner = Inner::Comment {
+                        depth: 1,
+                        doc: false,
+                    };
                     st.params = mode_code(mode);
                     return;
                 }
@@ -237,7 +260,10 @@ fn declaration_or_selector(rest: &str, dialect: Dialect) -> Mode {
     // the brace; a pseudo selector such as `a:hover {` has a name after it.
     if dialect == Dialect::Scss
         && name_end > 0
-        && rest[name_end..].trim_start().strip_prefix(':').is_some_and(|tail| tail.trim_start().starts_with('{'))
+        && rest[name_end..]
+            .trim_start()
+            .strip_prefix(':')
+            .is_some_and(|tail| tail.trim_start().starts_with('{'))
     {
         return Mode::Property;
     }
@@ -428,7 +454,9 @@ fn selector(src: &str, at: usize, dialect: Dialect, emit: &mut Emit) -> usize {
             }
             at + close + usize::from(found.is_some())
         }
-        '*' | '>' | '+' | '~' | '&' | '!' | '=' | '|' | '^' | '-' if !rest[1..].starts_with(is_name) || c != '-' => {
+        '*' | '>' | '+' | '~' | '&' | '!' | '=' | '|' | '^' | '-'
+            if !rest[1..].starts_with(is_name) || c != '-' =>
+        {
             let len = rest
                 .find(|ch: char| !matches!(ch, '*' | '>' | '+' | '~' | '&' | '=' | '|' | '^' | '!'))
                 .unwrap_or(rest.len())
@@ -497,10 +525,19 @@ fn property(src: &str, at: usize, mode: &mut Mode, dialect: Dialect, emit: &mut 
     at
 }
 
-fn value(src: &str, at: usize, paren: &mut u32, dialect: Dialect, at_rule: bool, emit: &mut Emit) -> usize {
+fn value(
+    src: &str,
+    at: usize,
+    paren: &mut u32,
+    dialect: Dialect,
+    at_rule: bool,
+    emit: &mut Emit,
+) -> usize {
     let rest = &src[at..];
     let c = rest.chars().next().unwrap_or(' ');
-    if c.is_ascii_digit() || (matches!(c, '.' | '-' | '+') && rest[1..].starts_with(|ch: char| ch.is_ascii_digit())) {
+    if c.is_ascii_digit()
+        || (matches!(c, '.' | '-' | '+') && rest[1..].starts_with(|ch: char| ch.is_ascii_digit()))
+    {
         let len = rest[1..]
             .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '.' || ch == '%' || ch == '_'))
             .map_or(rest.len(), |l| l + 1);
@@ -514,7 +551,8 @@ fn value(src: &str, at: usize, paren: &mut u32, dialect: Dialect, at_rule: bool,
             return at + len + 2;
         }
     }
-    if dialect == Dialect::Less && c == '['
+    if dialect == Dialect::Less
+        && c == '['
         && let Some(close) = rest.find(']')
     {
         let prefix = src[..at].trim_end();
@@ -592,7 +630,10 @@ fn value(src: &str, at: usize, paren: &mut u32, dialect: Dialect, at_rule: bool,
                 .max(c.len_utf8());
             let word = &rest[..len];
             let next = &rest[len..];
-            if word == "url" && next.starts_with('(') && !next[1..].trim_start().starts_with(['"', '\'']) {
+            if word == "url"
+                && next.starts_with('(')
+                && !next[1..].trim_start().starts_with(['"', '\''])
+            {
                 emit(at..at + len, H::FUNCTION_BUILTIN);
                 let close = next.find(')').unwrap_or(next.len());
                 emit(at + len..at + len + 1, H::PUNCTUATION);
@@ -611,7 +652,10 @@ fn value(src: &str, at: usize, paren: &mut u32, dialect: Dialect, at_rule: bool,
                     || at_rule && next.trim_start().starts_with(['<', '>', '=']))
             {
                 emit(at..at + len, H::PROPERTY);
-            } else if matches!(word, "and" | "or" | "not" | "only" | "from" | "to" | "through") {
+            } else if matches!(
+                word,
+                "and" | "or" | "not" | "only" | "from" | "to" | "through"
+            ) {
                 emit(at..at + len, H::KEYWORD);
             } else if matches!(word, "true" | "false" | "null") {
                 emit(at..at + len, H::CONSTANT_BUILTIN);

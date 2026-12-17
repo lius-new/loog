@@ -262,7 +262,8 @@ fn saving_runs_the_participants_before_writing_and_closing_waits_for_them() {
     let host = host::ExtensionHost::start(
         ui.state.clone(),
         ui.tasks.application(),
-        std::env::temp_dir().join(format!("loog-save-chain-cache-{}", std::process::id())),
+        // Warm the shared guest cache before timing the save and its callback.
+        precompiled_cache().clone(),
         ui.runtime.trust().clone(),
         None,
     )

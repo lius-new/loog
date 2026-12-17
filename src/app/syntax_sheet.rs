@@ -4,10 +4,10 @@
 //! JSON files), and LOOG_SHEET_PACKS (folders with a `tree-sitter.json`) with
 //! LOOG_SHEET_SAMPLES (`<grammar>-<n>.<ext>` files) to add samples parsed by real
 //! packages.
-use super::theme::{self, Palette};
 use crate::features::highlighting::HighlightId;
 use crate::features::syntax::{TokenSpan, highlight_with};
 use crate::infrastructure::language_packs::Packages;
+use crate::ui::theme::{self, Palette};
 use lgui::application::{AppView, ApplicationContext};
 use lgui::core::{PhysicalRect, UiScale};
 use lgui::prelude::{Color, UiRect, VisualStyle, group, panel, text};
@@ -140,10 +140,7 @@ fn builtin_spans(name: &str, source: &str) -> Vec<TokenSpan> {
     for raw in source.split_inclusive('\n') {
         let line = start..start + raw.trim_end_matches(['\n', '\r']).len();
         spans.extend(crate::features::syntax::generic::highlight(
-            &text,
-            &line,
-            &line,
-            definition,
+            &text, &line, &line, definition,
         ));
         start += raw.len();
     }
@@ -185,7 +182,7 @@ fn syntax_palette_sheets() {
         // LOOG_SHEET_DIR: read `<name>.sample` files from there instead of the
         // compiled-in ones, to iterate on samples without recompiling.
         let dir = env("LOOG_SHEET_DIR");
-        for (name, compiled) in super::syntax_sample_data::SAMPLES {
+        for (name, compiled) in crate::ui::syntax_sample_data::SAMPLES {
             if which == "all" || wanted.contains(name) {
                 let source = dir
                     .as_ref()

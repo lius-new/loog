@@ -44,7 +44,14 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     let first_line = std::mem::take(&mut st.kinds) == 1;
     if first_line && src.trim_end() == "---" {
         emit(0..3, H::PUNCTUATION);
-        start_embedded(st, Outer::Fence { ch: '-', len: 3, lang: embedded_language("yaml") });
+        start_embedded(
+            st,
+            Outer::Fence {
+                ch: '-',
+                len: 3,
+                lang: embedded_language("yaml"),
+            },
+        );
         return;
     }
     if body.is_empty() {
@@ -76,12 +83,17 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     // Rules and the underline of a heading.
     let marks: String = body.chars().filter(|c| !c.is_whitespace()).collect();
     let rule = marks.len() >= 3
-        && (marks.chars().all(|c| c == '-') || marks.chars().all(|c| c == '*') || marks.chars().all(|c| c == '_'));
+        && (marks.chars().all(|c| c == '-')
+            || marks.chars().all(|c| c == '*')
+            || marks.chars().all(|c| c == '_'));
     let underline = |text: &str| {
         let t = text.trim();
         t.len() >= 2 && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
     };
-    if rule || underline(src) && !body.starts_with(['-', '*']) || (underline(src) && marks.chars().all(|c| c == '=')) {
+    if rule
+        || underline(src) && !body.starts_with(['-', '*'])
+        || (underline(src) && marks.chars().all(|c| c == '='))
+    {
         emit(lead..src.len(), H::PUNCTUATION);
         return;
     }
@@ -112,8 +124,11 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
         Some(1)
     } else {
         let digits = rest.chars().take_while(char::is_ascii_digit).count();
-        (digits > 0 && digits < 10 && rest[digits..].starts_with(['.', ')']) && rest[digits + 1..].starts_with(' '))
-            .then_some(digits + 1)
+        (digits > 0
+            && digits < 10
+            && rest[digits..].starts_with(['.', ')'])
+            && rest[digits + 1..].starts_with(' '))
+        .then_some(digits + 1)
     };
     if let Some(len) = marker {
         emit(at..at + len, H::OPERATOR);
@@ -122,7 +137,14 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
         let task = &src[at..];
         if task.starts_with("[ ]") || task.starts_with("[x]") || task.starts_with("[X]") {
             emit(at..at + 1, H::PUNCTUATION);
-            emit(at + 1..at + 2, if task.as_bytes()[1] == b' ' { H::PUNCTUATION } else { H::CONSTANT_BUILTIN });
+            emit(
+                at + 1..at + 2,
+                if task.as_bytes()[1] == b' ' {
+                    H::PUNCTUATION
+                } else {
+                    H::CONSTANT_BUILTIN
+                },
+            );
             emit(at + 2..at + 3, H::PUNCTUATION);
             at += 3;
         }
@@ -135,7 +157,10 @@ fn embedded_language(name: &str) -> u16 {
 }
 
 fn start_embedded(st: &mut State, outer: Outer) {
-    *st = State { outer, ..State::default() };
+    *st = State {
+        outer,
+        ..State::default()
+    };
 }
 
 fn open_fence(src: &str, ch: char, st: &mut State, emit: &mut Emit) -> bool {
@@ -159,7 +184,14 @@ fn open_fence(src: &str, ch: char, st: &mut State, emit: &mut Emit) -> bool {
     if !word.is_empty() {
         emit(at..at + word.len(), H::TYPE);
     }
-    start_embedded(st, Outer::Fence { ch, len: run.min(255) as u8, lang: embedded_language(word) });
+    start_embedded(
+        st,
+        Outer::Fence {
+            ch,
+            len: run.min(255) as u8,
+            lang: embedded_language(word),
+        },
+    );
     true
 }
 
@@ -224,8 +256,12 @@ fn inline(src: &str, from: usize, emit: &mut Emit) {
             }
             '*' | '_' | '~' => {
                 let run = rest.chars().take_while(|ch| *ch == c).count();
-                let word_before = src[..at].chars().next_back().is_some_and(char::is_alphanumeric);
-                if (c == '_' && word_before) || rest[run..].starts_with(' ') && run < 3 && c != '~' {
+                let word_before = src[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_alphanumeric);
+                if (c == '_' && word_before) || rest[run..].starts_with(' ') && run < 3 && c != '~'
+                {
                     at += run;
                     continue;
                 }
@@ -336,7 +372,8 @@ fn inline(src: &str, from: usize, emit: &mut Emit) {
                 let len = rest
                     .find(|ch: char| !matches!(ch, '-' | ':'))
                     .unwrap_or(rest.len());
-                let separator = len >= 3 && src[at + len..].trim_start().starts_with(['|']) || src[..at].trim_end().ends_with('|') && len >= 3;
+                let separator = len >= 3 && src[at + len..].trim_start().starts_with(['|'])
+                    || src[..at].trim_end().ends_with('|') && len >= 3;
                 if separator {
                     emit(at..at + len, H::PUNCTUATION);
                 }
@@ -381,7 +418,11 @@ fn tex_argument(text: &str, open: char, close: char) -> Option<(usize, usize)> {
 fn latex(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
     let body = src.trim_start();
     if let Outer::LatexCode { minted, lang } = st.outer {
-        let close = if minted { "\\end{minted}" } else { "\\end{lstlisting}" };
+        let close = if minted {
+            "\\end{minted}"
+        } else {
+            "\\end{lstlisting}"
+        };
         if body.starts_with(close) {
             *st = State::default();
         } else {
@@ -401,7 +442,13 @@ fn latex(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
                 })
                 .map_or(0, embedded_language);
             code::run(src, 0, rules, st, emit);
-            start_embedded(st, Outer::LatexCode { minted: false, lang });
+            start_embedded(
+                st,
+                Outer::LatexCode {
+                    minted: false,
+                    lang,
+                },
+            );
             return;
         }
         if let Some(rest) = body.strip_prefix("\\begin{minted}") {
@@ -433,7 +480,10 @@ fn latex(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
 
 /// reStructuredText.
 fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
-    let lead = src.bytes().take_while(|c| matches!(c, b' ' | b'\t')).count();
+    let lead = src
+        .bytes()
+        .take_while(|c| matches!(c, b' ' | b'\t'))
+        .count();
     let body = &src[lead..];
     match st.outer {
         Outer::RstComment(base) => {
@@ -443,9 +493,19 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
             }
             *st = State::default();
         }
-        Outer::RstDirective { indent, lang, options, content } => {
+        Outer::RstDirective {
+            indent,
+            lang,
+            options,
+            content,
+        } => {
             if body.is_empty() {
-                st.outer = Outer::RstDirective { indent, lang, options: false, content };
+                st.outer = Outer::RstDirective {
+                    indent,
+                    lang,
+                    options: false,
+                    content,
+                };
                 if content > 0 {
                     embedded_line(src, 0, lang, st, emit);
                 }
@@ -455,7 +515,12 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
                 *st = State::default();
             } else if !options || !body.starts_with(':') {
                 let content = if content == 0 { lead as u16 } else { content };
-                st.outer = Outer::RstDirective { indent, lang, options: false, content };
+                st.outer = Outer::RstDirective {
+                    indent,
+                    lang,
+                    options: false,
+                    content,
+                };
                 let base = content as usize;
                 embedded_line(&src[base..], base, lang, st, emit);
                 return;
@@ -482,12 +547,17 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     }
     if let Some(rest) = body.strip_prefix(".. ") {
         // `.. directive:: argument`, `.. |substitution| replace:: text` and targets.
-        let substitution = rest.strip_prefix('|').and_then(|label| label.find('|')).map_or(0, |i| i + 2);
+        let substitution = rest
+            .strip_prefix('|')
+            .and_then(|label| label.find('|'))
+            .map_or(0, |i| i + 2);
         let directive = rest[substitution..].trim_start();
         let start = lead + 3 + rest.len() - directive.len();
         if let Some((name, argument)) = directive.split_once("::")
             && !name.is_empty()
-            && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
         {
             emit(lead..lead + 2, H::PUNCTUATION);
             if substitution > 0 {
@@ -503,7 +573,15 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
                 if !word.is_empty() {
                     emit(at..at + word.len(), H::TYPE);
                 }
-                start_embedded(st, Outer::RstDirective { indent: lead as u16, lang, options: true, content: 0 });
+                start_embedded(
+                    st,
+                    Outer::RstDirective {
+                        indent: lead as u16,
+                        lang,
+                        options: true,
+                        content: 0,
+                    },
+                );
             } else {
                 inline_rst(src, separator + 2, emit);
             }
@@ -531,8 +609,13 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
         emit(at..at + 2, H::PUNCTUATION);
         return;
     } else {
-        let count = if body.starts_with('#') { 1 } else { body.bytes().take_while(u8::is_ascii_digit).count() };
-        if count > 0 && body[count..].starts_with(['.', ')']) && body[count + 1..].starts_with(' ') {
+        let count = if body.starts_with('#') {
+            1
+        } else {
+            body.bytes().take_while(u8::is_ascii_digit).count()
+        };
+        if count > 0 && body[count..].starts_with(['.', ')']) && body[count + 1..].starts_with(' ')
+        {
             emit(at..at + count + 1, H::OPERATOR);
             at += count + 1;
         }
@@ -566,7 +649,11 @@ fn inline_rst(src: &str, from: usize, emit: &mut Emit) {
             ':' if rest[1..].starts_with(|ch: char| ch.is_ascii_alphabetic()) => {
                 let end = rest[1..].find(':').map(|e| e + 2);
                 match end {
-                    Some(end) if rest[1..end - 1].chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':')) && rest[end..].starts_with('`') => {
+                    Some(end)
+                        if rest[1..end - 1].chars().all(|ch| {
+                            ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':')
+                        }) && rest[end..].starts_with('`') =>
+                    {
                         emit(at..at + end, H::ATTRIBUTE);
                         at += end;
                     }
@@ -585,7 +672,10 @@ fn inline_rst(src: &str, from: usize, emit: &mut Emit) {
                 }
             }
             '|' => {
-                if let Some(end) = rest[1..].find('|').filter(|e| *e > 0 && !rest[1..1 + e].contains(' ')) {
+                if let Some(end) = rest[1..]
+                    .find('|')
+                    .filter(|e| *e > 0 && !rest[1..1 + e].contains(' '))
+                {
                     emit(at..at + end + 2, H::CONSTANT);
                     at += end + 2;
                 } else {
@@ -654,9 +744,20 @@ fn diff(src: &str, st: &mut State, emit: &mut Emit) {
     } else if c == Some('!') {
         emit(0..all, H::CONSTANT);
     } else if c == Some('\\')
-        || ["index ", "new file", "deleted file", "old mode", "new mode", "similarity", "rename ", "copy ", "Binary files", "***"]
-            .iter()
-            .any(|p| src.starts_with(p))
+        || [
+            "index ",
+            "new file",
+            "deleted file",
+            "old mode",
+            "new mode",
+            "similarity",
+            "rename ",
+            "copy ",
+            "Binary files",
+            "***",
+        ]
+        .iter()
+        .any(|p| src.starts_with(p))
     {
         emit(0..all, H::COMMENT);
     }
@@ -671,7 +772,9 @@ fn commit(src: &str, emit: &mut Emit) {
     // `Signed-off-by: Name <mail>`
     if let Some(colon) = src.find(": ")
         && colon > 2
-        && src[..colon].chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && src[..colon]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
         && src.chars().next().is_some_and(char::is_uppercase)
         && src[..colon].contains('-')
     {
@@ -687,9 +790,9 @@ fn commit(src: &str, emit: &mut Emit) {
     // A conventional subject: `type(scope)!: summary`.
     if let Some(colon) = src.find(": ")
         && colon < 24
-        && src[..colon]
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '(' | ')' | '!' | '-' | '/' | '_' | ','))
+        && src[..colon].chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '(' | ')' | '!' | '-' | '/' | '_' | ',')
+        })
         && src.chars().next().is_some_and(char::is_lowercase)
     {
         let head = &src[..colon];
@@ -718,7 +821,10 @@ fn commit(src: &str, emit: &mut Emit) {
 fn issue_references(src: &str, mut at: usize, emit: &mut Emit) {
     while let Some(found) = src[at..].find('#') {
         let start = at + found;
-        let digits = src[start + 1..].chars().take_while(char::is_ascii_digit).count();
+        let digits = src[start + 1..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .count();
         if digits > 0 {
             emit(start..start + 1 + digits, H::NUMBER);
         }

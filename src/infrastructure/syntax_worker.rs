@@ -378,7 +378,10 @@ impl Worker {
             return Next::Again;
         }
         let Some(document) = state.pending.pop_front() else {
-            return state.fallback_pending.take().map_or(Next::Again, Next::Index);
+            return state
+                .fallback_pending
+                .take()
+                .map_or(Next::Again, Next::Index);
         };
         let Some(epoch) = state.epochs.get(&document) else {
             return Next::Again;
@@ -703,7 +706,10 @@ impl Worker {
                 let spans = if window.range.is_empty() {
                     Vec::new()
                 } else {
-                    vec![TokenSpan { range: window.range.clone(), class: None }]
+                    vec![TokenSpan {
+                        range: window.range.clone(),
+                        class: None,
+                    }]
                 };
                 WindowTokens::fresh(window.range, spans)
             })

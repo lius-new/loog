@@ -480,26 +480,30 @@ mod tests {
     #[test]
     fn output_beyond_the_budget_is_cut_and_marked_but_the_task_still_finishes() {
         let (runner, events) = runner();
-        // About 3 MiB of output.
-        let script = if cfg!(windows) {
-            "for /L %i in (1,1,60000) do @echo 0123456789012345678901234567890123456789012345678901234567890123456789"
-        } else {
-            "i=0; while [ $i -lt 60000 ]; do echo 0123456789012345678901234567890123456789012345678901234567890123456789; i=$((i+1)); done"
-        };
-        runner.start(6, shell(script));
+        // Stream one file through the pipe. The temporary directory is the
+        // process working directory, so its path does not enter shell text.
+        let file = format!("loog-task-output-{}.txt", std::process::id());
+        let command = if cfg!(windows) { "type" } else { "cat" };
+        let spec = shell(&format!("{command} {file}"));
+        let path = spec.cwd.join(&file);
+        std::fs::write(&path, vec![b'x'; OUTPUT_BUDGET + CHUNK]).unwrap();
+        runner.start(6, spec);
         let seen = until_exit(&events);
-        let kept = output(&seen, Channel::Stdout).len();
-        assert!(kept <= OUTPUT_BUDGET, "kept {kept}");
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(output(&seen, Channel::Stdout).len(), OUTPUT_BUDGET);
         let TaskEvent::Exited {
             output_truncated,
             code,
+            timed_out,
             ..
         } = seen.last().unwrap()
         else {
             panic!()
         };
-        assert!(*output_truncated);
-        assert_eq!(*code, Some(0));
+        assert_eq!(
+            (*output_truncated, *code, *timed_out),
+            (true, Some(0), false)
+        );
     }
 
     #[test]
