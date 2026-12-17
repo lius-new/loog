@@ -11,12 +11,17 @@
 //!
 //! It produces the same `TokenSpan`s a grammar does, so themes and the display
 //! do not know which one made them.
+mod checkpoints;
 mod code;
 mod declarations;
 mod markup;
 mod prose;
 mod rules;
 mod style;
+mod viewport;
+
+pub(crate) use checkpoints::Build as CheckpointBuild;
+pub(crate) use viewport::Viewports;
 
 use super::TokenSpan;
 use crate::domain::language::{Comments, Family, Highlight, LanguageDefinition};
@@ -57,6 +62,30 @@ struct Entry {
     rules: Arc<Rules>,
     /// Sorted by offset; the first is the start of the text.
     marks: Vec<(usize, State)>,
+    /// The last line boundary scanned, which makes adjacent rows cheap even
+    /// when neither row falls on a sparse checkpoint.
+    cursor: Option<(usize, State)>,
+}
+
+impl Entry {
+    fn new(text: Weak<String>, definition: &LanguageDefinition) -> Self {
+        let rules = compile(definition);
+        Self {
+            text,
+            key: key_of(definition),
+            marks: vec![(0, State::start(rules.family))],
+            rules,
+            cursor: None,
+        }
+    }
+
+    fn reached(&mut self, pos: usize, state: State) {
+        self.cursor = Some((pos, state));
+        let next = self.marks.partition_point(|(at, _)| *at <= pos);
+        if pos - self.marks[next - 1].0 >= MARK_EVERY {
+            self.marks.insert(next, (pos, state));
+        }
+    }
 }
 
 static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -95,22 +124,12 @@ fn state_at(text: &Arc<String>, start: usize, definition: &LanguageDefinition) -
     let found = cache.iter().position(|e| Weak::ptr_eq(&e.text, &me));
     let mut entry = match found {
         Some(i) => cache.remove(i),
-        None => {
-            let rules = compile(definition);
-            Entry {
-                text: me,
-                key: key_of(definition),
-                marks: vec![(0, State::start(rules.family))],
-                rules,
-            }
-        }
+        None => Entry::new(me, definition),
     };
     if !entry.key.matches(definition) {
-        entry.key = key_of(definition);
-        entry.rules = compile(definition);
-        entry.marks = vec![(0, State::start(entry.rules.family))];
+        entry = Entry::new(Arc::downgrade(text), definition);
     }
-    let state = advance(text, start, &mut entry);
+    let state = advance(text, start, &mut entry, None);
     let rules = entry.rules.clone();
     cache.insert(0, entry);
     cache.truncate(TEXTS);
@@ -143,9 +162,25 @@ fn next_line(text: &str, eol: usize) -> &str {
 }
 
 /// Scans forward from the nearest remembered state to `start`, remembering more.
-fn advance(text: &str, start: usize, entry: &mut Entry) -> State {
+fn advance(
+    text: &str,
+    start: usize,
+    entry: &mut Entry,
+    indexed: Option<(usize, State)>,
+) -> State {
     let nearest = entry.marks.partition_point(|(at, _)| *at <= start);
     let (mut pos, mut state) = entry.marks[nearest.saturating_sub(1)];
+    if let Some((at, known)) = indexed
+        && pos <= at
+    {
+        (pos, state) = (at, known);
+    }
+    if let Some((at, known)) = entry.cursor
+        && pos < at
+        && at <= start
+    {
+        (pos, state) = (at, known);
+    }
     if start - pos > MAX_SCAN {
         // Too far to read it all: start at a line near, with nothing carried in.
         let mut from = start - MAX_SCAN;
@@ -157,14 +192,9 @@ fn advance(text: &str, start: usize, entry: &mut Entry) -> State {
         let at = entry.marks.partition_point(|(m, _)| *m < pos);
         entry.marks.insert(at, (pos, state));
     }
-    let mut last = pos;
+    let mut last = entry.marks[entry.marks.partition_point(|(at, _)| *at <= pos) - 1].0;
     while pos < start {
-        let eol = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
-        let line = text[pos..eol].trim_end_matches('\r');
-        if line.len() <= MAX_LINE_BYTES {
-            scan_line(line, next_line(text, eol), &entry.rules, &mut state, &mut |_, _| {});
-        }
-        pos = (eol + 1).min(text.len());
+        pos = advance_line(text, pos, &entry.rules, &mut state);
         if pos - last >= MARK_EVERY && pos <= start {
             let at = entry.marks.partition_point(|(m, _)| *m < pos);
             if entry.marks.get(at).is_none_or(|(m, _)| *m != pos) {
@@ -172,11 +202,20 @@ fn advance(text: &str, start: usize, entry: &mut Entry) -> State {
             }
             last = pos;
         }
-        if eol >= text.len() {
-            break;
-        }
+    }
+    if pos == start {
+        entry.cursor = Some((pos, state));
     }
     state
+}
+
+fn advance_line(text: &str, at: usize, rules: &Rules, state: &mut State) -> usize {
+    let eol = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    let line = text[at..eol].trim_end_matches('\r');
+    if line.len() <= MAX_LINE_BYTES {
+        scan_line(line, next_line(text, eol), rules, state, &mut |_, _| {});
+    }
+    (eol + 1).min(text.len())
 }
 
 fn scan_line(
@@ -210,8 +249,19 @@ fn spans(
     window: &Range<usize>,
     source: &str,
     rules: &Rules,
-    mut state: State,
+    state: State,
 ) -> Vec<TokenSpan> {
+    scanned_spans(text, line, window, source, rules, state).0
+}
+
+fn scanned_spans(
+    text: &str,
+    line: &Range<usize>,
+    window: &Range<usize>,
+    source: &str,
+    rules: &Rules,
+    mut state: State,
+) -> (Vec<TokenSpan>, State) {
     let mut found: Vec<(Range<usize>, HighlightId)> = Vec::new();
     let next = next_line(text, line.end);
     scan_line(source.trim_end_matches('\r'), next, rules, &mut state, &mut |range, class| {
@@ -244,7 +294,7 @@ fn spans(
         cursor = end;
     }
     add(cursor..window.end, None);
-    out
+    (out, state)
 }
 
 #[cfg(test)]

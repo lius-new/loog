@@ -8,11 +8,32 @@ use lgui::prelude::*;
 use lgui::{WinitApplication, WinitWindowIcon, WinitWindowOptions};
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
-    launch::init(std::env::args_os().skip(1));
+    #[cfg(feature = "editor-bench")]
+    let benchmark = super::editor_bench::Bench::from_env()?;
+    #[cfg(feature = "editor-bench")]
+    let benchmarking = if let Some(bench) = &benchmark {
+        crate::infrastructure::user_paths::start_editor_bench_profile()?;
+        launch::init([
+            std::ffi::OsString::from("--new-window"),
+            bench.fixture().as_os_str().to_owned(),
+        ]);
+        true
+    } else {
+        false
+    };
+    #[cfg(not(feature = "editor-bench"))]
+    let benchmarking = false;
+    if !benchmarking {
+        launch::init(std::env::args_os().skip(1));
+    }
     // Files for a window that is already running open there, as tabs.
-    if single_instance::start(launch::forwardable()) == single_instance::Startup::Forwarded {
+    if !benchmarking
+        && single_instance::start(launch::forwardable()) == single_instance::Startup::Forwarded
+    {
         return Ok(());
     }
+    #[cfg(windows)]
+    prefer_retained_software_frames();
     crate::infrastructure::language_packs::initialize();
     crate::infrastructure::diff_spool::install();
     let native_window_options = native_window_options()?;
@@ -22,7 +43,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let window_options = window_geometry::restore_options(
         WindowOptions::new("loog")
             .text_rendering(ui::theme::text_rendering(settings.theme))
-            .title("Loog")
+            .title(if benchmarking {
+                "Loog Editor Benchmark"
+            } else {
+                "Loog"
+            })
             .size(Size::new(900.0, 600.0))
             // Frameless: we render our own custom title bar (see ui/titlebar.rs).
             .native_titlebar(false)
@@ -34,7 +59,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let window_options =
         window_options.scale_preference(window_geometry::scale_preference(settings.ui_scale));
 
-    Application::with_backend(WinitApplication::new(GraphicsPreference::Auto))
+    let application = Application::with_backend(WinitApplication::new(GraphicsPreference::Auto))
         .font_families(ui::fonts::SANS_FAMILIES)
         .svg_icons(svg_icons())
         .provide(RendererKind::Skia(GraphicsPreference::Auto))
@@ -42,12 +67,44 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             ImageCachePolicy::WhileVisible,
             false,
         ))
-        .window_options(window_options)
-        .run(shell::app)?;
+        .window_options(window_options);
+    #[cfg(feature = "editor-bench")]
+    let application = {
+        use lgui::diagnostics::DiagnosticsApplicationExt;
+        match &benchmark {
+            Some(bench) => application
+                .provide(bench.clone())
+                .diagnostics_sink(bench.clone()),
+            None => application,
+        }
+    };
+    #[cfg(all(feature = "editor-bench", windows))]
+    let _no_activation = benchmarking
+        .then(super::editor_bench_activation::NoActivation::install)
+        .transpose()?;
+    application.run(shell::app)?;
+    #[cfg(feature = "editor-bench")]
+    if let Some(bench) = benchmark {
+        bench.outcome()?;
+    }
     // "Restart to update" closed the window; the installer replaces Loog now
     // that its files are no longer in use.
-    crate::infrastructure::update::run_pending_installer();
+    if !benchmarking {
+        crate::infrastructure::update::run_pending_installer();
+    }
     Ok(())
+}
+
+/// Keep one native back buffer per Windows window. Repainting a moving editor
+/// then traverses the damaged text once instead of walking it again for each strip.
+#[cfg(windows)]
+fn prefer_retained_software_frames() {
+    // This is the presentation selector exposed by the pinned LGUI version.
+    const STRIP_PRESENT: &str = "LGUI_STRIP_PRESENT";
+    if std::env::var_os(STRIP_PRESENT).is_none() {
+        // SAFETY: Updating the current process's environment is thread-safe on Windows.
+        unsafe { std::env::set_var(STRIP_PRESENT, "0") };
+    }
 }
 
 pub(crate) fn svg_icons() -> SvgIconRegistry {

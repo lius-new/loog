@@ -111,15 +111,23 @@ pub(crate) fn render(
         SemanticRole::TextInput
     };
     let mut root = Element::new(move |cx| {
-        UiElement::panel(editor_id, rect, VisualStyle::filled(theme::c().bg))
+        // Keyboard input invalidates the focus target. Keep its opaque fill on a
+        // passive child so typing and caret moves damage only the changed drawing.
+        UiElement::group(editor_id, rect)
+            .paint_bounds(UiRect::default())
             .ime_cursor_rect(ime_rect)
             .semantics(Semantics::new(role).name("Code editor"))
             .children(cx.children)
     })
-    .event_policy(EventPolicy::INTERACTIVE);
+    .event_policy(EventPolicy::INTERACTIVE)
+    .child(panel(rect, VisualStyle::filled(theme::c().bg)).event_policy(EventPolicy::NONE));
 
     if let Some(document) = &s.document {
-        let frame = Frame::new(&s, document, pane, rect, &state, &editor_focus);
+        let frame = {
+            #[cfg(feature = "editor-bench")]
+            let _benchmark = crate::app::editor_bench::timing::scope("view.geometry");
+            Frame::new(&s, document, pane, rect, &state, &editor_focus)
+        };
         root = document_layers(root, &frame);
     }
     root = input_handlers(root, &state);

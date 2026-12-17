@@ -2162,6 +2162,7 @@ source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d
 dependencies = [
  "lgui-assets",
  "lgui-core",
+ "lgui-diagnostics",
  "lgui-platform-win32",
  "lgui-platform-winit",
  "lgui-render-api",
@@ -2193,6 +2194,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgui-diagnostics"
+version = "0.2.2"
+source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+dependencies = [
+ "lgui-core",
+]
+
+[[package]]
 name = "lgui-platform-win32"
 version = "0.2.2"
 source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
@@ -2200,6 +2209,7 @@ dependencies = [
  "image",
  "lgui-assets",
  "lgui-core",
+ "lgui-diagnostics",
  "lgui-render-api",
  "lgui-services",
  "resvg",
@@ -2216,6 +2226,7 @@ dependencies = [
  "bytemuck",
  "lgui-assets",
  "lgui-core",
+ "lgui-diagnostics",
  "lgui-render-api",
  "lgui-render-skia",
  "lgui-services",

@@ -7,6 +7,14 @@ pub(super) fn install_startup(cx: &mut RenderCx<'_, '_>, core: &Core) {
     let application_context = core.application_context.clone();
     let application = core.application.clone();
     let cache_hooks = application_context.memory().cache_hooks();
+    #[cfg(feature = "editor-bench")]
+    if let Some(bench) = application_context.try_resource::<super::super::editor_bench::Bench>() {
+        let (state, context) = (state.clone(), application_context.clone());
+        cx.use_effect((), move || {
+            bench.start(state, context);
+            || {}
+        });
+    }
     #[cfg(debug_assertions)]
     {
         let (bench_state, bench_application) = (state.clone(), application.as_ref().clone());

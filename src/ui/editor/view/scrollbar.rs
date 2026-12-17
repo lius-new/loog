@@ -54,6 +54,8 @@ pub(crate) fn vertical_scrollbar(
         .on_pointer_up(move |_cx, _pointer| {
             st_track_up.send(Event::ScrollbarUp { vertical: true });
         });
+    #[cfg(feature = "editor-bench")]
+    let track_hit = track_hit.public_id(format!("editor-vertical-scrollbar-track-{}", pane.get()));
 
     let thumb_rect = UiRect::new(
         track.left,
@@ -86,6 +88,8 @@ pub(crate) fn vertical_scrollbar(
         .on_pointer_up(move |_cx, _pointer| {
             st_thumb_up.send(Event::ScrollbarUp { vertical: true });
         });
+    #[cfg(feature = "editor-bench")]
+    let thumb = thumb.public_id(format!("editor-vertical-scrollbar-thumb-{}", pane.get()));
 
     group(track)
         .key(format!("editor-vertical-scrollbar-{}", pane.get()))

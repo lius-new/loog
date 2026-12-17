@@ -138,6 +138,7 @@ struct State {
     structural: HashMap<FileId, (DocumentStamp, StructuralRanges)>,
     targets: HashMap<PaneId, Request>,
     pending: VecDeque<FileId>,
+    fallback_pending: Option<generic::CheckpointBuild>,
     running: Option<(Request, Vec<Window>, Arc<AtomicBool>)>,
     epochs: HashMap<FileId, Epoch>,
     ready: HashMap<Key, Cached>,
@@ -195,11 +196,13 @@ fn keep_for_drawing(state: &mut State) {
 enum Next {
     Stop,
     Again,
+    Index(generic::CheckpointBuild),
     Run(Request, Vec<Window>, Arc<AtomicBool>),
 }
 
 struct Shared {
     state: Mutex<State>,
+    fallback: Mutex<generic::Viewports>,
     wake: Condvar,
     stopped: AtomicBool,
 }
@@ -236,6 +239,7 @@ impl Worker {
     ) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
+            fallback: Mutex::default(),
             wake: Condvar::new(),
             stopped: AtomicBool::new(false),
         });
@@ -266,6 +270,7 @@ impl Worker {
     ) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
+            fallback: Mutex::default(),
             wake: Condvar::new(),
             stopped: AtomicBool::new(false),
         });
@@ -291,6 +296,10 @@ impl Worker {
                         match Self::next_job(&background, trees.as_mut()) {
                             Next::Stop => break,
                             Next::Again => continue,
+                            Next::Index(build) => {
+                                Self::index_slice(&background, build);
+                                continue;
+                            }
                             Next::Run(request, windows, cancel) => (request, windows, cancel),
                         };
                     if Self::finish_job(
@@ -341,6 +350,7 @@ impl Worker {
     fn next_job(background: &Shared, trees: &mut dyn SpanProvider) -> Next {
         let mut state = background.state.lock().unwrap();
         while state.pending.is_empty()
+            && state.fallback_pending.is_none()
             && state.prune.is_none()
             && state.forget.is_empty()
             && !background.stopped.load(Ordering::Acquire)
@@ -362,11 +372,14 @@ impl Worker {
         if let Some(open) = state.prune.take() {
             drop(state);
             trees.retain(&open);
+            background.fallback.lock().unwrap().retain(&open);
             let mut state = background.state.lock().unwrap();
             state.tree_stats = trees.stats();
             return Next::Again;
         }
-        let document = state.pending.pop_front().unwrap();
+        let Some(document) = state.pending.pop_front() else {
+            return state.fallback_pending.take().map_or(Next::Again, Next::Index);
+        };
         let Some(epoch) = state.epochs.get(&document) else {
             return Next::Again;
         };
@@ -502,11 +515,9 @@ impl Worker {
         if lang.grammar().is_none()
             || source.text.len() > crate::features::syntax::MAX_DOCUMENT_BYTES
         {
-            // Plain rendering needs no source, epoch, or asynchronous viewport
-            // request. In particular it must not force a copy on the next edit.
-            return Self::plain_windows(
-                shared, &mut state, pane, document, &lang, &source, windows,
-            );
+            Self::forget_tree(shared, &mut state, pane, document);
+            drop(state);
+            return Self::fallback_windows(shared, stamp, &lang, &source, windows);
         }
         let request = Request {
             stamp,
@@ -633,16 +644,8 @@ impl Worker {
         }
     }
 
-    /// Text no grammar covers: forget the document's syntax state and use the generic highlighter.
-    fn plain_windows(
-        shared: &Shared,
-        state: &mut State,
-        pane: PaneId,
-        document: FileId,
-        lang: &ResolvedLanguage,
-        source: &Source,
-        windows: Vec<Window>,
-    ) -> Vec<WindowTokens> {
+    /// Forget the asynchronous state when this document is drawn without a tree.
+    fn forget_tree(shared: &Shared, state: &mut State, pane: PaneId, document: FileId) {
         let previous = state.targets.remove(&pane);
         if let Some(previous) = previous
             && previous.document != document
@@ -670,32 +673,60 @@ impl Worker {
             state.forget.push(document);
             shared.wake.notify_one();
         }
-        // Text no grammar covers still gets the generic highlighter, which
-        // reads from the text itself and keeps no state of its own here.
+    }
+
+    fn fallback_windows(
+        shared: &Shared,
+        stamp: DocumentStamp,
+        lang: &ResolvedLanguage,
+        source: &Source,
+        windows: Vec<Window>,
+    ) -> Vec<WindowTokens> {
+        if lang.name() != PLAIN_TEXT {
+            // The fallback scanner is synchronous, but does not hold the worker's
+            // request and result lock. Its cache does not own text snapshots.
+            let (result, pending) = {
+                let mut fallback = shared.fallback.lock().unwrap();
+                let result = fallback.highlight(stamp, source, lang.definition(), windows);
+                (result, fallback.prepare_index(stamp))
+            };
+            if let Some(pending) = pending {
+                shared.state.lock().unwrap().fallback_pending = Some(pending);
+                shared.wake.notify_one();
+            }
+            return result;
+        }
         windows
             .into_iter()
             .filter(|window| window.range.end <= source.text.len())
             .map(|window| {
-                let spans = if lang.name() == PLAIN_TEXT {
-                    if window.range.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![TokenSpan {
-                            range: window.range.clone(),
-                            class: None,
-                        }]
-                    }
+                let spans = if window.range.is_empty() {
+                    Vec::new()
                 } else {
-                    generic::highlight(
-                        &source.text,
-                        &window.line,
-                        &window.range,
-                        lang.definition(),
-                    )
+                    vec![TokenSpan { range: window.range.clone(), class: None }]
                 };
                 WindowTokens::fresh(window.range, spans)
             })
             .collect()
+    }
+
+    fn index_slice(shared: &Shared, mut build: generic::CheckpointBuild) {
+        if !shared.fallback.lock().unwrap().accepts(&build) {
+            return;
+        }
+        let Some(slice) = build.slice() else {
+            return;
+        };
+        let complete = slice.complete;
+        if !shared.fallback.lock().unwrap().publish(&build, slice) || complete {
+            return;
+        }
+        // Give queued parse work priority between bounded slices, and prefer a
+        // newer viewport's request if it arrived while this slice was scanned.
+        let mut state = shared.state.lock().unwrap();
+        if state.fallback_pending.is_none() {
+            state.fallback_pending = Some(build);
+        }
     }
 
     /// A new version or language starts a new epoch; the spans ready before it are kept for drawing when they still say something.

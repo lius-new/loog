@@ -1,5 +1,7 @@
 //! The code rows, with the caret and the text being composed.
 
+use std::cell::OnceCell;
+
 use super::*;
 
 /// The code rows and what drawing them found out.
@@ -18,39 +20,54 @@ pub(super) fn code_layer(f: &Frame, ready: &[crate::features::syntax::WindowToke
         .indent_guides
         .then(|| indent::active(&f.buffer, f.cursor_line))
         .flatten();
+    let viewport = f.code_viewport;
+    let line_h = fonts::editor().line_h;
     let mut layer = CodeLayer {
-        element: group(UiRect::new(
-            f.code_left,
-            f.code_top,
-            f.layout_right,
-            f.code_top + f.metrics.content_h,
-        )),
+        element: group(viewport),
         diagnostic_hits: Vec::new(),
         caret_span: None,
         caret_columns: 1,
     };
-    for row_index in f.visible_rows.clone() {
-        let row = Row::new(f, row_index);
-        row.measure_caret(&mut layer);
-        // Each row is its own keyed group. The host tells its nodes apart by position
-        // in the parent, so with one flat list a token more or fewer on one line
-        // renumbered every node after it: a keystroke then repainted tokens and
-        // indent guides all over the screen, and the damage grew past the limit that
-        // turns it into a whole-window repaint. Keyed rows confine a change to its row.
-        let mut code = group(UiRect::new(
-            f.code_left,
-            row.y,
-            f.layout_right,
-            row.y + fonts::editor().line_h,
-        ))
-        .key(format!("editor-row-{}-{row_index}", f.pane.get()));
-        code = row.marks(code, &mut layer.diagnostic_hits);
-        code = row.guides_and_brackets(code, active_guide.as_ref());
-        code = row.whitespace(code);
-        code = row.hints_and_fold(code);
-        code = row.blame(code);
-        code = row.text(code, ready);
-        layer.element = std::mem::replace(&mut layer.element, group(f.rect)).child(code);
+    // Cohorts of rows share a clip. This gives software painting a bounded
+    // set of tokens per dirty strip without introducing a clip for every row.
+    const ROWS_PER_CLIP: usize = 6;
+    let first = f.visible_rows.start / ROWS_PER_CLIP;
+    let last = f.visible_rows.end.div_ceil(ROWS_PER_CLIP);
+    for band in first..last {
+        let first_row = band * ROWS_PER_CLIP;
+        let next_band = first_row + ROWS_PER_CLIP;
+        let top = f.code_top + first_row as f32 * line_h - f.scroll_y;
+        let Some(paint) = viewport.intersect(UiRect::new(
+            viewport.left,
+            // Allow overhanging decorations while preserving the viewport edge.
+            top - line_h,
+            viewport.right,
+            top + (ROWS_PER_CLIP + 1) as f32 * line_h,
+        )) else {
+            continue;
+        };
+        let mut clipped = clip(paint, -f.scroll_x, -f.scroll_y)
+            .key(format!("editor-row-band-{}-{band}", f.pane.get()));
+        for row_index in first_row.max(f.visible_rows.start)..next_band.min(f.visible_rows.end) {
+            let row = Row::new(f, row_index);
+            row.measure_caret(&mut layer);
+            // Keyed rows keep a token insertion from changing the identities of
+            // nodes on unrelated lines and adding them to this frame's damage.
+            let mut code = group(UiRect::new(
+                f.code_left,
+                row.y,
+                f.layout_right,
+                row.y + line_h,
+            ))
+            .key(format!("editor-row-{}-{row_index}", f.pane.get()));
+            code = row.marks(code, &mut layer.diagnostic_hits);
+            code = row.guides_and_brackets(code, active_guide.as_ref());
+            code = row.whitespace(code);
+            code = row.hints_and_fold(code);
+            code = row.blame(code);
+            clipped = clipped.child(row.text(code, ready));
+        }
+        layer.element = std::mem::replace(&mut layer.element, group(viewport)).child(clipped);
     }
     layer
 }
@@ -68,7 +85,7 @@ pub(super) struct Row<'a> {
     initial_column: usize,
     line_left: f32,
     line_hints: Vec<(usize, &'a str)>,
-    layout: Option<LineLayout>,
+    layout: OnceCell<Option<LineLayout>>,
     /// Where the next row's text starts.
     next: usize,
 }
@@ -82,7 +99,7 @@ impl<'a> Row<'a> {
     /// The row `row_index` drawn with its top at `y`.
     pub(super) fn at(f: &'a Frame<'a>, row_index: usize, y: f32) -> Self {
         let (buffer, projection) = (&f.buffer, &f.projection);
-        let (s, code_left, layout_right) = (f.s, f.code_left, f.layout_right);
+        let (s, code_left) = (f.s, f.code_left);
         let (scroll_x, metrics) = (f.scroll_x, f.metrics);
         let source_row = projection.row(buffer, row_index);
         let line_index = source_row.line;
@@ -94,14 +111,6 @@ impl<'a> Row<'a> {
             code_left + (initial_column - source_row.column) as f32 * fonts::editor().char_w;
         let line_hints =
             crate::ui::editor::hints::in_window(&s.inlay_hints, buffer.text(), window.clone());
-        let layout = layout_line_hinted(
-            &line,
-            &line_hints,
-            line_left,
-            y,
-            layout_right,
-            initial_column,
-        );
         let next = if window.end < buffer.line_end(line_index) {
             window.end
         } else {
@@ -118,15 +127,30 @@ impl<'a> Row<'a> {
             initial_column,
             line_left,
             line_hints,
-            layout,
+            layout: OnceCell::new(),
             next,
         }
+    }
+
+    fn layout(&self) -> Option<&LineLayout> {
+        self.layout
+            .get_or_init(|| {
+                layout_line_hinted(
+                    &self.line,
+                    &self.line_hints,
+                    self.line_left,
+                    self.y,
+                    self.f.layout_right,
+                    self.initial_column,
+                )
+            })
+            .as_ref()
     }
 
     /// Where the block caret of a Vim mode sits, when this row holds it.
     fn measure_caret(&self, found: &mut CodeLayer) {
         let f = self.f;
-        let (buffer, layout, window) = (&f.buffer, &self.layout, &self.window);
+        let (buffer, window) = (&f.buffer, &self.window);
         let (editor_focused, row_index, cursor_row, shape) = (
             f.editor_focused,
             self.row_index,
@@ -144,7 +168,7 @@ impl<'a> Row<'a> {
             let after = buffer.next_grapheme(cursor).min(end);
             let chars = buffer.slice(start..cursor).chars().count()
                 ..buffer.slice(start..after).chars().count();
-            *caret_span = layout.as_ref().and_then(|line| {
+            *caret_span = self.layout().and_then(|line| {
                 crate::ui::editor::caret::grapheme_span(
                     &line.layout,
                     &line.source_to_display,
@@ -165,7 +189,7 @@ impl<'a> Row<'a> {
     /// The part of `range` on this row, as a highlight rectangle.
     fn rect_of(&self, range: &Range<usize>) -> Option<UiRect> {
         let f = self.f;
-        let (buffer, layout, window) = (&f.buffer, &self.layout, &self.window);
+        let (buffer, window) = (&f.buffer, &self.window);
         let (start, end, next, y, code_left, column) = (
             window.start,
             window.end,
@@ -179,12 +203,13 @@ impl<'a> Row<'a> {
         }
         let from = range.start.max(start).min(end);
         let to = range.end.min(end).max(start);
-        let left = caret_x(layout.as_ref(), buffer.slice(start..from).chars().count())
-            .unwrap_or_else(|| {
+        let layout = self.layout();
+        let left =
+            caret_x(layout, buffer.slice(start..from).chars().count()).unwrap_or_else(|| {
                 code_left + (buffer.display_column(from) - column) as f32 * fonts::editor().char_w
             });
-        let mut right = caret_x(layout.as_ref(), buffer.slice(start..to).chars().count())
-            .unwrap_or_else(|| {
+        let mut right =
+            caret_x(layout, buffer.slice(start..to).chars().count()).unwrap_or_else(|| {
                 code_left + (buffer.display_column(to) - column) as f32 * fonts::editor().char_w
             });
         if range.end > end && next > end {
@@ -298,7 +323,7 @@ impl<'a> Row<'a> {
     /// The marks of tabs, spaces and the line break, when shown.
     fn whitespace(&self, mut code: Element) -> Element {
         let f = self.f;
-        let (buffer, layout, line, y) = (&f.buffer, &self.layout, &self.line, self.y);
+        let (buffer, line, y) = (&f.buffer, &self.line, self.y);
         let (line_left, end, next, line_index) =
             (self.line_left, self.window.end, self.next, self.line_index);
         if buffer.options().show_whitespace {
@@ -306,7 +331,7 @@ impl<'a> Row<'a> {
                 if ch != ' ' && ch != '\t' {
                     continue;
                 }
-                let x = caret_x(layout.as_ref(), column).unwrap_or(line_left);
+                let x = caret_x(self.layout(), column).unwrap_or(line_left);
                 let mark = if ch == '\t' { "→" } else { "·" };
                 code = code.child(text(
                     UiRect::new(x, y, x + fonts::editor().char_w, y + fonts::editor().line_h),
@@ -315,7 +340,7 @@ impl<'a> Row<'a> {
                 ));
             }
             if end == buffer.line_end(line_index) && next > end {
-                let x = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
+                let x = caret_x(self.layout(), line.chars().count()).unwrap_or(line_left);
                 code = code.child(text(
                     UiRect::new(x, y, x + fonts::editor().char_w, y + fonts::editor().line_h),
                     "¬",
@@ -329,14 +354,14 @@ impl<'a> Row<'a> {
     /// Inlay hints and the placeholder of a folded block.
     fn hints_and_fold(&self, mut code: Element) -> Element {
         let f = self.f;
-        let (buffer, layout, line, y) = (&f.buffer, &self.layout, &self.line, self.y);
+        let (buffer, line, y) = (&f.buffer, &self.line, self.y);
         let (document, line_hints) = (f.document, &self.line_hints);
         let (state, editor_focus, id) = (f.state, f.editor_focus, f.document.id);
         let code_left = f.code_left;
         let (line_left, line_index, window) = (self.line_left, self.line_index, &self.window);
         // Hints are drawn in the room the layout left for them.
         for (n, (_, hint)) in line_hints.iter().enumerate() {
-            if let Some(hint_x) = layout.as_ref().and_then(|l| l.hint_x(n)) {
+            if let Some(hint_x) = self.layout().and_then(|l| l.hint_x(n)) {
                 let width = hint.chars().count() as f32 * fonts::editor().char_w;
                 code = code.child(text(
                     UiRect::new(hint_x, y, hint_x + width + 4.0, y + fonts::editor().line_h),
@@ -356,7 +381,7 @@ impl<'a> Row<'a> {
                 .saturating_sub(marker.line);
             use crate::ui::editor::fold::{PLACEHOLDER_GAP, placeholder_label, placeholder_width};
             let width = placeholder_width(count);
-            let edge = caret_x(layout.as_ref(), line.chars().count()).unwrap_or(line_left);
+            let edge = caret_x(self.layout(), line.chars().count()).unwrap_or(line_left);
             // It follows the end of the text. Pulling it back into the viewport put it on
             // top of the code whenever the line ran past the right edge.
             let left = (edge + PLACEHOLDER_GAP).max(code_left);
@@ -395,8 +420,7 @@ impl<'a> Row<'a> {
             return code;
         }
         let char_w = fonts::editor().char_w;
-        let edge =
-            caret_x(self.layout.as_ref(), self.line.chars().count()).unwrap_or(self.line_left);
+        let edge = caret_x(self.layout(), self.line.chars().count()).unwrap_or(self.line_left);
         let left = edge + char_w * 4.0;
         let room = ((f.code_viewport.right - left) / char_w).floor();
         if room < 8.0 {
@@ -428,12 +452,15 @@ impl<'a> Row<'a> {
         mut code: Element,
         ready: &[crate::features::syntax::WindowTokens],
     ) -> Element {
+        // Tabs expand to spaces, and any visible whitespace marks are drawn separately.
+        if self.line.bytes().all(|byte| matches!(byte, b' ' | b'\t')) {
+            return code;
+        }
         let f = self.f;
-        let (s, buffer, layout, y) = (f.s, &f.buffer, &self.layout, self.y);
+        let (s, buffer, y) = (f.s, &f.buffer, self.y);
         let (line_hints, line_left, initial_column) =
             (&self.line_hints, self.line_left, self.initial_column);
         let window = self.window.clone();
-        let mut x = caret_x(layout.as_ref(), 0).unwrap_or(line_left);
         let mut char_offset = 0;
         let mut display_column = initial_column;
         let hint_positions: Vec<usize> = line_hints.iter().map(|(at, _)| *at).collect();
@@ -452,14 +479,28 @@ impl<'a> Row<'a> {
             Some(link) => tint_range(spans, window.start, link, theme::c().accent),
             None => spans,
         };
+        let layout = self.layout();
+        let mut x = caret_x(layout, 0).unwrap_or(line_left);
         for (span, color) in spans {
-            char_offset += span.chars().count();
-            let (display, _, column) = expand_tabs(&span, display_column);
-            let next_x = caret_x(layout.as_ref(), char_offset)
+            let (display, column, chars) = if span.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+            {
+                let len = span.len();
+                (span, display_column + len, len)
+            } else {
+                let chars = span.chars().count();
+                let (display, _, column) = expand_tabs(&span, display_column);
+                (display, column, chars)
+            };
+            char_offset += chars;
+            let next_x = caret_x(layout, char_offset)
                 .unwrap_or_else(|| x + (column - display_column) as f32 * fonts::editor().char_w);
-            let span_rect = UiRect::new(x, y, next_x.max(x) + 4.0, y + fonts::editor().line_h);
             display_column = column;
-            code = code.child(text(span_rect, display, fonts::editor().style(color)));
+            // Tabs already became spaces. Keep their width and caret positions
+            // without creating an empty glyph run or painting it in every strip.
+            if !display.bytes().all(|byte| byte == b' ') {
+                let span_rect = UiRect::new(x, y, next_x.max(x) + 4.0, y + fonts::editor().line_h);
+                code = code.child(text(span_rect, display, fonts::editor().style(color)));
+            }
             x = next_x;
         }
         code

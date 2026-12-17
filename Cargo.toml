@@ -125,6 +125,10 @@ opt-level = 2
 [profile.dev.package.lgui-widgets]
 opt-level = 2
 
+# The live editor also builds view elements and scans fallback syntax in this crate.
+[profile.dev.package.loog]
+opt-level = 2
+
 # Scanning and indexing very large files must keep up in dev builds too.
 [profile.dev.package.loog-editor-core]
 opt-level = 2
@@ -162,6 +166,8 @@ lto = "thin"
 codegen-units = 1
 
 [features]
+# Opt-in native frame diagnostics and the self-driving editor benchmark.
+editor-bench = ["lgui/diagnostics"]
 # Serves small allocations from a size-class pool instead of the system heap (Windows only).
 pool-alloc = []
 # On by default on Windows; build with --no-default-features to use the system heap.

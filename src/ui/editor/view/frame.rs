@@ -136,27 +136,33 @@ pub(super) fn document_layers(mut root: Element, f: &Frame) -> Element {
     let fold_controls = gutter_controls(f, &decorations);
     root = track_gutter_hover(root, f);
     let ready = ready_tokens(f);
-    let code = code_layer(f, &ready);
-    content = content.child(clip(f.code_viewport, -f.scroll_x, -f.scroll_y).child(code.element));
+    let code = {
+        #[cfg(feature = "editor-bench")]
+        let _benchmark = crate::app::editor_bench::timing::scope("view.code-layout");
+        code_layer(f, &ready)
+    };
+    content = content.child(code.element);
     // Only the editor that owns keyboard focus shows a caret.
     if f.editor_focused && f.visible_lines.contains(&f.cursor_line) {
         content = content.child(caret_layer(f, code.caret_span, code.caret_columns));
     }
     // Above the code layer, which would otherwise take the pointer and
     // its text cursor away from the buttons.
-    content = content.child(conflict_actions(
-        &f.projection,
-        &f.buffer,
-        &s.conflicts,
-        &f.visible_lines,
-        ConflictFrame {
-            rect: f.rect,
-            code_top: f.code_top,
-            scroll_y: f.scroll_y,
-        },
-        f.pane,
-        f.state,
-    ));
+    if !s.conflicts.is_empty() {
+        content = content.child(clip(f.rect, 0.0, 0.0).child(conflict_actions(
+            &f.projection,
+            &f.buffer,
+            &s.conflicts,
+            &f.visible_lines,
+            ConflictFrame {
+                rect: f.rect,
+                code_top: f.code_top,
+                scroll_y: f.scroll_y,
+            },
+            f.pane,
+            f.state,
+        )));
+    }
     let gutter_viewport = f.gutter_viewport();
     root = root
         .child(content)
@@ -283,7 +289,7 @@ pub(super) fn content_base(f: &Frame, conflict_lines: &[(usize, ConflictPart)]) 
     // Default cursors inherit from ancestors in lgui. Keep the text cursor
     // on the content subtree so sibling scrollbars retain the arrow cursor.
     // Content runs under the overlay scrollbars, whose tracks are transparent.
-    let mut content = clip(rect, 0.0, 0.0)
+    let mut content = group(rect)
         .key(format!("editor-content-{}", pane.get()))
         .cursor(if s.link.is_some() {
             CursorIcon::Pointer

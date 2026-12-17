@@ -19,7 +19,17 @@ pub(crate) fn highlight_window(
     let Some(ready) = ready else {
         return vec![(buffer.slice(window).into_owned(), theme::c().text)];
     };
+    let source = (!buffer.is_file_backed()).then(|| &buffer.text()[window.clone()]);
+    let slice = |from: usize, to: usize| match source {
+        Some(source) => std::borrow::Cow::Borrowed(&source[from - window.start..to - window.start]),
+        None => buffer.slice(from..to),
+    };
+    let ascii_boundaries =
+        source.is_some_and(|line| line.is_ascii() && !line.as_bytes().contains(&b'\r'));
     let ceil = |offset| {
+        if ascii_boundaries && window.start < offset && offset < window.end {
+            return offset;
+        }
         let floor = buffer.grapheme_floor(offset);
         if floor == offset {
             offset
@@ -33,28 +43,25 @@ pub(crate) fn highlight_window(
         let from = ceil(span.range.start).max(cursor).min(window.end);
         let to = ceil(span.range.end).min(window.end);
         if cursor < from {
-            result.push((buffer.slice(cursor..from).into_owned(), theme::c().text));
+            result.push((slice(cursor, from).into_owned(), theme::c().text));
             cursor = from;
         }
         if from >= to {
             continue;
         }
         let color = color_for(span.class);
-        let text = &buffer.slice(from..to);
+        let text = slice(from, to);
         if let Some((previous, previous_color)) = result.last_mut()
             && *previous_color == color
         {
-            previous.push_str(text);
+            previous.push_str(&text);
         } else {
-            result.push((text.to_string(), color));
+            result.push((text.into_owned(), color));
         }
         cursor = to;
     }
     if cursor < window.end {
-        result.push((
-            buffer.slice(cursor..window.end).into_owned(),
-            theme::c().text,
-        ));
+        result.push((slice(cursor, window.end).into_owned(), theme::c().text));
     }
     result
 }

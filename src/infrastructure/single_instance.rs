@@ -85,6 +85,10 @@ static OWNER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 /// that does not own the channel takes it over the next time it is focused, so
 /// later links still find a window.
 pub fn claim_if_free() {
+    #[cfg(feature = "editor-bench")]
+    if super::user_paths::editor_bench_profile().is_some() {
+        return;
+    }
     #[cfg(windows)]
     if !OWNER.load(std::sync::atomic::Ordering::Acquire)
         && let windows::Claim::First(listener) = windows::claim(&windows::pipe_name())

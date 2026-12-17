@@ -5,6 +5,10 @@ mod bootstrap;
 pub(crate) mod deeplink;
 pub(crate) mod display_language;
 pub(crate) mod editor;
+#[cfg(feature = "editor-bench")]
+pub(crate) mod editor_bench;
+#[cfg(all(feature = "editor-bench", windows))]
+mod editor_bench_activation;
 #[cfg(test)]
 mod editor_baseline_tests;
 pub(crate) mod editor_keys;

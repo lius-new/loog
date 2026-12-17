@@ -135,6 +135,35 @@ pub(crate) fn clear_layout_cache() {
 }
 /// Expand tabs at four-column stops for editor and diff display.
 pub(crate) fn expand_tabs(line: &str, initial_column: usize) -> (String, Vec<usize>, usize) {
+    if line.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
+        return (
+            line.to_owned(),
+            (0..=line.len()).collect(),
+            initial_column + line.len(),
+        );
+    }
+    if line
+        .bytes()
+        .all(|byte| byte == b'\t' || (b' '..=b'~').contains(&byte))
+    {
+        let tab = tab_size();
+        let mut result = String::with_capacity(line.len());
+        let mut mapping = Vec::with_capacity(line.len() + 1);
+        let mut column = initial_column;
+        mapping.push(0);
+        for byte in line.bytes() {
+            if byte == b'\t' {
+                let spaces = tab - column % tab;
+                result.extend(std::iter::repeat_n(' ', spaces));
+                column += spaces;
+            } else {
+                result.push(char::from(byte));
+                column += 1;
+            }
+            mapping.push(result.len());
+        }
+        return (result, mapping, column);
+    }
     let mut result = String::new();
     let mut mapping = vec![0];
     let mut column = initial_column;
