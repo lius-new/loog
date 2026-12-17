@@ -496,6 +496,42 @@ mod tests {
     }
 
     #[test]
+    fn java_uppercase_names_use_type_context_before_constant_spelling() {
+        let l = lines(
+            "java",
+            "private final Map<UUID, List<URL>> orders = new LinkedHashMap<>();\n\
+             UUID id();\n\
+             record Buy(UUID id, long cents, String buyer) {}\n\
+             void save(java.net.URL endpoint, UUID... ids) {}\n\
+             API[] pending;\n\
+             static final int MAX_ORDERS = 10_000;\n\
+             return MAX_ORDERS;\n\
+             if (count < MAX_ORDERS) ship();\n\
+             if (HIGH < MAX_ORDERS && count > 0) ship();\n\
+             return Limits.MAX_ORDERS;\n",
+        );
+        for (line, name) in [
+            (0, "UUID"),
+            (0, "URL"),
+            (1, "UUID"),
+            (2, "UUID"),
+            (3, "URL"),
+            (3, "UUID"),
+            (4, "API"),
+        ] {
+            assert_eq!(
+                class_of(&l[line], name),
+                Some(H::TYPE),
+                "line {line}, {name}"
+            );
+        }
+        for line in &l[5..=9] {
+            assert_eq!(class_of(line, "MAX_ORDERS"), Some(H::CONSTANT));
+        }
+        assert_eq!(class_of(&l[5], "10_000"), Some(H::NUMBER));
+    }
+
+    #[test]
     fn a_call_with_type_arguments_is_a_call() {
         let l = lines("typescript", "a = ref<Todo[]>(x)\nb = ref<'a' | 'b'>('a')\nc = reactive({})\nd = x < y\ne = i<n && n>(m)\n");
         for i in 0..3 {

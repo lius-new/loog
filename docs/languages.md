@@ -219,6 +219,7 @@ more the highlighter can tell apart; everything below is optional.
 | `quoted_keys` | With `keys`, a quoted `"name":` is a key too (JSON, YAML, TOML and other data formats). Left out, quoted keys stay strings, as in a Python or JavaScript dictionary. |
 | `statement_keys` | With `keys`, `name = value` at the start of a statement is a key (INI, TOML, HCL, Nix, Makefile). Left out, it is a variable and stays plain; after a comma or an opening parenthesis (`f(a = 1)`) it is still a key. |
 | `capital_types` | A capitalised name is a type (the default). Set `false` where capitals mean "exported" (Go): a capitalised name is then a type only after another name (`s Server`), after `*` or `[]`, before `{`, or after a `.`, and a call to one is a plain function. |
+| `java_type_positions` | An all-capital name in a Java declaration or in a type argument list on the same line is a type. |
 | `raw_single_quotes` | A `'` string has no backslash escapes (TOML and YAML literals, shell, PowerShell, SQL). |
 | `pod` | Lines from one that starts with `=` and a word (`=pod`, `=head1`) up to `=cut` are documentation, drawn as a comment (Perl). |
 | `preprocessor`, `line_attribute`, `dashed_names`, `upper_variables` | `#include`-style lines, a line-leading character such as Erlang's `-spec`, `Get-ChildItem`-style names, and capitalised names as variables. |

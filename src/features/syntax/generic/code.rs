@@ -48,6 +48,8 @@ struct Cx {
     receiver: bool,
     /// The word being read stands where a type does (see `type_position`).
     type_pos: bool,
+    /// End of a recognized Java type argument list on this line.
+    java_type_args_end: usize,
 }
 
 /// Whether the capitalised word at `at` stands where a type does, in a language
@@ -91,6 +93,7 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
         params_next: false,
         receiver: false,
         type_pos: false,
+        java_type_args_end: 0,
     };
     if rules.pod && matches!(st.inner, Inner::Normal | Inner::Pod) {
         let heading = src.starts_with('=') && src[1..].starts_with(|c: char| c.is_ascii_alphabetic());
@@ -826,9 +829,11 @@ fn step(
         }
         let after = &src[stop..];
         cx.type_pos = rules.capital_types || type_position(src, at, stop, cx.operand);
-        let (class, operand) = word_class(
-            word, after, was_stmt, was_sep, was_params, rules, st, cx,
-        );
+        let declared_type = rules.java_type_positions
+            && is_capitalised(word)
+            && java_type_position(after, at, stop, rules, cx);
+        let (class, operand) =
+            word_class(word, after, was_stmt, was_sep, declared_type, rules, st, cx);
         if let Some(class) = class {
             emit(at..stop, class);
         }
@@ -1009,7 +1014,7 @@ fn word_class(
     after: &str,
     stmt: bool,
     sep: bool,
-    params_next: bool,
+    declared_type: bool,
     rules: &Rules,
     st: &mut State,
     cx: &mut Cx,
@@ -1029,6 +1034,10 @@ fn word_class(
     // Prose with commands in it (LaTeX, Typst): words are words, whatever they spell.
     if !rules.symbols && !matches!(prev, Prev::Module | Prev::Declare) {
         return (call.then_some(H::FUNCTION), true);
+    }
+
+    if constant && declared_type {
+        return (Some(H::TYPE), true);
     }
 
     if prev == Prev::Dot {
@@ -1150,7 +1159,6 @@ fn word_class(
             true,
         );
     }
-    let _ = params_next;
     if rules.upper_variables && capital {
         return (Some(H::VARIABLE), true);
     }
@@ -1169,8 +1177,12 @@ fn word_class(
 /// `<...>(` right after a name: a call with type arguments, as in `ref<Todo[]>(x)`.
 /// The brackets must balance on the line and hold nothing a comparison would.
 fn generic_call(after: &str) -> bool {
+    generic_arguments_end(after).is_some_and(|end| after[end..].starts_with('('))
+}
+
+fn generic_arguments_end(after: &str) -> Option<usize> {
     if !after.starts_with('<') {
-        return false;
+        return None;
     }
     let mut depth = 0usize;
     for (i, ch) in after.char_indices() {
@@ -1179,18 +1191,56 @@ fn generic_call(after: &str) -> bool {
             '>' => {
                 depth -= 1;
                 if depth == 0 {
-                    return after[i + 1..].starts_with('(');
+                    return Some(i + 1);
                 }
             }
-            ';' | '{' | '}' | '(' | ')' | '=' => return false,
-            '&' | '|' if after[i + 1..].starts_with(ch) => return false,
+            ';' | '{' | '}' | '(' | ')' | '=' => return None,
+            '&' | '|' if after[i + 1..].starts_with(ch) => return None,
             _ => {}
         }
         if i > 120 {
-            return false;
+            return None;
         }
     }
+    None
+}
+
+fn java_type_position(after: &str, start: usize, end: usize, rules: &Rules, cx: &mut Cx) -> bool {
+    if start < cx.java_type_args_end || java_declared_name(after, rules) {
+        return true;
+    }
+    let tail = after.trim_start();
+    if let Some(close) = generic_arguments_end(tail)
+        && tail[1..close - 1]
+            .chars()
+            .all(|c| is_word(c) || c.is_whitespace() || "?<>,.[]&".contains(c))
+        && (java_declared_name(&tail[close..], rules) || tail[close..].trim().is_empty())
+    {
+        cx.java_type_args_end = end + after.len() - tail.len() + close;
+        return true;
+    }
     false
+}
+
+/// A return type, field type or parameter type is followed by a declaration name.
+fn java_declared_name(after_type: &str, rules: &Rules) -> bool {
+    let mut tail = after_type.trim_start();
+    while let Some(after_array) = tail
+        .strip_prefix('[')
+        .and_then(|rest| rest.trim_start().strip_prefix(']'))
+    {
+        tail = after_array.trim_start();
+    }
+    if let Some(after_varargs) = tail.strip_prefix("...") {
+        tail = after_varargs.trim_start();
+    }
+    let end = tail.find(|c| !is_word(c)).unwrap_or(tail.len());
+    let name = &tail[..end];
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !rules.has(&rules.keywords, name)
+        && tail[end..]
+            .trim_start()
+            .starts_with(['(', ')', '[', ',', '=', ';'])
 }
 
 /// Operators and punctuation.

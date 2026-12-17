@@ -199,6 +199,8 @@ pub struct Highlight {
     /// one stands (after a name, after `*` or `[]`, before `{`, after a `.`),
     /// because capitals mean "exported" and not "type" (Go).
     pub capital_types: Option<bool>,
+    /// Java declarations and type arguments can use all-capital type names.
+    pub java_type_positions: Option<bool>,
     /// A line starting with this character and a name is an attribute.
     pub line_attribute: Option<char>,
     /// `\name` is a command.

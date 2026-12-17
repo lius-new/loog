@@ -342,6 +342,26 @@ mod tests {
     }
 
     #[test]
+    fn package_themes_inherit_and_can_override_the_constant_color() {
+        let inherited =
+            parse(r##"{ "base": "aura-dark", "syntax": { "number": "#123456" } }"##).unwrap();
+        assert_eq!(
+            inherited.palette.syntax_color(HighlightId::CONSTANT),
+            THEMES[0].palette.syntax_color(HighlightId::CONSTANT)
+        );
+        assert_eq!(
+            inherited.palette.syntax_color(HighlightId::NUMBER),
+            Color(0x123456)
+        );
+
+        let explicit = parse(r##"{ "syntax": { "constant": "#654321" } }"##).unwrap();
+        assert_eq!(
+            explicit.palette.syntax_color(HighlightId::CONSTANT),
+            Color(0x654321)
+        );
+    }
+
+    #[test]
     fn a_mistake_rejects_the_whole_theme_and_says_where() {
         for (source, expected) in [
             (

@@ -190,6 +190,7 @@ const AURA_DARK: Palette = Palette {
             (HighlightId::TYPE, HighlightStyle::fg(0xfbbf24)),
             (HighlightId::STRING, HighlightStyle::fg(0x4ade80)),
             (HighlightId::COMMENT, HighlightStyle::fg(0x75849c)),
+            (HighlightId::CONSTANT, HighlightStyle::fg(0x67e8f9)),
             (HighlightId::NUMBER, HighlightStyle::fg(0xfb923c)),
             (HighlightId::PROPERTY, HighlightStyle::fg(0xa78bfa)),
             (HighlightId::CONSTANT_BUILTIN, HighlightStyle::fg(0xf472b6)),
@@ -609,6 +610,16 @@ mod tests {
                 theme.palette.text
             );
         }
+    }
+
+    #[test]
+    fn aura_dark_distinguishes_constants_from_their_values() {
+        assert_eq!(
+            AURA_DARK.syntax_color(HighlightId::CONSTANT),
+            Color(0x67e8f9)
+        );
+        assert_eq!(AURA_DARK.syntax_color(HighlightId::NUMBER), Color(0xfb923c));
+        assert_eq!(AURA_DARK.syntax_color(HighlightId::TYPE), Color(0xfbbf24));
     }
 
     #[test]

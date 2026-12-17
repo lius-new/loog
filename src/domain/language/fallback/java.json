@@ -9,6 +9,7 @@
     "modules": ["import","package"],
     "doc_comments": ["/**"],
     "triple_quotes": true,
+    "java_type_positions": true,
     "at": "attribute"
   },
   "variants": [{ "id": "java" }],
