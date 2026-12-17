@@ -1161,6 +1161,206 @@ mod tests {
     }
 
     #[test]
+    fn git_list_files_draw_patterns_attributes_and_trailers() {
+        expect_roles(
+            "gitignore",
+            "# note\n!keep.txt\nbuild/\n*.log\n[Oo]bj\n\\#x\n",
+            &[
+                (0, "# note", H::COMMENT),
+                (1, "!", H::OPERATOR),
+                (1, "keep.txt", H::STRING),
+                (2, "build", H::TYPE),
+                (2, "/", H::PUNCTUATION),
+                (3, "*", H::OPERATOR),
+                (3, ".log", H::STRING),
+                (4, "[Oo]", H::STRING_REGEX),
+                (5, "\\#", H::STRING_ESCAPE),
+            ],
+        );
+        expect_roles(
+            "gitattributes",
+            "# note\n*.png binary -text\n*.sh eol=lf\n[attr]vendored linguist-vendored\n",
+            &[
+                (0, "# note", H::COMMENT),
+                (1, "*", H::OPERATOR),
+                (1, ".png", H::STRING),
+                (1, "binary", H::ATTRIBUTE),
+                (1, "-", H::OPERATOR),
+                (1, "text", H::ATTRIBUTE),
+                (2, "eol", H::ATTRIBUTE),
+                (2, "lf", H::CONSTANT),
+                (3, "[attr]", H::PUNCTUATION),
+                (3, "vendored", H::ATTRIBUTE),
+                (3, "linguist-vendored", H::ATTRIBUTE),
+            ],
+        );
+        expect_roles(
+            "gitcommit",
+            "feat(ui)!: add panel (#12)\nSigned-off-by: Ada <ada@x.io>\nFixes #34\n# Please enter\n",
+            &[
+                (0, "feat", H::KEYWORD),
+                (0, "ui", H::VARIABLE_PARAMETER),
+                (0, "!", H::OPERATOR),
+                (0, ":", H::PUNCTUATION),
+                (0, "#12", H::NUMBER),
+                (1, "Signed-off-by", H::PROPERTY),
+                (1, "<ada@x.io>", H::STRING),
+                (2, "#34", H::NUMBER),
+                (3, "# Please enter", H::COMMENT),
+            ],
+        );
+    }
+
+    #[test]
+    fn settings_files_read_sections_keys_and_their_own_comment_marks() {
+        expect_roles(
+            "gitconfig",
+            "; note\n[remote \"origin\"]\n  autocrlf = true\n  url = a\n",
+            &[
+                (0, "; note", H::COMMENT),
+                (1, "remote", H::TYPE),
+                (1, "\"origin\"", H::STRING),
+                (2, "autocrlf", H::PROPERTY),
+                (2, "true", H::CONSTANT_BUILTIN),
+                (3, "url", H::PROPERTY),
+            ],
+        );
+        let ini_text = "# note\n[core]\nname = a ; tail\ncharset = utf-8\nratio = .5\n";
+        expect_roles(
+            "ini",
+            ini_text,
+            &[
+                (0, "# note", H::COMMENT),
+                (1, "core", H::TYPE),
+                (2, "name", H::PROPERTY),
+                (2, "; tail", H::COMMENT),
+                (3, "charset", H::PROPERTY),
+                (4, ".5", H::NUMBER),
+            ],
+        );
+        // A hyphenated value keeps its digits out of the number colour.
+        let l = lines("ini", ini_text);
+        assert!(
+            l[3].iter().all(|(_, class)| *class != Some(H::NUMBER)),
+            "{:?}",
+            l[3]
+        );
+    }
+
+    #[test]
+    fn makefile_targets_variables_and_define_blocks_stay_distinct() {
+        let text =
+            "CC := gcc\nall: main.o\nifeq (a,b)\ndefine BLOCK\ntext: not a key\nendef\nPORT = 1\n";
+        expect_roles(
+            "makefile",
+            text,
+            &[
+                (0, "CC", H::PROPERTY),
+                (1, "all", H::FUNCTION),
+                (2, "ifeq", H::KEYWORD),
+                (3, "define", H::KEYWORD),
+                (5, "endef", H::KEYWORD),
+                (6, "PORT", H::PROPERTY),
+            ],
+        );
+        // The body of a `define` is text, not targets or variables.
+        let l = lines("makefile", text);
+        assert!(l[4].iter().all(|(_, class)| class.is_none()), "{:?}", l[4]);
+    }
+
+    #[test]
+    fn server_configs_and_nix_expressions_keep_directives_keys_and_strings() {
+        expect_roles(
+            "nginx",
+            "server {\n  listen 80;\n  location ~* \\.php$ {\n    root /var/www;\n  }\n}\n",
+            &[
+                (0, "server", H::KEYWORD),
+                (1, "listen", H::FUNCTION),
+                (1, "80", H::NUMBER),
+                (2, "\\.php$", H::STRING_REGEX),
+                (3, "root", H::FUNCTION),
+            ],
+        );
+        let l = lines("nginx", "  root /var/www;\n");
+        assert_eq!(class_of(&l[0], "/var/www"), None);
+
+        let nix = "let\n  name = \"x\";\n  script = ''\n    echo ${name}\n  '';\nin { inherit name; version = \"1\"; }\n";
+        expect_roles(
+            "nix",
+            nix,
+            &[
+                (0, "let", H::KEYWORD),
+                (1, "name", H::PROPERTY),
+                (2, "script", H::PROPERTY),
+                (5, "in", H::KEYWORD),
+                (5, "inherit", H::KEYWORD),
+                (5, "version", H::PROPERTY),
+            ],
+        );
+        // The indented string carries across lines and ends where `''` closes it.
+        let l = lines("nix", nix);
+        assert!(
+            l[3].iter()
+                .any(|(text, class)| text.contains("echo") && *class == Some(H::STRING)),
+            "{:?}",
+            l[3]
+        );
+    }
+
+    #[test]
+    fn powershell_graphql_and_protobuf_mark_their_declaration_shapes() {
+        expect_roles(
+            "powershell",
+            "function Get-Item {\n  if ($a -eq 1 -and $b -ceq 2) { Get-Item -Force }\n}\nenum Color { Red; Green }\n",
+            &[
+                (0, "Get-Item", H::FUNCTION),
+                (1, "-eq", H::OPERATOR),
+                (1, "-and", H::OPERATOR),
+                (1, "-ceq", H::OPERATOR),
+                (1, "-Force", H::ATTRIBUTE),
+                (3, "Red", H::CONSTANT),
+                (3, "Green", H::CONSTANT),
+            ],
+        );
+        expect_roles(
+            "graphql",
+            "type Query {\n  user(id: ID!): User\n}\nquery GetUser { user(id: 1) }\n",
+            &[
+                (0, "Query", H::TYPE),
+                (1, "user", H::PROPERTY),
+                (1, "ID", H::TYPE_BUILTIN),
+                (3, "GetUser", H::FUNCTION),
+            ],
+        );
+        expect_roles(
+            "protobuf",
+            "message Item {\n  string name = 1;\n  repeated int32 ids = 2;\n}\nservice Api { rpc Get(Item) returns (Item); }\n",
+            &[
+                (1, "name", H::PROPERTY),
+                (2, "ids", H::PROPERTY),
+                (4, "Get", H::FUNCTION),
+            ],
+        );
+    }
+
+    #[test]
+    fn svelte_blocks_attributes_and_script_languages_follow_the_markup() {
+        expect_roles(
+            "svelte",
+            "<script lang=\"ts\">\n  let count: number = 0;\n</script>\n{#if count > 1}\n<p on:click={() => count++}>hi</p>\n{/if}\n",
+            &[
+                (1, "let", H::KEYWORD),
+                (1, "number", H::TYPE_BUILTIN),
+                (3, "#if", H::KEYWORD),
+                (3, "1", H::NUMBER),
+                (4, "p", H::TAG),
+                (4, "on:click", H::ATTRIBUTE),
+                (5, "/if", H::KEYWORD),
+            ],
+        );
+    }
+
+    #[test]
     fn long_lines_and_stray_quotes_stay_plain() {
         let l = lines("rust", "don't say \"hi\n");
         assert!(l[0].iter().all(|t| t.1.is_none() || t.0 != "don't"));
