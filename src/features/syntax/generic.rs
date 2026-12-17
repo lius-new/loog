@@ -943,6 +943,223 @@ mod tests {
         assert_eq!(class_of(&l[2], "2"), Some(H::NUMBER));
     }
 
+    /// Checks `(line, word, class)` expectations against one source text and
+    /// reports every miss with the tokens of its line.
+    fn expect_roles(name: &str, text: &str, roles: &[(usize, &str, H)]) {
+        let l = lines(name, text);
+        let misses: Vec<String> = roles
+            .iter()
+            .filter(|(line, word, class)| class_of(&l[*line], word) != Some(*class))
+            .map(|(line, word, class)| {
+                format!(
+                    "{name} line {line}: `{word}` should be {class:?}: {:?}",
+                    l[*line]
+                )
+            })
+            .collect();
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
+    }
+
+    #[test]
+    fn c_family_scanners_keep_typedef_names_and_members() {
+        expect_roles(
+            "c",
+            "typedef struct {\n  int x;\n} Point;\nint count = 0;\nvoid walk(Node *p) { p = p->next; }\n",
+            &[
+                (2, "Point", H::TYPE),
+                (3, "count", H::VARIABLE),
+                (4, "walk", H::FUNCTION),
+                (4, "next", H::PROPERTY),
+            ],
+        );
+        expect_roles(
+            "objc",
+            "@property (nonatomic) NSString *title;\n- (void)run {\n  [[self store] saveItem:item];\n}\n\
+             typedef NS_ENUM(NSInteger, Mode) {\n  ModeA,\n  ModeB = 2\n};\n",
+            &[
+                (0, "title", H::PROPERTY),
+                (1, "run", H::FUNCTION_METHOD),
+                (2, "saveItem", H::FUNCTION_METHOD),
+                (5, "ModeA", H::CONSTANT),
+                (6, "ModeB", H::CONSTANT),
+            ],
+        );
+    }
+
+    #[test]
+    fn csharp_attributes_properties_enums_and_queries_have_their_own_roles() {
+        expect_roles(
+            "csharp",
+            "[Serializable]\nclass Order {\n  public int Total => 1;\n}\nenum Side { Buy, Sell }\n\
+             from n in items\n  orderby n descending\n  select n;\n",
+            &[
+                (0, "Serializable", H::ATTRIBUTE),
+                (2, "Total", H::PROPERTY),
+                (4, "Buy", H::CONSTANT),
+                (4, "Sell", H::CONSTANT),
+                (5, "from", H::KEYWORD),
+                (6, "orderby", H::KEYWORD),
+                (6, "descending", H::KEYWORD),
+                (7, "select", H::KEYWORD),
+            ],
+        );
+    }
+
+    #[test]
+    fn build_and_container_files_name_their_variables_and_calls() {
+        expect_roles(
+            "cmake",
+            "set(NAME value)\nfunction(my_func arg)\nendfunction()\nadd_executable(app main.c)\n",
+            &[
+                (0, "NAME", H::VARIABLE),
+                (1, "my_func", H::FUNCTION),
+                (3, "add_executable", H::FUNCTION),
+            ],
+        );
+        expect_roles(
+            "dockerfile",
+            "ARG VERSION=1\nENV HOME /app\nLABEL maintainer=\"me\" \\\n  version=\"1\"\n",
+            &[
+                (0, "VERSION", H::VARIABLE),
+                (1, "HOME", H::VARIABLE),
+                (2, "maintainer", H::PROPERTY),
+                (3, "version", H::PROPERTY),
+            ],
+        );
+        expect_roles(
+            "fish",
+            "set -l name value\nfor item in $list\nend\n",
+            &[(0, "name", H::VARIABLE), (1, "item", H::VARIABLE)],
+        );
+    }
+
+    #[test]
+    fn beam_languages_mark_modules_types_exports_and_parameters() {
+        expect_roles(
+            "erlang",
+            "-module(greeter).\n-export([hello/1]).\n-type name() :: string().\nhello(Name) ->\n    ok.\n",
+            &[
+                (0, "greeter", H::MODULE),
+                (1, "hello", H::FUNCTION),
+                (2, "name", H::TYPE),
+                (3, "hello", H::FUNCTION),
+                (3, "Name", H::VARIABLE_PARAMETER),
+            ],
+        );
+        expect_roles(
+            "elixir",
+            "@type t :: integer()\ndef greet(name) do\n  %User{name: \"a\", age: 3}\nend\n",
+            &[
+                (0, "t", H::TYPE),
+                (1, "greet", H::FUNCTION),
+                (2, "age", H::PROPERTY),
+            ],
+        );
+    }
+
+    #[test]
+    fn functional_languages_tell_types_constructors_and_functions_apart() {
+        expect_roles(
+            "haskell",
+            "data Shape = Circle Double | Square Double\ndata P = P { name :: String, age :: Int }\n\
+             area (Circle r) = r\nr = Map.fromList (xs)\n",
+            &[
+                (0, "Circle", H::CONSTRUCTOR),
+                (1, "name", H::PROPERTY),
+                (1, "age", H::PROPERTY),
+                (2, "area", H::FUNCTION),
+                (3, "fromList", H::FUNCTION),
+            ],
+        );
+        expect_roles(
+            "ocaml",
+            "type shape = Circle of float | Square\nlet rec area s = 1\ntype t = {\n  name : string;\n  mutable count : int;\n}\n",
+            &[
+                (0, "shape", H::TYPE),
+                (0, "Circle", H::CONSTRUCTOR),
+                (0, "Square", H::CONSTRUCTOR),
+                (1, "area", H::FUNCTION),
+                (3, "name", H::PROPERTY),
+                (4, "count", H::PROPERTY),
+            ],
+        );
+    }
+
+    #[test]
+    fn julia_keeps_annotations_macros_and_short_functions_distinct() {
+        expect_roles(
+            "julia",
+            "module Geo\nabstract type Shape end\nfunction area(s::Circle, r::Float64)\nend\n\
+             square(x) = x^2\nmacro twice(ex)\n",
+            &[
+                (0, "Geo", H::MODULE),
+                (1, "type", H::KEYWORD),
+                (2, "area", H::FUNCTION),
+                (2, "s", H::VARIABLE_PARAMETER),
+                (2, "Circle", H::TYPE),
+                (4, "square", H::FUNCTION),
+                (5, "twice", H::FUNCTION_MACRO),
+            ],
+        );
+    }
+
+    #[test]
+    fn php_constants_enum_cases_and_parameters_follow_their_context() {
+        expect_roles(
+            "php",
+            "echo Config::LIMIT;\nenum Suit {\n  case Hearts;\n}\nfunction greet(string $name) {}\n",
+            &[
+                (0, "LIMIT", H::CONSTANT),
+                (2, "Hearts", H::CONSTANT),
+                (4, "name", H::VARIABLE_PARAMETER),
+            ],
+        );
+    }
+
+    #[test]
+    fn scala_and_swift_mark_parameters_lambdas_constructors_and_cases() {
+        expect_roles(
+            "scala",
+            "def area(width: Int, height: Int): Int = 1\nval handler = run {\n  1\n}\n",
+            &[
+                (0, "area", H::FUNCTION),
+                (0, "width", H::VARIABLE_PARAMETER),
+                (0, "height", H::VARIABLE_PARAMETER),
+                (1, "run", H::FUNCTION),
+            ],
+        );
+        expect_roles(
+            "swift",
+            "let p = Point(x: 1)\nlet owner: Person\nenum Dir {\n  case north\n}\n",
+            &[
+                (0, "Point", H::CONSTRUCTOR),
+                (1, "Person", H::TYPE),
+                (3, "north", H::CONSTANT),
+            ],
+        );
+    }
+
+    #[test]
+    fn sql_remembers_a_created_type_and_zig_tells_types_from_constants() {
+        expect_roles(
+            "sql",
+            "CREATE TYPE mood AS ENUM ('sad');\nCREATE TABLE t (m mood);\n",
+            &[(0, "mood", H::TYPE), (1, "mood", H::TYPE)],
+        );
+        expect_roles(
+            "zig",
+            "const Point = struct {\n    x: i32,\n};\nconst limit = 10;\npub fn main() void {}\n\
+             const Err = error{\n    OutOfMemory,\n};\n",
+            &[
+                (0, "Point", H::TYPE),
+                (1, "x", H::PROPERTY),
+                (3, "limit", H::CONSTANT),
+                (4, "main", H::FUNCTION),
+                (6, "OutOfMemory", H::CONSTANT),
+            ],
+        );
+    }
+
     #[test]
     fn long_lines_and_stray_quotes_stay_plain() {
         let l = lines("rust", "don't say \"hi\n");
