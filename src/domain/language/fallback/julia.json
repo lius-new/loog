@@ -2,6 +2,12 @@
   "name": "julia", "display_name": "Julia", "badge": "JL",
   "comments": { "line": "#", "block": ["#=", "=#"] },
   "highlight": {
+    "declaration": { "module_declarations": ["module"], "syntax": "julia" },
+    "lexical": {
+      "identifier_suffixes": ["!"],
+      "contextual_keys": true,
+      "raw_quotes": { "prefixes": ["raw"], "regex_prefixes": ["r"], "triple_quotes": true, "escape": "backslash" }
+    },
     "keywords": ["abstract","baremodule","begin","break","catch","const","continue","do","else","elseif","end","export","finally","for","function","global","if","import","in","let","local","macro","module","mutable","primitive","quote","return","struct","try","using","where","while"],
     "constants": ["true","false","nothing","missing","Inf","NaN","pi"],
     "types": ["Int","Int8","Int16","Int32","Int64","UInt","Float16","Float32","Float64","Bool","Char","String","Any","Nothing","Vector","Matrix","Dict","Set","Array","Tuple","Symbol"],

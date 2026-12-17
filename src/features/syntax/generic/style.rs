@@ -1,9 +1,10 @@
-//! Stylesheets: selectors, properties, values and at-rules, for CSS and SCSS.
+//! Stylesheets: selectors, properties, values and at-rules, for CSS, SCSS and Less.
 //!
 //! A `{` opens a block of declarations, except after an at-rule that holds
 //! rules (`@media`), so the scan keeps one bit per open block.
 use super::code::Emit;
 use super::rules::{Inner, Rules, State};
+use crate::domain::language::Family;
 use crate::features::highlighting::HighlightId as H;
 use std::ops::Range;
 
@@ -34,6 +35,37 @@ enum Mode {
     AtRule,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Css,
+    Scss,
+    Less,
+}
+
+impl Dialect {
+    fn accepts_at_variable(self, word: &str) -> bool {
+        self == Self::Less
+            && !RULE_BLOCKS.contains(&word)
+            && !matches!(
+                word,
+                "charset" | "import" | "font-face" | "font-feature-values" | "page"
+                    | "property" | "namespace" | "plugin" | "counter-style" | "starting-style"
+            )
+    }
+
+    fn variable_declaration(self, text: &str) -> bool {
+        let sigil = match self {
+            Self::Css => return false,
+            Self::Scss => '$',
+            Self::Less => '@',
+        };
+        text.strip_prefix(sigil).is_some_and(|tail| {
+            let len = tail.find(|c: char| !is_name(c)).unwrap_or(tail.len());
+            len > 0 && tail[len..].trim_start().starts_with(':')
+        })
+    }
+}
+
 fn in_declarations(st: &State) -> bool {
     st.depth > 0 && st.kinds & (1 << (st.depth - 1).min(7)) != 0
 }
@@ -53,7 +85,13 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
             }
         }
     }
-    let scss = rules.line_comment.is_some();
+    let dialect = if rules.family == Family::Less {
+        Dialect::Less
+    } else if rules.line_comment.is_some() {
+        Dialect::Scss
+    } else {
+        Dialect::Css
+    };
     // 0 selector, 1 declaration, 2 at-rule prelude: kept in `params`.
     let mut mode = match st.params {
         1 => Mode::Value,
@@ -72,8 +110,10 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
         }
         if statement_start {
             statement_start = false;
-            if in_declarations(st) && mode != Mode::AtRule {
-                mode = declaration_or_selector(rest);
+            if dialect.variable_declaration(rest) {
+                mode = Mode::Property;
+            } else if in_declarations(st) && mode != Mode::AtRule {
+                mode = declaration_or_selector(rest, dialect);
             } else if mode != Mode::AtRule {
                 mode = Mode::Selector;
             }
@@ -93,15 +133,18 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
             }
             continue;
         }
-        if scss && rest.starts_with("//") {
+        if dialect != Dialect::Css && rest.starts_with("//") {
             emit(at..src.len(), H::COMMENT);
             return;
         }
+        if let Some(end) = interpolation_body(rest, dialect) {
+            interpolation(rest, end, at, dialect, emit);
+            at += end + 1;
+            continue;
+        }
         match c {
             '"' | '\'' => {
-                let end = string_end(rest, c).unwrap_or(rest.len());
-                emit(at..at + end, H::STRING);
-                at += end;
+                at += quoted(rest, at, c, dialect, emit);
                 continue;
             }
             '{' => {
@@ -145,20 +188,20 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
             _ => {}
         }
         at = match mode {
-            Mode::Selector => selector(src, at, scss, emit),
-            Mode::Property => property(src, at, &mut mode, emit),
+            Mode::Selector => selector(src, at, dialect, emit),
+            Mode::Property => property(src, at, &mut mode, dialect, emit),
             Mode::Value | Mode::AtRule => {
-                if c == '@' && mode == Mode::AtRule {
-                    selector(src, at, scss, emit)
+                if mode == Mode::AtRule && paren == 0 && c == ':' {
+                    selector(src, at, dialect, emit)
                 } else {
-                    value(src, at, &mut paren, scss, emit)
+                    value(src, at, &mut paren, dialect, mode == Mode::AtRule, emit)
                 }
             }
         };
         // An at-rule opens its own mode.
         if mode == Mode::Selector && src[..at].trim_end().ends_with(|ch: char| is_name(ch)) {
             let word = at_rule_word(&src[..at]);
-            if let Some(word) = word {
+            if let Some(word) = word.filter(|word| !dialect.accepts_at_variable(word)) {
                 rule_block = RULE_BLOCKS.contains(&word);
                 mode = Mode::AtRule;
             }
@@ -185,29 +228,35 @@ fn at_rule_word(statement: &str) -> Option<&str> {
 }
 
 /// In a block of declarations, does this statement start a declaration or a nested rule?
-fn declaration_or_selector(rest: &str) -> Mode {
-    // A `{` that opens `#{...}` is interpolation, not a block.
-    let stop = rest
-        .char_indices()
-        .find(|(i, c)| match c {
-            '{' => !rest[..*i].ends_with('#'),
-            ';' | '}' => true,
-            _ => false,
-        })
-        .map(|(i, _)| i);
-    match stop {
-        Some(i) if rest[i..].starts_with('{') => {
-            // `font: { family: x }` is nested properties; `a:hover {` a selector.
-            Mode::Selector
+fn declaration_or_selector(rest: &str, dialect: Dialect) -> Mode {
+    if rest.starts_with('@') && !dialect.variable_declaration(rest) {
+        return Mode::AtRule;
+    }
+    let name_end = rest.find(|c: char| !is_name(c)).unwrap_or(rest.len());
+    // A nested property block starts with a name and a colon directly before
+    // the brace; a pseudo selector such as `a:hover {` has a name after it.
+    if dialect == Dialect::Scss
+        && name_end > 0
+        && rest[name_end..].trim_start().strip_prefix(':').is_some_and(|tail| tail.trim_start().starts_with('{'))
+    {
+        return Mode::Property;
+    }
+    let mut at = 0;
+    while at < rest.len() {
+        let tail = &rest[at..];
+        if let Some(end) = interpolation_body(tail, dialect) {
+            at += end + 1;
+            continue;
         }
-        _ => {
-            if rest.starts_with('@') {
-                Mode::AtRule
-            } else {
-                Mode::Property
-            }
+        let c = tail.chars().next().expect("inside the statement");
+        match c {
+            '{' => return Mode::Selector,
+            ';' | '}' => break,
+            '"' | '\'' => at += string_end(tail, c).unwrap_or(tail.len()),
+            _ => at += c.len_utf8(),
         }
     }
+    Mode::Property
 }
 
 fn string_end(rest: &str, quote: char) -> Option<usize> {
@@ -222,7 +271,90 @@ fn string_end(rest: &str, quote: char) -> Option<usize> {
     None
 }
 
-fn selector(src: &str, at: usize, scss: bool, emit: &mut Emit) -> usize {
+/// Index of the closing brace of a Sass or Less interpolation.
+fn interpolation_body(rest: &str, dialect: Dialect) -> Option<usize> {
+    let opener = match dialect {
+        Dialect::Css => return None,
+        Dialect::Scss => "#{",
+        Dialect::Less => "@{",
+    };
+    if !rest.starts_with(opener) {
+        return None;
+    }
+    let mut at = 2;
+    let mut depth = 1;
+    while let Some(c) = rest[at..].chars().next() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            '"' | '\'' => {
+                at += string_end(&rest[at..], c)?;
+                continue;
+            }
+            _ => {}
+        }
+        at += c.len_utf8();
+    }
+    None
+}
+
+fn interpolation(rest: &str, end: usize, base: usize, dialect: Dialect, emit: &mut Emit) {
+    emit(base..base + 2, H::OPERATOR);
+    let body = &rest[2..end];
+    if dialect == Dialect::Less {
+        let name = body.trim();
+        if !name.is_empty() && name.chars().all(is_name) {
+            let start = 2 + body.len() - body.trim_start().len();
+            emit(base + start..base + start + name.len(), H::VARIABLE);
+        }
+    } else {
+        let mut paren = 0;
+        let mut at = 0;
+        let mut shifted = |range: Range<usize>, class| {
+            emit(base + 2 + range.start..base + 2 + range.end, class);
+        };
+        while let Some(c) = body[at..].chars().next() {
+            if matches!(c, '"' | '\'') {
+                let end = at + string_end(&body[at..], c).unwrap_or(body.len() - at);
+                shifted(at..end, H::STRING);
+                at = end;
+            } else {
+                at = value(body, at, &mut paren, dialect, false, &mut shifted);
+            }
+        }
+    }
+    emit(base + end..base + end + 1, H::OPERATOR);
+}
+
+fn quoted(rest: &str, base: usize, quote: char, dialect: Dialect, emit: &mut Emit) -> usize {
+    let mut start = 0;
+    let mut at = 1;
+    while let Some(c) = rest[at..].chars().next() {
+        if c == '\\' {
+            at += 1;
+            at += rest[at..].chars().next().map_or(0, char::len_utf8);
+        } else if c == quote {
+            at += 1;
+            break;
+        } else if let Some(end) = interpolation_body(&rest[at..], dialect) {
+            emit(base + start..base + at, H::STRING);
+            interpolation(&rest[at..], end, base + at, dialect, emit);
+            at += end + 1;
+            start = at;
+        } else {
+            at += c.len_utf8();
+        }
+    }
+    emit(base + start..base + at, H::STRING);
+    at
+}
+
+fn selector(src: &str, at: usize, dialect: Dialect, emit: &mut Emit) -> usize {
     let rest = &src[at..];
     let c = rest.chars().next().unwrap_or(' ');
     let name_len = |from: usize| {
@@ -237,7 +369,13 @@ fn selector(src: &str, at: usize, scss: bool, emit: &mut Emit) -> usize {
                 emit(at..at + 1, H::PUNCTUATION);
                 return at + 1;
             }
-            emit(at..at + 1 + len, H::TYPE);
+            let next = rest[1 + len..].trim_start();
+            let class = if c == '.' && dialect == Dialect::Less && next.starts_with(['(', ';']) {
+                H::FUNCTION
+            } else {
+                H::TYPE
+            };
+            emit(at..at + 1 + len, class);
             at + 1 + len
         }
         '#' if rest[1..].starts_with('{') => {
@@ -257,10 +395,15 @@ fn selector(src: &str, at: usize, scss: bool, emit: &mut Emit) -> usize {
         }
         '@' => {
             let len = name_len(1);
-            emit(at..at + 1 + len, H::KEYWORD);
+            let class = if dialect.accepts_at_variable(&rest[1..1 + len]) {
+                H::VARIABLE
+            } else {
+                H::KEYWORD
+            };
+            emit(at..at + 1 + len, class);
             at + 1 + len
         }
-        '$' if scss => {
+        '$' if dialect == Dialect::Scss => {
             let len = name_len(1);
             emit(at..at + 1 + len, H::VARIABLE_PARAMETER);
             at + 1 + len
@@ -323,7 +466,7 @@ fn selector(src: &str, at: usize, scss: bool, emit: &mut Emit) -> usize {
 }
 
 /// The property name before the `:` of a declaration.
-fn property(src: &str, at: usize, mode: &mut Mode, emit: &mut Emit) -> usize {
+fn property(src: &str, at: usize, mode: &mut Mode, dialect: Dialect, emit: &mut Emit) -> usize {
     let rest = &src[at..];
     let c = rest.chars().next().unwrap_or(' ');
     if c == '$' || c == '@' || c == '-' || c.is_alphabetic() || c == '_' {
@@ -332,13 +475,15 @@ fn property(src: &str, at: usize, mode: &mut Mode, emit: &mut Emit) -> usize {
             .map_or(rest.len(), |l| l + c.len_utf8());
         let class = if c == '$' || rest.starts_with("--") {
             H::VARIABLE_PARAMETER
+        } else if c == '@' && dialect == Dialect::Less {
+            H::VARIABLE
         } else if c == '@' {
             H::KEYWORD
         } else {
             H::PROPERTY
         };
         emit(at..at + len, class);
-        if c == '@' {
+        if c == '@' && class == H::KEYWORD {
             *mode = Mode::AtRule;
         }
         return at + len;
@@ -352,7 +497,7 @@ fn property(src: &str, at: usize, mode: &mut Mode, emit: &mut Emit) -> usize {
     at
 }
 
-fn value(src: &str, at: usize, paren: &mut u32, scss: bool, emit: &mut Emit) -> usize {
+fn value(src: &str, at: usize, paren: &mut u32, dialect: Dialect, at_rule: bool, emit: &mut Emit) -> usize {
     let rest = &src[at..];
     let c = rest.chars().next().unwrap_or(' ');
     if c.is_ascii_digit() || (matches!(c, '.' | '-' | '+') && rest[1..].starts_with(|ch: char| ch.is_ascii_digit())) {
@@ -361,6 +506,31 @@ fn value(src: &str, at: usize, paren: &mut u32, scss: bool, emit: &mut Emit) -> 
             .map_or(rest.len(), |l| l + 1);
         emit(at..at + len, H::NUMBER);
         return at + len;
+    }
+    if let Some(name) = rest.strip_prefix("--") {
+        let len = name.find(|c: char| !is_name(c)).unwrap_or(name.len());
+        if len > 0 {
+            emit(at..at + len + 2, H::VARIABLE_PARAMETER);
+            return at + len + 2;
+        }
+    }
+    if dialect == Dialect::Less && c == '['
+        && let Some(close) = rest.find(']')
+    {
+        let prefix = src[..at].trim_end();
+        let name = prefix.rfind(|c: char| !is_name(c));
+        let body = &rest[1..close];
+        let key = body.trim();
+        if name.is_some_and(|at| prefix[at..].starts_with('@') && at + 1 < prefix.len())
+            && key.starts_with(|c: char| c.is_alphabetic() || matches!(c, '-' | '_'))
+            && key.chars().all(is_name)
+        {
+            let key_start = at + 1 + body.len() - body.trim_start().len();
+            emit(at..at + 1, H::PUNCTUATION);
+            emit(key_start..key_start + key.len(), H::PROPERTY);
+            emit(at + close..at + close + 1, H::PUNCTUATION);
+            return at + close + 1;
+        }
     }
     match c {
         '#' if rest[1..].starts_with('{') => {
@@ -381,13 +551,19 @@ fn value(src: &str, at: usize, paren: &mut u32, scss: bool, emit: &mut Emit) -> 
             emit(at..at + len, H::KEYWORD);
             at + len
         }
-        '$' | '@' if scss || c == '@' => {
+        '$' | '@' if dialect != Dialect::Css || c == '@' => {
             let len = rest[1..]
                 .find(|ch: char| !is_name(ch))
                 .map_or(rest.len(), |l| l + 1);
             emit(
                 at..at + len,
-                if c == '@' { H::KEYWORD } else { H::VARIABLE_PARAMETER },
+                if c == '$' {
+                    H::VARIABLE_PARAMETER
+                } else if dialect.accepts_at_variable(&rest[1..len]) {
+                    H::VARIABLE
+                } else {
+                    H::KEYWORD
+                },
             );
             at + len
         }
@@ -430,9 +606,10 @@ fn value(src: &str, at: usize, paren: &mut u32, scss: bool, emit: &mut Emit) -> 
             }
             if next.starts_with('(') {
                 emit(at..at + len, H::FUNCTION);
-            } else if word.starts_with("--") {
-                emit(at..at + len, H::VARIABLE_PARAMETER);
-            } else if *paren > 0 && next.trim_start().starts_with(':') {
+            } else if *paren > 0
+                && (next.trim_start().starts_with(':')
+                    || at_rule && next.trim_start().starts_with(['<', '>', '=']))
+            {
                 emit(at..at + len, H::PROPERTY);
             } else if matches!(word, "and" | "or" | "not" | "only" | "from" | "to" | "through") {
                 emit(at..at + len, H::KEYWORD);

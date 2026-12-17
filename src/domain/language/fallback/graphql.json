@@ -3,6 +3,7 @@
   "aliases": ["gql"],
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "fields": "callable" },
     "keywords": ["query","mutation","subscription","fragment","on","type","interface","union","enum","input","scalar","schema","extend","directive","implements","repeatable"],
     "constants": ["true","false","null"],
     "types": ["Int","Float","String","Boolean","ID"],

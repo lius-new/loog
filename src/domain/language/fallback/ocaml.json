@@ -3,11 +3,14 @@
   "aliases": ["ml"],
   "comments": { "block": ["(*", "*)"] },
   "highlight": {
+    "declaration": { "module_declarations": ["module"], "syntax": "ocaml" },
+    "lexical": { "named_raw_string": "bar_delimited", "quoted_type_variables": true },
     "keywords": ["and","as","assert","begin","class","constraint","do","done","downto","else","end","exception","external","for","fun","function","functor","if","in","include","inherit","initializer","lazy","let","match","method","module","mutable","new","nonrec","object","of","open","or","private","rec","sig","struct","then","to","try","type","val","virtual","when","while","with"],
     "constants": ["true","false"],
     "types": ["int","float","bool","char","string","unit","list","array","option","ref","exn","bytes"],
     "modules": ["open","include","module"],
     "nested_comments": true,
+    "doc_comments": ["(**"],
     "long_strings": [["{|", "|}"]],
     "strings": ["\"", "'"]
   },

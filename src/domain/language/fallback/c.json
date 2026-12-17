@@ -2,6 +2,8 @@
   "name": "c", "display_name": "C", "badge": "C",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "variables", "fields": "leading_name", "callable": { "return_type": true }, "syntax": "c" },
+    "lexical": { "number": { "leading_decimal": true }, "string_continuation": "backslash" },
     "keywords": ["auto","break","case","const","continue","default","do","else","enum","extern","for","goto","if","inline","register","restrict","return","sizeof","static","struct","switch","typedef","union","volatile","while","_Alignas","_Alignof","_Atomic","_Generic","_Noreturn","_Static_assert","_Thread_local"],
     "constants": ["true","false","NULL","EOF","stdin","stdout","stderr"],
     "types": ["void","char","short","int","long","float","double","signed","unsigned","bool","_Bool","size_t","ssize_t","ptrdiff_t","intptr_t","uintptr_t","int8_t","int16_t","int32_t","int64_t","uint8_t","uint16_t","uint32_t","uint64_t","wchar_t","FILE","va_list"],

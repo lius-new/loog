@@ -2,8 +2,11 @@
   "name": "erlang", "display_name": "Erlang", "badge": "ERL",
   "comments": { "line": "%" },
   "highlight": {
+    "declaration": { "syntax": "erlang", "scoped_builtin_types": true },
+    "lexical": { "number": { "radix_separator": "#" } },
     "keywords": ["after","and","andalso","band","begin","bnot","bor","bsl","bsr","bxor","case","catch","cond","div","end","fun","if","let","maybe","not","of","or","orelse","receive","rem","try","when","xor"],
     "constants": ["true","false","undefined"],
+    "types": ["any","arity","atom","binary","bitstring","boolean","byte","char","float","identifier","integer","iodata","iolist","list","map","maybe_improper_list","nil","no_return","node","non_neg_integer","none","number","pid","port","pos_integer","reference","string","term","timeout","tuple"],
     "upper_variables": true,
     "line_attribute": "-",
     "sigils": [{ "char": "?", "name": "constant" }],

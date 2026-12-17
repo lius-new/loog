@@ -2,6 +2,8 @@
   "name": "php", "display_name": "PHP", "badge": "PHP",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "enum_members": "delimited", "syntax": "php", "parameter_sigils": true },
+    "lexical": { "number": { "leading_decimal": true }, "contextual_keys": true },
     "case_insensitive": true,
     "keywords": ["abstract","and","as","break","callable","case","catch","class","clone","const","continue","declare","default","do","echo","else","elseif","enddeclare","endfor","endforeach","endif","endswitch","endwhile","enum","extends","final","finally","fn","for","foreach","function","global","goto","if","implements","include","include_once","instanceof","insteadof","interface","match","namespace","new","or","print","private","protected","public","readonly","require","require_once","return","static","switch","throw","trait","try","use","var","while","xor","yield"],
     "constants": ["true","false","null"],

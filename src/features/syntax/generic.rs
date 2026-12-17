@@ -12,6 +12,7 @@
 //! It produces the same `TokenSpan`s a grammar does, so themes and the display
 //! do not know which one made them.
 mod code;
+mod declarations;
 mod markup;
 mod prose;
 mod rules;
@@ -134,8 +135,10 @@ fn compile(definition: &LanguageDefinition) -> Arc<Rules> {
 
 /// The line after the one that ends at `eol`.
 fn next_line(text: &str, eol: usize) -> &str {
-    let from = (eol + 1).min(text.len());
-    let rest = &text[from..];
+    let rest = text[eol..]
+        .strip_prefix("\r\n")
+        .or_else(|| text[eol..].strip_prefix('\n'))
+        .unwrap_or("");
     &rest[..rest.find('\n').unwrap_or(rest.len())]
 }
 
@@ -188,13 +191,15 @@ fn scan_line(
         Family::Html | Family::Xml | Family::Vue | Family::Svelte => {
             markup::line(line, rules, state, emit);
         }
-        Family::Css | Family::Scss => style::run(line, 0, rules, state, emit),
+        Family::Css | Family::Scss | Family::Less => style::run(line, 0, rules, state, emit),
         Family::Markdown
         | Family::Rst
         | Family::Diff
         | Family::Commit
         | Family::Ignore
-        | Family::Attributes => prose::line(line, next, rules, state, emit),
+        | Family::Attributes
+        | Family::Latex
+        | Family::Typst => prose::line(line, next, rules, state, emit),
     }
 }
 
@@ -251,13 +256,23 @@ mod tests {
 
     /// The classes of every line of `text`, as `(text, class)` pairs per line.
     fn lines<'a>(name: &str, text: &'a str) -> Vec<Vec<(&'a str, Option<H>)>> {
+        descriptor_lines(&description(name), text)
+    }
+
+    fn description(name: &str) -> Descriptor {
         let json = crate::domain::language::fallback::DESCRIPTIONS
             .iter()
             .find(|(n, _)| *n == name)
             .unwrap_or_else(|| panic!("no built-in description `{name}`"))
             .1;
-        let d = Descriptor::parse(json).unwrap();
-        let rules = Rules::new(&d.name, &d.comments, &d.highlight);
+        Descriptor::parse(json).unwrap()
+    }
+
+    fn descriptor_lines<'a>(
+        description: &Descriptor,
+        text: &'a str,
+    ) -> Vec<Vec<(&'a str, Option<H>)>> {
+        let rules = Rules::new(&description.name, &description.comments, &description.highlight);
         let mut state = State::start(rules.family);
         let mut out = Vec::new();
         let mut pos = 0;
@@ -294,6 +309,22 @@ mod tests {
     }
 
     #[test]
+    fn configured_syntax_works_under_a_different_language_name() {
+        let raw = r##"auto raw = R"tag(a "quote")tag";"##;
+        for (name, text, token, class) in [
+            ("go", "type Item struct {\n Name string\n}", "Name", H::PROPERTY),
+            ("cpp", raw, r##"R"tag(a "quote")tag""##, H::STRING),
+            ("less", "@gap: 1.5rem;", "@gap", H::VARIABLE),
+        ] {
+            let before = lines(name, text);
+            assert!(before.iter().any(|line| class_of(line, token) == Some(class)), "{name}");
+            let mut description = description(name);
+            description.name = "renamed".into();
+            assert_eq!(descriptor_lines(&description, text), before, "{name}");
+        }
+    }
+
+    #[test]
     fn a_docstring_and_a_block_comment_carry_across_lines() {
         let l = lines("python", "x = \"\"\"a\nlet\n\"\"\" + 1\n");
         assert_eq!(class_of(&l[1], "let"), Some(H::STRING));
@@ -321,11 +352,76 @@ mod tests {
     }
 
     #[test]
+    fn fenced_languages_use_descriptor_aliases_and_stylesheet_families() {
+        let l = lines(
+            "markdown",
+            "```C++\nauto item = 0;\n```\n```C#\nint item = 0;\n```\n```less\n@gap: 4px;\n```\n",
+        );
+        assert_eq!(class_of(&l[1], "auto"), Some(H::KEYWORD));
+        assert_eq!(class_of(&l[4], "int"), Some(H::TYPE_BUILTIN));
+        assert_eq!(class_of(&l[7], "@gap"), Some(H::VARIABLE));
+    }
+
+    #[test]
     fn braces_open_declarations_in_css() {
         let l = lines("css", ".a:hover {\n  color: #fff;\n}\n");
         assert_eq!(class_of(&l[0], ".a"), Some(H::TYPE));
         assert_eq!(class_of(&l[1], "color"), Some(H::PROPERTY));
         assert_eq!(class_of(&l[1], "#fff"), Some(H::NUMBER));
+    }
+
+    #[test]
+    fn markup_metadata_selects_embedded_languages_across_lines() {
+        let vue = lines(
+            "vue",
+            "<script setup lang=\n\"ts\">\ninterface Entry { size: number }\n</SCRIPT >\n\
+             <style lang=\"scss\">\n$accent: #42b883;\n</style>\n",
+        );
+        assert_eq!(class_of(&vue[2], "interface"), Some(H::KEYWORD));
+        assert_eq!(class_of(&vue[2], "number"), Some(H::TYPE_BUILTIN));
+        assert_eq!(class_of(&vue[5], "$accent"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&vue[5], "#42b883"), Some(H::NUMBER));
+
+        let html = lines(
+            "html",
+            "<script type=application/ld+json>\n{\"price\": 0}\n</script>\n\
+             <a href=\"/?a=1&amp;\nb=2&#x41;\">text</a>\n",
+        );
+        assert_eq!(class_of(&html[1], "\"price\""), Some(H::PROPERTY));
+        assert_eq!(class_of(&html[3], "&amp;"), Some(H::STRING_ESCAPE));
+        assert_eq!(class_of(&html[4], "&#x41;"), Some(H::STRING_ESCAPE));
+    }
+
+    #[test]
+    fn xml_doctype_and_cdata_keep_their_own_boundaries() {
+        let l = lines(
+            "xml",
+            "<!DOCTYPE root [\n<!ELEMENT root (child)>\n]>\n\
+             <root><![CDATA[\n<x attr=\"value\">\n]]><child/></root>\n",
+        );
+        assert_eq!(class_of(&l[1], "ELEMENT"), Some(H::KEYWORD));
+        assert_eq!(l[4], vec![("<x attr=\"value\">", None)]);
+        assert_eq!(class_of(&l[5], "child"), Some(H::TAG));
+    }
+
+    #[test]
+    fn stylesheet_modes_keep_declarations_and_interpolation_distinct() {
+        let css = lines(
+            "css",
+            "@page :first { color: var(--accent); }\n\
+             @container sidebar (inline-size > 30em) { .box { color: red; } }\n",
+        );
+        assert_eq!(class_of(&css[0], ":first"), Some(H::ATTRIBUTE));
+        assert_eq!(class_of(&css[0], "--accent"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&css[1], "inline-size"), Some(H::PROPERTY));
+        let sass = lines("scss", ".a { font: { family: $stack; } content: \"#{$gap}\"; }\n");
+        assert_eq!(class_of(&sass[0], "font"), Some(H::PROPERTY));
+        assert_eq!(class_of(&sass[0], "$gap"), Some(H::VARIABLE_PARAMETER));
+        let less = lines("less", "@gap: 4px;\n.a-@{index} { width: ~\"calc(10px + @{gap})\"; }\n.mix(4);\n");
+        assert_eq!(class_of(&less[0], "@gap"), Some(H::VARIABLE));
+        assert_eq!(class_of(&less[1], "index"), Some(H::VARIABLE));
+        assert_eq!(class_of(&less[1], "gap"), Some(H::VARIABLE));
+        assert_eq!(class_of(&less[2], ".mix"), Some(H::FUNCTION));
     }
 
     /// Whatever the text, every built-in language returns spans that tile the
@@ -432,7 +528,7 @@ mod tests {
     #[test]
     fn an_assignment_is_not_a_command_in_shell() {
         let l = lines("shell", "APP=\"x\"\nls -la\n");
-        assert_eq!(class_of(&l[0], "APP"), Some(H::PROPERTY));
+        assert_eq!(class_of(&l[0], "APP"), Some(H::VARIABLE));
         assert_eq!(class_of(&l[1], "ls"), Some(H::FUNCTION));
         assert_eq!(class_of(&l[1], "-la"), Some(H::ATTRIBUTE));
     }
@@ -480,8 +576,9 @@ mod tests {
     fn a_capital_in_go_is_a_type_only_where_a_type_stands() {
         let src = "const (\n\tMaxItems = 1 << 10\n\ttaxRate = 0.2\n)\nvar ErrFull = fmt.Errorf(\"x\", MaxItems)\nvar s Server\nvar p *Server\nvar l []Item\nx := Item{}\nd := time.Second\nn := 5 * MaxItems\ns := NewServer(1)\n";
         let l = lines("go", src);
-        assert_eq!(class_of(&l[1], "MaxItems"), None);
-        assert_eq!(class_of(&l[4], "ErrFull"), None);
+        assert_eq!(class_of(&l[1], "MaxItems"), Some(H::CONSTANT));
+        assert_eq!(class_of(&l[2], "taxRate"), Some(H::CONSTANT));
+        assert_eq!(class_of(&l[4], "ErrFull"), Some(H::VARIABLE));
         assert_eq!(class_of(&l[4], "MaxItems"), None);
         assert_eq!(class_of(&l[5], "Server"), Some(H::TYPE));
         assert_eq!(class_of(&l[6], "Server"), Some(H::TYPE));
@@ -544,7 +641,9 @@ mod tests {
 
     #[test]
     fn an_assignment_is_a_key_in_a_settings_file_and_a_variable_in_code() {
-        for name in ["python", "javascript", "ruby", "lua"] {
+        let l = lines("python", "x = 2\n");
+        assert_eq!(class_of(&l[0], "x"), Some(H::VARIABLE));
+        for name in ["javascript", "ruby", "lua"] {
             let l = lines(name, "x = 2\n");
             assert_eq!(class_of(&l[0], "x"), None, "{name}");
         }
@@ -557,6 +656,102 @@ mod tests {
         assert_eq!(class_of(&l[0], "y"), Some(H::PROPERTY));
         let l = lines("kotlin", "f(a = 1)\n");
         assert_eq!(class_of(&l[0], "a"), Some(H::PROPERTY));
+    }
+
+    #[test]
+    fn colons_keep_declarations_distinct_from_object_keys() {
+        let ts = lines(
+            "typescript",
+            "declare const VERSION: string;\ninterface Store {\n  size?: number;\n  append(event: Event): void;\n}\nconst flags = {debug: false};\n",
+        );
+        assert_eq!(class_of(&ts[0], "declare"), Some(H::KEYWORD));
+        assert_eq!(class_of(&ts[0], "VERSION"), Some(H::CONSTANT));
+        assert_eq!(class_of(&ts[2], "size"), Some(H::PROPERTY));
+        assert_eq!(class_of(&ts[3], "event"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&ts[5], "debug"), Some(H::PROPERTY));
+
+        let dart = lines("dart", "case 0:\n  return total;\n");
+        assert_eq!(class_of(&dart[0], "case"), Some(H::KEYWORD));
+        let yaml = lines("yaml", "flags: {debug: false, yes: yes}\n");
+        assert_eq!(class_of(&yaml[0], "debug"), Some(H::PROPERTY));
+    }
+
+    #[test]
+    fn methods_enums_and_constructors_keep_distinct_roles() {
+        let java = lines(
+            "java",
+            "enum Side { BUY(1), SELL(2);\n  Side(int code) {}\n  void order(int amount) { buy(amount); }\n}\ncase Buy b when ready() -> b;\n",
+        );
+        assert_eq!(class_of(&java[0], "BUY"), Some(H::CONSTANT));
+        assert_eq!(class_of(&java[0], "SELL"), Some(H::CONSTANT));
+        assert_eq!(class_of(&java[1], "Side"), Some(H::CONSTRUCTOR));
+        assert_eq!(class_of(&java[1], "code"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&java[2], "amount"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&java[2], "buy"), Some(H::FUNCTION));
+        assert_eq!(class_of(&java[4], "when"), Some(H::KEYWORD));
+
+        let go = lines("go", "type Entry struct {\n  SKU string\n}\ntype Store interface {\n  Get(ctx Context) Entry\n}\nx := p.SKU\n");
+        assert_eq!(class_of(&go[1], "SKU"), Some(H::PROPERTY));
+        assert_eq!(class_of(&go[4], "ctx"), Some(H::VARIABLE_PARAMETER));
+        assert_eq!(class_of(&go[6], "SKU"), Some(H::PROPERTY));
+    }
+
+    #[test]
+    fn specialized_literals_resume_at_the_right_delimiter() {
+        let rust = lines("rust", "let v = r#\"a\n\\d and \"quotes\"\n\"#; let x = 1;\n");
+        assert_eq!(class_of(&rust[1], "\\d and \"quotes\""), Some(H::STRING));
+        assert_eq!(class_of(&rust[2], "let"), Some(H::KEYWORD));
+
+        let hcl = lines("hcl", "value = <<-END\n  #!/bin/bash\n  END\nnext = true\n");
+        assert_eq!(class_of(&hcl[1], "#!/bin/bash"), Some(H::STRING));
+        assert_eq!(class_of(&hcl[3], "true"), Some(H::CONSTANT_BUILTIN));
+
+        let json5 = lines("json5", "{ amount: .75, count: 10., $note: \"first\\\nsecond\" }\n");
+        assert_eq!(class_of(&json5[0], ".75"), Some(H::NUMBER));
+        assert_eq!(class_of(&json5[0], "10."), Some(H::NUMBER));
+        assert_eq!(class_of(&json5[0], "$note"), Some(H::PROPERTY));
+        assert!(json5[1].iter().any(|(text, class)| text.contains("second") && *class == Some(H::STRING)));
+
+        let r = lines("r", "#' @param name A name.\n");
+        assert_eq!(class_of(&r[0], "#'"), Some(H::COMMENT_DOCUMENTATION));
+        assert_eq!(class_of(&r[0], "@param"), Some(H::ATTRIBUTE));
+    }
+
+    #[test]
+    fn lookahead_reads_past_windows_line_endings() {
+        let plain = (
+            "plaintext",
+            r#"{"name":"plaintext","display_name":"Plain Text","badge":"TXT","variants":[{"id":"plaintext"}]}"#,
+        );
+        let markdown = crate::domain::language::fallback::DESCRIPTIONS
+            .iter()
+            .copied()
+            .find(|(name, _)| *name == "markdown")
+            .unwrap();
+        let registry = crate::domain::language::Registry::from_sources(&[plain, markdown], &[]).unwrap();
+        let definition = registry.definition(registry.language_by_name("markdown").unwrap());
+        let text = Arc::new("Title\r\n=====\r\n".to_owned());
+        assert_eq!(highlight(&text, &(0..5), &(0..5), definition)[0].class, Some(H::FUNCTION));
+    }
+
+    #[test]
+    fn prose_embeddings_resume_after_a_directive_or_fence() {
+        let rst = lines("rst", ".. code-block:: python\n   :linenos:\n\n   def greet():\n       pass\nOutside\n");
+        assert_eq!(class_of(&rst[1], ":linenos:"), Some(H::ATTRIBUTE));
+        assert_eq!(class_of(&rst[3], "greet"), Some(H::FUNCTION));
+        assert_eq!(class_of(&rst[5], "Outside"), None);
+
+        let tex = lines("latex", "\\begin{lstlisting}[language=Python]\ndef greet(): pass\n\\end{lstlisting}\nOutside\n");
+        assert_eq!(class_of(&tex[1], "greet"), Some(H::FUNCTION));
+        assert_eq!(class_of(&tex[3], "Outside"), None);
+    }
+
+    #[test]
+    fn patch_mail_notes_stay_plain_and_hunk_deletions_get_color() {
+        let l = lines("diff", "From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001\nSubject: Example\n\n- Note\n---\ndiff --git a/f b/f\n@@ -1 +1 @@\n-old\n+new\n");
+        assert_eq!(class_of(&l[3], "- Note"), None);
+        assert_eq!(class_of(&l[7], "old"), Some(H::KEYWORD));
+        assert_eq!(class_of(&l[8], "new"), Some(H::STRING));
     }
 
     #[test]
@@ -596,7 +791,10 @@ mod tests {
         let l = lines("perl", "my $a = 1;\n=pod\n\nuse and my\n=cut\nmy $b = $a;\n$x = 3\n=1;\n");
         assert_eq!(class_of(&l[0], "my"), Some(H::KEYWORD));
         for line in &l[1..5] {
-            assert!(line.iter().all(|t| t.1 == Some(H::COMMENT)), "{line:?}");
+            assert!(
+                line.iter().all(|t| t.1 == Some(H::COMMENT_DOCUMENTATION)),
+                "{line:?}"
+            );
         }
         assert_eq!(class_of(&l[5], "my"), Some(H::KEYWORD));
         // An equals sign inside a statement is not a heading.

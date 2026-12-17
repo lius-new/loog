@@ -3,6 +3,7 @@
   "aliases": ["proto"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "fields": "numbered" },
     "keywords": ["syntax","edition","package","import","option","message","enum","service","rpc","returns","stream","oneof","map","extend","extensions","reserved","repeated","optional","required","group","to","max","default","public","weak"],
     "constants": ["true","false"],
     "types": ["double","float","int32","int64","uint32","uint64","sint32","sint64","fixed32","fixed64","sfixed32","sfixed64","bool","string","bytes"],

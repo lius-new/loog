@@ -2,6 +2,7 @@
   "name": "fish", "display_name": "Fish", "badge": "FISH",
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "assignment": "variable", "syntax": "fish" },
     "keywords": ["and","begin","break","case","command","continue","else","end","for","function","if","in","not","or","return","switch","while","builtin","exec"],
     "constants": [],
     "functions": ["abbr","alias","argparse","bind","cd","commandline","complete","contains","count","echo","emit","eval","exit","functions","jobs","math","printf","pwd","random","read","realpath","set","set_color","source","status","string","test","type"],

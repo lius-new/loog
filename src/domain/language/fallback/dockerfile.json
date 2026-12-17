@@ -2,6 +2,7 @@
   "name": "dockerfile", "display_name": "Dockerfile", "badge": "DKR",
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "syntax": "dockerfile" },
     "case_insensitive": true,
     "keywords": ["from","run","cmd","label","maintainer","expose","env","add","copy","entrypoint","volume","user","workdir","arg","onbuild","stopsignal","healthcheck","shell","as"],
     "constants": [],

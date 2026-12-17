@@ -2,6 +2,13 @@
 //! satisfy before it can be registered. Parsing is strict: an unknown or
 //! misspelled field anywhere is an error.
 use serde::Deserialize;
+pub(crate) mod declaration;
+mod lexical;
+
+pub(crate) use lexical::{
+    DelimitedLiterals, Lexical, NamedRawString, RawQuoteEscape, RawQuoteHashes, RawQuotes,
+    StringContinuation,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +64,8 @@ pub enum Family {
     Css,
     /// CSS with `//` comments, `$variables` and nesting.
     Scss,
+    /// CSS with `@variables`, interpolation and mixins.
+    Less,
     Markdown,
     Rst,
     Diff,
@@ -66,6 +75,10 @@ pub enum Family {
     Ignore,
     /// A `.gitattributes`-style list of patterns and attributes.
     Attributes,
+    /// TeX commands and code-listing environments.
+    Latex,
+    /// Typst text, code, math and fenced raw blocks.
+    Typst,
 }
 
 /// What `@name` is drawn as.
@@ -113,6 +126,12 @@ pub struct Sigil {
 pub struct Highlight {
     #[serde(default)]
     pub family: Family,
+    #[serde(default)]
+    pub lexical: Lexical,
+    #[serde(default)]
+    pub(crate) declaration: declaration::Declaration,
+    /// Extra labels for embedded blocks, without changing language resolution.
+    pub embedded_aliases: Option<Vec<String>>,
     pub keywords: Option<Vec<String>>,
     /// Words like `true` and `null`, drawn as built-in constants.
     pub constants: Option<Vec<String>>,
@@ -222,16 +241,33 @@ fn plain_char(c: char) -> bool {
 
 impl Highlight {
     fn validate(&self) -> Result<(), String> {
+        if let Some(aliases) = &self.embedded_aliases
+            && (aliases.len() > 8
+                || aliases.iter().any(|alias| {
+                    alias.is_empty()
+                        || alias.len() > MAX_WORD_CHARS
+                        || !alias.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b"+#_-".contains(&b)
+                        })
+                }))
+        {
+            return Err(
+                "highlight embedded_aliases are at most 8 short, lowercase code labels".into(),
+            );
+        }
         for (what, words) in [
-            ("keywords", &self.keywords),
-            ("constants", &self.constants),
-            ("types", &self.types),
-            ("functions", &self.functions),
-            ("selves", &self.selves),
-            ("declares", &self.declares),
-            ("modules", &self.modules),
+            ("keywords", self.keywords.as_deref().unwrap_or_default()),
+            ("constants", self.constants.as_deref().unwrap_or_default()),
+            ("types", self.types.as_deref().unwrap_or_default()),
+            ("functions", self.functions.as_deref().unwrap_or_default()),
+            ("selves", self.selves.as_deref().unwrap_or_default()),
+            ("declares", self.declares.as_deref().unwrap_or_default()),
+            ("modules", self.modules.as_deref().unwrap_or_default()),
+            ("lexical end_of_code", self.lexical.end_of_code.as_slice()),
+            ("lexical option_operators", self.lexical.option_operators.as_slice()),
+            ("lexical case_variant_operators", self.lexical.case_variant_operators.as_slice()),
+            ("lexical regex_directives", self.lexical.regex_directives.as_slice()),
         ] {
-            let Some(words) = words else { continue };
             if words.len() > MAX_WORDS {
                 return Err(format!(
                     "highlight {what} may list at most {MAX_WORDS} words"
@@ -301,7 +337,8 @@ impl Highlight {
         if self.sigils.as_ref().is_some_and(|s| s.len() > 4) {
             return Err("highlight sigils may list at most 4 characters".into());
         }
-        Ok(())
+        self.declaration.validate()?;
+        self.lexical.validate()
     }
 }
 
@@ -519,6 +556,7 @@ mod tests {
         };
         let good = with(
             r##"{ "family": "scss", "declares": ["def"], "modules": ["use"],
+                 "embedded_aliases": ["c++", "c#"],
                  "doc_comments": ["///", "/**"], "long_strings": [["[[", "]]"]],
                  "interpolation": ["${", "#{"], "at": "attribute",
                  "sigils": [{ "char": "$", "name": "parameter" }, { "char": "@" }],
@@ -534,6 +572,7 @@ mod tests {
         );
         for bad in [
             with(r#"{ "family": "latex-ish" }"#),
+            with(r#"{ "embedded_aliases": ["with space"] }"#),
             with(r#"{ "interpolation": ["%{"] }"#),
             with(r#"{ "doc_comments": ["a b"] }"#),
             with(r#"{ "long_strings": [["", "]]"]] }"#),

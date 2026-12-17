@@ -2,6 +2,8 @@
   "name": "elixir", "display_name": "Elixir", "badge": "EX",
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "syntax": "elixir" },
+    "lexical": { "delimited_literals": "tilde_sigils" },
     "keywords": ["after","alias","and","case","catch","cond","def","defp","defmodule","defmacro","defmacrop","defstruct","defprotocol","defimpl","defdelegate","defguard","defexception","do","else","end","fn","for","if","import","in","not","or","quote","raise","receive","require","rescue","try","unless","unquote","use","when","with"],
     "constants": ["true","false","nil"],
     "selves": ["__MODULE__","__ENV__","__CALLER__"],

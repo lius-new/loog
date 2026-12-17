@@ -3,6 +3,8 @@
   "aliases": ["hs"],
   "comments": { "line": "--", "block": ["{-", "-}"] },
   "highlight": {
+    "declaration": { "syntax": "haskell" },
+    "lexical": { "doc_line_markers": ["|", "^"], "string_continuation": "gap" },
     "keywords": ["as","case","class","data","default","deriving","do","else","family","forall","foreign","hiding","if","import","in","infix","infixl","infixr","instance","let","module","newtype","of","qualified","then","type","where"],
     "constants": ["True","False","Nothing","LT","GT","EQ"],
     "types": ["Int","Integer","Float","Double","Char","String","Bool","Maybe","Either","IO"],

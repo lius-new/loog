@@ -2,6 +2,8 @@
   "name": "rust", "display_name": "Rust", "badge": "RS",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "variables", "fields": "annotated", "syntax": "rust" },
+    "lexical": { "contextual_keys": true, "raw_quotes": { "prefixes": ["br","cr","r"], "hashes": "optional" } },
     "keywords": ["as","async","await","break","const","continue","crate","dyn","else","enum","extern","fn","for","if","impl","in","let","loop","match","mod","move","mut","pub","ref","return","static","struct","super","trait","type","unsafe","use","where","while","union"],
     "constants": ["true","false"],
     "types": ["i8","i16","i32","i64","i128","isize","u8","u16","u32","u64","u128","usize","f32","f64","bool","char","str"],

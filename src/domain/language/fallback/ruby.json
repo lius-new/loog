@@ -3,6 +3,8 @@
   "aliases": ["rb"],
   "comments": { "line": "#", "block": ["=begin", "=end"] },
   "highlight": {
+    "declaration": { "module_declarations": ["module"] },
+    "lexical": { "identifier_suffixes": ["?", "!"] },
     "keywords": ["BEGIN","END","alias","and","begin","break","case","class","def","defined","do","else","elsif","end","ensure","for","if","in","module","next","not","or","redo","rescue","retry","return","then","undef","unless","until","when","while","yield"],
     "constants": ["true","false","nil"],
     "selves": ["self","super","__method__"],

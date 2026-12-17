@@ -3,6 +3,7 @@
   "aliases": ["objective_c"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "fields": "leading_name", "enum_members": "delimited", "syntax": "objective_c" },
     "keywords": ["auto","break","case","const","continue","default","do","else","enum","extern","for","goto","if","inline","register","return","sizeof","static","struct","switch","typedef","union","volatile","while","in","out","inout","bycopy","byref","oneway","nonatomic","atomic","strong","weak","copy","assign","retain","readonly","readwrite","getter","setter","nullable","nonnull","__block","__weak","__strong","__bridge"],
     "constants": ["true","false","nil","NULL","YES","NO","Nil"],
     "types": ["void","char","short","int","long","float","double","signed","unsigned","bool","id","instancetype","SEL","Class","BOOL","NSInteger","NSUInteger","CGFloat","size_t"],

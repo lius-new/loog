@@ -2,6 +2,11 @@
   "name": "perl", "display_name": "Perl", "badge": "PL",
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "parameter_sigils": true },
+    "lexical": {
+      "end_of_code": ["__END__", "__DATA__"],
+      "delimited_literals": "match_operators"
+    },
     "keywords": ["and","cmp","continue","default","do","else","elsif","eq","for","foreach","ge","given","gt","if","last","le","local","lt","my","ne","next","no","not","our","or","package","redo","require","return","state","sub","unless","until","use","when","while","xor","BEGIN","END"],
     "constants": ["undef"],
     "functions": ["print","say","push","pop","shift","unshift","splice","map","grep","sort","reverse","keys","values","each","delete","exists","defined","die","warn","open","close","join","split","printf","sprintf","length","substr","index","uc","lc","ucfirst","lcfirst","ref","scalar","wantarray","bless","chomp","chop","chr","ord","abs","int","sqrt","sleep","exit","eval","local","wait"],

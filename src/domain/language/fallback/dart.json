@@ -2,6 +2,13 @@
   "name": "dart", "display_name": "Dart", "badge": "DART",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "variables", "enum_members": "delimited", "callable": { "return_type": true, "bare_body": true }, "syntax": "dart" },
+    "lexical": {
+      "number": { "leading_decimal": true },
+      "contextual_keys": true,
+      "raw_quotes": { "prefixes": ["r"], "single_quotes": true, "triple_quotes": true },
+      "single_quote_interpolation": true
+    },
     "keywords": ["abstract","as","assert","async","await","base","break","case","catch","class","const","continue","covariant","default","deferred","do","else","enum","export","extends","extension","external","factory","final","finally","for","get","hide","if","implements","import","in","interface","is","late","library","mixin","new","on","operator","part","required","rethrow","return","sealed","set","show","static","switch","sync","throw","try","typedef","var","when","while","with","yield"],
     "constants": ["true","false","null"],
     "types": ["int","double","num","bool","void","dynamic","var"],

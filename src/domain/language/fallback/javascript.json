@@ -3,6 +3,15 @@
   "aliases": ["js", "jsx"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "uppercase_constants", "callable": { "bare_body": true } },
+    "lexical": {
+      "identifier_char": "$",
+      "number": { "leading_decimal": true },
+      "string_continuation": "backslash",
+      "contextual_keys": true,
+      "private_field": "#",
+      "spread_operator": "..."
+    },
     "keywords": ["async","await","break","case","catch","class","const","continue","debugger","default","delete","do","else","export","extends","finally","for","function","if","import","in","instanceof","let","new","of","return","static","switch","throw","try","typeof","var","void","while","with","yield","from","as"],
     "constants": ["true","false","null","undefined","NaN","Infinity"],
     "selves": ["this","super","arguments"],

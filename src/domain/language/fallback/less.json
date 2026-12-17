@@ -1,7 +1,7 @@
 {
   "name": "less", "display_name": "Less", "badge": "LESS",
   "comments": { "line": "//", "block": ["/*", "*/"] },
-  "highlight": { "family": "scss", "strings": ["\"", "'"] },
+  "highlight": { "family": "less", "strings": ["\"", "'"] },
   "variants": [{ "id": "less" }],
   "files": [{ "extensions": ["less"], "variant": "less" }]
 }

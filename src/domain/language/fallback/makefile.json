@@ -3,6 +3,7 @@
   "aliases": ["make"],
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "syntax": "make" },
     "keywords": ["ifeq","ifneq","ifdef","ifndef","else","endif","include","sinclude","define","endef","export","unexport","override","vpath","private"],
     "constants": [],
     "functions": ["abspath","addprefix","addsuffix","and","basename","call","dir","error","eval","file","filter","findstring","firstword","flavor","foreach","if","info","join","lastword","notdir","or","origin","patsubst","realpath","shell","sort","strip","subst","suffix","value","warning","wildcard","word","wordlist","words"],

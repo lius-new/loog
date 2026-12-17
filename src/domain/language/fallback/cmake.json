@@ -2,6 +2,7 @@
   "name": "cmake", "display_name": "CMake", "badge": "CMK",
   "comments": { "line": "#", "block": ["#[[", "]]"] },
   "highlight": {
+    "declaration": { "syntax": "cmake" },
     "case_insensitive": true,
     "keywords": ["if","elseif","else","endif","foreach","endforeach","while","endwhile","function","endfunction","macro","endmacro","return","break","continue","block","endblock"],
     "constants": ["on","off","true","false","yes","no","notfound"],

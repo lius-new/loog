@@ -2,6 +2,7 @@
   "name": "nginx", "display_name": "Nginx", "badge": "NGX",
   "comments": { "line": "#" },
   "highlight": {
+    "lexical": { "regex_directives": ["location"], "bare_path_arguments": true, "single_quote_interpolation": true },
     "keywords": ["server","location","upstream","events","if","limit_except"],
     "constants": ["on","off","true","false","none","all","default"],
     "strings": ["\"", "'"],

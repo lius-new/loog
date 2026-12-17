@@ -2,10 +2,13 @@
   "name": "r", "display_name": "R", "badge": "R",
   "comments": { "line": "#" },
   "highlight": {
+    "declaration": { "syntax": "r" },
+    "lexical": { "identifier_char": ".", "number": { "leading_decimal": true } },
     "keywords": ["if","else","repeat","while","function","for","next","break","in","library","require"],
     "constants": ["TRUE","FALSE","NULL","NA","NA_integer_","NA_real_","NA_character_","Inf","NaN"],
     "types": ["numeric","character","logical","integer","double","complex","list","vector","matrix","data_frame","factor"],
     "declares": ["function"],
+    "doc_comments": ["#'"],
     "multiline_strings": ["\"", "'"],
     "strings": ["\"", "'", "`"]
   },

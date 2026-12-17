@@ -2,10 +2,13 @@
   "name": "typst", "display_name": "Typst", "badge": "TYP",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "family": "typst",
+    "lexical": { "backtick_runs": true },
     "keywords": ["let","set","show","import","include","if","else","for","while","in","return","break","continue","context","not","and","or","as"],
     "constants": ["true","false","none","auto"],
     "declares": ["let"],
     "strings": ["\"", "$"],
+    "multiline_strings": ["$"],
     "nested_comments": true,
     "hash_commands": true,
     "equals_headings": true,

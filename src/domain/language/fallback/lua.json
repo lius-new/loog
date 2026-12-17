@@ -2,6 +2,11 @@
   "name": "lua", "display_name": "Lua", "badge": "LUA",
   "comments": { "line": "--", "block": ["--[[", "]]"] },
   "highlight": {
+    "declaration": { "binding": "variables", "syntax": "lua" },
+    "lexical": {
+      "number": { "leading_decimal": true },
+      "string_continuation": "backslash_or_whitespace_escape"
+    },
     "keywords": ["and","break","do","else","elseif","end","for","function","goto","if","in","local","not","or","repeat","return","then","until","while"],
     "constants": ["true","false","nil"],
     "selves": ["self","_G","_ENV"],

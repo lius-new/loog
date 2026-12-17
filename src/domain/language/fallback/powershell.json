@@ -3,10 +3,16 @@
   "aliases": ["ps1"],
   "comments": { "line": "#", "block": ["<#", "#>"] },
   "highlight": {
+    "declaration": { "enum_members": "semicolon_separated" },
+    "lexical": {
+      "option_operators": ["and","or","xor","not","band","bor","bxor","bnot","is","isnot","as"],
+      "case_variant_operators": ["eq","ne","gt","ge","lt","le","like","notlike","match","notmatch","contains","notcontains","in","notin","replace","split"]
+    },
     "raw_single_quotes": true,
     "case_insensitive": true,
     "keywords": ["begin","break","catch","class","continue","data","do","dynamicparam","else","elseif","end","enum","exit","filter","finally","for","foreach","from","function","if","in","param","process","return","switch","throw","trap","try","until","using","while","workflow","hidden","static"],
     "constants": ["true","false","null"],
+    "types": ["array","bool","byte","char","datetime","decimal","double","float","guid","hashtable","int","int16","int32","int64","long","object","regex","sbyte","short","single","string","switch","timespan","type","uint","uint16","uint32","uint64","ulong","ushort","void","xml"],
     "functions": ["echo","write","where","select","sort","group","measure","out","tee","ft","fl","gci","gc","gm","ls","cd","cp","mv","rm","cat","pwd","cls","sleep","kill","ps","curl","wget"],
     "declares": ["function","filter","workflow"],
     "modules": ["using"],

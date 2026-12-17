@@ -2,6 +2,7 @@
   "name": "gitconfig", "display_name": "Git Config", "badge": "GCFG",
   "comments": { "line": "#" },
   "highlight": {
+    "lexical": { "spaced_line_comments": [";"] },
     "quoted_keys": true,
     "statement_keys": true,
     "keywords": [],

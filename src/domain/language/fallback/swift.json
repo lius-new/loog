@@ -2,6 +2,17 @@
   "name": "swift", "display_name": "Swift", "badge": "SWFT",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "variables", "enum_members": "line_cases", "syntax": "swift" },
+    "lexical": {
+      "contextual_keys": true,
+      "numbered_parameters": true,
+      "raw_quotes": {
+        "prefixes": [""],
+        "hashes": "required",
+        "triple_quotes": true,
+        "escape": "backslash_with_hashes"
+      }
+    },
     "keywords": ["actor","as","associatedtype","async","await","break","case","catch","class","continue","default","defer","deinit","do","else","enum","extension","fallthrough","fileprivate","final","for","func","guard","if","import","in","indirect","infix","init","inout","internal","is","lazy","let","mutating","nonisolated","open","operator","override","postfix","precedencegroup","prefix","private","protocol","public","repeat","required","rethrows","return","static","struct","subscript","switch","throw","throws","try","typealias","var","weak","where","while"],
     "constants": ["true","false","nil"],
     "types": ["Int","Int8","Int16","Int32","Int64","UInt","Float","Double","Bool","String","Character","Void","Any","AnyObject"],

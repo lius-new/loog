@@ -3,6 +3,13 @@
   "aliases": ["cxx"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "embedded_aliases": ["c++"],
+    "declaration": { "binding": "variables", "callable": { "return_type": true }, "syntax": "cpp" },
+    "lexical": {
+      "number": { "leading_decimal": true, "digit_separator": "'" },
+      "named_raw_string": "parenthesized",
+      "string_continuation": "backslash"
+    },
     "keywords": ["alignas","alignof","asm","auto","break","case","catch","class","co_await","co_return","co_yield","concept","const","const_cast","consteval","constexpr","constinit","continue","decltype","default","delete","do","dynamic_cast","else","enum","explicit","export","extern","final","for","friend","goto","if","inline","mutable","namespace","new","noexcept","operator","override","private","protected","public","register","reinterpret_cast","requires","return","sizeof","static","static_assert","static_cast","struct","switch","template","thread_local","throw","try","typedef","typeid","typename","union","using","virtual","volatile","while"],
     "constants": ["true","false","nullptr","NULL"],
     "types": ["void","char","char8_t","char16_t","char32_t","wchar_t","short","int","long","float","double","signed","unsigned","bool","size_t","ptrdiff_t","int8_t","int16_t","int32_t","int64_t","uint8_t","uint16_t","uint32_t","uint64_t"],

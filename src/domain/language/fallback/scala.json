@@ -2,6 +2,8 @@
   "name": "scala", "display_name": "Scala", "badge": "SCLA",
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "variables", "enum_members": "delimited", "callable": { "indirect_introducer": true, "bracket_type_arguments": true }, "trailing_lambda": true, "syntax": "scala" },
+    "lexical": { "contextual_keys": true },
     "keywords": ["abstract","case","catch","class","def","do","else","enum","export","extends","final","finally","for","forSome","given","if","implicit","import","lazy","match","new","object","override","package","private","protected","return","sealed","then","throw","trait","try","type","using","val","var","while","with","yield"],
     "constants": ["true","false","null"],
     "types": ["Int","Long","Short","Byte","Float","Double","Boolean","Char","String","Unit","Any","AnyRef","Nothing"],

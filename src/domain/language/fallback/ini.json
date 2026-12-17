@@ -2,6 +2,7 @@
   "name": "ini", "display_name": "INI", "badge": "INI",
   "comments": { "line": ";" },
   "highlight": {
+    "lexical": { "spaced_line_comments": ["#"], "number": { "leading_decimal": true, "hyphenated_words": true } },
     "quoted_keys": true,
     "statement_keys": true,
     "keywords": [],

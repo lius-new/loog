@@ -3,6 +3,15 @@
   "aliases": ["ts"],
   "comments": { "line": "//", "block": ["/*", "*/"] },
   "highlight": {
+    "declaration": { "binding": "uppercase_constants", "enum_members": "delimited", "interface_signatures": true, "callable": { "bare_body": true, "indirect_introducer": true }, "syntax": "typescript" },
+    "lexical": {
+      "identifier_char": "$",
+      "number": { "leading_decimal": true },
+      "string_continuation": "backslash",
+      "contextual_keys": true,
+      "private_field": "#",
+      "spread_operator": "..."
+    },
     "keywords": ["abstract","as","asserts","async","await","break","case","catch","class","const","continue","debugger","declare","default","delete","do","else","enum","export","extends","finally","for","from","function","if","implements","import","in","infer","instanceof","interface","is","keyof","let","module","namespace","new","of","override","private","protected","public","readonly","return","satisfies","static","switch","throw","try","type","typeof","unique","using","var","void","while","with","yield"],
     "constants": ["true","false","null","undefined","NaN","Infinity"],
     "types": ["any","bigint","boolean","never","number","object","string","symbol","unknown","void"],

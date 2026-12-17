@@ -3,6 +3,7 @@
   "aliases": ["terraform"],
   "comments": { "line": "#", "block": ["/*", "*/"] },
   "highlight": {
+    "lexical": { "whole_line_heredoc": true },
     "quoted_keys": true,
     "statement_keys": true,
     "keywords": ["resource","data","variable","output","module","provider","locals","terraform","dynamic","moved","import","check","removed","for","in","if","else","endif","endfor"],
@@ -10,6 +11,7 @@
     "types": ["string","number","bool","list","map","set","object","tuple","any"],
     "strings": ["\""],
     "interpolation": ["${"],
+    "heredocs": true,
     "keys": true
   },
   "variants": [{ "id": "hcl" }],

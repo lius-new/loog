@@ -3,6 +3,7 @@
   "aliases": ["tex"],
   "comments": { "line": "%" },
   "highlight": {
+    "family": "latex",
     "keywords": ["begin","end","documentclass","usepackage","newcommand","renewcommand","providecommand","def","let","input","include","includegraphics","section","subsection","subsubsection","chapter","part","paragraph","label","ref","cite","title","author","date","maketitle","item","newenvironment","renewenvironment","newtheorem","bibliography","bibliographystyle","caption","footnote","textbf","textit","emph","hline","centering"],
     "constants": [],
     "modules": ["begin","end","documentclass","usepackage","input","include"],

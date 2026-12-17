@@ -1,6 +1,9 @@
 //! What a language description says, compiled for the scan, and the state a
 //! scan carries from one line to the next.
-use crate::domain::language::{AtName, Comments, Descriptor, Family, Highlight, Sigil};
+use super::declarations;
+use crate::domain::language::declaration::Declaration;
+use crate::domain::language::{AtName, Comments, Descriptor, Family, Highlight, Lexical, Sigil};
+use crate::features::highlighting::HighlightId as H;
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
@@ -67,6 +70,8 @@ pub(super) type Set = HashSet<String>;
 #[derive(Debug)]
 pub(crate) struct Rules {
     pub family: Family,
+    pub declaration: Declaration,
+    pub lexical: Lexical,
     pub line_comment: Option<String>,
     pub block_comment: Option<(String, String)>,
     pub nested: bool,
@@ -134,6 +139,8 @@ impl Rules {
         let none = |list: &Option<Vec<String>>| set(list, ci, &[], true);
         Self {
             family,
+            declaration: hl.declaration.clone(),
+            lexical: hl.lexical.clone(),
             line_comment: comments.line.clone(),
             block_comment: comments.block.clone().map(|[open, close]| (open, close)),
             nested: hl.nested_comments.unwrap_or(false),
@@ -207,6 +214,7 @@ static BUILTIN: LazyLock<Vec<(Vec<String>, Arc<Rules>)>> = LazyLock::new(|| {
         .map(|d| {
             let mut names = vec![d.name.clone()];
             names.extend(d.aliases.iter().cloned());
+            names.extend(d.highlight.embedded_aliases.iter().flatten().cloned());
             (names, Arc::new(Rules::new(&d.name, &d.comments, &d.highlight)))
         })
         .collect()
@@ -235,6 +243,12 @@ pub(super) fn builtin_at(index: u16) -> Option<Arc<Rules>> {
     BUILTIN.get(index as usize).map(|(_, rules)| rules.clone())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RawDelimiter {
+    HashQuote { quote: char, copies: u8 },
+    Named { lead: char, tail: char },
+}
+
 /// Where a code scan stands inside a construct that spans lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Inner {
@@ -254,6 +268,15 @@ pub(super) enum Inner {
     Scalar(u16),
     /// Perl's documentation lines, until one starting with `=cut`.
     Pod,
+    /// Literal text beyond Perl's end-of-program marker.
+    PlainData,
+    NixString,
+    RawString {
+        delimiter: RawDelimiter,
+        hash: u32,
+        len: u8,
+        class: H,
+    },
     /// A here-document: the word that ends it (a hash and its length), whether
     /// the closing line may be indented, and whether `$name` and `#{}` expand.
     Heredoc {
@@ -271,22 +294,29 @@ pub(super) enum Outer {
     Plain,
     /// Inside `<!-- -->`.
     Comment,
-    /// Inside a tag whose `>` has not come yet; 1 and 2 open a script or style.
-    Tag(u8),
-    Script,
-    Style,
+    /// Inside a tag whose `>` has not come yet.
+    Tag(super::markup::Tag),
+    Embedded(super::markup::Embedded),
+    Cdata,
+    Doctype { subset: bool },
     /// Inside a fenced code block; `lang` is a built-in language plus one.
     Fence {
         ch: char,
         len: u8,
         lang: u16,
     },
+    RstDirective { indent: u16, lang: u16, options: bool, content: u16 },
+    RstComment(u16),
+    LatexCode { minted: bool, lang: u16 },
+    DiffPrelude,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct State {
     pub outer: Outer,
+    pub embedded_outer: Outer,
     pub inner: Inner,
+    pub code: declarations::Context,
     /// Depth of the parentheses of a declaration's parameters.
     pub params: u8,
     /// Depth of braces in a stylesheet, and which of them hold declarations.

@@ -1,18 +1,20 @@
 //! Text with its own conventions: Markdown, reStructuredText, diffs, commit
 //! messages and the pattern lists of `.gitignore` and `.gitattributes`.
 use super::code::{self, Emit};
-use super::rules::{Outer, Rules, State, builtin_at, builtin_index};
+use super::rules::{Inner, Outer, Rules, State, builtin_at, builtin_index};
 use crate::domain::language::Family;
 use crate::features::highlighting::HighlightId as H;
 
 pub(super) fn line(src: &str, next: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
     match rules.family {
         Family::Markdown => markdown(src, next, st, emit),
-        Family::Rst => rst(src, next, emit),
-        Family::Diff => diff(src, emit),
+        Family::Rst => rst(src, next, st, emit),
+        Family::Diff => diff(src, st, emit),
         Family::Commit => commit(src, emit),
         Family::Ignore => ignore(src, emit),
         Family::Attributes => attributes(src, emit),
+        Family::Latex => latex(src, rules, st, emit),
+        Family::Typst => typst(src, rules, st, emit),
         _ => {}
     }
 }
@@ -24,18 +26,7 @@ fn indent(src: &str) -> usize {
 fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     let lead = indent(src);
     let body = &src[lead..];
-    if let Outer::Fence { ch, len, lang } = st.outer {
-        let run = body.chars().take_while(|c| *c == ch).count();
-        if run >= len as usize && body[run..].trim().is_empty() {
-            emit(lead..lead + run, H::PUNCTUATION);
-            st.outer = Outer::Plain;
-            st.inner = super::rules::Inner::Normal;
-            st.params = 0;
-            return;
-        }
-        if lang > 0 && let Some(rules) = builtin_at(lang - 1) {
-            run_embedded(src, &rules, st, emit);
-        }
+    if fenced_line(src, st, emit) {
         return;
     }
     if st.outer == Outer::Comment {
@@ -53,13 +44,7 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     let first_line = std::mem::take(&mut st.kinds) == 1;
     if first_line && src.trim_end() == "---" {
         emit(0..3, H::PUNCTUATION);
-        st.outer = Outer::Fence {
-            ch: '-',
-            len: 3,
-            lang: builtin_index("yaml").map_or(0, |i| i + 1),
-        };
-        st.inner = super::rules::Inner::Normal;
-        st.params = 0;
+        start_embedded(st, Outer::Fence { ch: '-', len: 3, lang: embedded_language("yaml") });
         return;
     }
     if body.is_empty() {
@@ -68,26 +53,7 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     // Fenced code.
     let fence = body.chars().next().filter(|c| *c == '`' || *c == '~');
     if let Some(ch) = fence {
-        let run = body.chars().take_while(|c| *c == ch).count();
-        if run >= 3 {
-            emit(lead..lead + run, H::PUNCTUATION);
-            let info = body[run..].trim();
-            let word = info
-                .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '-' | '#' | '_')))
-                .next()
-                .unwrap_or("");
-            if !word.is_empty() {
-                let at = lead + run + (body[run..].len() - body[run..].trim_start().len());
-                emit(at..at + word.len(), H::TYPE);
-            }
-            let lang = builtin_index(word).map_or(0, |i| i + 1);
-            st.outer = Outer::Fence {
-                ch,
-                len: run.min(255) as u8,
-                lang,
-            };
-            st.inner = super::rules::Inner::Normal;
-            st.params = 0;
+        if open_fence(src, ch, st, emit) {
             return;
         }
     }
@@ -164,13 +130,71 @@ fn markdown(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
     inline(src, at, emit);
 }
 
-fn run_embedded(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
+fn embedded_language(name: &str) -> u16 {
+    builtin_index(name.trim()).map_or(0, |i| i + 1)
+}
+
+fn start_embedded(st: &mut State, outer: Outer) {
+    *st = State { outer, ..State::default() };
+}
+
+fn open_fence(src: &str, ch: char, st: &mut State, emit: &mut Emit) -> bool {
+    let lead = indent(src);
+    let body = &src[lead..];
+    let run = body.chars().take_while(|c| *c == ch).count();
+    if run < 3 {
+        return false;
+    }
+    let suffix = &body[run..];
+    let info = suffix.trim_start();
+    if ch == '`' && info.contains('`') {
+        return false;
+    }
+    let word = info
+        .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '-' | '#' | '_')))
+        .next()
+        .unwrap_or("");
+    let at = lead + run + suffix.len() - info.len();
+    emit(lead..lead + run, H::PUNCTUATION);
+    if !word.is_empty() {
+        emit(at..at + word.len(), H::TYPE);
+    }
+    start_embedded(st, Outer::Fence { ch, len: run.min(255) as u8, lang: embedded_language(word) });
+    true
+}
+
+fn fenced_line(src: &str, st: &mut State, emit: &mut Emit) -> bool {
+    let Outer::Fence { ch, len, lang } = st.outer else {
+        return false;
+    };
+    let lead = indent(src);
+    let body = &src[lead..];
+    let run = body.chars().take_while(|c| *c == ch).count();
+    if run >= len as usize && body[run..].trim().is_empty() {
+        emit(lead..lead + run, H::PUNCTUATION);
+        *st = State::default();
+    } else {
+        embedded_line(src, 0, lang, st, emit);
+    }
+    true
+}
+
+fn embedded_line(src: &str, base: usize, lang: u16, st: &mut State, emit: &mut Emit) {
+    let Some(rules) = lang.checked_sub(1).and_then(builtin_at) else {
+        return;
+    };
+    let mut shifted = |r: std::ops::Range<usize>, c| emit(r.start + base..r.end + base, c);
+    let emit = &mut shifted;
     match rules.family {
-        Family::Css | Family::Scss => super::style::run(src, 0, rules, st, emit),
+        Family::Css | Family::Scss | Family::Less => super::style::run(src, 0, &rules, st, emit),
         Family::Html | Family::Xml | Family::Vue | Family::Svelte => {
-            super::markup::line(src, rules, st, emit);
+            std::mem::swap(&mut st.outer, &mut st.embedded_outer);
+            super::markup::line(src, &rules, st, emit);
+            std::mem::swap(&mut st.outer, &mut st.embedded_outer);
         }
-        Family::Code => code::run(src, 0, rules, st, emit),
+        // The enclosing fence owns `outer`; use only the lexical scanner for
+        // embedded TeX and Typst, as for other code.
+        Family::Code | Family::Latex | Family::Typst => code::run(src, 0, &rules, st, emit),
         _ => {}
     }
 }
@@ -236,7 +260,19 @@ fn inline(src: &str, from: usize, emit: &mut Emit) {
                         at = start + len;
                         continue;
                     }
-                    if after.starts_with('[') || after.starts_with(' ') || after.is_empty() {
+                    if let Some(reference) = after.strip_prefix('[')
+                        && let Some(end) = reference.find(']')
+                    {
+                        let label = at + close + 2;
+                        emit(at..at + 1, H::PUNCTUATION);
+                        emit(at + 1..at + close, H::FUNCTION);
+                        emit(at + close..label, H::PUNCTUATION);
+                        emit(label..label + end, H::FUNCTION);
+                        emit(label + end..label + end + 1, H::PUNCTUATION);
+                        at = label + end + 1;
+                        continue;
+                    }
+                    if after.starts_with(' ') || after.is_empty() {
                         emit(at..at + 1, H::PUNCTUATION);
                         emit(at + 1..at + close, H::FUNCTION);
                         emit(at + close..at + close + 1, H::PUNCTUATION);
@@ -311,10 +347,122 @@ fn inline(src: &str, from: usize, emit: &mut Emit) {
     }
 }
 
+fn typst(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
+    if fenced_line(src, st, emit) || st.inner == Inner::Normal && open_fence(src, '`', st, emit) {
+        return;
+    }
+    code::run(src, 0, rules, st, emit);
+}
+
+/// A TeX argument bounded by braces or brackets, with escaped delimiters.
+fn tex_argument(text: &str, open: char, close: char) -> Option<(usize, usize)> {
+    let start = indent(text);
+    let body = text[start..].strip_prefix(open)?;
+    let mut depth = 1;
+    let mut escaped = false;
+    for (i, c) in body.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+        } else if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some((start + 1, start + 1 + i));
+            }
+        }
+    }
+    None
+}
+
+fn latex(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
+    let body = src.trim_start();
+    if let Outer::LatexCode { minted, lang } = st.outer {
+        let close = if minted { "\\end{minted}" } else { "\\end{lstlisting}" };
+        if body.starts_with(close) {
+            *st = State::default();
+        } else {
+            embedded_line(src, 0, lang, st, emit);
+            return;
+        }
+    }
+    if st.inner == Inner::Normal {
+        if let Some(rest) = body.strip_prefix("\\begin{lstlisting}") {
+            let lang = tex_argument(rest, '[', ']')
+                .map(|(start, end)| &rest[start..end])
+                .and_then(|options| {
+                    options.split(',').find_map(|option| {
+                        let (key, value) = option.split_once('=')?;
+                        (key.trim() == "language").then_some(value.trim().trim_matches(['{', '}']))
+                    })
+                })
+                .map_or(0, embedded_language);
+            code::run(src, 0, rules, st, emit);
+            start_embedded(st, Outer::LatexCode { minted: false, lang });
+            return;
+        }
+        if let Some(rest) = body.strip_prefix("\\begin{minted}") {
+            let args = tex_argument(rest, '[', ']').map_or(rest, |(_, end)| &rest[end + 1..]);
+            let lang = tex_argument(args, '{', '}')
+                .map_or(0, |(start, end)| embedded_language(&args[start..end]));
+            code::run(src, 0, rules, st, emit);
+            start_embedded(st, Outer::LatexCode { minted: true, lang });
+            return;
+        }
+        if let Some(rest) = body.strip_prefix("\\usepackage")
+            && let Some((_, options)) = tex_argument(rest, '[', ']')
+            && let Some((start, end)) = tex_argument(&rest[options + 1..], '{', '}')
+        {
+            let base = src.len() - rest.len() + options + 1;
+            code::run(&src[..base + start], 0, rules, st, emit);
+            let mut at = base + start;
+            for name in src[at..base + end].split(',') {
+                let begin = at + indent(name);
+                emit(begin..begin + name.trim().len(), H::MODULE);
+                at += name.len() + 1;
+            }
+            code::run(&src[base + end..], base + end, rules, st, emit);
+            return;
+        }
+    }
+    code::run(src, 0, rules, st, emit);
+}
+
 /// reStructuredText.
-fn rst(src: &str, next: &str, emit: &mut Emit) {
-    let lead = indent(src);
+fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
+    let lead = src.bytes().take_while(|c| matches!(c, b' ' | b'\t')).count();
     let body = &src[lead..];
+    match st.outer {
+        Outer::RstComment(base) => {
+            if body.is_empty() || lead > base as usize {
+                emit(lead..src.len(), H::COMMENT);
+                return;
+            }
+            *st = State::default();
+        }
+        Outer::RstDirective { indent, lang, options, content } => {
+            if body.is_empty() {
+                st.outer = Outer::RstDirective { indent, lang, options: false, content };
+                if content > 0 {
+                    embedded_line(src, 0, lang, st, emit);
+                }
+                return;
+            }
+            if lead <= indent as usize || content > 0 && lead < content as usize {
+                *st = State::default();
+            } else if !options || !body.starts_with(':') {
+                let content = if content == 0 { lead as u16 } else { content };
+                st.outer = Outer::RstDirective { indent, lang, options: false, content };
+                let base = content as usize;
+                embedded_line(&src[base..], base, lang, st, emit);
+                return;
+            }
+        }
+        _ => {}
+    }
     if body.is_empty() {
         return;
     }
@@ -333,17 +481,37 @@ fn rst(src: &str, next: &str, emit: &mut Emit) {
         return;
     }
     if let Some(rest) = body.strip_prefix(".. ") {
-        // `.. directive:: argument`, `.. _target:` and comments.
-        let directive = rest.find("::");
-        if let Some(end) = directive.filter(|e| rest[..*e].chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':'))) {
+        // `.. directive:: argument`, `.. |substitution| replace:: text` and targets.
+        let substitution = rest.strip_prefix('|').and_then(|label| label.find('|')).map_or(0, |i| i + 2);
+        let directive = rest[substitution..].trim_start();
+        let start = lead + 3 + rest.len() - directive.len();
+        if let Some((name, argument)) = directive.split_once("::")
+            && !name.is_empty()
+            && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        {
             emit(lead..lead + 2, H::PUNCTUATION);
-            emit(lead + 3..lead + 3 + end, H::FUNCTION_MACRO);
-            emit(lead + 3 + end..lead + 5 + end, H::PUNCTUATION);
-            inline_rst(src, lead + 5 + end, emit);
+            if substitution > 0 {
+                emit(lead + 3..lead + 3 + substitution, H::CONSTANT);
+            }
+            let separator = start + name.len();
+            emit(start..separator, H::FUNCTION_MACRO);
+            emit(separator..separator + 2, H::PUNCTUATION);
+            if matches!(name, "code" | "code-block" | "sourcecode") {
+                let word = argument.split_whitespace().next().unwrap_or("");
+                let lang = embedded_language(word);
+                let at = separator + 2 + indent(argument);
+                if !word.is_empty() {
+                    emit(at..at + word.len(), H::TYPE);
+                }
+                start_embedded(st, Outer::RstDirective { indent: lead as u16, lang, options: true, content: 0 });
+            } else {
+                inline_rst(src, separator + 2, emit);
+            }
         } else if rest.starts_with('_') || rest.starts_with('[') {
             emit(lead..src.trim_end().len(), H::TYPE);
         } else {
             emit(lead..src.len(), H::COMMENT);
+            st.outer = Outer::RstComment(lead as u16);
         }
         return;
     }
@@ -362,6 +530,12 @@ fn rst(src: &str, next: &str, emit: &mut Emit) {
     } else if body.starts_with("::") && body.len() == 2 {
         emit(at..at + 2, H::PUNCTUATION);
         return;
+    } else {
+        let count = if body.starts_with('#') { 1 } else { body.bytes().take_while(u8::is_ascii_digit).count() };
+        if count > 0 && body[count..].starts_with(['.', ')']) && body[count + 1..].starts_with(' ') {
+            emit(at..at + count + 1, H::OPERATOR);
+            at += count + 1;
+        }
     }
     inline_rst(src, at, emit);
 }
@@ -430,14 +604,30 @@ fn inline_rst(src: &str, from: usize, emit: &mut Emit) {
     }
 }
 
-/// A unified or context diff.
-fn diff(src: &str, emit: &mut Emit) {
+/// A unified or context diff, which may follow a format-patch message.
+fn diff(src: &str, st: &mut State, emit: &mut Emit) {
     let c = src.chars().next();
     let all = src.len();
     if all == 0 {
         return;
     }
-    if src.starts_with("diff ") || src.starts_with("Index: ") {
+    if let Some(header) = src.strip_prefix("From ")
+        && let Some((hash, date)) = header.split_once(' ')
+        && matches!(hash.len(), 40 | 64)
+        && hash.bytes().all(|c| c.is_ascii_hexdigit())
+        && date == "Mon Sep 17 00:00:00 2001"
+    {
+        st.outer = Outer::DiffPrelude;
+        return;
+    }
+    let header = src.starts_with("diff ") || src.starts_with("Index: ");
+    if st.outer == Outer::DiffPrelude {
+        if !header {
+            return;
+        }
+        st.outer = Outer::Plain;
+    }
+    if header {
         emit(0..all, H::FUNCTION);
     } else if src.starts_with("+++ ") || src.starts_with("--- ") {
         emit(0..4, H::PUNCTUATION);
@@ -519,10 +709,13 @@ fn commit(src: &str, emit: &mut Emit) {
             emit(colon - 1..colon, H::OPERATOR);
         }
         emit(colon..colon + 1, H::PUNCTUATION);
+        issue_references(src, colon + 1, emit);
         return;
     }
-    // Issue references.
-    let mut at = 0;
+    issue_references(src, 0, emit);
+}
+
+fn issue_references(src: &str, mut at: usize, emit: &mut Emit) {
     while let Some(found) = src[at..].find('#') {
         let start = at + found;
         let digits = src[start + 1..].chars().take_while(char::is_ascii_digit).count();
@@ -576,10 +769,8 @@ fn ignore(src: &str, emit: &mut Emit) {
                     .find(['*', '?', '/', '[', '\\'])
                     .unwrap_or(rest.len())
                     .max(c.len_utf8());
-                if src[..at].ends_with('/') || at == lead || src[at + len..].starts_with('/') {
-                    let is_dir = src[at + len..].starts_with('/');
-                    emit(at..at + len, if is_dir { H::TYPE } else { H::STRING });
-                }
+                let is_dir = src[at + len..].starts_with('/');
+                emit(at..at + len, if is_dir { H::TYPE } else { H::STRING });
                 at += len;
             }
         }
@@ -600,6 +791,13 @@ fn attributes(src: &str, emit: &mut Emit) {
     let pattern = body.find(char::is_whitespace).unwrap_or(body.len());
     let mut at = lead;
     let end = lead + pattern;
+    if let Some(name) = src[lead..end].strip_prefix("[attr]")
+        && !name.is_empty()
+    {
+        emit(lead..lead + 6, H::PUNCTUATION);
+        emit(lead + 6..end, H::ATTRIBUTE);
+        at = end;
+    }
     while at < end {
         let rest = &src[at..end];
         let c = rest.chars().next().unwrap_or(' ');
