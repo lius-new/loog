@@ -686,7 +686,47 @@ pub(crate) fn highlight_with(
     let mut parser = resources.parser(grammar)?;
     let query = queries::compile(resources, grammar)?;
     let tree = parse(&mut parser, text, None, &cancel).ok_or("the text could not be parsed")?;
-    highlight(&tree, text, &query, 0..text.len(), &cancel).ok_or_else(|| "cancelled".to_owned())
+    // Embedded languages go through the same layers the editor builds, so a
+    // package that injects another grammar is shown as the editor shows it.
+    let grammar: Arc<str> = Arc::from(grammar);
+    let mut parsers = HashMap::new();
+    let mut injection_queries = HashMap::new();
+    let mut stats = TreeStats::default();
+    let mut tools = Tools {
+        resources,
+        parsers: &mut parsers,
+        injection_queries: &mut injection_queries,
+        stats: &mut stats,
+        cancel: &cancel,
+    };
+    let mut layers = Layers::rebuild(None, &mut tools, &grammar, &tree, text)
+        .ok_or_else(|| "cancelled".to_owned())?;
+    layers
+        .ensure(&mut tools, &[0..text.len()], text)
+        .ok_or_else(|| "cancelled".to_owned())?;
+    let mut inner = Vec::new();
+    for layer in &layers.list {
+        // An injected grammar that is not installed leaves its region plain.
+        if let (Some(tree), Ok(query)) = (&layer.tree, queries::compile(resources, &layer.grammar))
+        {
+            inner.push((layer.depth, layer.bounds.clone(), tree, query));
+        }
+    }
+    let mut sources = vec![HighlightSource {
+        tree: &tree,
+        query: &query,
+        depth: 0,
+        bounds: 0..usize::MAX,
+    }];
+    for (depth, bounds, tree, query) in &inner {
+        sources.push(HighlightSource {
+            tree,
+            query,
+            depth: *depth,
+            bounds: bounds.clone(),
+        });
+    }
+    highlight_sources(&sources, text, 0..text.len(), &cancel).ok_or_else(|| "cancelled".to_owned())
 }
 
 /// Bounded snippets reuse the grammar/query resources without inventing file or

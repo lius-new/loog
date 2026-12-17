@@ -2,8 +2,9 @@
 //! palettes into PNGs, offscreen. Opt-in; needs only LOOG_SHEET_OUT. The
 //! legend needs no grammar package. Optional: LOOG_SHEET_THEMES (theme package
 //! JSON files), and LOOG_SHEET_PACKS (folders with a `tree-sitter.json`) with
-//! LOOG_SHEET_SAMPLES (`<grammar>-<n>.<ext>` files) to add samples parsed by real
-//! packages.
+//! LOOG_SHEET_SAMPLES (`<grammar>-<language>.<ext>` files) to add samples parsed
+//! by real packages; LOOG_SHEET_ROLES then also writes the built-in and package
+//! spans of each sample as JSON for comparison.
 use crate::features::highlighting::HighlightId;
 use crate::features::syntax::{TokenSpan, highlight_with};
 use crate::infrastructure::language_packs::Packages;
@@ -200,18 +201,55 @@ fn syntax_palette_sheets() {
             .map(|e| e.path())
             .collect();
         let packages = Packages::from_directories(packs);
+        // The editor resolves an embedded language (`lang="scss"`) through the registry the
+        // installed packages describe, so the probe installs it the same way.
+        crate::domain::language::Registry::install(packages.registry().unwrap());
         let mut samples: Vec<_> = std::fs::read_dir(samples)
             .unwrap()
             .flatten()
             .map(|e| e.path())
             .collect();
         samples.sort();
+        // LOOG_SHEET_ROLES: also write `<language>.json` there for each sample, with
+        // the built-in and the package spans side by side (`<grammar>-<language>` names).
+        let roles = env("LOOG_SHEET_ROLES");
+        if let Some(roles) = &roles {
+            std::fs::create_dir_all(roles).unwrap();
+        }
         for sample in &samples {
             let stem = sample.file_stem().unwrap().to_string_lossy().to_string();
-            let grammar = stem.split('-').next().unwrap().to_owned();
+            let mut parts = stem.split('-');
+            let grammar = parts.next().unwrap().to_owned();
+            let language = parts.next().unwrap_or(&grammar).to_owned();
             let source = std::fs::read_to_string(sample).unwrap();
-            let spans = highlight_with(&packages, &grammar, &source)
-                .unwrap_or_else(|e| panic!("{grammar}: {e}"));
+            let spans = match highlight_with(&packages, &grammar, &source) {
+                Ok(spans) => spans,
+                Err(error) => {
+                    // One broken package must not hide the others.
+                    eprintln!("{grammar}: {error}");
+                    if let Some(roles) = &roles {
+                        let record = serde_json::json!({ "language": language, "grammar": grammar, "error": error.to_string() });
+                        std::fs::write(roles.join(format!("{language}.json")), record.to_string()).unwrap();
+                    }
+                    continue;
+                }
+            };
+            if let Some(roles) = &roles {
+                let list = |spans: &[TokenSpan]| -> Vec<serde_json::Value> {
+                    spans
+                        .iter()
+                        .map(|s| serde_json::json!([s.range.start, s.range.end, s.class.map(|c| c.name())]))
+                        .collect()
+                };
+                let record = serde_json::json!({
+                    "language": language,
+                    "grammar": grammar,
+                    "source": source,
+                    "fallback": list(&builtin_spans(&language, &source)),
+                    "plugin": list(&spans),
+                });
+                std::fs::write(roles.join(format!("{language}.json")), record.to_string()).unwrap();
+            }
             jobs.push((format!("pack-{stem}"), source, spans));
         }
     }
