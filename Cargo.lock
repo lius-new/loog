@@ -2158,7 +2158,7 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 [[package]]
 name = "lgui"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "lgui-assets",
  "lgui-core",
@@ -2174,7 +2174,7 @@ dependencies = [
 [[package]]
 name = "lgui-assets"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "icondata",
  "image",
@@ -2185,7 +2185,7 @@ dependencies = [
 [[package]]
 name = "lgui-core"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "image",
  "keyboard-types",
@@ -2196,7 +2196,7 @@ dependencies = [
 [[package]]
 name = "lgui-diagnostics"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "lgui-core",
 ]
@@ -2204,7 +2204,7 @@ dependencies = [
 [[package]]
 name = "lgui-platform-win32"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "image",
  "lgui-assets",
@@ -2221,7 +2221,7 @@ dependencies = [
 [[package]]
 name = "lgui-platform-winit"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "bytemuck",
  "lgui-assets",
@@ -2241,7 +2241,7 @@ dependencies = [
 [[package]]
 name = "lgui-render-api"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "lgui-core",
 ]
@@ -2249,7 +2249,7 @@ dependencies = [
 [[package]]
 name = "lgui-render-skia"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "lgui-assets",
  "lgui-core",
@@ -2262,7 +2262,7 @@ dependencies = [
 [[package]]
 name = "lgui-services"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "arboard",
  "lgui-core",
@@ -2272,7 +2272,7 @@ dependencies = [
 [[package]]
 name = "lgui-widgets"
 version = "0.2.2"
-source = "git+https://github.com/lius-new/lgui.git?rev=9809bafd639a037d8ed3df77d6e5bfa0e1ad1046#9809bafd639a037d8ed3df77d6e5bfa0e1ad1046"
+source = "git+https://github.com/lius-new/lgui.git?rev=e543445f6b724f34cb2ad93da831dd79ec17c48f#e543445f6b724f34cb2ad93da831dd79ec17c48f"
 dependencies = [
  "lgui-core",
  "unicode-segmentation",

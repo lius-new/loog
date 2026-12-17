@@ -34,6 +34,8 @@ mod language_packages_tests;
 pub(crate) mod language_services;
 pub(crate) mod language_ui;
 pub(crate) mod log_panel;
+#[cfg(test)]
+mod menu_divider_tests;
 pub(crate) mod notifications;
 pub(crate) mod palette;
 pub(crate) mod perf;
