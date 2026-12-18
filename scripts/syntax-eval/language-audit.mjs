@@ -7,11 +7,12 @@ import {parseArgs} from 'node:util';
 
 const {values: options} = parseArgs({options: {
   loog: {type: 'string'}, annotations: {type: 'string'}, rich: {type: 'string'}, grammar: {type: 'string'},
-  packs: {type: 'string'}, out: {type: 'string'}, compare: {type: 'string'},
+  'case-grammars': {type: 'string'},
+  packs: {type: 'string'}, out: {type: 'string'}, compare: {type: 'string'}, binary: {type: 'string'},
   visual: {type: 'boolean'}, offline: {type: 'boolean'}, release: {type: 'boolean'}, help: {type: 'boolean'},
 }});
 if (options.help) {
-  console.log('node scripts/syntax-eval/language-audit.mjs --annotations FILE --grammar NAME --packs DIRECTORY --out DIRECTORY [--rich FILE] [--compare SUMMARY.json] [--visual] [--offline] [--release]');
+  console.log('node scripts/syntax-eval/language-audit.mjs --annotations FILE --grammar NAME --packs DIRECTORY --out DIRECTORY [--rich FILE] [--case-grammars MAP.json] [--compare SUMMARY.json] [--binary NATIVE_TEST] [--visual] [--offline] [--release]');
   process.exit(0);
 }
 options.loog ??= path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -19,6 +20,7 @@ for (const required of ['loog', 'annotations', 'grammar', 'packs', 'out']) {
   if (!options[required]) throw new Error(`missing --${required}`);
   if (required !== 'grammar') options[required] = path.resolve(options[required]);
 }
+if (options.binary) options.binary = path.resolve(options.binary);
 const load = name => import(pathToFileURL(path.join(options.loog, 'scripts', 'syntax-eval', name)));
 const {command, nativeTest, packFingerprint} = await load('evaluate.mjs');
 const {loadRepresentativeCorpus} = await load('representative.mjs');
@@ -67,6 +69,13 @@ if (options.rich) {
   additional.push(item);
 }
 const request = {cases: [...focused, ...corpus.cases, ...additional]};
+if (options['case-grammars']) {
+  for (const [id, grammarName] of Object.entries(readJson(options['case-grammars']))) {
+    const item = request.cases.find(caseItem => caseItem.id === id);
+    if (!item || typeof grammarName !== 'string' || !/^[A-Za-z0-9_.+-]+$/.test(grammarName)) throw new Error(`invalid case grammar: ${id}`);
+    item.grammar = grammarName;
+  }
+}
 const requestPath = path.join(options.out, 'request.json');
 const rawPath = path.join(options.out, 'measurements.json');
 mkdirSync(options.out, {recursive: true});
@@ -79,7 +88,8 @@ raw.metadata = {measuredAt: new Date().toISOString(), commit: command('git', ['r
   rustc: command('rustc', ['-V'], process.env, true), platform: os.platform(), arch: os.arch(), cpu: os.cpus()[0]?.model,
   profile: options.release ? 'release' : 'dev (loog opt-level 2)', corpusSha256: corpus.corpusSha256,
   annotationSha256: hash(JSON.stringify(labels)), ...(richLabels ? {richAnnotationSha256: hash(JSON.stringify(richLabels))} : {}),
-  packs: packFingerprint(options.packs)};
+  packs: packFingerprint(options.packs),
+  ...(options.binary ? {binarySha256: hash(readFileSync(options.binary))} : {})};
 if (raw.schema_version !== 1 || raw.cases.length !== request.cases.length) throw new Error('invalid or incomplete measurements');
 writeJson(rawPath, raw);
 const records = new Map(raw.cases.map(record => [record.id, record]));
@@ -104,6 +114,7 @@ const summary = {language, grammar, requestSha256: raw.requestSha256, metadata: 
 if (options.compare) {
   const previous = readJson(options.compare);
   if (previous.requestSha256 !== summary.requestSha256) throw new Error('cannot compare differing requests');
+  if (previous.metadata.binarySha256 !== raw.metadata.binarySha256) throw new Error('cannot compare different native test binaries');
   const key = error => `${error.case}:${error.start}:${error.end}`;
   const oldErrors = new Map(previous.modes.plugin.errors.map(item => [key(item), item]));
   const newErrors = new Map(modes.plugin.errors.map(item => [key(item), item]));
@@ -120,6 +131,6 @@ for (const [engine, mode] of Object.entries(modes)) for (const group of ['focuse
 if (summary.comparison) console.log(`Fixed ${summary.comparison.fixed.length}; regressed ${summary.comparison.regressed.length}; remaining ${summary.comparison.remaining.length}`);
 if (options.visual) {
   summary.visualReview = createVisualReview({runDir: options.out, out: path.join(options.out, 'visual-review'),
-    offline: options.offline, release: options.release});
+    offline: options.offline, release: options.release, binary: options.binary});
   writeJson(path.join(options.out, 'summary.json'), summary);
 }

@@ -245,3 +245,12 @@ node scripts/syntax-eval/compare-visuals.mjs .tmp/bash-before/visual-review .tmp
 The generated page uses the actual native renders and their verified matching
 source geometry. Choose a role to outline every labelled occurrence in all
 three panels, or filter to the original or remaining errors.
+
+## Parallel plugin workflow
+
+[`plugin-workflow.md`](plugin-workflow.md) describes the coordinator and worker
+commands for isolated baseline builds, independent full-file annotations,
+numbered measured candidates, shared native test binaries, visual comparison,
+repeated timing, and reviewed source integration. The workflow uses each
+plugin's actual build script and supports frozen dependency packages and
+per-file grammar selection.

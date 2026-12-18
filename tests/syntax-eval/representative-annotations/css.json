@@ -1,0 +1,3642 @@
+{
+  "schemaVersion": 1,
+  "language": "css",
+  "cases": [
+    {
+      "id": "dashboard-style",
+      "sourceSha256": "506bee79ef1e9e93c887f494939f77ae0278caf96ba6cebb1eecaf026ff0844c",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 6,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 48,
+          "end": 49,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 51,
+          "end": 57,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 64,
+          "end": 65,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 68,
+          "end": 69,
+          "role": "tag",
+          "text": "*"
+        },
+        {
+          "start": 69,
+          "end": 70,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 71,
+          "end": 72,
+          "role": "tag",
+          "text": "*"
+        },
+        {
+          "start": 72,
+          "end": 74,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 74,
+          "end": 80,
+          "role": "tag",
+          "text": "before"
+        },
+        {
+          "start": 80,
+          "end": 81,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 82,
+          "end": 83,
+          "role": "tag",
+          "text": "*"
+        },
+        {
+          "start": 83,
+          "end": 85,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 85,
+          "end": 90,
+          "role": "tag",
+          "text": "after"
+        },
+        {
+          "start": 91,
+          "end": 92,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 93,
+          "end": 103,
+          "role": "property",
+          "text": "box-sizing"
+        },
+        {
+          "start": 103,
+          "end": 104,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 105,
+          "end": 115,
+          "role": "constant.builtin",
+          "text": "border-box"
+        },
+        {
+          "start": 115,
+          "end": 116,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 117,
+          "end": 118,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 121,
+          "end": 125,
+          "role": "tag",
+          "text": "html"
+        },
+        {
+          "start": 126,
+          "end": 127,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 128,
+          "end": 139,
+          "role": "property",
+          "text": "font-family"
+        },
+        {
+          "start": 139,
+          "end": 140,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 141,
+          "end": 150,
+          "role": "constant.builtin",
+          "text": "system-ui"
+        },
+        {
+          "start": 150,
+          "end": 151,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 152,
+          "end": 162,
+          "role": "constant.builtin",
+          "text": "sans-serif"
+        },
+        {
+          "start": 162,
+          "end": 163,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 164,
+          "end": 175,
+          "role": "property",
+          "text": "line-height"
+        },
+        {
+          "start": 175,
+          "end": 176,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 176,
+          "end": 177,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 177,
+          "end": 180,
+          "role": "number",
+          "text": "1.5"
+        },
+        {
+          "start": 180,
+          "end": 181,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 182,
+          "end": 183,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 186,
+          "end": 190,
+          "role": "tag",
+          "text": "body"
+        },
+        {
+          "start": 191,
+          "end": 192,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 193,
+          "end": 199,
+          "role": "property",
+          "text": "margin"
+        },
+        {
+          "start": 199,
+          "end": 200,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 200,
+          "end": 201,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 201,
+          "end": 202,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 202,
+          "end": 203,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 204,
+          "end": 214,
+          "role": "property",
+          "text": "min-height"
+        },
+        {
+          "start": 214,
+          "end": 215,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 215,
+          "end": 216,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 216,
+          "end": 219,
+          "role": "number",
+          "text": "100"
+        },
+        {
+          "start": 222,
+          "end": 223,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 224,
+          "end": 225,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 228,
+          "end": 234,
+          "role": "tag",
+          "text": "button"
+        },
+        {
+          "start": 234,
+          "end": 235,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 236,
+          "end": 241,
+          "role": "tag",
+          "text": "input"
+        },
+        {
+          "start": 241,
+          "end": 242,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 243,
+          "end": 249,
+          "role": "tag",
+          "text": "select"
+        },
+        {
+          "start": 250,
+          "end": 251,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 252,
+          "end": 256,
+          "role": "property",
+          "text": "font"
+        },
+        {
+          "start": 256,
+          "end": 257,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 258,
+          "end": 265,
+          "role": "constant.builtin",
+          "text": "inherit"
+        },
+        {
+          "start": 267,
+          "end": 268,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 269,
+          "end": 270,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 272,
+          "end": 278,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 286,
+          "end": 287,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 291,
+          "end": 295,
+          "role": "attribute",
+          "text": "root"
+        },
+        {
+          "start": 302,
+          "end": 314,
+          "role": "property",
+          "text": "color-scheme"
+        },
+        {
+          "start": 316,
+          "end": 321,
+          "role": "constant.builtin",
+          "text": "light"
+        },
+        {
+          "start": 322,
+          "end": 326,
+          "role": "constant.builtin",
+          "text": "dark"
+        },
+        {
+          "start": 332,
+          "end": 341,
+          "role": "property",
+          "text": "--surface"
+        },
+        {
+          "start": 343,
+          "end": 353,
+          "role": "function",
+          "text": "light-dark"
+        },
+        {
+          "start": 353,
+          "end": 354,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 354,
+          "end": 358,
+          "role": "constant",
+          "text": "#fff"
+        },
+        {
+          "start": 358,
+          "end": 359,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 360,
+          "end": 367,
+          "role": "constant",
+          "text": "#161c24"
+        },
+        {
+          "start": 367,
+          "end": 368,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 374,
+          "end": 390,
+          "role": "property",
+          "text": "--surface-raised"
+        },
+        {
+          "start": 392,
+          "end": 402,
+          "role": "function",
+          "text": "light-dark"
+        },
+        {
+          "start": 402,
+          "end": 403,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 403,
+          "end": 410,
+          "role": "constant",
+          "text": "#f4f6f8"
+        },
+        {
+          "start": 412,
+          "end": 419,
+          "role": "constant",
+          "text": "#222c37"
+        },
+        {
+          "start": 419,
+          "end": 420,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 426,
+          "end": 432,
+          "role": "property",
+          "text": "--text"
+        },
+        {
+          "start": 434,
+          "end": 444,
+          "role": "function",
+          "text": "light-dark"
+        },
+        {
+          "start": 444,
+          "end": 445,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 445,
+          "end": 452,
+          "role": "constant",
+          "text": "#20303f"
+        },
+        {
+          "start": 454,
+          "end": 461,
+          "role": "constant",
+          "text": "#e5ecf6"
+        },
+        {
+          "start": 461,
+          "end": 462,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 468,
+          "end": 475,
+          "role": "property",
+          "text": "--muted"
+        },
+        {
+          "start": 477,
+          "end": 487,
+          "role": "function",
+          "text": "light-dark"
+        },
+        {
+          "start": 487,
+          "end": 488,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 488,
+          "end": 495,
+          "role": "constant",
+          "text": "#556775"
+        },
+        {
+          "start": 497,
+          "end": 504,
+          "role": "constant",
+          "text": "#a7b4c4"
+        },
+        {
+          "start": 504,
+          "end": 505,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 511,
+          "end": 519,
+          "role": "property",
+          "text": "--accent"
+        },
+        {
+          "start": 521,
+          "end": 528,
+          "role": "constant",
+          "text": "#437bd9"
+        },
+        {
+          "start": 534,
+          "end": 542,
+          "role": "property",
+          "text": "--danger"
+        },
+        {
+          "start": 544,
+          "end": 551,
+          "role": "constant",
+          "text": "#de5260"
+        },
+        {
+          "start": 557,
+          "end": 562,
+          "role": "property",
+          "text": "--gap"
+        },
+        {
+          "start": 564,
+          "end": 569,
+          "role": "function",
+          "text": "clamp"
+        },
+        {
+          "start": 569,
+          "end": 570,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 570,
+          "end": 574,
+          "role": "number",
+          "text": "0.75"
+        },
+        {
+          "start": 579,
+          "end": 580,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 584,
+          "end": 587,
+          "role": "number",
+          "text": "1.5"
+        },
+        {
+          "start": 590,
+          "end": 591,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 597,
+          "end": 605,
+          "role": "property",
+          "text": "--radius"
+        },
+        {
+          "start": 607,
+          "end": 612,
+          "role": "number",
+          "text": "0.625"
+        },
+        {
+          "start": 619,
+          "end": 620,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 623,
+          "end": 629,
+          "role": "keyword",
+          "text": "@media"
+        },
+        {
+          "start": 630,
+          "end": 631,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 631,
+          "end": 647,
+          "role": "property",
+          "text": "prefers-contrast"
+        },
+        {
+          "start": 649,
+          "end": 653,
+          "role": "constant.builtin",
+          "text": "more"
+        },
+        {
+          "start": 653,
+          "end": 654,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 662,
+          "end": 666,
+          "role": "attribute",
+          "text": "root"
+        },
+        {
+          "start": 669,
+          "end": 677,
+          "role": "property",
+          "text": "--accent"
+        },
+        {
+          "start": 679,
+          "end": 686,
+          "role": "constant",
+          "text": "#1744a7"
+        },
+        {
+          "start": 688,
+          "end": 696,
+          "role": "property",
+          "text": "--radius"
+        },
+        {
+          "start": 698,
+          "end": 701,
+          "role": "number",
+          "text": "0.2"
+        },
+        {
+          "start": 715,
+          "end": 721,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 733,
+          "end": 734,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 734,
+          "end": 743,
+          "role": "type",
+          "text": "dashboard"
+        },
+        {
+          "start": 750,
+          "end": 757,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 758,
+          "end": 759,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 759,
+          "end": 763,
+          "role": "constant.builtin",
+          "text": "grid"
+        },
+        {
+          "start": 769,
+          "end": 790,
+          "role": "property",
+          "text": "grid-template-columns"
+        },
+        {
+          "start": 792,
+          "end": 798,
+          "role": "function",
+          "text": "minmax"
+        },
+        {
+          "start": 799,
+          "end": 801,
+          "role": "number",
+          "text": "13"
+        },
+        {
+          "start": 806,
+          "end": 808,
+          "role": "number",
+          "text": "17"
+        },
+        {
+          "start": 813,
+          "end": 819,
+          "role": "function",
+          "text": "minmax"
+        },
+        {
+          "start": 820,
+          "end": 821,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 823,
+          "end": 824,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 833,
+          "end": 843,
+          "role": "property",
+          "text": "min-height"
+        },
+        {
+          "start": 844,
+          "end": 845,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 845,
+          "end": 848,
+          "role": "number",
+          "text": "100"
+        },
+        {
+          "start": 857,
+          "end": 862,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 863,
+          "end": 864,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 864,
+          "end": 867,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 868,
+          "end": 874,
+          "role": "variable",
+          "text": "--text"
+        },
+        {
+          "start": 881,
+          "end": 891,
+          "role": "property",
+          "text": "background"
+        },
+        {
+          "start": 892,
+          "end": 893,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 893,
+          "end": 896,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 897,
+          "end": 906,
+          "role": "variable",
+          "text": "--surface"
+        },
+        {
+          "start": 916,
+          "end": 917,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 917,
+          "end": 924,
+          "role": "type",
+          "text": "sidebar"
+        },
+        {
+          "start": 931,
+          "end": 939,
+          "role": "property",
+          "text": "position"
+        },
+        {
+          "start": 941,
+          "end": 947,
+          "role": "constant.builtin",
+          "text": "sticky"
+        },
+        {
+          "start": 953,
+          "end": 956,
+          "role": "property",
+          "text": "top"
+        },
+        {
+          "start": 958,
+          "end": 959,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 965,
+          "end": 971,
+          "role": "property",
+          "text": "height"
+        },
+        {
+          "start": 972,
+          "end": 973,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 973,
+          "end": 976,
+          "role": "number",
+          "text": "100"
+        },
+        {
+          "start": 985,
+          "end": 995,
+          "role": "property",
+          "text": "overflow-y"
+        },
+        {
+          "start": 997,
+          "end": 1001,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 1007,
+          "end": 1014,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 1016,
+          "end": 1019,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1020,
+          "end": 1025,
+          "role": "variable",
+          "text": "--gap"
+        },
+        {
+          "start": 1032,
+          "end": 1049,
+          "role": "property",
+          "text": "border-inline-end"
+        },
+        {
+          "start": 1051,
+          "end": 1052,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1055,
+          "end": 1060,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 1061,
+          "end": 1070,
+          "role": "function",
+          "text": "color-mix"
+        },
+        {
+          "start": 1074,
+          "end": 1078,
+          "role": "constant.builtin",
+          "text": "srgb"
+        },
+        {
+          "start": 1080,
+          "end": 1083,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1084,
+          "end": 1091,
+          "role": "variable",
+          "text": "--muted"
+        },
+        {
+          "start": 1094,
+          "end": 1105,
+          "role": "constant.builtin",
+          "text": "transparent"
+        },
+        {
+          "start": 1106,
+          "end": 1108,
+          "role": "number",
+          "text": "70"
+        },
+        {
+          "start": 1119,
+          "end": 1120,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1120,
+          "end": 1127,
+          "role": "type",
+          "text": "sidebar"
+        },
+        {
+          "start": 1128,
+          "end": 1131,
+          "role": "tag",
+          "text": "nav"
+        },
+        {
+          "start": 1132,
+          "end": 1134,
+          "role": "tag",
+          "text": "ul"
+        },
+        {
+          "start": 1141,
+          "end": 1148,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 1150,
+          "end": 1154,
+          "role": "constant.builtin",
+          "text": "grid"
+        },
+        {
+          "start": 1160,
+          "end": 1163,
+          "role": "property",
+          "text": "gap"
+        },
+        {
+          "start": 1165,
+          "end": 1169,
+          "role": "number",
+          "text": ".375"
+        },
+        {
+          "start": 1178,
+          "end": 1185,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 1187,
+          "end": 1188,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1194,
+          "end": 1200,
+          "role": "property",
+          "text": "margin"
+        },
+        {
+          "start": 1202,
+          "end": 1203,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1207,
+          "end": 1208,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1214,
+          "end": 1224,
+          "role": "property",
+          "text": "list-style"
+        },
+        {
+          "start": 1226,
+          "end": 1230,
+          "role": "constant.builtin",
+          "text": "none"
+        },
+        {
+          "start": 1239,
+          "end": 1240,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1240,
+          "end": 1257,
+          "role": "type",
+          "text": "dashboard-content"
+        },
+        {
+          "start": 1264,
+          "end": 1273,
+          "role": "property",
+          "text": "min-width"
+        },
+        {
+          "start": 1275,
+          "end": 1276,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1282,
+          "end": 1289,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 1291,
+          "end": 1294,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1295,
+          "end": 1300,
+          "role": "variable",
+          "text": "--gap"
+        },
+        {
+          "start": 1307,
+          "end": 1321,
+          "role": "property",
+          "text": "container-type"
+        },
+        {
+          "start": 1323,
+          "end": 1334,
+          "role": "constant.builtin",
+          "text": "inline-size"
+        },
+        {
+          "start": 1343,
+          "end": 1344,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1344,
+          "end": 1353,
+          "role": "type",
+          "text": "card-grid"
+        },
+        {
+          "start": 1360,
+          "end": 1367,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 1369,
+          "end": 1373,
+          "role": "constant.builtin",
+          "text": "grid"
+        },
+        {
+          "start": 1379,
+          "end": 1400,
+          "role": "property",
+          "text": "grid-template-columns"
+        },
+        {
+          "start": 1402,
+          "end": 1408,
+          "role": "function",
+          "text": "repeat"
+        },
+        {
+          "start": 1409,
+          "end": 1417,
+          "role": "constant.builtin",
+          "text": "auto-fit"
+        },
+        {
+          "start": 1419,
+          "end": 1425,
+          "role": "function",
+          "text": "minmax"
+        },
+        {
+          "start": 1426,
+          "end": 1429,
+          "role": "function",
+          "text": "min"
+        },
+        {
+          "start": 1430,
+          "end": 1433,
+          "role": "number",
+          "text": "100"
+        },
+        {
+          "start": 1436,
+          "end": 1438,
+          "role": "number",
+          "text": "15"
+        },
+        {
+          "start": 1444,
+          "end": 1445,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1455,
+          "end": 1458,
+          "role": "property",
+          "text": "gap"
+        },
+        {
+          "start": 1460,
+          "end": 1463,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1464,
+          "end": 1469,
+          "role": "variable",
+          "text": "--gap"
+        },
+        {
+          "start": 1478,
+          "end": 1488,
+          "role": "keyword",
+          "text": "@container"
+        },
+        {
+          "start": 1490,
+          "end": 1495,
+          "role": "property",
+          "text": "width"
+        },
+        {
+          "start": 1496,
+          "end": 1497,
+          "role": "operator",
+          "text": "<"
+        },
+        {
+          "start": 1498,
+          "end": 1500,
+          "role": "number",
+          "text": "32"
+        },
+        {
+          "start": 1511,
+          "end": 1512,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1512,
+          "end": 1521,
+          "role": "type",
+          "text": "card-grid"
+        },
+        {
+          "start": 1524,
+          "end": 1545,
+          "role": "property",
+          "text": "grid-template-columns"
+        },
+        {
+          "start": 1547,
+          "end": 1548,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1560,
+          "end": 1566,
+          "role": "keyword",
+          "text": "@media"
+        },
+        {
+          "start": 1568,
+          "end": 1573,
+          "role": "property",
+          "text": "width"
+        },
+        {
+          "start": 1574,
+          "end": 1575,
+          "role": "operator",
+          "text": "<"
+        },
+        {
+          "start": 1576,
+          "end": 1578,
+          "role": "number",
+          "text": "48"
+        },
+        {
+          "start": 1590,
+          "end": 1599,
+          "role": "type",
+          "text": "dashboard"
+        },
+        {
+          "start": 1602,
+          "end": 1609,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 1611,
+          "end": 1616,
+          "role": "constant.builtin",
+          "text": "block"
+        },
+        {
+          "start": 1625,
+          "end": 1632,
+          "role": "type",
+          "text": "sidebar"
+        },
+        {
+          "start": 1635,
+          "end": 1643,
+          "role": "property",
+          "text": "position"
+        },
+        {
+          "start": 1645,
+          "end": 1651,
+          "role": "constant.builtin",
+          "text": "static"
+        },
+        {
+          "start": 1653,
+          "end": 1659,
+          "role": "property",
+          "text": "height"
+        },
+        {
+          "start": 1661,
+          "end": 1665,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 1667,
+          "end": 1684,
+          "role": "property",
+          "text": "border-inline-end"
+        },
+        {
+          "start": 1686,
+          "end": 1687,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1698,
+          "end": 1704,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 1718,
+          "end": 1722,
+          "role": "type",
+          "text": "card"
+        },
+        {
+          "start": 1729,
+          "end": 1736,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 1738,
+          "end": 1741,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1742,
+          "end": 1747,
+          "role": "variable",
+          "text": "--gap"
+        },
+        {
+          "start": 1754,
+          "end": 1764,
+          "role": "property",
+          "text": "background"
+        },
+        {
+          "start": 1766,
+          "end": 1769,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1770,
+          "end": 1786,
+          "role": "variable",
+          "text": "--surface-raised"
+        },
+        {
+          "start": 1793,
+          "end": 1806,
+          "role": "property",
+          "text": "border-radius"
+        },
+        {
+          "start": 1808,
+          "end": 1811,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1812,
+          "end": 1820,
+          "role": "variable",
+          "text": "--radius"
+        },
+        {
+          "start": 1827,
+          "end": 1837,
+          "role": "property",
+          "text": "box-shadow"
+        },
+        {
+          "start": 1839,
+          "end": 1840,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1841,
+          "end": 1842,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1845,
+          "end": 1846,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 1849,
+          "end": 1852,
+          "role": "function",
+          "text": "rgb"
+        },
+        {
+          "start": 1853,
+          "end": 1854,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1855,
+          "end": 1856,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1857,
+          "end": 1858,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1859,
+          "end": 1860,
+          "role": "punctuation",
+          "text": "/"
+        },
+        {
+          "start": 1861,
+          "end": 1863,
+          "role": "number",
+          "text": "12"
+        },
+        {
+          "start": 1874,
+          "end": 1878,
+          "role": "type",
+          "text": "card"
+        },
+        {
+          "start": 1878,
+          "end": 1879,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1879,
+          "end": 1890,
+          "role": "attribute",
+          "text": "data-status"
+        },
+        {
+          "start": 1890,
+          "end": 1891,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1891,
+          "end": 1900,
+          "role": "string",
+          "text": "\"warning\""
+        },
+        {
+          "start": 1900,
+          "end": 1901,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1908,
+          "end": 1927,
+          "role": "property",
+          "text": "border-inline-start"
+        },
+        {
+          "start": 1929,
+          "end": 1933,
+          "role": "number",
+          "text": "0.25"
+        },
+        {
+          "start": 1937,
+          "end": 1942,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 1943,
+          "end": 1946,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 1947,
+          "end": 1955,
+          "role": "variable",
+          "text": "--danger"
+        },
+        {
+          "start": 1965,
+          "end": 1969,
+          "role": "type",
+          "text": "card"
+        },
+        {
+          "start": 1970,
+          "end": 1973,
+          "role": "function",
+          "text": "has"
+        },
+        {
+          "start": 1974,
+          "end": 1975,
+          "role": "operator",
+          "text": ">"
+        },
+        {
+          "start": 1977,
+          "end": 1989,
+          "role": "type",
+          "text": "card-heading"
+        },
+        {
+          "start": 1990,
+          "end": 1991,
+          "role": "tag",
+          "text": "a"
+        },
+        {
+          "start": 1992,
+          "end": 2005,
+          "role": "attribute",
+          "text": "focus-visible"
+        },
+        {
+          "start": 2013,
+          "end": 2020,
+          "role": "property",
+          "text": "outline"
+        },
+        {
+          "start": 2022,
+          "end": 2023,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2026,
+          "end": 2031,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 2032,
+          "end": 2035,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 2036,
+          "end": 2044,
+          "role": "variable",
+          "text": "--accent"
+        },
+        {
+          "start": 2051,
+          "end": 2065,
+          "role": "property",
+          "text": "outline-offset"
+        },
+        {
+          "start": 2067,
+          "end": 2068,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 2079,
+          "end": 2091,
+          "role": "type",
+          "text": "card-heading"
+        },
+        {
+          "start": 2098,
+          "end": 2105,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 2107,
+          "end": 2111,
+          "role": "constant.builtin",
+          "text": "flex"
+        },
+        {
+          "start": 2117,
+          "end": 2128,
+          "role": "property",
+          "text": "align-items"
+        },
+        {
+          "start": 2130,
+          "end": 2138,
+          "role": "constant.builtin",
+          "text": "baseline"
+        },
+        {
+          "start": 2144,
+          "end": 2159,
+          "role": "property",
+          "text": "justify-content"
+        },
+        {
+          "start": 2161,
+          "end": 2174,
+          "role": "constant.builtin",
+          "text": "space-between"
+        },
+        {
+          "start": 2180,
+          "end": 2183,
+          "role": "property",
+          "text": "gap"
+        },
+        {
+          "start": 2185,
+          "end": 2186,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2198,
+          "end": 2210,
+          "role": "type",
+          "text": "card-heading"
+        },
+        {
+          "start": 2212,
+          "end": 2214,
+          "role": "function",
+          "text": "is"
+        },
+        {
+          "start": 2215,
+          "end": 2217,
+          "role": "tag",
+          "text": "h2"
+        },
+        {
+          "start": 2219,
+          "end": 2221,
+          "role": "tag",
+          "text": "h3"
+        },
+        {
+          "start": 2225,
+          "end": 2231,
+          "role": "property",
+          "text": "margin"
+        },
+        {
+          "start": 2233,
+          "end": 2234,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2236,
+          "end": 2245,
+          "role": "property",
+          "text": "font-size"
+        },
+        {
+          "start": 2247,
+          "end": 2252,
+          "role": "function",
+          "text": "clamp"
+        },
+        {
+          "start": 2253,
+          "end": 2254,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2259,
+          "end": 2260,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2264,
+          "end": 2267,
+          "role": "number",
+          "text": "1.5"
+        },
+        {
+          "start": 2278,
+          "end": 2290,
+          "role": "type",
+          "text": "card-heading"
+        },
+        {
+          "start": 2291,
+          "end": 2292,
+          "role": "tag",
+          "text": "a"
+        },
+        {
+          "start": 2295,
+          "end": 2300,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 2302,
+          "end": 2305,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 2306,
+          "end": 2314,
+          "role": "variable",
+          "text": "--accent"
+        },
+        {
+          "start": 2317,
+          "end": 2338,
+          "role": "property",
+          "text": "text-underline-offset"
+        },
+        {
+          "start": 2340,
+          "end": 2342,
+          "role": "number",
+          "text": ".2"
+        },
+        {
+          "start": 2352,
+          "end": 2358,
+          "role": "type",
+          "text": "metric"
+        },
+        {
+          "start": 2365,
+          "end": 2372,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 2374,
+          "end": 2385,
+          "role": "constant.builtin",
+          "text": "inline-grid"
+        },
+        {
+          "start": 2391,
+          "end": 2404,
+          "role": "property",
+          "text": "justify-items"
+        },
+        {
+          "start": 2406,
+          "end": 2411,
+          "role": "constant.builtin",
+          "text": "start"
+        },
+        {
+          "start": 2417,
+          "end": 2437,
+          "role": "property",
+          "text": "font-variant-numeric"
+        },
+        {
+          "start": 2439,
+          "end": 2451,
+          "role": "constant.builtin",
+          "text": "tabular-nums"
+        },
+        {
+          "start": 2460,
+          "end": 2473,
+          "role": "type",
+          "text": "metric__value"
+        },
+        {
+          "start": 2476,
+          "end": 2485,
+          "role": "property",
+          "text": "font-size"
+        },
+        {
+          "start": 2487,
+          "end": 2492,
+          "role": "function",
+          "text": "clamp"
+        },
+        {
+          "start": 2493,
+          "end": 2496,
+          "role": "number",
+          "text": "1.8"
+        },
+        {
+          "start": 2501,
+          "end": 2502,
+          "role": "number",
+          "text": "5"
+        },
+        {
+          "start": 2506,
+          "end": 2507,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 2513,
+          "end": 2524,
+          "role": "property",
+          "text": "font-weight"
+        },
+        {
+          "start": 2526,
+          "end": 2529,
+          "role": "number",
+          "text": "700"
+        },
+        {
+          "start": 2536,
+          "end": 2549,
+          "role": "type",
+          "text": "metric__label"
+        },
+        {
+          "start": 2552,
+          "end": 2557,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 2559,
+          "end": 2562,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 2563,
+          "end": 2570,
+          "role": "variable",
+          "text": "--muted"
+        },
+        {
+          "start": 2578,
+          "end": 2591,
+          "role": "type",
+          "text": "metric__label"
+        },
+        {
+          "start": 2591,
+          "end": 2592,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2592,
+          "end": 2596,
+          "role": "attribute",
+          "text": "lang"
+        },
+        {
+          "start": 2596,
+          "end": 2597,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2597,
+          "end": 2604,
+          "role": "string",
+          "text": "\"zh-CN\""
+        },
+        {
+          "start": 2604,
+          "end": 2605,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2605,
+          "end": 2607,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 2607,
+          "end": 2612,
+          "role": "tag",
+          "text": "after"
+        },
+        {
+          "start": 2615,
+          "end": 2622,
+          "role": "property",
+          "text": "content"
+        },
+        {
+          "start": 2624,
+          "end": 2636,
+          "role": "string",
+          "text": "\" · 实时\""
+        },
+        {
+          "start": 2644,
+          "end": 2651,
+          "role": "type",
+          "text": "loading"
+        },
+        {
+          "start": 2651,
+          "end": 2653,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 2653,
+          "end": 2659,
+          "role": "tag",
+          "text": "before"
+        },
+        {
+          "start": 2666,
+          "end": 2673,
+          "role": "property",
+          "text": "content"
+        },
+        {
+          "start": 2675,
+          "end": 2677,
+          "role": "string",
+          "text": "\"\""
+        },
+        {
+          "start": 2683,
+          "end": 2690,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 2692,
+          "end": 2704,
+          "role": "constant.builtin",
+          "text": "inline-block"
+        },
+        {
+          "start": 2710,
+          "end": 2715,
+          "role": "property",
+          "text": "width"
+        },
+        {
+          "start": 2717,
+          "end": 2720,
+          "role": "number",
+          "text": ".75"
+        },
+        {
+          "start": 2728,
+          "end": 2740,
+          "role": "property",
+          "text": "aspect-ratio"
+        },
+        {
+          "start": 2742,
+          "end": 2743,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2749,
+          "end": 2762,
+          "role": "property",
+          "text": "border-radius"
+        },
+        {
+          "start": 2764,
+          "end": 2766,
+          "role": "number",
+          "text": "50"
+        },
+        {
+          "start": 2773,
+          "end": 2779,
+          "role": "property",
+          "text": "border"
+        },
+        {
+          "start": 2781,
+          "end": 2782,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2785,
+          "end": 2790,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 2791,
+          "end": 2794,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 2795,
+          "end": 2802,
+          "role": "variable",
+          "text": "--muted"
+        },
+        {
+          "start": 2809,
+          "end": 2825,
+          "role": "property",
+          "text": "border-top-color"
+        },
+        {
+          "start": 2827,
+          "end": 2830,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 2831,
+          "end": 2839,
+          "role": "variable",
+          "text": "--accent"
+        },
+        {
+          "start": 2846,
+          "end": 2855,
+          "role": "property",
+          "text": "animation"
+        },
+        {
+          "start": 2862,
+          "end": 2864,
+          "role": "number",
+          "text": ".8"
+        },
+        {
+          "start": 2866,
+          "end": 2872,
+          "role": "constant.builtin",
+          "text": "linear"
+        },
+        {
+          "start": 2873,
+          "end": 2881,
+          "role": "constant.builtin",
+          "text": "infinite"
+        },
+        {
+          "start": 2889,
+          "end": 2899,
+          "role": "keyword",
+          "text": "@keyframes"
+        },
+        {
+          "start": 2907,
+          "end": 2909,
+          "role": "constant.builtin",
+          "text": "to"
+        },
+        {
+          "start": 2912,
+          "end": 2921,
+          "role": "property",
+          "text": "transform"
+        },
+        {
+          "start": 2923,
+          "end": 2929,
+          "role": "function",
+          "text": "rotate"
+        },
+        {
+          "start": 2930,
+          "end": 2931,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2944,
+          "end": 2950,
+          "role": "keyword",
+          "text": "@media"
+        },
+        {
+          "start": 2952,
+          "end": 2974,
+          "role": "property",
+          "text": "prefers-reduced-motion"
+        },
+        {
+          "start": 2976,
+          "end": 2982,
+          "role": "constant.builtin",
+          "text": "reduce"
+        },
+        {
+          "start": 2991,
+          "end": 2998,
+          "role": "type",
+          "text": "loading"
+        },
+        {
+          "start": 2998,
+          "end": 3000,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 3000,
+          "end": 3006,
+          "role": "tag",
+          "text": "before"
+        },
+        {
+          "start": 3009,
+          "end": 3027,
+          "role": "property",
+          "text": "animation-duration"
+        },
+        {
+          "start": 3029,
+          "end": 3032,
+          "role": "number",
+          "text": "2.5"
+        },
+        {
+          "start": 3044,
+          "end": 3050,
+          "role": "keyword",
+          "text": "@layer"
+        },
+        {
+          "start": 3066,
+          "end": 3071,
+          "role": "function",
+          "text": "where"
+        },
+        {
+          "start": 3073,
+          "end": 3080,
+          "role": "type",
+          "text": "sidebar"
+        },
+        {
+          "start": 3082,
+          "end": 3083,
+          "role": "tag",
+          "text": "a"
+        },
+        {
+          "start": 3090,
+          "end": 3097,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 3099,
+          "end": 3104,
+          "role": "constant.builtin",
+          "text": "block"
+        },
+        {
+          "start": 3110,
+          "end": 3117,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 3119,
+          "end": 3121,
+          "role": "number",
+          "text": ".5"
+        },
+        {
+          "start": 3124,
+          "end": 3127,
+          "role": "number",
+          "text": ".75"
+        },
+        {
+          "start": 3135,
+          "end": 3140,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 3142,
+          "end": 3149,
+          "role": "constant.builtin",
+          "text": "inherit"
+        },
+        {
+          "start": 3155,
+          "end": 3170,
+          "role": "property",
+          "text": "text-decoration"
+        },
+        {
+          "start": 3172,
+          "end": 3176,
+          "role": "constant.builtin",
+          "text": "none"
+        },
+        {
+          "start": 3182,
+          "end": 3195,
+          "role": "property",
+          "text": "border-radius"
+        },
+        {
+          "start": 3197,
+          "end": 3201,
+          "role": "number",
+          "text": ".375"
+        },
+        {
+          "start": 3213,
+          "end": 3218,
+          "role": "function",
+          "text": "where"
+        },
+        {
+          "start": 3220,
+          "end": 3227,
+          "role": "type",
+          "text": "sidebar"
+        },
+        {
+          "start": 3229,
+          "end": 3230,
+          "role": "tag",
+          "text": "a"
+        },
+        {
+          "start": 3230,
+          "end": 3231,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3231,
+          "end": 3243,
+          "role": "attribute",
+          "text": "aria-current"
+        },
+        {
+          "start": 3243,
+          "end": 3244,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 3244,
+          "end": 3250,
+          "role": "string",
+          "text": "\"page\""
+        },
+        {
+          "start": 3250,
+          "end": 3251,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3258,
+          "end": 3268,
+          "role": "property",
+          "text": "background"
+        },
+        {
+          "start": 3270,
+          "end": 3279,
+          "role": "function",
+          "text": "color-mix"
+        },
+        {
+          "start": 3283,
+          "end": 3288,
+          "role": "constant.builtin",
+          "text": "oklab"
+        },
+        {
+          "start": 3290,
+          "end": 3293,
+          "role": "function",
+          "text": "var"
+        },
+        {
+          "start": 3294,
+          "end": 3302,
+          "role": "variable",
+          "text": "--accent"
+        },
+        {
+          "start": 3304,
+          "end": 3306,
+          "role": "number",
+          "text": "17"
+        },
+        {
+          "start": 3309,
+          "end": 3320,
+          "role": "constant.builtin",
+          "text": "transparent"
+        },
+        {
+          "start": 3327,
+          "end": 3338,
+          "role": "property",
+          "text": "font-weight"
+        },
+        {
+          "start": 3340,
+          "end": 3343,
+          "role": "number",
+          "text": "650"
+        }
+      ]
+    },
+    {
+      "id": "print-report",
+      "sourceSha256": "ae4e22cf8c81b3b2257cebdbe83b8033457021ad2d68d323fd3905fb77e781ad",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 63,
+          "role": "comment",
+          "text": "/* Print rules for the inventory report and exception table. */"
+        },
+        {
+          "start": 64,
+          "end": 69,
+          "role": "keyword",
+          "text": "@page"
+        },
+        {
+          "start": 70,
+          "end": 71,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 74,
+          "end": 78,
+          "role": "property",
+          "text": "size"
+        },
+        {
+          "start": 78,
+          "end": 79,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 80,
+          "end": 82,
+          "role": "constant.builtin",
+          "text": "A4"
+        },
+        {
+          "start": 83,
+          "end": 92,
+          "role": "constant.builtin",
+          "text": "landscape"
+        },
+        {
+          "start": 92,
+          "end": 93,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 96,
+          "end": 102,
+          "role": "property",
+          "text": "margin"
+        },
+        {
+          "start": 102,
+          "end": 103,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 103,
+          "end": 104,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 104,
+          "end": 106,
+          "role": "number",
+          "text": "11"
+        },
+        {
+          "start": 109,
+          "end": 111,
+          "role": "number",
+          "text": "15"
+        },
+        {
+          "start": 114,
+          "end": 116,
+          "role": "number",
+          "text": "14"
+        },
+        {
+          "start": 118,
+          "end": 119,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 122,
+          "end": 135,
+          "role": "keyword",
+          "text": "@bottom-right"
+        },
+        {
+          "start": 136,
+          "end": 137,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 138,
+          "end": 145,
+          "role": "property",
+          "text": "content"
+        },
+        {
+          "start": 145,
+          "end": 146,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 147,
+          "end": 154,
+          "role": "string",
+          "text": "\"Page \""
+        },
+        {
+          "start": 155,
+          "end": 162,
+          "role": "function",
+          "text": "counter"
+        },
+        {
+          "start": 162,
+          "end": 163,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 163,
+          "end": 167,
+          "role": "variable.builtin",
+          "text": "page"
+        },
+        {
+          "start": 167,
+          "end": 168,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 169,
+          "end": 174,
+          "role": "string",
+          "text": "\" / \""
+        },
+        {
+          "start": 175,
+          "end": 182,
+          "role": "function",
+          "text": "counter"
+        },
+        {
+          "start": 182,
+          "end": 183,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 183,
+          "end": 188,
+          "role": "variable.builtin",
+          "text": "pages"
+        },
+        {
+          "start": 188,
+          "end": 189,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 189,
+          "end": 190,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 191,
+          "end": 192,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 193,
+          "end": 194,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 196,
+          "end": 202,
+          "role": "keyword",
+          "text": "@media"
+        },
+        {
+          "start": 203,
+          "end": 208,
+          "role": "constant.builtin",
+          "text": "print"
+        },
+        {
+          "start": 209,
+          "end": 210,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 213,
+          "end": 217,
+          "role": "tag",
+          "text": "html"
+        },
+        {
+          "start": 218,
+          "end": 219,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 220,
+          "end": 232,
+          "role": "property",
+          "text": "color-scheme"
+        },
+        {
+          "start": 232,
+          "end": 233,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 234,
+          "end": 239,
+          "role": "constant.builtin",
+          "text": "light"
+        },
+        {
+          "start": 239,
+          "end": 240,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 241,
+          "end": 245,
+          "role": "property",
+          "text": "font"
+        },
+        {
+          "start": 245,
+          "end": 246,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 247,
+          "end": 249,
+          "role": "number",
+          "text": "11"
+        },
+        {
+          "start": 251,
+          "end": 252,
+          "role": "punctuation",
+          "text": "/"
+        },
+        {
+          "start": 252,
+          "end": 255,
+          "role": "number",
+          "text": "1.4"
+        },
+        {
+          "start": 263,
+          "end": 264,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 265,
+          "end": 270,
+          "role": "constant.builtin",
+          "text": "serif"
+        },
+        {
+          "start": 270,
+          "end": 271,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 272,
+          "end": 273,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 276,
+          "end": 280,
+          "role": "tag",
+          "text": "body"
+        },
+        {
+          "start": 281,
+          "end": 282,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 283,
+          "end": 293,
+          "role": "property",
+          "text": "background"
+        },
+        {
+          "start": 293,
+          "end": 294,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 294,
+          "end": 295,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 295,
+          "end": 300,
+          "role": "constant.builtin",
+          "text": "white"
+        },
+        {
+          "start": 300,
+          "end": 301,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 302,
+          "end": 307,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 308,
+          "end": 309,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 309,
+          "end": 314,
+          "role": "constant.builtin",
+          "text": "black"
+        },
+        {
+          "start": 316,
+          "end": 317,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 320,
+          "end": 321,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 321,
+          "end": 329,
+          "role": "type",
+          "text": "no-print"
+        },
+        {
+          "start": 329,
+          "end": 330,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 331,
+          "end": 332,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 332,
+          "end": 343,
+          "role": "attribute",
+          "text": "data-action"
+        },
+        {
+          "start": 343,
+          "end": 344,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 344,
+          "end": 345,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 346,
+          "end": 349,
+          "role": "tag",
+          "text": "nav"
+        },
+        {
+          "start": 349,
+          "end": 350,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 350,
+          "end": 360,
+          "role": "attribute",
+          "text": "aria-label"
+        },
+        {
+          "start": 360,
+          "end": 361,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 361,
+          "end": 373,
+          "role": "string",
+          "text": "\"Navigation\""
+        },
+        {
+          "start": 373,
+          "end": 374,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 375,
+          "end": 376,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 377,
+          "end": 384,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 385,
+          "end": 386,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 386,
+          "end": 390,
+          "role": "constant.builtin",
+          "text": "none"
+        },
+        {
+          "start": 391,
+          "end": 401,
+          "role": "keyword",
+          "text": "!important"
+        },
+        {
+          "start": 403,
+          "end": 404,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 407,
+          "end": 409,
+          "role": "tag",
+          "text": "h1"
+        },
+        {
+          "start": 409,
+          "end": 410,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 411,
+          "end": 413,
+          "role": "tag",
+          "text": "h2"
+        },
+        {
+          "start": 413,
+          "end": 414,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 415,
+          "end": 417,
+          "role": "tag",
+          "text": "h3"
+        },
+        {
+          "start": 420,
+          "end": 431,
+          "role": "property",
+          "text": "break-after"
+        },
+        {
+          "start": 433,
+          "end": 443,
+          "role": "constant.builtin",
+          "text": "avoid-page"
+        },
+        {
+          "start": 445,
+          "end": 446,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 449,
+          "end": 450,
+          "role": "tag",
+          "text": "p"
+        },
+        {
+          "start": 453,
+          "end": 460,
+          "role": "property",
+          "text": "orphans"
+        },
+        {
+          "start": 462,
+          "end": 463,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 465,
+          "end": 471,
+          "role": "property",
+          "text": "widows"
+        },
+        {
+          "start": 473,
+          "end": 474,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 480,
+          "end": 481,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 481,
+          "end": 487,
+          "role": "type",
+          "text": "report"
+        },
+        {
+          "start": 490,
+          "end": 495,
+          "role": "property",
+          "text": "width"
+        },
+        {
+          "start": 496,
+          "end": 497,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 497,
+          "end": 501,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 503,
+          "end": 512,
+          "role": "property",
+          "text": "max-width"
+        },
+        {
+          "start": 513,
+          "end": 514,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 514,
+          "end": 518,
+          "role": "constant.builtin",
+          "text": "none"
+        },
+        {
+          "start": 524,
+          "end": 525,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 525,
+          "end": 538,
+          "role": "type",
+          "text": "report-header"
+        },
+        {
+          "start": 545,
+          "end": 552,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 553,
+          "end": 554,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 554,
+          "end": 558,
+          "role": "constant.builtin",
+          "text": "flex"
+        },
+        {
+          "start": 564,
+          "end": 579,
+          "role": "property",
+          "text": "justify-content"
+        },
+        {
+          "start": 581,
+          "end": 594,
+          "role": "constant.builtin",
+          "text": "space-between"
+        },
+        {
+          "start": 600,
+          "end": 613,
+          "role": "property",
+          "text": "margin-bottom"
+        },
+        {
+          "start": 615,
+          "end": 616,
+          "role": "number",
+          "text": "8"
+        },
+        {
+          "start": 624,
+          "end": 638,
+          "role": "property",
+          "text": "padding-bottom"
+        },
+        {
+          "start": 640,
+          "end": 641,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 649,
+          "end": 662,
+          "role": "property",
+          "text": "border-bottom"
+        },
+        {
+          "start": 664,
+          "end": 665,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 668,
+          "end": 673,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 674,
+          "end": 681,
+          "role": "constant",
+          "text": "#253345"
+        },
+        {
+          "start": 689,
+          "end": 690,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 690,
+          "end": 703,
+          "role": "type",
+          "text": "report-header"
+        },
+        {
+          "start": 704,
+          "end": 705,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 705,
+          "end": 709,
+          "role": "type",
+          "text": "date"
+        },
+        {
+          "start": 712,
+          "end": 732,
+          "role": "property",
+          "text": "font-variant-numeric"
+        },
+        {
+          "start": 734,
+          "end": 746,
+          "role": "constant.builtin",
+          "text": "tabular-nums"
+        },
+        {
+          "start": 752,
+          "end": 753,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 753,
+          "end": 765,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 772,
+          "end": 787,
+          "role": "property",
+          "text": "border-collapse"
+        },
+        {
+          "start": 789,
+          "end": 797,
+          "role": "constant.builtin",
+          "text": "collapse"
+        },
+        {
+          "start": 803,
+          "end": 808,
+          "role": "property",
+          "text": "width"
+        },
+        {
+          "start": 809,
+          "end": 810,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 810,
+          "end": 813,
+          "role": "number",
+          "text": "100"
+        },
+        {
+          "start": 820,
+          "end": 832,
+          "role": "property",
+          "text": "table-layout"
+        },
+        {
+          "start": 834,
+          "end": 839,
+          "role": "constant.builtin",
+          "text": "fixed"
+        },
+        {
+          "start": 848,
+          "end": 860,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 861,
+          "end": 863,
+          "role": "tag",
+          "text": "th"
+        },
+        {
+          "start": 863,
+          "end": 864,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 866,
+          "end": 878,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 879,
+          "end": 881,
+          "role": "tag",
+          "text": "td"
+        },
+        {
+          "start": 888,
+          "end": 894,
+          "role": "property",
+          "text": "border"
+        },
+        {
+          "start": 896,
+          "end": 897,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 900,
+          "end": 905,
+          "role": "constant.builtin",
+          "text": "solid"
+        },
+        {
+          "start": 906,
+          "end": 913,
+          "role": "constant",
+          "text": "#b6b9be"
+        },
+        {
+          "start": 919,
+          "end": 926,
+          "role": "property",
+          "text": "padding"
+        },
+        {
+          "start": 928,
+          "end": 931,
+          "role": "number",
+          "text": ".35"
+        },
+        {
+          "start": 934,
+          "end": 936,
+          "role": "number",
+          "text": ".6"
+        },
+        {
+          "start": 944,
+          "end": 957,
+          "role": "property",
+          "text": "overflow-wrap"
+        },
+        {
+          "start": 959,
+          "end": 967,
+          "role": "constant.builtin",
+          "text": "anywhere"
+        },
+        {
+          "start": 976,
+          "end": 988,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 989,
+          "end": 994,
+          "role": "tag",
+          "text": "thead"
+        },
+        {
+          "start": 1001,
+          "end": 1008,
+          "role": "property",
+          "text": "display"
+        },
+        {
+          "start": 1010,
+          "end": 1028,
+          "role": "constant.builtin",
+          "text": "table-header-group"
+        },
+        {
+          "start": 1034,
+          "end": 1044,
+          "role": "property",
+          "text": "background"
+        },
+        {
+          "start": 1046,
+          "end": 1050,
+          "role": "constant",
+          "text": "#eee"
+        },
+        {
+          "start": 1056,
+          "end": 1074,
+          "role": "property",
+          "text": "print-color-adjust"
+        },
+        {
+          "start": 1076,
+          "end": 1081,
+          "role": "constant.builtin",
+          "text": "exact"
+        },
+        {
+          "start": 1090,
+          "end": 1102,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 1103,
+          "end": 1108,
+          "role": "tag",
+          "text": "tbody"
+        },
+        {
+          "start": 1109,
+          "end": 1111,
+          "role": "tag",
+          "text": "tr"
+        },
+        {
+          "start": 1114,
+          "end": 1126,
+          "role": "property",
+          "text": "break-inside"
+        },
+        {
+          "start": 1128,
+          "end": 1133,
+          "role": "constant.builtin",
+          "text": "avoid"
+        },
+        {
+          "start": 1140,
+          "end": 1152,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 1153,
+          "end": 1155,
+          "role": "tag",
+          "text": "td"
+        },
+        {
+          "start": 1156,
+          "end": 1165,
+          "role": "function",
+          "text": "nth-child"
+        },
+        {
+          "start": 1165,
+          "end": 1166,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1166,
+          "end": 1167,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 1169,
+          "end": 1170,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1171,
+          "end": 1172,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 1172,
+          "end": 1173,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1176,
+          "end": 1186,
+          "role": "property",
+          "text": "text-align"
+        },
+        {
+          "start": 1188,
+          "end": 1193,
+          "role": "constant.builtin",
+          "text": "right"
+        },
+        {
+          "start": 1200,
+          "end": 1212,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 1213,
+          "end": 1215,
+          "role": "tag",
+          "text": "tr"
+        },
+        {
+          "start": 1215,
+          "end": 1216,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1216,
+          "end": 1227,
+          "role": "attribute",
+          "text": "data-status"
+        },
+        {
+          "start": 1227,
+          "end": 1228,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1228,
+          "end": 1238,
+          "role": "string",
+          "text": "\"critical\""
+        },
+        {
+          "start": 1238,
+          "end": 1239,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1240,
+          "end": 1242,
+          "role": "tag",
+          "text": "td"
+        },
+        {
+          "start": 1243,
+          "end": 1254,
+          "role": "attribute",
+          "text": "first-child"
+        },
+        {
+          "start": 1254,
+          "end": 1256,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 1256,
+          "end": 1262,
+          "role": "tag",
+          "text": "before"
+        },
+        {
+          "start": 1265,
+          "end": 1272,
+          "role": "property",
+          "text": "content"
+        },
+        {
+          "start": 1274,
+          "end": 1280,
+          "role": "string",
+          "text": "\"⚠ \""
+        },
+        {
+          "start": 1287,
+          "end": 1299,
+          "role": "type",
+          "text": "report-table"
+        },
+        {
+          "start": 1300,
+          "end": 1302,
+          "role": "tag",
+          "text": "tr"
+        },
+        {
+          "start": 1302,
+          "end": 1303,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1303,
+          "end": 1314,
+          "role": "attribute",
+          "text": "data-status"
+        },
+        {
+          "start": 1314,
+          "end": 1315,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1315,
+          "end": 1325,
+          "role": "string",
+          "text": "\"critical\""
+        },
+        {
+          "start": 1325,
+          "end": 1326,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1329,
+          "end": 1334,
+          "role": "property",
+          "text": "color"
+        },
+        {
+          "start": 1336,
+          "end": 1343,
+          "role": "constant",
+          "text": "#761829"
+        },
+        {
+          "start": 1345,
+          "end": 1356,
+          "role": "property",
+          "text": "font-weight"
+        },
+        {
+          "start": 1358,
+          "end": 1362,
+          "role": "constant.builtin",
+          "text": "bold"
+        },
+        {
+          "start": 1369,
+          "end": 1377,
+          "role": "type",
+          "text": "appendix"
+        },
+        {
+          "start": 1380,
+          "end": 1392,
+          "role": "property",
+          "text": "break-before"
+        },
+        {
+          "start": 1394,
+          "end": 1398,
+          "role": "constant.builtin",
+          "text": "page"
+        },
+        {
+          "start": 1405,
+          "end": 1411,
+          "role": "type",
+          "text": "report"
+        },
+        {
+          "start": 1412,
+          "end": 1413,
+          "role": "tag",
+          "text": "a"
+        },
+        {
+          "start": 1413,
+          "end": 1414,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1414,
+          "end": 1418,
+          "role": "attribute",
+          "text": "href"
+        },
+        {
+          "start": 1418,
+          "end": 1420,
+          "role": "operator",
+          "text": "^="
+        },
+        {
+          "start": 1420,
+          "end": 1428,
+          "role": "string",
+          "text": "\"https:\""
+        },
+        {
+          "start": 1428,
+          "end": 1429,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1429,
+          "end": 1431,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 1431,
+          "end": 1436,
+          "role": "tag",
+          "text": "after"
+        },
+        {
+          "start": 1439,
+          "end": 1446,
+          "role": "property",
+          "text": "content"
+        },
+        {
+          "start": 1448,
+          "end": 1452,
+          "role": "string",
+          "text": "\" (\""
+        },
+        {
+          "start": 1453,
+          "end": 1457,
+          "role": "function",
+          "text": "attr"
+        },
+        {
+          "start": 1457,
+          "end": 1458,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1458,
+          "end": 1462,
+          "role": "attribute",
+          "text": "href"
+        },
+        {
+          "start": 1462,
+          "end": 1463,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1464,
+          "end": 1467,
+          "role": "string",
+          "text": "\")\""
+        },
+        {
+          "start": 1469,
+          "end": 1478,
+          "role": "property",
+          "text": "font-size"
+        },
+        {
+          "start": 1480,
+          "end": 1482,
+          "role": "number",
+          "text": "85"
+        }
+      ]
+    }
+  ]
+}

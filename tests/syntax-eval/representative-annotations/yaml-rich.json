@@ -1,0 +1,1770 @@
+{
+  "schemaVersion": 1,
+  "language": "yaml",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "cb3691d6d880aea824f7a2401aad5e83d704a24979a3aa940720cbbebd3b5a11",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 5,
+          "role": "keyword",
+          "text": "%YAML"
+        },
+        {
+          "start": 6,
+          "end": 9,
+          "role": "number",
+          "text": "1.2"
+        },
+        {
+          "start": 10,
+          "end": 13,
+          "role": "punctuation",
+          "text": "---"
+        },
+        {
+          "start": 14,
+          "end": 94,
+          "role": "comment",
+          "text": "# CI workflow: anchors, aliases, block scalars, flow collections and multi-docs."
+        },
+        {
+          "start": 95,
+          "end": 99,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 99,
+          "end": 100,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 101,
+          "end": 115,
+          "role": "string",
+          "text": "Build and test"
+        },
+        {
+          "start": 116,
+          "end": 118,
+          "role": "property",
+          "text": "on"
+        },
+        {
+          "start": 118,
+          "end": 119,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 122,
+          "end": 126,
+          "role": "property",
+          "text": "push"
+        },
+        {
+          "start": 126,
+          "end": 127,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 132,
+          "end": 140,
+          "role": "property",
+          "text": "branches"
+        },
+        {
+          "start": 140,
+          "end": 141,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 142,
+          "end": 143,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 143,
+          "end": 147,
+          "role": "string",
+          "text": "main"
+        },
+        {
+          "start": 147,
+          "end": 148,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 149,
+          "end": 161,
+          "role": "string",
+          "text": "'release/**'"
+        },
+        {
+          "start": 161,
+          "end": 162,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 167,
+          "end": 179,
+          "role": "property",
+          "text": "paths-ignore"
+        },
+        {
+          "start": 179,
+          "end": 180,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 181,
+          "end": 182,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 182,
+          "end": 191,
+          "role": "string",
+          "text": "\"docs/**\""
+        },
+        {
+          "start": 191,
+          "end": 192,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 193,
+          "end": 199,
+          "role": "string",
+          "text": "'*.md'"
+        },
+        {
+          "start": 199,
+          "end": 200,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 203,
+          "end": 215,
+          "role": "property",
+          "text": "pull_request"
+        },
+        {
+          "start": 215,
+          "end": 216,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 217,
+          "end": 218,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 218,
+          "end": 223,
+          "role": "property",
+          "text": "types"
+        },
+        {
+          "start": 223,
+          "end": 224,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 225,
+          "end": 226,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 226,
+          "end": 232,
+          "role": "string",
+          "text": "opened"
+        },
+        {
+          "start": 232,
+          "end": 233,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 234,
+          "end": 245,
+          "role": "string",
+          "text": "synchronize"
+        },
+        {
+          "start": 245,
+          "end": 246,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 246,
+          "end": 247,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 248,
+          "end": 256,
+          "role": "property",
+          "text": "branches"
+        },
+        {
+          "start": 256,
+          "end": 257,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 258,
+          "end": 259,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 259,
+          "end": 263,
+          "role": "string",
+          "text": "main"
+        },
+        {
+          "start": 263,
+          "end": 264,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 264,
+          "end": 265,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 268,
+          "end": 276,
+          "role": "property",
+          "text": "schedule"
+        },
+        {
+          "start": 276,
+          "end": 277,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 282,
+          "end": 283,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 284,
+          "end": 288,
+          "role": "property",
+          "text": "cron"
+        },
+        {
+          "start": 288,
+          "end": 289,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 290,
+          "end": 303,
+          "role": "string",
+          "text": "'0 3 * * 1-5'"
+        },
+        {
+          "start": 305,
+          "end": 308,
+          "role": "property",
+          "text": "env"
+        },
+        {
+          "start": 308,
+          "end": 309,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 310,
+          "end": 311,
+          "role": "punctuation",
+          "text": "&"
+        },
+        {
+          "start": 311,
+          "end": 322,
+          "role": "variable",
+          "text": "default_env"
+        },
+        {
+          "start": 325,
+          "end": 333,
+          "role": "property",
+          "text": "RUST_LOG"
+        },
+        {
+          "start": 333,
+          "end": 334,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 335,
+          "end": 339,
+          "role": "string",
+          "text": "info"
+        },
+        {
+          "start": 342,
+          "end": 349,
+          "role": "property",
+          "text": "RETRIES"
+        },
+        {
+          "start": 349,
+          "end": 350,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 351,
+          "end": 352,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 355,
+          "end": 360,
+          "role": "property",
+          "text": "RATIO"
+        },
+        {
+          "start": 360,
+          "end": 361,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 362,
+          "end": 366,
+          "role": "number",
+          "text": "0.75"
+        },
+        {
+          "start": 369,
+          "end": 374,
+          "role": "property",
+          "text": "OCTAL"
+        },
+        {
+          "start": 374,
+          "end": 375,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 376,
+          "end": 380,
+          "role": "number",
+          "text": "0o17"
+        },
+        {
+          "start": 383,
+          "end": 386,
+          "role": "property",
+          "text": "HEX"
+        },
+        {
+          "start": 386,
+          "end": 387,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 388,
+          "end": 392,
+          "role": "number",
+          "text": "0xFF"
+        },
+        {
+          "start": 395,
+          "end": 400,
+          "role": "property",
+          "text": "EMPTY"
+        },
+        {
+          "start": 400,
+          "end": 401,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 404,
+          "end": 409,
+          "role": "property",
+          "text": "NULLS"
+        },
+        {
+          "start": 409,
+          "end": 410,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 411,
+          "end": 412,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 412,
+          "end": 413,
+          "role": "constant.builtin",
+          "text": "~"
+        },
+        {
+          "start": 413,
+          "end": 414,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 415,
+          "end": 419,
+          "role": "constant.builtin",
+          "text": "null"
+        },
+        {
+          "start": 419,
+          "end": 420,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 421,
+          "end": 425,
+          "role": "constant.builtin",
+          "text": "Null"
+        },
+        {
+          "start": 425,
+          "end": 426,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 429,
+          "end": 434,
+          "role": "property",
+          "text": "FLAGS"
+        },
+        {
+          "start": 434,
+          "end": 435,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 436,
+          "end": 437,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 437,
+          "end": 442,
+          "role": "property",
+          "text": "debug"
+        },
+        {
+          "start": 442,
+          "end": 443,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 444,
+          "end": 449,
+          "role": "constant.builtin",
+          "text": "false"
+        },
+        {
+          "start": 449,
+          "end": 450,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 451,
+          "end": 458,
+          "role": "property",
+          "text": "verbose"
+        },
+        {
+          "start": 458,
+          "end": 459,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 460,
+          "end": 463,
+          "role": "string",
+          "text": "yes"
+        },
+        {
+          "start": 463,
+          "end": 464,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 465,
+          "end": 471,
+          "role": "property",
+          "text": "strict"
+        },
+        {
+          "start": 471,
+          "end": 472,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 473,
+          "end": 475,
+          "role": "string",
+          "text": "On"
+        },
+        {
+          "start": 475,
+          "end": 476,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 479,
+          "end": 485,
+          "role": "property",
+          "text": "QUOTED"
+        },
+        {
+          "start": 485,
+          "end": 486,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 487,
+          "end": 495,
+          "role": "string",
+          "text": "\"double "
+        },
+        {
+          "start": 495,
+          "end": 497,
+          "role": "string.escape",
+          "text": "\\\""
+        },
+        {
+          "start": 497,
+          "end": 503,
+          "role": "string",
+          "text": "quoted"
+        },
+        {
+          "start": 503,
+          "end": 505,
+          "role": "string.escape",
+          "text": "\\\""
+        },
+        {
+          "start": 505,
+          "end": 511,
+          "role": "string",
+          "text": " with "
+        },
+        {
+          "start": 511,
+          "end": 513,
+          "role": "string.escape",
+          "text": "\\n"
+        },
+        {
+          "start": 513,
+          "end": 525,
+          "role": "string",
+          "text": " escape and "
+        },
+        {
+          "start": 525,
+          "end": 531,
+          "role": "string.escape",
+          "text": "\\u00e9"
+        },
+        {
+          "start": 531,
+          "end": 532,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 535,
+          "end": 541,
+          "role": "property",
+          "text": "SINGLE"
+        },
+        {
+          "start": 541,
+          "end": 542,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 543,
+          "end": 546,
+          "role": "string",
+          "text": "'it"
+        },
+        {
+          "start": 546,
+          "end": 548,
+          "role": "string.escape",
+          "text": "''"
+        },
+        {
+          "start": 548,
+          "end": 564,
+          "role": "string",
+          "text": "s single quoted'"
+        },
+        {
+          "start": 567,
+          "end": 571,
+          "role": "property",
+          "text": "DATE"
+        },
+        {
+          "start": 571,
+          "end": 572,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 573,
+          "end": 583,
+          "role": "string",
+          "text": "2026-12-16"
+        },
+        {
+          "start": 586,
+          "end": 591,
+          "role": "property",
+          "text": "STAMP"
+        },
+        {
+          "start": 591,
+          "end": 592,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 593,
+          "end": 613,
+          "role": "string",
+          "text": "2026-12-16T10:30:00Z"
+        },
+        {
+          "start": 616,
+          "end": 623,
+          "role": "property",
+          "text": "VERSION"
+        },
+        {
+          "start": 623,
+          "end": 624,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 625,
+          "end": 632,
+          "role": "string",
+          "text": "\"1.2.3\""
+        },
+        {
+          "start": 634,
+          "end": 638,
+          "role": "property",
+          "text": "jobs"
+        },
+        {
+          "start": 638,
+          "end": 639,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 642,
+          "end": 646,
+          "role": "property",
+          "text": "test"
+        },
+        {
+          "start": 646,
+          "end": 647,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 652,
+          "end": 656,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 656,
+          "end": 657,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 658,
+          "end": 703,
+          "role": "string",
+          "text": "Test on ${{ matrix.os }} (${{ matrix.rust }})"
+        },
+        {
+          "start": 708,
+          "end": 715,
+          "role": "property",
+          "text": "runs-on"
+        },
+        {
+          "start": 715,
+          "end": 716,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 717,
+          "end": 733,
+          "role": "string",
+          "text": "${{ matrix.os }}"
+        },
+        {
+          "start": 738,
+          "end": 753,
+          "role": "property",
+          "text": "timeout-minutes"
+        },
+        {
+          "start": 753,
+          "end": 754,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 755,
+          "end": 757,
+          "role": "number",
+          "text": "30"
+        },
+        {
+          "start": 762,
+          "end": 770,
+          "role": "property",
+          "text": "strategy"
+        },
+        {
+          "start": 770,
+          "end": 771,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 778,
+          "end": 787,
+          "role": "property",
+          "text": "fail-fast"
+        },
+        {
+          "start": 787,
+          "end": 788,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 789,
+          "end": 794,
+          "role": "constant.builtin",
+          "text": "false"
+        },
+        {
+          "start": 801,
+          "end": 807,
+          "role": "property",
+          "text": "matrix"
+        },
+        {
+          "start": 807,
+          "end": 808,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 817,
+          "end": 819,
+          "role": "property",
+          "text": "os"
+        },
+        {
+          "start": 819,
+          "end": 820,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 821,
+          "end": 822,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 822,
+          "end": 835,
+          "role": "string",
+          "text": "ubuntu-latest"
+        },
+        {
+          "start": 835,
+          "end": 836,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 837,
+          "end": 851,
+          "role": "string",
+          "text": "windows-latest"
+        },
+        {
+          "start": 851,
+          "end": 852,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 853,
+          "end": 865,
+          "role": "string",
+          "text": "macos-latest"
+        },
+        {
+          "start": 865,
+          "end": 866,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 875,
+          "end": 879,
+          "role": "property",
+          "text": "rust"
+        },
+        {
+          "start": 879,
+          "end": 880,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 881,
+          "end": 882,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 882,
+          "end": 888,
+          "role": "string",
+          "text": "stable"
+        },
+        {
+          "start": 888,
+          "end": 889,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 890,
+          "end": 897,
+          "role": "string",
+          "text": "nightly"
+        },
+        {
+          "start": 897,
+          "end": 898,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 907,
+          "end": 914,
+          "role": "property",
+          "text": "include"
+        },
+        {
+          "start": 914,
+          "end": 915,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 926,
+          "end": 927,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 928,
+          "end": 930,
+          "role": "property",
+          "text": "os"
+        },
+        {
+          "start": 930,
+          "end": 931,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 932,
+          "end": 945,
+          "role": "string",
+          "text": "ubuntu-latest"
+        },
+        {
+          "start": 958,
+          "end": 962,
+          "role": "property",
+          "text": "rust"
+        },
+        {
+          "start": 962,
+          "end": 963,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 964,
+          "end": 968,
+          "role": "string",
+          "text": "beta"
+        },
+        {
+          "start": 981,
+          "end": 993,
+          "role": "property",
+          "text": "experimental"
+        },
+        {
+          "start": 993,
+          "end": 994,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 995,
+          "end": 999,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 1004,
+          "end": 1007,
+          "role": "property",
+          "text": "env"
+        },
+        {
+          "start": 1007,
+          "end": 1008,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1015,
+          "end": 1017,
+          "role": "property",
+          "text": "<<"
+        },
+        {
+          "start": 1017,
+          "end": 1018,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1019,
+          "end": 1020,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1020,
+          "end": 1031,
+          "role": "variable",
+          "text": "default_env"
+        },
+        {
+          "start": 1038,
+          "end": 1043,
+          "role": "property",
+          "text": "EXTRA"
+        },
+        {
+          "start": 1043,
+          "end": 1044,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1045,
+          "end": 1055,
+          "role": "string",
+          "text": "value with"
+        },
+        {
+          "start": 1055,
+          "end": 1056,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1057,
+          "end": 1066,
+          "role": "string",
+          "text": "colon and"
+        },
+        {
+          "start": 1067,
+          "end": 1082,
+          "role": "comment",
+          "text": "# not a comment"
+        },
+        {
+          "start": 1087,
+          "end": 1092,
+          "role": "property",
+          "text": "steps"
+        },
+        {
+          "start": 1092,
+          "end": 1093,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1100,
+          "end": 1101,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1102,
+          "end": 1106,
+          "role": "property",
+          "text": "uses"
+        },
+        {
+          "start": 1106,
+          "end": 1107,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1108,
+          "end": 1127,
+          "role": "string",
+          "text": "actions/checkout@v4"
+        },
+        {
+          "start": 1136,
+          "end": 1140,
+          "role": "property",
+          "text": "with"
+        },
+        {
+          "start": 1140,
+          "end": 1141,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1142,
+          "end": 1143,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1144,
+          "end": 1155,
+          "role": "property",
+          "text": "fetch-depth"
+        },
+        {
+          "start": 1155,
+          "end": 1156,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1157,
+          "end": 1158,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1159,
+          "end": 1160,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1167,
+          "end": 1168,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1169,
+          "end": 1173,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 1173,
+          "end": 1174,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1175,
+          "end": 1192,
+          "role": "string",
+          "text": "Install toolchain"
+        },
+        {
+          "start": 1201,
+          "end": 1205,
+          "role": "property",
+          "text": "uses"
+        },
+        {
+          "start": 1205,
+          "end": 1206,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1207,
+          "end": 1236,
+          "role": "string",
+          "text": "dtolnay/rust-toolchain@master"
+        },
+        {
+          "start": 1245,
+          "end": 1249,
+          "role": "property",
+          "text": "with"
+        },
+        {
+          "start": 1249,
+          "end": 1250,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1261,
+          "end": 1270,
+          "role": "property",
+          "text": "toolchain"
+        },
+        {
+          "start": 1270,
+          "end": 1271,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1272,
+          "end": 1290,
+          "role": "string",
+          "text": "${{ matrix.rust }}"
+        },
+        {
+          "start": 1301,
+          "end": 1311,
+          "role": "property",
+          "text": "components"
+        },
+        {
+          "start": 1311,
+          "end": 1312,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1313,
+          "end": 1328,
+          "role": "string",
+          "text": "clippy, rustfmt"
+        },
+        {
+          "start": 1335,
+          "end": 1336,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1337,
+          "end": 1341,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 1341,
+          "end": 1342,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1343,
+          "end": 1352,
+          "role": "string",
+          "text": "Run tests"
+        },
+        {
+          "start": 1361,
+          "end": 1363,
+          "role": "property",
+          "text": "if"
+        },
+        {
+          "start": 1363,
+          "end": 1364,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1365,
+          "end": 1412,
+          "role": "string",
+          "text": "${{ !cancelled() && matrix.rust != 'nightly' }}"
+        },
+        {
+          "start": 1421,
+          "end": 1424,
+          "role": "property",
+          "text": "run"
+        },
+        {
+          "start": 1424,
+          "end": 1425,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1426,
+          "end": 1427,
+          "role": "punctuation",
+          "text": "|"
+        },
+        {
+          "start": 1438,
+          "end": 1455,
+          "role": "string",
+          "text": "cargo fmt --check"
+        },
+        {
+          "start": 1466,
+          "end": 1507,
+          "role": "string",
+          "text": "cargo clippy --all-targets -- -D warnings"
+        },
+        {
+          "start": 1518,
+          "end": 1549,
+          "role": "string",
+          "text": "cargo test --locked --workspace"
+        },
+        {
+          "start": 1558,
+          "end": 1563,
+          "role": "property",
+          "text": "shell"
+        },
+        {
+          "start": 1563,
+          "end": 1564,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1565,
+          "end": 1569,
+          "role": "string",
+          "text": "bash"
+        },
+        {
+          "start": 1576,
+          "end": 1577,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1578,
+          "end": 1582,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 1582,
+          "end": 1583,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1584,
+          "end": 1591,
+          "role": "string",
+          "text": "Summary"
+        },
+        {
+          "start": 1600,
+          "end": 1603,
+          "role": "property",
+          "text": "run"
+        },
+        {
+          "start": 1603,
+          "end": 1604,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1605,
+          "end": 1606,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1617,
+          "end": 1639,
+          "role": "string",
+          "text": "echo \"folded text that"
+        },
+        {
+          "start": 1650,
+          "end": 1677,
+          "role": "string",
+          "text": "continues on the next line\""
+        },
+        {
+          "start": 1688,
+          "end": 1700,
+          "role": "string",
+          "text": "&& echo done"
+        },
+        {
+          "start": 1707,
+          "end": 1708,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1709,
+          "end": 1713,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 1713,
+          "end": 1714,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1715,
+          "end": 1737,
+          "role": "string",
+          "text": "Keep trailing newlines"
+        },
+        {
+          "start": 1746,
+          "end": 1749,
+          "role": "property",
+          "text": "run"
+        },
+        {
+          "start": 1749,
+          "end": 1750,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1751,
+          "end": 1753,
+          "role": "punctuation",
+          "text": "|+"
+        },
+        {
+          "start": 1764,
+          "end": 1767,
+          "role": "string",
+          "text": "one"
+        },
+        {
+          "start": 1779,
+          "end": 1782,
+          "role": "string",
+          "text": "two"
+        },
+        {
+          "start": 1789,
+          "end": 1790,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1791,
+          "end": 1792,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1793,
+          "end": 1797,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 1797,
+          "end": 1798,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1799,
+          "end": 1810,
+          "role": "string",
+          "text": "Inline step"
+        },
+        {
+          "start": 1810,
+          "end": 1811,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1812,
+          "end": 1815,
+          "role": "property",
+          "text": "run"
+        },
+        {
+          "start": 1815,
+          "end": 1816,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1817,
+          "end": 1824,
+          "role": "string",
+          "text": "echo hi"
+        },
+        {
+          "start": 1825,
+          "end": 1826,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1828,
+          "end": 1829,
+          "role": "punctuation",
+          "text": "?"
+        },
+        {
+          "start": 1830,
+          "end": 1841,
+          "role": "property",
+          "text": "complex key"
+        },
+        {
+          "start": 1842,
+          "end": 1843,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1844,
+          "end": 1857,
+          "role": "string",
+          "text": "complex value"
+        },
+        {
+          "start": 1858,
+          "end": 1871,
+          "role": "property",
+          "text": "list_of_lists"
+        },
+        {
+          "start": 1871,
+          "end": 1872,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1875,
+          "end": 1876,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1877,
+          "end": 1878,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1879,
+          "end": 1880,
+          "role": "string",
+          "text": "a"
+        },
+        {
+          "start": 1885,
+          "end": 1886,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1887,
+          "end": 1888,
+          "role": "string",
+          "text": "b"
+        },
+        {
+          "start": 1891,
+          "end": 1892,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1893,
+          "end": 1894,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1894,
+          "end": 1895,
+          "role": "string",
+          "text": "c"
+        },
+        {
+          "start": 1895,
+          "end": 1896,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1897,
+          "end": 1898,
+          "role": "string",
+          "text": "d"
+        },
+        {
+          "start": 1898,
+          "end": 1899,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1900,
+          "end": 1908,
+          "role": "property",
+          "text": "anchored"
+        },
+        {
+          "start": 1908,
+          "end": 1909,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1910,
+          "end": 1911,
+          "role": "punctuation",
+          "text": "&"
+        },
+        {
+          "start": 1911,
+          "end": 1917,
+          "role": "variable",
+          "text": "anchor"
+        },
+        {
+          "start": 1920,
+          "end": 1923,
+          "role": "property",
+          "text": "key"
+        },
+        {
+          "start": 1923,
+          "end": 1924,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1925,
+          "end": 1930,
+          "role": "string",
+          "text": "value"
+        },
+        {
+          "start": 1931,
+          "end": 1936,
+          "role": "property",
+          "text": "alias"
+        },
+        {
+          "start": 1936,
+          "end": 1937,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1938,
+          "end": 1939,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1939,
+          "end": 1945,
+          "role": "variable",
+          "text": "anchor"
+        },
+        {
+          "start": 1946,
+          "end": 1952,
+          "role": "property",
+          "text": "tagged"
+        },
+        {
+          "start": 1952,
+          "end": 1953,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1954,
+          "end": 1959,
+          "role": "type",
+          "text": "!!str"
+        },
+        {
+          "start": 1960,
+          "end": 1963,
+          "role": "string",
+          "text": "123"
+        },
+        {
+          "start": 1964,
+          "end": 1970,
+          "role": "property",
+          "text": "binary"
+        },
+        {
+          "start": 1970,
+          "end": 1971,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1972,
+          "end": 1980,
+          "role": "type",
+          "text": "!!binary"
+        },
+        {
+          "start": 1981,
+          "end": 1982,
+          "role": "punctuation",
+          "text": "|"
+        },
+        {
+          "start": 1985,
+          "end": 2003,
+          "role": "string",
+          "text": "R0lGODlhDAAMAIQAAP"
+        },
+        {
+          "start": 2004,
+          "end": 2007,
+          "role": "punctuation",
+          "text": "..."
+        },
+        {
+          "start": 2008,
+          "end": 2011,
+          "role": "punctuation",
+          "text": "---"
+        },
+        {
+          "start": 2012,
+          "end": 2018,
+          "role": "property",
+          "text": "second"
+        },
+        {
+          "start": 2018,
+          "end": 2019,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2020,
+          "end": 2028,
+          "role": "string",
+          "text": "document"
+        }
+      ]
+    }
+  ]
+}

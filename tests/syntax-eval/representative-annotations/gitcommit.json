@@ -1,0 +1,480 @@
+{
+  "schemaVersion": 1,
+  "language": "gitcommit",
+  "cases": [
+    {
+      "id": "feature-commit",
+      "sourceSha256": "83b60ecca5b24e92b75e8265d6d2ded81b94851deb28de0208bf11785bee7bfb",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 4,
+          "role": "keyword",
+          "text": "feat"
+        },
+        {
+          "start": 4,
+          "end": 5,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 5,
+          "end": 14,
+          "role": "module",
+          "text": "reporting"
+        },
+        {
+          "start": 14,
+          "end": 15,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 15,
+          "end": 16,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 16,
+          "end": 59,
+          "role": null,
+          "text": " preserve snapshot revisions across exports"
+        },
+        {
+          "start": 61,
+          "end": 136,
+          "role": null,
+          "text": "The reporting worker previously read the inventory and revision in separate"
+        },
+        {
+          "start": 137,
+          "end": 212,
+          "role": null,
+          "text": "operations. An update between those operations could produce an export with"
+        },
+        {
+          "start": 213,
+          "end": 266,
+          "role": null,
+          "text": "the new revision attached to the old inventory state."
+        },
+        {
+          "start": 268,
+          "end": 345,
+          "role": null,
+          "text": "Read both fields from a single immutable snapshot. Carry the revision through"
+        },
+        {
+          "start": 346,
+          "end": 422,
+          "role": null,
+          "text": "the CSV writer and summary endpoint, and retain the original revision when a"
+        },
+        {
+          "start": 423,
+          "end": 472,
+          "role": null,
+          "text": "queued report is retried after transport failure."
+        },
+        {
+          "start": 474,
+          "end": 550,
+          "role": null,
+          "text": "The table remains ordered by product identifier. A missing optional location"
+        },
+        {
+          "start": 551,
+          "end": 624,
+          "role": null,
+          "text": "is represented by an empty field, and zero counts are written as numbers."
+        },
+        {
+          "start": 626,
+          "end": 633,
+          "role": null,
+          "text": "Tested:"
+        },
+        {
+          "start": 634,
+          "end": 635,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 635,
+          "end": 687,
+          "role": null,
+          "text": " Atomic snapshot with a concurrent stock adjustment."
+        },
+        {
+          "start": 688,
+          "end": 689,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 689,
+          "end": 758,
+          "role": null,
+          "text": " CSV quoting for product descriptions containing commas and newlines."
+        },
+        {
+          "start": 759,
+          "end": 760,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 760,
+          "end": 796,
+          "role": null,
+          "text": " Retry after a closed output stream."
+        },
+        {
+          "start": 797,
+          "end": 798,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 798,
+          "end": 852,
+          "role": null,
+          "text": " Empty reports and reports with Unicode product names."
+        },
+        {
+          "start": 854,
+          "end": 858,
+          "role": "property",
+          "text": "Refs"
+        },
+        {
+          "start": 858,
+          "end": 859,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 860,
+          "end": 864,
+          "role": "constant",
+          "text": "#218"
+        },
+        {
+          "start": 865,
+          "end": 870,
+          "role": "property",
+          "text": "Fixes"
+        },
+        {
+          "start": 870,
+          "end": 871,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 872,
+          "end": 876,
+          "role": "constant",
+          "text": "#237"
+        },
+        {
+          "start": 877,
+          "end": 890,
+          "role": "property",
+          "text": "Signed-off-by"
+        },
+        {
+          "start": 890,
+          "end": 891,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 891,
+          "end": 910,
+          "role": null,
+          "text": " Example Developer "
+        },
+        {
+          "start": 910,
+          "end": 931,
+          "role": "string",
+          "text": "<dev@example.invalid>"
+        },
+        {
+          "start": 933,
+          "end": 999,
+          "role": "comment",
+          "text": "# Please enter the commit message for your changes. Lines starting"
+        },
+        {
+          "start": 1000,
+          "end": 1067,
+          "role": "comment",
+          "text": "# with '#' will be ignored, and an empty message aborts the commit."
+        },
+        {
+          "start": 1068,
+          "end": 1069,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 1070,
+          "end": 1108,
+          "role": "comment",
+          "text": "# On branch feature/snapshot-revisions"
+        },
+        {
+          "start": 1109,
+          "end": 1183,
+          "role": "comment",
+          "text": "# Your branch is ahead of 'origin/feature/snapshot-revisions' by 1 commit."
+        },
+        {
+          "start": 1184,
+          "end": 1185,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 1186,
+          "end": 1212,
+          "role": "comment",
+          "text": "# Changes to be committed:"
+        },
+        {
+          "start": 1213,
+          "end": 1252,
+          "role": "comment",
+          "text": "#\tmodified:   src/reporting/snapshot.py"
+        },
+        {
+          "start": 1253,
+          "end": 1292,
+          "role": "comment",
+          "text": "#\tmodified:   src/reporting/exporter.py"
+        },
+        {
+          "start": 1293,
+          "end": 1339,
+          "role": "comment",
+          "text": "#\tnew file:   tests/test_snapshot_revisions.py"
+        },
+        {
+          "start": 1340,
+          "end": 1371,
+          "role": "comment",
+          "text": "#\tmodified:   docs/reporting.md"
+        },
+        {
+          "start": 1372,
+          "end": 1373,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 1374,
+          "end": 1406,
+          "role": "comment",
+          "text": "# Changes not staged for commit:"
+        },
+        {
+          "start": 1407,
+          "end": 1440,
+          "role": "comment",
+          "text": "#\tmodified:   local.settings.json"
+        },
+        {
+          "start": 1441,
+          "end": 1442,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 1443,
+          "end": 1461,
+          "role": "comment",
+          "text": "# Untracked files:"
+        },
+        {
+          "start": 1462,
+          "end": 1479,
+          "role": "comment",
+          "text": "#\t.tmp-report.csv"
+        }
+      ]
+    },
+    {
+      "id": "merge-commit",
+      "sourceSha256": "2ac5d444c1505f5266db5c98241e5a9c5f83d3e2a7ba4fee53937cf6c25a3036",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 12,
+          "role": "keyword",
+          "text": "Merge branch"
+        },
+        {
+          "start": 13,
+          "end": 34,
+          "role": "string",
+          "text": "'feature/queue-retry'"
+        },
+        {
+          "start": 35,
+          "end": 39,
+          "role": "keyword",
+          "text": "into"
+        },
+        {
+          "start": 40,
+          "end": 64,
+          "role": "constant",
+          "text": "feature/inventory-report"
+        },
+        {
+          "start": 66,
+          "end": 137,
+          "role": null,
+          "text": "Combine the queue retry changes with the inventory report snapshot API."
+        },
+        {
+          "start": 138,
+          "end": 212,
+          "role": null,
+          "text": "The retry worker now receives the same immutable snapshot on each attempt,"
+        },
+        {
+          "start": 213,
+          "end": 274,
+          "role": null,
+          "text": "and records failures without changing the inventory revision."
+        },
+        {
+          "start": 276,
+          "end": 351,
+          "role": null,
+          "text": "Resolved conflicts in the report worker by retaining the cancellation token"
+        },
+        {
+          "start": 352,
+          "end": 416,
+          "role": null,
+          "text": "and passing the new immutable snapshot into the export function."
+        },
+        {
+          "start": 418,
+          "end": 429,
+          "role": "property",
+          "text": "Reviewed-by"
+        },
+        {
+          "start": 429,
+          "end": 430,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 430,
+          "end": 448,
+          "role": null,
+          "text": " Example Reviewer "
+        },
+        {
+          "start": 448,
+          "end": 472,
+          "role": "string",
+          "text": "<review@example.invalid>"
+        },
+        {
+          "start": 474,
+          "end": 486,
+          "role": "comment",
+          "text": "# Conflicts:"
+        },
+        {
+          "start": 487,
+          "end": 512,
+          "role": "comment",
+          "text": "#\tsrc/reporting/worker.py"
+        },
+        {
+          "start": 513,
+          "end": 541,
+          "role": "comment",
+          "text": "#\ttests/test_worker_retry.py"
+        },
+        {
+          "start": 542,
+          "end": 543,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 544,
+          "end": 580,
+          "role": "comment",
+          "text": "# On branch feature/inventory-report"
+        },
+        {
+          "start": 581,
+          "end": 629,
+          "role": "comment",
+          "text": "# All conflicts fixed but you are still merging."
+        },
+        {
+          "start": 630,
+          "end": 631,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 632,
+          "end": 658,
+          "role": "comment",
+          "text": "# Changes to be committed:"
+        },
+        {
+          "start": 659,
+          "end": 691,
+          "role": "comment",
+          "text": "#\tmodified:   src/queue/retry.py"
+        },
+        {
+          "start": 692,
+          "end": 729,
+          "role": "comment",
+          "text": "#\tmodified:   src/reporting/worker.py"
+        },
+        {
+          "start": 730,
+          "end": 770,
+          "role": "comment",
+          "text": "#\tnew file:   tests/test_worker_retry.py"
+        },
+        {
+          "start": 771,
+          "end": 772,
+          "role": "comment",
+          "text": "#"
+        },
+        {
+          "start": 773,
+          "end": 805,
+          "role": "comment",
+          "text": "# Changes not staged for commit:"
+        },
+        {
+          "start": 806,
+          "end": 838,
+          "role": "comment",
+          "text": "#\tmodified:   docs/operations.md"
+        }
+      ]
+    }
+  ]
+}

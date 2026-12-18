@@ -1,0 +1,4026 @@
+{
+  "schemaVersion": 1,
+  "language": "kotlin",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "da8c48e5dca1a6915b7eb0900c2166c524ce41a8cea990fad35fe151095951dd",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 7,
+          "role": "keyword",
+          "text": "package"
+        },
+        {
+          "start": 8,
+          "end": 11,
+          "role": "module",
+          "text": "com"
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 12,
+          "end": 19,
+          "role": "module",
+          "text": "example"
+        },
+        {
+          "start": 19,
+          "end": 20,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 20,
+          "end": 24,
+          "role": "module",
+          "text": "shop"
+        },
+        {
+          "start": 26,
+          "end": 32,
+          "role": "keyword",
+          "text": "import"
+        },
+        {
+          "start": 33,
+          "end": 40,
+          "role": "module",
+          "text": "kotlinx"
+        },
+        {
+          "start": 40,
+          "end": 41,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 41,
+          "end": 51,
+          "role": "module",
+          "text": "coroutines"
+        },
+        {
+          "start": 51,
+          "end": 52,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 52,
+          "end": 53,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 54,
+          "end": 60,
+          "role": "keyword",
+          "text": "import"
+        },
+        {
+          "start": 61,
+          "end": 68,
+          "role": "module",
+          "text": "kotlinx"
+        },
+        {
+          "start": 68,
+          "end": 69,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 69,
+          "end": 79,
+          "role": "module",
+          "text": "coroutines"
+        },
+        {
+          "start": 79,
+          "end": 80,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 80,
+          "end": 84,
+          "role": "module",
+          "text": "flow"
+        },
+        {
+          "start": 84,
+          "end": 85,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 85,
+          "end": 89,
+          "role": "type",
+          "text": "Flow"
+        },
+        {
+          "start": 90,
+          "end": 96,
+          "role": "keyword",
+          "text": "import"
+        },
+        {
+          "start": 97,
+          "end": 104,
+          "role": "module",
+          "text": "kotlinx"
+        },
+        {
+          "start": 104,
+          "end": 105,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 105,
+          "end": 115,
+          "role": "module",
+          "text": "coroutines"
+        },
+        {
+          "start": 115,
+          "end": 116,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 116,
+          "end": 120,
+          "role": "module",
+          "text": "flow"
+        },
+        {
+          "start": 120,
+          "end": 121,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 121,
+          "end": 125,
+          "role": "function",
+          "text": "flow"
+        },
+        {
+          "start": 126,
+          "end": 132,
+          "role": "keyword",
+          "text": "import"
+        },
+        {
+          "start": 133,
+          "end": 137,
+          "role": "module",
+          "text": "java"
+        },
+        {
+          "start": 137,
+          "end": 138,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 138,
+          "end": 142,
+          "role": "module",
+          "text": "time"
+        },
+        {
+          "start": 142,
+          "end": 143,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 143,
+          "end": 150,
+          "role": "type",
+          "text": "Instant"
+        },
+        {
+          "start": 151,
+          "end": 157,
+          "role": "keyword",
+          "text": "import"
+        },
+        {
+          "start": 158,
+          "end": 162,
+          "role": "module",
+          "text": "java"
+        },
+        {
+          "start": 162,
+          "end": 163,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 163,
+          "end": 167,
+          "role": "module",
+          "text": "util"
+        },
+        {
+          "start": 167,
+          "end": 168,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 168,
+          "end": 178,
+          "role": "module",
+          "text": "concurrent"
+        },
+        {
+          "start": 178,
+          "end": 179,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 179,
+          "end": 196,
+          "role": "type",
+          "text": "ConcurrentHashMap"
+        },
+        {
+          "start": 197,
+          "end": 199,
+          "role": "keyword",
+          "text": "as"
+        },
+        {
+          "start": 200,
+          "end": 203,
+          "role": "type",
+          "text": "Map"
+        },
+        {
+          "start": 205,
+          "end": 337,
+          "role": "comment.documentation",
+          "text": "/**\n * Models and a repository, with sealed classes, coroutines and extension functions.\n * @property sku the stock-keeping unit\n */"
+        },
+        {
+          "start": 338,
+          "end": 342,
+          "role": "keyword",
+          "text": "data"
+        },
+        {
+          "start": 343,
+          "end": 348,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 349,
+          "end": 356,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 356,
+          "end": 357,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 357,
+          "end": 360,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 361,
+          "end": 364,
+          "role": "property",
+          "text": "sku"
+        },
+        {
+          "start": 364,
+          "end": 365,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 366,
+          "end": 372,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 372,
+          "end": 373,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 374,
+          "end": 377,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 378,
+          "end": 382,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 382,
+          "end": 383,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 384,
+          "end": 390,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 390,
+          "end": 391,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 392,
+          "end": 395,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 396,
+          "end": 401,
+          "role": "property",
+          "text": "price"
+        },
+        {
+          "start": 401,
+          "end": 402,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 403,
+          "end": 409,
+          "role": "type.builtin",
+          "text": "Double"
+        },
+        {
+          "start": 410,
+          "end": 411,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 412,
+          "end": 415,
+          "role": "number",
+          "text": "0.0"
+        },
+        {
+          "start": 415,
+          "end": 416,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 417,
+          "end": 420,
+          "role": "keyword",
+          "text": "var"
+        },
+        {
+          "start": 421,
+          "end": 429,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 429,
+          "end": 430,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 431,
+          "end": 434,
+          "role": "type.builtin",
+          "text": "Int"
+        },
+        {
+          "start": 435,
+          "end": 436,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 437,
+          "end": 438,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 438,
+          "end": 439,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 440,
+          "end": 441,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 446,
+          "end": 449,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 450,
+          "end": 455,
+          "role": "property",
+          "text": "total"
+        },
+        {
+          "start": 455,
+          "end": 456,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 457,
+          "end": 463,
+          "role": "type.builtin",
+          "text": "Double"
+        },
+        {
+          "start": 464,
+          "end": 467,
+          "role": "keyword",
+          "text": "get"
+        },
+        {
+          "start": 467,
+          "end": 468,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 468,
+          "end": 469,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 470,
+          "end": 471,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 472,
+          "end": 477,
+          "role": "property",
+          "text": "price"
+        },
+        {
+          "start": 478,
+          "end": 479,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 480,
+          "end": 488,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 493,
+          "end": 502,
+          "role": "keyword",
+          "text": "companion"
+        },
+        {
+          "start": 503,
+          "end": 509,
+          "role": "keyword",
+          "text": "object"
+        },
+        {
+          "start": 510,
+          "end": 511,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 520,
+          "end": 525,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 526,
+          "end": 529,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 530,
+          "end": 542,
+          "role": "constant",
+          "text": "MAX_QUANTITY"
+        },
+        {
+          "start": 543,
+          "end": 544,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 545,
+          "end": 550,
+          "role": "number",
+          "text": "1_000"
+        },
+        {
+          "start": 559,
+          "end": 566,
+          "role": "keyword",
+          "text": "private"
+        },
+        {
+          "start": 567,
+          "end": 570,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 571,
+          "end": 575,
+          "role": "constant",
+          "text": "ZERO"
+        },
+        {
+          "start": 576,
+          "end": 577,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 578,
+          "end": 585,
+          "role": "constructor",
+          "text": "Product"
+        },
+        {
+          "start": 585,
+          "end": 586,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 586,
+          "end": 588,
+          "role": "string",
+          "text": "\"\""
+        },
+        {
+          "start": 588,
+          "end": 589,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 590,
+          "end": 592,
+          "role": "string",
+          "text": "\"\""
+        },
+        {
+          "start": 592,
+          "end": 593,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 602,
+          "end": 605,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 606,
+          "end": 611,
+          "role": "function.method",
+          "text": "empty"
+        },
+        {
+          "start": 611,
+          "end": 612,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 612,
+          "end": 613,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 614,
+          "end": 615,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 616,
+          "end": 620,
+          "role": "constant",
+          "text": "ZERO"
+        },
+        {
+          "start": 625,
+          "end": 626,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 627,
+          "end": 628,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 630,
+          "end": 636,
+          "role": "keyword",
+          "text": "sealed"
+        },
+        {
+          "start": 637,
+          "end": 646,
+          "role": "keyword",
+          "text": "interface"
+        },
+        {
+          "start": 647,
+          "end": 653,
+          "role": "type",
+          "text": "Result"
+        },
+        {
+          "start": 653,
+          "end": 654,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 654,
+          "end": 657,
+          "role": "keyword",
+          "text": "out"
+        },
+        {
+          "start": 658,
+          "end": 659,
+          "role": "type",
+          "text": "T"
+        },
+        {
+          "start": 659,
+          "end": 660,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 661,
+          "end": 662,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 667,
+          "end": 671,
+          "role": "keyword",
+          "text": "data"
+        },
+        {
+          "start": 672,
+          "end": 677,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 678,
+          "end": 680,
+          "role": "type",
+          "text": "Ok"
+        },
+        {
+          "start": 680,
+          "end": 681,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 681,
+          "end": 682,
+          "role": "type",
+          "text": "T"
+        },
+        {
+          "start": 682,
+          "end": 683,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 683,
+          "end": 684,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 684,
+          "end": 687,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 688,
+          "end": 693,
+          "role": "property",
+          "text": "value"
+        },
+        {
+          "start": 693,
+          "end": 694,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 695,
+          "end": 696,
+          "role": "type",
+          "text": "T"
+        },
+        {
+          "start": 696,
+          "end": 697,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 698,
+          "end": 699,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 700,
+          "end": 706,
+          "role": "type",
+          "text": "Result"
+        },
+        {
+          "start": 706,
+          "end": 707,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 707,
+          "end": 708,
+          "role": "type",
+          "text": "T"
+        },
+        {
+          "start": 708,
+          "end": 709,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 714,
+          "end": 718,
+          "role": "keyword",
+          "text": "data"
+        },
+        {
+          "start": 719,
+          "end": 724,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 725,
+          "end": 732,
+          "role": "type",
+          "text": "Failure"
+        },
+        {
+          "start": 732,
+          "end": 733,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 733,
+          "end": 736,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 737,
+          "end": 742,
+          "role": "property",
+          "text": "error"
+        },
+        {
+          "start": 742,
+          "end": 743,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 744,
+          "end": 753,
+          "role": "type",
+          "text": "Throwable"
+        },
+        {
+          "start": 753,
+          "end": 754,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 755,
+          "end": 758,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 759,
+          "end": 766,
+          "role": "property",
+          "text": "retries"
+        },
+        {
+          "start": 766,
+          "end": 767,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 768,
+          "end": 771,
+          "role": "type.builtin",
+          "text": "Int"
+        },
+        {
+          "start": 772,
+          "end": 773,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 774,
+          "end": 775,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 775,
+          "end": 776,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 777,
+          "end": 778,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 779,
+          "end": 785,
+          "role": "type",
+          "text": "Result"
+        },
+        {
+          "start": 785,
+          "end": 786,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 786,
+          "end": 793,
+          "role": "type.builtin",
+          "text": "Nothing"
+        },
+        {
+          "start": 793,
+          "end": 794,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 799,
+          "end": 803,
+          "role": "keyword",
+          "text": "data"
+        },
+        {
+          "start": 804,
+          "end": 810,
+          "role": "keyword",
+          "text": "object"
+        },
+        {
+          "start": 811,
+          "end": 818,
+          "role": "type",
+          "text": "Loading"
+        },
+        {
+          "start": 819,
+          "end": 820,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 821,
+          "end": 827,
+          "role": "type",
+          "text": "Result"
+        },
+        {
+          "start": 827,
+          "end": 828,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 828,
+          "end": 835,
+          "role": "type.builtin",
+          "text": "Nothing"
+        },
+        {
+          "start": 835,
+          "end": 836,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 837,
+          "end": 838,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 840,
+          "end": 844,
+          "role": "keyword",
+          "text": "enum"
+        },
+        {
+          "start": 845,
+          "end": 850,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 851,
+          "end": 856,
+          "role": "type",
+          "text": "Level"
+        },
+        {
+          "start": 856,
+          "end": 857,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 857,
+          "end": 860,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 861,
+          "end": 867,
+          "role": "property",
+          "text": "weight"
+        },
+        {
+          "start": 867,
+          "end": 868,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 869,
+          "end": 872,
+          "role": "type.builtin",
+          "text": "Int"
+        },
+        {
+          "start": 872,
+          "end": 873,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 874,
+          "end": 875,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 880,
+          "end": 883,
+          "role": "constant",
+          "text": "LOW"
+        },
+        {
+          "start": 883,
+          "end": 884,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 884,
+          "end": 885,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 885,
+          "end": 886,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 886,
+          "end": 887,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 888,
+          "end": 894,
+          "role": "constant",
+          "text": "NORMAL"
+        },
+        {
+          "start": 894,
+          "end": 895,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 895,
+          "end": 896,
+          "role": "number",
+          "text": "5"
+        },
+        {
+          "start": 896,
+          "end": 897,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 898,
+          "end": 899,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 900,
+          "end": 908,
+          "role": "keyword",
+          "text": "override"
+        },
+        {
+          "start": 909,
+          "end": 912,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 913,
+          "end": 918,
+          "role": "function.method",
+          "text": "label"
+        },
+        {
+          "start": 918,
+          "end": 919,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 919,
+          "end": 920,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 921,
+          "end": 922,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 923,
+          "end": 931,
+          "role": "string",
+          "text": "\"normal\""
+        },
+        {
+          "start": 932,
+          "end": 933,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 933,
+          "end": 934,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 935,
+          "end": 939,
+          "role": "constant",
+          "text": "HIGH"
+        },
+        {
+          "start": 939,
+          "end": 940,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 940,
+          "end": 944,
+          "role": "number",
+          "text": "0xFF"
+        },
+        {
+          "start": 944,
+          "end": 945,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 945,
+          "end": 946,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 951,
+          "end": 955,
+          "role": "keyword",
+          "text": "open"
+        },
+        {
+          "start": 956,
+          "end": 959,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 960,
+          "end": 965,
+          "role": "function.method",
+          "text": "label"
+        },
+        {
+          "start": 965,
+          "end": 966,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 966,
+          "end": 967,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 967,
+          "end": 968,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 969,
+          "end": 975,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 976,
+          "end": 977,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 978,
+          "end": 982,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 982,
+          "end": 983,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 983,
+          "end": 992,
+          "role": "function.method",
+          "text": "lowercase"
+        },
+        {
+          "start": 992,
+          "end": 993,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 993,
+          "end": 994,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 995,
+          "end": 996,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 998,
+          "end": 1007,
+          "role": "keyword",
+          "text": "interface"
+        },
+        {
+          "start": 1008,
+          "end": 1018,
+          "role": "type",
+          "text": "Repository"
+        },
+        {
+          "start": 1018,
+          "end": 1019,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1019,
+          "end": 1020,
+          "role": "type",
+          "text": "K"
+        },
+        {
+          "start": 1021,
+          "end": 1022,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1023,
+          "end": 1026,
+          "role": "type.builtin",
+          "text": "Any"
+        },
+        {
+          "start": 1026,
+          "end": 1027,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1028,
+          "end": 1029,
+          "role": "type",
+          "text": "V"
+        },
+        {
+          "start": 1029,
+          "end": 1030,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1031,
+          "end": 1032,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1037,
+          "end": 1044,
+          "role": "keyword",
+          "text": "suspend"
+        },
+        {
+          "start": 1045,
+          "end": 1048,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1049,
+          "end": 1053,
+          "role": "function.method",
+          "text": "find"
+        },
+        {
+          "start": 1053,
+          "end": 1054,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1054,
+          "end": 1057,
+          "role": "variable.parameter",
+          "text": "key"
+        },
+        {
+          "start": 1057,
+          "end": 1058,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1059,
+          "end": 1060,
+          "role": "type",
+          "text": "K"
+        },
+        {
+          "start": 1060,
+          "end": 1061,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1061,
+          "end": 1062,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1063,
+          "end": 1064,
+          "role": "type",
+          "text": "V"
+        },
+        {
+          "start": 1064,
+          "end": 1065,
+          "role": "punctuation",
+          "text": "?"
+        },
+        {
+          "start": 1070,
+          "end": 1073,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1074,
+          "end": 1077,
+          "role": "function.method",
+          "text": "all"
+        },
+        {
+          "start": 1077,
+          "end": 1078,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1078,
+          "end": 1079,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1079,
+          "end": 1080,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1081,
+          "end": 1085,
+          "role": "type",
+          "text": "Flow"
+        },
+        {
+          "start": 1085,
+          "end": 1086,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1086,
+          "end": 1087,
+          "role": "type",
+          "text": "V"
+        },
+        {
+          "start": 1087,
+          "end": 1088,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1089,
+          "end": 1090,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1092,
+          "end": 1101,
+          "role": "attribute",
+          "text": "@Suppress"
+        },
+        {
+          "start": 1101,
+          "end": 1102,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1102,
+          "end": 1118,
+          "role": "string",
+          "text": "\"UNCHECKED_CAST\""
+        },
+        {
+          "start": 1118,
+          "end": 1119,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1120,
+          "end": 1125,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 1126,
+          "end": 1143,
+          "role": "type",
+          "text": "ProductRepository"
+        },
+        {
+          "start": 1143,
+          "end": 1144,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1144,
+          "end": 1151,
+          "role": "keyword",
+          "text": "private"
+        },
+        {
+          "start": 1152,
+          "end": 1155,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 1156,
+          "end": 1161,
+          "role": "property",
+          "text": "clock"
+        },
+        {
+          "start": 1161,
+          "end": 1162,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1163,
+          "end": 1164,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1164,
+          "end": 1165,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1166,
+          "end": 1168,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1169,
+          "end": 1176,
+          "role": "type",
+          "text": "Instant"
+        },
+        {
+          "start": 1177,
+          "end": 1178,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1179,
+          "end": 1186,
+          "role": "type",
+          "text": "Instant"
+        },
+        {
+          "start": 1186,
+          "end": 1188,
+          "role": "operator",
+          "text": "::"
+        },
+        {
+          "start": 1188,
+          "end": 1191,
+          "role": "function.method",
+          "text": "now"
+        },
+        {
+          "start": 1191,
+          "end": 1192,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1193,
+          "end": 1194,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1195,
+          "end": 1205,
+          "role": "type",
+          "text": "Repository"
+        },
+        {
+          "start": 1205,
+          "end": 1206,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1206,
+          "end": 1212,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 1212,
+          "end": 1213,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1214,
+          "end": 1221,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1221,
+          "end": 1222,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1223,
+          "end": 1224,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1229,
+          "end": 1236,
+          "role": "keyword",
+          "text": "private"
+        },
+        {
+          "start": 1237,
+          "end": 1240,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 1241,
+          "end": 1246,
+          "role": "property",
+          "text": "items"
+        },
+        {
+          "start": 1247,
+          "end": 1248,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1249,
+          "end": 1252,
+          "role": "constructor",
+          "text": "Map"
+        },
+        {
+          "start": 1252,
+          "end": 1253,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1253,
+          "end": 1259,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 1259,
+          "end": 1260,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1261,
+          "end": 1268,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1268,
+          "end": 1269,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1269,
+          "end": 1270,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1270,
+          "end": 1271,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1276,
+          "end": 1283,
+          "role": "keyword",
+          "text": "private"
+        },
+        {
+          "start": 1284,
+          "end": 1287,
+          "role": "keyword",
+          "text": "var"
+        },
+        {
+          "start": 1288,
+          "end": 1295,
+          "role": "property",
+          "text": "version"
+        },
+        {
+          "start": 1296,
+          "end": 1298,
+          "role": "keyword",
+          "text": "by"
+        },
+        {
+          "start": 1299,
+          "end": 1308,
+          "role": "type",
+          "text": "Delegates"
+        },
+        {
+          "start": 1308,
+          "end": 1309,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1309,
+          "end": 1319,
+          "role": "function.method",
+          "text": "observable"
+        },
+        {
+          "start": 1319,
+          "end": 1320,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1320,
+          "end": 1321,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1321,
+          "end": 1322,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1323,
+          "end": 1324,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1325,
+          "end": 1326,
+          "role": null,
+          "text": "_"
+        },
+        {
+          "start": 1326,
+          "end": 1327,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1328,
+          "end": 1331,
+          "role": "variable.parameter",
+          "text": "old"
+        },
+        {
+          "start": 1331,
+          "end": 1332,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1333,
+          "end": 1336,
+          "role": "variable.parameter",
+          "text": "new"
+        },
+        {
+          "start": 1337,
+          "end": 1339,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1340,
+          "end": 1347,
+          "role": "function.builtin",
+          "text": "println"
+        },
+        {
+          "start": 1347,
+          "end": 1348,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1348,
+          "end": 1350,
+          "role": "string",
+          "text": "\"v"
+        },
+        {
+          "start": 1350,
+          "end": 1351,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 1351,
+          "end": 1354,
+          "role": "variable.parameter",
+          "text": "old"
+        },
+        {
+          "start": 1354,
+          "end": 1359,
+          "role": "string",
+          "text": " -> v"
+        },
+        {
+          "start": 1359,
+          "end": 1360,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 1360,
+          "end": 1363,
+          "role": "variable.parameter",
+          "text": "new"
+        },
+        {
+          "start": 1363,
+          "end": 1364,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1364,
+          "end": 1365,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1366,
+          "end": 1367,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1372,
+          "end": 1380,
+          "role": "keyword",
+          "text": "lateinit"
+        },
+        {
+          "start": 1381,
+          "end": 1384,
+          "role": "keyword",
+          "text": "var"
+        },
+        {
+          "start": 1385,
+          "end": 1390,
+          "role": "property",
+          "text": "owner"
+        },
+        {
+          "start": 1390,
+          "end": 1391,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1392,
+          "end": 1398,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 1404,
+          "end": 1412,
+          "role": "keyword",
+          "text": "override"
+        },
+        {
+          "start": 1413,
+          "end": 1420,
+          "role": "keyword",
+          "text": "suspend"
+        },
+        {
+          "start": 1421,
+          "end": 1424,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1425,
+          "end": 1429,
+          "role": "function.method",
+          "text": "find"
+        },
+        {
+          "start": 1429,
+          "end": 1430,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1430,
+          "end": 1433,
+          "role": "variable.parameter",
+          "text": "key"
+        },
+        {
+          "start": 1433,
+          "end": 1434,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1435,
+          "end": 1441,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 1441,
+          "end": 1442,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1442,
+          "end": 1443,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1444,
+          "end": 1451,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1451,
+          "end": 1452,
+          "role": "punctuation",
+          "text": "?"
+        },
+        {
+          "start": 1453,
+          "end": 1454,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1455,
+          "end": 1466,
+          "role": "function",
+          "text": "withContext"
+        },
+        {
+          "start": 1466,
+          "end": 1467,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1467,
+          "end": 1478,
+          "role": "type",
+          "text": "Dispatchers"
+        },
+        {
+          "start": 1478,
+          "end": 1479,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1479,
+          "end": 1481,
+          "role": "constant",
+          "text": "IO"
+        },
+        {
+          "start": 1481,
+          "end": 1482,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1483,
+          "end": 1484,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1493,
+          "end": 1498,
+          "role": "function",
+          "text": "delay"
+        },
+        {
+          "start": 1498,
+          "end": 1499,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1499,
+          "end": 1502,
+          "role": "number",
+          "text": "10L"
+        },
+        {
+          "start": 1502,
+          "end": 1503,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1512,
+          "end": 1517,
+          "role": "property",
+          "text": "items"
+        },
+        {
+          "start": 1517,
+          "end": 1518,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1518,
+          "end": 1521,
+          "role": "variable.parameter",
+          "text": "key"
+        },
+        {
+          "start": 1521,
+          "end": 1522,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1527,
+          "end": 1528,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1534,
+          "end": 1542,
+          "role": "keyword",
+          "text": "override"
+        },
+        {
+          "start": 1543,
+          "end": 1546,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1547,
+          "end": 1550,
+          "role": "function.method",
+          "text": "all"
+        },
+        {
+          "start": 1550,
+          "end": 1551,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1551,
+          "end": 1552,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1552,
+          "end": 1553,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1554,
+          "end": 1558,
+          "role": "type",
+          "text": "Flow"
+        },
+        {
+          "start": 1558,
+          "end": 1559,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1559,
+          "end": 1566,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1566,
+          "end": 1567,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1568,
+          "end": 1569,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1570,
+          "end": 1574,
+          "role": "function",
+          "text": "flow"
+        },
+        {
+          "start": 1575,
+          "end": 1576,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1585,
+          "end": 1588,
+          "role": "keyword",
+          "text": "for"
+        },
+        {
+          "start": 1589,
+          "end": 1590,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1590,
+          "end": 1591,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1591,
+          "end": 1592,
+          "role": null,
+          "text": "_"
+        },
+        {
+          "start": 1592,
+          "end": 1593,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1594,
+          "end": 1601,
+          "role": "variable",
+          "text": "product"
+        },
+        {
+          "start": 1601,
+          "end": 1602,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1603,
+          "end": 1605,
+          "role": "operator",
+          "text": "in"
+        },
+        {
+          "start": 1606,
+          "end": 1611,
+          "role": "property",
+          "text": "items"
+        },
+        {
+          "start": 1611,
+          "end": 1612,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1613,
+          "end": 1617,
+          "role": "function",
+          "text": "emit"
+        },
+        {
+          "start": 1617,
+          "end": 1618,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1618,
+          "end": 1625,
+          "role": "variable",
+          "text": "product"
+        },
+        {
+          "start": 1625,
+          "end": 1626,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1631,
+          "end": 1632,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1638,
+          "end": 1646,
+          "role": "keyword",
+          "text": "operator"
+        },
+        {
+          "start": 1647,
+          "end": 1650,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1651,
+          "end": 1661,
+          "role": "function.method",
+          "text": "plusAssign"
+        },
+        {
+          "start": 1661,
+          "end": 1662,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1662,
+          "end": 1669,
+          "role": "variable.parameter",
+          "text": "product"
+        },
+        {
+          "start": 1669,
+          "end": 1670,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1671,
+          "end": 1678,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1678,
+          "end": 1679,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1680,
+          "end": 1681,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1690,
+          "end": 1697,
+          "role": "function.builtin",
+          "text": "require"
+        },
+        {
+          "start": 1697,
+          "end": 1698,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1698,
+          "end": 1705,
+          "role": "variable.parameter",
+          "text": "product"
+        },
+        {
+          "start": 1705,
+          "end": 1706,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1706,
+          "end": 1714,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 1715,
+          "end": 1717,
+          "role": "operator",
+          "text": "in"
+        },
+        {
+          "start": 1718,
+          "end": 1719,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1719,
+          "end": 1721,
+          "role": "operator",
+          "text": ".."
+        },
+        {
+          "start": 1721,
+          "end": 1728,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 1728,
+          "end": 1729,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1729,
+          "end": 1741,
+          "role": "constant",
+          "text": "MAX_QUANTITY"
+        },
+        {
+          "start": 1741,
+          "end": 1742,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1743,
+          "end": 1744,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1745,
+          "end": 1759,
+          "role": "string",
+          "text": "\"bad quantity "
+        },
+        {
+          "start": 1759,
+          "end": 1761,
+          "role": "punctuation",
+          "text": "${"
+        },
+        {
+          "start": 1761,
+          "end": 1768,
+          "role": "variable.parameter",
+          "text": "product"
+        },
+        {
+          "start": 1768,
+          "end": 1769,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1769,
+          "end": 1777,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 1777,
+          "end": 1778,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1778,
+          "end": 1779,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1780,
+          "end": 1781,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1790,
+          "end": 1795,
+          "role": "property",
+          "text": "items"
+        },
+        {
+          "start": 1795,
+          "end": 1796,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1796,
+          "end": 1803,
+          "role": "variable.parameter",
+          "text": "product"
+        },
+        {
+          "start": 1803,
+          "end": 1804,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1804,
+          "end": 1807,
+          "role": "property",
+          "text": "sku"
+        },
+        {
+          "start": 1807,
+          "end": 1808,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1809,
+          "end": 1810,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1811,
+          "end": 1818,
+          "role": "variable.parameter",
+          "text": "product"
+        },
+        {
+          "start": 1827,
+          "end": 1834,
+          "role": "property",
+          "text": "version"
+        },
+        {
+          "start": 1834,
+          "end": 1836,
+          "role": "operator",
+          "text": "++"
+        },
+        {
+          "start": 1841,
+          "end": 1842,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1848,
+          "end": 1853,
+          "role": "keyword",
+          "text": "infix"
+        },
+        {
+          "start": 1854,
+          "end": 1857,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1858,
+          "end": 1861,
+          "role": "function.method",
+          "text": "has"
+        },
+        {
+          "start": 1861,
+          "end": 1862,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1862,
+          "end": 1865,
+          "role": "variable.parameter",
+          "text": "sku"
+        },
+        {
+          "start": 1865,
+          "end": 1866,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1867,
+          "end": 1873,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 1873,
+          "end": 1874,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1875,
+          "end": 1876,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1877,
+          "end": 1880,
+          "role": "variable.parameter",
+          "text": "sku"
+        },
+        {
+          "start": 1881,
+          "end": 1883,
+          "role": "operator",
+          "text": "in"
+        },
+        {
+          "start": 1884,
+          "end": 1889,
+          "role": "property",
+          "text": "items"
+        },
+        {
+          "start": 1895,
+          "end": 1901,
+          "role": "keyword",
+          "text": "inline"
+        },
+        {
+          "start": 1902,
+          "end": 1905,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 1906,
+          "end": 1907,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1907,
+          "end": 1914,
+          "role": "keyword",
+          "text": "reified"
+        },
+        {
+          "start": 1915,
+          "end": 1916,
+          "role": "type",
+          "text": "R"
+        },
+        {
+          "start": 1916,
+          "end": 1917,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1918,
+          "end": 1934,
+          "role": "function.method",
+          "text": "filterIsInstance"
+        },
+        {
+          "start": 1934,
+          "end": 1935,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1935,
+          "end": 1941,
+          "role": "keyword",
+          "text": "vararg"
+        },
+        {
+          "start": 1942,
+          "end": 1948,
+          "role": "variable.parameter",
+          "text": "values"
+        },
+        {
+          "start": 1948,
+          "end": 1949,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1950,
+          "end": 1953,
+          "role": "type.builtin",
+          "text": "Any"
+        },
+        {
+          "start": 1953,
+          "end": 1954,
+          "role": "punctuation",
+          "text": "?"
+        },
+        {
+          "start": 1954,
+          "end": 1955,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1955,
+          "end": 1956,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1957,
+          "end": 1961,
+          "role": "type",
+          "text": "List"
+        },
+        {
+          "start": 1961,
+          "end": 1962,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1962,
+          "end": 1963,
+          "role": "type",
+          "text": "R"
+        },
+        {
+          "start": 1963,
+          "end": 1964,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1965,
+          "end": 1966,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1975,
+          "end": 1981,
+          "role": "variable.parameter",
+          "text": "values"
+        },
+        {
+          "start": 1981,
+          "end": 1982,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1982,
+          "end": 1998,
+          "role": "function.method",
+          "text": "filterIsInstance"
+        },
+        {
+          "start": 1998,
+          "end": 1999,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1999,
+          "end": 2000,
+          "role": "type",
+          "text": "R"
+        },
+        {
+          "start": 2000,
+          "end": 2001,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 2001,
+          "end": 2002,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2002,
+          "end": 2003,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2004,
+          "end": 2005,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2007,
+          "end": 2010,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 2011,
+          "end": 2018,
+          "role": "type",
+          "text": "Product"
+        },
+        {
+          "start": 2018,
+          "end": 2019,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2019,
+          "end": 2027,
+          "role": "function",
+          "text": "describe"
+        },
+        {
+          "start": 2027,
+          "end": 2028,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2028,
+          "end": 2029,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2029,
+          "end": 2030,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2031,
+          "end": 2037,
+          "role": "type.builtin",
+          "text": "String"
+        },
+        {
+          "start": 2038,
+          "end": 2039,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2040,
+          "end": 2044,
+          "role": "keyword",
+          "text": "when"
+        },
+        {
+          "start": 2045,
+          "end": 2046,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2051,
+          "end": 2059,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 2060,
+          "end": 2062,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 2063,
+          "end": 2064,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2065,
+          "end": 2067,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2068,
+          "end": 2069,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2069,
+          "end": 2070,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2070,
+          "end": 2074,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 2074,
+          "end": 2091,
+          "role": "string",
+          "text": " is out of stock\""
+        },
+        {
+          "start": 2096,
+          "end": 2101,
+          "role": "property",
+          "text": "total"
+        },
+        {
+          "start": 2102,
+          "end": 2103,
+          "role": "operator",
+          "text": ">"
+        },
+        {
+          "start": 2104,
+          "end": 2109,
+          "role": "number",
+          "text": "100.0"
+        },
+        {
+          "start": 2110,
+          "end": 2112,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2113,
+          "end": 2114,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2114,
+          "end": 2115,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2115,
+          "end": 2119,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 2119,
+          "end": 2126,
+          "role": "string",
+          "text": " worth "
+        },
+        {
+          "start": 2126,
+          "end": 2128,
+          "role": "punctuation",
+          "text": "${"
+        },
+        {
+          "start": 2128,
+          "end": 2134,
+          "role": "string",
+          "text": "\"%.2f\""
+        },
+        {
+          "start": 2134,
+          "end": 2135,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2135,
+          "end": 2141,
+          "role": "function.method",
+          "text": "format"
+        },
+        {
+          "start": 2141,
+          "end": 2142,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2142,
+          "end": 2147,
+          "role": "property",
+          "text": "total"
+        },
+        {
+          "start": 2147,
+          "end": 2148,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2148,
+          "end": 2149,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2149,
+          "end": 2152,
+          "role": "string",
+          "text": " ($"
+        },
+        {
+          "start": 2152,
+          "end": 2154,
+          "role": "punctuation",
+          "text": "${"
+        },
+        {
+          "start": 2154,
+          "end": 2159,
+          "role": "property",
+          "text": "price"
+        },
+        {
+          "start": 2159,
+          "end": 2160,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2160,
+          "end": 2167,
+          "role": "string",
+          "text": " each)\""
+        },
+        {
+          "start": 2172,
+          "end": 2176,
+          "role": "keyword",
+          "text": "else"
+        },
+        {
+          "start": 2177,
+          "end": 2179,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2180,
+          "end": 2181,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2181,
+          "end": 2182,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2182,
+          "end": 2186,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 2186,
+          "end": 2188,
+          "role": "string",
+          "text": " x"
+        },
+        {
+          "start": 2188,
+          "end": 2189,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2189,
+          "end": 2197,
+          "role": "property",
+          "text": "quantity"
+        },
+        {
+          "start": 2197,
+          "end": 2198,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2199,
+          "end": 2200,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2202,
+          "end": 2205,
+          "role": "keyword",
+          "text": "fun"
+        },
+        {
+          "start": 2206,
+          "end": 2210,
+          "role": "function",
+          "text": "main"
+        },
+        {
+          "start": 2210,
+          "end": 2211,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2211,
+          "end": 2212,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2213,
+          "end": 2214,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2215,
+          "end": 2226,
+          "role": "function",
+          "text": "runBlocking"
+        },
+        {
+          "start": 2227,
+          "end": 2228,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2233,
+          "end": 2236,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 2237,
+          "end": 2241,
+          "role": "variable",
+          "text": "repo"
+        },
+        {
+          "start": 2242,
+          "end": 2243,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2244,
+          "end": 2261,
+          "role": "constructor",
+          "text": "ProductRepository"
+        },
+        {
+          "start": 2261,
+          "end": 2262,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2262,
+          "end": 2263,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2268,
+          "end": 2272,
+          "role": "variable",
+          "text": "repo"
+        },
+        {
+          "start": 2273,
+          "end": 2275,
+          "role": "operator",
+          "text": "+="
+        },
+        {
+          "start": 2276,
+          "end": 2283,
+          "role": "constructor",
+          "text": "Product"
+        },
+        {
+          "start": 2283,
+          "end": 2284,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2284,
+          "end": 2289,
+          "role": "string",
+          "text": "\"A-1\""
+        },
+        {
+          "start": 2289,
+          "end": 2290,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2291,
+          "end": 2299,
+          "role": "string",
+          "text": "\"Widget\""
+        },
+        {
+          "start": 2299,
+          "end": 2300,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2301,
+          "end": 2304,
+          "role": "number",
+          "text": "2.5"
+        },
+        {
+          "start": 2304,
+          "end": 2305,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2306,
+          "end": 2307,
+          "role": "number",
+          "text": "4"
+        },
+        {
+          "start": 2307,
+          "end": 2308,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2313,
+          "end": 2316,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 2317,
+          "end": 2321,
+          "role": "variable",
+          "text": "text"
+        },
+        {
+          "start": 2322,
+          "end": 2323,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2324,
+          "end": 2348,
+          "role": "string",
+          "text": "\"\"\"\n        |Report for "
+        },
+        {
+          "start": 2348,
+          "end": 2350,
+          "role": "punctuation",
+          "text": "${"
+        },
+        {
+          "start": 2350,
+          "end": 2354,
+          "role": "variable",
+          "text": "repo"
+        },
+        {
+          "start": 2354,
+          "end": 2355,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2355,
+          "end": 2360,
+          "role": "property",
+          "text": "owner"
+        },
+        {
+          "start": 2360,
+          "end": 2361,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2361,
+          "end": 2367,
+          "role": "function.method",
+          "text": "takeIf"
+        },
+        {
+          "start": 2368,
+          "end": 2369,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2370,
+          "end": 2372,
+          "role": "variable.parameter",
+          "text": "it"
+        },
+        {
+          "start": 2372,
+          "end": 2373,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2373,
+          "end": 2383,
+          "role": "function.method",
+          "text": "isNotEmpty"
+        },
+        {
+          "start": 2383,
+          "end": 2384,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2384,
+          "end": 2385,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2386,
+          "end": 2387,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2388,
+          "end": 2390,
+          "role": "operator",
+          "text": "?:"
+        },
+        {
+          "start": 2391,
+          "end": 2399,
+          "role": "string",
+          "text": "\"nobody\""
+        },
+        {
+          "start": 2399,
+          "end": 2400,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2400,
+          "end": 2419,
+          "role": "string",
+          "text": "\n        |  items: "
+        },
+        {
+          "start": 2419,
+          "end": 2421,
+          "role": "punctuation",
+          "text": "${"
+        },
+        {
+          "start": 2421,
+          "end": 2425,
+          "role": "variable",
+          "text": "repo"
+        },
+        {
+          "start": 2426,
+          "end": 2429,
+          "role": "function.method",
+          "text": "has"
+        },
+        {
+          "start": 2430,
+          "end": 2435,
+          "role": "string",
+          "text": "\"A-1\""
+        },
+        {
+          "start": 2435,
+          "end": 2436,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2436,
+          "end": 2444,
+          "role": "string",
+          "text": "\n    \"\"\""
+        },
+        {
+          "start": 2444,
+          "end": 2445,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2445,
+          "end": 2455,
+          "role": "function.method",
+          "text": "trimMargin"
+        },
+        {
+          "start": 2455,
+          "end": 2456,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2456,
+          "end": 2457,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2462,
+          "end": 2465,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 2466,
+          "end": 2469,
+          "role": "variable",
+          "text": "job"
+        },
+        {
+          "start": 2470,
+          "end": 2471,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2472,
+          "end": 2478,
+          "role": "function",
+          "text": "launch"
+        },
+        {
+          "start": 2479,
+          "end": 2480,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2481,
+          "end": 2485,
+          "role": "variable",
+          "text": "repo"
+        },
+        {
+          "start": 2485,
+          "end": 2486,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2486,
+          "end": 2490,
+          "role": "function.method",
+          "text": "find"
+        },
+        {
+          "start": 2490,
+          "end": 2491,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2491,
+          "end": 2496,
+          "role": "string",
+          "text": "\"A-1\""
+        },
+        {
+          "start": 2496,
+          "end": 2497,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2497,
+          "end": 2499,
+          "role": "operator",
+          "text": "?."
+        },
+        {
+          "start": 2499,
+          "end": 2502,
+          "role": "function.method",
+          "text": "let"
+        },
+        {
+          "start": 2503,
+          "end": 2504,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2505,
+          "end": 2512,
+          "role": "function.builtin",
+          "text": "println"
+        },
+        {
+          "start": 2512,
+          "end": 2513,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2513,
+          "end": 2515,
+          "role": "variable.parameter",
+          "text": "it"
+        },
+        {
+          "start": 2515,
+          "end": 2516,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2516,
+          "end": 2524,
+          "role": "function.method",
+          "text": "describe"
+        },
+        {
+          "start": 2524,
+          "end": 2525,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2525,
+          "end": 2526,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2526,
+          "end": 2527,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2528,
+          "end": 2529,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2530,
+          "end": 2531,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2536,
+          "end": 2539,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 2540,
+          "end": 2547,
+          "role": "variable",
+          "text": "squares"
+        },
+        {
+          "start": 2548,
+          "end": 2549,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2550,
+          "end": 2551,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2551,
+          "end": 2552,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2552,
+          "end": 2554,
+          "role": "operator",
+          "text": ".."
+        },
+        {
+          "start": 2554,
+          "end": 2556,
+          "role": "number",
+          "text": "10"
+        },
+        {
+          "start": 2557,
+          "end": 2561,
+          "role": "function.method",
+          "text": "step"
+        },
+        {
+          "start": 2562,
+          "end": 2563,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2563,
+          "end": 2564,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2564,
+          "end": 2565,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2565,
+          "end": 2568,
+          "role": "function.method",
+          "text": "map"
+        },
+        {
+          "start": 2569,
+          "end": 2570,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2571,
+          "end": 2573,
+          "role": "variable.parameter",
+          "text": "it"
+        },
+        {
+          "start": 2574,
+          "end": 2575,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2576,
+          "end": 2578,
+          "role": "variable.parameter",
+          "text": "it"
+        },
+        {
+          "start": 2579,
+          "end": 2580,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2580,
+          "end": 2581,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2581,
+          "end": 2587,
+          "role": "function.method",
+          "text": "filter"
+        },
+        {
+          "start": 2588,
+          "end": 2589,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2590,
+          "end": 2592,
+          "role": "variable.parameter",
+          "text": "it"
+        },
+        {
+          "start": 2593,
+          "end": 2594,
+          "role": "operator",
+          "text": "%"
+        },
+        {
+          "start": 2595,
+          "end": 2596,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 2597,
+          "end": 2599,
+          "role": "operator",
+          "text": "!="
+        },
+        {
+          "start": 2600,
+          "end": 2601,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2602,
+          "end": 2603,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2608,
+          "end": 2611,
+          "role": "keyword",
+          "text": "val"
+        },
+        {
+          "start": 2612,
+          "end": 2617,
+          "role": "variable",
+          "text": "label"
+        },
+        {
+          "start": 2618,
+          "end": 2619,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2620,
+          "end": 2622,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2623,
+          "end": 2624,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2624,
+          "end": 2631,
+          "role": "variable",
+          "text": "squares"
+        },
+        {
+          "start": 2631,
+          "end": 2632,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2632,
+          "end": 2639,
+          "role": "function.method",
+          "text": "isEmpty"
+        },
+        {
+          "start": 2639,
+          "end": 2640,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2640,
+          "end": 2641,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2641,
+          "end": 2642,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2643,
+          "end": 2646,
+          "role": "string",
+          "text": "'n'"
+        },
+        {
+          "start": 2647,
+          "end": 2651,
+          "role": "keyword",
+          "text": "else"
+        },
+        {
+          "start": 2652,
+          "end": 2653,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 2653,
+          "end": 2655,
+          "role": "string.escape",
+          "text": "\\t"
+        },
+        {
+          "start": 2655,
+          "end": 2656,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 2661,
+          "end": 2666,
+          "role": "tag",
+          "text": "outer"
+        },
+        {
+          "start": 2666,
+          "end": 2667,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2668,
+          "end": 2671,
+          "role": "keyword",
+          "text": "for"
+        },
+        {
+          "start": 2672,
+          "end": 2673,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2673,
+          "end": 2674,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2675,
+          "end": 2677,
+          "role": "operator",
+          "text": "in"
+        },
+        {
+          "start": 2678,
+          "end": 2679,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2680,
+          "end": 2685,
+          "role": "function.method",
+          "text": "until"
+        },
+        {
+          "start": 2686,
+          "end": 2687,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 2687,
+          "end": 2688,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2689,
+          "end": 2690,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2691,
+          "end": 2693,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2694,
+          "end": 2695,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2695,
+          "end": 2696,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2697,
+          "end": 2699,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 2700,
+          "end": 2701,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2701,
+          "end": 2702,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2703,
+          "end": 2708,
+          "role": "keyword",
+          "text": "break"
+        },
+        {
+          "start": 2708,
+          "end": 2709,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2709,
+          "end": 2714,
+          "role": "tag",
+          "text": "outer"
+        },
+        {
+          "start": 2715,
+          "end": 2716,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2721,
+          "end": 2724,
+          "role": "variable",
+          "text": "job"
+        },
+        {
+          "start": 2724,
+          "end": 2725,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2725,
+          "end": 2729,
+          "role": "function.method",
+          "text": "join"
+        },
+        {
+          "start": 2729,
+          "end": 2730,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2730,
+          "end": 2731,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2736,
+          "end": 2743,
+          "role": "function.builtin",
+          "text": "println"
+        },
+        {
+          "start": 2743,
+          "end": 2744,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2744,
+          "end": 2745,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2745,
+          "end": 2746,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2746,
+          "end": 2750,
+          "role": "variable",
+          "text": "text"
+        },
+        {
+          "start": 2750,
+          "end": 2751,
+          "role": "string",
+          "text": " "
+        },
+        {
+          "start": 2751,
+          "end": 2752,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2752,
+          "end": 2759,
+          "role": "variable",
+          "text": "squares"
+        },
+        {
+          "start": 2759,
+          "end": 2760,
+          "role": "string",
+          "text": " "
+        },
+        {
+          "start": 2760,
+          "end": 2761,
+          "role": "punctuation",
+          "text": "$"
+        },
+        {
+          "start": 2761,
+          "end": 2766,
+          "role": "variable",
+          "text": "label"
+        },
+        {
+          "start": 2766,
+          "end": 2785,
+          "role": "string",
+          "text": " 1.5e3f 0b1010 12L\""
+        },
+        {
+          "start": 2785,
+          "end": 2786,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2787,
+          "end": 2788,
+          "role": "punctuation",
+          "text": "}"
+        }
+      ]
+    }
+  ]
+}

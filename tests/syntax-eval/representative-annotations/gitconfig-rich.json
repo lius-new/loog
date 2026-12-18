@@ -1,0 +1,1392 @@
+{
+  "schemaVersion": 1,
+  "language": "gitconfig",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "16cf55bebd3c125c9ddfd59b949e95673e71b175c9e44ee7baa23ea47f54ea0a",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 77,
+          "role": "comment",
+          "text": "# Git configuration: sections, subsections, aliases and conditional includes."
+        },
+        {
+          "start": 78,
+          "end": 79,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 79,
+          "end": 83,
+          "role": "module",
+          "text": "user"
+        },
+        {
+          "start": 83,
+          "end": 84,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 86,
+          "end": 90,
+          "role": "property",
+          "text": "name"
+        },
+        {
+          "start": 91,
+          "end": 92,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 93,
+          "end": 105,
+          "role": "string",
+          "text": "Ada Lovelace"
+        },
+        {
+          "start": 107,
+          "end": 112,
+          "role": "property",
+          "text": "email"
+        },
+        {
+          "start": 113,
+          "end": 114,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 115,
+          "end": 130,
+          "role": "string",
+          "text": "ada@example.com"
+        },
+        {
+          "start": 132,
+          "end": 142,
+          "role": "property",
+          "text": "signingkey"
+        },
+        {
+          "start": 143,
+          "end": 144,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 145,
+          "end": 166,
+          "role": "string",
+          "text": "~/.ssh/id_ed25519.pub"
+        },
+        {
+          "start": 168,
+          "end": 169,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 169,
+          "end": 173,
+          "role": "module",
+          "text": "core"
+        },
+        {
+          "start": 173,
+          "end": 174,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 176,
+          "end": 182,
+          "role": "property",
+          "text": "editor"
+        },
+        {
+          "start": 183,
+          "end": 184,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 185,
+          "end": 196,
+          "role": "string",
+          "text": "code --wait"
+        },
+        {
+          "start": 198,
+          "end": 206,
+          "role": "property",
+          "text": "autocrlf"
+        },
+        {
+          "start": 207,
+          "end": 208,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 209,
+          "end": 214,
+          "role": "string",
+          "text": "input"
+        },
+        {
+          "start": 216,
+          "end": 226,
+          "role": "property",
+          "text": "whitespace"
+        },
+        {
+          "start": 227,
+          "end": 228,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 229,
+          "end": 260,
+          "role": "string",
+          "text": "trailing-space,space-before-tab"
+        },
+        {
+          "start": 262,
+          "end": 267,
+          "role": "property",
+          "text": "pager"
+        },
+        {
+          "start": 268,
+          "end": 269,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 270,
+          "end": 275,
+          "role": "string",
+          "text": "delta"
+        },
+        {
+          "start": 277,
+          "end": 289,
+          "role": "property",
+          "text": "excludesfile"
+        },
+        {
+          "start": 290,
+          "end": 291,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 292,
+          "end": 311,
+          "role": "string",
+          "text": "~/.gitignore_global"
+        },
+        {
+          "start": 313,
+          "end": 322,
+          "role": "property",
+          "text": "fsmonitor"
+        },
+        {
+          "start": 323,
+          "end": 324,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 325,
+          "end": 329,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 331,
+          "end": 345,
+          "role": "property",
+          "text": "untrackedCache"
+        },
+        {
+          "start": 346,
+          "end": 347,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 348,
+          "end": 352,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 354,
+          "end": 355,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 355,
+          "end": 359,
+          "role": "module",
+          "text": "init"
+        },
+        {
+          "start": 359,
+          "end": 360,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 362,
+          "end": 375,
+          "role": "property",
+          "text": "defaultBranch"
+        },
+        {
+          "start": 376,
+          "end": 377,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 378,
+          "end": 382,
+          "role": "string",
+          "text": "main"
+        },
+        {
+          "start": 384,
+          "end": 385,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 385,
+          "end": 391,
+          "role": "module",
+          "text": "commit"
+        },
+        {
+          "start": 391,
+          "end": 392,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 394,
+          "end": 401,
+          "role": "property",
+          "text": "gpgsign"
+        },
+        {
+          "start": 402,
+          "end": 403,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 404,
+          "end": 408,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 410,
+          "end": 418,
+          "role": "property",
+          "text": "template"
+        },
+        {
+          "start": 419,
+          "end": 420,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 421,
+          "end": 434,
+          "role": "string",
+          "text": "~/.gitmessage"
+        },
+        {
+          "start": 436,
+          "end": 437,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 437,
+          "end": 440,
+          "role": "module",
+          "text": "gpg"
+        },
+        {
+          "start": 440,
+          "end": 441,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 443,
+          "end": 449,
+          "role": "property",
+          "text": "format"
+        },
+        {
+          "start": 450,
+          "end": 451,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 452,
+          "end": 455,
+          "role": "string",
+          "text": "ssh"
+        },
+        {
+          "start": 457,
+          "end": 458,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 458,
+          "end": 462,
+          "role": "module",
+          "text": "push"
+        },
+        {
+          "start": 462,
+          "end": 463,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 465,
+          "end": 472,
+          "role": "property",
+          "text": "default"
+        },
+        {
+          "start": 473,
+          "end": 474,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 475,
+          "end": 482,
+          "role": "string",
+          "text": "current"
+        },
+        {
+          "start": 484,
+          "end": 499,
+          "role": "property",
+          "text": "autoSetupRemote"
+        },
+        {
+          "start": 500,
+          "end": 501,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 502,
+          "end": 506,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 508,
+          "end": 509,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 509,
+          "end": 513,
+          "role": "module",
+          "text": "pull"
+        },
+        {
+          "start": 513,
+          "end": 514,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 516,
+          "end": 522,
+          "role": "property",
+          "text": "rebase"
+        },
+        {
+          "start": 523,
+          "end": 524,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 525,
+          "end": 529,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 531,
+          "end": 532,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 532,
+          "end": 537,
+          "role": "module",
+          "text": "merge"
+        },
+        {
+          "start": 537,
+          "end": 538,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 540,
+          "end": 553,
+          "role": "property",
+          "text": "conflictstyle"
+        },
+        {
+          "start": 554,
+          "end": 555,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 556,
+          "end": 562,
+          "role": "string",
+          "text": "zdiff3"
+        },
+        {
+          "start": 564,
+          "end": 568,
+          "role": "property",
+          "text": "tool"
+        },
+        {
+          "start": 569,
+          "end": 570,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 571,
+          "end": 579,
+          "role": "string",
+          "text": "\"vscode\""
+        },
+        {
+          "start": 581,
+          "end": 582,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 582,
+          "end": 591,
+          "role": "module",
+          "text": "mergetool"
+        },
+        {
+          "start": 592,
+          "end": 600,
+          "role": "string",
+          "text": "\"vscode\""
+        },
+        {
+          "start": 600,
+          "end": 601,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 603,
+          "end": 606,
+          "role": "property",
+          "text": "cmd"
+        },
+        {
+          "start": 607,
+          "end": 608,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 609,
+          "end": 629,
+          "role": "string",
+          "text": "code --wait --merge "
+        },
+        {
+          "start": 629,
+          "end": 636,
+          "role": "variable",
+          "text": "$REMOTE"
+        },
+        {
+          "start": 637,
+          "end": 643,
+          "role": "variable",
+          "text": "$LOCAL"
+        },
+        {
+          "start": 644,
+          "end": 649,
+          "role": "variable",
+          "text": "$BASE"
+        },
+        {
+          "start": 650,
+          "end": 657,
+          "role": "variable",
+          "text": "$MERGED"
+        },
+        {
+          "start": 659,
+          "end": 660,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 660,
+          "end": 664,
+          "role": "module",
+          "text": "diff"
+        },
+        {
+          "start": 664,
+          "end": 665,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 667,
+          "end": 676,
+          "role": "property",
+          "text": "algorithm"
+        },
+        {
+          "start": 677,
+          "end": 678,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 679,
+          "end": 688,
+          "role": "string",
+          "text": "histogram"
+        },
+        {
+          "start": 690,
+          "end": 700,
+          "role": "property",
+          "text": "colorMoved"
+        },
+        {
+          "start": 701,
+          "end": 702,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 703,
+          "end": 710,
+          "role": "string",
+          "text": "default"
+        },
+        {
+          "start": 712,
+          "end": 713,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 713,
+          "end": 718,
+          "role": "module",
+          "text": "color"
+        },
+        {
+          "start": 719,
+          "end": 727,
+          "role": "string",
+          "text": "\"status\""
+        },
+        {
+          "start": 727,
+          "end": 728,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 730,
+          "end": 735,
+          "role": "property",
+          "text": "added"
+        },
+        {
+          "start": 736,
+          "end": 737,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 738,
+          "end": 748,
+          "role": "string",
+          "text": "green bold"
+        },
+        {
+          "start": 750,
+          "end": 757,
+          "role": "property",
+          "text": "changed"
+        },
+        {
+          "start": 758,
+          "end": 759,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 760,
+          "end": 766,
+          "role": "string",
+          "text": "yellow"
+        },
+        {
+          "start": 768,
+          "end": 777,
+          "role": "property",
+          "text": "untracked"
+        },
+        {
+          "start": 778,
+          "end": 779,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 780,
+          "end": 783,
+          "role": "string",
+          "text": "red"
+        },
+        {
+          "start": 785,
+          "end": 786,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 786,
+          "end": 791,
+          "role": "module",
+          "text": "alias"
+        },
+        {
+          "start": 791,
+          "end": 792,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 794,
+          "end": 796,
+          "role": "property",
+          "text": "st"
+        },
+        {
+          "start": 797,
+          "end": 798,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 799,
+          "end": 809,
+          "role": "string",
+          "text": "status -sb"
+        },
+        {
+          "start": 811,
+          "end": 813,
+          "role": "property",
+          "text": "co"
+        },
+        {
+          "start": 814,
+          "end": 815,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 816,
+          "end": 824,
+          "role": "string",
+          "text": "checkout"
+        },
+        {
+          "start": 826,
+          "end": 828,
+          "role": "property",
+          "text": "lg"
+        },
+        {
+          "start": 829,
+          "end": 830,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 831,
+          "end": 860,
+          "role": "string",
+          "text": "log --graph --pretty=format:'"
+        },
+        {
+          "start": 860,
+          "end": 870,
+          "role": "string.escape",
+          "text": "%C(yellow)"
+        },
+        {
+          "start": 870,
+          "end": 872,
+          "role": "variable.builtin",
+          "text": "%h"
+        },
+        {
+          "start": 872,
+          "end": 879,
+          "role": "string.escape",
+          "text": "%Creset"
+        },
+        {
+          "start": 879,
+          "end": 881,
+          "role": "string",
+          "text": " -"
+        },
+        {
+          "start": 881,
+          "end": 888,
+          "role": "string.escape",
+          "text": "%C(red)"
+        },
+        {
+          "start": 888,
+          "end": 890,
+          "role": "variable.builtin",
+          "text": "%d"
+        },
+        {
+          "start": 890,
+          "end": 897,
+          "role": "string.escape",
+          "text": "%Creset"
+        },
+        {
+          "start": 898,
+          "end": 900,
+          "role": "variable.builtin",
+          "text": "%s"
+        },
+        {
+          "start": 901,
+          "end": 910,
+          "role": "string.escape",
+          "text": "%C(green)"
+        },
+        {
+          "start": 910,
+          "end": 911,
+          "role": "string",
+          "text": "("
+        },
+        {
+          "start": 911,
+          "end": 914,
+          "role": "variable.builtin",
+          "text": "%cr"
+        },
+        {
+          "start": 914,
+          "end": 916,
+          "role": "string",
+          "text": ") "
+        },
+        {
+          "start": 916,
+          "end": 929,
+          "role": "string.escape",
+          "text": "%C(bold blue)"
+        },
+        {
+          "start": 929,
+          "end": 930,
+          "role": "string",
+          "text": "<"
+        },
+        {
+          "start": 930,
+          "end": 933,
+          "role": "variable.builtin",
+          "text": "%an"
+        },
+        {
+          "start": 933,
+          "end": 934,
+          "role": "string",
+          "text": ">"
+        },
+        {
+          "start": 934,
+          "end": 941,
+          "role": "string.escape",
+          "text": "%Creset"
+        },
+        {
+          "start": 941,
+          "end": 958,
+          "role": "string",
+          "text": "' --abbrev-commit"
+        },
+        {
+          "start": 960,
+          "end": 965,
+          "role": "property",
+          "text": "amend"
+        },
+        {
+          "start": 966,
+          "end": 967,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 968,
+          "end": 992,
+          "role": "string",
+          "text": "commit --amend --no-edit"
+        },
+        {
+          "start": 994,
+          "end": 998,
+          "role": "property",
+          "text": "undo"
+        },
+        {
+          "start": 999,
+          "end": 1000,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1001,
+          "end": 1020,
+          "role": "string",
+          "text": "reset --soft HEAD~1"
+        },
+        {
+          "start": 1022,
+          "end": 1024,
+          "role": "property",
+          "text": "sh"
+        },
+        {
+          "start": 1025,
+          "end": 1026,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1027,
+          "end": 1028,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1028,
+          "end": 1029,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1029,
+          "end": 1044,
+          "role": "string",
+          "text": "f() { git show "
+        },
+        {
+          "start": 1044,
+          "end": 1046,
+          "role": "string.escape",
+          "text": "\\\""
+        },
+        {
+          "start": 1046,
+          "end": 1048,
+          "role": "variable.parameter",
+          "text": "$1"
+        },
+        {
+          "start": 1048,
+          "end": 1050,
+          "role": "string.escape",
+          "text": "\\\""
+        },
+        {
+          "start": 1050,
+          "end": 1064,
+          "role": "string",
+          "text": " --stat; }; f\""
+        },
+        {
+          "start": 1066,
+          "end": 1071,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 1072,
+          "end": 1073,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1074,
+          "end": 1075,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1075,
+          "end": 1091,
+          "role": "string",
+          "text": "git shortlog -sn"
+        },
+        {
+          "start": 1093,
+          "end": 1094,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1094,
+          "end": 1100,
+          "role": "module",
+          "text": "remote"
+        },
+        {
+          "start": 1101,
+          "end": 1109,
+          "role": "string",
+          "text": "\"origin\""
+        },
+        {
+          "start": 1109,
+          "end": 1110,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1112,
+          "end": 1115,
+          "role": "property",
+          "text": "url"
+        },
+        {
+          "start": 1116,
+          "end": 1117,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1118,
+          "end": 1150,
+          "role": "string",
+          "text": "git@github.com:lius-new/loog.git"
+        },
+        {
+          "start": 1152,
+          "end": 1157,
+          "role": "property",
+          "text": "fetch"
+        },
+        {
+          "start": 1158,
+          "end": 1159,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1160,
+          "end": 1161,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1161,
+          "end": 1173,
+          "role": "string",
+          "text": "refs/heads/*"
+        },
+        {
+          "start": 1173,
+          "end": 1174,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1174,
+          "end": 1195,
+          "role": "string",
+          "text": "refs/remotes/origin/*"
+        },
+        {
+          "start": 1197,
+          "end": 1204,
+          "role": "property",
+          "text": "pushurl"
+        },
+        {
+          "start": 1205,
+          "end": 1206,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1207,
+          "end": 1243,
+          "role": "string",
+          "text": "https://github.com/lius-new/loog.git"
+        },
+        {
+          "start": 1245,
+          "end": 1246,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1246,
+          "end": 1252,
+          "role": "module",
+          "text": "branch"
+        },
+        {
+          "start": 1253,
+          "end": 1259,
+          "role": "string",
+          "text": "\"main\""
+        },
+        {
+          "start": 1259,
+          "end": 1260,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1262,
+          "end": 1268,
+          "role": "property",
+          "text": "remote"
+        },
+        {
+          "start": 1269,
+          "end": 1270,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1271,
+          "end": 1277,
+          "role": "string",
+          "text": "origin"
+        },
+        {
+          "start": 1279,
+          "end": 1284,
+          "role": "property",
+          "text": "merge"
+        },
+        {
+          "start": 1285,
+          "end": 1286,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1287,
+          "end": 1302,
+          "role": "string",
+          "text": "refs/heads/main"
+        },
+        {
+          "start": 1304,
+          "end": 1305,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1305,
+          "end": 1314,
+          "role": "module",
+          "text": "submodule"
+        },
+        {
+          "start": 1315,
+          "end": 1328,
+          "role": "string",
+          "text": "\"vendor/lgui\""
+        },
+        {
+          "start": 1328,
+          "end": 1329,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1331,
+          "end": 1335,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 1336,
+          "end": 1337,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1338,
+          "end": 1349,
+          "role": "string",
+          "text": "vendor/lgui"
+        },
+        {
+          "start": 1351,
+          "end": 1354,
+          "role": "property",
+          "text": "url"
+        },
+        {
+          "start": 1355,
+          "end": 1356,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1357,
+          "end": 1393,
+          "role": "string",
+          "text": "https://github.com/lius-new/lgui.git"
+        },
+        {
+          "start": 1395,
+          "end": 1401,
+          "role": "property",
+          "text": "branch"
+        },
+        {
+          "start": 1402,
+          "end": 1403,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1404,
+          "end": 1408,
+          "role": "string",
+          "text": "main"
+        },
+        {
+          "start": 1410,
+          "end": 1411,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1411,
+          "end": 1420,
+          "role": "module",
+          "text": "includeIf"
+        },
+        {
+          "start": 1421,
+          "end": 1437,
+          "role": "string",
+          "text": "\"gitdir:~/work/\""
+        },
+        {
+          "start": 1437,
+          "end": 1438,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1440,
+          "end": 1444,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 1445,
+          "end": 1446,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1447,
+          "end": 1464,
+          "role": "string",
+          "text": "~/.gitconfig-work"
+        },
+        {
+          "start": 1466,
+          "end": 1467,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1467,
+          "end": 1470,
+          "role": "module",
+          "text": "url"
+        },
+        {
+          "start": 1471,
+          "end": 1494,
+          "role": "string",
+          "text": "\"ssh://git@github.com/\""
+        },
+        {
+          "start": 1494,
+          "end": 1495,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1497,
+          "end": 1506,
+          "role": "property",
+          "text": "insteadOf"
+        },
+        {
+          "start": 1507,
+          "end": 1508,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1509,
+          "end": 1528,
+          "role": "string",
+          "text": "https://github.com/"
+        },
+        {
+          "start": 1530,
+          "end": 1531,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1531,
+          "end": 1535,
+          "role": "module",
+          "text": "http"
+        },
+        {
+          "start": 1535,
+          "end": 1536,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1538,
+          "end": 1547,
+          "role": "property",
+          "text": "sslVerify"
+        },
+        {
+          "start": 1548,
+          "end": 1549,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1550,
+          "end": 1555,
+          "role": "constant.builtin",
+          "text": "false"
+        },
+        {
+          "start": 1556,
+          "end": 1567,
+          "role": "comment",
+          "text": "; temporary"
+        },
+        {
+          "start": 1569,
+          "end": 1574,
+          "role": "property",
+          "text": "proxy"
+        },
+        {
+          "start": 1575,
+          "end": 1576,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1577,
+          "end": 1606,
+          "role": "string",
+          "text": "http://proxy.example.com:8080"
+        },
+        {
+          "start": 1608,
+          "end": 1618,
+          "role": "property",
+          "text": "postBuffer"
+        },
+        {
+          "start": 1619,
+          "end": 1620,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1621,
+          "end": 1630,
+          "role": "number",
+          "text": "524288000"
+        }
+      ]
+    }
+  ]
+}

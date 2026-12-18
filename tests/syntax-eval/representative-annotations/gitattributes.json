@@ -1,0 +1,2076 @@
+{
+  "schemaVersion": 1,
+  "language": "gitattributes",
+  "cases": [
+    {
+      "id": "vendor-attributes",
+      "sourceSha256": "fdf8be6cdae32a5042321b857e2b84f69e5996ee0e6caf01b0ba6ead8c34bcf5",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 40,
+          "role": "comment",
+          "text": "# Vendor and snapshot-specific policies."
+        },
+        {
+          "start": 41,
+          "end": 42,
+          "role": "string",
+          "text": "*"
+        },
+        {
+          "start": 42,
+          "end": 43,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 43,
+          "end": 47,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 47,
+          "end": 48,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 48,
+          "end": 52,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 53,
+          "end": 59,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 59,
+          "end": 67,
+          "role": "attribute",
+          "text": "vendored"
+        },
+        {
+          "start": 67,
+          "end": 68,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 68,
+          "end": 85,
+          "role": "attribute",
+          "text": "linguist-vendored"
+        },
+        {
+          "start": 85,
+          "end": 86,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 86,
+          "end": 90,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 91,
+          "end": 97,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 97,
+          "end": 105,
+          "role": "attribute",
+          "text": "snapshot"
+        },
+        {
+          "start": 105,
+          "end": 106,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 106,
+          "end": 107,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 107,
+          "end": 111,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 112,
+          "end": 113,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 113,
+          "end": 117,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 118,
+          "end": 119,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 119,
+          "end": 124,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 125,
+          "end": 131,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 131,
+          "end": 139,
+          "role": "attribute",
+          "text": "minified"
+        },
+        {
+          "start": 139,
+          "end": 140,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 140,
+          "end": 144,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 145,
+          "end": 146,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 146,
+          "end": 150,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 151,
+          "end": 169,
+          "role": "attribute",
+          "text": "linguist-generated"
+        },
+        {
+          "start": 169,
+          "end": 170,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 170,
+          "end": 174,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 176,
+          "end": 185,
+          "role": "string",
+          "text": "vendor/**"
+        },
+        {
+          "start": 185,
+          "end": 186,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 186,
+          "end": 194,
+          "role": "attribute",
+          "text": "vendored"
+        },
+        {
+          "start": 195,
+          "end": 213,
+          "role": "string",
+          "text": "vendor/**/*.min.js"
+        },
+        {
+          "start": 213,
+          "end": 214,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 214,
+          "end": 222,
+          "role": "attribute",
+          "text": "minified"
+        },
+        {
+          "start": 223,
+          "end": 242,
+          "role": "string",
+          "text": "vendor/**/*.min.css"
+        },
+        {
+          "start": 242,
+          "end": 243,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 243,
+          "end": 251,
+          "role": "attribute",
+          "text": "minified"
+        },
+        {
+          "start": 252,
+          "end": 264,
+          "role": "string",
+          "text": "generated/**"
+        },
+        {
+          "start": 264,
+          "end": 265,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 265,
+          "end": 283,
+          "role": "attribute",
+          "text": "linguist-generated"
+        },
+        {
+          "start": 283,
+          "end": 284,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 284,
+          "end": 288,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 289,
+          "end": 290,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 290,
+          "end": 294,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 295,
+          "end": 314,
+          "role": "string",
+          "text": "generated/assets/**"
+        },
+        {
+          "start": 315,
+          "end": 323,
+          "role": "attribute",
+          "text": "snapshot"
+        },
+        {
+          "start": 324,
+          "end": 339,
+          "role": "string",
+          "text": "tests/images/**"
+        },
+        {
+          "start": 340,
+          "end": 348,
+          "role": "attribute",
+          "text": "snapshot"
+        },
+        {
+          "start": 349,
+          "end": 380,
+          "role": "string",
+          "text": "tests/images/reference/**/*.svg"
+        },
+        {
+          "start": 381,
+          "end": 385,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 386,
+          "end": 390,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 390,
+          "end": 391,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 391,
+          "end": 394,
+          "role": "string",
+          "text": "xml"
+        },
+        {
+          "start": 395,
+          "end": 396,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 396,
+          "end": 401,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 403,
+          "end": 410,
+          "role": "string",
+          "text": "*.proto"
+        },
+        {
+          "start": 411,
+          "end": 415,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 416,
+          "end": 419,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 419,
+          "end": 420,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 420,
+          "end": 422,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 423,
+          "end": 432,
+          "role": "string",
+          "text": "*.graphql"
+        },
+        {
+          "start": 433,
+          "end": 437,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 438,
+          "end": 441,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 441,
+          "end": 442,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 442,
+          "end": 444,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 445,
+          "end": 450,
+          "role": "string",
+          "text": "*.gql"
+        },
+        {
+          "start": 451,
+          "end": 455,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 456,
+          "end": 459,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 459,
+          "end": 460,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 460,
+          "end": 462,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 463,
+          "end": 470,
+          "role": "string",
+          "text": "*.jsonc"
+        },
+        {
+          "start": 471,
+          "end": 475,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 476,
+          "end": 479,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 479,
+          "end": 480,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 480,
+          "end": 482,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 483,
+          "end": 490,
+          "role": "string",
+          "text": "*.patch"
+        },
+        {
+          "start": 491,
+          "end": 495,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 496,
+          "end": 499,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 499,
+          "end": 500,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 500,
+          "end": 502,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 503,
+          "end": 509,
+          "role": "string",
+          "text": "*.diff"
+        },
+        {
+          "start": 510,
+          "end": 514,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 515,
+          "end": 518,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 518,
+          "end": 519,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 519,
+          "end": 521,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 523,
+          "end": 531,
+          "role": "string",
+          "text": "*.sqlite"
+        },
+        {
+          "start": 532,
+          "end": 538,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 539,
+          "end": 548,
+          "role": "string",
+          "text": "*.sqlite3"
+        },
+        {
+          "start": 549,
+          "end": 550,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 550,
+          "end": 554,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 555,
+          "end": 556,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 556,
+          "end": 560,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 561,
+          "end": 570,
+          "role": "string",
+          "text": "*.parquet"
+        },
+        {
+          "start": 571,
+          "end": 577,
+          "role": "attribute",
+          "text": "filter"
+        },
+        {
+          "start": 577,
+          "end": 578,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 578,
+          "end": 581,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 582,
+          "end": 586,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 586,
+          "end": 587,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 587,
+          "end": 590,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 591,
+          "end": 596,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 596,
+          "end": 597,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 597,
+          "end": 600,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 601,
+          "end": 602,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 602,
+          "end": 606,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 607,
+          "end": 615,
+          "role": "string",
+          "text": "*.tar.gz"
+        },
+        {
+          "start": 616,
+          "end": 622,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 623,
+          "end": 628,
+          "role": "string",
+          "text": "*.ico"
+        },
+        {
+          "start": 629,
+          "end": 635,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 637,
+          "end": 670,
+          "role": "string",
+          "text": "\"design exports/landing page.svg\""
+        },
+        {
+          "start": 671,
+          "end": 675,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 676,
+          "end": 679,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 679,
+          "end": 680,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 680,
+          "end": 682,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 683,
+          "end": 684,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 684,
+          "end": 688,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 689,
+          "end": 715,
+          "role": "string",
+          "text": "\"design exports/cover.png\""
+        },
+        {
+          "start": 716,
+          "end": 722,
+          "role": "attribute",
+          "text": "filter"
+        },
+        {
+          "start": 722,
+          "end": 723,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 723,
+          "end": 726,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 727,
+          "end": 731,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 731,
+          "end": 732,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 732,
+          "end": 735,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 736,
+          "end": 737,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 737,
+          "end": 741,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 742,
+          "end": 764,
+          "role": "string",
+          "text": "vendor/example/LICENSE"
+        },
+        {
+          "start": 765,
+          "end": 766,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 766,
+          "end": 783,
+          "role": "attribute",
+          "text": "linguist-vendored"
+        },
+        {
+          "start": 784,
+          "end": 788,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 789,
+          "end": 800,
+          "role": "string",
+          "text": ".gitmodules"
+        },
+        {
+          "start": 801,
+          "end": 805,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 806,
+          "end": 809,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 809,
+          "end": 810,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 810,
+          "end": 812,
+          "role": "constant.builtin",
+          "text": "lf"
+        }
+      ]
+    },
+    {
+      "id": "workspace-attributes",
+      "sourceSha256": "ef561ff943c8286d4cc63b13f40d9214fd465416b39c37ff6f74741c504bb46a",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 58,
+          "role": "comment",
+          "text": "# Common text normalization and platform-specific scripts."
+        },
+        {
+          "start": 59,
+          "end": 60,
+          "role": "string",
+          "text": "*"
+        },
+        {
+          "start": 60,
+          "end": 61,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 61,
+          "end": 65,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 65,
+          "end": 66,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 66,
+          "end": 70,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 71,
+          "end": 74,
+          "role": "string",
+          "text": "*.c"
+        },
+        {
+          "start": 74,
+          "end": 75,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 75,
+          "end": 79,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 80,
+          "end": 84,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 84,
+          "end": 85,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 85,
+          "end": 88,
+          "role": "string",
+          "text": "cpp"
+        },
+        {
+          "start": 89,
+          "end": 92,
+          "role": "string",
+          "text": "*.h"
+        },
+        {
+          "start": 92,
+          "end": 93,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 93,
+          "end": 97,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 98,
+          "end": 102,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 102,
+          "end": 103,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 103,
+          "end": 106,
+          "role": "string",
+          "text": "cpp"
+        },
+        {
+          "start": 107,
+          "end": 112,
+          "role": "string",
+          "text": "*.cpp"
+        },
+        {
+          "start": 112,
+          "end": 113,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 113,
+          "end": 117,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 118,
+          "end": 122,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 122,
+          "end": 123,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 123,
+          "end": 126,
+          "role": "string",
+          "text": "cpp"
+        },
+        {
+          "start": 127,
+          "end": 131,
+          "role": "string",
+          "text": "*.cs"
+        },
+        {
+          "start": 131,
+          "end": 132,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 132,
+          "end": 136,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 137,
+          "end": 141,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 141,
+          "end": 142,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 142,
+          "end": 148,
+          "role": "string",
+          "text": "csharp"
+        },
+        {
+          "start": 149,
+          "end": 153,
+          "role": "string",
+          "text": "*.py"
+        },
+        {
+          "start": 153,
+          "end": 154,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 154,
+          "end": 158,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 159,
+          "end": 163,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 163,
+          "end": 164,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 164,
+          "end": 170,
+          "role": "string",
+          "text": "python"
+        },
+        {
+          "start": 171,
+          "end": 175,
+          "role": "string",
+          "text": "*.rs"
+        },
+        {
+          "start": 175,
+          "end": 176,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 176,
+          "end": 180,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 181,
+          "end": 185,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 185,
+          "end": 186,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 186,
+          "end": 190,
+          "role": "string",
+          "text": "rust"
+        },
+        {
+          "start": 191,
+          "end": 195,
+          "role": "string",
+          "text": "*.go"
+        },
+        {
+          "start": 195,
+          "end": 196,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 196,
+          "end": 200,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 201,
+          "end": 205,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 205,
+          "end": 206,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 206,
+          "end": 212,
+          "role": "string",
+          "text": "golang"
+        },
+        {
+          "start": 213,
+          "end": 217,
+          "role": "string",
+          "text": "*.md"
+        },
+        {
+          "start": 218,
+          "end": 222,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 223,
+          "end": 227,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 227,
+          "end": 228,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 228,
+          "end": 236,
+          "role": "string",
+          "text": "markdown"
+        },
+        {
+          "start": 237,
+          "end": 242,
+          "role": "string",
+          "text": "*.sql"
+        },
+        {
+          "start": 243,
+          "end": 247,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 248,
+          "end": 252,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 252,
+          "end": 253,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 253,
+          "end": 256,
+          "role": "string",
+          "text": "sql"
+        },
+        {
+          "start": 257,
+          "end": 261,
+          "role": "string",
+          "text": "*.sh"
+        },
+        {
+          "start": 262,
+          "end": 266,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 267,
+          "end": 270,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 270,
+          "end": 271,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 271,
+          "end": 273,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 274,
+          "end": 279,
+          "role": "string",
+          "text": "*.ps1"
+        },
+        {
+          "start": 280,
+          "end": 284,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 285,
+          "end": 288,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 288,
+          "end": 289,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 289,
+          "end": 293,
+          "role": "constant.builtin",
+          "text": "crlf"
+        },
+        {
+          "start": 294,
+          "end": 299,
+          "role": "string",
+          "text": "*.bat"
+        },
+        {
+          "start": 300,
+          "end": 304,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 305,
+          "end": 308,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 308,
+          "end": 309,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 309,
+          "end": 313,
+          "role": "constant.builtin",
+          "text": "crlf"
+        },
+        {
+          "start": 314,
+          "end": 319,
+          "role": "string",
+          "text": "*.cmd"
+        },
+        {
+          "start": 320,
+          "end": 324,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 325,
+          "end": 328,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 328,
+          "end": 329,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 329,
+          "end": 333,
+          "role": "constant.builtin",
+          "text": "crlf"
+        },
+        {
+          "start": 334,
+          "end": 339,
+          "role": "string",
+          "text": "*.yml"
+        },
+        {
+          "start": 340,
+          "end": 344,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 345,
+          "end": 348,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 348,
+          "end": 349,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 349,
+          "end": 351,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 352,
+          "end": 358,
+          "role": "string",
+          "text": "*.json"
+        },
+        {
+          "start": 359,
+          "end": 363,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 364,
+          "end": 367,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 367,
+          "end": 368,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 368,
+          "end": 370,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 371,
+          "end": 376,
+          "role": "string",
+          "text": "*.svg"
+        },
+        {
+          "start": 377,
+          "end": 381,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 382,
+          "end": 385,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 385,
+          "end": 386,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 386,
+          "end": 388,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 390,
+          "end": 446,
+          "role": "comment",
+          "text": "# Attribute macros can combine several project policies."
+        },
+        {
+          "start": 447,
+          "end": 453,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 453,
+          "end": 462,
+          "role": "attribute",
+          "text": "generated"
+        },
+        {
+          "start": 463,
+          "end": 464,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 464,
+          "end": 468,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 469,
+          "end": 487,
+          "role": "attribute",
+          "text": "linguist-generated"
+        },
+        {
+          "start": 487,
+          "end": 488,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 488,
+          "end": 492,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 493,
+          "end": 499,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 499,
+          "end": 506,
+          "role": "attribute",
+          "text": "fixture"
+        },
+        {
+          "start": 507,
+          "end": 513,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 514,
+          "end": 515,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 515,
+          "end": 520,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 521,
+          "end": 527,
+          "role": "keyword",
+          "text": "[attr]"
+        },
+        {
+          "start": 527,
+          "end": 533,
+          "role": "attribute",
+          "text": "script"
+        },
+        {
+          "start": 534,
+          "end": 538,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 539,
+          "end": 542,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 542,
+          "end": 543,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 543,
+          "end": 545,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 547,
+          "end": 558,
+          "role": "string",
+          "text": "/scripts/**"
+        },
+        {
+          "start": 559,
+          "end": 565,
+          "role": "attribute",
+          "text": "script"
+        },
+        {
+          "start": 566,
+          "end": 592,
+          "role": "string",
+          "text": "/docs/reports/generated/**"
+        },
+        {
+          "start": 593,
+          "end": 602,
+          "role": "attribute",
+          "text": "generated"
+        },
+        {
+          "start": 603,
+          "end": 634,
+          "role": "string",
+          "text": "/src/client/schema.generated.ts"
+        },
+        {
+          "start": 635,
+          "end": 644,
+          "role": "attribute",
+          "text": "generated"
+        },
+        {
+          "start": 645,
+          "end": 670,
+          "role": "string",
+          "text": "/tests/snapshots/**/*.png"
+        },
+        {
+          "start": 671,
+          "end": 678,
+          "role": "attribute",
+          "text": "fixture"
+        },
+        {
+          "start": 679,
+          "end": 707,
+          "role": "string",
+          "text": "/tests/fixtures/binary/*.bin"
+        },
+        {
+          "start": 708,
+          "end": 715,
+          "role": "attribute",
+          "text": "fixture"
+        },
+        {
+          "start": 717,
+          "end": 751,
+          "role": "comment",
+          "text": "# Binary and large-file resources."
+        },
+        {
+          "start": 752,
+          "end": 757,
+          "role": "string",
+          "text": "*.png"
+        },
+        {
+          "start": 758,
+          "end": 764,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 765,
+          "end": 770,
+          "role": "string",
+          "text": "*.jpg"
+        },
+        {
+          "start": 771,
+          "end": 777,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 778,
+          "end": 784,
+          "role": "string",
+          "text": "*.jpeg"
+        },
+        {
+          "start": 785,
+          "end": 791,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 792,
+          "end": 798,
+          "role": "string",
+          "text": "*.webp"
+        },
+        {
+          "start": 799,
+          "end": 805,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 806,
+          "end": 813,
+          "role": "string",
+          "text": "*.woff2"
+        },
+        {
+          "start": 814,
+          "end": 820,
+          "role": "attribute",
+          "text": "binary"
+        },
+        {
+          "start": 821,
+          "end": 827,
+          "role": "string",
+          "text": "*.wasm"
+        },
+        {
+          "start": 828,
+          "end": 829,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 829,
+          "end": 833,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 834,
+          "end": 835,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 835,
+          "end": 839,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 840,
+          "end": 845,
+          "role": "string",
+          "text": "*.pdf"
+        },
+        {
+          "start": 846,
+          "end": 852,
+          "role": "attribute",
+          "text": "filter"
+        },
+        {
+          "start": 852,
+          "end": 853,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 853,
+          "end": 856,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 857,
+          "end": 861,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 861,
+          "end": 862,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 862,
+          "end": 865,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 866,
+          "end": 871,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 871,
+          "end": 872,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 872,
+          "end": 875,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 876,
+          "end": 877,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 877,
+          "end": 881,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 882,
+          "end": 887,
+          "role": "string",
+          "text": "*.mp4"
+        },
+        {
+          "start": 888,
+          "end": 894,
+          "role": "attribute",
+          "text": "filter"
+        },
+        {
+          "start": 894,
+          "end": 895,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 895,
+          "end": 898,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 899,
+          "end": 903,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 903,
+          "end": 904,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 904,
+          "end": 907,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 908,
+          "end": 913,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 913,
+          "end": 914,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 914,
+          "end": 917,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 918,
+          "end": 919,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 919,
+          "end": 923,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 924,
+          "end": 929,
+          "role": "string",
+          "text": "*.zip"
+        },
+        {
+          "start": 930,
+          "end": 936,
+          "role": "attribute",
+          "text": "filter"
+        },
+        {
+          "start": 936,
+          "end": 937,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 937,
+          "end": 940,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 941,
+          "end": 945,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 945,
+          "end": 946,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 946,
+          "end": 949,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 950,
+          "end": 955,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 955,
+          "end": 956,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 956,
+          "end": 959,
+          "role": "string",
+          "text": "lfs"
+        },
+        {
+          "start": 960,
+          "end": 961,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 961,
+          "end": 965,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 967,
+          "end": 1002,
+          "role": "comment",
+          "text": "# Specific paths and quoted spaces."
+        },
+        {
+          "start": 1003,
+          "end": 1027,
+          "role": "string",
+          "text": "\"docs/Release Notes.txt\""
+        },
+        {
+          "start": 1028,
+          "end": 1032,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 1033,
+          "end": 1036,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 1036,
+          "end": 1037,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1037,
+          "end": 1039,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 1040,
+          "end": 1070,
+          "role": "string",
+          "text": "\"test data/sample output.json\""
+        },
+        {
+          "start": 1071,
+          "end": 1075,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 1076,
+          "end": 1079,
+          "role": "attribute",
+          "text": "eol"
+        },
+        {
+          "start": 1079,
+          "end": 1080,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1080,
+          "end": 1082,
+          "role": "constant.builtin",
+          "text": "lf"
+        },
+        {
+          "start": 1083,
+          "end": 1098,
+          "role": "string",
+          "text": "samples/literal"
+        },
+        {
+          "start": 1098,
+          "end": 1100,
+          "role": "string.escape",
+          "text": "\\#"
+        },
+        {
+          "start": 1100,
+          "end": 1108,
+          "role": "string",
+          "text": "hash.txt"
+        },
+        {
+          "start": 1109,
+          "end": 1113,
+          "role": "attribute",
+          "text": "text"
+        },
+        {
+          "start": 1114,
+          "end": 1125,
+          "role": "string",
+          "text": "examples/**"
+        },
+        {
+          "start": 1126,
+          "end": 1143,
+          "role": "attribute",
+          "text": "linguist-vendored"
+        },
+        {
+          "start": 1143,
+          "end": 1144,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1144,
+          "end": 1149,
+          "role": "constant.builtin",
+          "text": "false"
+        },
+        {
+          "start": 1150,
+          "end": 1156,
+          "role": "string",
+          "text": ".ci/**"
+        },
+        {
+          "start": 1157,
+          "end": 1170,
+          "role": "attribute",
+          "text": "export-ignore"
+        },
+        {
+          "start": 1171,
+          "end": 1179,
+          "role": "string",
+          "text": "tests/**"
+        },
+        {
+          "start": 1180,
+          "end": 1193,
+          "role": "attribute",
+          "text": "export-ignore"
+        },
+        {
+          "start": 1194,
+          "end": 1210,
+          "role": "string",
+          "text": "docs/internal/**"
+        },
+        {
+          "start": 1211,
+          "end": 1224,
+          "role": "attribute",
+          "text": "export-ignore"
+        },
+        {
+          "start": 1226,
+          "end": 1295,
+          "role": "comment",
+          "text": "# Reset a single inherited attribute for editable generated examples."
+        },
+        {
+          "start": 1296,
+          "end": 1328,
+          "role": "string",
+          "text": "docs/reports/generated/README.md"
+        },
+        {
+          "start": 1329,
+          "end": 1330,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1330,
+          "end": 1348,
+          "role": "attribute",
+          "text": "linguist-generated"
+        },
+        {
+          "start": 1349,
+          "end": 1353,
+          "role": "attribute",
+          "text": "diff"
+        },
+        {
+          "start": 1354,
+          "end": 1384,
+          "role": "string",
+          "text": "src/client/schema.generated.ts"
+        },
+        {
+          "start": 1385,
+          "end": 1390,
+          "role": "attribute",
+          "text": "merge"
+        },
+        {
+          "start": 1390,
+          "end": 1391,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1391,
+          "end": 1396,
+          "role": "constant.builtin",
+          "text": "union"
+        }
+      ]
+    }
+  ]
+}

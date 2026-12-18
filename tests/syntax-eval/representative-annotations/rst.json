@@ -1,0 +1,1596 @@
+{
+  "schemaVersion": 1,
+  "language": "rst",
+  "cases": [
+    {
+      "id": "operations-runbook",
+      "sourceSha256": "af4e799e878db765976e0ef44f27c7ea9d54befef1425cad044b0dd49b53e3aa",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 36,
+          "role": "punctuation",
+          "text": "===================================="
+        },
+        {
+          "start": 37,
+          "end": 70,
+          "role": "tag",
+          "text": "Inventory synchronization runbook"
+        },
+        {
+          "start": 71,
+          "end": 107,
+          "role": "punctuation",
+          "text": "===================================="
+        },
+        {
+          "start": 109,
+          "end": 110,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 110,
+          "end": 116,
+          "role": "property",
+          "text": "Author"
+        },
+        {
+          "start": 116,
+          "end": 117,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 118,
+          "end": 140,
+          "role": null,
+          "text": "Operations Engineering"
+        },
+        {
+          "start": 141,
+          "end": 142,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 142,
+          "end": 149,
+          "role": "property",
+          "text": "Version"
+        },
+        {
+          "start": 149,
+          "end": 150,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 151,
+          "end": 154,
+          "role": "string",
+          "text": "2.4"
+        },
+        {
+          "start": 155,
+          "end": 156,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 156,
+          "end": 162,
+          "role": "property",
+          "text": "Status"
+        },
+        {
+          "start": 162,
+          "end": 163,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 164,
+          "end": 172,
+          "role": "string",
+          "text": "Approved"
+        },
+        {
+          "start": 173,
+          "end": 174,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 174,
+          "end": 182,
+          "role": "property",
+          "text": "Language"
+        },
+        {
+          "start": 182,
+          "end": 183,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 184,
+          "end": 189,
+          "role": "string",
+          "text": "en-US"
+        },
+        {
+          "start": 191,
+          "end": 193,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 194,
+          "end": 202,
+          "role": "keyword",
+          "text": "contents"
+        },
+        {
+          "start": 202,
+          "end": 204,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 205,
+          "end": 222,
+          "role": null,
+          "text": "Table of contents"
+        },
+        {
+          "start": 226,
+          "end": 227,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 227,
+          "end": 232,
+          "role": "property",
+          "text": "local"
+        },
+        {
+          "start": 232,
+          "end": 233,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 237,
+          "end": 238,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 238,
+          "end": 243,
+          "role": "property",
+          "text": "depth"
+        },
+        {
+          "start": 243,
+          "end": 244,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 245,
+          "end": 246,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 248,
+          "end": 253,
+          "role": "tag",
+          "text": "Scope"
+        },
+        {
+          "start": 254,
+          "end": 259,
+          "role": "punctuation",
+          "text": "====="
+        },
+        {
+          "start": 261,
+          "end": 335,
+          "role": null,
+          "text": "This runbook documents the inventory reconciliation process. Operators use"
+        },
+        {
+          "start": 336,
+          "end": 410,
+          "role": null,
+          "text": "the report to identify changes, run a dry run and inspect the journal. For"
+        },
+        {
+          "start": 411,
+          "end": 435,
+          "role": null,
+          "text": "application details, see"
+        },
+        {
+          "start": 436,
+          "end": 437,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 437,
+          "end": 440,
+          "role": "attribute",
+          "text": "ref"
+        },
+        {
+          "start": 440,
+          "end": 441,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 441,
+          "end": 442,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 442,
+          "end": 455,
+          "role": "string",
+          "text": "configuration"
+        },
+        {
+          "start": 455,
+          "end": 456,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 457,
+          "end": 460,
+          "role": null,
+          "text": "and"
+        },
+        {
+          "start": 461,
+          "end": 462,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 462,
+          "end": 465,
+          "role": "attribute",
+          "text": "ref"
+        },
+        {
+          "start": 465,
+          "end": 466,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 466,
+          "end": 467,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 467,
+          "end": 480,
+          "role": "string",
+          "text": "status-fields"
+        },
+        {
+          "start": 480,
+          "end": 481,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 481,
+          "end": 482,
+          "role": null,
+          "text": "."
+        },
+        {
+          "start": 484,
+          "end": 486,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 487,
+          "end": 491,
+          "role": "keyword",
+          "text": "note"
+        },
+        {
+          "start": 491,
+          "end": 493,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 498,
+          "end": 570,
+          "role": null,
+          "text": "The example host and stock identifiers are synthetic. All times are UTC."
+        },
+        {
+          "start": 574,
+          "end": 646,
+          "role": null,
+          "text": "A reconciliation never skips its verification stage, even after a retry."
+        },
+        {
+          "start": 648,
+          "end": 656,
+          "role": "tag",
+          "text": "Workflow"
+        },
+        {
+          "start": 657,
+          "end": 665,
+          "role": "punctuation",
+          "text": "========"
+        },
+        {
+          "start": 667,
+          "end": 669,
+          "role": "punctuation",
+          "text": "#."
+        },
+        {
+          "start": 670,
+          "end": 714,
+          "role": null,
+          "text": "Create a snapshot of the current quantities."
+        },
+        {
+          "start": 715,
+          "end": 717,
+          "role": "punctuation",
+          "text": "#."
+        },
+        {
+          "start": 718,
+          "end": 770,
+          "role": null,
+          "text": "Read the proposed manifest and inspect its checksum."
+        },
+        {
+          "start": 775,
+          "end": 776,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 777,
+          "end": 821,
+          "role": null,
+          "text": "Confirm that the expected revision is known."
+        },
+        {
+          "start": 825,
+          "end": 826,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 827,
+          "end": 852,
+          "role": null,
+          "text": "Review changes grouped by"
+        },
+        {
+          "start": 853,
+          "end": 869,
+          "role": "string",
+          "text": "``warehouse_id``"
+        },
+        {
+          "start": 870,
+          "end": 876,
+          "role": null,
+          "text": "and by"
+        },
+        {
+          "start": 877,
+          "end": 884,
+          "role": "string",
+          "text": "``sku``"
+        },
+        {
+          "start": 884,
+          "end": 885,
+          "role": null,
+          "text": "."
+        },
+        {
+          "start": 887,
+          "end": 889,
+          "role": "punctuation",
+          "text": "#."
+        },
+        {
+          "start": 890,
+          "end": 943,
+          "role": null,
+          "text": "Start the verification task using the required flags."
+        },
+        {
+          "start": 944,
+          "end": 946,
+          "role": "punctuation",
+          "text": "#."
+        },
+        {
+          "start": 947,
+          "end": 1003,
+          "role": null,
+          "text": "Review the audit result and commit the accepted changes."
+        },
+        {
+          "start": 1005,
+          "end": 1007,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 1008,
+          "end": 1009,
+          "role": "punctuation",
+          "text": "_"
+        },
+        {
+          "start": 1009,
+          "end": 1022,
+          "role": "tag",
+          "text": "configuration"
+        },
+        {
+          "start": 1022,
+          "end": 1023,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1025,
+          "end": 1038,
+          "role": "tag",
+          "text": "Configuration"
+        },
+        {
+          "start": 1039,
+          "end": 1052,
+          "role": "punctuation",
+          "text": "-------------"
+        },
+        {
+          "start": 1054,
+          "end": 1104,
+          "role": null,
+          "text": "Set the environment in a local configuration file:"
+        },
+        {
+          "start": 1106,
+          "end": 1108,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 1109,
+          "end": 1119,
+          "role": "keyword",
+          "text": "code-block"
+        },
+        {
+          "start": 1119,
+          "end": 1121,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 1122,
+          "end": 1126,
+          "role": "type",
+          "text": "yaml"
+        },
+        {
+          "start": 1130,
+          "end": 1131,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1131,
+          "end": 1138,
+          "role": "property",
+          "text": "caption"
+        },
+        {
+          "start": 1138,
+          "end": 1139,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1140,
+          "end": 1149,
+          "role": "string",
+          "text": "local.yml"
+        },
+        {
+          "start": 1154,
+          "end": 1161,
+          "role": "property",
+          "text": "service"
+        },
+        {
+          "start": 1161,
+          "end": 1162,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1168,
+          "end": 1176,
+          "role": "property",
+          "text": "endpoint"
+        },
+        {
+          "start": 1176,
+          "end": 1177,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1178,
+          "end": 1211,
+          "role": "string",
+          "text": "https://warehouse.example.invalid"
+        },
+        {
+          "start": 1217,
+          "end": 1224,
+          "role": "property",
+          "text": "timeout"
+        },
+        {
+          "start": 1224,
+          "end": 1225,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1226,
+          "end": 1229,
+          "role": "string",
+          "text": "15s"
+        },
+        {
+          "start": 1233,
+          "end": 1238,
+          "role": "property",
+          "text": "retry"
+        },
+        {
+          "start": 1238,
+          "end": 1239,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1245,
+          "end": 1253,
+          "role": "property",
+          "text": "attempts"
+        },
+        {
+          "start": 1253,
+          "end": 1254,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1255,
+          "end": 1256,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 1262,
+          "end": 1275,
+          "role": "property",
+          "text": "initial_delay"
+        },
+        {
+          "start": 1275,
+          "end": 1276,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1277,
+          "end": 1282,
+          "role": "string",
+          "text": "250ms"
+        },
+        {
+          "start": 1286,
+          "end": 1291,
+          "role": "property",
+          "text": "audit"
+        },
+        {
+          "start": 1291,
+          "end": 1292,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1298,
+          "end": 1305,
+          "role": "property",
+          "text": "enabled"
+        },
+        {
+          "start": 1305,
+          "end": 1306,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1307,
+          "end": 1311,
+          "role": "constant.builtin",
+          "text": "true"
+        },
+        {
+          "start": 1313,
+          "end": 1352,
+          "role": null,
+          "text": "The following command starts a dry run:"
+        },
+        {
+          "start": 1354,
+          "end": 1356,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 1357,
+          "end": 1367,
+          "role": "keyword",
+          "text": "code-block"
+        },
+        {
+          "start": 1367,
+          "end": 1369,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 1370,
+          "end": 1374,
+          "role": "type",
+          "text": "bash"
+        },
+        {
+          "start": 1379,
+          "end": 1388,
+          "role": "function",
+          "text": "reconcile"
+        },
+        {
+          "start": 1389,
+          "end": 1397,
+          "role": "variable.parameter",
+          "text": "--config"
+        },
+        {
+          "start": 1398,
+          "end": 1407,
+          "role": "string",
+          "text": "local.yml"
+        },
+        {
+          "start": 1408,
+          "end": 1409,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 1417,
+          "end": 1427,
+          "role": "variable.parameter",
+          "text": "--manifest"
+        },
+        {
+          "start": 1428,
+          "end": 1448,
+          "role": "string",
+          "text": "snapshots/today.json"
+        },
+        {
+          "start": 1449,
+          "end": 1450,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 1458,
+          "end": 1467,
+          "role": "variable.parameter",
+          "text": "--dry-run"
+        },
+        {
+          "start": 1468,
+          "end": 1476,
+          "role": "variable.parameter",
+          "text": "--format"
+        },
+        {
+          "start": 1477,
+          "end": 1481,
+          "role": "string",
+          "text": "json"
+        },
+        {
+          "start": 1483,
+          "end": 1485,
+          "role": null,
+          "text": "In"
+        },
+        {
+          "start": 1486,
+          "end": 1499,
+          "role": "string",
+          "text": "``--dry-run``"
+        },
+        {
+          "start": 1500,
+          "end": 1553,
+          "role": null,
+          "text": "mode, the worker checks changes without storing a new"
+        },
+        {
+          "start": 1554,
+          "end": 1587,
+          "role": null,
+          "text": "authoritative inventory revision."
+        },
+        {
+          "start": 1589,
+          "end": 1591,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 1592,
+          "end": 1593,
+          "role": "punctuation",
+          "text": "_"
+        },
+        {
+          "start": 1593,
+          "end": 1606,
+          "role": "tag",
+          "text": "status-fields"
+        },
+        {
+          "start": 1606,
+          "end": 1607,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1609,
+          "end": 1622,
+          "role": "tag",
+          "text": "Status fields"
+        },
+        {
+          "start": 1623,
+          "end": 1636,
+          "role": "punctuation",
+          "text": "-------------"
+        },
+        {
+          "start": 1638,
+          "end": 1640,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 1641,
+          "end": 1651,
+          "role": "keyword",
+          "text": "list-table"
+        },
+        {
+          "start": 1651,
+          "end": 1653,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 1654,
+          "end": 1664,
+          "role": null,
+          "text": "Run states"
+        },
+        {
+          "start": 1668,
+          "end": 1669,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1669,
+          "end": 1680,
+          "role": "property",
+          "text": "header-rows"
+        },
+        {
+          "start": 1680,
+          "end": 1681,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1682,
+          "end": 1683,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1687,
+          "end": 1688,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1688,
+          "end": 1694,
+          "role": "property",
+          "text": "widths"
+        },
+        {
+          "start": 1694,
+          "end": 1695,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1696,
+          "end": 1698,
+          "role": "number",
+          "text": "20"
+        },
+        {
+          "start": 1699,
+          "end": 1701,
+          "role": "number",
+          "text": "50"
+        },
+        {
+          "start": 1702,
+          "end": 1704,
+          "role": "number",
+          "text": "30"
+        },
+        {
+          "start": 1709,
+          "end": 1710,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1711,
+          "end": 1712,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1713,
+          "end": 1718,
+          "role": "property",
+          "text": "State"
+        },
+        {
+          "start": 1724,
+          "end": 1725,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1726,
+          "end": 1737,
+          "role": "property",
+          "text": "Description"
+        },
+        {
+          "start": 1743,
+          "end": 1744,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1745,
+          "end": 1760,
+          "role": "property",
+          "text": "Operator action"
+        },
+        {
+          "start": 1764,
+          "end": 1765,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1766,
+          "end": 1767,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1768,
+          "end": 1779,
+          "role": "string",
+          "text": "``pending``"
+        },
+        {
+          "start": 1785,
+          "end": 1786,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1787,
+          "end": 1829,
+          "role": null,
+          "text": "Worker is waiting for available resources."
+        },
+        {
+          "start": 1835,
+          "end": 1836,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1837,
+          "end": 1860,
+          "role": null,
+          "text": "Review worker capacity."
+        },
+        {
+          "start": 1864,
+          "end": 1865,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1866,
+          "end": 1867,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1868,
+          "end": 1880,
+          "role": "string",
+          "text": "``conflict``"
+        },
+        {
+          "start": 1886,
+          "end": 1887,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1888,
+          "end": 1939,
+          "role": null,
+          "text": "The expected revision has changed since validation."
+        },
+        {
+          "start": 1945,
+          "end": 1946,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1947,
+          "end": 1969,
+          "role": null,
+          "text": "Create a new snapshot."
+        },
+        {
+          "start": 1973,
+          "end": 1974,
+          "role": "punctuation",
+          "text": "*"
+        },
+        {
+          "start": 1975,
+          "end": 1976,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1977,
+          "end": 1989,
+          "role": "string",
+          "text": "``complete``"
+        },
+        {
+          "start": 1995,
+          "end": 1996,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 1997,
+          "end": 2039,
+          "role": null,
+          "text": "The journal contains a committed revision."
+        },
+        {
+          "start": 2045,
+          "end": 2046,
+          "role": "punctuation",
+          "text": "-"
+        },
+        {
+          "start": 2047,
+          "end": 2072,
+          "role": null,
+          "text": "Inspect the final report."
+        },
+        {
+          "start": 2074,
+          "end": 2096,
+          "role": "tag",
+          "text": "Example audit response"
+        },
+        {
+          "start": 2097,
+          "end": 2119,
+          "role": "punctuation",
+          "text": "~~~~~~~~~~~~~~~~~~~~~~"
+        },
+        {
+          "start": 2121,
+          "end": 2123,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 2124,
+          "end": 2134,
+          "role": "keyword",
+          "text": "code-block"
+        },
+        {
+          "start": 2134,
+          "end": 2136,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 2137,
+          "end": 2141,
+          "role": "type",
+          "text": "json"
+        },
+        {
+          "start": 2145,
+          "end": 2146,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2146,
+          "end": 2153,
+          "role": "property",
+          "text": "linenos"
+        },
+        {
+          "start": 2153,
+          "end": 2154,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2159,
+          "end": 2160,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2166,
+          "end": 2176,
+          "role": "property",
+          "text": "\"revision\""
+        },
+        {
+          "start": 2176,
+          "end": 2177,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2178,
+          "end": 2180,
+          "role": "number",
+          "text": "42"
+        },
+        {
+          "start": 2180,
+          "end": 2181,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2187,
+          "end": 2194,
+          "role": "property",
+          "text": "\"state\""
+        },
+        {
+          "start": 2194,
+          "end": 2195,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2196,
+          "end": 2206,
+          "role": "string",
+          "text": "\"complete\""
+        },
+        {
+          "start": 2206,
+          "end": 2207,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2213,
+          "end": 2222,
+          "role": "property",
+          "text": "\"changes\""
+        },
+        {
+          "start": 2222,
+          "end": 2223,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2224,
+          "end": 2225,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2225,
+          "end": 2226,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2226,
+          "end": 2231,
+          "role": "property",
+          "text": "\"sku\""
+        },
+        {
+          "start": 2231,
+          "end": 2232,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2233,
+          "end": 2243,
+          "role": "string",
+          "text": "\"BOX-1001\""
+        },
+        {
+          "start": 2243,
+          "end": 2244,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2245,
+          "end": 2252,
+          "role": "property",
+          "text": "\"delta\""
+        },
+        {
+          "start": 2252,
+          "end": 2253,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2254,
+          "end": 2255,
+          "role": "number",
+          "text": "8"
+        },
+        {
+          "start": 2255,
+          "end": 2256,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2256,
+          "end": 2257,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2257,
+          "end": 2258,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2264,
+          "end": 2271,
+          "role": "property",
+          "text": "\"notes\""
+        },
+        {
+          "start": 2271,
+          "end": 2272,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2273,
+          "end": 2274,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2274,
+          "end": 2307,
+          "role": "string",
+          "text": "\"Reconciled with the North depot\""
+        },
+        {
+          "start": 2307,
+          "end": 2308,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2309,
+          "end": 2326,
+          "role": "string",
+          "text": "\"数量已核实\""
+        },
+        {
+          "start": 2326,
+          "end": 2327,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2331,
+          "end": 2332,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2334,
+          "end": 2355,
+          "role": "tag",
+          "text": "Reference terminology"
+        },
+        {
+          "start": 2356,
+          "end": 2377,
+          "role": "punctuation",
+          "text": "====================="
+        },
+        {
+          "start": 2379,
+          "end": 2391,
+          "role": "string",
+          "text": "``revision``"
+        },
+        {
+          "start": 2396,
+          "end": 2459,
+          "role": null,
+          "text": "A monotonically increasing identifier for a warehouse snapshot."
+        },
+        {
+          "start": 2461,
+          "end": 2472,
+          "role": "string",
+          "text": "``journal``"
+        },
+        {
+          "start": 2477,
+          "end": 2540,
+          "role": null,
+          "text": "An append-only record of accepted operations and their results."
+        },
+        {
+          "start": 2542,
+          "end": 2549,
+          "role": null,
+          "text": "See the"
+        },
+        {
+          "start": 2550,
+          "end": 2551,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 2551,
+          "end": 2571,
+          "role": "string",
+          "text": "Python documentation"
+        },
+        {
+          "start": 2571,
+          "end": 2572,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 2572,
+          "end": 2573,
+          "role": "punctuation",
+          "text": "_"
+        },
+        {
+          "start": 2574,
+          "end": 2618,
+          "role": null,
+          "text": "for an example of structured error handling."
+        },
+        {
+          "start": 2620,
+          "end": 2622,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 2623,
+          "end": 2624,
+          "role": "punctuation",
+          "text": "_"
+        },
+        {
+          "start": 2624,
+          "end": 2644,
+          "role": "tag",
+          "text": "Python documentation"
+        },
+        {
+          "start": 2644,
+          "end": 2645,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2646,
+          "end": 2670,
+          "role": "string",
+          "text": "https://docs.python.org/"
+        },
+        {
+          "start": 2672,
+          "end": 2683,
+          "role": "tag",
+          "text": "Calculation"
+        },
+        {
+          "start": 2684,
+          "end": 2695,
+          "role": "punctuation",
+          "text": "-----------"
+        },
+        {
+          "start": 2697,
+          "end": 2750,
+          "role": null,
+          "text": "The number of units available after reconciliation is"
+        },
+        {
+          "start": 2751,
+          "end": 2752,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2752,
+          "end": 2756,
+          "role": "attribute",
+          "text": "math"
+        },
+        {
+          "start": 2756,
+          "end": 2757,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2757,
+          "end": 2758,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 2758,
+          "end": 2793,
+          "role": "string",
+          "text": "v_{new} = \\max(v_{old} + \\Delta, 0)"
+        },
+        {
+          "start": 2793,
+          "end": 2794,
+          "role": "punctuation",
+          "text": "`"
+        },
+        {
+          "start": 2794,
+          "end": 2795,
+          "role": null,
+          "text": "."
+        },
+        {
+          "start": 2797,
+          "end": 2799,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 2800,
+          "end": 2804,
+          "role": "keyword",
+          "text": "math"
+        },
+        {
+          "start": 2804,
+          "end": 2806,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 2811,
+          "end": 2851,
+          "role": "string",
+          "text": "q_{available} = q_{total} - q_{reserved}"
+        },
+        {
+          "start": 2853,
+          "end": 2868,
+          "role": "tag",
+          "text": "Troubleshooting"
+        },
+        {
+          "start": 2869,
+          "end": 2884,
+          "role": "punctuation",
+          "text": "---------------"
+        },
+        {
+          "start": 2886,
+          "end": 2888,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 2889,
+          "end": 2896,
+          "role": "keyword",
+          "text": "warning"
+        },
+        {
+          "start": 2896,
+          "end": 2898,
+          "role": "punctuation",
+          "text": "::"
+        },
+        {
+          "start": 2903,
+          "end": 2972,
+          "role": null,
+          "text": "If a manifest checksum changes, refresh the input before starting the"
+        },
+        {
+          "start": 2976,
+          "end": 3050,
+          "role": null,
+          "text": "verification operation. A stale manifest may omit legitimate transactions."
+        },
+        {
+          "start": 3052,
+          "end": 3112,
+          "role": null,
+          "text": "Report a problem with the operation reference, the timestamp"
+        },
+        {
+          "start": 3113,
+          "end": 3114,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3114,
+          "end": 3115,
+          "role": "tag",
+          "text": "#"
+        },
+        {
+          "start": 3115,
+          "end": 3117,
+          "role": "punctuation",
+          "text": "]_"
+        },
+        {
+          "start": 3118,
+          "end": 3125,
+          "role": null,
+          "text": "and the"
+        },
+        {
+          "start": 3126,
+          "end": 3151,
+          "role": null,
+          "text": "last successful revision."
+        },
+        {
+          "start": 3153,
+          "end": 3155,
+          "role": "punctuation",
+          "text": ".."
+        },
+        {
+          "start": 3156,
+          "end": 3157,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3157,
+          "end": 3158,
+          "role": "tag",
+          "text": "#"
+        },
+        {
+          "start": 3158,
+          "end": 3159,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3160,
+          "end": 3209,
+          "role": null,
+          "text": "Record timestamps with their explicit UTC offset."
+        }
+      ]
+    }
+  ]
+}

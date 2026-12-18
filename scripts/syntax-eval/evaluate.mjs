@@ -174,11 +174,13 @@ function evaluateMode(cases, records, engine) {
 }
 
 export function nativeTest(name, config, env) {
-  const args = ['test', '--locked', ...(config.offline ? ['--offline'] : []), ...(config.release ? ['--release'] : []),
-    '-p', 'loog', '--bin', 'Loog', name, '--', '--ignored', '--exact', '--nocapture', '--test-threads=1'];
+  const harness = ['--ignored', '--exact', '--nocapture', '--test-threads=1'];
+  const args = config.binary ? [name, ...harness] :
+    ['test', '--locked', ...(config.offline ? ['--offline'] : []), ...(config.release ? ['--release'] : []),
+      '-p', 'loog', '--bin', 'Loog', name, '--', ...harness];
   const environment = {...process.env, ...env};
   for (const [key, value] of Object.entries(env)) if (value === undefined) delete environment[key];
-  command('cargo', args, environment);
+  command(config.binary ?? 'cargo', args, environment);
 }
 
 function renders(config) {

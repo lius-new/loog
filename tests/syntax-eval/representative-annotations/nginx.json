@@ -1,0 +1,2034 @@
+{
+  "schemaVersion": 1,
+  "language": "nginx",
+  "cases": [
+    {
+      "id": "gateway",
+      "sourceSha256": "4dd879efe5676ae417cff518adb1fd67a00bbe39403dd4a22de41692eacafdd5",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 51,
+          "role": "comment",
+          "text": "# Example reverse proxy for local fixture services."
+        },
+        {
+          "start": 52,
+          "end": 68,
+          "role": "keyword",
+          "text": "worker_processes"
+        },
+        {
+          "start": 68,
+          "end": 69,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 69,
+          "end": 73,
+          "role": "constant.builtin",
+          "text": "auto"
+        },
+        {
+          "start": 73,
+          "end": 74,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 75,
+          "end": 78,
+          "role": "keyword",
+          "text": "pid"
+        },
+        {
+          "start": 78,
+          "end": 79,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 79,
+          "end": 101,
+          "role": "string",
+          "text": "/tmp/fixture-nginx.pid"
+        },
+        {
+          "start": 101,
+          "end": 102,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 103,
+          "end": 112,
+          "role": "keyword",
+          "text": "error_log"
+        },
+        {
+          "start": 112,
+          "end": 113,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 113,
+          "end": 141,
+          "role": "string",
+          "text": "/tmp/fixture-nginx-error.log"
+        },
+        {
+          "start": 141,
+          "end": 142,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 142,
+          "end": 148,
+          "role": "constant.builtin",
+          "text": "notice"
+        },
+        {
+          "start": 148,
+          "end": 149,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 151,
+          "end": 157,
+          "role": "keyword",
+          "text": "events"
+        },
+        {
+          "start": 157,
+          "end": 158,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 158,
+          "end": 159,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 164,
+          "end": 182,
+          "role": "keyword",
+          "text": "worker_connections"
+        },
+        {
+          "start": 182,
+          "end": 183,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 183,
+          "end": 187,
+          "role": "number",
+          "text": "1024"
+        },
+        {
+          "start": 187,
+          "end": 188,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 189,
+          "end": 190,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 192,
+          "end": 196,
+          "role": "keyword",
+          "text": "http"
+        },
+        {
+          "start": 196,
+          "end": 197,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 197,
+          "end": 198,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 203,
+          "end": 210,
+          "role": "keyword",
+          "text": "include"
+        },
+        {
+          "start": 210,
+          "end": 211,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 211,
+          "end": 221,
+          "role": "string",
+          "text": "mime.types"
+        },
+        {
+          "start": 221,
+          "end": 222,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 227,
+          "end": 239,
+          "role": "keyword",
+          "text": "default_type"
+        },
+        {
+          "start": 239,
+          "end": 240,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 240,
+          "end": 264,
+          "role": "string",
+          "text": "application/octet-stream"
+        },
+        {
+          "start": 264,
+          "end": 265,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 271,
+          "end": 281,
+          "role": "keyword",
+          "text": "log_format"
+        },
+        {
+          "start": 281,
+          "end": 282,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 282,
+          "end": 289,
+          "role": "variable",
+          "text": "fixture"
+        },
+        {
+          "start": 289,
+          "end": 290,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 290,
+          "end": 291,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 291,
+          "end": 303,
+          "role": "variable.builtin",
+          "text": "$remote_addr"
+        },
+        {
+          "start": 303,
+          "end": 306,
+          "role": "string",
+          "text": " - "
+        },
+        {
+          "start": 306,
+          "end": 321,
+          "role": "variable.builtin",
+          "text": "$request_method"
+        },
+        {
+          "start": 321,
+          "end": 323,
+          "role": "string",
+          "text": " \""
+        },
+        {
+          "start": 323,
+          "end": 335,
+          "role": "variable.builtin",
+          "text": "$request_uri"
+        },
+        {
+          "start": 335,
+          "end": 338,
+          "role": "string",
+          "text": "\" '"
+        },
+        {
+          "start": 362,
+          "end": 363,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 363,
+          "end": 370,
+          "role": "variable.builtin",
+          "text": "$status"
+        },
+        {
+          "start": 370,
+          "end": 371,
+          "role": "string",
+          "text": " "
+        },
+        {
+          "start": 371,
+          "end": 387,
+          "role": "variable.builtin",
+          "text": "$body_bytes_sent"
+        },
+        {
+          "start": 387,
+          "end": 391,
+          "role": "string",
+          "text": " rt="
+        },
+        {
+          "start": 391,
+          "end": 404,
+          "role": "variable.builtin",
+          "text": "$request_time"
+        },
+        {
+          "start": 404,
+          "end": 406,
+          "role": "string",
+          "text": " '"
+        },
+        {
+          "start": 430,
+          "end": 440,
+          "role": "string",
+          "text": "'upstream="
+        },
+        {
+          "start": 440,
+          "end": 454,
+          "role": "variable.builtin",
+          "text": "$upstream_addr"
+        },
+        {
+          "start": 454,
+          "end": 455,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 455,
+          "end": 456,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 461,
+          "end": 471,
+          "role": "keyword",
+          "text": "access_log"
+        },
+        {
+          "start": 471,
+          "end": 472,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 472,
+          "end": 501,
+          "role": "string",
+          "text": "/tmp/fixture-nginx-access.log"
+        },
+        {
+          "start": 501,
+          "end": 502,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 502,
+          "end": 509,
+          "role": "variable",
+          "text": "fixture"
+        },
+        {
+          "start": 509,
+          "end": 510,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 516,
+          "end": 524,
+          "role": "keyword",
+          "text": "sendfile"
+        },
+        {
+          "start": 524,
+          "end": 525,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 525,
+          "end": 527,
+          "role": "constant.builtin",
+          "text": "on"
+        },
+        {
+          "start": 527,
+          "end": 528,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 533,
+          "end": 550,
+          "role": "keyword",
+          "text": "keepalive_timeout"
+        },
+        {
+          "start": 550,
+          "end": 551,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 551,
+          "end": 554,
+          "role": "number",
+          "text": "30s"
+        },
+        {
+          "start": 554,
+          "end": 555,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 560,
+          "end": 580,
+          "role": "keyword",
+          "text": "client_max_body_size"
+        },
+        {
+          "start": 580,
+          "end": 581,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 581,
+          "end": 584,
+          "role": "number",
+          "text": "10m"
+        },
+        {
+          "start": 584,
+          "end": 585,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 591,
+          "end": 594,
+          "role": "keyword",
+          "text": "map"
+        },
+        {
+          "start": 594,
+          "end": 595,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 595,
+          "end": 608,
+          "role": "variable.builtin",
+          "text": "$http_upgrade"
+        },
+        {
+          "start": 608,
+          "end": 609,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 609,
+          "end": 628,
+          "role": "variable",
+          "text": "$connection_upgrade"
+        },
+        {
+          "start": 628,
+          "end": 629,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 629,
+          "end": 630,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 639,
+          "end": 646,
+          "role": "keyword",
+          "text": "default"
+        },
+        {
+          "start": 646,
+          "end": 647,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 647,
+          "end": 654,
+          "role": "string",
+          "text": "upgrade"
+        },
+        {
+          "start": 654,
+          "end": 655,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 664,
+          "end": 666,
+          "role": "string",
+          "text": "''"
+        },
+        {
+          "start": 666,
+          "end": 667,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 667,
+          "end": 672,
+          "role": "string",
+          "text": "close"
+        },
+        {
+          "start": 672,
+          "end": 673,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 678,
+          "end": 679,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 685,
+          "end": 688,
+          "role": "keyword",
+          "text": "map"
+        },
+        {
+          "start": 688,
+          "end": 689,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 689,
+          "end": 704,
+          "role": "variable.builtin",
+          "text": "$request_method"
+        },
+        {
+          "start": 704,
+          "end": 705,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 705,
+          "end": 718,
+          "role": "variable",
+          "text": "$cache_bypass"
+        },
+        {
+          "start": 718,
+          "end": 719,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 719,
+          "end": 720,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 729,
+          "end": 736,
+          "role": "keyword",
+          "text": "default"
+        },
+        {
+          "start": 736,
+          "end": 737,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 737,
+          "end": 738,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 738,
+          "end": 739,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 748,
+          "end": 751,
+          "role": "string",
+          "text": "GET"
+        },
+        {
+          "start": 751,
+          "end": 756,
+          "role": null,
+          "text": "     "
+        },
+        {
+          "start": 756,
+          "end": 757,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 757,
+          "end": 758,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 767,
+          "end": 771,
+          "role": "string",
+          "text": "HEAD"
+        },
+        {
+          "start": 771,
+          "end": 775,
+          "role": null,
+          "text": "    "
+        },
+        {
+          "start": 775,
+          "end": 776,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 776,
+          "end": 777,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 782,
+          "end": 783,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 789,
+          "end": 792,
+          "role": "keyword",
+          "text": "map"
+        },
+        {
+          "start": 792,
+          "end": 793,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 793,
+          "end": 805,
+          "role": "variable.builtin",
+          "text": "$http_origin"
+        },
+        {
+          "start": 806,
+          "end": 821,
+          "role": "variable",
+          "text": "$allowed_origin"
+        },
+        {
+          "start": 822,
+          "end": 823,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 832,
+          "end": 839,
+          "role": "keyword",
+          "text": "default"
+        },
+        {
+          "start": 840,
+          "end": 842,
+          "role": "string",
+          "text": "\"\""
+        },
+        {
+          "start": 842,
+          "end": 843,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 852,
+          "end": 884,
+          "role": "string",
+          "text": "\"https://portal.example.invalid\""
+        },
+        {
+          "start": 885,
+          "end": 897,
+          "role": "variable.builtin",
+          "text": "$http_origin"
+        },
+        {
+          "start": 897,
+          "end": 898,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 907,
+          "end": 908,
+          "role": "operator",
+          "text": "~"
+        },
+        {
+          "start": 908,
+          "end": 936,
+          "role": "string.regex",
+          "text": "^http://127\\.0\\.0\\.1:[0-9]+$"
+        },
+        {
+          "start": 937,
+          "end": 949,
+          "role": "variable.builtin",
+          "text": "$http_origin"
+        },
+        {
+          "start": 949,
+          "end": 950,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 955,
+          "end": 956,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 962,
+          "end": 976,
+          "role": "keyword",
+          "text": "limit_req_zone"
+        },
+        {
+          "start": 977,
+          "end": 996,
+          "role": "variable.builtin",
+          "text": "$binary_remote_addr"
+        },
+        {
+          "start": 997,
+          "end": 1001,
+          "role": "attribute",
+          "text": "zone"
+        },
+        {
+          "start": 1001,
+          "end": 1002,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1002,
+          "end": 1011,
+          "role": "variable",
+          "text": "api_limit"
+        },
+        {
+          "start": 1011,
+          "end": 1012,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1012,
+          "end": 1015,
+          "role": "number",
+          "text": "10m"
+        },
+        {
+          "start": 1016,
+          "end": 1020,
+          "role": "attribute",
+          "text": "rate"
+        },
+        {
+          "start": 1020,
+          "end": 1021,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1021,
+          "end": 1026,
+          "role": "number",
+          "text": "10r/s"
+        },
+        {
+          "start": 1026,
+          "end": 1027,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1032,
+          "end": 1048,
+          "role": "keyword",
+          "text": "proxy_cache_path"
+        },
+        {
+          "start": 1049,
+          "end": 1067,
+          "role": "string",
+          "text": "/tmp/fixture-cache"
+        },
+        {
+          "start": 1068,
+          "end": 1077,
+          "role": "attribute",
+          "text": "keys_zone"
+        },
+        {
+          "start": 1077,
+          "end": 1078,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1078,
+          "end": 1090,
+          "role": "variable",
+          "text": "static_cache"
+        },
+        {
+          "start": 1090,
+          "end": 1091,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1091,
+          "end": 1093,
+          "role": "number",
+          "text": "8m"
+        },
+        {
+          "start": 1094,
+          "end": 1102,
+          "role": "attribute",
+          "text": "max_size"
+        },
+        {
+          "start": 1102,
+          "end": 1103,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1103,
+          "end": 1107,
+          "role": "number",
+          "text": "128m"
+        },
+        {
+          "start": 1107,
+          "end": 1108,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1114,
+          "end": 1122,
+          "role": "keyword",
+          "text": "upstream"
+        },
+        {
+          "start": 1123,
+          "end": 1138,
+          "role": "variable",
+          "text": "catalog_backend"
+        },
+        {
+          "start": 1139,
+          "end": 1140,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1149,
+          "end": 1159,
+          "role": "keyword",
+          "text": "least_conn"
+        },
+        {
+          "start": 1159,
+          "end": 1160,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1169,
+          "end": 1175,
+          "role": "keyword",
+          "text": "server"
+        },
+        {
+          "start": 1176,
+          "end": 1190,
+          "role": "string",
+          "text": "127.0.0.1:8081"
+        },
+        {
+          "start": 1191,
+          "end": 1200,
+          "role": "attribute",
+          "text": "max_fails"
+        },
+        {
+          "start": 1200,
+          "end": 1201,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1201,
+          "end": 1202,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 1203,
+          "end": 1215,
+          "role": "attribute",
+          "text": "fail_timeout"
+        },
+        {
+          "start": 1215,
+          "end": 1216,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1216,
+          "end": 1219,
+          "role": "number",
+          "text": "15s"
+        },
+        {
+          "start": 1219,
+          "end": 1220,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1229,
+          "end": 1235,
+          "role": "keyword",
+          "text": "server"
+        },
+        {
+          "start": 1236,
+          "end": 1250,
+          "role": "string",
+          "text": "127.0.0.1:8082"
+        },
+        {
+          "start": 1251,
+          "end": 1257,
+          "role": "constant.builtin",
+          "text": "backup"
+        },
+        {
+          "start": 1257,
+          "end": 1258,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1267,
+          "end": 1276,
+          "role": "keyword",
+          "text": "keepalive"
+        },
+        {
+          "start": 1277,
+          "end": 1279,
+          "role": "number",
+          "text": "16"
+        },
+        {
+          "start": 1279,
+          "end": 1280,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1285,
+          "end": 1286,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1292,
+          "end": 1300,
+          "role": "keyword",
+          "text": "upstream"
+        },
+        {
+          "start": 1301,
+          "end": 1315,
+          "role": "variable",
+          "text": "stream_backend"
+        },
+        {
+          "start": 1316,
+          "end": 1317,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1326,
+          "end": 1332,
+          "role": "keyword",
+          "text": "server"
+        },
+        {
+          "start": 1333,
+          "end": 1347,
+          "role": "string",
+          "text": "127.0.0.1:8090"
+        },
+        {
+          "start": 1347,
+          "end": 1348,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1353,
+          "end": 1354,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1360,
+          "end": 1366,
+          "role": "keyword",
+          "text": "server"
+        },
+        {
+          "start": 1367,
+          "end": 1368,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1377,
+          "end": 1383,
+          "role": "keyword",
+          "text": "listen"
+        },
+        {
+          "start": 1384,
+          "end": 1398,
+          "role": "string",
+          "text": "127.0.0.1:8080"
+        },
+        {
+          "start": 1398,
+          "end": 1399,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1408,
+          "end": 1419,
+          "role": "keyword",
+          "text": "server_name"
+        },
+        {
+          "start": 1420,
+          "end": 1443,
+          "role": "string",
+          "text": "fixture.example.invalid"
+        },
+        {
+          "start": 1443,
+          "end": 1444,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1454,
+          "end": 1458,
+          "role": "keyword",
+          "text": "root"
+        },
+        {
+          "start": 1459,
+          "end": 1478,
+          "role": "string",
+          "text": "/srv/fixture/public"
+        },
+        {
+          "start": 1478,
+          "end": 1479,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1488,
+          "end": 1493,
+          "role": "keyword",
+          "text": "index"
+        },
+        {
+          "start": 1494,
+          "end": 1504,
+          "role": "string",
+          "text": "index.html"
+        },
+        {
+          "start": 1504,
+          "end": 1505,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1515,
+          "end": 1523,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 1524,
+          "end": 1525,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1526,
+          "end": 1533,
+          "role": "string",
+          "text": "/status"
+        },
+        {
+          "start": 1534,
+          "end": 1535,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1548,
+          "end": 1558,
+          "role": "keyword",
+          "text": "add_header"
+        },
+        {
+          "start": 1559,
+          "end": 1571,
+          "role": "attribute",
+          "text": "Content-Type"
+        },
+        {
+          "start": 1572,
+          "end": 1588,
+          "role": "string",
+          "text": "application/json"
+        },
+        {
+          "start": 1588,
+          "end": 1589,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1602,
+          "end": 1608,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1609,
+          "end": 1612,
+          "role": "number",
+          "text": "200"
+        },
+        {
+          "start": 1613,
+          "end": 1633,
+          "role": "string",
+          "text": "'{\"status\":\"ready\"}'"
+        },
+        {
+          "start": 1633,
+          "end": 1634,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1643,
+          "end": 1644,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1654,
+          "end": 1662,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 1663,
+          "end": 1665,
+          "role": "operator",
+          "text": "^~"
+        },
+        {
+          "start": 1666,
+          "end": 1674,
+          "role": "string",
+          "text": "/api/v2/"
+        },
+        {
+          "start": 1675,
+          "end": 1676,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1689,
+          "end": 1698,
+          "role": "keyword",
+          "text": "limit_req"
+        },
+        {
+          "start": 1699,
+          "end": 1703,
+          "role": "attribute",
+          "text": "zone"
+        },
+        {
+          "start": 1703,
+          "end": 1704,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1704,
+          "end": 1713,
+          "role": "variable",
+          "text": "api_limit"
+        },
+        {
+          "start": 1714,
+          "end": 1719,
+          "role": "attribute",
+          "text": "burst"
+        },
+        {
+          "start": 1719,
+          "end": 1720,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1720,
+          "end": 1722,
+          "role": "number",
+          "text": "20"
+        },
+        {
+          "start": 1723,
+          "end": 1730,
+          "role": "constant.builtin",
+          "text": "nodelay"
+        },
+        {
+          "start": 1730,
+          "end": 1731,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1744,
+          "end": 1754,
+          "role": "keyword",
+          "text": "proxy_pass"
+        },
+        {
+          "start": 1755,
+          "end": 1777,
+          "role": "string",
+          "text": "http://catalog_backend"
+        },
+        {
+          "start": 1777,
+          "end": 1778,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1791,
+          "end": 1809,
+          "role": "keyword",
+          "text": "proxy_http_version"
+        },
+        {
+          "start": 1810,
+          "end": 1813,
+          "role": "number",
+          "text": "1.1"
+        },
+        {
+          "start": 1813,
+          "end": 1814,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1827,
+          "end": 1843,
+          "role": "keyword",
+          "text": "proxy_set_header"
+        },
+        {
+          "start": 1844,
+          "end": 1848,
+          "role": "attribute",
+          "text": "Host"
+        },
+        {
+          "start": 1849,
+          "end": 1854,
+          "role": "variable.builtin",
+          "text": "$host"
+        },
+        {
+          "start": 1854,
+          "end": 1855,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1868,
+          "end": 1884,
+          "role": "keyword",
+          "text": "proxy_set_header"
+        },
+        {
+          "start": 1885,
+          "end": 1900,
+          "role": "attribute",
+          "text": "X-Forwarded-For"
+        },
+        {
+          "start": 1901,
+          "end": 1927,
+          "role": "variable.builtin",
+          "text": "$proxy_add_x_forwarded_for"
+        },
+        {
+          "start": 1927,
+          "end": 1928,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1941,
+          "end": 1957,
+          "role": "keyword",
+          "text": "proxy_set_header"
+        },
+        {
+          "start": 1958,
+          "end": 1970,
+          "role": "attribute",
+          "text": "X-Request-ID"
+        },
+        {
+          "start": 1971,
+          "end": 1982,
+          "role": "variable.builtin",
+          "text": "$request_id"
+        },
+        {
+          "start": 1982,
+          "end": 1983,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1996,
+          "end": 2006,
+          "role": "keyword",
+          "text": "add_header"
+        },
+        {
+          "start": 2007,
+          "end": 2034,
+          "role": "attribute",
+          "text": "Access-Control-Allow-Origin"
+        },
+        {
+          "start": 2035,
+          "end": 2050,
+          "role": "variable",
+          "text": "$allowed_origin"
+        },
+        {
+          "start": 2051,
+          "end": 2057,
+          "role": "constant.builtin",
+          "text": "always"
+        },
+        {
+          "start": 2057,
+          "end": 2058,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2071,
+          "end": 2092,
+          "role": "keyword",
+          "text": "proxy_connect_timeout"
+        },
+        {
+          "start": 2093,
+          "end": 2095,
+          "role": "number",
+          "text": "3s"
+        },
+        {
+          "start": 2095,
+          "end": 2096,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2109,
+          "end": 2127,
+          "role": "keyword",
+          "text": "proxy_read_timeout"
+        },
+        {
+          "start": 2128,
+          "end": 2131,
+          "role": "number",
+          "text": "20s"
+        },
+        {
+          "start": 2131,
+          "end": 2132,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2145,
+          "end": 2164,
+          "role": "keyword",
+          "text": "proxy_next_upstream"
+        },
+        {
+          "start": 2165,
+          "end": 2170,
+          "role": "constant.builtin",
+          "text": "error"
+        },
+        {
+          "start": 2171,
+          "end": 2178,
+          "role": "constant.builtin",
+          "text": "timeout"
+        },
+        {
+          "start": 2179,
+          "end": 2187,
+          "role": "constant.builtin",
+          "text": "http_502"
+        },
+        {
+          "start": 2188,
+          "end": 2196,
+          "role": "constant.builtin",
+          "text": "http_503"
+        },
+        {
+          "start": 2196,
+          "end": 2197,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2206,
+          "end": 2207,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2217,
+          "end": 2225,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 2226,
+          "end": 2234,
+          "role": "string",
+          "text": "/events/"
+        },
+        {
+          "start": 2235,
+          "end": 2236,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2249,
+          "end": 2259,
+          "role": "keyword",
+          "text": "proxy_pass"
+        },
+        {
+          "start": 2260,
+          "end": 2281,
+          "role": "string",
+          "text": "http://stream_backend"
+        },
+        {
+          "start": 2281,
+          "end": 2282,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2295,
+          "end": 2313,
+          "role": "keyword",
+          "text": "proxy_http_version"
+        },
+        {
+          "start": 2314,
+          "end": 2317,
+          "role": "number",
+          "text": "1.1"
+        },
+        {
+          "start": 2317,
+          "end": 2318,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2331,
+          "end": 2347,
+          "role": "keyword",
+          "text": "proxy_set_header"
+        },
+        {
+          "start": 2348,
+          "end": 2355,
+          "role": "attribute",
+          "text": "Upgrade"
+        },
+        {
+          "start": 2356,
+          "end": 2369,
+          "role": "variable.builtin",
+          "text": "$http_upgrade"
+        },
+        {
+          "start": 2369,
+          "end": 2370,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2383,
+          "end": 2399,
+          "role": "keyword",
+          "text": "proxy_set_header"
+        },
+        {
+          "start": 2400,
+          "end": 2410,
+          "role": "attribute",
+          "text": "Connection"
+        },
+        {
+          "start": 2411,
+          "end": 2430,
+          "role": "variable",
+          "text": "$connection_upgrade"
+        },
+        {
+          "start": 2430,
+          "end": 2431,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2444,
+          "end": 2462,
+          "role": "keyword",
+          "text": "proxy_read_timeout"
+        },
+        {
+          "start": 2463,
+          "end": 2466,
+          "role": "number",
+          "text": "60s"
+        },
+        {
+          "start": 2466,
+          "end": 2467,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2480,
+          "end": 2495,
+          "role": "keyword",
+          "text": "proxy_buffering"
+        },
+        {
+          "start": 2496,
+          "end": 2499,
+          "role": "constant.builtin",
+          "text": "off"
+        },
+        {
+          "start": 2499,
+          "end": 2500,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2509,
+          "end": 2510,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2520,
+          "end": 2528,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 2529,
+          "end": 2531,
+          "role": "operator",
+          "text": "~*"
+        },
+        {
+          "start": 2532,
+          "end": 2555,
+          "role": "string.regex",
+          "text": "\\.(?:css|js|woff2|svg)$"
+        },
+        {
+          "start": 2556,
+          "end": 2557,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2570,
+          "end": 2577,
+          "role": "keyword",
+          "text": "expires"
+        },
+        {
+          "start": 2578,
+          "end": 2580,
+          "role": "number",
+          "text": "1h"
+        },
+        {
+          "start": 2580,
+          "end": 2581,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2594,
+          "end": 2604,
+          "role": "keyword",
+          "text": "add_header"
+        },
+        {
+          "start": 2605,
+          "end": 2618,
+          "role": "attribute",
+          "text": "Cache-Control"
+        },
+        {
+          "start": 2619,
+          "end": 2641,
+          "role": "string",
+          "text": "\"public, max-age=3600\""
+        },
+        {
+          "start": 2641,
+          "end": 2642,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2655,
+          "end": 2664,
+          "role": "keyword",
+          "text": "try_files"
+        },
+        {
+          "start": 2665,
+          "end": 2669,
+          "role": "variable.builtin",
+          "text": "$uri"
+        },
+        {
+          "start": 2670,
+          "end": 2671,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2671,
+          "end": 2674,
+          "role": "number",
+          "text": "404"
+        },
+        {
+          "start": 2674,
+          "end": 2675,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2684,
+          "end": 2685,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2695,
+          "end": 2703,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 2704,
+          "end": 2718,
+          "role": "string",
+          "text": "/assets/cache/"
+        },
+        {
+          "start": 2719,
+          "end": 2720,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2733,
+          "end": 2743,
+          "role": "keyword",
+          "text": "proxy_pass"
+        },
+        {
+          "start": 2744,
+          "end": 2766,
+          "role": "string",
+          "text": "http://catalog_backend"
+        },
+        {
+          "start": 2766,
+          "end": 2767,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2780,
+          "end": 2791,
+          "role": "keyword",
+          "text": "proxy_cache"
+        },
+        {
+          "start": 2792,
+          "end": 2804,
+          "role": "variable",
+          "text": "static_cache"
+        },
+        {
+          "start": 2804,
+          "end": 2805,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2818,
+          "end": 2835,
+          "role": "keyword",
+          "text": "proxy_cache_valid"
+        },
+        {
+          "start": 2836,
+          "end": 2839,
+          "role": "number",
+          "text": "200"
+        },
+        {
+          "start": 2840,
+          "end": 2842,
+          "role": "number",
+          "text": "5m"
+        },
+        {
+          "start": 2842,
+          "end": 2843,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2856,
+          "end": 2874,
+          "role": "keyword",
+          "text": "proxy_cache_bypass"
+        },
+        {
+          "start": 2875,
+          "end": 2888,
+          "role": "variable",
+          "text": "$cache_bypass"
+        },
+        {
+          "start": 2888,
+          "end": 2889,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2898,
+          "end": 2899,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2909,
+          "end": 2917,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 2918,
+          "end": 2919,
+          "role": "string",
+          "text": "/"
+        },
+        {
+          "start": 2920,
+          "end": 2921,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2934,
+          "end": 2943,
+          "role": "keyword",
+          "text": "try_files"
+        },
+        {
+          "start": 2944,
+          "end": 2948,
+          "role": "variable.builtin",
+          "text": "$uri"
+        },
+        {
+          "start": 2949,
+          "end": 2953,
+          "role": "variable.builtin",
+          "text": "$uri"
+        },
+        {
+          "start": 2953,
+          "end": 2954,
+          "role": "string",
+          "text": "/"
+        },
+        {
+          "start": 2955,
+          "end": 2966,
+          "role": "string",
+          "text": "/index.html"
+        },
+        {
+          "start": 2966,
+          "end": 2967,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2976,
+          "end": 2977,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2987,
+          "end": 2997,
+          "role": "keyword",
+          "text": "error_page"
+        },
+        {
+          "start": 2998,
+          "end": 3001,
+          "role": "number",
+          "text": "500"
+        },
+        {
+          "start": 3002,
+          "end": 3005,
+          "role": "number",
+          "text": "502"
+        },
+        {
+          "start": 3006,
+          "end": 3009,
+          "role": "number",
+          "text": "503"
+        },
+        {
+          "start": 3010,
+          "end": 3013,
+          "role": "number",
+          "text": "504"
+        },
+        {
+          "start": 3014,
+          "end": 3033,
+          "role": "string",
+          "text": "/gateway-error.html"
+        },
+        {
+          "start": 3033,
+          "end": 3034,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3043,
+          "end": 3051,
+          "role": "keyword",
+          "text": "location"
+        },
+        {
+          "start": 3052,
+          "end": 3053,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 3054,
+          "end": 3073,
+          "role": "string",
+          "text": "/gateway-error.html"
+        },
+        {
+          "start": 3074,
+          "end": 3075,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3088,
+          "end": 3096,
+          "role": "keyword",
+          "text": "internal"
+        },
+        {
+          "start": 3096,
+          "end": 3097,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3106,
+          "end": 3107,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3112,
+          "end": 3113,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3114,
+          "end": 3115,
+          "role": "punctuation",
+          "text": "}"
+        }
+      ]
+    }
+  ]
+}

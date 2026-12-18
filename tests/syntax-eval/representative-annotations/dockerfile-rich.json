@@ -1,0 +1,1128 @@
+{
+  "schemaVersion": 1,
+  "language": "dockerfile",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "4352edd185f895e365ba6ea3a071d45c767e2dbce16e1e3bc33d35883c06b867",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 30,
+          "role": "comment",
+          "text": "# syntax=docker/dockerfile:1.7"
+        },
+        {
+          "start": 31,
+          "end": 41,
+          "role": "comment",
+          "text": "# escape=\\"
+        },
+        {
+          "start": 43,
+          "end": 46,
+          "role": "keyword",
+          "text": "ARG"
+        },
+        {
+          "start": 46,
+          "end": 47,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 47,
+          "end": 59,
+          "role": "variable",
+          "text": "RUST_VERSION"
+        },
+        {
+          "start": 59,
+          "end": 60,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 60,
+          "end": 64,
+          "role": "string",
+          "text": "1.85"
+        },
+        {
+          "start": 65,
+          "end": 68,
+          "role": "keyword",
+          "text": "ARG"
+        },
+        {
+          "start": 68,
+          "end": 69,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 69,
+          "end": 84,
+          "role": "variable",
+          "text": "DEBIAN_FRONTEND"
+        },
+        {
+          "start": 84,
+          "end": 85,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 85,
+          "end": 99,
+          "role": "string",
+          "text": "noninteractive"
+        },
+        {
+          "start": 101,
+          "end": 105,
+          "role": "keyword",
+          "text": "FROM"
+        },
+        {
+          "start": 105,
+          "end": 106,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 106,
+          "end": 116,
+          "role": "attribute",
+          "text": "--platform"
+        },
+        {
+          "start": 116,
+          "end": 117,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 117,
+          "end": 131,
+          "role": "variable.builtin",
+          "text": "$BUILDPLATFORM"
+        },
+        {
+          "start": 132,
+          "end": 137,
+          "role": "string",
+          "text": "rust:"
+        },
+        {
+          "start": 137,
+          "end": 152,
+          "role": "variable",
+          "text": "${RUST_VERSION}"
+        },
+        {
+          "start": 152,
+          "end": 166,
+          "role": "string",
+          "text": "-slim-bookworm"
+        },
+        {
+          "start": 167,
+          "end": 169,
+          "role": "keyword",
+          "text": "AS"
+        },
+        {
+          "start": 170,
+          "end": 177,
+          "role": "variable",
+          "text": "builder"
+        },
+        {
+          "start": 178,
+          "end": 183,
+          "role": "keyword",
+          "text": "LABEL"
+        },
+        {
+          "start": 183,
+          "end": 184,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 184,
+          "end": 214,
+          "role": "property",
+          "text": "org.opencontainers.image.title"
+        },
+        {
+          "start": 214,
+          "end": 215,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 215,
+          "end": 221,
+          "role": "string",
+          "text": "\"Loog\""
+        },
+        {
+          "start": 222,
+          "end": 223,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 230,
+          "end": 262,
+          "role": "property",
+          "text": "org.opencontainers.image.version"
+        },
+        {
+          "start": 262,
+          "end": 263,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 263,
+          "end": 271,
+          "role": "string",
+          "text": "\"0.1.11\""
+        },
+        {
+          "start": 272,
+          "end": 273,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 280,
+          "end": 290,
+          "role": "property",
+          "text": "maintainer"
+        },
+        {
+          "start": 290,
+          "end": 291,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 291,
+          "end": 314,
+          "role": "string",
+          "text": "'Ada <ada@example.com>'"
+        },
+        {
+          "start": 316,
+          "end": 319,
+          "role": "keyword",
+          "text": "ENV"
+        },
+        {
+          "start": 319,
+          "end": 320,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 320,
+          "end": 330,
+          "role": "variable",
+          "text": "CARGO_HOME"
+        },
+        {
+          "start": 330,
+          "end": 331,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 331,
+          "end": 347,
+          "role": "string",
+          "text": "/usr/local/cargo"
+        },
+        {
+          "start": 348,
+          "end": 349,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 354,
+          "end": 363,
+          "role": "variable",
+          "text": "RUSTFLAGS"
+        },
+        {
+          "start": 363,
+          "end": 364,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 364,
+          "end": 386,
+          "role": "string",
+          "text": "\"-C target-cpu=native\""
+        },
+        {
+          "start": 387,
+          "end": 388,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 393,
+          "end": 401,
+          "role": "variable",
+          "text": "APP_HOME"
+        },
+        {
+          "start": 402,
+          "end": 406,
+          "role": "string",
+          "text": "/app"
+        },
+        {
+          "start": 407,
+          "end": 414,
+          "role": "keyword",
+          "text": "WORKDIR"
+        },
+        {
+          "start": 414,
+          "end": 415,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 415,
+          "end": 424,
+          "role": "variable",
+          "text": "$APP_HOME"
+        },
+        {
+          "start": 426,
+          "end": 429,
+          "role": "keyword",
+          "text": "RUN"
+        },
+        {
+          "start": 429,
+          "end": 430,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 430,
+          "end": 437,
+          "role": "attribute",
+          "text": "--mount"
+        },
+        {
+          "start": 437,
+          "end": 438,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 438,
+          "end": 442,
+          "role": "property",
+          "text": "type"
+        },
+        {
+          "start": 442,
+          "end": 443,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 443,
+          "end": 448,
+          "role": "string",
+          "text": "cache"
+        },
+        {
+          "start": 448,
+          "end": 449,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 449,
+          "end": 455,
+          "role": "property",
+          "text": "target"
+        },
+        {
+          "start": 455,
+          "end": 456,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 456,
+          "end": 470,
+          "role": "string",
+          "text": "/var/cache/apt"
+        },
+        {
+          "start": 470,
+          "end": 471,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 471,
+          "end": 478,
+          "role": "property",
+          "text": "sharing"
+        },
+        {
+          "start": 478,
+          "end": 479,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 479,
+          "end": 485,
+          "role": "string",
+          "text": "locked"
+        },
+        {
+          "start": 486,
+          "end": 487,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 507,
+          "end": 508,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 513,
+          "end": 515,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 559,
+          "end": 560,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 608,
+          "end": 609,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 614,
+          "end": 616,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 646,
+          "end": 650,
+          "role": "keyword",
+          "text": "COPY"
+        },
+        {
+          "start": 650,
+          "end": 651,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 651,
+          "end": 661,
+          "role": "string",
+          "text": "Cargo.toml"
+        },
+        {
+          "start": 662,
+          "end": 672,
+          "role": "string",
+          "text": "Cargo.lock"
+        },
+        {
+          "start": 673,
+          "end": 675,
+          "role": "string",
+          "text": "./"
+        },
+        {
+          "start": 676,
+          "end": 680,
+          "role": "keyword",
+          "text": "COPY"
+        },
+        {
+          "start": 680,
+          "end": 681,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 681,
+          "end": 688,
+          "role": "attribute",
+          "text": "--chown"
+        },
+        {
+          "start": 688,
+          "end": 689,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 689,
+          "end": 698,
+          "role": "string",
+          "text": "1000:1000"
+        },
+        {
+          "start": 699,
+          "end": 703,
+          "role": "string",
+          "text": "src/"
+        },
+        {
+          "start": 704,
+          "end": 710,
+          "role": "string",
+          "text": "./src/"
+        },
+        {
+          "start": 711,
+          "end": 714,
+          "role": "keyword",
+          "text": "RUN"
+        },
+        {
+          "start": 714,
+          "end": 715,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 715,
+          "end": 722,
+          "role": "attribute",
+          "text": "--mount"
+        },
+        {
+          "start": 722,
+          "end": 723,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 723,
+          "end": 727,
+          "role": "property",
+          "text": "type"
+        },
+        {
+          "start": 727,
+          "end": 728,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 728,
+          "end": 733,
+          "role": "string",
+          "text": "cache"
+        },
+        {
+          "start": 733,
+          "end": 734,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 734,
+          "end": 740,
+          "role": "property",
+          "text": "target"
+        },
+        {
+          "start": 740,
+          "end": 741,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 741,
+          "end": 766,
+          "role": "string",
+          "text": "/usr/local/cargo/registry"
+        },
+        {
+          "start": 767,
+          "end": 768,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 804,
+          "end": 805,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 810,
+          "end": 812,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 840,
+          "end": 843,
+          "role": "keyword",
+          "text": "RUN"
+        },
+        {
+          "start": 844,
+          "end": 846,
+          "role": "operator",
+          "text": "<<"
+        },
+        {
+          "start": 846,
+          "end": 849,
+          "role": "tag",
+          "text": "EOF"
+        },
+        {
+          "start": 864,
+          "end": 893,
+          "role": "string",
+          "text": "\"built at $(date -u +%FT%TZ)\""
+        },
+        {
+          "start": 894,
+          "end": 895,
+          "role": "operator",
+          "text": ">"
+        },
+        {
+          "start": 931,
+          "end": 934,
+          "role": "tag",
+          "text": "EOF"
+        },
+        {
+          "start": 936,
+          "end": 940,
+          "role": "keyword",
+          "text": "FROM"
+        },
+        {
+          "start": 941,
+          "end": 961,
+          "role": "string",
+          "text": "debian:bookworm-slim"
+        },
+        {
+          "start": 962,
+          "end": 964,
+          "role": "keyword",
+          "text": "AS"
+        },
+        {
+          "start": 965,
+          "end": 972,
+          "role": "variable",
+          "text": "runtime"
+        },
+        {
+          "start": 973,
+          "end": 976,
+          "role": "keyword",
+          "text": "ARG"
+        },
+        {
+          "start": 977,
+          "end": 980,
+          "role": "variable",
+          "text": "UID"
+        },
+        {
+          "start": 980,
+          "end": 981,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 981,
+          "end": 986,
+          "role": "number",
+          "text": "10001"
+        },
+        {
+          "start": 987,
+          "end": 990,
+          "role": "keyword",
+          "text": "RUN"
+        },
+        {
+          "start": 1014,
+          "end": 1020,
+          "role": "variable",
+          "text": "${UID}"
+        },
+        {
+          "start": 1043,
+          "end": 1047,
+          "role": "keyword",
+          "text": "COPY"
+        },
+        {
+          "start": 1048,
+          "end": 1054,
+          "role": "attribute",
+          "text": "--from"
+        },
+        {
+          "start": 1054,
+          "end": 1055,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1055,
+          "end": 1062,
+          "role": "variable",
+          "text": "builder"
+        },
+        {
+          "start": 1063,
+          "end": 1087,
+          "role": "string",
+          "text": "/app/target/release/loog"
+        },
+        {
+          "start": 1088,
+          "end": 1107,
+          "role": "string",
+          "text": "/usr/local/bin/loog"
+        },
+        {
+          "start": 1108,
+          "end": 1112,
+          "role": "keyword",
+          "text": "COPY"
+        },
+        {
+          "start": 1113,
+          "end": 1119,
+          "role": "attribute",
+          "text": "--from"
+        },
+        {
+          "start": 1119,
+          "end": 1120,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1120,
+          "end": 1127,
+          "role": "variable",
+          "text": "builder"
+        },
+        {
+          "start": 1128,
+          "end": 1139,
+          "role": "string",
+          "text": "/build-info"
+        },
+        {
+          "start": 1140,
+          "end": 1155,
+          "role": "string",
+          "text": "/etc/build-info"
+        },
+        {
+          "start": 1156,
+          "end": 1159,
+          "role": "keyword",
+          "text": "ADD"
+        },
+        {
+          "start": 1160,
+          "end": 1193,
+          "role": "string",
+          "text": "https://example.com/config.tar.gz"
+        },
+        {
+          "start": 1194,
+          "end": 1204,
+          "role": "string",
+          "text": "/etc/loog/"
+        },
+        {
+          "start": 1205,
+          "end": 1211,
+          "role": "keyword",
+          "text": "VOLUME"
+        },
+        {
+          "start": 1212,
+          "end": 1213,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1213,
+          "end": 1220,
+          "role": "string",
+          "text": "\"/data\""
+        },
+        {
+          "start": 1220,
+          "end": 1221,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1222,
+          "end": 1229,
+          "role": "string",
+          "text": "\"/logs\""
+        },
+        {
+          "start": 1229,
+          "end": 1230,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1231,
+          "end": 1237,
+          "role": "keyword",
+          "text": "EXPOSE"
+        },
+        {
+          "start": 1238,
+          "end": 1242,
+          "role": "number",
+          "text": "8080"
+        },
+        {
+          "start": 1242,
+          "end": 1243,
+          "role": "punctuation",
+          "text": "/"
+        },
+        {
+          "start": 1243,
+          "end": 1246,
+          "role": "constant.builtin",
+          "text": "tcp"
+        },
+        {
+          "start": 1247,
+          "end": 1251,
+          "role": "number",
+          "text": "9090"
+        },
+        {
+          "start": 1252,
+          "end": 1256,
+          "role": "keyword",
+          "text": "USER"
+        },
+        {
+          "start": 1257,
+          "end": 1266,
+          "role": "string",
+          "text": "loog:loog"
+        },
+        {
+          "start": 1267,
+          "end": 1278,
+          "role": "keyword",
+          "text": "HEALTHCHECK"
+        },
+        {
+          "start": 1279,
+          "end": 1289,
+          "role": "attribute",
+          "text": "--interval"
+        },
+        {
+          "start": 1289,
+          "end": 1290,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1290,
+          "end": 1292,
+          "role": "number",
+          "text": "30"
+        },
+        {
+          "start": 1294,
+          "end": 1303,
+          "role": "attribute",
+          "text": "--timeout"
+        },
+        {
+          "start": 1303,
+          "end": 1304,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1304,
+          "end": 1305,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 1307,
+          "end": 1321,
+          "role": "attribute",
+          "text": "--start-period"
+        },
+        {
+          "start": 1321,
+          "end": 1322,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1322,
+          "end": 1323,
+          "role": "number",
+          "text": "5"
+        },
+        {
+          "start": 1325,
+          "end": 1334,
+          "role": "attribute",
+          "text": "--retries"
+        },
+        {
+          "start": 1334,
+          "end": 1335,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1335,
+          "end": 1336,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 1337,
+          "end": 1338,
+          "role": "string.escape",
+          "text": "\\"
+        },
+        {
+          "start": 1343,
+          "end": 1346,
+          "role": "keyword",
+          "text": "CMD"
+        },
+        {
+          "start": 1386,
+          "end": 1388,
+          "role": "operator",
+          "text": "||"
+        },
+        {
+          "start": 1396,
+          "end": 1406,
+          "role": "keyword",
+          "text": "STOPSIGNAL"
+        },
+        {
+          "start": 1407,
+          "end": 1414,
+          "role": "constant.builtin",
+          "text": "SIGTERM"
+        },
+        {
+          "start": 1415,
+          "end": 1420,
+          "role": "keyword",
+          "text": "SHELL"
+        },
+        {
+          "start": 1421,
+          "end": 1422,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1422,
+          "end": 1433,
+          "role": "string",
+          "text": "\"/bin/bash\""
+        },
+        {
+          "start": 1433,
+          "end": 1434,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1435,
+          "end": 1439,
+          "role": "string",
+          "text": "\"-o\""
+        },
+        {
+          "start": 1439,
+          "end": 1440,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1441,
+          "end": 1451,
+          "role": "string",
+          "text": "\"pipefail\""
+        },
+        {
+          "start": 1451,
+          "end": 1452,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1453,
+          "end": 1457,
+          "role": "string",
+          "text": "\"-c\""
+        },
+        {
+          "start": 1457,
+          "end": 1458,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1459,
+          "end": 1466,
+          "role": "keyword",
+          "text": "ONBUILD"
+        },
+        {
+          "start": 1467,
+          "end": 1470,
+          "role": "keyword",
+          "text": "RUN"
+        },
+        {
+          "start": 1476,
+          "end": 1489,
+          "role": "string",
+          "text": "\"child image\""
+        },
+        {
+          "start": 1490,
+          "end": 1500,
+          "role": "keyword",
+          "text": "ENTRYPOINT"
+        },
+        {
+          "start": 1501,
+          "end": 1502,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1502,
+          "end": 1523,
+          "role": "string",
+          "text": "\"/usr/local/bin/loog\""
+        },
+        {
+          "start": 1523,
+          "end": 1524,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1525,
+          "end": 1528,
+          "role": "keyword",
+          "text": "CMD"
+        },
+        {
+          "start": 1529,
+          "end": 1530,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1530,
+          "end": 1538,
+          "role": "string",
+          "text": "\"--port\""
+        },
+        {
+          "start": 1538,
+          "end": 1539,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1540,
+          "end": 1546,
+          "role": "string",
+          "text": "\"8080\""
+        },
+        {
+          "start": 1546,
+          "end": 1547,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1548,
+          "end": 1558,
+          "role": "string",
+          "text": "\"--config\""
+        },
+        {
+          "start": 1558,
+          "end": 1559,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1560,
+          "end": 1583,
+          "role": "string",
+          "text": "\"/etc/loog/config.toml\""
+        },
+        {
+          "start": 1583,
+          "end": 1584,
+          "role": "punctuation",
+          "text": "]"
+        }
+      ]
+    }
+  ]
+}

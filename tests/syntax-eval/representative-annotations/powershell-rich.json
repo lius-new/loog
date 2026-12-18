@@ -1,0 +1,3096 @@
+{
+  "schemaVersion": 1,
+  "language": "powershell",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "5268034646036ac5eb995f0057eb2ba8fce09cbec5119176e4e8d126e842ce28",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 168,
+          "role": "comment.documentation",
+          "text": "<#\n.SYNOPSIS\n    Packages the application and publishes it.\n.PARAMETER Configuration\n    Debug or Release.\n.EXAMPLE\n    .\\Publish.ps1 -Configuration Release -Verbose\n#>"
+        },
+        {
+          "start": 169,
+          "end": 170,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 170,
+          "end": 183,
+          "role": "attribute",
+          "text": "CmdletBinding"
+        },
+        {
+          "start": 183,
+          "end": 184,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 184,
+          "end": 205,
+          "role": "property",
+          "text": "SupportsShouldProcess"
+        },
+        {
+          "start": 206,
+          "end": 207,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 208,
+          "end": 213,
+          "role": "constant.builtin",
+          "text": "$true"
+        },
+        {
+          "start": 213,
+          "end": 214,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 214,
+          "end": 215,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 216,
+          "end": 221,
+          "role": "keyword",
+          "text": "param"
+        },
+        {
+          "start": 221,
+          "end": 222,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 227,
+          "end": 228,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 228,
+          "end": 237,
+          "role": "attribute",
+          "text": "Parameter"
+        },
+        {
+          "start": 237,
+          "end": 238,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 238,
+          "end": 247,
+          "role": "property",
+          "text": "Mandatory"
+        },
+        {
+          "start": 248,
+          "end": 249,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 250,
+          "end": 255,
+          "role": "constant.builtin",
+          "text": "$true"
+        },
+        {
+          "start": 255,
+          "end": 256,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 257,
+          "end": 265,
+          "role": "property",
+          "text": "Position"
+        },
+        {
+          "start": 266,
+          "end": 267,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 268,
+          "end": 269,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 269,
+          "end": 270,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 270,
+          "end": 271,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 276,
+          "end": 277,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 277,
+          "end": 288,
+          "role": "attribute",
+          "text": "ValidateSet"
+        },
+        {
+          "start": 288,
+          "end": 289,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 289,
+          "end": 296,
+          "role": "string",
+          "text": "'Debug'"
+        },
+        {
+          "start": 296,
+          "end": 297,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 298,
+          "end": 307,
+          "role": "string",
+          "text": "'Release'"
+        },
+        {
+          "start": 307,
+          "end": 308,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 308,
+          "end": 309,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 314,
+          "end": 315,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 315,
+          "end": 321,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 321,
+          "end": 322,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 322,
+          "end": 336,
+          "role": "variable.parameter",
+          "text": "$Configuration"
+        },
+        {
+          "start": 337,
+          "end": 338,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 339,
+          "end": 348,
+          "role": "string",
+          "text": "'Release'"
+        },
+        {
+          "start": 348,
+          "end": 349,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 355,
+          "end": 356,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 356,
+          "end": 378,
+          "role": "attribute",
+          "text": "ValidateNotNullOrEmpty"
+        },
+        {
+          "start": 378,
+          "end": 379,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 379,
+          "end": 380,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 380,
+          "end": 381,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 386,
+          "end": 387,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 387,
+          "end": 393,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 393,
+          "end": 394,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 394,
+          "end": 401,
+          "role": "variable.parameter",
+          "text": "$Output"
+        },
+        {
+          "start": 402,
+          "end": 403,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 404,
+          "end": 405,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 405,
+          "end": 414,
+          "role": "function",
+          "text": "Join-Path"
+        },
+        {
+          "start": 415,
+          "end": 428,
+          "role": "variable.builtin",
+          "text": "$PSScriptRoot"
+        },
+        {
+          "start": 429,
+          "end": 435,
+          "role": "string",
+          "text": "'dist'"
+        },
+        {
+          "start": 435,
+          "end": 436,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 436,
+          "end": 437,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 443,
+          "end": 444,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 444,
+          "end": 450,
+          "role": "type.builtin",
+          "text": "switch"
+        },
+        {
+          "start": 450,
+          "end": 451,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 451,
+          "end": 457,
+          "role": "variable.parameter",
+          "text": "$Force"
+        },
+        {
+          "start": 457,
+          "end": 458,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 463,
+          "end": 464,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 464,
+          "end": 467,
+          "role": "type.builtin",
+          "text": "int"
+        },
+        {
+          "start": 467,
+          "end": 468,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 468,
+          "end": 476,
+          "role": "variable.parameter",
+          "text": "$Retries"
+        },
+        {
+          "start": 477,
+          "end": 478,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 479,
+          "end": 480,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 481,
+          "end": 482,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 484,
+          "end": 498,
+          "role": "function",
+          "text": "Set-StrictMode"
+        },
+        {
+          "start": 499,
+          "end": 507,
+          "role": "variable.parameter",
+          "text": "-Version"
+        },
+        {
+          "start": 508,
+          "end": 514,
+          "role": "string",
+          "text": "Latest"
+        },
+        {
+          "start": 515,
+          "end": 537,
+          "role": "variable.builtin",
+          "text": "$ErrorActionPreference"
+        },
+        {
+          "start": 538,
+          "end": 539,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 540,
+          "end": 546,
+          "role": "string",
+          "text": "'Stop'"
+        },
+        {
+          "start": 548,
+          "end": 563,
+          "role": "variable",
+          "text": "$script:Started"
+        },
+        {
+          "start": 564,
+          "end": 565,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 566,
+          "end": 574,
+          "role": "function",
+          "text": "Get-Date"
+        },
+        {
+          "start": 575,
+          "end": 583,
+          "role": "variable",
+          "text": "$Targets"
+        },
+        {
+          "start": 584,
+          "end": 585,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 586,
+          "end": 588,
+          "role": "punctuation",
+          "text": "@("
+        },
+        {
+          "start": 588,
+          "end": 612,
+          "role": "string",
+          "text": "'x86_64-pc-windows-msvc'"
+        },
+        {
+          "start": 612,
+          "end": 613,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 614,
+          "end": 639,
+          "role": "string",
+          "text": "'aarch64-pc-windows-msvc'"
+        },
+        {
+          "start": 639,
+          "end": 640,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 641,
+          "end": 650,
+          "role": "variable",
+          "text": "$Settings"
+        },
+        {
+          "start": 651,
+          "end": 652,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 653,
+          "end": 655,
+          "role": "punctuation",
+          "text": "@{"
+        },
+        {
+          "start": 660,
+          "end": 664,
+          "role": "property",
+          "text": "Name"
+        },
+        {
+          "start": 668,
+          "end": 669,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 670,
+          "end": 676,
+          "role": "string",
+          "text": "'loog'"
+        },
+        {
+          "start": 681,
+          "end": 688,
+          "role": "property",
+          "text": "Version"
+        },
+        {
+          "start": 689,
+          "end": 690,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 691,
+          "end": 699,
+          "role": "string",
+          "text": "'0.1.11'"
+        },
+        {
+          "start": 704,
+          "end": 709,
+          "role": "property",
+          "text": "Flags"
+        },
+        {
+          "start": 712,
+          "end": 713,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 714,
+          "end": 716,
+          "role": "punctuation",
+          "text": "@{"
+        },
+        {
+          "start": 717,
+          "end": 720,
+          "role": "property",
+          "text": "Lto"
+        },
+        {
+          "start": 721,
+          "end": 722,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 723,
+          "end": 728,
+          "role": "constant.builtin",
+          "text": "$true"
+        },
+        {
+          "start": 728,
+          "end": 729,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 730,
+          "end": 735,
+          "role": "property",
+          "text": "Strip"
+        },
+        {
+          "start": 736,
+          "end": 737,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 738,
+          "end": 744,
+          "role": "constant.builtin",
+          "text": "$false"
+        },
+        {
+          "start": 745,
+          "end": 746,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 747,
+          "end": 748,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 750,
+          "end": 754,
+          "role": "keyword",
+          "text": "enum"
+        },
+        {
+          "start": 755,
+          "end": 760,
+          "role": "type",
+          "text": "Level"
+        },
+        {
+          "start": 761,
+          "end": 762,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 763,
+          "end": 766,
+          "role": "constant",
+          "text": "Low"
+        },
+        {
+          "start": 767,
+          "end": 768,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 769,
+          "end": 770,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 770,
+          "end": 771,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 772,
+          "end": 778,
+          "role": "constant",
+          "text": "Normal"
+        },
+        {
+          "start": 778,
+          "end": 779,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 780,
+          "end": 784,
+          "role": "constant",
+          "text": "High"
+        },
+        {
+          "start": 785,
+          "end": 786,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 787,
+          "end": 789,
+          "role": "number",
+          "text": "10"
+        },
+        {
+          "start": 790,
+          "end": 791,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 793,
+          "end": 798,
+          "role": "keyword",
+          "text": "class"
+        },
+        {
+          "start": 799,
+          "end": 807,
+          "role": "type",
+          "text": "Artifact"
+        },
+        {
+          "start": 808,
+          "end": 809,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 814,
+          "end": 815,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 815,
+          "end": 821,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 821,
+          "end": 822,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 822,
+          "end": 827,
+          "role": "property",
+          "text": "$Path"
+        },
+        {
+          "start": 832,
+          "end": 833,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 833,
+          "end": 837,
+          "role": "type.builtin",
+          "text": "long"
+        },
+        {
+          "start": 837,
+          "end": 838,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 838,
+          "end": 843,
+          "role": "property",
+          "text": "$Size"
+        },
+        {
+          "start": 848,
+          "end": 854,
+          "role": "keyword",
+          "text": "hidden"
+        },
+        {
+          "start": 855,
+          "end": 856,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 856,
+          "end": 864,
+          "role": "type.builtin",
+          "text": "datetime"
+        },
+        {
+          "start": 864,
+          "end": 865,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 865,
+          "end": 873,
+          "role": "property",
+          "text": "$Created"
+        },
+        {
+          "start": 874,
+          "end": 875,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 876,
+          "end": 877,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 877,
+          "end": 885,
+          "role": "function",
+          "text": "Get-Date"
+        },
+        {
+          "start": 885,
+          "end": 886,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 892,
+          "end": 900,
+          "role": "constructor",
+          "text": "Artifact"
+        },
+        {
+          "start": 900,
+          "end": 901,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 901,
+          "end": 902,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 902,
+          "end": 908,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 908,
+          "end": 909,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 909,
+          "end": 914,
+          "role": "variable.parameter",
+          "text": "$path"
+        },
+        {
+          "start": 914,
+          "end": 915,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 916,
+          "end": 917,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 926,
+          "end": 931,
+          "role": "variable.builtin",
+          "text": "$this"
+        },
+        {
+          "start": 931,
+          "end": 932,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 932,
+          "end": 936,
+          "role": "property",
+          "text": "Path"
+        },
+        {
+          "start": 937,
+          "end": 938,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 939,
+          "end": 944,
+          "role": "variable",
+          "text": "$path"
+        },
+        {
+          "start": 953,
+          "end": 958,
+          "role": "variable.builtin",
+          "text": "$this"
+        },
+        {
+          "start": 958,
+          "end": 959,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 959,
+          "end": 963,
+          "role": "property",
+          "text": "Size"
+        },
+        {
+          "start": 964,
+          "end": 965,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 966,
+          "end": 967,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 967,
+          "end": 975,
+          "role": "function",
+          "text": "Get-Item"
+        },
+        {
+          "start": 976,
+          "end": 988,
+          "role": "variable.parameter",
+          "text": "-LiteralPath"
+        },
+        {
+          "start": 989,
+          "end": 994,
+          "role": "variable",
+          "text": "$path"
+        },
+        {
+          "start": 994,
+          "end": 995,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 995,
+          "end": 996,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 996,
+          "end": 1002,
+          "role": "property",
+          "text": "Length"
+        },
+        {
+          "start": 1007,
+          "end": 1008,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1014,
+          "end": 1015,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1015,
+          "end": 1021,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 1021,
+          "end": 1022,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1023,
+          "end": 1031,
+          "role": "function.method",
+          "text": "ToString"
+        },
+        {
+          "start": 1031,
+          "end": 1032,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1032,
+          "end": 1033,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1034,
+          "end": 1035,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1036,
+          "end": 1042,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1043,
+          "end": 1063,
+          "role": "string",
+          "text": "\"{0} ({1:N0} bytes)\""
+        },
+        {
+          "start": 1064,
+          "end": 1066,
+          "role": "operator",
+          "text": "-f"
+        },
+        {
+          "start": 1067,
+          "end": 1072,
+          "role": "variable.builtin",
+          "text": "$this"
+        },
+        {
+          "start": 1072,
+          "end": 1073,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1073,
+          "end": 1077,
+          "role": "property",
+          "text": "Path"
+        },
+        {
+          "start": 1077,
+          "end": 1078,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1079,
+          "end": 1084,
+          "role": "variable.builtin",
+          "text": "$this"
+        },
+        {
+          "start": 1084,
+          "end": 1085,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1085,
+          "end": 1089,
+          "role": "property",
+          "text": "Size"
+        },
+        {
+          "start": 1090,
+          "end": 1091,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1092,
+          "end": 1093,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1095,
+          "end": 1103,
+          "role": "keyword",
+          "text": "function"
+        },
+        {
+          "start": 1104,
+          "end": 1114,
+          "role": "function",
+          "text": "Write-Step"
+        },
+        {
+          "start": 1115,
+          "end": 1116,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1121,
+          "end": 1122,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1122,
+          "end": 1135,
+          "role": "attribute",
+          "text": "CmdletBinding"
+        },
+        {
+          "start": 1135,
+          "end": 1136,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1136,
+          "end": 1137,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1137,
+          "end": 1138,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1143,
+          "end": 1148,
+          "role": "keyword",
+          "text": "param"
+        },
+        {
+          "start": 1148,
+          "end": 1149,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1149,
+          "end": 1150,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1150,
+          "end": 1159,
+          "role": "attribute",
+          "text": "Parameter"
+        },
+        {
+          "start": 1159,
+          "end": 1160,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1160,
+          "end": 1177,
+          "role": "property",
+          "text": "ValueFromPipeline"
+        },
+        {
+          "start": 1177,
+          "end": 1178,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1178,
+          "end": 1179,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1179,
+          "end": 1180,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1180,
+          "end": 1186,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 1186,
+          "end": 1187,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1187,
+          "end": 1195,
+          "role": "variable.parameter",
+          "text": "$Message"
+        },
+        {
+          "start": 1195,
+          "end": 1196,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1197,
+          "end": 1198,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1198,
+          "end": 1210,
+          "role": "type",
+          "text": "ConsoleColor"
+        },
+        {
+          "start": 1210,
+          "end": 1211,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1211,
+          "end": 1217,
+          "role": "variable.parameter",
+          "text": "$Color"
+        },
+        {
+          "start": 1218,
+          "end": 1219,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1220,
+          "end": 1226,
+          "role": "string",
+          "text": "'Cyan'"
+        },
+        {
+          "start": 1226,
+          "end": 1227,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1232,
+          "end": 1239,
+          "role": "keyword",
+          "text": "process"
+        },
+        {
+          "start": 1240,
+          "end": 1241,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1242,
+          "end": 1252,
+          "role": "function",
+          "text": "Write-Host"
+        },
+        {
+          "start": 1253,
+          "end": 1258,
+          "role": "string",
+          "text": "\"==> "
+        },
+        {
+          "start": 1258,
+          "end": 1266,
+          "role": "variable",
+          "text": "$Message"
+        },
+        {
+          "start": 1266,
+          "end": 1267,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1268,
+          "end": 1284,
+          "role": "variable.parameter",
+          "text": "-ForegroundColor"
+        },
+        {
+          "start": 1285,
+          "end": 1291,
+          "role": "variable",
+          "text": "$Color"
+        },
+        {
+          "start": 1292,
+          "end": 1293,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1294,
+          "end": 1295,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1297,
+          "end": 1305,
+          "role": "keyword",
+          "text": "function"
+        },
+        {
+          "start": 1306,
+          "end": 1318,
+          "role": "function",
+          "text": "Invoke-Build"
+        },
+        {
+          "start": 1319,
+          "end": 1320,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1325,
+          "end": 1330,
+          "role": "keyword",
+          "text": "param"
+        },
+        {
+          "start": 1330,
+          "end": 1331,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1331,
+          "end": 1332,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1332,
+          "end": 1338,
+          "role": "type.builtin",
+          "text": "string"
+        },
+        {
+          "start": 1338,
+          "end": 1339,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1339,
+          "end": 1346,
+          "role": "variable.parameter",
+          "text": "$Target"
+        },
+        {
+          "start": 1346,
+          "end": 1347,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1352,
+          "end": 1362,
+          "role": "function",
+          "text": "Write-Step"
+        },
+        {
+          "start": 1363,
+          "end": 1373,
+          "role": "string",
+          "text": "\"Building "
+        },
+        {
+          "start": 1373,
+          "end": 1380,
+          "role": "variable",
+          "text": "$Target"
+        },
+        {
+          "start": 1380,
+          "end": 1382,
+          "role": "string",
+          "text": " ("
+        },
+        {
+          "start": 1382,
+          "end": 1396,
+          "role": "variable",
+          "text": "$Configuration"
+        },
+        {
+          "start": 1396,
+          "end": 1398,
+          "role": "string",
+          "text": ")\""
+        },
+        {
+          "start": 1403,
+          "end": 1404,
+          "role": "operator",
+          "text": "&"
+        },
+        {
+          "start": 1405,
+          "end": 1410,
+          "role": "function",
+          "text": "cargo"
+        },
+        {
+          "start": 1411,
+          "end": 1416,
+          "role": "string",
+          "text": "build"
+        },
+        {
+          "start": 1417,
+          "end": 1426,
+          "role": "variable.parameter",
+          "text": "--release"
+        },
+        {
+          "start": 1427,
+          "end": 1435,
+          "role": "variable.parameter",
+          "text": "--target"
+        },
+        {
+          "start": 1436,
+          "end": 1443,
+          "role": "variable",
+          "text": "$Target"
+        },
+        {
+          "start": 1444,
+          "end": 1452,
+          "role": "variable.parameter",
+          "text": "--locked"
+        },
+        {
+          "start": 1453,
+          "end": 1457,
+          "role": "operator",
+          "text": "2>&1"
+        },
+        {
+          "start": 1458,
+          "end": 1459,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 1460,
+          "end": 1474,
+          "role": "function",
+          "text": "ForEach-Object"
+        },
+        {
+          "start": 1475,
+          "end": 1476,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1477,
+          "end": 1480,
+          "role": "string",
+          "text": "\"  "
+        },
+        {
+          "start": 1480,
+          "end": 1482,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 1482,
+          "end": 1483,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1484,
+          "end": 1485,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1490,
+          "end": 1492,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1493,
+          "end": 1494,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1494,
+          "end": 1507,
+          "role": "variable.builtin",
+          "text": "$LASTEXITCODE"
+        },
+        {
+          "start": 1508,
+          "end": 1511,
+          "role": "operator",
+          "text": "-ne"
+        },
+        {
+          "start": 1512,
+          "end": 1513,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1513,
+          "end": 1514,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1515,
+          "end": 1516,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1517,
+          "end": 1522,
+          "role": "keyword",
+          "text": "throw"
+        },
+        {
+          "start": 1523,
+          "end": 1552,
+          "role": "string",
+          "text": "\"cargo failed with exit code "
+        },
+        {
+          "start": 1552,
+          "end": 1565,
+          "role": "variable.builtin",
+          "text": "$LASTEXITCODE"
+        },
+        {
+          "start": 1565,
+          "end": 1571,
+          "role": "string",
+          "text": " for '"
+        },
+        {
+          "start": 1571,
+          "end": 1578,
+          "role": "variable",
+          "text": "$Target"
+        },
+        {
+          "start": 1578,
+          "end": 1580,
+          "role": "string",
+          "text": "'\""
+        },
+        {
+          "start": 1581,
+          "end": 1582,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1583,
+          "end": 1584,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1586,
+          "end": 1588,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1589,
+          "end": 1590,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1590,
+          "end": 1594,
+          "role": "operator",
+          "text": "-not"
+        },
+        {
+          "start": 1595,
+          "end": 1596,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1596,
+          "end": 1605,
+          "role": "function",
+          "text": "Test-Path"
+        },
+        {
+          "start": 1606,
+          "end": 1611,
+          "role": "variable.parameter",
+          "text": "-Path"
+        },
+        {
+          "start": 1612,
+          "end": 1619,
+          "role": "variable",
+          "text": "$Output"
+        },
+        {
+          "start": 1620,
+          "end": 1629,
+          "role": "variable.parameter",
+          "text": "-PathType"
+        },
+        {
+          "start": 1630,
+          "end": 1639,
+          "role": "string",
+          "text": "Container"
+        },
+        {
+          "start": 1639,
+          "end": 1640,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1640,
+          "end": 1641,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1642,
+          "end": 1643,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1648,
+          "end": 1656,
+          "role": "function",
+          "text": "New-Item"
+        },
+        {
+          "start": 1657,
+          "end": 1666,
+          "role": "variable.parameter",
+          "text": "-ItemType"
+        },
+        {
+          "start": 1667,
+          "end": 1676,
+          "role": "string",
+          "text": "Directory"
+        },
+        {
+          "start": 1677,
+          "end": 1682,
+          "role": "variable.parameter",
+          "text": "-Path"
+        },
+        {
+          "start": 1683,
+          "end": 1690,
+          "role": "variable",
+          "text": "$Output"
+        },
+        {
+          "start": 1691,
+          "end": 1697,
+          "role": "variable.parameter",
+          "text": "-Force"
+        },
+        {
+          "start": 1698,
+          "end": 1699,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 1700,
+          "end": 1708,
+          "role": "function",
+          "text": "Out-Null"
+        },
+        {
+          "start": 1709,
+          "end": 1710,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1712,
+          "end": 1719,
+          "role": "keyword",
+          "text": "foreach"
+        },
+        {
+          "start": 1720,
+          "end": 1721,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1721,
+          "end": 1723,
+          "role": "variable",
+          "text": "$t"
+        },
+        {
+          "start": 1724,
+          "end": 1726,
+          "role": "keyword",
+          "text": "in"
+        },
+        {
+          "start": 1727,
+          "end": 1735,
+          "role": "variable",
+          "text": "$Targets"
+        },
+        {
+          "start": 1735,
+          "end": 1736,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1737,
+          "end": 1738,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1743,
+          "end": 1746,
+          "role": "keyword",
+          "text": "try"
+        },
+        {
+          "start": 1747,
+          "end": 1748,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1757,
+          "end": 1769,
+          "role": "function",
+          "text": "Invoke-Build"
+        },
+        {
+          "start": 1770,
+          "end": 1777,
+          "role": "variable.parameter",
+          "text": "-Target"
+        },
+        {
+          "start": 1778,
+          "end": 1780,
+          "role": "variable",
+          "text": "$t"
+        },
+        {
+          "start": 1789,
+          "end": 1793,
+          "role": "variable",
+          "text": "$exe"
+        },
+        {
+          "start": 1794,
+          "end": 1795,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1796,
+          "end": 1809,
+          "role": "function",
+          "text": "Get-ChildItem"
+        },
+        {
+          "start": 1810,
+          "end": 1815,
+          "role": "variable.parameter",
+          "text": "-Path"
+        },
+        {
+          "start": 1816,
+          "end": 1824,
+          "role": "string",
+          "text": "\"target\\"
+        },
+        {
+          "start": 1824,
+          "end": 1826,
+          "role": "variable",
+          "text": "$t"
+        },
+        {
+          "start": 1826,
+          "end": 1835,
+          "role": "string",
+          "text": "\\release\""
+        },
+        {
+          "start": 1836,
+          "end": 1843,
+          "role": "variable.parameter",
+          "text": "-Filter"
+        },
+        {
+          "start": 1844,
+          "end": 1849,
+          "role": "string",
+          "text": "*.exe"
+        },
+        {
+          "start": 1850,
+          "end": 1858,
+          "role": "variable.parameter",
+          "text": "-Recurse"
+        },
+        {
+          "start": 1859,
+          "end": 1860,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 1873,
+          "end": 1885,
+          "role": "function",
+          "text": "Where-Object"
+        },
+        {
+          "start": 1886,
+          "end": 1887,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1888,
+          "end": 1890,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 1890,
+          "end": 1891,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1891,
+          "end": 1897,
+          "role": "property",
+          "text": "Length"
+        },
+        {
+          "start": 1898,
+          "end": 1901,
+          "role": "operator",
+          "text": "-gt"
+        },
+        {
+          "start": 1902,
+          "end": 1905,
+          "role": "number",
+          "text": "1MB"
+        },
+        {
+          "start": 1906,
+          "end": 1910,
+          "role": "operator",
+          "text": "-and"
+        },
+        {
+          "start": 1911,
+          "end": 1913,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 1913,
+          "end": 1914,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1914,
+          "end": 1918,
+          "role": "property",
+          "text": "Name"
+        },
+        {
+          "start": 1919,
+          "end": 1928,
+          "role": "operator",
+          "text": "-notmatch"
+        },
+        {
+          "start": 1929,
+          "end": 1937,
+          "role": "string.regex",
+          "text": "'^build'"
+        },
+        {
+          "start": 1938,
+          "end": 1939,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1940,
+          "end": 1941,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 1954,
+          "end": 1965,
+          "role": "function",
+          "text": "Sort-Object"
+        },
+        {
+          "start": 1966,
+          "end": 1975,
+          "role": "variable.parameter",
+          "text": "-Property"
+        },
+        {
+          "start": 1976,
+          "end": 1982,
+          "role": "string",
+          "text": "Length"
+        },
+        {
+          "start": 1983,
+          "end": 1994,
+          "role": "variable.parameter",
+          "text": "-Descending"
+        },
+        {
+          "start": 1995,
+          "end": 1996,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 2009,
+          "end": 2022,
+          "role": "function",
+          "text": "Select-Object"
+        },
+        {
+          "start": 2023,
+          "end": 2029,
+          "role": "variable.parameter",
+          "text": "-First"
+        },
+        {
+          "start": 2030,
+          "end": 2031,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 2040,
+          "end": 2042,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2043,
+          "end": 2044,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2044,
+          "end": 2053,
+          "role": "variable.builtin",
+          "text": "$PSCmdlet"
+        },
+        {
+          "start": 2053,
+          "end": 2054,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2054,
+          "end": 2067,
+          "role": "function.method",
+          "text": "ShouldProcess"
+        },
+        {
+          "start": 2067,
+          "end": 2068,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2068,
+          "end": 2072,
+          "role": "variable",
+          "text": "$exe"
+        },
+        {
+          "start": 2072,
+          "end": 2073,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2073,
+          "end": 2081,
+          "role": "property",
+          "text": "FullName"
+        },
+        {
+          "start": 2081,
+          "end": 2082,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2083,
+          "end": 2089,
+          "role": "string",
+          "text": "'Copy'"
+        },
+        {
+          "start": 2089,
+          "end": 2090,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2090,
+          "end": 2091,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2092,
+          "end": 2093,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2106,
+          "end": 2115,
+          "role": "function",
+          "text": "Copy-Item"
+        },
+        {
+          "start": 2116,
+          "end": 2128,
+          "role": "variable.parameter",
+          "text": "-LiteralPath"
+        },
+        {
+          "start": 2129,
+          "end": 2133,
+          "role": "variable",
+          "text": "$exe"
+        },
+        {
+          "start": 2133,
+          "end": 2134,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2134,
+          "end": 2142,
+          "role": "property",
+          "text": "FullName"
+        },
+        {
+          "start": 2143,
+          "end": 2155,
+          "role": "variable.parameter",
+          "text": "-Destination"
+        },
+        {
+          "start": 2156,
+          "end": 2157,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2157,
+          "end": 2166,
+          "role": "function",
+          "text": "Join-Path"
+        },
+        {
+          "start": 2167,
+          "end": 2174,
+          "role": "variable",
+          "text": "$Output"
+        },
+        {
+          "start": 2175,
+          "end": 2176,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2176,
+          "end": 2178,
+          "role": "punctuation",
+          "text": "$("
+        },
+        {
+          "start": 2178,
+          "end": 2187,
+          "role": "variable",
+          "text": "$Settings"
+        },
+        {
+          "start": 2187,
+          "end": 2188,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2188,
+          "end": 2192,
+          "role": "property",
+          "text": "Name"
+        },
+        {
+          "start": 2192,
+          "end": 2193,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2193,
+          "end": 2194,
+          "role": "string",
+          "text": "-"
+        },
+        {
+          "start": 2194,
+          "end": 2196,
+          "role": "variable",
+          "text": "$t"
+        },
+        {
+          "start": 2196,
+          "end": 2201,
+          "role": "string",
+          "text": ".exe\""
+        },
+        {
+          "start": 2201,
+          "end": 2202,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2211,
+          "end": 2212,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2217,
+          "end": 2218,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2223,
+          "end": 2228,
+          "role": "keyword",
+          "text": "catch"
+        },
+        {
+          "start": 2229,
+          "end": 2230,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2230,
+          "end": 2251,
+          "role": "type",
+          "text": "System.IO.IOException"
+        },
+        {
+          "start": 2251,
+          "end": 2252,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2253,
+          "end": 2254,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2263,
+          "end": 2276,
+          "role": "function",
+          "text": "Write-Warning"
+        },
+        {
+          "start": 2277,
+          "end": 2291,
+          "role": "string",
+          "text": "\"I/O problem: "
+        },
+        {
+          "start": 2291,
+          "end": 2293,
+          "role": "punctuation",
+          "text": "$("
+        },
+        {
+          "start": 2293,
+          "end": 2295,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 2295,
+          "end": 2296,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2296,
+          "end": 2305,
+          "role": "property",
+          "text": "Exception"
+        },
+        {
+          "start": 2305,
+          "end": 2306,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2306,
+          "end": 2313,
+          "role": "property",
+          "text": "Message"
+        },
+        {
+          "start": 2313,
+          "end": 2314,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2314,
+          "end": 2315,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2320,
+          "end": 2321,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2326,
+          "end": 2331,
+          "role": "keyword",
+          "text": "catch"
+        },
+        {
+          "start": 2332,
+          "end": 2333,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2342,
+          "end": 2353,
+          "role": "function",
+          "text": "Write-Error"
+        },
+        {
+          "start": 2354,
+          "end": 2356,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 2357,
+          "end": 2369,
+          "role": "variable.parameter",
+          "text": "-ErrorAction"
+        },
+        {
+          "start": 2370,
+          "end": 2378,
+          "role": "string",
+          "text": "Continue"
+        },
+        {
+          "start": 2383,
+          "end": 2384,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2389,
+          "end": 2396,
+          "role": "keyword",
+          "text": "finally"
+        },
+        {
+          "start": 2397,
+          "end": 2398,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2407,
+          "end": 2415,
+          "role": "variable",
+          "text": "$elapsed"
+        },
+        {
+          "start": 2416,
+          "end": 2417,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2418,
+          "end": 2419,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2419,
+          "end": 2427,
+          "role": "function",
+          "text": "Get-Date"
+        },
+        {
+          "start": 2427,
+          "end": 2428,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2429,
+          "end": 2430,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 2431,
+          "end": 2446,
+          "role": "variable",
+          "text": "$script:Started"
+        },
+        {
+          "start": 2455,
+          "end": 2468,
+          "role": "function",
+          "text": "Write-Verbose"
+        },
+        {
+          "start": 2469,
+          "end": 2470,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2470,
+          "end": 2490,
+          "role": "string",
+          "text": "'Elapsed {0:mm\\:ss}'"
+        },
+        {
+          "start": 2491,
+          "end": 2493,
+          "role": "operator",
+          "text": "-f"
+        },
+        {
+          "start": 2494,
+          "end": 2502,
+          "role": "variable",
+          "text": "$elapsed"
+        },
+        {
+          "start": 2502,
+          "end": 2503,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2508,
+          "end": 2509,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2510,
+          "end": 2511,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2513,
+          "end": 2519,
+          "role": "variable",
+          "text": "$names"
+        },
+        {
+          "start": 2520,
+          "end": 2521,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2522,
+          "end": 2530,
+          "role": "variable",
+          "text": "$Targets"
+        },
+        {
+          "start": 2531,
+          "end": 2532,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 2533,
+          "end": 2547,
+          "role": "function",
+          "text": "ForEach-Object"
+        },
+        {
+          "start": 2548,
+          "end": 2549,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2550,
+          "end": 2552,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 2552,
+          "end": 2553,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2553,
+          "end": 2558,
+          "role": "function.method",
+          "text": "Split"
+        },
+        {
+          "start": 2558,
+          "end": 2559,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2559,
+          "end": 2562,
+          "role": "string",
+          "text": "'-'"
+        },
+        {
+          "start": 2562,
+          "end": 2563,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2563,
+          "end": 2564,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2564,
+          "end": 2565,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2565,
+          "end": 2566,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2567,
+          "end": 2568,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2569,
+          "end": 2570,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 2571,
+          "end": 2584,
+          "role": "function",
+          "text": "Select-Object"
+        },
+        {
+          "start": 2585,
+          "end": 2592,
+          "role": "variable.parameter",
+          "text": "-Unique"
+        },
+        {
+          "start": 2593,
+          "end": 2600,
+          "role": "variable",
+          "text": "$report"
+        },
+        {
+          "start": 2601,
+          "end": 2602,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2603,
+          "end": 2604,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2604,
+          "end": 2618,
+          "role": "type.builtin",
+          "text": "pscustomobject"
+        },
+        {
+          "start": 2618,
+          "end": 2619,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2619,
+          "end": 2621,
+          "role": "punctuation",
+          "text": "@{"
+        },
+        {
+          "start": 2622,
+          "end": 2627,
+          "role": "property",
+          "text": "Names"
+        },
+        {
+          "start": 2628,
+          "end": 2629,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2630,
+          "end": 2636,
+          "role": "variable",
+          "text": "$names"
+        },
+        {
+          "start": 2636,
+          "end": 2637,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2638,
+          "end": 2643,
+          "role": "property",
+          "text": "Count"
+        },
+        {
+          "start": 2644,
+          "end": 2645,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2646,
+          "end": 2652,
+          "role": "variable",
+          "text": "$names"
+        },
+        {
+          "start": 2652,
+          "end": 2653,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2653,
+          "end": 2658,
+          "role": "property",
+          "text": "Count"
+        },
+        {
+          "start": 2658,
+          "end": 2659,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2660,
+          "end": 2662,
+          "role": "property",
+          "text": "Ok"
+        },
+        {
+          "start": 2663,
+          "end": 2664,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2665,
+          "end": 2667,
+          "role": "variable.builtin",
+          "text": "$?"
+        },
+        {
+          "start": 2667,
+          "end": 2668,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2669,
+          "end": 2672,
+          "role": "property",
+          "text": "Env"
+        },
+        {
+          "start": 2673,
+          "end": 2674,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2675,
+          "end": 2684,
+          "role": "variable.builtin",
+          "text": "$env:PATH"
+        },
+        {
+          "start": 2684,
+          "end": 2685,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2685,
+          "end": 2691,
+          "role": "property",
+          "text": "Length"
+        },
+        {
+          "start": 2692,
+          "end": 2693,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2694,
+          "end": 2700,
+          "role": "keyword",
+          "text": "switch"
+        },
+        {
+          "start": 2701,
+          "end": 2707,
+          "role": "variable.parameter",
+          "text": "-Regex"
+        },
+        {
+          "start": 2708,
+          "end": 2709,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2709,
+          "end": 2723,
+          "role": "variable",
+          "text": "$Configuration"
+        },
+        {
+          "start": 2723,
+          "end": 2724,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2725,
+          "end": 2726,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2731,
+          "end": 2737,
+          "role": "string.regex",
+          "text": "'^Rel'"
+        },
+        {
+          "start": 2738,
+          "end": 2739,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2740,
+          "end": 2752,
+          "role": "function",
+          "text": "Write-Output"
+        },
+        {
+          "start": 2753,
+          "end": 2768,
+          "role": "string",
+          "text": "'release build'"
+        },
+        {
+          "start": 2769,
+          "end": 2770,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2771,
+          "end": 2776,
+          "role": "keyword",
+          "text": "break"
+        },
+        {
+          "start": 2777,
+          "end": 2778,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2783,
+          "end": 2790,
+          "role": "keyword",
+          "text": "default"
+        },
+        {
+          "start": 2791,
+          "end": 2792,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2793,
+          "end": 2805,
+          "role": "function",
+          "text": "Write-Output"
+        },
+        {
+          "start": 2806,
+          "end": 2814,
+          "role": "string",
+          "text": "\"other: "
+        },
+        {
+          "start": 2814,
+          "end": 2816,
+          "role": "variable.builtin",
+          "text": "$_"
+        },
+        {
+          "start": 2816,
+          "end": 2817,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2818,
+          "end": 2819,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2820,
+          "end": 2821,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2822,
+          "end": 2827,
+          "role": "variable",
+          "text": "$json"
+        },
+        {
+          "start": 2828,
+          "end": 2829,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2830,
+          "end": 2837,
+          "role": "variable",
+          "text": "$report"
+        },
+        {
+          "start": 2838,
+          "end": 2839,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 2840,
+          "end": 2854,
+          "role": "function",
+          "text": "ConvertTo-Json"
+        },
+        {
+          "start": 2855,
+          "end": 2861,
+          "role": "variable.parameter",
+          "text": "-Depth"
+        },
+        {
+          "start": 2862,
+          "end": 2863,
+          "role": "number",
+          "text": "3"
+        },
+        {
+          "start": 2864,
+          "end": 2875,
+          "role": "function",
+          "text": "Set-Content"
+        },
+        {
+          "start": 2876,
+          "end": 2881,
+          "role": "variable.parameter",
+          "text": "-Path"
+        },
+        {
+          "start": 2882,
+          "end": 2883,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2883,
+          "end": 2890,
+          "role": "variable",
+          "text": "$Output"
+        },
+        {
+          "start": 2890,
+          "end": 2903,
+          "role": "string",
+          "text": "\\report.json\""
+        },
+        {
+          "start": 2904,
+          "end": 2910,
+          "role": "variable.parameter",
+          "text": "-Value"
+        },
+        {
+          "start": 2911,
+          "end": 2916,
+          "role": "variable",
+          "text": "$json"
+        },
+        {
+          "start": 2917,
+          "end": 2926,
+          "role": "variable.parameter",
+          "text": "-Encoding"
+        },
+        {
+          "start": 2927,
+          "end": 2931,
+          "role": "string",
+          "text": "UTF8"
+        },
+        {
+          "start": 2932,
+          "end": 2945,
+          "role": "string",
+          "text": "@\"\nPublished "
+        },
+        {
+          "start": 2945,
+          "end": 2947,
+          "role": "punctuation",
+          "text": "$("
+        },
+        {
+          "start": 2947,
+          "end": 2953,
+          "role": "variable",
+          "text": "$names"
+        },
+        {
+          "start": 2954,
+          "end": 2959,
+          "role": "operator",
+          "text": "-join"
+        },
+        {
+          "start": 2960,
+          "end": 2964,
+          "role": "string",
+          "text": "', '"
+        },
+        {
+          "start": 2964,
+          "end": 2965,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2965,
+          "end": 2969,
+          "role": "string",
+          "text": " at "
+        },
+        {
+          "start": 2969,
+          "end": 2971,
+          "role": "punctuation",
+          "text": "$("
+        },
+        {
+          "start": 2971,
+          "end": 2979,
+          "role": "function",
+          "text": "Get-Date"
+        },
+        {
+          "start": 2980,
+          "end": 2987,
+          "role": "variable.parameter",
+          "text": "-Format"
+        },
+        {
+          "start": 2988,
+          "end": 2989,
+          "role": "string",
+          "text": "s"
+        },
+        {
+          "start": 2989,
+          "end": 2990,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2990,
+          "end": 2999,
+          "role": "string",
+          "text": "\nLiteral "
+        },
+        {
+          "start": 2999,
+          "end": 3001,
+          "role": "string.escape",
+          "text": "`$"
+        },
+        {
+          "start": 3001,
+          "end": 3012,
+          "role": "string",
+          "text": "dollar and "
+        },
+        {
+          "start": 3012,
+          "end": 3014,
+          "role": "string.escape",
+          "text": "`n"
+        },
+        {
+          "start": 3014,
+          "end": 3025,
+          "role": "string",
+          "text": " newline\n\"@"
+        },
+        {
+          "start": 3026,
+          "end": 3027,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 3028,
+          "end": 3038,
+          "role": "function",
+          "text": "Write-Host"
+        },
+        {
+          "start": 3039,
+          "end": 3060,
+          "role": "string",
+          "text": "'single $notexpanded "
+        },
+        {
+          "start": 3060,
+          "end": 3062,
+          "role": "string.escape",
+          "text": "''"
+        },
+        {
+          "start": 3062,
+          "end": 3068,
+          "role": "string",
+          "text": "quoted"
+        },
+        {
+          "start": 3068,
+          "end": 3070,
+          "role": "string.escape",
+          "text": "''"
+        },
+        {
+          "start": 3070,
+          "end": 3071,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 3072,
+          "end": 3073,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 3074,
+          "end": 3084,
+          "role": "function",
+          "text": "Write-Host"
+        }
+      ]
+    }
+  ]
+}

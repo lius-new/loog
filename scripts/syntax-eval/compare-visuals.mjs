@@ -7,15 +7,16 @@ const read = folder => JSON.parse(readFileSync(path.join(folder, 'visual-data.js
 const before = read(beforeDir);
 const after = read(afterDir);
 if (before.metadata.requestSha256 !== after.metadata.requestSha256) throw new Error('Different visual source requests');
-const grammar = after.cases[0]?.panels.plugin.grammar;
-if (!grammar || !/^[A-Za-z0-9_.+-]+$/.test(grammar) || after.cases.some(item => item.panels.plugin.grammar !== grammar)) {
-  throw new Error('Expected a visual review for a single grammar');
+const language = after.cases[0]?.language;
+if (!language || !/^[A-Za-z0-9_.+-]+$/.test(language) || after.cases.some(item => item.language !== language)) {
+  throw new Error('Expected a visual review for a single language');
 }
-const title = grammar === 'bash' ? 'Bash' : grammar;
+const title = {shell: 'Bash', c: 'C', cmake: 'CMake', cpp: 'C++', csharp: 'C#', css: 'CSS'}[language] ?? language;
 mkdirSync(path.join(outputDir, 'images'), {recursive: true});
 const cases = after.cases.map(item => {
   const original = before.cases.find(c => c.id === item.id && c.language === item.language);
-  if (!original || original.source !== item.source || JSON.stringify(original.geometry) !== JSON.stringify(item.geometry)) {
+  if (!original || original.source !== item.source || original.panels.plugin.grammar !== item.panels.plugin.grammar ||
+      JSON.stringify(original.geometry) !== JSON.stringify(item.geometry)) {
     throw new Error(`Unmatched geometry: ${item.id}`);
   }
   const oldMarks = new Map(original.marks.gold.map(mark => [mark.id, mark]));
@@ -67,7 +68,8 @@ for(const item of cases) caseSelect.add(new Option(item.id==='rich'?'rich（复�
 caseSelect.value=(cases.find(item=>item.kind==='representative')||cases[0]).id;
 const current=()=>cases.find(item=>item.id===caseSelect.value);
 const roleName=role=>role??'plain';
-function updateRoles(){const selected=roleSelect.value||'variable';roleSelect.replaceChildren(new Option('全部角色','*'));for(const role of [...new Set(current().marks.map(mark=>roleName(mark.role)))].sort())roleSelect.add(new Option(role,role));roleSelect.value=[...roleSelect.options].some(o=>o.value===selected)?selected:'*'}
+function suggestedRole(item){const counts=new Map();for(const mark of item.marks){if(mark.role!==null&&!mark.before.match&&mark.after.match)counts.set(mark.role,(counts.get(mark.role)||0)+1)}return [...counts].sort((a,b)=>b[1]-a[1])[0]?.[0]||'variable'}
+function updateRoles(){const selected=roleSelect.value||suggestedRole(current());roleSelect.replaceChildren(new Option('全部角色','*'));for(const role of [...new Set(current().marks.map(mark=>roleName(mark.role)))].sort())roleSelect.add(new Option(role,role));roleSelect.value=[...roleSelect.options].some(o=>o.value===selected)?selected:'*'}
 function render(){const item=current(),role=roleSelect.value,scale=Number(zoom.value)/100;const scrollTop=comparison.scrollTop,scrollLeft=comparison.scrollLeft;el('zoom-text').textContent=zoom.value+'%';comparison.replaceChildren();
 const marks=item.marks.filter(mark=>(role==='*'||roleName(mark.role)===role)&&(scope.value==='all'||(scope.value==='before-errors'&&!mark.before.match)||(scope.value==='after-errors'&&!mark.after.match)));
 for(const [key,label] of Object.entries(titles)){const panel=document.createElement('section');panel.className='panel';panel.style.width=Math.round(item.width*scale)+'px';

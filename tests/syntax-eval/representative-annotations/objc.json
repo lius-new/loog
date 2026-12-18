@@ -1,0 +1,8508 @@
+{
+  "schemaVersion": 1,
+  "language": "objc",
+  "cases": [
+    {
+      "id": "reading-cache",
+      "sourceSha256": "7851f0b5e32e35bee8bdd6a5c9d41c6c58897710ebfaf509c143c4d4952763d9",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 7,
+          "role": "keyword",
+          "text": "#import"
+        },
+        {
+          "start": 8,
+          "end": 33,
+          "role": "string",
+          "text": "<Foundation/Foundation.h>"
+        },
+        {
+          "start": 34,
+          "end": 41,
+          "role": "keyword",
+          "text": "#import"
+        },
+        {
+          "start": 42,
+          "end": 63,
+          "role": "string",
+          "text": "<dispatch/dispatch.h>"
+        },
+        {
+          "start": 65,
+          "end": 88,
+          "role": "function.macro",
+          "text": "NS_ASSUME_NONNULL_BEGIN"
+        },
+        {
+          "start": 90,
+          "end": 97,
+          "role": "keyword",
+          "text": "typedef"
+        },
+        {
+          "start": 97,
+          "end": 98,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 98,
+          "end": 105,
+          "role": "function.macro",
+          "text": "NS_ENUM"
+        },
+        {
+          "start": 105,
+          "end": 106,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 106,
+          "end": 115,
+          "role": "type",
+          "text": "NSInteger"
+        },
+        {
+          "start": 115,
+          "end": 116,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 117,
+          "end": 129,
+          "role": "type",
+          "text": "ReadingState"
+        },
+        {
+          "start": 129,
+          "end": 130,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 131,
+          "end": 132,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 137,
+          "end": 156,
+          "role": "constant",
+          "text": "ReadingStatePending"
+        },
+        {
+          "start": 156,
+          "end": 157,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 162,
+          "end": 182,
+          "role": "constant",
+          "text": "ReadingStateAccepted"
+        },
+        {
+          "start": 182,
+          "end": 183,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 188,
+          "end": 208,
+          "role": "constant",
+          "text": "ReadingStateRejected"
+        },
+        {
+          "start": 209,
+          "end": 210,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 210,
+          "end": 211,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 213,
+          "end": 223,
+          "role": "keyword",
+          "text": "@interface"
+        },
+        {
+          "start": 224,
+          "end": 231,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 232,
+          "end": 233,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 234,
+          "end": 242,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 243,
+          "end": 244,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 244,
+          "end": 253,
+          "role": "type",
+          "text": "NSCopying"
+        },
+        {
+          "start": 253,
+          "end": 254,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 255,
+          "end": 264,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 264,
+          "end": 265,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 265,
+          "end": 274,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 274,
+          "end": 275,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 276,
+          "end": 280,
+          "role": "attribute",
+          "text": "copy"
+        },
+        {
+          "start": 280,
+          "end": 281,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 282,
+          "end": 290,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 290,
+          "end": 291,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 292,
+          "end": 300,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 301,
+          "end": 302,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 302,
+          "end": 312,
+          "role": "property",
+          "text": "identifier"
+        },
+        {
+          "start": 312,
+          "end": 313,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 314,
+          "end": 323,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 323,
+          "end": 324,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 324,
+          "end": 333,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 333,
+          "end": 334,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 335,
+          "end": 341,
+          "role": "attribute",
+          "text": "strong"
+        },
+        {
+          "start": 341,
+          "end": 342,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 343,
+          "end": 351,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 351,
+          "end": 352,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 353,
+          "end": 359,
+          "role": "type",
+          "text": "NSDate"
+        },
+        {
+          "start": 359,
+          "end": 360,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 360,
+          "end": 361,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 361,
+          "end": 371,
+          "role": "property",
+          "text": "recordedAt"
+        },
+        {
+          "start": 371,
+          "end": 372,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 373,
+          "end": 382,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 382,
+          "end": 383,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 383,
+          "end": 392,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 392,
+          "end": 393,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 394,
+          "end": 400,
+          "role": "attribute",
+          "text": "assign"
+        },
+        {
+          "start": 400,
+          "end": 401,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 402,
+          "end": 408,
+          "role": "type.builtin",
+          "text": "double"
+        },
+        {
+          "start": 408,
+          "end": 409,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 409,
+          "end": 420,
+          "role": "property",
+          "text": "temperature"
+        },
+        {
+          "start": 420,
+          "end": 421,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 422,
+          "end": 431,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 431,
+          "end": 432,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 432,
+          "end": 441,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 441,
+          "end": 442,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 443,
+          "end": 449,
+          "role": "attribute",
+          "text": "assign"
+        },
+        {
+          "start": 449,
+          "end": 450,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 451,
+          "end": 463,
+          "role": "type",
+          "text": "ReadingState"
+        },
+        {
+          "start": 463,
+          "end": 464,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 464,
+          "end": 469,
+          "role": "property",
+          "text": "state"
+        },
+        {
+          "start": 469,
+          "end": 470,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 471,
+          "end": 472,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 473,
+          "end": 474,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 474,
+          "end": 486,
+          "role": "type",
+          "text": "instancetype"
+        },
+        {
+          "start": 486,
+          "end": 487,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 487,
+          "end": 505,
+          "role": "function.method",
+          "text": "initWithIdentifier"
+        },
+        {
+          "start": 505,
+          "end": 506,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 506,
+          "end": 507,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 507,
+          "end": 515,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 516,
+          "end": 517,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 517,
+          "end": 518,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 518,
+          "end": 528,
+          "role": "variable.parameter",
+          "text": "identifier"
+        },
+        {
+          "start": 553,
+          "end": 564,
+          "role": "function.method",
+          "text": "temperature"
+        },
+        {
+          "start": 564,
+          "end": 565,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 565,
+          "end": 566,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 566,
+          "end": 572,
+          "role": "type.builtin",
+          "text": "double"
+        },
+        {
+          "start": 572,
+          "end": 573,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 573,
+          "end": 584,
+          "role": "variable.parameter",
+          "text": "temperature"
+        },
+        {
+          "start": 584,
+          "end": 585,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 586,
+          "end": 590,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 592,
+          "end": 607,
+          "role": "keyword",
+          "text": "@implementation"
+        },
+        {
+          "start": 608,
+          "end": 615,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 617,
+          "end": 618,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 619,
+          "end": 620,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 620,
+          "end": 632,
+          "role": "type",
+          "text": "instancetype"
+        },
+        {
+          "start": 632,
+          "end": 633,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 633,
+          "end": 651,
+          "role": "function.method",
+          "text": "initWithIdentifier"
+        },
+        {
+          "start": 651,
+          "end": 652,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 652,
+          "end": 653,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 653,
+          "end": 661,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 662,
+          "end": 663,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 663,
+          "end": 664,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 664,
+          "end": 674,
+          "role": "variable.parameter",
+          "text": "identifier"
+        },
+        {
+          "start": 699,
+          "end": 710,
+          "role": "function.method",
+          "text": "temperature"
+        },
+        {
+          "start": 710,
+          "end": 711,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 711,
+          "end": 712,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 712,
+          "end": 718,
+          "role": "type.builtin",
+          "text": "double"
+        },
+        {
+          "start": 718,
+          "end": 719,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 719,
+          "end": 730,
+          "role": "variable.parameter",
+          "text": "temperature"
+        },
+        {
+          "start": 731,
+          "end": 732,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 737,
+          "end": 741,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 742,
+          "end": 743,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 744,
+          "end": 745,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 745,
+          "end": 750,
+          "role": "variable.builtin",
+          "text": "super"
+        },
+        {
+          "start": 751,
+          "end": 755,
+          "role": "function.method",
+          "text": "init"
+        },
+        {
+          "start": 755,
+          "end": 756,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 756,
+          "end": 757,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 762,
+          "end": 764,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 764,
+          "end": 765,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 765,
+          "end": 766,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 766,
+          "end": 770,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 770,
+          "end": 771,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 772,
+          "end": 773,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 782,
+          "end": 793,
+          "role": "property",
+          "text": "_identifier"
+        },
+        {
+          "start": 794,
+          "end": 795,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 796,
+          "end": 797,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 797,
+          "end": 807,
+          "role": "variable",
+          "text": "identifier"
+        },
+        {
+          "start": 808,
+          "end": 812,
+          "role": "function.method",
+          "text": "copy"
+        },
+        {
+          "start": 812,
+          "end": 813,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 813,
+          "end": 814,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 823,
+          "end": 835,
+          "role": "property",
+          "text": "_temperature"
+        },
+        {
+          "start": 836,
+          "end": 837,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 838,
+          "end": 849,
+          "role": "variable",
+          "text": "temperature"
+        },
+        {
+          "start": 849,
+          "end": 850,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 859,
+          "end": 870,
+          "role": "property",
+          "text": "_recordedAt"
+        },
+        {
+          "start": 871,
+          "end": 872,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 873,
+          "end": 874,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 874,
+          "end": 880,
+          "role": "type",
+          "text": "NSDate"
+        },
+        {
+          "start": 881,
+          "end": 885,
+          "role": "function.method",
+          "text": "date"
+        },
+        {
+          "start": 885,
+          "end": 886,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 886,
+          "end": 887,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 896,
+          "end": 902,
+          "role": "property",
+          "text": "_state"
+        },
+        {
+          "start": 903,
+          "end": 904,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 905,
+          "end": 924,
+          "role": "constant",
+          "text": "ReadingStatePending"
+        },
+        {
+          "start": 924,
+          "end": 925,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 930,
+          "end": 931,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 936,
+          "end": 942,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 943,
+          "end": 947,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 947,
+          "end": 948,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 949,
+          "end": 950,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 952,
+          "end": 953,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 954,
+          "end": 955,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 955,
+          "end": 957,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 957,
+          "end": 958,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 958,
+          "end": 970,
+          "role": "function.method",
+          "text": "copyWithZone"
+        },
+        {
+          "start": 970,
+          "end": 971,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 971,
+          "end": 972,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 972,
+          "end": 978,
+          "role": "type",
+          "text": "NSZone"
+        },
+        {
+          "start": 978,
+          "end": 979,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 979,
+          "end": 980,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 980,
+          "end": 981,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 981,
+          "end": 985,
+          "role": "variable.parameter",
+          "text": "zone"
+        },
+        {
+          "start": 986,
+          "end": 987,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 992,
+          "end": 999,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 1000,
+          "end": 1001,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1001,
+          "end": 1006,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 1007,
+          "end": 1008,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1009,
+          "end": 1010,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1010,
+          "end": 1011,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1011,
+          "end": 1012,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1012,
+          "end": 1016,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1017,
+          "end": 1022,
+          "role": "function.method",
+          "text": "class"
+        },
+        {
+          "start": 1022,
+          "end": 1023,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1024,
+          "end": 1037,
+          "role": "function.method",
+          "text": "allocWithZone"
+        },
+        {
+          "start": 1037,
+          "end": 1038,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1038,
+          "end": 1042,
+          "role": "variable",
+          "text": "zone"
+        },
+        {
+          "start": 1042,
+          "end": 1043,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1044,
+          "end": 1062,
+          "role": "function.method",
+          "text": "initWithIdentifier"
+        },
+        {
+          "start": 1062,
+          "end": 1063,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1063,
+          "end": 1067,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1067,
+          "end": 1068,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1068,
+          "end": 1078,
+          "role": "property",
+          "text": "identifier"
+        },
+        {
+          "start": 1141,
+          "end": 1152,
+          "role": "function.method",
+          "text": "temperature"
+        },
+        {
+          "start": 1152,
+          "end": 1153,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1153,
+          "end": 1157,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1157,
+          "end": 1158,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1158,
+          "end": 1169,
+          "role": "property",
+          "text": "temperature"
+        },
+        {
+          "start": 1169,
+          "end": 1170,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1170,
+          "end": 1171,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1176,
+          "end": 1181,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 1181,
+          "end": 1183,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1183,
+          "end": 1194,
+          "role": "property",
+          "text": "_recordedAt"
+        },
+        {
+          "start": 1195,
+          "end": 1196,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1197,
+          "end": 1201,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1201,
+          "end": 1202,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1202,
+          "end": 1212,
+          "role": "property",
+          "text": "recordedAt"
+        },
+        {
+          "start": 1212,
+          "end": 1213,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1218,
+          "end": 1223,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 1223,
+          "end": 1224,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1224,
+          "end": 1229,
+          "role": "property",
+          "text": "state"
+        },
+        {
+          "start": 1230,
+          "end": 1231,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1232,
+          "end": 1236,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1236,
+          "end": 1237,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1237,
+          "end": 1242,
+          "role": "property",
+          "text": "state"
+        },
+        {
+          "start": 1242,
+          "end": 1243,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1248,
+          "end": 1254,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1255,
+          "end": 1260,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 1260,
+          "end": 1261,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1262,
+          "end": 1263,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1265,
+          "end": 1266,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1267,
+          "end": 1268,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1268,
+          "end": 1276,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1276,
+          "end": 1277,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1277,
+          "end": 1278,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1278,
+          "end": 1279,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1279,
+          "end": 1290,
+          "role": "function.method",
+          "text": "description"
+        },
+        {
+          "start": 1291,
+          "end": 1292,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1297,
+          "end": 1303,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1304,
+          "end": 1305,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1305,
+          "end": 1313,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1314,
+          "end": 1330,
+          "role": "function.method",
+          "text": "stringWithFormat"
+        },
+        {
+          "start": 1330,
+          "end": 1331,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1331,
+          "end": 1355,
+          "role": "string",
+          "text": "@\"<Reading %@ %.2f °C>\""
+        },
+        {
+          "start": 1355,
+          "end": 1356,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1357,
+          "end": 1361,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1361,
+          "end": 1362,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1362,
+          "end": 1372,
+          "role": "property",
+          "text": "identifier"
+        },
+        {
+          "start": 1372,
+          "end": 1373,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1374,
+          "end": 1378,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1378,
+          "end": 1379,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1379,
+          "end": 1390,
+          "role": "property",
+          "text": "temperature"
+        },
+        {
+          "start": 1390,
+          "end": 1391,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1391,
+          "end": 1392,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1393,
+          "end": 1394,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1396,
+          "end": 1400,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1402,
+          "end": 1411,
+          "role": "keyword",
+          "text": "@protocol"
+        },
+        {
+          "start": 1412,
+          "end": 1432,
+          "role": "type",
+          "text": "ReadingCacheDelegate"
+        },
+        {
+          "start": 1433,
+          "end": 1434,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1434,
+          "end": 1442,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 1442,
+          "end": 1443,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1444,
+          "end": 1445,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1446,
+          "end": 1447,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1447,
+          "end": 1451,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1451,
+          "end": 1452,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1452,
+          "end": 1472,
+          "role": "function.method",
+          "text": "cacheDidStoreReading"
+        },
+        {
+          "start": 1472,
+          "end": 1473,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1473,
+          "end": 1474,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1474,
+          "end": 1481,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 1482,
+          "end": 1483,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1483,
+          "end": 1484,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1484,
+          "end": 1491,
+          "role": "variable.parameter",
+          "text": "reading"
+        },
+        {
+          "start": 1491,
+          "end": 1492,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1493,
+          "end": 1502,
+          "role": "keyword",
+          "text": "@optional"
+        },
+        {
+          "start": 1503,
+          "end": 1504,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1505,
+          "end": 1506,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1506,
+          "end": 1510,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1510,
+          "end": 1511,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1511,
+          "end": 1535,
+          "role": "function.method",
+          "text": "cacheDidRemoveIdentifier"
+        },
+        {
+          "start": 1535,
+          "end": 1536,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1536,
+          "end": 1537,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1537,
+          "end": 1545,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1546,
+          "end": 1547,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1547,
+          "end": 1548,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1548,
+          "end": 1558,
+          "role": "variable.parameter",
+          "text": "identifier"
+        },
+        {
+          "start": 1558,
+          "end": 1559,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1560,
+          "end": 1564,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1566,
+          "end": 1573,
+          "role": "keyword",
+          "text": "typedef"
+        },
+        {
+          "start": 1574,
+          "end": 1578,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1579,
+          "end": 1580,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1580,
+          "end": 1581,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 1581,
+          "end": 1598,
+          "role": "type",
+          "text": "ReadingCompletion"
+        },
+        {
+          "start": 1598,
+          "end": 1599,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1599,
+          "end": 1600,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1600,
+          "end": 1607,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 1607,
+          "end": 1608,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1608,
+          "end": 1615,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 1615,
+          "end": 1616,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1616,
+          "end": 1617,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1617,
+          "end": 1618,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1619,
+          "end": 1620,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1620,
+          "end": 1628,
+          "role": "variable.parameter",
+          "text": "readings"
+        },
+        {
+          "start": 1628,
+          "end": 1629,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1629,
+          "end": 1630,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1632,
+          "end": 1642,
+          "role": "keyword",
+          "text": "@interface"
+        },
+        {
+          "start": 1643,
+          "end": 1655,
+          "role": "type",
+          "text": "ReadingCache"
+        },
+        {
+          "start": 1656,
+          "end": 1657,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1658,
+          "end": 1666,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 1667,
+          "end": 1676,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 1676,
+          "end": 1677,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1677,
+          "end": 1686,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 1686,
+          "end": 1687,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1688,
+          "end": 1692,
+          "role": "attribute",
+          "text": "weak"
+        },
+        {
+          "start": 1692,
+          "end": 1693,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1694,
+          "end": 1702,
+          "role": "attribute",
+          "text": "nullable"
+        },
+        {
+          "start": 1702,
+          "end": 1703,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1704,
+          "end": 1706,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 1706,
+          "end": 1707,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1707,
+          "end": 1727,
+          "role": "type",
+          "text": "ReadingCacheDelegate"
+        },
+        {
+          "start": 1727,
+          "end": 1728,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1729,
+          "end": 1737,
+          "role": "property",
+          "text": "delegate"
+        },
+        {
+          "start": 1737,
+          "end": 1738,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1739,
+          "end": 1740,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1741,
+          "end": 1742,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1742,
+          "end": 1746,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1746,
+          "end": 1747,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1747,
+          "end": 1757,
+          "role": "function.method",
+          "text": "addReading"
+        },
+        {
+          "start": 1757,
+          "end": 1758,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1758,
+          "end": 1759,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1759,
+          "end": 1766,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 1767,
+          "end": 1768,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1768,
+          "end": 1769,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1769,
+          "end": 1776,
+          "role": "variable.parameter",
+          "text": "reading"
+        },
+        {
+          "start": 1776,
+          "end": 1777,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1778,
+          "end": 1779,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1780,
+          "end": 1781,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1781,
+          "end": 1785,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1785,
+          "end": 1786,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1786,
+          "end": 1798,
+          "role": "function.method",
+          "text": "findMatching"
+        },
+        {
+          "start": 1798,
+          "end": 1799,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1799,
+          "end": 1800,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1800,
+          "end": 1811,
+          "role": "type",
+          "text": "NSPredicate"
+        },
+        {
+          "start": 1812,
+          "end": 1813,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1813,
+          "end": 1814,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1814,
+          "end": 1823,
+          "role": "variable.parameter",
+          "text": "predicate"
+        },
+        {
+          "start": 1824,
+          "end": 1834,
+          "role": "function.method",
+          "text": "completion"
+        },
+        {
+          "start": 1834,
+          "end": 1835,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1835,
+          "end": 1836,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1836,
+          "end": 1853,
+          "role": "type",
+          "text": "ReadingCompletion"
+        },
+        {
+          "start": 1853,
+          "end": 1854,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1854,
+          "end": 1864,
+          "role": "variable.parameter",
+          "text": "completion"
+        },
+        {
+          "start": 1864,
+          "end": 1865,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1866,
+          "end": 1867,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1867,
+          "end": 1868,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1868,
+          "end": 1869,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1869,
+          "end": 1873,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1873,
+          "end": 1874,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1874,
+          "end": 1890,
+          "role": "function.method",
+          "text": "removeIdentifier"
+        },
+        {
+          "start": 1890,
+          "end": 1891,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1891,
+          "end": 1892,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1892,
+          "end": 1900,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1901,
+          "end": 1902,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1902,
+          "end": 1903,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1903,
+          "end": 1913,
+          "role": "variable.parameter",
+          "text": "identifier"
+        },
+        {
+          "start": 1913,
+          "end": 1914,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1915,
+          "end": 1919,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1921,
+          "end": 1936,
+          "role": "keyword",
+          "text": "@implementation"
+        },
+        {
+          "start": 1937,
+          "end": 1949,
+          "role": "type",
+          "text": "ReadingCache"
+        },
+        {
+          "start": 1950,
+          "end": 1951,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1956,
+          "end": 1975,
+          "role": "type",
+          "text": "NSMutableDictionary"
+        },
+        {
+          "start": 1975,
+          "end": 1976,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1976,
+          "end": 1984,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1985,
+          "end": 1986,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1986,
+          "end": 1987,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1988,
+          "end": 1995,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 1996,
+          "end": 1997,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1997,
+          "end": 1998,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1999,
+          "end": 2000,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2000,
+          "end": 2008,
+          "role": "property",
+          "text": "_records"
+        },
+        {
+          "start": 2008,
+          "end": 2009,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2014,
+          "end": 2030,
+          "role": "type",
+          "text": "dispatch_queue_t"
+        },
+        {
+          "start": 2030,
+          "end": 2031,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2031,
+          "end": 2037,
+          "role": "property",
+          "text": "_queue"
+        },
+        {
+          "start": 2037,
+          "end": 2038,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2039,
+          "end": 2040,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2042,
+          "end": 2043,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 2044,
+          "end": 2045,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2045,
+          "end": 2057,
+          "role": "type",
+          "text": "instancetype"
+        },
+        {
+          "start": 2057,
+          "end": 2058,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2058,
+          "end": 2062,
+          "role": "function.method",
+          "text": "init"
+        },
+        {
+          "start": 2063,
+          "end": 2064,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2069,
+          "end": 2071,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2072,
+          "end": 2073,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2073,
+          "end": 2074,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2074,
+          "end": 2078,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 2079,
+          "end": 2080,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2081,
+          "end": 2082,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2082,
+          "end": 2087,
+          "role": "variable.builtin",
+          "text": "super"
+        },
+        {
+          "start": 2088,
+          "end": 2092,
+          "role": "function.method",
+          "text": "init"
+        },
+        {
+          "start": 2092,
+          "end": 2093,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2093,
+          "end": 2094,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2094,
+          "end": 2095,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2095,
+          "end": 2096,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2096,
+          "end": 2097,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2106,
+          "end": 2114,
+          "role": "property",
+          "text": "_records"
+        },
+        {
+          "start": 2115,
+          "end": 2116,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2117,
+          "end": 2118,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2118,
+          "end": 2137,
+          "role": "type",
+          "text": "NSMutableDictionary"
+        },
+        {
+          "start": 2138,
+          "end": 2148,
+          "role": "function.method",
+          "text": "dictionary"
+        },
+        {
+          "start": 2148,
+          "end": 2149,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2149,
+          "end": 2150,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2159,
+          "end": 2165,
+          "role": "property",
+          "text": "_queue"
+        },
+        {
+          "start": 2166,
+          "end": 2167,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2168,
+          "end": 2189,
+          "role": "function",
+          "text": "dispatch_queue_create"
+        },
+        {
+          "start": 2189,
+          "end": 2190,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2190,
+          "end": 2214,
+          "role": "string",
+          "text": "\"fixture.readings.cache\""
+        },
+        {
+          "start": 2214,
+          "end": 2215,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2216,
+          "end": 2237,
+          "role": "constant",
+          "text": "DISPATCH_QUEUE_SERIAL"
+        },
+        {
+          "start": 2237,
+          "end": 2238,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2238,
+          "end": 2239,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2244,
+          "end": 2245,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2250,
+          "end": 2256,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 2257,
+          "end": 2261,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 2261,
+          "end": 2262,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2263,
+          "end": 2264,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2266,
+          "end": 2267,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 2268,
+          "end": 2269,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2269,
+          "end": 2273,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2273,
+          "end": 2274,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2274,
+          "end": 2284,
+          "role": "function.method",
+          "text": "addReading"
+        },
+        {
+          "start": 2284,
+          "end": 2285,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2285,
+          "end": 2286,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2286,
+          "end": 2293,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2294,
+          "end": 2295,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2295,
+          "end": 2296,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2296,
+          "end": 2303,
+          "role": "variable.parameter",
+          "text": "reading"
+        },
+        {
+          "start": 2304,
+          "end": 2305,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2310,
+          "end": 2317,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2318,
+          "end": 2319,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2319,
+          "end": 2323,
+          "role": "variable",
+          "text": "copy"
+        },
+        {
+          "start": 2324,
+          "end": 2325,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2326,
+          "end": 2327,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2327,
+          "end": 2334,
+          "role": "variable",
+          "text": "reading"
+        },
+        {
+          "start": 2334,
+          "end": 2335,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2335,
+          "end": 2339,
+          "role": "function.method",
+          "text": "copy"
+        },
+        {
+          "start": 2339,
+          "end": 2340,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2340,
+          "end": 2341,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2346,
+          "end": 2360,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 2360,
+          "end": 2361,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2361,
+          "end": 2367,
+          "role": "property",
+          "text": "_queue"
+        },
+        {
+          "start": 2367,
+          "end": 2368,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2369,
+          "end": 2370,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 2370,
+          "end": 2371,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2380,
+          "end": 2384,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 2384,
+          "end": 2386,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2386,
+          "end": 2394,
+          "role": "property",
+          "text": "_records"
+        },
+        {
+          "start": 2394,
+          "end": 2395,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2395,
+          "end": 2399,
+          "role": "variable",
+          "text": "copy"
+        },
+        {
+          "start": 2399,
+          "end": 2400,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2400,
+          "end": 2410,
+          "role": "property",
+          "text": "identifier"
+        },
+        {
+          "start": 2410,
+          "end": 2411,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2412,
+          "end": 2413,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2414,
+          "end": 2418,
+          "role": "variable",
+          "text": "copy"
+        },
+        {
+          "start": 2418,
+          "end": 2419,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2428,
+          "end": 2430,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 2430,
+          "end": 2431,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 2431,
+          "end": 2451,
+          "role": "type",
+          "text": "ReadingCacheDelegate"
+        },
+        {
+          "start": 2451,
+          "end": 2452,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 2453,
+          "end": 2461,
+          "role": "variable",
+          "text": "delegate"
+        },
+        {
+          "start": 2462,
+          "end": 2463,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2464,
+          "end": 2468,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 2468,
+          "end": 2469,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2469,
+          "end": 2477,
+          "role": "property",
+          "text": "delegate"
+        },
+        {
+          "start": 2477,
+          "end": 2478,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2487,
+          "end": 2501,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 2501,
+          "end": 2502,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2502,
+          "end": 2525,
+          "role": "function",
+          "text": "dispatch_get_main_queue"
+        },
+        {
+          "start": 2525,
+          "end": 2526,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2526,
+          "end": 2527,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2527,
+          "end": 2528,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2529,
+          "end": 2530,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 2530,
+          "end": 2531,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2544,
+          "end": 2545,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2545,
+          "end": 2553,
+          "role": "variable",
+          "text": "delegate"
+        },
+        {
+          "start": 2554,
+          "end": 2574,
+          "role": "function.method",
+          "text": "cacheDidStoreReading"
+        },
+        {
+          "start": 2574,
+          "end": 2575,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2575,
+          "end": 2579,
+          "role": "variable",
+          "text": "copy"
+        },
+        {
+          "start": 2579,
+          "end": 2580,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2580,
+          "end": 2581,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2590,
+          "end": 2591,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2591,
+          "end": 2592,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2592,
+          "end": 2593,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2598,
+          "end": 2599,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2599,
+          "end": 2600,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2600,
+          "end": 2601,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2602,
+          "end": 2603,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2605,
+          "end": 2606,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 2607,
+          "end": 2608,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2608,
+          "end": 2612,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2612,
+          "end": 2613,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2613,
+          "end": 2625,
+          "role": "function.method",
+          "text": "findMatching"
+        },
+        {
+          "start": 2625,
+          "end": 2626,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2626,
+          "end": 2627,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2627,
+          "end": 2638,
+          "role": "type",
+          "text": "NSPredicate"
+        },
+        {
+          "start": 2639,
+          "end": 2640,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2640,
+          "end": 2641,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2641,
+          "end": 2650,
+          "role": "variable.parameter",
+          "text": "predicate"
+        },
+        {
+          "start": 2651,
+          "end": 2661,
+          "role": "function.method",
+          "text": "completion"
+        },
+        {
+          "start": 2661,
+          "end": 2662,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2662,
+          "end": 2663,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2663,
+          "end": 2680,
+          "role": "type",
+          "text": "ReadingCompletion"
+        },
+        {
+          "start": 2680,
+          "end": 2681,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2681,
+          "end": 2691,
+          "role": "variable.parameter",
+          "text": "completion"
+        },
+        {
+          "start": 2692,
+          "end": 2693,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2698,
+          "end": 2712,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 2712,
+          "end": 2713,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2713,
+          "end": 2719,
+          "role": "property",
+          "text": "_queue"
+        },
+        {
+          "start": 2719,
+          "end": 2720,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2721,
+          "end": 2722,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 2722,
+          "end": 2723,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2732,
+          "end": 2739,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 2739,
+          "end": 2740,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 2740,
+          "end": 2747,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2747,
+          "end": 2748,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2748,
+          "end": 2749,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2749,
+          "end": 2750,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 2751,
+          "end": 2752,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2752,
+          "end": 2758,
+          "role": "variable",
+          "text": "values"
+        },
+        {
+          "start": 2759,
+          "end": 2760,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2761,
+          "end": 2762,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2762,
+          "end": 2766,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 2766,
+          "end": 2768,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2768,
+          "end": 2776,
+          "role": "property",
+          "text": "_records"
+        },
+        {
+          "start": 2776,
+          "end": 2777,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2777,
+          "end": 2786,
+          "role": "property",
+          "text": "allValues"
+        },
+        {
+          "start": 2787,
+          "end": 2814,
+          "role": "function.method",
+          "text": "filteredArrayUsingPredicate"
+        },
+        {
+          "start": 2814,
+          "end": 2815,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2815,
+          "end": 2824,
+          "role": "variable",
+          "text": "predicate"
+        },
+        {
+          "start": 2824,
+          "end": 2825,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2825,
+          "end": 2826,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2835,
+          "end": 2842,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 2842,
+          "end": 2843,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 2843,
+          "end": 2850,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2851,
+          "end": 2852,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2852,
+          "end": 2853,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 2854,
+          "end": 2855,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2855,
+          "end": 2861,
+          "role": "variable",
+          "text": "sorted"
+        },
+        {
+          "start": 2862,
+          "end": 2863,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2864,
+          "end": 2865,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2865,
+          "end": 2871,
+          "role": "variable",
+          "text": "values"
+        },
+        {
+          "start": 2872,
+          "end": 2898,
+          "role": "function.method",
+          "text": "sortedArrayUsingComparator"
+        },
+        {
+          "start": 2898,
+          "end": 2899,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2912,
+          "end": 2913,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 2913,
+          "end": 2931,
+          "role": "type",
+          "text": "NSComparisonResult"
+        },
+        {
+          "start": 2931,
+          "end": 2932,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2932,
+          "end": 2939,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2940,
+          "end": 2941,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2941,
+          "end": 2942,
+          "role": "variable.parameter",
+          "text": "a"
+        },
+        {
+          "start": 2942,
+          "end": 2943,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2944,
+          "end": 2951,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 2952,
+          "end": 2953,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2953,
+          "end": 2954,
+          "role": "variable.parameter",
+          "text": "b"
+        },
+        {
+          "start": 2954,
+          "end": 2955,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2956,
+          "end": 2957,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2974,
+          "end": 2980,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 2980,
+          "end": 2981,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2981,
+          "end": 2982,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2982,
+          "end": 2983,
+          "role": "variable",
+          "text": "a"
+        },
+        {
+          "start": 2983,
+          "end": 2984,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2984,
+          "end": 2994,
+          "role": "property",
+          "text": "recordedAt"
+        },
+        {
+          "start": 2995,
+          "end": 3002,
+          "role": "function.method",
+          "text": "compare"
+        },
+        {
+          "start": 3002,
+          "end": 3003,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3003,
+          "end": 3004,
+          "role": "variable",
+          "text": "b"
+        },
+        {
+          "start": 3004,
+          "end": 3005,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 3005,
+          "end": 3015,
+          "role": "property",
+          "text": "recordedAt"
+        },
+        {
+          "start": 3015,
+          "end": 3016,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3016,
+          "end": 3017,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3030,
+          "end": 3031,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3031,
+          "end": 3032,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3032,
+          "end": 3033,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3042,
+          "end": 3056,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 3056,
+          "end": 3057,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3057,
+          "end": 3080,
+          "role": "function",
+          "text": "dispatch_get_main_queue"
+        },
+        {
+          "start": 3080,
+          "end": 3081,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3081,
+          "end": 3082,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3082,
+          "end": 3083,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3084,
+          "end": 3085,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 3085,
+          "end": 3086,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3099,
+          "end": 3109,
+          "role": "function",
+          "text": "completion"
+        },
+        {
+          "start": 3109,
+          "end": 3110,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3110,
+          "end": 3116,
+          "role": "variable",
+          "text": "sorted"
+        },
+        {
+          "start": 3116,
+          "end": 3117,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3117,
+          "end": 3118,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3127,
+          "end": 3128,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3128,
+          "end": 3129,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3129,
+          "end": 3130,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3135,
+          "end": 3136,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3136,
+          "end": 3137,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3137,
+          "end": 3138,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3139,
+          "end": 3140,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3142,
+          "end": 3143,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 3144,
+          "end": 3145,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3145,
+          "end": 3149,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 3149,
+          "end": 3150,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3150,
+          "end": 3166,
+          "role": "function.method",
+          "text": "removeIdentifier"
+        },
+        {
+          "start": 3166,
+          "end": 3167,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3167,
+          "end": 3168,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3168,
+          "end": 3176,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 3177,
+          "end": 3178,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3178,
+          "end": 3179,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3179,
+          "end": 3189,
+          "role": "variable.parameter",
+          "text": "identifier"
+        },
+        {
+          "start": 3190,
+          "end": 3191,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3196,
+          "end": 3210,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 3210,
+          "end": 3211,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3211,
+          "end": 3217,
+          "role": "property",
+          "text": "_queue"
+        },
+        {
+          "start": 3217,
+          "end": 3218,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3219,
+          "end": 3220,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 3220,
+          "end": 3221,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3230,
+          "end": 3231,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3231,
+          "end": 3235,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 3235,
+          "end": 3237,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 3237,
+          "end": 3245,
+          "role": "property",
+          "text": "_records"
+        },
+        {
+          "start": 3246,
+          "end": 3264,
+          "role": "function.method",
+          "text": "removeObjectForKey"
+        },
+        {
+          "start": 3264,
+          "end": 3265,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3265,
+          "end": 3275,
+          "role": "variable",
+          "text": "identifier"
+        },
+        {
+          "start": 3275,
+          "end": 3276,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3276,
+          "end": 3277,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3286,
+          "end": 3288,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 3288,
+          "end": 3289,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 3289,
+          "end": 3309,
+          "role": "type",
+          "text": "ReadingCacheDelegate"
+        },
+        {
+          "start": 3309,
+          "end": 3310,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 3311,
+          "end": 3319,
+          "role": "variable",
+          "text": "delegate"
+        },
+        {
+          "start": 3320,
+          "end": 3321,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 3322,
+          "end": 3326,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 3326,
+          "end": 3327,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 3327,
+          "end": 3335,
+          "role": "property",
+          "text": "delegate"
+        },
+        {
+          "start": 3335,
+          "end": 3336,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3345,
+          "end": 3347,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 3348,
+          "end": 3349,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3349,
+          "end": 3350,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3350,
+          "end": 3358,
+          "role": "variable",
+          "text": "delegate"
+        },
+        {
+          "start": 3359,
+          "end": 3377,
+          "role": "function.method",
+          "text": "respondsToSelector"
+        },
+        {
+          "start": 3377,
+          "end": 3378,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3378,
+          "end": 3387,
+          "role": "keyword",
+          "text": "@selector"
+        },
+        {
+          "start": 3387,
+          "end": 3388,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3388,
+          "end": 3412,
+          "role": "function.method",
+          "text": "cacheDidRemoveIdentifier"
+        },
+        {
+          "start": 3412,
+          "end": 3413,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3413,
+          "end": 3414,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3414,
+          "end": 3415,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3415,
+          "end": 3416,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3417,
+          "end": 3418,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3431,
+          "end": 3445,
+          "role": "function",
+          "text": "dispatch_async"
+        },
+        {
+          "start": 3445,
+          "end": 3446,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3446,
+          "end": 3469,
+          "role": "function",
+          "text": "dispatch_get_main_queue"
+        },
+        {
+          "start": 3469,
+          "end": 3470,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3470,
+          "end": 3471,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3471,
+          "end": 3472,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3472,
+          "end": 3473,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 3473,
+          "end": 3474,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 3474,
+          "end": 3475,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3492,
+          "end": 3493,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3493,
+          "end": 3501,
+          "role": "variable",
+          "text": "delegate"
+        },
+        {
+          "start": 3502,
+          "end": 3526,
+          "role": "function.method",
+          "text": "cacheDidRemoveIdentifier"
+        },
+        {
+          "start": 3526,
+          "end": 3527,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3527,
+          "end": 3537,
+          "role": "variable",
+          "text": "identifier"
+        },
+        {
+          "start": 3537,
+          "end": 3538,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3538,
+          "end": 3539,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3552,
+          "end": 3553,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3553,
+          "end": 3554,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3554,
+          "end": 3555,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3564,
+          "end": 3565,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3570,
+          "end": 3571,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3571,
+          "end": 3572,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3572,
+          "end": 3573,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3574,
+          "end": 3575,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3577,
+          "end": 3581,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 3583,
+          "end": 3589,
+          "role": "keyword",
+          "text": "static"
+        },
+        {
+          "start": 3590,
+          "end": 3594,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 3595,
+          "end": 3615,
+          "role": "function",
+          "text": "StoreFixtureReadings"
+        },
+        {
+          "start": 3615,
+          "end": 3616,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3616,
+          "end": 3628,
+          "role": "type",
+          "text": "ReadingCache"
+        },
+        {
+          "start": 3629,
+          "end": 3630,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3630,
+          "end": 3635,
+          "role": "variable.parameter",
+          "text": "cache"
+        },
+        {
+          "start": 3635,
+          "end": 3636,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3637,
+          "end": 3638,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3643,
+          "end": 3650,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 3650,
+          "end": 3651,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 3651,
+          "end": 3663,
+          "role": "type",
+          "text": "NSDictionary"
+        },
+        {
+          "start": 3664,
+          "end": 3665,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3665,
+          "end": 3666,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 3667,
+          "end": 3668,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3668,
+          "end": 3675,
+          "role": "variable",
+          "text": "samples"
+        },
+        {
+          "start": 3676,
+          "end": 3677,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 3678,
+          "end": 3679,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 3679,
+          "end": 3680,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3689,
+          "end": 3690,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 3690,
+          "end": 3691,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3692,
+          "end": 3697,
+          "role": "string",
+          "text": "@\"id\""
+        },
+        {
+          "start": 3697,
+          "end": 3698,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3699,
+          "end": 3706,
+          "role": "string",
+          "text": "@\"Nord\""
+        },
+        {
+          "start": 3706,
+          "end": 3707,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3708,
+          "end": 3716,
+          "role": "string",
+          "text": "@\"value\""
+        },
+        {
+          "start": 3716,
+          "end": 3717,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3718,
+          "end": 3719,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 3719,
+          "end": 3723,
+          "role": "number",
+          "text": "17.8"
+        },
+        {
+          "start": 3723,
+          "end": 3724,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 3724,
+          "end": 3725,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3725,
+          "end": 3726,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3735,
+          "end": 3736,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 3736,
+          "end": 3737,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3738,
+          "end": 3743,
+          "role": "string",
+          "text": "@\"id\""
+        },
+        {
+          "start": 3743,
+          "end": 3744,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3745,
+          "end": 3751,
+          "role": "string",
+          "text": "@\"南\""
+        },
+        {
+          "start": 3751,
+          "end": 3752,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3753,
+          "end": 3761,
+          "role": "string",
+          "text": "@\"value\""
+        },
+        {
+          "start": 3761,
+          "end": 3762,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3763,
+          "end": 3764,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 3764,
+          "end": 3768,
+          "role": "number",
+          "text": "19.2"
+        },
+        {
+          "start": 3769,
+          "end": 3770,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3775,
+          "end": 3776,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3776,
+          "end": 3777,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3782,
+          "end": 3785,
+          "role": "keyword",
+          "text": "for"
+        },
+        {
+          "start": 3786,
+          "end": 3787,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3787,
+          "end": 3799,
+          "role": "type",
+          "text": "NSDictionary"
+        },
+        {
+          "start": 3800,
+          "end": 3801,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3801,
+          "end": 3807,
+          "role": "variable",
+          "text": "sample"
+        },
+        {
+          "start": 3808,
+          "end": 3810,
+          "role": "keyword",
+          "text": "in"
+        },
+        {
+          "start": 3811,
+          "end": 3818,
+          "role": "variable",
+          "text": "samples"
+        },
+        {
+          "start": 3818,
+          "end": 3819,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3820,
+          "end": 3821,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3830,
+          "end": 3837,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 3838,
+          "end": 3839,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 3839,
+          "end": 3846,
+          "role": "variable",
+          "text": "reading"
+        },
+        {
+          "start": 3847,
+          "end": 3848,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 3849,
+          "end": 3850,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3850,
+          "end": 3851,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3851,
+          "end": 3858,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 3858,
+          "end": 3859,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 3859,
+          "end": 3864,
+          "role": "function.method",
+          "text": "alloc"
+        },
+        {
+          "start": 3864,
+          "end": 3865,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3866,
+          "end": 3884,
+          "role": "function.method",
+          "text": "initWithIdentifier"
+        },
+        {
+          "start": 3884,
+          "end": 3885,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3885,
+          "end": 3891,
+          "role": "variable",
+          "text": "sample"
+        },
+        {
+          "start": 3891,
+          "end": 3892,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3892,
+          "end": 3897,
+          "role": "string",
+          "text": "@\"id\""
+        },
+        {
+          "start": 3897,
+          "end": 3898,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3950,
+          "end": 3961,
+          "role": "function.method",
+          "text": "temperature"
+        },
+        {
+          "start": 3961,
+          "end": 3962,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 3962,
+          "end": 3963,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3963,
+          "end": 3969,
+          "role": "variable",
+          "text": "sample"
+        },
+        {
+          "start": 3969,
+          "end": 3970,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 3970,
+          "end": 3978,
+          "role": "string",
+          "text": "@\"value\""
+        },
+        {
+          "start": 3978,
+          "end": 3979,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3980,
+          "end": 3991,
+          "role": "function.method",
+          "text": "doubleValue"
+        },
+        {
+          "start": 3991,
+          "end": 3992,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3992,
+          "end": 3993,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3993,
+          "end": 3994,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4003,
+          "end": 4010,
+          "role": "variable",
+          "text": "reading"
+        },
+        {
+          "start": 4010,
+          "end": 4011,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 4011,
+          "end": 4016,
+          "role": "property",
+          "text": "state"
+        },
+        {
+          "start": 4017,
+          "end": 4018,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 4019,
+          "end": 4039,
+          "role": "constant",
+          "text": "ReadingStateAccepted"
+        },
+        {
+          "start": 4039,
+          "end": 4040,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4049,
+          "end": 4050,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 4050,
+          "end": 4055,
+          "role": "variable",
+          "text": "cache"
+        },
+        {
+          "start": 4056,
+          "end": 4066,
+          "role": "function.method",
+          "text": "addReading"
+        },
+        {
+          "start": 4066,
+          "end": 4067,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 4067,
+          "end": 4074,
+          "role": "variable",
+          "text": "reading"
+        },
+        {
+          "start": 4074,
+          "end": 4075,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 4075,
+          "end": 4076,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4081,
+          "end": 4082,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 4087,
+          "end": 4098,
+          "role": "type",
+          "text": "NSPredicate"
+        },
+        {
+          "start": 4099,
+          "end": 4100,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 4100,
+          "end": 4109,
+          "role": "variable",
+          "text": "predicate"
+        },
+        {
+          "start": 4110,
+          "end": 4111,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 4112,
+          "end": 4113,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 4113,
+          "end": 4124,
+          "role": "type",
+          "text": "NSPredicate"
+        },
+        {
+          "start": 4125,
+          "end": 4144,
+          "role": "function.method",
+          "text": "predicateWithFormat"
+        },
+        {
+          "start": 4144,
+          "end": 4145,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 4145,
+          "end": 4165,
+          "role": "string",
+          "text": "@\"temperature >= %f\""
+        },
+        {
+          "start": 4165,
+          "end": 4166,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 4167,
+          "end": 4171,
+          "role": "number",
+          "text": "18.0"
+        },
+        {
+          "start": 4171,
+          "end": 4172,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 4172,
+          "end": 4173,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4178,
+          "end": 4179,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 4179,
+          "end": 4184,
+          "role": "variable",
+          "text": "cache"
+        },
+        {
+          "start": 4185,
+          "end": 4197,
+          "role": "function.method",
+          "text": "findMatching"
+        },
+        {
+          "start": 4197,
+          "end": 4198,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 4198,
+          "end": 4207,
+          "role": "variable",
+          "text": "predicate"
+        },
+        {
+          "start": 4208,
+          "end": 4218,
+          "role": "function.method",
+          "text": "completion"
+        },
+        {
+          "start": 4218,
+          "end": 4219,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 4219,
+          "end": 4220,
+          "role": "operator",
+          "text": "^"
+        },
+        {
+          "start": 4220,
+          "end": 4221,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 4221,
+          "end": 4228,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 4228,
+          "end": 4229,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 4229,
+          "end": 4236,
+          "role": "type",
+          "text": "Reading"
+        },
+        {
+          "start": 4237,
+          "end": 4238,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 4238,
+          "end": 4239,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 4239,
+          "end": 4240,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 4240,
+          "end": 4241,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 4241,
+          "end": 4248,
+          "role": "variable.parameter",
+          "text": "results"
+        },
+        {
+          "start": 4248,
+          "end": 4249,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 4250,
+          "end": 4251,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 4260,
+          "end": 4265,
+          "role": "function",
+          "text": "NSLog"
+        },
+        {
+          "start": 4265,
+          "end": 4266,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 4266,
+          "end": 4280,
+          "role": "string",
+          "text": "@\"Matched: %@\""
+        },
+        {
+          "start": 4280,
+          "end": 4281,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 4282,
+          "end": 4289,
+          "role": "variable",
+          "text": "results"
+        },
+        {
+          "start": 4289,
+          "end": 4290,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 4290,
+          "end": 4291,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4296,
+          "end": 4297,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 4297,
+          "end": 4298,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 4298,
+          "end": 4299,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 4300,
+          "end": 4301,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 4303,
+          "end": 4324,
+          "role": "function.macro",
+          "text": "NS_ASSUME_NONNULL_END"
+        }
+      ]
+    },
+    {
+      "id": "route-formatter",
+      "sourceSha256": "3896ae558cad6fa726c8b9fe1c42a8bd1601a03bfeec9ed3e08ba1050e009b65",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 7,
+          "role": "keyword",
+          "text": "#import"
+        },
+        {
+          "start": 8,
+          "end": 33,
+          "role": "string",
+          "text": "<Foundation/Foundation.h>"
+        },
+        {
+          "start": 35,
+          "end": 42,
+          "role": "keyword",
+          "text": "typedef"
+        },
+        {
+          "start": 42,
+          "end": 43,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 43,
+          "end": 50,
+          "role": "function.macro",
+          "text": "NS_ENUM"
+        },
+        {
+          "start": 50,
+          "end": 51,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 51,
+          "end": 61,
+          "role": "type",
+          "text": "NSUInteger"
+        },
+        {
+          "start": 61,
+          "end": 62,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 63,
+          "end": 74,
+          "role": "type",
+          "text": "RouteFormat"
+        },
+        {
+          "start": 74,
+          "end": 75,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 76,
+          "end": 77,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 82,
+          "end": 100,
+          "role": "constant",
+          "text": "RouteFormatCompact"
+        },
+        {
+          "start": 100,
+          "end": 101,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 106,
+          "end": 123,
+          "role": "constant",
+          "text": "RouteFormatPretty"
+        },
+        {
+          "start": 124,
+          "end": 125,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 125,
+          "end": 126,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 128,
+          "end": 137,
+          "role": "keyword",
+          "text": "@protocol"
+        },
+        {
+          "start": 138,
+          "end": 156,
+          "role": "type",
+          "text": "RouteRepresentable"
+        },
+        {
+          "start": 157,
+          "end": 158,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 158,
+          "end": 166,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 166,
+          "end": 167,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 168,
+          "end": 177,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 177,
+          "end": 178,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 178,
+          "end": 187,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 187,
+          "end": 188,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 189,
+          "end": 197,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 197,
+          "end": 198,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 199,
+          "end": 207,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 208,
+          "end": 209,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 209,
+          "end": 215,
+          "role": "property",
+          "text": "method"
+        },
+        {
+          "start": 215,
+          "end": 216,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 217,
+          "end": 226,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 226,
+          "end": 227,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 227,
+          "end": 236,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 236,
+          "end": 237,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 238,
+          "end": 246,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 246,
+          "end": 247,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 248,
+          "end": 256,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 257,
+          "end": 258,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 258,
+          "end": 262,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 262,
+          "end": 263,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 264,
+          "end": 265,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 266,
+          "end": 267,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 267,
+          "end": 279,
+          "role": "type",
+          "text": "NSDictionary"
+        },
+        {
+          "start": 279,
+          "end": 280,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 280,
+          "end": 288,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 288,
+          "end": 289,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 289,
+          "end": 290,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 290,
+          "end": 291,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 292,
+          "end": 294,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 294,
+          "end": 295,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 296,
+          "end": 297,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 297,
+          "end": 298,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 298,
+          "end": 322,
+          "role": "function.method",
+          "text": "dictionaryRepresentation"
+        },
+        {
+          "start": 322,
+          "end": 323,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 324,
+          "end": 328,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 330,
+          "end": 340,
+          "role": "keyword",
+          "text": "@interface"
+        },
+        {
+          "start": 341,
+          "end": 346,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 347,
+          "end": 348,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 349,
+          "end": 357,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 358,
+          "end": 359,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 359,
+          "end": 377,
+          "role": "type",
+          "text": "RouteRepresentable"
+        },
+        {
+          "start": 377,
+          "end": 378,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 379,
+          "end": 388,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 388,
+          "end": 389,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 389,
+          "end": 398,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 398,
+          "end": 399,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 400,
+          "end": 404,
+          "role": "attribute",
+          "text": "copy"
+        },
+        {
+          "start": 404,
+          "end": 405,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 406,
+          "end": 414,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 414,
+          "end": 415,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 416,
+          "end": 424,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 425,
+          "end": 426,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 426,
+          "end": 432,
+          "role": "property",
+          "text": "method"
+        },
+        {
+          "start": 432,
+          "end": 433,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 434,
+          "end": 443,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 443,
+          "end": 444,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 444,
+          "end": 453,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 453,
+          "end": 454,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 455,
+          "end": 459,
+          "role": "attribute",
+          "text": "copy"
+        },
+        {
+          "start": 459,
+          "end": 460,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 460,
+          "end": 461,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 461,
+          "end": 469,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 469,
+          "end": 470,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 471,
+          "end": 479,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 480,
+          "end": 481,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 481,
+          "end": 485,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 485,
+          "end": 486,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 487,
+          "end": 496,
+          "role": "keyword",
+          "text": "@property"
+        },
+        {
+          "start": 496,
+          "end": 497,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 497,
+          "end": 506,
+          "role": "attribute",
+          "text": "nonatomic"
+        },
+        {
+          "start": 506,
+          "end": 507,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 508,
+          "end": 512,
+          "role": "attribute",
+          "text": "copy"
+        },
+        {
+          "start": 512,
+          "end": 513,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 514,
+          "end": 522,
+          "role": "attribute",
+          "text": "readonly"
+        },
+        {
+          "start": 522,
+          "end": 523,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 524,
+          "end": 531,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 531,
+          "end": 532,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 532,
+          "end": 540,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 541,
+          "end": 542,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 542,
+          "end": 543,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 544,
+          "end": 545,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 545,
+          "end": 550,
+          "role": "property",
+          "text": "roles"
+        },
+        {
+          "start": 550,
+          "end": 551,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 552,
+          "end": 553,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 554,
+          "end": 555,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 555,
+          "end": 567,
+          "role": "type",
+          "text": "instancetype"
+        },
+        {
+          "start": 567,
+          "end": 568,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 568,
+          "end": 582,
+          "role": "function.method",
+          "text": "initWithMethod"
+        },
+        {
+          "start": 582,
+          "end": 583,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 583,
+          "end": 584,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 584,
+          "end": 592,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 593,
+          "end": 594,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 594,
+          "end": 595,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 595,
+          "end": 601,
+          "role": "variable.parameter",
+          "text": "method"
+        },
+        {
+          "start": 602,
+          "end": 606,
+          "role": "function.method",
+          "text": "path"
+        },
+        {
+          "start": 606,
+          "end": 607,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 607,
+          "end": 608,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 608,
+          "end": 616,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 617,
+          "end": 618,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 618,
+          "end": 619,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 619,
+          "end": 623,
+          "role": "variable.parameter",
+          "text": "path"
+        },
+        {
+          "start": 623,
+          "end": 624,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 624,
+          "end": 629,
+          "role": "function.method",
+          "text": "roles"
+        },
+        {
+          "start": 629,
+          "end": 630,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 630,
+          "end": 631,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 631,
+          "end": 638,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 638,
+          "end": 639,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 639,
+          "end": 647,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 648,
+          "end": 649,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 649,
+          "end": 650,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 651,
+          "end": 652,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 652,
+          "end": 653,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 653,
+          "end": 658,
+          "role": "variable.parameter",
+          "text": "roles"
+        },
+        {
+          "start": 658,
+          "end": 659,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 660,
+          "end": 664,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 666,
+          "end": 681,
+          "role": "keyword",
+          "text": "@implementation"
+        },
+        {
+          "start": 682,
+          "end": 687,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 688,
+          "end": 689,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 690,
+          "end": 691,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 691,
+          "end": 703,
+          "role": "type",
+          "text": "instancetype"
+        },
+        {
+          "start": 703,
+          "end": 704,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 704,
+          "end": 718,
+          "role": "function.method",
+          "text": "initWithMethod"
+        },
+        {
+          "start": 718,
+          "end": 719,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 719,
+          "end": 720,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 720,
+          "end": 728,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 729,
+          "end": 730,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 730,
+          "end": 731,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 731,
+          "end": 737,
+          "role": "variable.parameter",
+          "text": "method"
+        },
+        {
+          "start": 738,
+          "end": 742,
+          "role": "function.method",
+          "text": "path"
+        },
+        {
+          "start": 742,
+          "end": 743,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 743,
+          "end": 744,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 744,
+          "end": 752,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 753,
+          "end": 754,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 754,
+          "end": 755,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 755,
+          "end": 759,
+          "role": "variable.parameter",
+          "text": "path"
+        },
+        {
+          "start": 760,
+          "end": 765,
+          "role": "function.method",
+          "text": "roles"
+        },
+        {
+          "start": 765,
+          "end": 766,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 766,
+          "end": 767,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 767,
+          "end": 774,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 774,
+          "end": 775,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 775,
+          "end": 783,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 784,
+          "end": 785,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 785,
+          "end": 786,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 787,
+          "end": 788,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 788,
+          "end": 789,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 789,
+          "end": 794,
+          "role": "variable.parameter",
+          "text": "roles"
+        },
+        {
+          "start": 795,
+          "end": 796,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 801,
+          "end": 803,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 803,
+          "end": 804,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 804,
+          "end": 805,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 805,
+          "end": 806,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 806,
+          "end": 810,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 811,
+          "end": 812,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 813,
+          "end": 814,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 814,
+          "end": 819,
+          "role": "variable.builtin",
+          "text": "super"
+        },
+        {
+          "start": 820,
+          "end": 824,
+          "role": "function.method",
+          "text": "init"
+        },
+        {
+          "start": 824,
+          "end": 825,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 825,
+          "end": 826,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 826,
+          "end": 827,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 828,
+          "end": 829,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 838,
+          "end": 845,
+          "role": "property",
+          "text": "_method"
+        },
+        {
+          "start": 846,
+          "end": 847,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 848,
+          "end": 849,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 849,
+          "end": 855,
+          "role": "variable",
+          "text": "method"
+        },
+        {
+          "start": 855,
+          "end": 856,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 856,
+          "end": 871,
+          "role": "property",
+          "text": "uppercaseString"
+        },
+        {
+          "start": 872,
+          "end": 876,
+          "role": "function.method",
+          "text": "copy"
+        },
+        {
+          "start": 876,
+          "end": 877,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 877,
+          "end": 878,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 887,
+          "end": 892,
+          "role": "property",
+          "text": "_path"
+        },
+        {
+          "start": 893,
+          "end": 894,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 895,
+          "end": 896,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 896,
+          "end": 900,
+          "role": "variable",
+          "text": "path"
+        },
+        {
+          "start": 901,
+          "end": 905,
+          "role": "function.method",
+          "text": "copy"
+        },
+        {
+          "start": 905,
+          "end": 906,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 906,
+          "end": 907,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 916,
+          "end": 922,
+          "role": "property",
+          "text": "_roles"
+        },
+        {
+          "start": 923,
+          "end": 924,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 924,
+          "end": 925,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 925,
+          "end": 926,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 926,
+          "end": 931,
+          "role": "variable",
+          "text": "roles"
+        },
+        {
+          "start": 932,
+          "end": 936,
+          "role": "function.method",
+          "text": "copy"
+        },
+        {
+          "start": 936,
+          "end": 937,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 937,
+          "end": 938,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 943,
+          "end": 944,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 949,
+          "end": 955,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 956,
+          "end": 960,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 960,
+          "end": 961,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 962,
+          "end": 963,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 965,
+          "end": 966,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 967,
+          "end": 968,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 968,
+          "end": 980,
+          "role": "type",
+          "text": "NSDictionary"
+        },
+        {
+          "start": 980,
+          "end": 981,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 981,
+          "end": 989,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 990,
+          "end": 991,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 991,
+          "end": 992,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 993,
+          "end": 995,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 995,
+          "end": 996,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 997,
+          "end": 998,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 998,
+          "end": 999,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 999,
+          "end": 1023,
+          "role": "function.method",
+          "text": "dictionaryRepresentation"
+        },
+        {
+          "start": 1024,
+          "end": 1025,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1030,
+          "end": 1036,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1037,
+          "end": 1038,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 1038,
+          "end": 1039,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1039,
+          "end": 1048,
+          "role": "string",
+          "text": "@\"method\""
+        },
+        {
+          "start": 1048,
+          "end": 1049,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1050,
+          "end": 1054,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1054,
+          "end": 1055,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1055,
+          "end": 1061,
+          "role": "property",
+          "text": "method"
+        },
+        {
+          "start": 1061,
+          "end": 1062,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1063,
+          "end": 1070,
+          "role": "string",
+          "text": "@\"path\""
+        },
+        {
+          "start": 1070,
+          "end": 1071,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1072,
+          "end": 1076,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1076,
+          "end": 1077,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1077,
+          "end": 1081,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 1081,
+          "end": 1082,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1082,
+          "end": 1083,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1083,
+          "end": 1091,
+          "role": "string",
+          "text": "@\"roles\""
+        },
+        {
+          "start": 1091,
+          "end": 1092,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1093,
+          "end": 1097,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1097,
+          "end": 1098,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1098,
+          "end": 1103,
+          "role": "property",
+          "text": "roles"
+        },
+        {
+          "start": 1103,
+          "end": 1104,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1104,
+          "end": 1105,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1106,
+          "end": 1107,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1108,
+          "end": 1112,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1114,
+          "end": 1124,
+          "role": "keyword",
+          "text": "@interface"
+        },
+        {
+          "start": 1125,
+          "end": 1133,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1134,
+          "end": 1135,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1135,
+          "end": 1152,
+          "role": "type",
+          "text": "FixtureValidation"
+        },
+        {
+          "start": 1152,
+          "end": 1153,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1154,
+          "end": 1155,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1156,
+          "end": 1157,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1157,
+          "end": 1161,
+          "role": "type",
+          "text": "BOOL"
+        },
+        {
+          "start": 1161,
+          "end": 1162,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1162,
+          "end": 1180,
+          "role": "function.method",
+          "text": "fixtureIsRoutePath"
+        },
+        {
+          "start": 1180,
+          "end": 1181,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1182,
+          "end": 1186,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1188,
+          "end": 1203,
+          "role": "keyword",
+          "text": "@implementation"
+        },
+        {
+          "start": 1204,
+          "end": 1212,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 1213,
+          "end": 1214,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1214,
+          "end": 1231,
+          "role": "type",
+          "text": "FixtureValidation"
+        },
+        {
+          "start": 1231,
+          "end": 1232,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1233,
+          "end": 1234,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1235,
+          "end": 1236,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1236,
+          "end": 1240,
+          "role": "type",
+          "text": "BOOL"
+        },
+        {
+          "start": 1240,
+          "end": 1241,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1241,
+          "end": 1259,
+          "role": "function.method",
+          "text": "fixtureIsRoutePath"
+        },
+        {
+          "start": 1260,
+          "end": 1261,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1266,
+          "end": 1272,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1273,
+          "end": 1274,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1274,
+          "end": 1278,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1279,
+          "end": 1288,
+          "role": "function.method",
+          "text": "hasPrefix"
+        },
+        {
+          "start": 1288,
+          "end": 1289,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1289,
+          "end": 1293,
+          "role": "string",
+          "text": "@\"/\""
+        },
+        {
+          "start": 1293,
+          "end": 1294,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1295,
+          "end": 1297,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 1297,
+          "end": 1298,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1298,
+          "end": 1299,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1299,
+          "end": 1303,
+          "role": "variable.builtin",
+          "text": "self"
+        },
+        {
+          "start": 1304,
+          "end": 1317,
+          "role": "function.method",
+          "text": "rangeOfString"
+        },
+        {
+          "start": 1317,
+          "end": 1318,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1318,
+          "end": 1322,
+          "role": "string",
+          "text": "@\" \""
+        },
+        {
+          "start": 1322,
+          "end": 1323,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1323,
+          "end": 1324,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1324,
+          "end": 1332,
+          "role": "property",
+          "text": "location"
+        },
+        {
+          "start": 1333,
+          "end": 1335,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 1336,
+          "end": 1346,
+          "role": "constant",
+          "text": "NSNotFound"
+        },
+        {
+          "start": 1346,
+          "end": 1347,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1348,
+          "end": 1349,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 1350,
+          "end": 1354,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1356,
+          "end": 1366,
+          "role": "keyword",
+          "text": "@interface"
+        },
+        {
+          "start": 1367,
+          "end": 1381,
+          "role": "type",
+          "text": "RouteFormatter"
+        },
+        {
+          "start": 1382,
+          "end": 1383,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1384,
+          "end": 1392,
+          "role": "type",
+          "text": "NSObject"
+        },
+        {
+          "start": 1393,
+          "end": 1394,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1395,
+          "end": 1396,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1396,
+          "end": 1402,
+          "role": "type",
+          "text": "NSData"
+        },
+        {
+          "start": 1403,
+          "end": 1404,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1404,
+          "end": 1405,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1405,
+          "end": 1417,
+          "role": "function.method",
+          "text": "encodeRoutes"
+        },
+        {
+          "start": 1417,
+          "end": 1418,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1418,
+          "end": 1419,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1419,
+          "end": 1426,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 1426,
+          "end": 1427,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1427,
+          "end": 1429,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 1429,
+          "end": 1430,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1430,
+          "end": 1448,
+          "role": "type",
+          "text": "RouteRepresentable"
+        },
+        {
+          "start": 1448,
+          "end": 1450,
+          "role": "punctuation",
+          "text": ">>"
+        },
+        {
+          "start": 1451,
+          "end": 1452,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1452,
+          "end": 1453,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1453,
+          "end": 1459,
+          "role": "variable.parameter",
+          "text": "routes"
+        },
+        {
+          "start": 1479,
+          "end": 1485,
+          "role": "function.method",
+          "text": "format"
+        },
+        {
+          "start": 1485,
+          "end": 1486,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1486,
+          "end": 1487,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1487,
+          "end": 1498,
+          "role": "type",
+          "text": "RouteFormat"
+        },
+        {
+          "start": 1498,
+          "end": 1499,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1499,
+          "end": 1505,
+          "role": "variable.parameter",
+          "text": "format"
+        },
+        {
+          "start": 1526,
+          "end": 1531,
+          "role": "function.method",
+          "text": "error"
+        },
+        {
+          "start": 1531,
+          "end": 1532,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1532,
+          "end": 1533,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1533,
+          "end": 1540,
+          "role": "type",
+          "text": "NSError"
+        },
+        {
+          "start": 1541,
+          "end": 1542,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1542,
+          "end": 1543,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1543,
+          "end": 1544,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1544,
+          "end": 1549,
+          "role": "variable.parameter",
+          "text": "error"
+        },
+        {
+          "start": 1549,
+          "end": 1550,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1551,
+          "end": 1555,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 1557,
+          "end": 1572,
+          "role": "keyword",
+          "text": "@implementation"
+        },
+        {
+          "start": 1573,
+          "end": 1587,
+          "role": "type",
+          "text": "RouteFormatter"
+        },
+        {
+          "start": 1588,
+          "end": 1589,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1589,
+          "end": 1590,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1590,
+          "end": 1591,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1591,
+          "end": 1597,
+          "role": "type",
+          "text": "NSData"
+        },
+        {
+          "start": 1598,
+          "end": 1599,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1599,
+          "end": 1600,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1600,
+          "end": 1612,
+          "role": "function.method",
+          "text": "encodeRoutes"
+        },
+        {
+          "start": 1612,
+          "end": 1613,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1613,
+          "end": 1614,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1614,
+          "end": 1621,
+          "role": "type",
+          "text": "NSArray"
+        },
+        {
+          "start": 1621,
+          "end": 1622,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1622,
+          "end": 1624,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 1624,
+          "end": 1625,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1625,
+          "end": 1643,
+          "role": "type",
+          "text": "RouteRepresentable"
+        },
+        {
+          "start": 1643,
+          "end": 1645,
+          "role": "punctuation",
+          "text": ">>"
+        },
+        {
+          "start": 1646,
+          "end": 1647,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1647,
+          "end": 1648,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1648,
+          "end": 1654,
+          "role": "variable.parameter",
+          "text": "routes"
+        },
+        {
+          "start": 1674,
+          "end": 1680,
+          "role": "function.method",
+          "text": "format"
+        },
+        {
+          "start": 1680,
+          "end": 1681,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1681,
+          "end": 1682,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1682,
+          "end": 1693,
+          "role": "type",
+          "text": "RouteFormat"
+        },
+        {
+          "start": 1693,
+          "end": 1694,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1694,
+          "end": 1700,
+          "role": "variable.parameter",
+          "text": "format"
+        },
+        {
+          "start": 1701,
+          "end": 1706,
+          "role": "function.method",
+          "text": "error"
+        },
+        {
+          "start": 1706,
+          "end": 1707,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1707,
+          "end": 1708,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1708,
+          "end": 1715,
+          "role": "type",
+          "text": "NSError"
+        },
+        {
+          "start": 1716,
+          "end": 1717,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1717,
+          "end": 1718,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1718,
+          "end": 1719,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1719,
+          "end": 1724,
+          "role": "variable.parameter",
+          "text": "error"
+        },
+        {
+          "start": 1725,
+          "end": 1726,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1731,
+          "end": 1745,
+          "role": "type",
+          "text": "NSMutableArray"
+        },
+        {
+          "start": 1746,
+          "end": 1747,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1747,
+          "end": 1754,
+          "role": "variable",
+          "text": "records"
+        },
+        {
+          "start": 1755,
+          "end": 1756,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1757,
+          "end": 1758,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1758,
+          "end": 1772,
+          "role": "type",
+          "text": "NSMutableArray"
+        },
+        {
+          "start": 1773,
+          "end": 1778,
+          "role": "function.method",
+          "text": "array"
+        },
+        {
+          "start": 1778,
+          "end": 1779,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1779,
+          "end": 1780,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1785,
+          "end": 1790,
+          "role": "type",
+          "text": "NSSet"
+        },
+        {
+          "start": 1791,
+          "end": 1792,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1792,
+          "end": 1801,
+          "role": "variable",
+          "text": "supported"
+        },
+        {
+          "start": 1802,
+          "end": 1803,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1803,
+          "end": 1804,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1804,
+          "end": 1805,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1805,
+          "end": 1810,
+          "role": "type",
+          "text": "NSSet"
+        },
+        {
+          "start": 1811,
+          "end": 1823,
+          "role": "function.method",
+          "text": "setWithArray"
+        },
+        {
+          "start": 1823,
+          "end": 1824,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1824,
+          "end": 1825,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 1825,
+          "end": 1826,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1826,
+          "end": 1832,
+          "role": "string",
+          "text": "@\"GET\""
+        },
+        {
+          "start": 1832,
+          "end": 1833,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1834,
+          "end": 1841,
+          "role": "string",
+          "text": "@\"POST\""
+        },
+        {
+          "start": 1841,
+          "end": 1842,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1843,
+          "end": 1851,
+          "role": "string",
+          "text": "@\"PATCH\""
+        },
+        {
+          "start": 1851,
+          "end": 1852,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 1853,
+          "end": 1862,
+          "role": "string",
+          "text": "@\"DELETE\""
+        },
+        {
+          "start": 1862,
+          "end": 1863,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1863,
+          "end": 1864,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1864,
+          "end": 1865,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 1870,
+          "end": 1873,
+          "role": "keyword",
+          "text": "for"
+        },
+        {
+          "start": 1874,
+          "end": 1875,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1875,
+          "end": 1877,
+          "role": "type",
+          "text": "id"
+        },
+        {
+          "start": 1877,
+          "end": 1878,
+          "role": "punctuation",
+          "text": "<"
+        },
+        {
+          "start": 1878,
+          "end": 1896,
+          "role": "type",
+          "text": "RouteRepresentable"
+        },
+        {
+          "start": 1896,
+          "end": 1897,
+          "role": "punctuation",
+          "text": ">"
+        },
+        {
+          "start": 1898,
+          "end": 1903,
+          "role": "variable",
+          "text": "route"
+        },
+        {
+          "start": 1904,
+          "end": 1906,
+          "role": "keyword",
+          "text": "in"
+        },
+        {
+          "start": 1907,
+          "end": 1913,
+          "role": "variable",
+          "text": "routes"
+        },
+        {
+          "start": 1913,
+          "end": 1914,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1915,
+          "end": 1916,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 1925,
+          "end": 1927,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1928,
+          "end": 1929,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1929,
+          "end": 1930,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1930,
+          "end": 1931,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1931,
+          "end": 1936,
+          "role": "variable",
+          "text": "route"
+        },
+        {
+          "start": 1936,
+          "end": 1937,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1937,
+          "end": 1941,
+          "role": "property",
+          "text": "path"
+        },
+        {
+          "start": 1942,
+          "end": 1960,
+          "role": "function.method",
+          "text": "fixtureIsRoutePath"
+        },
+        {
+          "start": 1960,
+          "end": 1961,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 1961,
+          "end": 1962,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1962,
+          "end": 1964,
+          "role": "operator",
+          "text": "||"
+        },
+        {
+          "start": 1965,
+          "end": 1966,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1966,
+          "end": 1967,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 1967,
+          "end": 1976,
+          "role": "variable",
+          "text": "supported"
+        },
+        {
+          "start": 1977,
+          "end": 1991,
+          "role": "function.method",
+          "text": "containsObject"
+        },
+        {
+          "start": 1991,
+          "end": 1992,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 1992,
+          "end": 1997,
+          "role": "variable",
+          "text": "route"
+        },
+        {
+          "start": 1997,
+          "end": 1998,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 1998,
+          "end": 2004,
+          "role": "property",
+          "text": "method"
+        },
+        {
+          "start": 2004,
+          "end": 2005,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2005,
+          "end": 2006,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2007,
+          "end": 2008,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2021,
+          "end": 2023,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2024,
+          "end": 2025,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2025,
+          "end": 2030,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 2030,
+          "end": 2031,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2032,
+          "end": 2033,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2050,
+          "end": 2051,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2051,
+          "end": 2056,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 2057,
+          "end": 2058,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2059,
+          "end": 2060,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2060,
+          "end": 2067,
+          "role": "type",
+          "text": "NSError"
+        },
+        {
+          "start": 2068,
+          "end": 2083,
+          "role": "function.method",
+          "text": "errorWithDomain"
+        },
+        {
+          "start": 2083,
+          "end": 2084,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2084,
+          "end": 2101,
+          "role": "string",
+          "text": "@\"fixture.routes\""
+        },
+        {
+          "start": 2147,
+          "end": 2151,
+          "role": "function.method",
+          "text": "code"
+        },
+        {
+          "start": 2151,
+          "end": 2152,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2152,
+          "end": 2154,
+          "role": "number",
+          "text": "42"
+        },
+        {
+          "start": 2196,
+          "end": 2204,
+          "role": "function.method",
+          "text": "userInfo"
+        },
+        {
+          "start": 2204,
+          "end": 2205,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2205,
+          "end": 2206,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2206,
+          "end": 2207,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2207,
+          "end": 2232,
+          "role": "constant",
+          "text": "NSLocalizedDescriptionKey"
+        },
+        {
+          "start": 2232,
+          "end": 2233,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2234,
+          "end": 2250,
+          "role": "string",
+          "text": "@\"Invalid route\""
+        },
+        {
+          "start": 2250,
+          "end": 2251,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2251,
+          "end": 2252,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2252,
+          "end": 2253,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2266,
+          "end": 2267,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2280,
+          "end": 2286,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 2287,
+          "end": 2290,
+          "role": "constant.builtin",
+          "text": "nil"
+        },
+        {
+          "start": 2290,
+          "end": 2291,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2300,
+          "end": 2301,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2310,
+          "end": 2311,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2311,
+          "end": 2318,
+          "role": "variable",
+          "text": "records"
+        },
+        {
+          "start": 2319,
+          "end": 2328,
+          "role": "function.method",
+          "text": "addObject"
+        },
+        {
+          "start": 2328,
+          "end": 2329,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2329,
+          "end": 2334,
+          "role": "variable",
+          "text": "route"
+        },
+        {
+          "start": 2334,
+          "end": 2335,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 2335,
+          "end": 2359,
+          "role": "property",
+          "text": "dictionaryRepresentation"
+        },
+        {
+          "start": 2359,
+          "end": 2360,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2360,
+          "end": 2361,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2366,
+          "end": 2367,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2372,
+          "end": 2392,
+          "role": "type",
+          "text": "NSJSONWritingOptions"
+        },
+        {
+          "start": 2392,
+          "end": 2393,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2393,
+          "end": 2400,
+          "role": "variable",
+          "text": "options"
+        },
+        {
+          "start": 2400,
+          "end": 2401,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2401,
+          "end": 2402,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2403,
+          "end": 2409,
+          "role": "variable",
+          "text": "format"
+        },
+        {
+          "start": 2410,
+          "end": 2412,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 2413,
+          "end": 2430,
+          "role": "constant",
+          "text": "RouteFormatPretty"
+        },
+        {
+          "start": 2431,
+          "end": 2432,
+          "role": "operator",
+          "text": "?"
+        },
+        {
+          "start": 2433,
+          "end": 2459,
+          "role": "constant",
+          "text": "NSJSONWritingPrettyPrinted"
+        },
+        {
+          "start": 2460,
+          "end": 2461,
+          "role": "operator",
+          "text": ":"
+        },
+        {
+          "start": 2462,
+          "end": 2463,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2463,
+          "end": 2464,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2469,
+          "end": 2475,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 2476,
+          "end": 2477,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2477,
+          "end": 2496,
+          "role": "type",
+          "text": "NSJSONSerialization"
+        },
+        {
+          "start": 2497,
+          "end": 2515,
+          "role": "function.method",
+          "text": "dataWithJSONObject"
+        },
+        {
+          "start": 2515,
+          "end": 2516,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2516,
+          "end": 2523,
+          "role": "variable",
+          "text": "records"
+        },
+        {
+          "start": 2524,
+          "end": 2531,
+          "role": "function.method",
+          "text": "options"
+        },
+        {
+          "start": 2531,
+          "end": 2532,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2532,
+          "end": 2539,
+          "role": "variable",
+          "text": "options"
+        },
+        {
+          "start": 2540,
+          "end": 2545,
+          "role": "function.method",
+          "text": "error"
+        },
+        {
+          "start": 2545,
+          "end": 2546,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2546,
+          "end": 2551,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 2551,
+          "end": 2552,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2552,
+          "end": 2553,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2554,
+          "end": 2555,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 2556,
+          "end": 2560,
+          "role": "keyword",
+          "text": "@end"
+        },
+        {
+          "start": 2562,
+          "end": 2568,
+          "role": "keyword",
+          "text": "static"
+        },
+        {
+          "start": 2568,
+          "end": 2569,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2569,
+          "end": 2573,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2574,
+          "end": 2587,
+          "role": "function",
+          "text": "FormatExample"
+        },
+        {
+          "start": 2587,
+          "end": 2588,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2588,
+          "end": 2592,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2592,
+          "end": 2593,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2594,
+          "end": 2595,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2600,
+          "end": 2605,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 2606,
+          "end": 2607,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2607,
+          "end": 2613,
+          "role": "variable",
+          "text": "status"
+        },
+        {
+          "start": 2614,
+          "end": 2615,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2616,
+          "end": 2617,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2617,
+          "end": 2618,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2618,
+          "end": 2623,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 2624,
+          "end": 2629,
+          "role": "function.method",
+          "text": "alloc"
+        },
+        {
+          "start": 2629,
+          "end": 2630,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2631,
+          "end": 2645,
+          "role": "function.method",
+          "text": "initWithMethod"
+        },
+        {
+          "start": 2645,
+          "end": 2646,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2646,
+          "end": 2652,
+          "role": "string",
+          "text": "@\"GET\""
+        },
+        {
+          "start": 2653,
+          "end": 2657,
+          "role": "function.method",
+          "text": "path"
+        },
+        {
+          "start": 2657,
+          "end": 2658,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2658,
+          "end": 2668,
+          "role": "string",
+          "text": "@\"/status\""
+        },
+        {
+          "start": 2669,
+          "end": 2674,
+          "role": "function.method",
+          "text": "roles"
+        },
+        {
+          "start": 2674,
+          "end": 2675,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2675,
+          "end": 2676,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2676,
+          "end": 2677,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2677,
+          "end": 2678,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2678,
+          "end": 2679,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2679,
+          "end": 2680,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2685,
+          "end": 2690,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 2691,
+          "end": 2692,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2692,
+          "end": 2696,
+          "role": "variable",
+          "text": "edit"
+        },
+        {
+          "start": 2697,
+          "end": 2698,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2698,
+          "end": 2699,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2699,
+          "end": 2700,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2700,
+          "end": 2701,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2701,
+          "end": 2706,
+          "role": "type",
+          "text": "Route"
+        },
+        {
+          "start": 2707,
+          "end": 2712,
+          "role": "function.method",
+          "text": "alloc"
+        },
+        {
+          "start": 2712,
+          "end": 2713,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2714,
+          "end": 2728,
+          "role": "function.method",
+          "text": "initWithMethod"
+        },
+        {
+          "start": 2728,
+          "end": 2729,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2729,
+          "end": 2737,
+          "role": "string",
+          "text": "@\"PATCH\""
+        },
+        {
+          "start": 2738,
+          "end": 2742,
+          "role": "function.method",
+          "text": "path"
+        },
+        {
+          "start": 2742,
+          "end": 2743,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2743,
+          "end": 2754,
+          "role": "string",
+          "text": "@\"/records\""
+        },
+        {
+          "start": 2755,
+          "end": 2760,
+          "role": "function.method",
+          "text": "roles"
+        },
+        {
+          "start": 2760,
+          "end": 2761,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2761,
+          "end": 2762,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2762,
+          "end": 2763,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2763,
+          "end": 2775,
+          "role": "string",
+          "text": "@\"编辑器\""
+        },
+        {
+          "start": 2775,
+          "end": 2776,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2776,
+          "end": 2777,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2777,
+          "end": 2778,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2783,
+          "end": 2790,
+          "role": "type",
+          "text": "NSError"
+        },
+        {
+          "start": 2791,
+          "end": 2792,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2792,
+          "end": 2797,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 2798,
+          "end": 2799,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2800,
+          "end": 2803,
+          "role": "constant.builtin",
+          "text": "nil"
+        },
+        {
+          "start": 2803,
+          "end": 2804,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2809,
+          "end": 2815,
+          "role": "type",
+          "text": "NSData"
+        },
+        {
+          "start": 2816,
+          "end": 2817,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2817,
+          "end": 2821,
+          "role": "variable",
+          "text": "data"
+        },
+        {
+          "start": 2822,
+          "end": 2823,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2824,
+          "end": 2825,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2825,
+          "end": 2839,
+          "role": "type",
+          "text": "RouteFormatter"
+        },
+        {
+          "start": 2840,
+          "end": 2852,
+          "role": "function.method",
+          "text": "encodeRoutes"
+        },
+        {
+          "start": 2852,
+          "end": 2853,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2853,
+          "end": 2854,
+          "role": "punctuation",
+          "text": "@"
+        },
+        {
+          "start": 2854,
+          "end": 2855,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2855,
+          "end": 2861,
+          "role": "variable",
+          "text": "status"
+        },
+        {
+          "start": 2861,
+          "end": 2862,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2862,
+          "end": 2863,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2863,
+          "end": 2867,
+          "role": "variable",
+          "text": "edit"
+        },
+        {
+          "start": 2867,
+          "end": 2868,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2869,
+          "end": 2875,
+          "role": "function.method",
+          "text": "format"
+        },
+        {
+          "start": 2875,
+          "end": 2876,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2876,
+          "end": 2893,
+          "role": "constant",
+          "text": "RouteFormatPretty"
+        },
+        {
+          "start": 2894,
+          "end": 2899,
+          "role": "function.method",
+          "text": "error"
+        },
+        {
+          "start": 2899,
+          "end": 2900,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2900,
+          "end": 2901,
+          "role": "operator",
+          "text": "&"
+        },
+        {
+          "start": 2901,
+          "end": 2906,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 2906,
+          "end": 2907,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2907,
+          "end": 2908,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 2913,
+          "end": 2915,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2916,
+          "end": 2917,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2917,
+          "end": 2921,
+          "role": "variable",
+          "text": "data"
+        },
+        {
+          "start": 2921,
+          "end": 2922,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2923,
+          "end": 2924,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 2933,
+          "end": 2938,
+          "role": "function",
+          "text": "NSLog"
+        },
+        {
+          "start": 2938,
+          "end": 2939,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2939,
+          "end": 2944,
+          "role": "string",
+          "text": "@\"%@\""
+        },
+        {
+          "start": 2944,
+          "end": 2945,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 2946,
+          "end": 2947,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2947,
+          "end": 2948,
+          "role": "punctuation",
+          "text": "["
+        },
+        {
+          "start": 2948,
+          "end": 2956,
+          "role": "type",
+          "text": "NSString"
+        },
+        {
+          "start": 2957,
+          "end": 2962,
+          "role": "function.method",
+          "text": "alloc"
+        },
+        {
+          "start": 2962,
+          "end": 2963,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 2964,
+          "end": 2976,
+          "role": "function.method",
+          "text": "initWithData"
+        },
+        {
+          "start": 2976,
+          "end": 2977,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2977,
+          "end": 2981,
+          "role": "variable",
+          "text": "data"
+        },
+        {
+          "start": 2982,
+          "end": 2990,
+          "role": "function.method",
+          "text": "encoding"
+        },
+        {
+          "start": 2990,
+          "end": 2991,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 2991,
+          "end": 3011,
+          "role": "constant",
+          "text": "NSUTF8StringEncoding"
+        },
+        {
+          "start": 3011,
+          "end": 3012,
+          "role": "punctuation",
+          "text": "]"
+        },
+        {
+          "start": 3012,
+          "end": 3013,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3013,
+          "end": 3014,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3019,
+          "end": 3020,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3021,
+          "end": 3025,
+          "role": "keyword",
+          "text": "else"
+        },
+        {
+          "start": 3026,
+          "end": 3027,
+          "role": "punctuation",
+          "text": "{"
+        },
+        {
+          "start": 3036,
+          "end": 3041,
+          "role": "function",
+          "text": "NSLog"
+        },
+        {
+          "start": 3041,
+          "end": 3042,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 3042,
+          "end": 3055,
+          "role": "string",
+          "text": "@\"Failed: %@\""
+        },
+        {
+          "start": 3055,
+          "end": 3056,
+          "role": "punctuation",
+          "text": ","
+        },
+        {
+          "start": 3057,
+          "end": 3062,
+          "role": "variable",
+          "text": "error"
+        },
+        {
+          "start": 3062,
+          "end": 3063,
+          "role": "punctuation",
+          "text": "."
+        },
+        {
+          "start": 3063,
+          "end": 3083,
+          "role": "property",
+          "text": "localizedDescription"
+        },
+        {
+          "start": 3083,
+          "end": 3084,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 3084,
+          "end": 3085,
+          "role": "punctuation",
+          "text": ";"
+        },
+        {
+          "start": 3090,
+          "end": 3091,
+          "role": "punctuation",
+          "text": "}"
+        },
+        {
+          "start": 3092,
+          "end": 3093,
+          "role": "punctuation",
+          "text": "}"
+        }
+      ]
+    }
+  ]
+}
