@@ -217,3 +217,31 @@ explicit empty-side status and never substitutes the fallback image.
 selects an annotation corpus. The default reviews both rich and gold samples.
 Oversized stress fixtures and rendering benchmarks are handled by the numeric
 evaluation, so their layout does not create unnecessarily huge visual sheets.
+
+## Iterating on one language plugin
+
+Score the complete representative files and existing focused gold cases for a
+single grammar, with optional independent labels on the editor's rich sample.
+The annotation file binds each case to its normalized source SHA-256 and records
+sorted UTF-8 ranges, expected roles and exact source text. Unlabelled regions
+remain available for visual inspection. For example, after building Bash:
+
+```sh
+node scripts/syntax-eval/language-audit.mjs --annotations tests/syntax-eval/representative-annotations/shell.json --rich tests/syntax-eval/representative-annotations/shell-rich.json --grammar bash --packs /path/to/original/packages --out .tmp/bash-before --offline --visual
+node scripts/syntax-eval/language-audit.mjs --annotations tests/syntax-eval/representative-annotations/shell.json --rich tests/syntax-eval/representative-annotations/shell-rich.json --grammar bash --packs /path/to/updated/packages --out .tmp/bash-after --compare .tmp/bash-before/summary.json --offline --visual
+```
+
+`summary.json` includes separate focused, representative and rich scores, role
+confusion, every label error, raw package fingerprints, and fixed and regressed
+ranges. Comparison requires an identical request hash. Select a role in each
+visual review to circle all of its labelled occurrences across the full file.
+For a single offline view with the fallback, original plugin and updated plugin
+side by side, use the two measured visual directories:
+
+```sh
+node scripts/syntax-eval/compare-visuals.mjs .tmp/bash-before/visual-review .tmp/bash-after/visual-review .tmp/bash-comparison
+```
+
+The generated page uses the actual native renders and their verified matching
+source geometry. Choose a role to outline every labelled occurrence in all
+three panels, or filter to the original or remaining errors.

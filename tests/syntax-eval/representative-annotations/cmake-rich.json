@@ -1,0 +1,1392 @@
+{
+  "schemaVersion": 1,
+  "language": "cmake",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "1bd28e09df846fbd8d057236b7cc69fa55a13220792f16fbd6ebf4336ef9f780",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 22,
+          "role": "function.builtin",
+          "text": "cmake_minimum_required"
+        },
+        {
+          "start": 22,
+          "end": 23,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 23,
+          "end": 30,
+          "role": "attribute",
+          "text": "VERSION"
+        },
+        {
+          "start": 30,
+          "end": 31,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 31,
+          "end": 35,
+          "role": "number",
+          "text": "3.20"
+        },
+        {
+          "start": 36,
+          "end": 47,
+          "role": "attribute",
+          "text": "FATAL_ERROR"
+        },
+        {
+          "start": 47,
+          "end": 48,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 49,
+          "end": 56,
+          "role": "function.builtin",
+          "text": "project"
+        },
+        {
+          "start": 62,
+          "end": 69,
+          "role": "attribute",
+          "text": "VERSION"
+        },
+        {
+          "start": 70,
+          "end": 76,
+          "role": "number",
+          "text": "0.1.11"
+        },
+        {
+          "start": 77,
+          "end": 88,
+          "role": "attribute",
+          "text": "DESCRIPTION"
+        },
+        {
+          "start": 89,
+          "end": 104,
+          "role": "string",
+          "text": "\"A fast editor\""
+        },
+        {
+          "start": 105,
+          "end": 114,
+          "role": "attribute",
+          "text": "LANGUAGES"
+        },
+        {
+          "start": 115,
+          "end": 116,
+          "role": "constant.builtin",
+          "text": "C"
+        },
+        {
+          "start": 117,
+          "end": 120,
+          "role": "constant.builtin",
+          "text": "CXX"
+        },
+        {
+          "start": 123,
+          "end": 146,
+          "role": "comment",
+          "text": "# Options and defaults."
+        },
+        {
+          "start": 147,
+          "end": 153,
+          "role": "function.builtin",
+          "text": "option"
+        },
+        {
+          "start": 153,
+          "end": 154,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 154,
+          "end": 170,
+          "role": "variable",
+          "text": "LOOG_BUILD_TESTS"
+        },
+        {
+          "start": 171,
+          "end": 193,
+          "role": "string",
+          "text": "\"Build the test suite\""
+        },
+        {
+          "start": 194,
+          "end": 196,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 196,
+          "end": 197,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 198,
+          "end": 204,
+          "role": "function.builtin",
+          "text": "option"
+        },
+        {
+          "start": 205,
+          "end": 224,
+          "role": "variable",
+          "text": "LOOG_USE_SYSTEM_FMT"
+        },
+        {
+          "start": 225,
+          "end": 245,
+          "role": "string",
+          "text": "\"Use the system fmt\""
+        },
+        {
+          "start": 246,
+          "end": 249,
+          "role": "constant.builtin",
+          "text": "OFF"
+        },
+        {
+          "start": 251,
+          "end": 254,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 255,
+          "end": 273,
+          "role": "variable.builtin",
+          "text": "CMAKE_CXX_STANDARD"
+        },
+        {
+          "start": 273,
+          "end": 274,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 274,
+          "end": 276,
+          "role": "number",
+          "text": "20"
+        },
+        {
+          "start": 278,
+          "end": 281,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 282,
+          "end": 309,
+          "role": "variable.builtin",
+          "text": "CMAKE_CXX_STANDARD_REQUIRED"
+        },
+        {
+          "start": 310,
+          "end": 312,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 314,
+          "end": 317,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 318,
+          "end": 347,
+          "role": "variable.builtin",
+          "text": "CMAKE_EXPORT_COMPILE_COMMANDS"
+        },
+        {
+          "start": 348,
+          "end": 350,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 352,
+          "end": 355,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 356,
+          "end": 368,
+          "role": "variable",
+          "text": "LOOG_SOURCES"
+        },
+        {
+          "start": 397,
+          "end": 417,
+          "role": "string",
+          "text": "\"src/with space.cpp\""
+        },
+        {
+          "start": 419,
+          "end": 422,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 423,
+          "end": 442,
+          "role": "variable",
+          "text": "LOOG_VERSION_STRING"
+        },
+        {
+          "start": 443,
+          "end": 444,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 446,
+          "end": 461,
+          "role": "variable.builtin",
+          "text": "PROJECT_VERSION"
+        },
+        {
+          "start": 462,
+          "end": 463,
+          "role": "string",
+          "text": "-"
+        },
+        {
+          "start": 465,
+          "end": 481,
+          "role": "variable.builtin",
+          "text": "CMAKE_BUILD_TYPE"
+        },
+        {
+          "start": 482,
+          "end": 483,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 484,
+          "end": 489,
+          "role": "attribute",
+          "text": "CACHE"
+        },
+        {
+          "start": 490,
+          "end": 496,
+          "role": "constant.builtin",
+          "text": "STRING"
+        },
+        {
+          "start": 497,
+          "end": 506,
+          "role": "string",
+          "text": "\"Version\""
+        },
+        {
+          "start": 509,
+          "end": 511,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 511,
+          "end": 512,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 512,
+          "end": 515,
+          "role": "operator",
+          "text": "NOT"
+        },
+        {
+          "start": 516,
+          "end": 532,
+          "role": "variable.builtin",
+          "text": "CMAKE_BUILD_TYPE"
+        },
+        {
+          "start": 533,
+          "end": 536,
+          "role": "operator",
+          "text": "AND"
+        },
+        {
+          "start": 537,
+          "end": 540,
+          "role": "operator",
+          "text": "NOT"
+        },
+        {
+          "start": 541,
+          "end": 566,
+          "role": "variable.builtin",
+          "text": "CMAKE_CONFIGURATION_TYPES"
+        },
+        {
+          "start": 566,
+          "end": 567,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 570,
+          "end": 573,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 574,
+          "end": 590,
+          "role": "variable.builtin",
+          "text": "CMAKE_BUILD_TYPE"
+        },
+        {
+          "start": 591,
+          "end": 598,
+          "role": "constant.builtin",
+          "text": "Release"
+        },
+        {
+          "start": 599,
+          "end": 604,
+          "role": "attribute",
+          "text": "CACHE"
+        },
+        {
+          "start": 605,
+          "end": 611,
+          "role": "constant.builtin",
+          "text": "STRING"
+        },
+        {
+          "start": 612,
+          "end": 624,
+          "role": "string",
+          "text": "\"Build type\""
+        },
+        {
+          "start": 625,
+          "end": 630,
+          "role": "attribute",
+          "text": "FORCE"
+        },
+        {
+          "start": 632,
+          "end": 637,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 637,
+          "end": 638,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 638,
+          "end": 639,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 641,
+          "end": 693,
+          "role": "comment",
+          "text": "#[[ A bracket comment\n    spanning several lines. ]]"
+        },
+        {
+          "start": 694,
+          "end": 698,
+          "role": "function.builtin",
+          "text": "list"
+        },
+        {
+          "start": 699,
+          "end": 705,
+          "role": "attribute",
+          "text": "APPEND"
+        },
+        {
+          "start": 706,
+          "end": 723,
+          "role": "variable.builtin",
+          "text": "CMAKE_MODULE_PATH"
+        },
+        {
+          "start": 724,
+          "end": 725,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 727,
+          "end": 751,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_SOURCE_DIR"
+        },
+        {
+          "start": 752,
+          "end": 759,
+          "role": "string",
+          "text": "/cmake\""
+        },
+        {
+          "start": 761,
+          "end": 768,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 769,
+          "end": 783,
+          "role": "module",
+          "text": "GNUInstallDirs"
+        },
+        {
+          "start": 785,
+          "end": 792,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 793,
+          "end": 798,
+          "role": "module",
+          "text": "CTest"
+        },
+        {
+          "start": 801,
+          "end": 813,
+          "role": "function.builtin",
+          "text": "find_package"
+        },
+        {
+          "start": 814,
+          "end": 821,
+          "role": "module",
+          "text": "Threads"
+        },
+        {
+          "start": 822,
+          "end": 830,
+          "role": "attribute",
+          "text": "REQUIRED"
+        },
+        {
+          "start": 832,
+          "end": 844,
+          "role": "function.builtin",
+          "text": "find_package"
+        },
+        {
+          "start": 845,
+          "end": 848,
+          "role": "module",
+          "text": "fmt"
+        },
+        {
+          "start": 849,
+          "end": 853,
+          "role": "number",
+          "text": "10.0"
+        },
+        {
+          "start": 854,
+          "end": 860,
+          "role": "attribute",
+          "text": "CONFIG"
+        },
+        {
+          "start": 861,
+          "end": 866,
+          "role": "attribute",
+          "text": "QUIET"
+        },
+        {
+          "start": 868,
+          "end": 870,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 871,
+          "end": 874,
+          "role": "operator",
+          "text": "NOT"
+        },
+        {
+          "start": 875,
+          "end": 884,
+          "role": "variable",
+          "text": "fmt_FOUND"
+        },
+        {
+          "start": 885,
+          "end": 887,
+          "role": "operator",
+          "text": "OR"
+        },
+        {
+          "start": 888,
+          "end": 907,
+          "role": "variable",
+          "text": "LOOG_USE_SYSTEM_FMT"
+        },
+        {
+          "start": 908,
+          "end": 916,
+          "role": "operator",
+          "text": "STREQUAL"
+        },
+        {
+          "start": 917,
+          "end": 922,
+          "role": "string",
+          "text": "\"OFF\""
+        },
+        {
+          "start": 926,
+          "end": 933,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 934,
+          "end": 946,
+          "role": "module",
+          "text": "FetchContent"
+        },
+        {
+          "start": 950,
+          "end": 970,
+          "role": "function.builtin",
+          "text": "FetchContent_Declare"
+        },
+        {
+          "start": 970,
+          "end": 971,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 979,
+          "end": 993,
+          "role": "attribute",
+          "text": "GIT_REPOSITORY"
+        },
+        {
+          "start": 1032,
+          "end": 1039,
+          "role": "attribute",
+          "text": "GIT_TAG"
+        },
+        {
+          "start": 1047,
+          "end": 1053,
+          "role": "number",
+          "text": "10.2.1"
+        },
+        {
+          "start": 1053,
+          "end": 1054,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1057,
+          "end": 1083,
+          "role": "function.builtin",
+          "text": "FetchContent_MakeAvailable"
+        },
+        {
+          "start": 1089,
+          "end": 1094,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 1098,
+          "end": 1109,
+          "role": "function.builtin",
+          "text": "add_library"
+        },
+        {
+          "start": 1120,
+          "end": 1126,
+          "role": "constant.builtin",
+          "text": "STATIC"
+        },
+        {
+          "start": 1129,
+          "end": 1141,
+          "role": "variable",
+          "text": "LOOG_SOURCES"
+        },
+        {
+          "start": 1144,
+          "end": 1155,
+          "role": "function.builtin",
+          "text": "add_library"
+        },
+        {
+          "start": 1156,
+          "end": 1160,
+          "role": "module",
+          "text": "loog"
+        },
+        {
+          "start": 1167,
+          "end": 1172,
+          "role": "attribute",
+          "text": "ALIAS"
+        },
+        {
+          "start": 1184,
+          "end": 1210,
+          "role": "function.builtin",
+          "text": "target_include_directories"
+        },
+        {
+          "start": 1210,
+          "end": 1211,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1223,
+          "end": 1229,
+          "role": "attribute",
+          "text": "PUBLIC"
+        },
+        {
+          "start": 1233,
+          "end": 1248,
+          "role": "function.builtin",
+          "text": "BUILD_INTERFACE"
+        },
+        {
+          "start": 1251,
+          "end": 1275,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_SOURCE_DIR"
+        },
+        {
+          "start": 1298,
+          "end": 1315,
+          "role": "function.builtin",
+          "text": "INSTALL_INTERFACE"
+        },
+        {
+          "start": 1318,
+          "end": 1342,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_INCLUDEDIR"
+        },
+        {
+          "start": 1347,
+          "end": 1354,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1358,
+          "end": 1359,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1360,
+          "end": 1383,
+          "role": "function.builtin",
+          "text": "target_compile_features"
+        },
+        {
+          "start": 1394,
+          "end": 1400,
+          "role": "attribute",
+          "text": "PUBLIC"
+        },
+        {
+          "start": 1401,
+          "end": 1411,
+          "role": "constant.builtin",
+          "text": "cxx_std_20"
+        },
+        {
+          "start": 1413,
+          "end": 1439,
+          "role": "function.builtin",
+          "text": "target_compile_definitions"
+        },
+        {
+          "start": 1450,
+          "end": 1457,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1471,
+          "end": 1472,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1474,
+          "end": 1489,
+          "role": "variable.builtin",
+          "text": "PROJECT_VERSION"
+        },
+        {
+          "start": 1490,
+          "end": 1491,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1496,
+          "end": 1502,
+          "role": "function.builtin",
+          "text": "CONFIG"
+        },
+        {
+          "start": 1503,
+          "end": 1508,
+          "role": "constant.builtin",
+          "text": "Debug"
+        },
+        {
+          "start": 1525,
+          "end": 1547,
+          "role": "function.builtin",
+          "text": "target_compile_options"
+        },
+        {
+          "start": 1558,
+          "end": 1565,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1572,
+          "end": 1587,
+          "role": "function.builtin",
+          "text": "CXX_COMPILER_ID"
+        },
+        {
+          "start": 1588,
+          "end": 1592,
+          "role": "constant.builtin",
+          "text": "MSVC"
+        },
+        {
+          "start": 1618,
+          "end": 1621,
+          "role": "function.builtin",
+          "text": "NOT"
+        },
+        {
+          "start": 1624,
+          "end": 1639,
+          "role": "function.builtin",
+          "text": "CXX_COMPILER_ID"
+        },
+        {
+          "start": 1640,
+          "end": 1644,
+          "role": "constant.builtin",
+          "text": "MSVC"
+        },
+        {
+          "start": 1674,
+          "end": 1695,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1706,
+          "end": 1712,
+          "role": "attribute",
+          "text": "PUBLIC"
+        },
+        {
+          "start": 1713,
+          "end": 1716,
+          "role": "module",
+          "text": "fmt"
+        },
+        {
+          "start": 1722,
+          "end": 1729,
+          "role": "module",
+          "text": "Threads"
+        },
+        {
+          "start": 1741,
+          "end": 1755,
+          "role": "function.builtin",
+          "text": "add_executable"
+        },
+        {
+          "start": 1775,
+          "end": 1796,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1802,
+          "end": 1809,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1810,
+          "end": 1814,
+          "role": "module",
+          "text": "loog"
+        },
+        {
+          "start": 1823,
+          "end": 1831,
+          "role": "keyword",
+          "text": "function"
+        },
+        {
+          "start": 1831,
+          "end": 1832,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1832,
+          "end": 1845,
+          "role": "function",
+          "text": "loog_add_test"
+        },
+        {
+          "start": 1846,
+          "end": 1850,
+          "role": "variable.parameter",
+          "text": "NAME"
+        },
+        {
+          "start": 1850,
+          "end": 1851,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1854,
+          "end": 1875,
+          "role": "function.builtin",
+          "text": "cmake_parse_arguments"
+        },
+        {
+          "start": 1880,
+          "end": 1886,
+          "role": "string",
+          "text": "\"SLOW\""
+        },
+        {
+          "start": 1887,
+          "end": 1896,
+          "role": "string",
+          "text": "\"TIMEOUT\""
+        },
+        {
+          "start": 1897,
+          "end": 1911,
+          "role": "string",
+          "text": "\"SOURCES;LIBS\""
+        },
+        {
+          "start": 1914,
+          "end": 1918,
+          "role": "variable.builtin",
+          "text": "ARGN"
+        },
+        {
+          "start": 1923,
+          "end": 1937,
+          "role": "function.builtin",
+          "text": "add_executable"
+        },
+        {
+          "start": 1940,
+          "end": 1944,
+          "role": "variable",
+          "text": "NAME"
+        },
+        {
+          "start": 1948,
+          "end": 1959,
+          "role": "variable",
+          "text": "ARG_SOURCES"
+        },
+        {
+          "start": 1964,
+          "end": 1985,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1988,
+          "end": 1992,
+          "role": "variable",
+          "text": "NAME"
+        },
+        {
+          "start": 1994,
+          "end": 2001,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 2002,
+          "end": 2006,
+          "role": "module",
+          "text": "loog"
+        },
+        {
+          "start": 2015,
+          "end": 2023,
+          "role": "variable",
+          "text": "ARG_LIBS"
+        },
+        {
+          "start": 2028,
+          "end": 2036,
+          "role": "function.builtin",
+          "text": "add_test"
+        },
+        {
+          "start": 2037,
+          "end": 2041,
+          "role": "attribute",
+          "text": "NAME"
+        },
+        {
+          "start": 2044,
+          "end": 2048,
+          "role": "variable",
+          "text": "NAME"
+        },
+        {
+          "start": 2050,
+          "end": 2057,
+          "role": "attribute",
+          "text": "COMMAND"
+        },
+        {
+          "start": 2060,
+          "end": 2064,
+          "role": "variable",
+          "text": "NAME"
+        },
+        {
+          "start": 2069,
+          "end": 2071,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2072,
+          "end": 2080,
+          "role": "variable",
+          "text": "ARG_SLOW"
+        },
+        {
+          "start": 2086,
+          "end": 2106,
+          "role": "function.builtin",
+          "text": "set_tests_properties"
+        },
+        {
+          "start": 2109,
+          "end": 2113,
+          "role": "variable",
+          "text": "NAME"
+        },
+        {
+          "start": 2115,
+          "end": 2125,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 2126,
+          "end": 2132,
+          "role": "property",
+          "text": "LABELS"
+        },
+        {
+          "start": 2138,
+          "end": 2145,
+          "role": "property",
+          "text": "TIMEOUT"
+        },
+        {
+          "start": 2148,
+          "end": 2159,
+          "role": "variable",
+          "text": "ARG_TIMEOUT"
+        },
+        {
+          "start": 2164,
+          "end": 2169,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 2172,
+          "end": 2183,
+          "role": "keyword",
+          "text": "endfunction"
+        },
+        {
+          "start": 2187,
+          "end": 2192,
+          "role": "keyword",
+          "text": "macro"
+        },
+        {
+          "start": 2192,
+          "end": 2193,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2193,
+          "end": 2204,
+          "role": "function.macro",
+          "text": "loog_status"
+        },
+        {
+          "start": 2204,
+          "end": 2205,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2205,
+          "end": 2208,
+          "role": "variable.parameter",
+          "text": "MSG"
+        },
+        {
+          "start": 2208,
+          "end": 2209,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2212,
+          "end": 2219,
+          "role": "function.builtin",
+          "text": "message"
+        },
+        {
+          "start": 2220,
+          "end": 2226,
+          "role": "attribute",
+          "text": "STATUS"
+        },
+        {
+          "start": 2227,
+          "end": 2235,
+          "role": "string",
+          "text": "\"[loog] "
+        },
+        {
+          "start": 2237,
+          "end": 2240,
+          "role": "variable",
+          "text": "MSG"
+        },
+        {
+          "start": 2241,
+          "end": 2243,
+          "role": "string",
+          "text": " ("
+        },
+        {
+          "start": 2245,
+          "end": 2262,
+          "role": "variable.builtin",
+          "text": "CMAKE_SYSTEM_NAME"
+        },
+        {
+          "start": 2263,
+          "end": 2265,
+          "role": "string",
+          "text": ")\""
+        },
+        {
+          "start": 2267,
+          "end": 2275,
+          "role": "keyword",
+          "text": "endmacro"
+        },
+        {
+          "start": 2279,
+          "end": 2281,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2282,
+          "end": 2298,
+          "role": "variable",
+          "text": "LOOG_BUILD_TESTS"
+        },
+        {
+          "start": 2299,
+          "end": 2302,
+          "role": "operator",
+          "text": "AND"
+        },
+        {
+          "start": 2303,
+          "end": 2316,
+          "role": "variable",
+          "text": "BUILD_TESTING"
+        },
+        {
+          "start": 2320,
+          "end": 2333,
+          "role": "function",
+          "text": "loog_add_test"
+        },
+        {
+          "start": 2347,
+          "end": 2354,
+          "role": "attribute",
+          "text": "SOURCES"
+        },
+        {
+          "start": 2377,
+          "end": 2384,
+          "role": "attribute",
+          "text": "TIMEOUT"
+        },
+        {
+          "start": 2385,
+          "end": 2387,
+          "role": "number",
+          "text": "30"
+        },
+        {
+          "start": 2388,
+          "end": 2392,
+          "role": "attribute",
+          "text": "SLOW"
+        },
+        {
+          "start": 2396,
+          "end": 2403,
+          "role": "keyword",
+          "text": "foreach"
+        },
+        {
+          "start": 2403,
+          "end": 2404,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2404,
+          "end": 2408,
+          "role": "variable",
+          "text": "name"
+        },
+        {
+          "start": 2408,
+          "end": 2409,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2409,
+          "end": 2411,
+          "role": "attribute",
+          "text": "IN"
+        },
+        {
+          "start": 2412,
+          "end": 2417,
+          "role": "attribute",
+          "text": "ITEMS"
+        },
+        {
+          "start": 2438,
+          "end": 2439,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2444,
+          "end": 2457,
+          "role": "function",
+          "text": "loog_add_test"
+        },
+        {
+          "start": 2460,
+          "end": 2464,
+          "role": "variable",
+          "text": "name"
+        },
+        {
+          "start": 2472,
+          "end": 2479,
+          "role": "attribute",
+          "text": "SOURCES"
+        },
+        {
+          "start": 2488,
+          "end": 2492,
+          "role": "variable",
+          "text": "name"
+        },
+        {
+          "start": 2506,
+          "end": 2516,
+          "role": "keyword",
+          "text": "endforeach"
+        },
+        {
+          "start": 2519,
+          "end": 2524,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 2528,
+          "end": 2535,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 2536,
+          "end": 2543,
+          "role": "attribute",
+          "text": "TARGETS"
+        },
+        {
+          "start": 2559,
+          "end": 2565,
+          "role": "attribute",
+          "text": "EXPORT"
+        },
+        {
+          "start": 2578,
+          "end": 2585,
+          "role": "attribute",
+          "text": "RUNTIME"
+        },
+        {
+          "start": 2586,
+          "end": 2597,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 2600,
+          "end": 2620,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_BINDIR"
+        },
+        {
+          "start": 2623,
+          "end": 2630,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 2631,
+          "end": 2637,
+          "role": "attribute",
+          "text": "EXPORT"
+        },
+        {
+          "start": 2650,
+          "end": 2659,
+          "role": "attribute",
+          "text": "NAMESPACE"
+        },
+        {
+          "start": 2660,
+          "end": 2664,
+          "role": "module",
+          "text": "loog"
+        },
+        {
+          "start": 2667,
+          "end": 2678,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 2681,
+          "end": 2701,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_LIBDIR"
+        },
+        {
+          "start": 2715,
+          "end": 2726,
+          "role": "function.macro",
+          "text": "loog_status"
+        },
+        {
+          "start": 2726,
+          "end": 2727,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2727,
+          "end": 2747,
+          "role": "string",
+          "text": "\"configured version "
+        },
+        {
+          "start": 2749,
+          "end": 2768,
+          "role": "variable",
+          "text": "LOOG_VERSION_STRING"
+        },
+        {
+          "start": 2769,
+          "end": 2770,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2770,
+          "end": 2771,
+          "role": "punctuation",
+          "text": ")"
+        }
+      ]
+    }
+  ]
+}

@@ -172,6 +172,7 @@
     }
   ],
   "embedded": [
-    "markdown_inline"
+    "markdown_inline",
+    "cmake_argument"
   ]
 }

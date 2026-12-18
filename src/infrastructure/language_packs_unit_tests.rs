@@ -605,6 +605,23 @@ fn standard_multi_grammar_paths_are_root_relative_and_modules_can_be_in_subdirec
 }
 
 #[test]
+fn cmake_argument_is_registered_for_injections_without_a_separate_language() {
+    let temp = Temp::new();
+    write_standard(
+        &temp,
+        "cmake",
+        &json!({"grammars":[
+            {"name":"cmake","file-types":["cmake","cmakelists.txt"]},
+            {"name":"cmake_argument","file-types":[]}
+        ]}),
+    );
+    let registry = Packages::discover(&temp.0, None).registry().unwrap();
+    assert!(registry.grammar_by_name("cmake_argument").is_some());
+    assert!(registry.language_by_name("cmake_argument").is_none());
+    assert_eq!(registry.resolve_path(Path::new("CMakeLists.txt")).name(), "cmake");
+}
+
+#[test]
 fn standard_user_override_is_independent_of_directory_name_and_never_borrows_queries() {
     let app = Temp::new();
     let user = Temp::new();

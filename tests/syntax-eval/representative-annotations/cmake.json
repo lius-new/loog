@@ -1,0 +1,2226 @@
+{
+  "schemaVersion": 1,
+  "language": "cmake",
+  "cases": [
+    {
+      "id": "find-telemetry",
+      "sourceSha256": "01453b8881ce915a132ca48d160e5ecb7d0d19f325bed2a9b39dc7a16f3795e1",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 69,
+          "role": "comment",
+          "text": "# Locate a locally installed telemetry library for the gateway build."
+        },
+        {
+          "start": 70,
+          "end": 79,
+          "role": "function.builtin",
+          "text": "find_path"
+        },
+        {
+          "start": 79,
+          "end": 80,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 80,
+          "end": 101,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 106,
+          "end": 111,
+          "role": "attribute",
+          "text": "NAMES"
+        },
+        {
+          "start": 111,
+          "end": 112,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 135,
+          "end": 140,
+          "role": "attribute",
+          "text": "HINTS"
+        },
+        {
+          "start": 140,
+          "end": 141,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 141,
+          "end": 142,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 144,
+          "end": 158,
+          "role": "variable",
+          "text": "Telemetry_ROOT"
+        },
+        {
+          "start": 159,
+          "end": 160,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 165,
+          "end": 178,
+          "role": "attribute",
+          "text": "PATH_SUFFIXES"
+        },
+        {
+          "start": 186,
+          "end": 187,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 188,
+          "end": 200,
+          "role": "function.builtin",
+          "text": "find_library"
+        },
+        {
+          "start": 200,
+          "end": 201,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 201,
+          "end": 226,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_RELEASE"
+        },
+        {
+          "start": 231,
+          "end": 236,
+          "role": "attribute",
+          "text": "NAMES"
+        },
+        {
+          "start": 268,
+          "end": 273,
+          "role": "attribute",
+          "text": "HINTS"
+        },
+        {
+          "start": 274,
+          "end": 275,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 277,
+          "end": 291,
+          "role": "variable",
+          "text": "Telemetry_ROOT"
+        },
+        {
+          "start": 292,
+          "end": 293,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 298,
+          "end": 311,
+          "role": "attribute",
+          "text": "PATH_SUFFIXES"
+        },
+        {
+          "start": 321,
+          "end": 322,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 323,
+          "end": 335,
+          "role": "function.builtin",
+          "text": "find_library"
+        },
+        {
+          "start": 335,
+          "end": 336,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 336,
+          "end": 359,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_DEBUG"
+        },
+        {
+          "start": 364,
+          "end": 369,
+          "role": "attribute",
+          "text": "NAMES"
+        },
+        {
+          "start": 403,
+          "end": 408,
+          "role": "attribute",
+          "text": "HINTS"
+        },
+        {
+          "start": 409,
+          "end": 410,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 412,
+          "end": 426,
+          "role": "variable",
+          "text": "Telemetry_ROOT"
+        },
+        {
+          "start": 427,
+          "end": 428,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 433,
+          "end": 446,
+          "role": "attribute",
+          "text": "PATH_SUFFIXES"
+        },
+        {
+          "start": 456,
+          "end": 457,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 459,
+          "end": 466,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 467,
+          "end": 494,
+          "role": "module",
+          "text": "SelectLibraryConfigurations"
+        },
+        {
+          "start": 496,
+          "end": 525,
+          "role": "function.builtin",
+          "text": "select_library_configurations"
+        },
+        {
+          "start": 526,
+          "end": 535,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 538,
+          "end": 540,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 541,
+          "end": 562,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 563,
+          "end": 566,
+          "role": "operator",
+          "text": "AND"
+        },
+        {
+          "start": 566,
+          "end": 567,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 567,
+          "end": 573,
+          "role": "operator",
+          "text": "EXISTS"
+        },
+        {
+          "start": 574,
+          "end": 575,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 577,
+          "end": 598,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 599,
+          "end": 620,
+          "role": "string",
+          "text": "/telemetry/version.h\""
+        },
+        {
+          "start": 626,
+          "end": 630,
+          "role": "function.builtin",
+          "text": "file"
+        },
+        {
+          "start": 631,
+          "end": 638,
+          "role": "attribute",
+          "text": "STRINGS"
+        },
+        {
+          "start": 639,
+          "end": 640,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 642,
+          "end": 663,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 664,
+          "end": 685,
+          "role": "string",
+          "text": "/telemetry/version.h\""
+        },
+        {
+          "start": 686,
+          "end": 698,
+          "role": "variable",
+          "text": "version_line"
+        },
+        {
+          "start": 707,
+          "end": 712,
+          "role": "attribute",
+          "text": "REGEX"
+        },
+        {
+          "start": 713,
+          "end": 715,
+          "role": "string",
+          "text": "[["
+        },
+        {
+          "start": 715,
+          "end": 761,
+          "role": "string.regex",
+          "text": "^#define[ \\t]+TELEMETRY_VERSION[ \\t]+\"[0-9.]+\""
+        },
+        {
+          "start": 761,
+          "end": 763,
+          "role": "string",
+          "text": "]]"
+        },
+        {
+          "start": 769,
+          "end": 771,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 772,
+          "end": 784,
+          "role": "variable",
+          "text": "version_line"
+        },
+        {
+          "start": 785,
+          "end": 792,
+          "role": "operator",
+          "text": "MATCHES"
+        },
+        {
+          "start": 793,
+          "end": 795,
+          "role": "string",
+          "text": "[["
+        },
+        {
+          "start": 795,
+          "end": 806,
+          "role": "string.regex",
+          "text": "\"([0-9.]+)\""
+        },
+        {
+          "start": 806,
+          "end": 808,
+          "role": "string",
+          "text": "]]"
+        },
+        {
+          "start": 818,
+          "end": 821,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 822,
+          "end": 839,
+          "role": "variable",
+          "text": "Telemetry_VERSION"
+        },
+        {
+          "start": 840,
+          "end": 841,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 843,
+          "end": 856,
+          "role": "variable.builtin",
+          "text": "CMAKE_MATCH_1"
+        },
+        {
+          "start": 857,
+          "end": 858,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 864,
+          "end": 869,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 872,
+          "end": 877,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 881,
+          "end": 888,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 889,
+          "end": 918,
+          "role": "module",
+          "text": "FindPackageHandleStandardArgs"
+        },
+        {
+          "start": 920,
+          "end": 953,
+          "role": "function.builtin",
+          "text": "find_package_handle_standard_args"
+        },
+        {
+          "start": 954,
+          "end": 963,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 968,
+          "end": 981,
+          "role": "attribute",
+          "text": "REQUIRED_VARS"
+        },
+        {
+          "start": 982,
+          "end": 999,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY"
+        },
+        {
+          "start": 1000,
+          "end": 1021,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 1026,
+          "end": 1037,
+          "role": "attribute",
+          "text": "VERSION_VAR"
+        },
+        {
+          "start": 1038,
+          "end": 1055,
+          "role": "variable",
+          "text": "Telemetry_VERSION"
+        },
+        {
+          "start": 1058,
+          "end": 1060,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1061,
+          "end": 1076,
+          "role": "variable",
+          "text": "Telemetry_FOUND"
+        },
+        {
+          "start": 1077,
+          "end": 1080,
+          "role": "operator",
+          "text": "AND"
+        },
+        {
+          "start": 1081,
+          "end": 1084,
+          "role": "operator",
+          "text": "NOT"
+        },
+        {
+          "start": 1085,
+          "end": 1091,
+          "role": "operator",
+          "text": "TARGET"
+        },
+        {
+          "start": 1091,
+          "end": 1092,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1092,
+          "end": 1101,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 1115,
+          "end": 1126,
+          "role": "function.builtin",
+          "text": "add_library"
+        },
+        {
+          "start": 1127,
+          "end": 1136,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 1145,
+          "end": 1152,
+          "role": "constant.builtin",
+          "text": "UNKNOWN"
+        },
+        {
+          "start": 1153,
+          "end": 1161,
+          "role": "attribute",
+          "text": "IMPORTED"
+        },
+        {
+          "start": 1167,
+          "end": 1188,
+          "role": "function.builtin",
+          "text": "set_target_properties"
+        },
+        {
+          "start": 1189,
+          "end": 1198,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 1207,
+          "end": 1217,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 1226,
+          "end": 1255,
+          "role": "property",
+          "text": "INTERFACE_INCLUDE_DIRECTORIES"
+        },
+        {
+          "start": 1256,
+          "end": 1257,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1259,
+          "end": 1280,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 1281,
+          "end": 1282,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1288,
+          "end": 1295,
+          "role": "keyword",
+          "text": "foreach"
+        },
+        {
+          "start": 1295,
+          "end": 1296,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1296,
+          "end": 1302,
+          "role": "variable",
+          "text": "config"
+        },
+        {
+          "start": 1303,
+          "end": 1305,
+          "role": "attribute",
+          "text": "IN"
+        },
+        {
+          "start": 1306,
+          "end": 1311,
+          "role": "attribute",
+          "text": "ITEMS"
+        },
+        {
+          "start": 1312,
+          "end": 1319,
+          "role": "constant.builtin",
+          "text": "RELEASE"
+        },
+        {
+          "start": 1320,
+          "end": 1325,
+          "role": "constant.builtin",
+          "text": "DEBUG"
+        },
+        {
+          "start": 1325,
+          "end": 1326,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1335,
+          "end": 1337,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1338,
+          "end": 1356,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_"
+        },
+        {
+          "start": 1358,
+          "end": 1364,
+          "role": "variable",
+          "text": "config"
+        },
+        {
+          "start": 1379,
+          "end": 1391,
+          "role": "function.builtin",
+          "text": "set_property"
+        },
+        {
+          "start": 1392,
+          "end": 1398,
+          "role": "attribute",
+          "text": "TARGET"
+        },
+        {
+          "start": 1399,
+          "end": 1408,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 1417,
+          "end": 1423,
+          "role": "attribute",
+          "text": "APPEND"
+        },
+        {
+          "start": 1424,
+          "end": 1432,
+          "role": "attribute",
+          "text": "PROPERTY"
+        },
+        {
+          "start": 1449,
+          "end": 1472,
+          "role": "property",
+          "text": "IMPORTED_CONFIGURATIONS"
+        },
+        {
+          "start": 1472,
+          "end": 1473,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1473,
+          "end": 1474,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1476,
+          "end": 1482,
+          "role": "variable",
+          "text": "config"
+        },
+        {
+          "start": 1483,
+          "end": 1484,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1498,
+          "end": 1519,
+          "role": "function.builtin",
+          "text": "set_target_properties"
+        },
+        {
+          "start": 1520,
+          "end": 1529,
+          "role": "module",
+          "text": "Telemetry"
+        },
+        {
+          "start": 1538,
+          "end": 1548,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 1565,
+          "end": 1583,
+          "role": "property",
+          "text": "IMPORTED_LOCATION_"
+        },
+        {
+          "start": 1585,
+          "end": 1591,
+          "role": "variable",
+          "text": "config"
+        },
+        {
+          "start": 1593,
+          "end": 1594,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1596,
+          "end": 1614,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_"
+        },
+        {
+          "start": 1616,
+          "end": 1622,
+          "role": "variable",
+          "text": "config"
+        },
+        {
+          "start": 1624,
+          "end": 1625,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1635,
+          "end": 1640,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 1647,
+          "end": 1657,
+          "role": "keyword",
+          "text": "endforeach"
+        },
+        {
+          "start": 1657,
+          "end": 1658,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1658,
+          "end": 1659,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1660,
+          "end": 1665,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 1669,
+          "end": 1685,
+          "role": "function.builtin",
+          "text": "mark_as_advanced"
+        },
+        {
+          "start": 1686,
+          "end": 1707,
+          "role": "variable",
+          "text": "Telemetry_INCLUDE_DIR"
+        },
+        {
+          "start": 1708,
+          "end": 1733,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_RELEASE"
+        },
+        {
+          "start": 1734,
+          "end": 1757,
+          "role": "variable",
+          "text": "Telemetry_LIBRARY_DEBUG"
+        }
+      ]
+    },
+    {
+      "id": "gateway-build",
+      "sourceSha256": "2011ae8c60c52bd39183d3a94910c932ac13f4be5f779b5c25c58b98225e0522",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 22,
+          "role": "function.builtin",
+          "text": "cmake_minimum_required"
+        },
+        {
+          "start": 22,
+          "end": 23,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 23,
+          "end": 30,
+          "role": "attribute",
+          "text": "VERSION"
+        },
+        {
+          "start": 30,
+          "end": 31,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 31,
+          "end": 35,
+          "role": "number",
+          "text": "3.24"
+        },
+        {
+          "start": 35,
+          "end": 36,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 37,
+          "end": 44,
+          "role": "function.builtin",
+          "text": "project"
+        },
+        {
+          "start": 62,
+          "end": 69,
+          "role": "attribute",
+          "text": "VERSION"
+        },
+        {
+          "start": 70,
+          "end": 75,
+          "role": "number",
+          "text": "2.4.0"
+        },
+        {
+          "start": 76,
+          "end": 85,
+          "role": "attribute",
+          "text": "LANGUAGES"
+        },
+        {
+          "start": 85,
+          "end": 86,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 86,
+          "end": 87,
+          "role": "constant.builtin",
+          "text": "C"
+        },
+        {
+          "start": 88,
+          "end": 91,
+          "role": "constant.builtin",
+          "text": "CXX"
+        },
+        {
+          "start": 94,
+          "end": 101,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 102,
+          "end": 116,
+          "role": "module",
+          "text": "GNUInstallDirs"
+        },
+        {
+          "start": 118,
+          "end": 125,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 126,
+          "end": 146,
+          "role": "module",
+          "text": "CMakeDependentOption"
+        },
+        {
+          "start": 148,
+          "end": 155,
+          "role": "function.builtin",
+          "text": "include"
+        },
+        {
+          "start": 156,
+          "end": 181,
+          "role": "module",
+          "text": "CMakePackageConfigHelpers"
+        },
+        {
+          "start": 184,
+          "end": 190,
+          "role": "function.builtin",
+          "text": "option"
+        },
+        {
+          "start": 191,
+          "end": 210,
+          "role": "variable",
+          "text": "GATEWAY_BUILD_TESTS"
+        },
+        {
+          "start": 211,
+          "end": 229,
+          "role": "string",
+          "text": "\"Build unit tests\""
+        },
+        {
+          "start": 230,
+          "end": 232,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 234,
+          "end": 240,
+          "role": "function.builtin",
+          "text": "option"
+        },
+        {
+          "start": 241,
+          "end": 259,
+          "role": "variable",
+          "text": "GATEWAY_ENABLE_TLS"
+        },
+        {
+          "start": 260,
+          "end": 282,
+          "role": "string",
+          "text": "\"Enable TLS transport\""
+        },
+        {
+          "start": 283,
+          "end": 286,
+          "role": "constant.builtin",
+          "text": "OFF"
+        },
+        {
+          "start": 288,
+          "end": 310,
+          "role": "function.builtin",
+          "text": "cmake_dependent_option"
+        },
+        {
+          "start": 311,
+          "end": 336,
+          "role": "variable",
+          "text": "GATEWAY_BUILD_INTEGRATION"
+        },
+        {
+          "start": 337,
+          "end": 362,
+          "role": "string",
+          "text": "\"Build integration tests\""
+        },
+        {
+          "start": 363,
+          "end": 366,
+          "role": "constant.builtin",
+          "text": "OFF"
+        },
+        {
+          "start": 371,
+          "end": 392,
+          "role": "string",
+          "text": "\"GATEWAY_BUILD_TESTS\""
+        },
+        {
+          "start": 393,
+          "end": 396,
+          "role": "constant.builtin",
+          "text": "OFF"
+        },
+        {
+          "start": 399,
+          "end": 402,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 403,
+          "end": 419,
+          "role": "variable.builtin",
+          "text": "CMAKE_C_STANDARD"
+        },
+        {
+          "start": 420,
+          "end": 422,
+          "role": "number",
+          "text": "17"
+        },
+        {
+          "start": 424,
+          "end": 427,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 428,
+          "end": 453,
+          "role": "variable.builtin",
+          "text": "CMAKE_C_STANDARD_REQUIRED"
+        },
+        {
+          "start": 454,
+          "end": 456,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 458,
+          "end": 461,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 462,
+          "end": 480,
+          "role": "variable.builtin",
+          "text": "CMAKE_CXX_STANDARD"
+        },
+        {
+          "start": 481,
+          "end": 483,
+          "role": "number",
+          "text": "20"
+        },
+        {
+          "start": 485,
+          "end": 488,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 489,
+          "end": 516,
+          "role": "variable.builtin",
+          "text": "CMAKE_CXX_STANDARD_REQUIRED"
+        },
+        {
+          "start": 517,
+          "end": 519,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 521,
+          "end": 524,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 525,
+          "end": 554,
+          "role": "variable.builtin",
+          "text": "CMAKE_EXPORT_COMPILE_COMMANDS"
+        },
+        {
+          "start": 555,
+          "end": 557,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 560,
+          "end": 563,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 564,
+          "end": 579,
+          "role": "variable",
+          "text": "gateway_sources"
+        },
+        {
+          "start": 647,
+          "end": 659,
+          "role": "function.builtin",
+          "text": "find_package"
+        },
+        {
+          "start": 660,
+          "end": 667,
+          "role": "module",
+          "text": "Threads"
+        },
+        {
+          "start": 668,
+          "end": 676,
+          "role": "attribute",
+          "text": "REQUIRED"
+        },
+        {
+          "start": 678,
+          "end": 680,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 681,
+          "end": 699,
+          "role": "variable",
+          "text": "GATEWAY_ENABLE_TLS"
+        },
+        {
+          "start": 705,
+          "end": 717,
+          "role": "function.builtin",
+          "text": "find_package"
+        },
+        {
+          "start": 718,
+          "end": 725,
+          "role": "module",
+          "text": "OpenSSL"
+        },
+        {
+          "start": 726,
+          "end": 729,
+          "role": "number",
+          "text": "3.0"
+        },
+        {
+          "start": 730,
+          "end": 738,
+          "role": "attribute",
+          "text": "REQUIRED"
+        },
+        {
+          "start": 744,
+          "end": 748,
+          "role": "function.builtin",
+          "text": "list"
+        },
+        {
+          "start": 749,
+          "end": 755,
+          "role": "attribute",
+          "text": "APPEND"
+        },
+        {
+          "start": 756,
+          "end": 771,
+          "role": "variable",
+          "text": "gateway_sources"
+        },
+        {
+          "start": 795,
+          "end": 800,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 804,
+          "end": 815,
+          "role": "function.builtin",
+          "text": "add_library"
+        },
+        {
+          "start": 829,
+          "end": 835,
+          "role": "constant.builtin",
+          "text": "STATIC"
+        },
+        {
+          "start": 838,
+          "end": 853,
+          "role": "variable",
+          "text": "gateway_sources"
+        },
+        {
+          "start": 856,
+          "end": 867,
+          "role": "function.builtin",
+          "text": "add_library"
+        },
+        {
+          "start": 868,
+          "end": 884,
+          "role": "module",
+          "text": "InventoryGateway"
+        },
+        {
+          "start": 891,
+          "end": 896,
+          "role": "attribute",
+          "text": "ALIAS"
+        },
+        {
+          "start": 911,
+          "end": 937,
+          "role": "function.builtin",
+          "text": "target_include_directories"
+        },
+        {
+          "start": 951,
+          "end": 957,
+          "role": "attribute",
+          "text": "PUBLIC"
+        },
+        {
+          "start": 964,
+          "end": 979,
+          "role": "function.builtin",
+          "text": "BUILD_INTERFACE"
+        },
+        {
+          "start": 982,
+          "end": 1006,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_SOURCE_DIR"
+        },
+        {
+          "start": 1023,
+          "end": 1040,
+          "role": "function.builtin",
+          "text": "INSTALL_INTERFACE"
+        },
+        {
+          "start": 1043,
+          "end": 1067,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_INCLUDEDIR"
+        },
+        {
+          "start": 1071,
+          "end": 1092,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1106,
+          "end": 1113,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1113,
+          "end": 1114,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1114,
+          "end": 1121,
+          "role": "module",
+          "text": "Threads"
+        },
+        {
+          "start": 1132,
+          "end": 1158,
+          "role": "function.builtin",
+          "text": "target_compile_definitions"
+        },
+        {
+          "start": 1172,
+          "end": 1178,
+          "role": "attribute",
+          "text": "PUBLIC"
+        },
+        {
+          "start": 1187,
+          "end": 1191,
+          "role": "function.builtin",
+          "text": "BOOL"
+        },
+        {
+          "start": 1194,
+          "end": 1212,
+          "role": "variable",
+          "text": "GATEWAY_ENABLE_TLS"
+        },
+        {
+          "start": 1235,
+          "end": 1257,
+          "role": "function.builtin",
+          "text": "target_compile_options"
+        },
+        {
+          "start": 1271,
+          "end": 1278,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1283,
+          "end": 1284,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1288,
+          "end": 1303,
+          "role": "function.builtin",
+          "text": "CXX_COMPILER_ID"
+        },
+        {
+          "start": 1304,
+          "end": 1307,
+          "role": "constant.builtin",
+          "text": "GNU"
+        },
+        {
+          "start": 1308,
+          "end": 1313,
+          "role": "constant.builtin",
+          "text": "Clang"
+        },
+        {
+          "start": 1342,
+          "end": 1343,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1352,
+          "end": 1367,
+          "role": "function.builtin",
+          "text": "CXX_COMPILER_ID"
+        },
+        {
+          "start": 1368,
+          "end": 1372,
+          "role": "constant.builtin",
+          "text": "MSVC"
+        },
+        {
+          "start": 1394,
+          "end": 1396,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1397,
+          "end": 1415,
+          "role": "variable",
+          "text": "GATEWAY_ENABLE_TLS"
+        },
+        {
+          "start": 1421,
+          "end": 1442,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1456,
+          "end": 1463,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1464,
+          "end": 1471,
+          "role": "module",
+          "text": "OpenSSL"
+        },
+        {
+          "start": 1477,
+          "end": 1484,
+          "role": "module",
+          "text": "OpenSSL"
+        },
+        {
+          "start": 1494,
+          "end": 1499,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 1503,
+          "end": 1511,
+          "role": "keyword",
+          "text": "function"
+        },
+        {
+          "start": 1511,
+          "end": 1512,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1512,
+          "end": 1529,
+          "role": "function",
+          "text": "configure_gateway"
+        },
+        {
+          "start": 1530,
+          "end": 1536,
+          "role": "variable.parameter",
+          "text": "target"
+        },
+        {
+          "start": 1536,
+          "end": 1537,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1542,
+          "end": 1563,
+          "role": "function.builtin",
+          "text": "target_link_libraries"
+        },
+        {
+          "start": 1566,
+          "end": 1572,
+          "role": "variable",
+          "text": "target"
+        },
+        {
+          "start": 1574,
+          "end": 1581,
+          "role": "attribute",
+          "text": "PRIVATE"
+        },
+        {
+          "start": 1600,
+          "end": 1621,
+          "role": "function.builtin",
+          "text": "set_target_properties"
+        },
+        {
+          "start": 1624,
+          "end": 1630,
+          "role": "variable",
+          "text": "target"
+        },
+        {
+          "start": 1632,
+          "end": 1642,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 1651,
+          "end": 1675,
+          "role": "property",
+          "text": "RUNTIME_OUTPUT_DIRECTORY"
+        },
+        {
+          "start": 1676,
+          "end": 1677,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1679,
+          "end": 1695,
+          "role": "variable.builtin",
+          "text": "CMAKE_BINARY_DIR"
+        },
+        {
+          "start": 1696,
+          "end": 1701,
+          "role": "string",
+          "text": "/bin\""
+        },
+        {
+          "start": 1710,
+          "end": 1735,
+          "role": "property",
+          "text": "POSITION_INDEPENDENT_CODE"
+        },
+        {
+          "start": 1736,
+          "end": 1738,
+          "role": "constant.builtin",
+          "text": "ON"
+        },
+        {
+          "start": 1740,
+          "end": 1751,
+          "role": "keyword",
+          "text": "endfunction"
+        },
+        {
+          "start": 1751,
+          "end": 1752,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 1752,
+          "end": 1753,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 1755,
+          "end": 1769,
+          "role": "function.builtin",
+          "text": "add_executable"
+        },
+        {
+          "start": 1802,
+          "end": 1819,
+          "role": "function",
+          "text": "configure_gateway"
+        },
+        {
+          "start": 1840,
+          "end": 1843,
+          "role": "function.builtin",
+          "text": "set"
+        },
+        {
+          "start": 1844,
+          "end": 1857,
+          "role": "variable",
+          "text": "manifest_text"
+        },
+        {
+          "start": 1858,
+          "end": 1958,
+          "role": "string",
+          "text": "[=[\n{\n  \"application\": \"inventory-gateway\",\n  \"components\": [\"catalog\", \"events\", \"transport\"]\n}\n]=]"
+        },
+        {
+          "start": 1960,
+          "end": 1964,
+          "role": "function.builtin",
+          "text": "file"
+        },
+        {
+          "start": 1965,
+          "end": 1973,
+          "role": "attribute",
+          "text": "GENERATE"
+        },
+        {
+          "start": 1974,
+          "end": 1980,
+          "role": "attribute",
+          "text": "OUTPUT"
+        },
+        {
+          "start": 1981,
+          "end": 1982,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1984,
+          "end": 2008,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_BINARY_DIR"
+        },
+        {
+          "start": 2009,
+          "end": 2032,
+          "role": "string",
+          "text": "/gateway-manifest.json\""
+        },
+        {
+          "start": 2033,
+          "end": 2040,
+          "role": "attribute",
+          "text": "CONTENT"
+        },
+        {
+          "start": 2041,
+          "end": 2042,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2044,
+          "end": 2057,
+          "role": "variable",
+          "text": "manifest_text"
+        },
+        {
+          "start": 2058,
+          "end": 2059,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2062,
+          "end": 2064,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2065,
+          "end": 2084,
+          "role": "variable",
+          "text": "GATEWAY_BUILD_TESTS"
+        },
+        {
+          "start": 2090,
+          "end": 2104,
+          "role": "function.builtin",
+          "text": "enable_testing"
+        },
+        {
+          "start": 2111,
+          "end": 2118,
+          "role": "keyword",
+          "text": "foreach"
+        },
+        {
+          "start": 2118,
+          "end": 2119,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2119,
+          "end": 2124,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2125,
+          "end": 2127,
+          "role": "attribute",
+          "text": "IN"
+        },
+        {
+          "start": 2128,
+          "end": 2133,
+          "role": "attribute",
+          "text": "ITEMS"
+        },
+        {
+          "start": 2162,
+          "end": 2163,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2172,
+          "end": 2186,
+          "role": "function.builtin",
+          "text": "add_executable"
+        },
+        {
+          "start": 2194,
+          "end": 2199,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2214,
+          "end": 2219,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2234,
+          "end": 2251,
+          "role": "function",
+          "text": "configure_gateway"
+        },
+        {
+          "start": 2259,
+          "end": 2264,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2275,
+          "end": 2283,
+          "role": "function.builtin",
+          "text": "add_test"
+        },
+        {
+          "start": 2284,
+          "end": 2288,
+          "role": "attribute",
+          "text": "NAME"
+        },
+        {
+          "start": 2291,
+          "end": 2296,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2298,
+          "end": 2305,
+          "role": "attribute",
+          "text": "COMMAND"
+        },
+        {
+          "start": 2313,
+          "end": 2318,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2329,
+          "end": 2349,
+          "role": "function.builtin",
+          "text": "set_tests_properties"
+        },
+        {
+          "start": 2352,
+          "end": 2357,
+          "role": "variable",
+          "text": "suite"
+        },
+        {
+          "start": 2359,
+          "end": 2369,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 2370,
+          "end": 2377,
+          "role": "property",
+          "text": "TIMEOUT"
+        },
+        {
+          "start": 2377,
+          "end": 2378,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2378,
+          "end": 2380,
+          "role": "number",
+          "text": "30"
+        },
+        {
+          "start": 2381,
+          "end": 2387,
+          "role": "property",
+          "text": "LABELS"
+        },
+        {
+          "start": 2388,
+          "end": 2394,
+          "role": "string",
+          "text": "\"unit\""
+        },
+        {
+          "start": 2400,
+          "end": 2410,
+          "role": "keyword",
+          "text": "endforeach"
+        },
+        {
+          "start": 2410,
+          "end": 2411,
+          "role": "punctuation",
+          "text": "("
+        },
+        {
+          "start": 2411,
+          "end": 2412,
+          "role": "punctuation",
+          "text": ")"
+        },
+        {
+          "start": 2417,
+          "end": 2419,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 2420,
+          "end": 2445,
+          "role": "variable",
+          "text": "GATEWAY_BUILD_INTEGRATION"
+        },
+        {
+          "start": 2455,
+          "end": 2463,
+          "role": "function.builtin",
+          "text": "add_test"
+        },
+        {
+          "start": 2464,
+          "end": 2468,
+          "role": "attribute",
+          "text": "NAME"
+        },
+        {
+          "start": 2481,
+          "end": 2488,
+          "role": "attribute",
+          "text": "COMMAND"
+        },
+        {
+          "start": 2528,
+          "end": 2548,
+          "role": "function.builtin",
+          "text": "set_tests_properties"
+        },
+        {
+          "start": 2561,
+          "end": 2571,
+          "role": "attribute",
+          "text": "PROPERTIES"
+        },
+        {
+          "start": 2584,
+          "end": 2595,
+          "role": "property",
+          "text": "ENVIRONMENT"
+        },
+        {
+          "start": 2596,
+          "end": 2638,
+          "role": "string",
+          "text": "\"GATEWAY_ENV=test;GATEWAY_LOG_LEVEL=debug\""
+        },
+        {
+          "start": 2651,
+          "end": 2657,
+          "role": "property",
+          "text": "LABELS"
+        },
+        {
+          "start": 2658,
+          "end": 2671,
+          "role": "string",
+          "text": "\"integration\""
+        },
+        {
+          "start": 2677,
+          "end": 2682,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 2685,
+          "end": 2690,
+          "role": "keyword",
+          "text": "endif"
+        },
+        {
+          "start": 2694,
+          "end": 2701,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 2702,
+          "end": 2709,
+          "role": "attribute",
+          "text": "TARGETS"
+        },
+        {
+          "start": 2741,
+          "end": 2747,
+          "role": "attribute",
+          "text": "EXPORT"
+        },
+        {
+          "start": 2776,
+          "end": 2783,
+          "role": "attribute",
+          "text": "ARCHIVE"
+        },
+        {
+          "start": 2784,
+          "end": 2795,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 2796,
+          "end": 2797,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2799,
+          "end": 2819,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_LIBDIR"
+        },
+        {
+          "start": 2820,
+          "end": 2821,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2826,
+          "end": 2833,
+          "role": "attribute",
+          "text": "RUNTIME"
+        },
+        {
+          "start": 2834,
+          "end": 2845,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 2846,
+          "end": 2847,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2849,
+          "end": 2869,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_BINDIR"
+        },
+        {
+          "start": 2870,
+          "end": 2871,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2873,
+          "end": 2880,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 2881,
+          "end": 2890,
+          "role": "attribute",
+          "text": "DIRECTORY"
+        },
+        {
+          "start": 2900,
+          "end": 2911,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 2912,
+          "end": 2913,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2915,
+          "end": 2939,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_INCLUDEDIR"
+        },
+        {
+          "start": 2940,
+          "end": 2941,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2943,
+          "end": 2950,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 2951,
+          "end": 2957,
+          "role": "attribute",
+          "text": "EXPORT"
+        },
+        {
+          "start": 2986,
+          "end": 2995,
+          "role": "attribute",
+          "text": "NAMESPACE"
+        },
+        {
+          "start": 2996,
+          "end": 3012,
+          "role": "module",
+          "text": "InventoryGateway"
+        },
+        {
+          "start": 3019,
+          "end": 3030,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 3031,
+          "end": 3032,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3034,
+          "end": 3054,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_LIBDIR"
+        },
+        {
+          "start": 3055,
+          "end": 3079,
+          "role": "string",
+          "text": "/cmake/InventoryGateway\""
+        },
+        {
+          "start": 3082,
+          "end": 3114,
+          "role": "function.builtin",
+          "text": "write_basic_package_version_file"
+        },
+        {
+          "start": 3120,
+          "end": 3121,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3123,
+          "end": 3147,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_BINARY_DIR"
+        },
+        {
+          "start": 3148,
+          "end": 3185,
+          "role": "string",
+          "text": "/InventoryGatewayConfigVersion.cmake\""
+        },
+        {
+          "start": 3190,
+          "end": 3197,
+          "role": "attribute",
+          "text": "VERSION"
+        },
+        {
+          "start": 3198,
+          "end": 3199,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3201,
+          "end": 3216,
+          "role": "variable.builtin",
+          "text": "PROJECT_VERSION"
+        },
+        {
+          "start": 3217,
+          "end": 3218,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3223,
+          "end": 3236,
+          "role": "attribute",
+          "text": "COMPATIBILITY"
+        },
+        {
+          "start": 3237,
+          "end": 3253,
+          "role": "constant.builtin",
+          "text": "SameMajorVersion"
+        },
+        {
+          "start": 3255,
+          "end": 3284,
+          "role": "function.builtin",
+          "text": "configure_package_config_file"
+        },
+        {
+          "start": 3327,
+          "end": 3328,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3330,
+          "end": 3354,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_BINARY_DIR"
+        },
+        {
+          "start": 3355,
+          "end": 3385,
+          "role": "string",
+          "text": "/InventoryGatewayConfig.cmake\""
+        },
+        {
+          "start": 3390,
+          "end": 3409,
+          "role": "attribute",
+          "text": "INSTALL_DESTINATION"
+        },
+        {
+          "start": 3410,
+          "end": 3411,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3413,
+          "end": 3433,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_LIBDIR"
+        },
+        {
+          "start": 3434,
+          "end": 3458,
+          "role": "string",
+          "text": "/cmake/InventoryGateway\""
+        },
+        {
+          "start": 3460,
+          "end": 3467,
+          "role": "function.builtin",
+          "text": "install"
+        },
+        {
+          "start": 3468,
+          "end": 3473,
+          "role": "attribute",
+          "text": "FILES"
+        },
+        {
+          "start": 3478,
+          "end": 3479,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3481,
+          "end": 3505,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_BINARY_DIR"
+        },
+        {
+          "start": 3506,
+          "end": 3536,
+          "role": "string",
+          "text": "/InventoryGatewayConfig.cmake\""
+        },
+        {
+          "start": 3541,
+          "end": 3542,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3544,
+          "end": 3568,
+          "role": "variable.builtin",
+          "text": "CMAKE_CURRENT_BINARY_DIR"
+        },
+        {
+          "start": 3569,
+          "end": 3606,
+          "role": "string",
+          "text": "/InventoryGatewayConfigVersion.cmake\""
+        },
+        {
+          "start": 3611,
+          "end": 3622,
+          "role": "attribute",
+          "text": "DESTINATION"
+        },
+        {
+          "start": 3623,
+          "end": 3624,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 3626,
+          "end": 3646,
+          "role": "variable.builtin",
+          "text": "CMAKE_INSTALL_LIBDIR"
+        },
+        {
+          "start": 3647,
+          "end": 3671,
+          "role": "string",
+          "text": "/cmake/InventoryGateway\""
+        }
+      ]
+    }
+  ]
+}

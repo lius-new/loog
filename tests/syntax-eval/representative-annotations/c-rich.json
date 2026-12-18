@@ -1,0 +1,2298 @@
+{
+  "schemaVersion": 1,
+  "language": "c",
+  "cases": [
+    {
+      "id": "rich",
+      "sourceSha256": "d0e1479115c5dfbd25497e7292148901021783b0c6d0eb6d81c54a971b06444e",
+      "annotations": [
+        {
+          "start": 0,
+          "end": 115,
+          "role": "comment",
+          "text": "/*\n * ring.c - a fixed-size ring buffer with a tiny test driver.\n * Build: cc -std=c11 -Wall -O2 ring.c -o ring\n */"
+        },
+        {
+          "start": 116,
+          "end": 124,
+          "role": "keyword",
+          "text": "#include"
+        },
+        {
+          "start": 125,
+          "end": 134,
+          "role": "string",
+          "text": "<stdio.h>"
+        },
+        {
+          "start": 135,
+          "end": 143,
+          "role": "keyword",
+          "text": "#include"
+        },
+        {
+          "start": 144,
+          "end": 154,
+          "role": "string",
+          "text": "<stdlib.h>"
+        },
+        {
+          "start": 155,
+          "end": 163,
+          "role": "keyword",
+          "text": "#include"
+        },
+        {
+          "start": 164,
+          "end": 174,
+          "role": "string",
+          "text": "<string.h>"
+        },
+        {
+          "start": 175,
+          "end": 183,
+          "role": "keyword",
+          "text": "#include"
+        },
+        {
+          "start": 184,
+          "end": 194,
+          "role": "string",
+          "text": "<stdint.h>"
+        },
+        {
+          "start": 195,
+          "end": 203,
+          "role": "keyword",
+          "text": "#include"
+        },
+        {
+          "start": 204,
+          "end": 216,
+          "role": "string",
+          "text": "\"util/log.h\""
+        },
+        {
+          "start": 218,
+          "end": 225,
+          "role": "keyword",
+          "text": "#define"
+        },
+        {
+          "start": 226,
+          "end": 235,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 236,
+          "end": 238,
+          "role": "number",
+          "text": "64"
+        },
+        {
+          "start": 239,
+          "end": 246,
+          "role": "keyword",
+          "text": "#define"
+        },
+        {
+          "start": 247,
+          "end": 250,
+          "role": "function.macro",
+          "text": "MIN"
+        },
+        {
+          "start": 251,
+          "end": 252,
+          "role": "variable.parameter",
+          "text": "a"
+        },
+        {
+          "start": 254,
+          "end": 255,
+          "role": "variable.parameter",
+          "text": "b"
+        },
+        {
+          "start": 259,
+          "end": 260,
+          "role": "variable.parameter",
+          "text": "a"
+        },
+        {
+          "start": 262,
+          "end": 263,
+          "role": "operator",
+          "text": "<"
+        },
+        {
+          "start": 265,
+          "end": 266,
+          "role": "variable.parameter",
+          "text": "b"
+        },
+        {
+          "start": 268,
+          "end": 269,
+          "role": "operator",
+          "text": "?"
+        },
+        {
+          "start": 271,
+          "end": 272,
+          "role": "variable.parameter",
+          "text": "a"
+        },
+        {
+          "start": 274,
+          "end": 275,
+          "role": "operator",
+          "text": ":"
+        },
+        {
+          "start": 277,
+          "end": 278,
+          "role": "variable.parameter",
+          "text": "b"
+        },
+        {
+          "start": 281,
+          "end": 288,
+          "role": "keyword",
+          "text": "#define"
+        },
+        {
+          "start": 289,
+          "end": 292,
+          "role": "function.macro",
+          "text": "LOG"
+        },
+        {
+          "start": 293,
+          "end": 296,
+          "role": "variable.parameter",
+          "text": "fmt"
+        },
+        {
+          "start": 298,
+          "end": 301,
+          "role": "punctuation",
+          "text": "..."
+        },
+        {
+          "start": 309,
+          "end": 316,
+          "role": "function.builtin",
+          "text": "fprintf"
+        },
+        {
+          "start": 317,
+          "end": 323,
+          "role": "variable.builtin",
+          "text": "stderr"
+        },
+        {
+          "start": 325,
+          "end": 334,
+          "role": "string",
+          "text": "\"[ring] \""
+        },
+        {
+          "start": 335,
+          "end": 338,
+          "role": "variable.parameter",
+          "text": "fmt"
+        },
+        {
+          "start": 339,
+          "end": 340,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 340,
+          "end": 342,
+          "role": "string.escape",
+          "text": "\\n"
+        },
+        {
+          "start": 342,
+          "end": 343,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 345,
+          "end": 347,
+          "role": "operator",
+          "text": "##"
+        },
+        {
+          "start": 347,
+          "end": 358,
+          "role": "variable.parameter",
+          "text": "__VA_ARGS__"
+        },
+        {
+          "start": 361,
+          "end": 368,
+          "role": "keyword",
+          "text": "#ifndef"
+        },
+        {
+          "start": 369,
+          "end": 376,
+          "role": "constant",
+          "text": "VERSION"
+        },
+        {
+          "start": 377,
+          "end": 384,
+          "role": "keyword",
+          "text": "#define"
+        },
+        {
+          "start": 385,
+          "end": 392,
+          "role": "constant",
+          "text": "VERSION"
+        },
+        {
+          "start": 393,
+          "end": 400,
+          "role": "string",
+          "text": "\"0.0.0\""
+        },
+        {
+          "start": 401,
+          "end": 407,
+          "role": "keyword",
+          "text": "#endif"
+        },
+        {
+          "start": 409,
+          "end": 412,
+          "role": "keyword",
+          "text": "#if"
+        },
+        {
+          "start": 413,
+          "end": 420,
+          "role": "operator",
+          "text": "defined"
+        },
+        {
+          "start": 421,
+          "end": 427,
+          "role": "constant.builtin",
+          "text": "_WIN32"
+        },
+        {
+          "start": 429,
+          "end": 431,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 432,
+          "end": 433,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 433,
+          "end": 440,
+          "role": "operator",
+          "text": "defined"
+        },
+        {
+          "start": 441,
+          "end": 452,
+          "role": "constant.builtin",
+          "text": "__MINGW32__"
+        },
+        {
+          "start": 454,
+          "end": 463,
+          "role": "keyword",
+          "text": "#  define"
+        },
+        {
+          "start": 464,
+          "end": 470,
+          "role": "constant",
+          "text": "EXPORT"
+        },
+        {
+          "start": 471,
+          "end": 481,
+          "role": "attribute",
+          "text": "__declspec"
+        },
+        {
+          "start": 482,
+          "end": 491,
+          "role": "attribute",
+          "text": "dllexport"
+        },
+        {
+          "start": 493,
+          "end": 498,
+          "role": "keyword",
+          "text": "#else"
+        },
+        {
+          "start": 499,
+          "end": 508,
+          "role": "keyword",
+          "text": "#  define"
+        },
+        {
+          "start": 509,
+          "end": 515,
+          "role": "constant",
+          "text": "EXPORT"
+        },
+        {
+          "start": 516,
+          "end": 529,
+          "role": "attribute",
+          "text": "__attribute__"
+        },
+        {
+          "start": 531,
+          "end": 541,
+          "role": "attribute",
+          "text": "visibility"
+        },
+        {
+          "start": 542,
+          "end": 551,
+          "role": "string",
+          "text": "\"default\""
+        },
+        {
+          "start": 555,
+          "end": 561,
+          "role": "keyword",
+          "text": "#endif"
+        },
+        {
+          "start": 563,
+          "end": 570,
+          "role": "keyword",
+          "text": "typedef"
+        },
+        {
+          "start": 571,
+          "end": 575,
+          "role": "keyword",
+          "text": "enum"
+        },
+        {
+          "start": 578,
+          "end": 585,
+          "role": "constant",
+          "text": "RING_OK"
+        },
+        {
+          "start": 586,
+          "end": 587,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 588,
+          "end": 589,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 591,
+          "end": 600,
+          "role": "constant",
+          "text": "RING_FULL"
+        },
+        {
+          "start": 601,
+          "end": 602,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 603,
+          "end": 604,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 604,
+          "end": 605,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 607,
+          "end": 617,
+          "role": "constant",
+          "text": "RING_EMPTY"
+        },
+        {
+          "start": 618,
+          "end": 619,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 620,
+          "end": 621,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 621,
+          "end": 622,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 625,
+          "end": 638,
+          "role": "type",
+          "text": "ring_status_t"
+        },
+        {
+          "start": 641,
+          "end": 648,
+          "role": "keyword",
+          "text": "typedef"
+        },
+        {
+          "start": 649,
+          "end": 655,
+          "role": "keyword",
+          "text": "struct"
+        },
+        {
+          "start": 656,
+          "end": 660,
+          "role": "type",
+          "text": "ring"
+        },
+        {
+          "start": 667,
+          "end": 674,
+          "role": "type.builtin",
+          "text": "uint8_t"
+        },
+        {
+          "start": 676,
+          "end": 680,
+          "role": "property",
+          "text": "data"
+        },
+        {
+          "start": 681,
+          "end": 690,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 697,
+          "end": 703,
+          "role": "type.builtin",
+          "text": "size_t"
+        },
+        {
+          "start": 706,
+          "end": 710,
+          "role": "property",
+          "text": "head"
+        },
+        {
+          "start": 712,
+          "end": 716,
+          "role": "property",
+          "text": "tail"
+        },
+        {
+          "start": 722,
+          "end": 730,
+          "role": "type.builtin",
+          "text": "unsigned"
+        },
+        {
+          "start": 731,
+          "end": 736,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 737,
+          "end": 738,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 739,
+          "end": 740,
+          "role": "number",
+          "text": "7"
+        },
+        {
+          "start": 746,
+          "end": 754,
+          "role": "type.builtin",
+          "text": "unsigned"
+        },
+        {
+          "start": 755,
+          "end": 760,
+          "role": "property",
+          "text": "dirty"
+        },
+        {
+          "start": 761,
+          "end": 762,
+          "role": "punctuation",
+          "text": ":"
+        },
+        {
+          "start": 763,
+          "end": 764,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 768,
+          "end": 774,
+          "role": "type",
+          "text": "ring_t"
+        },
+        {
+          "start": 777,
+          "end": 782,
+          "role": "keyword",
+          "text": "union"
+        },
+        {
+          "start": 783,
+          "end": 787,
+          "role": "type",
+          "text": "word"
+        },
+        {
+          "start": 790,
+          "end": 798,
+          "role": "type.builtin",
+          "text": "uint32_t"
+        },
+        {
+          "start": 799,
+          "end": 800,
+          "role": "property",
+          "text": "u"
+        },
+        {
+          "start": 802,
+          "end": 807,
+          "role": "type.builtin",
+          "text": "float"
+        },
+        {
+          "start": 808,
+          "end": 809,
+          "role": "property",
+          "text": "f"
+        },
+        {
+          "start": 811,
+          "end": 819,
+          "role": "type.builtin",
+          "text": "unsigned"
+        },
+        {
+          "start": 820,
+          "end": 824,
+          "role": "type.builtin",
+          "text": "char"
+        },
+        {
+          "start": 825,
+          "end": 830,
+          "role": "property",
+          "text": "bytes"
+        },
+        {
+          "start": 831,
+          "end": 832,
+          "role": "number",
+          "text": "4"
+        },
+        {
+          "start": 839,
+          "end": 845,
+          "role": "keyword",
+          "text": "static"
+        },
+        {
+          "start": 846,
+          "end": 851,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 852,
+          "end": 856,
+          "role": "type.builtin",
+          "text": "char"
+        },
+        {
+          "start": 858,
+          "end": 863,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 864,
+          "end": 869,
+          "role": "variable",
+          "text": "NAMES"
+        },
+        {
+          "start": 872,
+          "end": 873,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 876,
+          "end": 880,
+          "role": "string",
+          "text": "\"ok\""
+        },
+        {
+          "start": 882,
+          "end": 888,
+          "role": "string",
+          "text": "\"full\""
+        },
+        {
+          "start": 890,
+          "end": 897,
+          "role": "string",
+          "text": "\"empty\""
+        },
+        {
+          "start": 899,
+          "end": 903,
+          "role": "constant.builtin",
+          "text": "NULL"
+        },
+        {
+          "start": 907,
+          "end": 913,
+          "role": "keyword",
+          "text": "static"
+        },
+        {
+          "start": 914,
+          "end": 922,
+          "role": "keyword",
+          "text": "volatile"
+        },
+        {
+          "start": 923,
+          "end": 935,
+          "role": "type.builtin",
+          "text": "sig_atomic_t"
+        },
+        {
+          "start": 936,
+          "end": 947,
+          "role": "variable",
+          "text": "interrupted"
+        },
+        {
+          "start": 948,
+          "end": 949,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 950,
+          "end": 951,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 954,
+          "end": 960,
+          "role": "constant",
+          "text": "EXPORT"
+        },
+        {
+          "start": 961,
+          "end": 974,
+          "role": "type",
+          "text": "ring_status_t"
+        },
+        {
+          "start": 975,
+          "end": 984,
+          "role": "function",
+          "text": "ring_push"
+        },
+        {
+          "start": 985,
+          "end": 991,
+          "role": "type",
+          "text": "ring_t"
+        },
+        {
+          "start": 993,
+          "end": 994,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 996,
+          "end": 1003,
+          "role": "type.builtin",
+          "text": "uint8_t"
+        },
+        {
+          "start": 1004,
+          "end": 1008,
+          "role": "variable.parameter",
+          "text": "byte"
+        },
+        {
+          "start": 1016,
+          "end": 1018,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1020,
+          "end": 1021,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1021,
+          "end": 1023,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1023,
+          "end": 1028,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 1028,
+          "end": 1029,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1029,
+          "end": 1031,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 1032,
+          "end": 1041,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 1053,
+          "end": 1056,
+          "role": "function.macro",
+          "text": "LOG"
+        },
+        {
+          "start": 1057,
+          "end": 1070,
+          "role": "string",
+          "text": "\"full at %zu\""
+        },
+        {
+          "start": 1072,
+          "end": 1073,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1073,
+          "end": 1075,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1075,
+          "end": 1079,
+          "role": "property",
+          "text": "head"
+        },
+        {
+          "start": 1090,
+          "end": 1096,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1097,
+          "end": 1106,
+          "role": "constant",
+          "text": "RING_FULL"
+        },
+        {
+          "start": 1118,
+          "end": 1119,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1119,
+          "end": 1121,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1121,
+          "end": 1125,
+          "role": "property",
+          "text": "data"
+        },
+        {
+          "start": 1126,
+          "end": 1127,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1127,
+          "end": 1129,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1129,
+          "end": 1133,
+          "role": "property",
+          "text": "head"
+        },
+        {
+          "start": 1135,
+          "end": 1136,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1137,
+          "end": 1141,
+          "role": "variable.parameter",
+          "text": "byte"
+        },
+        {
+          "start": 1147,
+          "end": 1148,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1148,
+          "end": 1150,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1150,
+          "end": 1154,
+          "role": "property",
+          "text": "head"
+        },
+        {
+          "start": 1155,
+          "end": 1156,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1158,
+          "end": 1159,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1159,
+          "end": 1161,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1161,
+          "end": 1165,
+          "role": "property",
+          "text": "head"
+        },
+        {
+          "start": 1165,
+          "end": 1166,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1166,
+          "end": 1167,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1168,
+          "end": 1169,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1171,
+          "end": 1172,
+          "role": "operator",
+          "text": "%"
+        },
+        {
+          "start": 1173,
+          "end": 1182,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 1188,
+          "end": 1189,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1189,
+          "end": 1191,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1191,
+          "end": 1196,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 1196,
+          "end": 1198,
+          "role": "operator",
+          "text": "++"
+        },
+        {
+          "start": 1204,
+          "end": 1210,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1211,
+          "end": 1218,
+          "role": "constant",
+          "text": "RING_OK"
+        },
+        {
+          "start": 1223,
+          "end": 1236,
+          "role": "type",
+          "text": "ring_status_t"
+        },
+        {
+          "start": 1237,
+          "end": 1245,
+          "role": "function",
+          "text": "ring_pop"
+        },
+        {
+          "start": 1246,
+          "end": 1252,
+          "role": "type",
+          "text": "ring_t"
+        },
+        {
+          "start": 1254,
+          "end": 1255,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1257,
+          "end": 1264,
+          "role": "type.builtin",
+          "text": "uint8_t"
+        },
+        {
+          "start": 1266,
+          "end": 1269,
+          "role": "variable.parameter",
+          "text": "out"
+        },
+        {
+          "start": 1277,
+          "end": 1279,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1281,
+          "end": 1282,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1282,
+          "end": 1283,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1283,
+          "end": 1285,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1285,
+          "end": 1290,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 1292,
+          "end": 1298,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1299,
+          "end": 1309,
+          "role": "constant",
+          "text": "RING_EMPTY"
+        },
+        {
+          "start": 1315,
+          "end": 1316,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1316,
+          "end": 1319,
+          "role": "variable.parameter",
+          "text": "out"
+        },
+        {
+          "start": 1320,
+          "end": 1321,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1322,
+          "end": 1323,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1323,
+          "end": 1325,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1325,
+          "end": 1329,
+          "role": "property",
+          "text": "data"
+        },
+        {
+          "start": 1330,
+          "end": 1331,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1331,
+          "end": 1333,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1333,
+          "end": 1337,
+          "role": "property",
+          "text": "tail"
+        },
+        {
+          "start": 1344,
+          "end": 1345,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1345,
+          "end": 1347,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1347,
+          "end": 1351,
+          "role": "property",
+          "text": "tail"
+        },
+        {
+          "start": 1352,
+          "end": 1353,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1355,
+          "end": 1356,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1356,
+          "end": 1358,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1358,
+          "end": 1362,
+          "role": "property",
+          "text": "tail"
+        },
+        {
+          "start": 1363,
+          "end": 1364,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1365,
+          "end": 1366,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1368,
+          "end": 1369,
+          "role": "operator",
+          "text": "&"
+        },
+        {
+          "start": 1371,
+          "end": 1380,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 1381,
+          "end": 1382,
+          "role": "operator",
+          "text": "-"
+        },
+        {
+          "start": 1383,
+          "end": 1384,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1391,
+          "end": 1393,
+          "role": "operator",
+          "text": "--"
+        },
+        {
+          "start": 1393,
+          "end": 1394,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1394,
+          "end": 1396,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 1396,
+          "end": 1401,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 1407,
+          "end": 1413,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1414,
+          "end": 1421,
+          "role": "constant",
+          "text": "RING_OK"
+        },
+        {
+          "start": 1426,
+          "end": 1432,
+          "role": "keyword",
+          "text": "static"
+        },
+        {
+          "start": 1433,
+          "end": 1439,
+          "role": "type.builtin",
+          "text": "size_t"
+        },
+        {
+          "start": 1440,
+          "end": 1450,
+          "role": "function",
+          "text": "ring_write"
+        },
+        {
+          "start": 1451,
+          "end": 1457,
+          "role": "type",
+          "text": "ring_t"
+        },
+        {
+          "start": 1459,
+          "end": 1460,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1462,
+          "end": 1467,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 1468,
+          "end": 1472,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 1474,
+          "end": 1477,
+          "role": "variable.parameter",
+          "text": "src"
+        },
+        {
+          "start": 1479,
+          "end": 1485,
+          "role": "type.builtin",
+          "text": "size_t"
+        },
+        {
+          "start": 1486,
+          "end": 1487,
+          "role": "variable.parameter",
+          "text": "n"
+        },
+        {
+          "start": 1495,
+          "end": 1500,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 1501,
+          "end": 1508,
+          "role": "type.builtin",
+          "text": "uint8_t"
+        },
+        {
+          "start": 1510,
+          "end": 1511,
+          "role": "variable",
+          "text": "p"
+        },
+        {
+          "start": 1512,
+          "end": 1513,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1515,
+          "end": 1520,
+          "role": "keyword",
+          "text": "const"
+        },
+        {
+          "start": 1521,
+          "end": 1528,
+          "role": "type.builtin",
+          "text": "uint8_t"
+        },
+        {
+          "start": 1531,
+          "end": 1534,
+          "role": "variable.parameter",
+          "text": "src"
+        },
+        {
+          "start": 1540,
+          "end": 1546,
+          "role": "type.builtin",
+          "text": "size_t"
+        },
+        {
+          "start": 1547,
+          "end": 1554,
+          "role": "variable",
+          "text": "written"
+        },
+        {
+          "start": 1555,
+          "end": 1556,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1557,
+          "end": 1558,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 1564,
+          "end": 1569,
+          "role": "keyword",
+          "text": "while"
+        },
+        {
+          "start": 1571,
+          "end": 1578,
+          "role": "variable",
+          "text": "written"
+        },
+        {
+          "start": 1579,
+          "end": 1580,
+          "role": "operator",
+          "text": "<"
+        },
+        {
+          "start": 1581,
+          "end": 1582,
+          "role": "variable.parameter",
+          "text": "n"
+        },
+        {
+          "start": 1583,
+          "end": 1585,
+          "role": "operator",
+          "text": "&&"
+        },
+        {
+          "start": 1586,
+          "end": 1595,
+          "role": "function",
+          "text": "ring_push"
+        },
+        {
+          "start": 1596,
+          "end": 1597,
+          "role": "variable.parameter",
+          "text": "r"
+        },
+        {
+          "start": 1599,
+          "end": 1600,
+          "role": "variable",
+          "text": "p"
+        },
+        {
+          "start": 1601,
+          "end": 1608,
+          "role": "variable",
+          "text": "written"
+        },
+        {
+          "start": 1611,
+          "end": 1613,
+          "role": "operator",
+          "text": "=="
+        },
+        {
+          "start": 1614,
+          "end": 1621,
+          "role": "constant",
+          "text": "RING_OK"
+        },
+        {
+          "start": 1631,
+          "end": 1638,
+          "role": "variable",
+          "text": "written"
+        },
+        {
+          "start": 1638,
+          "end": 1640,
+          "role": "operator",
+          "text": "++"
+        },
+        {
+          "start": 1646,
+          "end": 1652,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1653,
+          "end": 1660,
+          "role": "variable",
+          "text": "written"
+        },
+        {
+          "start": 1665,
+          "end": 1668,
+          "role": "type.builtin",
+          "text": "int"
+        },
+        {
+          "start": 1669,
+          "end": 1673,
+          "role": "function",
+          "text": "main"
+        },
+        {
+          "start": 1674,
+          "end": 1677,
+          "role": "type.builtin",
+          "text": "int"
+        },
+        {
+          "start": 1678,
+          "end": 1682,
+          "role": "variable.parameter",
+          "text": "argc"
+        },
+        {
+          "start": 1684,
+          "end": 1688,
+          "role": "type.builtin",
+          "text": "char"
+        },
+        {
+          "start": 1691,
+          "end": 1695,
+          "role": "variable.parameter",
+          "text": "argv"
+        },
+        {
+          "start": 1703,
+          "end": 1709,
+          "role": "type",
+          "text": "ring_t"
+        },
+        {
+          "start": 1711,
+          "end": 1712,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 1713,
+          "end": 1714,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1715,
+          "end": 1721,
+          "role": "function.builtin",
+          "text": "calloc"
+        },
+        {
+          "start": 1722,
+          "end": 1723,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1725,
+          "end": 1731,
+          "role": "operator",
+          "text": "sizeof"
+        },
+        {
+          "start": 1732,
+          "end": 1733,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 1733,
+          "end": 1734,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 1741,
+          "end": 1745,
+          "role": "type.builtin",
+          "text": "char"
+        },
+        {
+          "start": 1746,
+          "end": 1750,
+          "role": "variable",
+          "text": "line"
+        },
+        {
+          "start": 1751,
+          "end": 1754,
+          "role": "number",
+          "text": "256"
+        },
+        {
+          "start": 1756,
+          "end": 1757,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1758,
+          "end": 1764,
+          "role": "string",
+          "text": "\"hello"
+        },
+        {
+          "start": 1764,
+          "end": 1766,
+          "role": "string.escape",
+          "text": "\\t"
+        },
+        {
+          "start": 1766,
+          "end": 1771,
+          "role": "string",
+          "text": "world"
+        },
+        {
+          "start": 1771,
+          "end": 1773,
+          "role": "string.escape",
+          "text": "\\n"
+        },
+        {
+          "start": 1773,
+          "end": 1774,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 1780,
+          "end": 1784,
+          "role": "type.builtin",
+          "text": "char"
+        },
+        {
+          "start": 1785,
+          "end": 1790,
+          "role": "variable",
+          "text": "quote"
+        },
+        {
+          "start": 1791,
+          "end": 1792,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1793,
+          "end": 1794,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 1794,
+          "end": 1796,
+          "role": "string.escape",
+          "text": "\\'"
+        },
+        {
+          "start": 1796,
+          "end": 1797,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 1799,
+          "end": 1802,
+          "role": "variable",
+          "text": "nul"
+        },
+        {
+          "start": 1803,
+          "end": 1804,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1805,
+          "end": 1806,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 1806,
+          "end": 1808,
+          "role": "string.escape",
+          "text": "\\0"
+        },
+        {
+          "start": 1808,
+          "end": 1809,
+          "role": "string",
+          "text": "'"
+        },
+        {
+          "start": 1815,
+          "end": 1819,
+          "role": "type.builtin",
+          "text": "long"
+        },
+        {
+          "start": 1820,
+          "end": 1823,
+          "role": "variable",
+          "text": "big"
+        },
+        {
+          "start": 1824,
+          "end": 1825,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1826,
+          "end": 1837,
+          "role": "number",
+          "text": "0x7FFFFFFFL"
+        },
+        {
+          "start": 1838,
+          "end": 1839,
+          "role": "operator",
+          "text": "+"
+        },
+        {
+          "start": 1840,
+          "end": 1843,
+          "role": "number",
+          "text": "1UL"
+        },
+        {
+          "start": 1845,
+          "end": 1849,
+          "role": "variable",
+          "text": "mask"
+        },
+        {
+          "start": 1850,
+          "end": 1851,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1852,
+          "end": 1857,
+          "role": "number",
+          "text": "0b101"
+        },
+        {
+          "start": 1857,
+          "end": 1858,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 1858,
+          "end": 1859,
+          "role": "operator",
+          "text": "|"
+        },
+        {
+          "start": 1860,
+          "end": 1863,
+          "role": "number",
+          "text": "017"
+        },
+        {
+          "start": 1869,
+          "end": 1875,
+          "role": "type.builtin",
+          "text": "double"
+        },
+        {
+          "start": 1876,
+          "end": 1881,
+          "role": "variable",
+          "text": "ratio"
+        },
+        {
+          "start": 1882,
+          "end": 1883,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1884,
+          "end": 1890,
+          "role": "number",
+          "text": "1.5e-3"
+        },
+        {
+          "start": 1892,
+          "end": 1897,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 1898,
+          "end": 1899,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1900,
+          "end": 1903,
+          "role": "number",
+          "text": ".5f"
+        },
+        {
+          "start": 1910,
+          "end": 1912,
+          "role": "keyword",
+          "text": "if"
+        },
+        {
+          "start": 1914,
+          "end": 1915,
+          "role": "operator",
+          "text": "!"
+        },
+        {
+          "start": 1915,
+          "end": 1916,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 1920,
+          "end": 1926,
+          "role": "function.builtin",
+          "text": "perror"
+        },
+        {
+          "start": 1927,
+          "end": 1935,
+          "role": "string",
+          "text": "\"calloc\""
+        },
+        {
+          "start": 1938,
+          "end": 1944,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 1945,
+          "end": 1957,
+          "role": "constant.builtin",
+          "text": "EXIT_FAILURE"
+        },
+        {
+          "start": 1965,
+          "end": 1968,
+          "role": "keyword",
+          "text": "for"
+        },
+        {
+          "start": 1970,
+          "end": 1973,
+          "role": "type.builtin",
+          "text": "int"
+        },
+        {
+          "start": 1974,
+          "end": 1975,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 1976,
+          "end": 1977,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 1978,
+          "end": 1979,
+          "role": "number",
+          "text": "1"
+        },
+        {
+          "start": 1981,
+          "end": 1982,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 1983,
+          "end": 1984,
+          "role": "operator",
+          "text": "<"
+        },
+        {
+          "start": 1985,
+          "end": 1989,
+          "role": "variable.parameter",
+          "text": "argc"
+        },
+        {
+          "start": 1991,
+          "end": 1993,
+          "role": "operator",
+          "text": "++"
+        },
+        {
+          "start": 1993,
+          "end": 1994,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2006,
+          "end": 2012,
+          "role": "type.builtin",
+          "text": "size_t"
+        },
+        {
+          "start": 2013,
+          "end": 2014,
+          "role": "variable",
+          "text": "n"
+        },
+        {
+          "start": 2015,
+          "end": 2016,
+          "role": "operator",
+          "text": "="
+        },
+        {
+          "start": 2017,
+          "end": 2027,
+          "role": "function",
+          "text": "ring_write"
+        },
+        {
+          "start": 2028,
+          "end": 2029,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 2031,
+          "end": 2035,
+          "role": "variable.parameter",
+          "text": "argv"
+        },
+        {
+          "start": 2036,
+          "end": 2037,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2040,
+          "end": 2046,
+          "role": "function.builtin",
+          "text": "strlen"
+        },
+        {
+          "start": 2047,
+          "end": 2051,
+          "role": "variable.parameter",
+          "text": "argv"
+        },
+        {
+          "start": 2052,
+          "end": 2053,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2066,
+          "end": 2072,
+          "role": "function.builtin",
+          "text": "printf"
+        },
+        {
+          "start": 2073,
+          "end": 2098,
+          "role": "string",
+          "text": "\"%-8s %3zu bytes, %5.2f%%"
+        },
+        {
+          "start": 2098,
+          "end": 2100,
+          "role": "string.escape",
+          "text": "\\n"
+        },
+        {
+          "start": 2100,
+          "end": 2101,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2103,
+          "end": 2107,
+          "role": "variable.parameter",
+          "text": "argv"
+        },
+        {
+          "start": 2108,
+          "end": 2109,
+          "role": "variable",
+          "text": "i"
+        },
+        {
+          "start": 2112,
+          "end": 2113,
+          "role": "variable",
+          "text": "n"
+        },
+        {
+          "start": 2115,
+          "end": 2120,
+          "role": "number",
+          "text": "100.0"
+        },
+        {
+          "start": 2121,
+          "end": 2122,
+          "role": "operator",
+          "text": "*"
+        },
+        {
+          "start": 2123,
+          "end": 2124,
+          "role": "variable",
+          "text": "n"
+        },
+        {
+          "start": 2124,
+          "end": 2125,
+          "role": null,
+          "text": " "
+        },
+        {
+          "start": 2125,
+          "end": 2126,
+          "role": "operator",
+          "text": "/"
+        },
+        {
+          "start": 2127,
+          "end": 2136,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 2149,
+          "end": 2155,
+          "role": "keyword",
+          "text": "switch"
+        },
+        {
+          "start": 2157,
+          "end": 2158,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 2158,
+          "end": 2160,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2160,
+          "end": 2165,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 2177,
+          "end": 2181,
+          "role": "keyword",
+          "text": "case"
+        },
+        {
+          "start": 2182,
+          "end": 2183,
+          "role": "number",
+          "text": "0"
+        },
+        {
+          "start": 2185,
+          "end": 2189,
+          "role": "function.builtin",
+          "text": "puts"
+        },
+        {
+          "start": 2190,
+          "end": 2197,
+          "role": "string",
+          "text": "\"empty\""
+        },
+        {
+          "start": 2200,
+          "end": 2205,
+          "role": "keyword",
+          "text": "break"
+        },
+        {
+          "start": 2215,
+          "end": 2219,
+          "role": "keyword",
+          "text": "case"
+        },
+        {
+          "start": 2220,
+          "end": 2229,
+          "role": "constant",
+          "text": "RING_SIZE"
+        },
+        {
+          "start": 2231,
+          "end": 2235,
+          "role": "function.builtin",
+          "text": "puts"
+        },
+        {
+          "start": 2236,
+          "end": 2242,
+          "role": "string",
+          "text": "\"full\""
+        },
+        {
+          "start": 2245,
+          "end": 2262,
+          "role": "comment",
+          "text": "/* fallthrough */"
+        },
+        {
+          "start": 2271,
+          "end": 2278,
+          "role": "keyword",
+          "text": "default"
+        },
+        {
+          "start": 2280,
+          "end": 2286,
+          "role": "function.builtin",
+          "text": "printf"
+        },
+        {
+          "start": 2287,
+          "end": 2290,
+          "role": "string",
+          "text": "\"%s"
+        },
+        {
+          "start": 2290,
+          "end": 2292,
+          "role": "string.escape",
+          "text": "\\n"
+        },
+        {
+          "start": 2292,
+          "end": 2293,
+          "role": "string",
+          "text": "\""
+        },
+        {
+          "start": 2295,
+          "end": 2300,
+          "role": "variable",
+          "text": "NAMES"
+        },
+        {
+          "start": 2301,
+          "end": 2304,
+          "role": "function.macro",
+          "text": "MIN"
+        },
+        {
+          "start": 2305,
+          "end": 2306,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 2306,
+          "end": 2308,
+          "role": "operator",
+          "text": "->"
+        },
+        {
+          "start": 2308,
+          "end": 2313,
+          "role": "property",
+          "text": "count"
+        },
+        {
+          "start": 2315,
+          "end": 2316,
+          "role": "number",
+          "text": "2"
+        },
+        {
+          "start": 2331,
+          "end": 2335,
+          "role": "keyword",
+          "text": "goto"
+        },
+        {
+          "start": 2352,
+          "end": 2356,
+          "role": "function.builtin",
+          "text": "free"
+        },
+        {
+          "start": 2357,
+          "end": 2358,
+          "role": "variable",
+          "text": "r"
+        },
+        {
+          "start": 2366,
+          "end": 2370,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2371,
+          "end": 2375,
+          "role": "variable",
+          "text": "line"
+        },
+        {
+          "start": 2378,
+          "end": 2382,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2383,
+          "end": 2388,
+          "role": "variable",
+          "text": "quote"
+        },
+        {
+          "start": 2391,
+          "end": 2395,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2396,
+          "end": 2399,
+          "role": "variable",
+          "text": "nul"
+        },
+        {
+          "start": 2402,
+          "end": 2406,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2407,
+          "end": 2410,
+          "role": "variable",
+          "text": "big"
+        },
+        {
+          "start": 2413,
+          "end": 2417,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2418,
+          "end": 2422,
+          "role": "variable",
+          "text": "mask"
+        },
+        {
+          "start": 2425,
+          "end": 2429,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2430,
+          "end": 2435,
+          "role": "variable",
+          "text": "ratio"
+        },
+        {
+          "start": 2438,
+          "end": 2442,
+          "role": "type.builtin",
+          "text": "void"
+        },
+        {
+          "start": 2443,
+          "end": 2448,
+          "role": "variable",
+          "text": "other"
+        },
+        {
+          "start": 2454,
+          "end": 2460,
+          "role": "keyword",
+          "text": "return"
+        },
+        {
+          "start": 2461,
+          "end": 2462,
+          "role": "number",
+          "text": "0"
+        }
+      ]
+    }
+  ]
+}
