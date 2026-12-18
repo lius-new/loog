@@ -65,7 +65,11 @@ mod shell;
 pub(crate) mod state;
 pub(crate) mod syntax;
 #[cfg(test)]
+mod syntax_evaluation;
+#[cfg(test)]
 mod syntax_sheet;
+#[cfg(test)]
+mod syntax_visual_audit;
 pub(crate) mod syntax_window;
 #[cfg(test)]
 pub(crate) mod test_support;

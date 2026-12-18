@@ -1,0 +1,381 @@
+[
+  {
+    "language": "protobuf",
+    "cases": [
+      {
+        "id": "message-fields", "kind": "normal",
+        "segments": [
+          ["keyword", "syntax"], " = ", ["string", "\"proto3\""], ";\n",
+          ["keyword", "package"], " warehouse;\n",
+          ["comment", "// Inventory record"], "\n",
+          ["keyword", "message"], " ", ["type", "Order"], " {\n  ",
+          ["type.builtin", "uint64"], " ", ["property", "id"], " = ", ["number", "1"], ";\n  ",
+          ["type.builtin", "string"], " ", ["property", "label"], " = ", ["number", "2"], ";\n  ",
+          ["type.builtin", "bool"], " ", ["property", "active"], " = ", ["number", "3"], ";\n  ",
+          ["keyword", "repeated"], " ", ["type", "Order"], " ", ["property", "related"], " = ", ["number", "4"], ";\n}\n"
+        ]
+      },
+      {
+        "id": "enum-service", "kind": "edge",
+        "segments": [
+          ["keyword", "enum"], " ", ["type", "Status"], " {\n  ", ["constant", "UNKNOWN"], " = ", ["number", "0"], ";\n  ",
+          ["constant", "READY"], " = ", ["number", "1"], ";\n  ", ["keyword", "reserved"], " ", ["number", "2"], " ", ["keyword", "to"], " ", ["number", "5"], ";\n}\n",
+          ["comment", "/* RPC interface */"], "\n", ["keyword", "service"], " Tracker {\n  ", ["keyword", "rpc"], " Inspect (", ["type", "Order"], ") ",
+          ["keyword", "returns"], " (", ["keyword", "stream"], " ", ["type", "Order"], ");\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "python",
+    "cases": [
+      {
+        "id": "typed-function", "kind": "normal",
+        "segments": [
+          ["comment", "# Greeting utility"], "\n", ["keyword", "def"], " ", ["function", "greet"], "(",
+          ["variable.parameter", "name"], ": ", ["type.builtin", "str"], ", ", ["variable.parameter", "times"], ": ", ["type.builtin", "int"], " = ", ["number", "1"], ") -> ", ["type.builtin", "str"], ":\n    ",
+          ["keyword", "if"], " times ", ["operator", "<"], " ", ["number", "1"], ":\n        ", ["keyword", "return"], " ", ["string", "\"\""], "\n    ",
+          ["keyword", "return"], " ", ["string", "\"Hello, \""], " ", ["operator", "+"], " (name ", ["operator", "*"], " times)\n"
+        ]
+      },
+      {
+        "id": "async-and-literals", "kind": "edge",
+        "segments": [
+          ["keyword", "import"], " ", ["module", "asyncio"], "\n", ["keyword", "async"], " ", ["keyword", "def"], " ", ["function", "read_text"], "(", ["variable.parameter", "path"], "):\n    ",
+          ["keyword", "try"], ":\n        ", ["keyword", "with"], " open(path, ", ["string", "\"r\""], ") ", ["keyword", "as"], " handle:\n            ",
+          ["keyword", "await"], " asyncio.sleep(", ["number", "0.01"], ")\n            ", ["keyword", "return"], " handle.read()\n    ",
+          ["keyword", "except"], " OSError:\n        ", ["keyword", "return"], " ", ["constant.builtin", "None"], "\n",
+          ["comment", "# Unicode: café"], "\nactive = ", ["constant.builtin", "False"], "\nvalue = ", ["number", "0x2A"], "\nmessage = ", ["string", "\"first"], ["string.escape", "\\n"], ["string", "second\""], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "r",
+    "cases": [
+      {
+        "id": "function-and-control", "kind": "normal",
+        "segments": [
+          ["comment", "# Count observations above the limit"], "\n", ["function", "count_values"], " ", ["operator", "<-"], " ", ["keyword", "function"], "(", ["variable.parameter", "values"], ", ", ["variable.parameter", "limit"], " = ", ["number", "10"], ") {\n  ",
+          ["keyword", "if"], " (length(values) ", ["operator", "=="], " ", ["number", "0"], ") {\n    return(", ["number", "0L"], ")\n  } ", ["keyword", "else"], " {\n    result ", ["operator", "<-"], " values ", ["operator", ">"], " limit\n    sum(result)\n  }\n}\n",
+          "label <- ", ["string", "\"above\""], "\n"
+        ]
+      },
+      {
+        "id": "special-values-and-loop", "kind": "edge",
+        "segments": [
+          ["comment", "# Missing and infinite values"], "\nflag <- ", ["constant.builtin", "TRUE"], "\nmaybe <- ", ["constant.builtin", "FALSE"], "\nmissing <- ",
+          ["constant.builtin", "NA_integer_"], "\nempty <- ", ["constant.builtin", "NULL"], "\nlarge <- ", ["constant.builtin", "Inf"], "\n",
+          ["keyword", "for"], " (item ", ["keyword", "in"], " c(", ["number", "1"], ", ", ["number", "2"], ", ", ["number", "3"], ")) {\n  ", ["keyword", "if"], " (item ", ["operator", "=="], " ", ["number", "2"], ") ", ["keyword", "next"], "\n  print(", ["string", "\"keep\""], ")\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "rst",
+    "cases": [
+      {
+        "id": "prose-and-comment", "kind": "normal",
+        "segments": [
+          "Release notes\n=============\n\n", [null, "The current version is available in the archive."], "\n\n.. note::\n\n   ",
+          [null, "This document is for the weekly release."], "\n\n", ["comment", ".. Hidden editorial note"], "\n\n", [null, "Continue with the installation steps."], "\n"
+        ]
+      },
+      {
+        "id": "python-listing", "kind": "embedded",
+        "segments": [
+          "Python example\n--------------\n\n.. code-block:: python\n   :linenos:\n\n   ",
+          ["comment", "# Example function"], "\n   ", ["keyword", "def"], " ", ["function", "area"], "(", ["variable.parameter", "width"], ": ", ["type.builtin", "int"], ", ", ["variable.parameter", "height"], ": ", ["type.builtin", "int"], "):\n       ", ["keyword", "return"], " width ", ["operator", "*"], " height\n\n",
+          [null, "The listing ends here."], "\n"
+        ]
+      },
+      {
+        "id": "shell-listing", "kind": "embedded",
+        "segments": [
+          "Shell commands\n--------------\n\n.. code-block:: sh\n\n   ", ["comment", "# Repeat a message"], "\n   ",
+          ["keyword", "for"], " word ", ["keyword", "in"], " ", ["string", "\"red\""], " ", ["string", "\"blue\""], "; ", ["keyword", "do"], "\n     printf ", ["string", "'%s'"], " ", ["string", "\""], "$", ["variable", "word"], ["string", "\""], "\n   ", ["keyword", "done"], "\n\n", [null, "Back to ordinary text."], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "ruby",
+    "cases": [
+      {
+        "id": "module-class-method", "kind": "normal",
+        "segments": [
+          ["comment", "# Billing records"], "\n", ["keyword", "module"], " ", ["module", "Billing"], "\n  ", ["keyword", "class"], " ", ["type", "Invoice"], "\n    ",
+          ["constant", "TAX_RATE"], " = ", ["number", "0.2"], "\n    ", ["keyword", "def"], " ", ["function.method", "total"], "(", ["variable.parameter", "amount"], ")\n      ", ["keyword", "if"], " amount ", ["operator", ">"], " ", ["number", "0"], "\n        amount ", ["operator", "*"], " TAX_RATE\n      ", ["keyword", "else"], "\n        ", ["number", "0"], "\n      ", ["keyword", "end"], "\n    ", ["keyword", "end"], "\n  ", ["keyword", "end"], "\n", ["keyword", "end"], "\n"
+        ]
+      },
+      {
+        "id": "case-regex-and-symbols", "kind": "edge",
+        "segments": [
+          ["keyword", "def"], " ", ["function.method", "status"], "(", ["variable.parameter", "text"], ")\n  ", ["keyword", "case"], " text\n  ", ["keyword", "when"], " ", ["string.regex", "/ready/i"], "\n    ", ["constant.builtin", "true"], "\n  ", ["keyword", "when"], " ", ["string", "'waiting'"], "\n    ", ["constant.builtin", "false"], "\n  ", ["keyword", "else"], "\n    ", ["constant.builtin", "nil"], "\n  ", ["keyword", "end"], "\n", ["keyword", "end"], "\n",
+          ["comment", "# Unicode literal follows"], "\nlabel = ", ["string", "\"été\""], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "rust",
+    "cases": [
+      {
+        "id": "struct-and-implementation", "kind": "normal",
+        "segments": [
+          ["comment.documentation", "/// An item from a warehouse."], "\n", ["keyword", "pub"], " ", ["keyword", "struct"], " ", ["type", "Item"], " {\n    ",
+          ["keyword", "pub"], " ", ["property", "count"], ": ", ["type.builtin", "u32"], ",\n}\n",
+          ["keyword", "impl"], " ", ["type", "Item"], " {\n    ", ["keyword", "fn"], " ", ["function.method", "increase"], "(&mut self, ", ["variable.parameter", "by"], ": ", ["type.builtin", "u32"], ") {\n        self.count ", ["operator", "+="], " by;\n    }\n}\n",
+          ["keyword", "const"], " ", ["constant", "MAX_COUNT"], ": ", ["type.builtin", "u32"], " = ", ["number", "64"], ";\n"
+        ]
+      },
+      {
+        "id": "raw-strings-and-match", "kind": "edge",
+        "segments": [
+          ["comment", "/* Match on an input. */"], "\n", ["keyword", "fn"], " ", ["function", "inspect"], "(", ["variable.parameter", "value"], ": ", ["type.builtin", "i32"], ") {\n    ", ["keyword", "let"], " ", ["variable", "raw"], " = ", ["string", "r#\"a\\b\"#"], ";\n    ",
+          ["keyword", "match"], " value {\n        ", ["number", "0"], " => ", ["function.macro", "println"], "!(", ["string", "\"zero\""], "),\n        _ => ", ["function.macro", "println"], "!(", ["string", "\"other\""], "),\n    }\n    ", ["keyword", "let"], " ok = ", ["constant.builtin", "true"], ["punctuation", ";"], "\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "scala",
+    "cases": [
+      {
+        "id": "class-and-method", "kind": "normal",
+        "segments": [
+          ["keyword", "package"], " sample\n\n", ["comment", "// Simple geometry"], "\n", ["keyword", "class"], " ", ["type", "Square"], "(", ["variable.parameter", "width"], ": Int) {\n  ", ["keyword", "def"], " ", ["function.method", "area"], "(", ["variable.parameter", "scale"], ": Int = ", ["number", "2"], "): Int = {\n    ", ["keyword", "val"], " ", ["variable", "size"], " = width ", ["operator", "*"], " scale\n    size ", ["operator", "*"], " size\n  }\n}\n",
+          ["keyword", "val"], " label = ", ["string", "\"Square\""], "\n"
+        ]
+      },
+      {
+        "id": "enum-style-pattern-matching", "kind": "edge",
+        "segments": [
+          ["keyword", "sealed"], " ", ["keyword", "trait"], " ", ["type", "Result"], "\n", ["keyword", "case"], " ", ["keyword", "class"], " ", ["type", "Success"], "(", ["variable.parameter", "value"], ": Int) ", ["keyword", "extends"], " ", ["type", "Result"], "\n", ["keyword", "case"], " ", ["keyword", "object"], " Failure ", ["keyword", "extends"], " ", ["type", "Result"], "\n",
+          ["keyword", "def"], " ", ["function", "describe"], "(", ["variable.parameter", "result"], ": ", ["type", "Result"], "): String = result ", ["keyword", "match"], " {\n  ", ["keyword", "case"], " Success(n) => n.toString\n  ", ["keyword", "case"], " Failure => ", ["string", "\"failed\""], "\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "scss",
+    "cases": [
+      {
+        "id": "variables-and-rules", "kind": "normal",
+        "segments": [
+          ["comment", "// Card layout"], "\n", ["variable", "$space"], ": ", ["number", "12"], "px;\n", ["variable", "$radius"], ": ", ["number", "4"], "px;\n.card {\n  ",
+          ["property", "padding"], ": ", ["variable", "$space"], ";\n  ", ["property", "border-radius"], ": ", ["variable", "$radius"], ";\n  ", ["property", "content"], ": ", ["string", "\"new\""], ";\n  ", ["property", "opacity"], ": ", ["number", "0.8"], ";\n  &:hover {\n    ", ["property", "opacity"], ": ", ["number", "1"], ";\n  }\n}\n"
+        ]
+      },
+      {
+        "id": "mixin-and-condition", "kind": "edge",
+        "segments": [
+          ["comment", "/* Responsive spacing */"], "\n", ["keyword", "@mixin"], " spacing(", ["variable", "$compact"], ": ", ["constant.builtin", "false"], ") {\n  ", ["keyword", "@if"], " ", ["variable", "$compact"], " {\n    ", ["property", "gap"], ": ", ["number", "2"], "px;\n  } ", ["keyword", "@else"], " {\n    ", ["property", "gap"], ": ", ["number", "8"], "px;\n  }\n}\n.panel {\n  ",
+          ["keyword", "@include"], " spacing(", ["constant.builtin", "true"], ");\n  ", ["property", "font-family"], ": ", ["string", "\"Open Sans\""], ";\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "shell",
+    "cases": [
+      {
+        "id": "arguments-and-control", "kind": "normal",
+        "segments": [
+          ["comment", "#!/bin/sh"], "\n", ["comment", "# Print two labels"], "\n", ["variable", "label"], "=", ["string", "\"ready\""], "\n",
+          ["keyword", "if"], " [ -n \"$", ["variable", "label"], "\" ]; ", ["keyword", "then"], "\n  ", ["function.builtin", "printf"], " ", ["string", "'%s'"], " \"$", ["variable", "label"], "\"\n", ["keyword", "else"], "\n  ", ["function.builtin", "exit"], " 1\n", ["keyword", "fi"], "\n", ["variable", "count"], "=$((", ["number", "2"], " ", ["operator", "+"], " ", ["number", "3"], "))\n"
+        ]
+      },
+      {
+        "id": "loops-and-case", "kind": "edge",
+        "segments": [
+          ["comment", "# Process a small set"], "\n", ["keyword", "for"], " word ", ["keyword", "in"], " ", ["string", "\"alpha\""], " ", ["string", "\"beta\""], "; ", ["keyword", "do"], "\n  ", ["keyword", "case"], " \"$", ["variable", "word"], "\" ", ["keyword", "in"], "\n    alpha) ", ["function.builtin", "printf"], " ", ["string", "'A'"], " ;;\n    *) ", ["function.builtin", "printf"], " ", ["string", "'other'"], " ;;\n  ", ["keyword", "esac"], "\n", ["keyword", "done"], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "sql",
+    "cases": [
+      {
+        "id": "ddl-and-insert", "kind": "normal",
+        "segments": [
+          ["comment", "-- A customer table"], "\n", ["keyword", "CREATE"], " ", ["keyword", "TABLE"], " customer (\n  id ", ["type.builtin", "INTEGER"], " ", ["keyword", "PRIMARY"], " ", ["keyword", "KEY"], ",\n  name ", ["type.builtin", "VARCHAR"], "(", ["number", "80"], ") ", ["keyword", "NOT"], " ", ["constant.builtin", "NULL"], "\n);\n",
+          ["keyword", "INSERT"], " ", ["keyword", "INTO"], " customer (id, name) ", ["keyword", "VALUES"], " (", ["number", "7"], ", ", ["string", "'Nora'"], ");\n"
+        ]
+      },
+      {
+        "id": "aggregate-and-subquery", "kind": "edge",
+        "segments": [
+          ["comment", "/* Aggregate the active rows. */"], "\n", ["keyword", "SELECT"], " ", ["function.builtin", "COUNT"], "(*) ", ["keyword", "AS"], " total\n", ["keyword", "FROM"], " customer\n", ["keyword", "WHERE"], " id ", ["operator", ">"], " ", ["number", "0"], " ", ["keyword", "AND"], " name ", ["operator", "<>"], " ", ["string", "'archived'"], "\n",
+          ["keyword", "GROUP"], " ", ["keyword", "BY"], " name\n", ["keyword", "HAVING"], " ", ["function.builtin", "COUNT"], "(*) ", ["operator", ">="], " ", ["number", "2"], ";\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "svelte",
+    "cases": [
+      {
+        "id": "script-and-control-flow", "kind": "embedded",
+        "segments": [
+          "<", ["tag", "script"], " ", ["attribute", "lang"], "=", ["string", "\"ts\""], ">\n  ", ["keyword", "let"], " ", ["variable", "count"], ": ", ["type.builtin", "number"], " = ", ["number", "0"], ";\n  ", ["keyword", "function"], " ", ["function", "increment"], "() { count", ["operator", "++"], "; }\n</", ["tag", "script"], ">\n",
+          "<", ["tag", "button"], " ", ["attribute", "onclick"], "={increment}>", [null, "Add one"], "</", ["tag", "button"], ">\n{#", ["keyword", "if"], " count ", ["operator", ">"], " ", ["number", "0"], "}\n  <", ["tag", "p"], ">", [null, "Selected: "], "{count}</", ["tag", "p"], ">\n{:", ["keyword", "else"], "}\n  <", ["tag", "p"], ">", [null, "Nothing selected"], "</", ["tag", "p"], ">\n{/if}\n"
+        ]
+      },
+      {
+        "id": "scoped-style-and-plain-markup", "kind": "embedded",
+        "segments": [
+          ["comment", "<!-- Accessible text -->"], "\n<", ["tag", "section"], " ", ["attribute", "aria-label"], "=", ["string", "\"Status\""], ">", [null, "Current status"], "</", ["tag", "section"], ">\n<", ["tag", "style"], ">\n  section { ", ["property", "opacity"], ": ", ["number", "0.9"], "; ", ["property", "padding"], ": ", ["number", "8"], "px; }\n</", ["tag", "style"], ">\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "swift",
+    "cases": [
+      {
+        "id": "struct-and-method", "kind": "normal",
+        "segments": [
+          ["comment.documentation", "/// A two-dimensional position."], "\n", ["keyword", "struct"], " ", ["type", "Point"], " {\n    ", ["keyword", "var"], " ", ["property", "x"], ": Int\n    ", ["keyword", "var"], " ", ["property", "y"], ": Int\n    ", ["keyword", "func"], " ", ["function.method", "moved"], "(", ["variable.parameter", "dx"], ": Int) -> ", ["type", "Point"], " {\n        ", ["keyword", "return"], " Point(x: x ", ["operator", "+"], " dx, y: y)\n    }\n}\n",
+          ["keyword", "let"], " ", ["variable", "origin"], " = ", ["constructor", "Point"], "(x: ", ["number", "0"], ", y: ", ["number", "0"], ")\n"
+        ]
+      },
+      {
+        "id": "enum-and-switch", "kind": "edge",
+        "segments": [
+          ["comment", "// A user-facing status"], "\n", ["keyword", "enum"], " ", ["type", "Status"], " {\n    ", ["keyword", "case"], " ", ["constant", "ready"], "\n    ", ["keyword", "case"], " ", ["constant", "queued"], "\n}\n", ["keyword", "func"], " ", ["function", "text"], "(", ["variable.parameter", "item"], ": ", ["type", "Status"], ") -> String {\n    ", ["keyword", "switch"], " item {\n    ", ["keyword", "case"], " .ready:\n        ", ["keyword", "return"], " ", ["string", "\"Ready\""], "\n    ", ["keyword", "case"], " .queued:\n        ", ["keyword", "return"], " ", ["string", "\"café\""], "\n    }\n}\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "toml",
+    "cases": [
+      {
+        "id": "config-values", "kind": "normal",
+        "segments": [
+          ["comment", "# Application configuration"], "\n", ["property", "title"], " = ", ["string", "\"Demo\""], "\n[server]\n", ["property", "host"], " = ", ["string", "'localhost'"], "\n", ["property", "port"], " = ", ["number", "8080"], "\n", ["property", "enabled"], " = ", ["constant.builtin", "true"], "\n", ["property", "ratio"], " = ", ["number", "0.75"], "\n", ["property", "workers"], " = [", ["number", "1"], ", ", ["number", "2"], ", ", ["number", "4"], "]\n"
+        ]
+      },
+      {
+        "id": "nested-values-and-literals", "kind": "edge",
+        "segments": [
+          ["comment", "# Features and exact values"], "\n[client.options]\n", ["property", "retry"], " = ", ["constant.builtin", "false"], "\n", ["property", "color"], " = ", ["number", "0xFF"], "\n", ["property", "mask"], " = ", ["number", "0b1010"], "\n", ["property", "points"], " = { ", ["property", "x"], " = ", ["number", "10"], ", ", ["property", "y"], " = ", ["number", "20"], " }\n", ["property", "note"], " = ", ["string", "'''café'''"], "\n", ["property", "path"], " = ", ["string", "'C:\\tmp'"], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "typescript",
+    "cases": [
+      {
+        "id": "interface-and-function", "kind": "normal",
+        "segments": [
+          ["comment", "// Public task description"], "\n", ["keyword", "interface"], " ", ["type", "Task"], " {\n  ", ["property", "id"], ": ", ["type.builtin", "number"], ";\n  ", ["keyword", "readonly"], " ", ["property", "title"], ": ", ["type.builtin", "string"], ";\n  ", ["property", "done"], ": ", ["type.builtin", "boolean"], ";\n}\n",
+          ["keyword", "function"], " ", ["function", "describe"], "(", ["variable.parameter", "task"], ": ", ["type", "Task"], "): ", ["type.builtin", "string"], " {\n  ", ["keyword", "return"], " task.done ? ", ["string", "'done'"], " : ", ["string", "'pending'"], ";\n}\n"
+        ]
+      },
+      {
+        "id": "union-and-enum", "kind": "edge",
+        "segments": [
+          ["keyword", "type"], " ", ["type", "Key"], " = ", ["type.builtin", "string"], " ", ["operator", "|"], " ", ["type.builtin", "number"], ";\n", ["keyword", "enum"], " ", ["type", "Mode"], " { ", ["constant", "Read"], " = ", ["number", "1"], ", ", ["constant", "Write"], " = ", ["number", "2"], " }\n", ["keyword", "async"], " ", ["keyword", "function"], " ", ["function", "load"], "(", ["variable.parameter", "key"], ": ", ["type", "Key"], ") {\n  ", ["keyword", "const"], " ready = ", ["constant.builtin", "true"], ";\n  ", ["keyword", "if"], " (ready) ", ["keyword", "return"], " key;\n  ", ["keyword", "return"], " ", ["constant.builtin", "null"], ";\n}\n"
+        ]
+      },
+      {
+        "id": "open-call", "kind": "recovery",
+        "segments": [
+          ["keyword", "function"], " ", ["function", "unfinished"], "(", ["variable.parameter", "name"], ": ", ["type.builtin", "string"], ") {\n  ", ["keyword", "return"], " greet(name, ", ["string", "\"café\""], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "typst",
+    "cases": [
+      {
+        "id": "markup-and-expressions", "kind": "normal",
+        "segments": [
+          "= Invoice\n\n", [null, "This table summarizes purchase details."], "\n\n#", ["keyword", "let"], " count = ", ["number", "3"], "\n#", ["keyword", "let"], " ready = ", ["constant.builtin", "true"], "\n#", ["keyword", "set"], " ", ["function.builtin", "text"], "(size: ", ["number", "11"], "pt)\n#", ["keyword", "if"], " ready [", [null, "Send now"], "] ", ["keyword", "else"], " [", [null, "Wait"], "]\n",
+          ["comment", "// Footer starts below"], "\n"
+        ]
+      },
+      {
+        "id": "callables-and-values", "kind": "edge",
+        "segments": [
+          ["comment", "/* Keep an explicit formatting helper. */"], "\n#", ["keyword", "let"], " ", ["function", "format"], "(", ["variable.parameter", "label"], ", ", ["variable.parameter", "amount"], ") = [#label: #amount]\n#format(", ["string", "\"café\""], ", ", ["number", "15"], ")\n#", ["keyword", "let"], " empty = ", ["constant.builtin", "none"], "\n#", ["keyword", "let"], " scores = (", ["number", "1"], ", ", ["number", "2"], ", ", ["number", "3"], ")\n#", ["keyword", "for"], " item ", ["keyword", "in"], " scores [#item]\n", [null, "Ordinary final paragraph."], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "vue",
+    "cases": [
+      {
+        "id": "template-and-script", "kind": "embedded",
+        "segments": [
+          "<", ["tag", "template"], ">\n  <", ["tag", "button"], " ", ["attribute", "class"], "=", ["string", "\"counter\""], " ", ["attribute", "@click"], "=\"increment\">", [null, "Increase"], "</", ["tag", "button"], ">\n  <", ["tag", "p"], " ", ["attribute", "v-if"], "=\"count > 0\">", [null, "Selected "], "{{ count }}</", ["tag", "p"], ">\n</", ["tag", "template"], ">\n",
+          "<", ["tag", "script"], " ", ["attribute", "setup"], " ", ["attribute", "lang"], "=", ["string", "\"ts\""], ">\n", ["keyword", "let"], " ", ["variable", "count"], ": ", ["type.builtin", "number"], " = ", ["number", "0"], ";\n", ["keyword", "function"], " ", ["function", "increment"], "() { count", ["operator", "++"], "; }\n</", ["tag", "script"], ">\n"
+        ]
+      },
+      {
+        "id": "style-and-markup", "kind": "embedded",
+        "segments": [
+          ["comment", "<!-- Status badge -->"], "\n<", ["tag", "template"], ">\n  <", ["tag", "span"], " ", ["attribute", "class"], "=", ["string", "\"badge\""], ">", [null, "Online"], "</", ["tag", "span"], ">\n</", ["tag", "template"], ">\n<", ["tag", "style"], " ", ["attribute", "scoped"], ">\n.badge { ", ["property", "padding"], ": ", ["number", "4"], "px; ", ["property", "opacity"], ": ", ["number", "0.5"], "; }\n</", ["tag", "style"], ">\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "xml",
+    "cases": [
+      {
+        "id": "nested-elements", "kind": "normal",
+        "segments": [
+          "<?xml ", ["attribute", "version"], "=", ["string", "\"1.0\""], " ", ["attribute", "encoding"], "=", ["string", "\"UTF-8\""], "?>\n", ["comment", "<!-- Library document -->"], "\n<", ["tag", "library"], " ", ["attribute", "id"], "=", ["string", "'main'"], ">\n  <", ["tag", "book"], " ", ["attribute", "available"], "=", ["string", "\"yes\""], ">\n    <", ["tag", "title"], ">", [null, "A short book"], "</", ["tag", "title"], ">\n    <", ["tag", "author"], ">", [null, "Renée"], "</", ["tag", "author"], ">\n  </", ["tag", "book"], ">\n</", ["tag", "library"], ">\n"
+        ]
+      },
+      {
+        "id": "self-closing-and-comment", "kind": "edge",
+        "segments": [
+          "<", ["tag", "feed"], ">\n  ", ["comment", "<!-- A literal marker: <tag> -->"], "\n  <", ["tag", "entry"], " ", ["attribute", "key"], "=", ["string", "\"x\""], " ", ["attribute", "title"], "=", ["string", "'Café'"], " />\n  <", ["tag", "entry"], " ", ["attribute", "active"], "=", ["string", "\"true\""], ">", [null, "Text between tags"], "</", ["tag", "entry"], ">\n</", ["tag", "feed"], ">\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "yaml",
+    "cases": [
+      {
+        "id": "mapping-and-list", "kind": "normal",
+        "segments": [
+          ["comment", "# Deployment details"], "\n", ["property", "service"], ":\n  ", ["property", "name"], ": ", ["string", "\"worker\""], "\n  ", ["property", "enabled"], ": ", ["constant.builtin", "true"], "\n  ", ["property", "replicas"], ": ", ["number", "3"], "\n  ", ["property", "ports"], ":\n    - ", ["number", "8080"], "\n    - ", ["number", "8443"], "\n  ", ["property", "timeout"], ": ", ["number", "1.5"], "\n  ", ["property", "message"], ": ", ["string", "'bonjour'"], "\n"
+        ]
+      },
+      {
+        "id": "flow-and-literal-scalars", "kind": "edge",
+        "segments": [
+          ["comment", "# Shared options"], "\n", ["property", "defaults"], ": {", ["property", "on"], ": ", ["constant.builtin", "false"], ", ", ["property", "count"], ": ", ["number", "7"], ", ", ["property", "path"], ": ", ["string", "\"/tmp\""], "}\n", ["property", "unset"], ": ", ["constant.builtin", "null"], "\n", ["property", "text"], ": |\n  ", ["string", "This is literal text."], "\n  ", ["string", "Café is also literal."], "\n", ["property", "next"], ": ", ["string", "\"ready\""], "\n"
+        ]
+      }
+    ]
+  },
+  {
+    "language": "zig",
+    "cases": [
+      {
+        "id": "struct-and-function", "kind": "normal",
+        "segments": [
+          ["comment.documentation", "/// Geometry helper."], "\n", ["keyword", "const"], " ", ["type", "Point"], " = ", ["keyword", "struct"], " {\n    ", ["property", "x"], ": ", ["type.builtin", "i32"], ",\n    ", ["property", "y"], ": ", ["type.builtin", "i32"], ",\n    ", ["keyword", "pub"], " ", ["keyword", "fn"], " ", ["function", "sum"], "(", ["variable.parameter", "p"], ": ", ["type", "Point"], ") ", ["type.builtin", "i32"], " {\n        ", ["keyword", "return"], " p.x ", ["operator", "+"], " p.y;\n    }\n};\n", ["keyword", "const"], " ", ["constant", "limit"], ": ", ["type.builtin", "u32"], " = ", ["number", "32"], ";\n"
+        ]
+      },
+      {
+        "id": "builtins-errors-and-literals", "kind": "edge",
+        "segments": [
+          ["keyword", "const"], " std = ", ["function.builtin", "@import"], "(", ["string", "\"std\""], ");\n", ["keyword", "const"], " ", ["type", "Problem"], " = ", ["keyword", "error"], " { ", ["constant", "Invalid"], ", ", ["constant", "Empty"], " };\n", ["keyword", "fn"], " ", ["function", "convert"], "(", ["variable.parameter", "input"], ": ", ["type.builtin", "u8"], ") ", ["type.builtin", "u32"], " {\n    ", ["keyword", "const"], " result = ", ["function.builtin", "@as"], "(", ["type.builtin", "u32"], ", input);\n    ", ["keyword", "return"], " result ", ["operator", "+"], " ", ["number", "0x10"], ";\n}\n",
+          ["comment", "// Boolean flags use literal values."], "\n", ["keyword", "const"], " ready = ", ["constant.builtin", "true"], ";\n"
+        ]
+      }
+    ]
+  }
+]
