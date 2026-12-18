@@ -1,0 +1,116 @@
+"""The inventory service used by warehouse operators."""
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+directive @requiresRole(roles: [Role!]!) on FIELD_DEFINITION | OBJECT
+directive @versioned(revision: Int!) on OBJECT | INPUT_OBJECT
+
+scalar DateTime
+scalar Decimal
+scalar Cursor
+
+enum Role {
+  VIEWER
+  OPERATOR
+  ADMIN
+}
+
+enum StockStatus { AVAILABLE LOW_STOCK OUT_OF_STOCK ARCHIVED }
+enum SortDirection { ASC DESC }
+enum AdjustmentKind { RECEIVE RESERVE SHIP CANCEL }
+
+interface Node { id: ID! }
+
+type Warehouse implements Node {
+  id: ID!
+  name: String!
+  city: String
+  products(filter: ProductFilter, first: Int = 25, after: Cursor): ProductConnection!
+  revision: Int!
+}
+
+type Product implements Node @versioned(revision: 2) {
+  id: ID!
+  sku: String!
+  title: String!
+  stock: Int!
+  status: StockStatus!
+  unitPrice: Decimal!
+  warehouse: Warehouse!
+  tags: [String!]!
+  updatedAt: DateTime!
+  history(first: Int = 10): [StockAdjustment!]!
+}
+
+type StockAdjustment implements Node {
+  id: ID!
+  product: Product!
+  kind: AdjustmentKind!
+  quantity: Int!
+  occurredAt: DateTime!
+  note: String
+}
+
+type ProductEdge { cursor: Cursor! node: Product! }
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: Cursor
+  endCursor: Cursor
+}
+type ProductConnection {
+  edges: [ProductEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input ProductFilter {
+  query: String
+  status: [StockStatus!]
+  minStock: Int
+  maxStock: Int
+  tags: [String!]
+  warehouseId: ID
+}
+input ProductSort { field: ProductSortField! = TITLE direction: SortDirection! = ASC }
+enum ProductSortField { TITLE SKU STOCK UPDATED_AT }
+
+type InventoryReport {
+  warehouses: [Warehouse!]!
+  totalProducts: Int!
+  lowStock: Int!
+  generatedAt: DateTime!
+  topItems: [Product!]!
+}
+
+input AdjustmentInput @versioned(revision: 1) {
+  productId: ID!
+  kind: AdjustmentKind!
+  quantity: Int!
+  expectedRevision: Int
+  note: String
+  requestId: ID!
+}
+
+type AdjustmentSuccess { product: Product! revision: Int! }
+type AdjustmentConflict { productId: ID! currentRevision: Int! message: String! }
+type ValidationError { field: String! message: String! }
+union AdjustmentResult = AdjustmentSuccess | AdjustmentConflict | ValidationError
+
+type Query {
+  node(id: ID!): Node
+  product(sku: String!): Product
+  products(filter: ProductFilter, sort: ProductSort, first: Int = 25, after: Cursor): ProductConnection!
+  warehouse(id: ID!): Warehouse
+  report(warehouseIds: [ID!]): InventoryReport! @requiresRole(roles: [OPERATOR, ADMIN])
+}
+type Mutation {
+  adjustStock(input: AdjustmentInput!): AdjustmentResult! @requiresRole(roles: [OPERATOR, ADMIN])
+  archiveProduct(id: ID!): Product @requiresRole(roles: [ADMIN])
+}
+type Subscription {
+  stockChanged(warehouseId: ID!, afterRevision: Int = 0): StockAdjustment!
+}

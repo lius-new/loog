@@ -161,7 +161,7 @@ const byId = id => document.getElementById(id);
 const fields = ['language', 'case', 'theme', 'mode', 'role', 'zoom', 'color-mode', 'differences', 'synchronize'];
 const controls = Object.fromEntries(fields.map(id => [id, byId(id)]));
 const view = {current:null, mode:'gold', role:'', selected:[], pinned:null, hovered:null, panels:[], synchronizing:false};
-const kindNames = {normal:'常规',edge:'边界',embedded:'嵌入',recovery:'错误恢复',rich:'扩展展示',stress:'压力测试'};
+const kindNames = {normal:'常规',edge:'边界',embedded:'嵌入',recovery:'错误恢复',rich:'扩展展示',stress:'压力测试',representative:'代表性完整源码'};
 
 function element(name, cls, text) {
   const node = document.createElement(name);

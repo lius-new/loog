@@ -1,0 +1,75 @@
+# Customer dashboard and warehouse operator operations.
+fragment ProductSummary on Product {
+  id
+  sku
+  title
+  stock
+  unitPrice
+  status
+  updatedAt
+  tags
+  warehouse { id name city }
+}
+
+fragment AdjustmentSummary on StockAdjustment {
+  id
+  occurredAt
+  kind
+  quantity
+  note
+  product { ...ProductSummary }
+}
+
+query WarehouseCatalog(
+  $warehouse: ID!
+  $after: Cursor
+  $first: Int = 25
+  $withHistory: Boolean! = false
+) {
+  warehouse(id: $warehouse) {
+    id
+    revision
+    products(filter: {status: [AVAILABLE, LOW_STOCK]}, first: $first, after: $after) {
+      edges {
+        cursor
+        node {
+          ...ProductSummary
+          history(first: 4) @include(if: $withHistory) { ...AdjustmentSummary }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  }
+}
+
+query FeaturedInventory($query: String) {
+  recent: products(filter: {query: $query}, sort: {field: UPDATED_AT, direction: DESC}, first: 8) {
+    edges { node { ...ProductSummary } }
+  }
+  low: products(filter: {maxStock: 10, status: [LOW_STOCK]}, sort: {field: STOCK}, first: 8) {
+    edges { node { ...ProductSummary } }
+  }
+}
+
+mutation ReserveStock($input: AdjustmentInput!) {
+  result: adjustStock(input: $input) {
+    __typename
+    ... on AdjustmentSuccess { product { ...ProductSummary } revision }
+    ... on AdjustmentConflict { productId currentRevision message }
+    ... on ValidationError { field message }
+  }
+}
+
+subscription StockEvents($warehouse: ID!, $since: Int = 0) {
+  event: stockChanged(warehouseId: $warehouse, afterRevision: $since) { ...AdjustmentSummary }
+}
+
+query NodeDetails($id: ID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on Product { ...ProductSummary }
+    ... on Warehouse { id name revision }
+  }
+}

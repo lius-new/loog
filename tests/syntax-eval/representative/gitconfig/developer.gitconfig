@@ -1,0 +1,73 @@
+[user]
+    name = Example Developer
+    email = dev@example.invalid
+    useConfigOnly = true
+
+[core]
+    autocrlf = input
+    editor = loog --wait
+    excludesFile = ~/.config/git/ignore
+    quotePath = false
+    whitespace = trailing-space,space-before-tab
+
+[init]
+    defaultBranch = main
+
+[fetch]
+    prune = true
+    pruneTags = true
+    showForcedUpdates = true
+
+[pull]
+    ff = only
+
+[push]
+    default = current
+    autoSetupRemote = true
+
+[diff]
+    algorithm = histogram
+    colorMoved = zebra
+    renames = copies
+    context = 5
+
+[merge]
+    conflictStyle = zdiff3
+
+[alias]
+    st = status --short --branch
+    recent = log --oneline --decorate -12
+    graph = log --graph --decorate --oneline --all
+    files = diff --name-status
+    unstage = restore --staged
+
+[color]
+    ui = auto
+[color "status"]
+    added = green
+    changed = yellow
+    untracked = cyan
+
+[includeIf "gitdir:~/work/team/"]
+    path = ~/.config/git/team.inc
+[includeIf "onbranch:release/**"]
+    path = ~/.config/git/release.inc
+
+[credential]
+    useHttpPath = true
+[http "https://git.example.invalid/"]
+    sslVerify = true
+    version = HTTP/2
+
+[url "ssh://git@git.example.invalid/"]
+    insteadOf = https://git.example.invalid/
+
+[filter "example-metadata"]
+    clean = example-filter --normalize
+    smudge = example-filter --restore
+    required = false
+
+[submodule]
+    recurse = true
+[branch "main"]
+    description = Stable integration branch

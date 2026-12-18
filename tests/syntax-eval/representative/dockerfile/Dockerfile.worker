@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1.7
+FROM python:3.13-slim AS build
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /build
+COPY requirements.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip wheel --wheel-dir=/build/wheels -r requirements.txt
+
+FROM python:3.13-slim AS worker
+ARG SERVICE_UID=12001
+ARG SERVICE_GID=12001
+
+RUN groupadd --gid "${SERVICE_GID}" worker && \
+    useradd --uid "${SERVICE_UID}" --gid "${SERVICE_GID}" --no-create-home worker
+
+WORKDIR /srv/worker
+COPY --from=build /build/wheels /tmp/wheels
+COPY requirements.txt ./
+RUN pip install --no-index --find-links=/tmp/wheels -r requirements.txt && \
+    rm -rf /tmp/wheels
+
+COPY --chown=worker:worker worker/ ./worker/
+ENV WORKER_CONCURRENCY=4 \
+    WORKER_QUEUE=inventory.normal \
+    WORKER_LOG_FORMAT=json
+
+COPY <<'SCRIPT' /usr/local/bin/worker-entrypoint
+#!/bin/sh
+set -eu
+exec python -m worker.main \
+    --queue "$WORKER_QUEUE" \
+    --concurrency "$WORKER_CONCURRENCY" "$@"
+SCRIPT
+
+RUN chmod 755 /usr/local/bin/worker-entrypoint
+USER worker
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/worker-entrypoint"]
+CMD ["--graceful-timeout", "30"]

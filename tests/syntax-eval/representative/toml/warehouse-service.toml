@@ -1,0 +1,87 @@
+# Development profile for a warehouse service (fictional endpoints).
+schema_version = 2
+name = "warehouse-observer"
+region = "demo-east"
+enabled = true
+created = 2025-02-01T08:30:00Z
+review_date = 2025-06-01
+maintenance_start = 02:15:00
+build_number = 1_024
+
+[server]
+bind = "127.0.0.1"
+port = 8080
+workers = 4
+read_timeout_ms = 5_000
+keep_alive = true
+origins = ["https://admin.example.invalid", "https://app.example.invalid"]
+
+[server.tls]
+enabled = false
+protocols = ["TLSv1.2", "TLSv1.3"]
+cert_path = 'C:\demo\certificates\observer.crt'
+
+[database]
+driver = "postgresql"
+endpoint = "db.example.invalid:5432"
+name = "warehouse_demo"
+pool = { min = 2, max = 20, idle_seconds = 60 }
+read_only = true
+
+[[database.replicas]]
+name = "east-a"
+port = 5432
+tags = ["query", "reporting"]
+
+[[database.replicas]]
+name = "east-b"
+port = 5433
+cache_weight = 0.75
+
+[retry]
+max_attempts = 4
+initial_ms = 100
+factor = 2.0
+jitter = 0.15
+transient_codes = [408, 429, 500, 503]
+
+[logging]
+level = "info"
+fields.service = "observer"
+fields."region-name" = "demo-east"
+
+[logging.sinks.console]
+enabled = true
+format = "structured"
+
+[logging.sinks.file]
+enabled = true
+root = "./var/log"
+retention_days = 14
+
+[ui]
+locale = "zh-CN"
+title = "库存观察台"
+welcome = """
+Welcome to the warehouse observer.
+Changes are displayed in UTC and require review.\
+  Read the documentation before exporting data.
+"""
+reference_pattern = '''\A[A-Z]{3}-\d{4}\z'''
+palette = { accent = "#2563eb", text = "#172033", surface = "#ffffff" }
+
+[[ui.widgets]]
+id = "inventory"
+kind = "table"
+columns = ["sku", "warehouse", "available", "reserved"]
+[ui.widgets.options]
+paged = true
+page_size = 50
+
+[[ui.widgets]]
+id = "metrics"
+kind = "chart"
+[ui.widgets.options]
+window_days = 30
+min = 0.0
+max = 1e3

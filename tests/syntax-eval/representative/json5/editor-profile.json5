@@ -1,0 +1,84 @@
+// Workspace preview configuration (JSON5)
+{
+  version: 0x02,
+  name: 'Workbench — preview',
+  enabled: true,
+
+  // Numeric formats intentionally reflect measured values.
+  measurements: {
+    minWidth: 320,
+    preferredScale: +1.25,
+    opacity: .95,
+    baselineDelta: -0.125,
+    unlimited: Infinity,
+    unmeasured: NaN,
+  },
+
+  workspace: {
+    root: './fixtures',
+    paths: [
+      './src',
+      './docs',
+      'C:\\Temp\\Workbench\\Preview',
+    ],
+    excluded: ['**/.cache/**', '**/target/**'],
+    name: 'Unicode: 仓库 / café',
+  },
+
+  theme: {
+    source: 'preview',
+    variants: [
+      {
+        id: 'daylight',
+        colors: {
+          background: '#FAFAFA',
+          foreground: '#19324B',
+          selection: '#DCE8F2',
+        },
+        syntax: {
+          keyword: { color: '#8242B8', weight: 600 },
+          function: { color: '#245E94', italic: false },
+          comment: { color: '#566971', italic: true },
+        },
+      },
+      {
+        id: 'monochrome',
+        colors: {
+          background: '#17202A',
+          foreground: '#FCFCFC',
+        },
+        syntax: {
+          constant: { color: '#C8CCD3' },
+          string: { color: '#DDE1E6' },
+        },
+      },
+    ],
+  },
+
+  profiles: {
+    'quick-preview': {
+      backend: 'software',
+      cache: {
+        enabled: true,
+        bytes: 0x100000,
+        maxAge: 60.0,
+      },
+      stages: [
+        { action: 'load', retry: 3 },
+        { action: 'render', timeoutMs: 2000 },
+        { action: 'write', target: './preview' },
+      ],
+    },
+    full: {
+      backend: 'software',
+      cache: { enabled: false },
+      args: ['--scale=1', '--color=auto'],
+    },
+  },
+
+  /* This description includes JSON5 line continuations. */
+  description: 'Compare the same source file \
+against every registered theme.',
+  diagnostic: null,
+  message: "The result should contain a quoted \"value\".",
+}

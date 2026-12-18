@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package demo.fulfillment.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "example.demo.fulfillment";
+option go_package = "example.invalid/demo/fulfillment/v1;fulfillment";
+option java_multiple_files = true;
+
+// Inventory service exposes both snapshots and incremental reservation events.
+service Inventory {
+  rpc GetStock(GetStockRequest) returns (StockLevel);
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  rpc WatchStock(WatchRequest) returns (stream StockEvent);
+  rpc ApplyChanges(stream StockChange) returns (ApplyChangesResponse);
+}
+
+enum ReservationState {
+  RESERVATION_STATE_UNSPECIFIED = 0;
+  RESERVATION_STATE_PENDING = 1;
+  RESERVATION_STATE_ACCEPTED = 2;
+  RESERVATION_STATE_CANCELLED = 3;
+  RESERVATION_STATE_EXPIRED = 4;
+}
+
+message ItemKey {
+  string warehouse_id = 1;
+  string sku = 2;
+  optional string lot_number = 3;
+}
+
+message Quantity {
+  sint64 available = 1;
+  sint64 reserved = 2;
+  string unit = 3;
+}
+
+message StockLevel {
+  ItemKey key = 1;
+  Quantity quantity = 2;
+  uint64 revision = 3;
+  map<string, string> labels = 4;
+  google.protobuf.Timestamp updated_at = 5;
+
+  reserved 6, 7 to 10;
+  reserved "legacy_location";
+}
+
+message GetStockRequest {
+  ItemKey key = 1;
+  google.protobuf.FieldMask field_mask = 2;
+}
+
+message ReserveRequest {
+  string request_id = 1;
+  ItemKey key = 2;
+  int64 units = 3;
+  optional uint64 expected_revision = 4;
+  google.protobuf.Duration lease = 5;
+  repeated string tags = 6;
+}
+
+message ReserveResponse {
+  message Accepted {
+    string reservation_id = 1;
+    google.protobuf.Timestamp valid_until = 2;
+    StockLevel updated_stock = 3;
+  }
+
+  message Rejected {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      INSUFFICIENT_STOCK = 1;
+      REVISION_CONFLICT = 2;
+      INVALID_REQUEST = 3;
+    }
+    Reason reason = 1;
+    string message = 2;
+  }
+
+  oneof result {
+    Accepted accepted = 1;
+    Rejected rejected = 2;
+  }
+}
+
+message WatchRequest {
+  repeated ItemKey keys = 1;
+  optional uint64 since_revision = 2;
+}
+
+message StockEvent {
+  ItemKey key = 1;
+  uint64 sequence = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  oneof update {
+    StockLevel snapshot = 4;
+    StockChange delta = 5;
+  }
+}
+
+message StockChange {
+  ItemKey key = 1;
+  sint64 delta = 2;
+  string source = 3;
+}
+
+message ApplyChangesResponse {
+  uint32 accepted_count = 1;
+  repeated string warnings = 2;
+  google.protobuf.Timestamp completed_at = 3;
+}

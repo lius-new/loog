@@ -1,0 +1,115 @@
+@brand: #345ca8;
+@surface: #f6f7fa;
+@text: #202d40;
+@muted: #64758b;
+@unit: 4px;
+@panel-radius: 3 * @unit;
+
+.palette() {
+  primary: @brand;
+  success: #238355;
+  warning: #af7219;
+  danger: #af324e;
+  subtle: #edf1f7;
+}
+
+.card-frame(@padding: 4 * @unit; @raised: false) {
+  padding: @padding;
+  background: white;
+  border: 1px solid darken(@surface, 8%);
+  border-radius: @panel-radius;
+  & when (@raised = true) {
+    box-shadow: 0 @unit (3 * @unit) fade(@text, 14%);
+  }
+}
+
+.pill(@tone) when (iscolor(@tone)) {
+  display: inline-flex;
+  align-items: center;
+  color: darken(@tone, 8%);
+  background: fade(@tone, 12%);
+  border-radius: 999px;
+  padding: @unit (2 * @unit);
+}
+.pill(@tone) when (default()) {
+  .pill(@muted);
+}
+
+.each-level(@list; @index: 1) when (@index =< length(@list)) {
+  @name: extract(@list, @index);
+  .badge--@{name} {
+    @colors: .palette();
+    color: @colors[@name];
+    .pill(@colors[@name]);
+  }
+  .each-level(@list; @index + 1);
+}
+.each-level(primary success warning danger);
+
+.operations-shell {
+  min-height: 100vh;
+  color: @text;
+  background: @surface;
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: 6 * @unit;
+
+  &__nav {
+    .card-frame(3 * @unit);
+    align-self: start;
+    a {
+      color: inherit;
+      display: flex;
+      gap: 2 * @unit;
+      padding: 2 * @unit;
+      text-decoration: none;
+      &:focus-visible { outline: 2px solid lighten(@brand, 12%); }
+      &[aria-current='page'] {
+        color: @brand;
+        background: fade(@brand, 12%);
+      }
+    }
+  }
+
+  &__content {
+    .panel {
+      .card-frame(5 * @unit, true);
+      + .panel { margin-top: 6 * @unit; }
+      .title {
+        font-size: 1.25rem;
+        font-weight: 650;
+        &::after {
+          content: " / overview";
+          color: @muted;
+          font-weight: normal;
+        }
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        .header() { background: lighten(@brand, 52%); color: @text; }
+        th { .header(); text-align: left; }
+        td, th { padding: 3 * @unit; border-bottom: 1px solid @surface; }
+        tbody tr:nth-of-type(odd) { background: fade(@brand, 4%); }
+      }
+    }
+  }
+
+  @media (max-width: 64rem) {
+    grid-template-columns: 1fr;
+    &__nav { position: static; }
+  }
+}
+
+.action {
+  .pill(@brand);
+  :where(&):hover { box-shadow: 0 0 0 @unit fade(@brand, 12%); }
+}
+.action--danger:extend(.action all) {
+  .pill(#b93443);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .operations-shell *, .operations-shell *::before { transition: none !important; }
+}

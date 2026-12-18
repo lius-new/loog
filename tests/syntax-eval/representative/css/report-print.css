@@ -1,0 +1,44 @@
+/* Print rules for the inventory report and exception table. */
+@page {
+  size: A4 landscape;
+  margin: 11mm 15mm 14mm;
+  @bottom-right { content: "Page " counter(page) " / " counter(pages); }
+}
+
+@media print {
+  html { color-scheme: light; font: 11pt/1.4 Georgia, serif; }
+  body { background: white; color: black; }
+  .no-print, [data-action], nav[aria-label="Navigation"] { display: none !important; }
+  h1, h2, h3 { break-after: avoid-page; }
+  p { orphans: 3; widows: 3; }
+  .report { width: auto; max-width: none; }
+  .report-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8mm;
+    padding-bottom: 2mm;
+    border-bottom: 1px solid #253345;
+  }
+  .report-header .date { font-variant-numeric: tabular-nums; }
+  .report-table {
+    border-collapse: collapse;
+    width: 100%;
+    table-layout: fixed;
+  }
+  .report-table th, .report-table td {
+    border: 1px solid #b6b9be;
+    padding: .35em .6em;
+    overflow-wrap: anywhere;
+  }
+  .report-table thead {
+    display: table-header-group;
+    background: #eee;
+    print-color-adjust: exact;
+  }
+  .report-table tbody tr { break-inside: avoid; }
+  .report-table td:nth-child(3n + 2) { text-align: right; }
+  .report-table tr[data-status="critical"] td:first-child::before { content: "⚠ "; }
+  .report-table tr[data-status="critical"] { color: #761829; font-weight: bold; }
+  .appendix { break-before: page; }
+  .report a[href^="https:"]::after { content: " (" attr(href) ")"; font-size: 85%; }
+}

@@ -19,3 +19,4 @@ scripts/language-packs/queries/LICENSE text eol=lf
 scripts/language-packs/patches/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
 scripts/language-packs/support/* text eol=lf
 tests/language-runtime/fixtures/** text eol=lf
+tests/syntax-eval/representative/diff/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

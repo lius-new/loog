@@ -1,0 +1,46 @@
+[core]
+    repositoryFormatVersion = 0
+    fileMode = true
+    bare = false
+    logAllRefUpdates = true
+    ignoreCase = false
+
+[remote "origin"]
+    url = https://git.example.invalid/team/inventory.git
+    fetch = +refs/heads/*:refs/remotes/origin/*
+    tagOpt = --tags
+[remote "mirror"]
+    url = ssh://git@git.example.invalid/mirror/inventory.git
+    pushurl = ssh://git@git.example.invalid/mirror/inventory.git
+    fetch = +refs/heads/*:refs/remotes/mirror/*
+
+[branch "main"]
+    remote = origin
+    merge = refs/heads/main
+[branch "feature/reporting"]
+    remote = origin
+    merge = refs/heads/feature/reporting
+    rebase = true
+
+[log]
+    date = iso-local
+    showSignature = false
+[rerere]
+    enabled = true
+    autoUpdate = false
+[maintenance]
+    auto = true
+
+[submodule "vendor/schema"]
+    url = https://git.example.invalid/team/schema.git
+    active = true
+    branch = stable
+[submodule "vendor/client"]
+    url = https://git.example.invalid/team/client.git
+    active = false
+
+[worktree]
+    guessRemote = true
+; A quoted description can include escape sequences and semicolons.
+[pretty]
+    summary = "%h\t%an\t%s"

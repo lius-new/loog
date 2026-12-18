@@ -1,0 +1,53 @@
+# Common text normalization and platform-specific scripts.
+* text=auto
+*.c text diff=cpp
+*.h text diff=cpp
+*.cpp text diff=cpp
+*.cs text diff=csharp
+*.py text diff=python
+*.rs text diff=rust
+*.go text diff=golang
+*.md text diff=markdown
+*.sql text diff=sql
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.yml text eol=lf
+*.json text eol=lf
+*.svg text eol=lf
+
+# Attribute macros can combine several project policies.
+[attr]generated -diff linguist-generated=true
+[attr]fixture binary -merge
+[attr]script text eol=lf
+
+/scripts/** script
+/docs/reports/generated/** generated
+/src/client/schema.generated.ts generated
+/tests/snapshots/**/*.png fixture
+/tests/fixtures/binary/*.bin fixture
+
+# Binary and large-file resources.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.woff2 binary
+*.wasm -text -diff
+*.pdf filter=lfs diff=lfs merge=lfs -text
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+*.zip filter=lfs diff=lfs merge=lfs -text
+
+# Specific paths and quoted spaces.
+"docs/Release Notes.txt" text eol=lf
+"test data/sample output.json" text eol=lf
+samples/literal\#hash.txt text
+examples/** linguist-vendored=false
+.ci/** export-ignore
+tests/** export-ignore
+docs/internal/** export-ignore
+
+# Reset a single inherited attribute for editable generated examples.
+docs/reports/generated/README.md !linguist-generated diff
+src/client/schema.generated.ts merge=union

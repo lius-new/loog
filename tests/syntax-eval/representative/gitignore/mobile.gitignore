@@ -1,0 +1,45 @@
+# Mobile and embedded application build output.
+.dart_tool/
+.packages
+.flutter-plugins-dependencies
+build/
+ios/Pods/
+ios/.symlinks/
+android/.gradle/
+android/local.properties
+android/**/build/
+*.apk
+*.aab
+*.ipa
+*.iml
+**/*.xcodeproj/xcuserdata/
+**/*.xcworkspace/xcuserdata/
+DerivedData/
+
+# Local profiles and generated configuration.
+app/config/*.local.json
+!app/config/dev.example.json
+!app/config/prod.example.json
+.env.local
+!templates/.env.local.example
+.cache/
+.tmp/
+reports/**/raw/*.json
+!reports/reference/raw/*.json
+
+# Emulator dumps and generated reference images.
+emulator/logs/
+emulator/screenshots/*
+!emulator/screenshots/README.md
+*.heapdump
+*.hprof
+*.crash
+tests/golden/actual/**
+tests/golden/diffs/**
+!tests/golden/expected/**/*.png
+
+# Literal wildcard and unusual names in scratch fixtures.
+scratch/\[draft\].txt
+scratch/\!unreviewed.md
+scratch/\#temporary.txt
+workspace\ notes.txt

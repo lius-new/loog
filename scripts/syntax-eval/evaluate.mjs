@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {compileCase, distribution, emptyScore, inspectSpans, measureTheme, mergeScores, ROLES, scoreCase, summarize} from './score.mjs';
 import {createVisualReview} from './visual-audit.mjs';
 
@@ -27,14 +27,14 @@ function options(args) {
   return result;
 }
 
-function command(program, args, env = process.env, capture = false) {
+export function command(program, args, env = process.env, capture = false) {
   const result = spawnSync(program, args, {cwd: root, env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit'});
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${program} failed (${result.status}): ${result.stderr ?? ''}`);
   return result.stdout?.trim();
 }
 
-function packFingerprint(directory) {
+export function packFingerprint(directory) {
   const files = [];
   function visit(folder) {
     for (const entry of readdirSync(folder, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
@@ -173,7 +173,7 @@ function evaluateMode(cases, records, engine) {
   return {mode, errors, structuralErrors, stabilityErrors, caseDetails};
 }
 
-function nativeTest(name, config, env) {
+export function nativeTest(name, config, env) {
   const args = ['test', '--locked', ...(config.offline ? ['--offline'] : []), ...(config.release ? ['--release'] : []),
     '-p', 'loog', '--bin', 'Loog', name, '--', '--ignored', '--exact', '--nocapture', '--test-threads=1'];
   const environment = {...process.env, ...env};
@@ -372,4 +372,4 @@ function main() {
   if (!existsSync(path.join(config.out, 'baseline.json'))) throw new Error('missing evaluation summary');
 }
 
-main();
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) main();

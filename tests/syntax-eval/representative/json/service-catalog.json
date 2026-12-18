@@ -1,0 +1,204 @@
+{
+  "$schema": "https://example.invalid/schemas/service-catalog-v2.json",
+  "catalogVersion": 2,
+  "updatedAt": "2025-03-01T10:30:00Z",
+  "defaults": {
+    "region": "fixture-west",
+    "timeouts": {
+      "connectMs": 500,
+      "readMs": 10000
+    },
+    "retry": {
+      "attempts": 3,
+      "backoffSeconds": [
+        0.5,
+        1.25,
+        4
+      ]
+    },
+    "labels": [
+      "internal",
+      "staging"
+    ],
+    "debug": false
+  },
+  "services": [
+    {
+      "id": "catalog-api",
+      "displayName": "Catalog — 商品",
+      "enabled": true,
+      "network": {
+        "hostname": "catalog.example.invalid",
+        "ports": [
+          {
+            "name": "http",
+            "number": 8080
+          },
+          {
+            "name": "metrics",
+            "number": 9102
+          }
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v2/products/{sku}",
+          "cacheSeconds": 60,
+          "requiresSession": false
+        },
+        {
+          "method": "PATCH",
+          "path": "/v2/products/{sku}",
+          "cacheSeconds": 0,
+          "requiresSession": true
+        }
+      ],
+      "health": {
+        "interval": 15,
+        "expected": [
+          200,
+          204
+        ],
+        "bodyContains": "\"status\":\"ready\""
+      },
+      "dependencies": [
+        "inventory-db",
+        "events-queue"
+      ],
+      "annotations": {
+        "owner": "fixture-team",
+        "description": "Primary catalog endpoint.\nThis annotation spans two lines."
+      }
+    },
+    {
+      "id": "inventory-db",
+      "displayName": "Inventory storage",
+      "enabled": true,
+      "network": {
+        "hostname": "db.example.invalid",
+        "ports": [
+          {
+            "name": "sql",
+            "number": 5432
+          }
+        ]
+      },
+      "health": {
+        "interval": 30,
+        "query": "SELECT 1",
+        "expected": [
+          0
+        ]
+      },
+      "dependencies": [],
+      "replicas": {
+        "min": 2,
+        "max": 4
+      },
+      "annotations": {
+        "owner": "fixture-team",
+        "maintenanceWindow": null
+      }
+    },
+    {
+      "id": "events-queue",
+      "displayName": "Event bus",
+      "enabled": true,
+      "network": {
+        "hostname": "bus.example.invalid",
+        "ports": [
+          {
+            "name": "amqp",
+            "number": 5672
+          }
+        ]
+      },
+      "health": {
+        "interval": 10,
+        "expected": [
+          200
+        ]
+      },
+      "dependencies": [],
+      "annotations": {
+        "owner": "fixture-team",
+        "durable": true
+      },
+      "limits": {
+        "messages": 20000,
+        "bytes": 10000000
+      }
+    },
+    {
+      "id": "preview-worker",
+      "displayName": "Médiation ☀",
+      "enabled": false,
+      "network": {
+        "hostname": "preview.example.invalid",
+        "ports": []
+      },
+      "health": null,
+      "dependencies": [
+        "events-queue"
+      ],
+      "replicas": {
+        "min": 0,
+        "max": 1
+      },
+      "annotations": {
+        "owner": "fixture-team",
+        "reason": "Manual preview only"
+      }
+    }
+  ],
+  "policies": {
+    "routes": [
+      {
+        "match": {
+          "serviceIds": [
+            "catalog-api"
+          ],
+          "pathRegex": "^/v2/products/[^/]+$"
+        },
+        "action": {
+          "rateLimit": {
+            "burst": 120,
+            "perSecond": 12.5
+          },
+          "headers": {
+            "X-Trace": "fixture"
+          }
+        }
+      },
+      {
+        "match": {
+          "labels": [
+            "staging"
+          ],
+          "methods": [
+            "POST",
+            "PATCH"
+          ]
+        },
+        "action": {
+          "timeoutMs": 15000,
+          "audit": true
+        }
+      }
+    ],
+    "failover": {
+      "enabled": true,
+      "maxUnhealthy": 2,
+      "regions": [
+        "fixture-west",
+        "fixture-east"
+      ]
+    }
+  },
+  "notes": [
+    "Paths are sample values only.",
+    "Windows cache: C:\\Temp\\fixture",
+    "A quoted description: \"ready\""
+  ]
+}

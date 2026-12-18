@@ -1,0 +1,104 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+
+\newcommand{\unit}[1]{\ensuremath{\mathrm{#1}}}
+\newcommand{\avg}[1]{\overline{#1}}
+\newcommand{\confidence}[2]{\ensuremath{[#1,#2]}}
+\newcommand{\ProjectName}{Harbor Observatory}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\E}{E}
+\definecolor{codeblue}{RGB}{35,84,150}
+
+\title{A Field Report on Harbor Temperature}
+\author{Fixture Research Group}
+\date{\today}
+\hypersetup{colorlinks=true,linkcolor=codeblue,urlcolor=codeblue}
+\lstset{basicstyle=\ttfamily\small,keywordstyle=\color{codeblue},breaklines=true}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+This report documents the local calibration of coastal sensors and describes
+an uncertainty estimate using complete, independently observed samples.
+\end{abstract}
+
+\section{Instrumentation}
+\label{sec:instrumentation}
+We distributed sensors at three stations, as summarized in
+Table~\ref{tab:stations}. Measurements are reported in \unit{^\circ C}.
+The observation window was fixed at $T=24$ hours.
+
+\begin{table}[ht]
+\centering
+\caption{Station configuration.}
+\label{tab:stations}
+\begin{tabular}{lrrl}
+\toprule
+Station & Samples & Elevation (\unit{m}) & Device \\
+\midrule
+North & 1440 & 2.5 & Thermistor A \\
+Quai sud & 1440 & 0.4 & Thermistor B \\
+West & 720 & 1.7 & Thermistor C \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method}
+Let $x_{i,j}$ denote the $j$th measurement of station $i$.
+The station-level mean and rescaled distance are
+\begin{align}
+\avg{x}_i &= \frac{1}{n_i}\sum_{j=1}^{n_i}x_{i,j},\\
+d_{i,j} &= \frac{x_{i,j}-\avg{x}_i}{\sqrt{\Var(x_i)}}.
+\label{eq:score}
+\end{align}
+
+A pooled estimate uses weights $w_i$:
+\[
+\hat{\mu} = \frac{\sum_{i=1}^k w_i \avg{x}_i}
+                   {\sum_{i=1}^k w_i}.
+\]
+The assumptions for Equation~\eqref{eq:score} are
+\begin{enumerate}
+\item stable calibration over the observation interval;
+\item independent residuals within the selected sample;
+\item a complete record of missing measurements.
+\end{enumerate}
+
+\subsection{Filtering outcomes}
+\begin{itemize}
+\item Valid observations contribute to the aggregate.
+\item Missing observations receive a flag:
+  \begin{description}
+    \item[Timeout] the instrument was unavailable.
+    \item[Outlier] the reading exceeded the validation threshold.
+  \end{description}
+\item Manual corrections are preserved in a separate log.
+\end{itemize}
+
+\section{Data pipeline}
+The collection process for \ProjectName{} uses a reproducible normalization stage.
+\begin{lstlisting}[language=Python,caption={Normalization routine.}]
+def normalize(samples, scale=1.0, offset=0.0):
+    return [
+        scale * value + offset
+        for value in samples
+        if value is not None
+    ]
+\end{lstlisting}
+
+\section{Results}
+The estimated interval was \confidence{17.2}{18.1}\,\unit{^\circ C}.
+Results from Section~\ref{sec:instrumentation} are reproducible with the raw
+records supplied by the fixture environment.
+
+\begin{thebibliography}{9}
+\bibitem{method} Fixture research group.
+\emph{Calibration and recording notes}, internal example, 2025.
+\end{thebibliography}
+The procedure follows the recording protocol in \cite{method}.
+\end{document}

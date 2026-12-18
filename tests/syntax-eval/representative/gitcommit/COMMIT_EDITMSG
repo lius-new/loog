@@ -1,0 +1,40 @@
+feat(reporting): preserve snapshot revisions across exports
+
+The reporting worker previously read the inventory and revision in separate
+operations. An update between those operations could produce an export with
+the new revision attached to the old inventory state.
+
+Read both fields from a single immutable snapshot. Carry the revision through
+the CSV writer and summary endpoint, and retain the original revision when a
+queued report is retried after transport failure.
+
+The table remains ordered by product identifier. A missing optional location
+is represented by an empty field, and zero counts are written as numbers.
+
+Tested:
+- Atomic snapshot with a concurrent stock adjustment.
+- CSV quoting for product descriptions containing commas and newlines.
+- Retry after a closed output stream.
+- Empty reports and reports with Unicode product names.
+
+Refs: #218
+Fixes: #237
+Signed-off-by: Example Developer <dev@example.invalid>
+
+# Please enter the commit message for your changes. Lines starting
+# with '#' will be ignored, and an empty message aborts the commit.
+#
+# On branch feature/snapshot-revisions
+# Your branch is ahead of 'origin/feature/snapshot-revisions' by 1 commit.
+#
+# Changes to be committed:
+#	modified:   src/reporting/snapshot.py
+#	modified:   src/reporting/exporter.py
+#	new file:   tests/test_snapshot_revisions.py
+#	modified:   docs/reporting.md
+#
+# Changes not staged for commit:
+#	modified:   local.settings.json
+#
+# Untracked files:
+#	.tmp-report.csv

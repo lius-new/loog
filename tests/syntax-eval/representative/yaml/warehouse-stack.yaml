@@ -1,0 +1,114 @@
+---
+# Local deployment manifest with namespaced resources and reusable defaults.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: warehouse-config
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: warehouse
+    app.kubernetes.io/part-of: inventory
+data:
+  LOG_LEVEL: "info"
+  RETRY_COUNT: "3"
+  regions.json: |
+    [
+      {"key": "north", "label": "North"},
+      {"key": "west", "label": "西仓"}
+    ]
+  greeting: >-
+    Welcome to the demonstration environment.
+    All inventory events are synthetic.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: warehouse-reader
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: warehouse
+    app.kubernetes.io/part-of: inventory
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warehouse-api
+  namespace: demo
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels: &apiSelector
+      component: warehouse-api
+  template:
+    metadata:
+      labels: *apiSelector
+    spec:
+      serviceAccountName: warehouse-reader
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: api
+          image: registry.example.invalid/demo/warehouse:1.5.0
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: warehouse-config
+          env:
+            - name: SERVER_ADDRESS
+              value: "0.0.0.0"
+            - name: FEATURES
+              value: 'audit,metrics'
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "256Mi" }
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: warehouse-api
+  namespace: demo
+spec:
+  selector:
+    component: warehouse-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  type: ClusterIP
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stock-summary
+  namespace: demo
+spec:
+  schedule: "15 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: report
+              image: registry.example.invalid/demo/report:1.5.0
+              args: ["--all-depots", "--format=json"]

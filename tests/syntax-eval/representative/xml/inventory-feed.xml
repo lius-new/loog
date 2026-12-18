@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-model href="inventory.rng" schematypens="http://relaxng.org/ns/structure/1.0"?>
+<!DOCTYPE inventory:feed [
+  <!ENTITY organization "Demonstration Logistics">
+  <!ENTITY unit "unit">
+]>
+<inventory:feed xmlns:inventory="https://example.invalid/inventory/v1"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xmlns:meta="https://example.invalid/metadata/v1"
+               xsi:schemaLocation="https://example.invalid/inventory/v1 inventory.xsd"
+               meta:revision="42" xml:lang="en">
+  <inventory:header>
+    <inventory:producer>&organization;</inventory:producer>
+    <inventory:publishedAt>2025-02-07T09:00:00Z</inventory:publishedAt>
+    <inventory:description xml:lang="zh">仓库库存同步快照</inventory:description>
+    <meta:properties>
+      <meta:property name="environment" value="demo" />
+      <meta:property name="source" value="reconciliation" />
+      <meta:property name="encoding" value="UTF-8" />
+    </meta:properties>
+  </inventory:header>
+
+  <!-- Every depot has a stable identifier, but names can be localized. -->
+  <inventory:warehouses>
+    <inventory:warehouse id="north" code="NORTH-01" status="active">
+      <inventory:name>North Distribution Center</inventory:name>
+      <inventory:address>
+        <inventory:street>Sample Road 10 &amp; 12</inventory:street>
+        <inventory:city>Example City</inventory:city>
+        <inventory:postalCode>00000</inventory:postalCode>
+      </inventory:address>
+      <inventory:stock>
+        <inventory:item sku="BOX-1001" category="packaging">
+          <inventory:label>Shipping box &lt;standard&gt;</inventory:label>
+          <inventory:quantity unit="&unit;" available="160" reserved="30" />
+          <inventory:attributes>
+            <inventory:attribute name="width" unit="cm">40</inventory:attribute>
+            <inventory:attribute name="material">Recycled paper</inventory:attribute>
+          </inventory:attributes>
+          <inventory:notes><![CDATA[
+            Internal note: use a <strong>label</strong> with "FRAGILE" text.
+          ]]></inventory:notes>
+        </inventory:item>
+        <inventory:item sku="BAG-1002" category="packaging">
+          <inventory:label>Mailing pouch</inventory:label>
+          <inventory:quantity unit="&unit;" available="72" reserved="0" />
+          <inventory:attributes>
+            <inventory:attribute name="color">white</inventory:attribute>
+            <inventory:attribute name="recyclable">true</inventory:attribute>
+          </inventory:attributes>
+        </inventory:item>
+      </inventory:stock>
+    </inventory:warehouse>
+
+    <inventory:warehouse id="west" code="WEST-02" status="active">
+      <inventory:name xml:lang="zh">西仓</inventory:name>
+      <inventory:stock>
+        <inventory:item sku="BOX-1001" category="packaging">
+          <inventory:label>Shipping box &lt;standard&gt;</inventory:label>
+          <inventory:quantity unit="&unit;" available="48" reserved="12" />
+          <inventory:attributes>
+            <inventory:attribute name="width" unit="cm">40</inventory:attribute>
+          </inventory:attributes>
+        </inventory:item>
+      </inventory:stock>
+    </inventory:warehouse>
+  </inventory:warehouses>
+
+  <inventory:reconciliation status="complete">
+    <inventory:sourceRevision>41</inventory:sourceRevision>
+    <inventory:targetRevision>42</inventory:targetRevision>
+    <meta:events>
+      <meta:event type="reserved" itemRef="BOX-1001" warehouseRef="north" />
+      <meta:event type="verified" itemRef="BAG-1002" warehouseRef="north" />
+    </meta:events>
+  </inventory:reconciliation>
+</inventory:feed>

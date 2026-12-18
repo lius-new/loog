@@ -1,0 +1,109 @@
+From 0cae881e19e3aa5a33c429abdc85b459a3f0705a Mon Sep 17 00:00:00 2001
+From: Example Developer <dev@example.invalid>
+Date: Fri, 11 Dec 2026 09:20:00 +0000
+Subject: [PATCH] validate reservation updates and expose revisions
+
+Keep the revision unchanged when a request fails validation. Include it in
+successful responses so workers can detect conflicting writes.
+---
+ api/inventory.py          | 20 ++++++++++++++++----
+ tests/test_inventory.py   | 31 +++++++++++++++++++++++++++++++
+ docs/reservation.md       | 12 ++++++++++--
+ 3 files changed, 57 insertions(+), 6 deletions(-)
+
+diff --git a/api/inventory.py b/api/inventory.py
+index f19489d..1d088af 100644
+--- a/api/inventory.py
++++ b/api/inventory.py
+@@ -8,7 +8,13 @@ class Inventory:
+     def __init__(self):
+         self.stock = {}
++        self.revision = 0
+ 
+     def reserve(self, sku, quantity):
+-        available = self.stock[sku]
+-        self.stock[sku] -= quantity
++        if quantity <= 0:
++            raise ValueError("quantity must be positive")
++        available = self.stock.get(sku, 0)
++        if available < quantity:
++            raise ConflictError(f"Insufficient stock for {sku}")
++        self.stock[sku] = available - quantity
++        self.revision += 1
+         return self.stock[sku]
+@@ -29,4 +35,10 @@ def reserve_endpoint(request, inventory):
+     sku = request["sku"]
+     quantity = request["quantity"]
+-    remaining = inventory.reserve(sku, quantity)
+-    return {"remaining": remaining}
++    try:
++        remaining = inventory.reserve(sku, quantity)
++    except (ValueError, ConflictError) as error:
++        return {"error": str(error), "revision": inventory.revision}, 409
++    return {
++        "remaining": remaining,
++        "revision": inventory.revision,
++    }, 200
+diff --git a/tests/test_inventory.py b/tests/test_inventory.py
+new file mode 100644
+index 0000000..bca392b
+--- /dev/null
++++ b/tests/test_inventory.py
+@@ -0,0 +1,31 @@
++from api.inventory import Inventory, ConflictError, reserve_endpoint
++import pytest
++
++@pytest.fixture
++def inventory():
++    inv = Inventory()
++    inv.stock["A-10"] = 12
++    return inv
++
++def test_reservation_updates_revision(inventory):
++    response, status = reserve_endpoint({"sku": "A-10", "quantity": 5}, inventory)
++    assert status == 200
++    assert response == {"remaining": 7, "revision": 1}
++
++def test_duplicate_request_does_not_overdraw(inventory):
++    inventory.reserve("A-10", 10)
++    with pytest.raises(ConflictError):
++        inventory.reserve("A-10", 10)
++    assert inventory.stock["A-10"] == 2
++    assert inventory.revision == 1
++
++def test_negative_quantity_rejected(inventory):
++    _, status = reserve_endpoint({"sku": "A-10", "quantity": -2}, inventory)
++    assert status == 409
++    assert inventory.stock["A-10"] == 12
++    assert inventory.revision == 0
++
++def test_unknown_sku_rejected(inventory):
++    with pytest.raises(ConflictError):
++        inventory.reserve("UNKNOWN", 1)
++    assert inventory.revision == 0
+diff --git a/docs/reservation.md b/docs/reservation.md
+index f328ab1..fa58970 100644
+--- a/docs/reservation.md
++++ b/docs/reservation.md
+@@ -3,9 +3,17 @@ The reservation endpoint accepts the following JSON payload.
+ ```json
+ {"sku":"A-10","quantity":3}
+ ```
+-A successful response contains the remaining stock:
++A successful response contains the remaining stock and revision:
+ ```json
+-{"remaining":9}
++{"remaining":9,"revision":1}
+ ```
++Rejected requests return HTTP 409 with the same revision:
++
++```json
++{"error":"Insufficient stock for A-10","revision":1}
++```
++
++A revision increments only after a successful reservation.
++Clients may use the revision to refresh cached availability.
+ 
+ The quantity must be an integer greater than zero.
+-- 
+2.47.0

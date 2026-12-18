@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Inventory status overview">
+  <title>Inventory Dashboard — North Warehouse</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <style>
+    .inventory-status {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .25rem .5rem;
+      border-radius: .375rem;
+      font-size: .875rem;
+      background: var(--surface-raised, #f3f6fa);
+    }
+    .inventory-status[data-state="low"] { color: #bb3100; font-weight: 500; }
+    .inventory-status[data-state="ok"] { color: #1c753a; }
+    #inventory-chart { width: min(100%, 480px); height: auto; }
+  </style>
+</head>
+<body class="dashboard">
+  <aside class="sidebar" aria-label="Workspace">
+    <h1>Inventory</h1>
+    <nav aria-label="Primary">
+      <ul>
+        <li><a href="#overview" aria-current="page">Overview</a></li>
+        <li><a href="#products">Products</a></li>
+        <li><a href="#shipments">Shipments</a></li>
+        <li><a href="#activity">Activity</a></li>
+      </ul>
+    </nav>
+    <div class="inventory-status" data-state="ok" role="status">
+      Connected <span aria-hidden="true">●</span>
+    </div>
+  </aside>
+
+  <main class="dashboard-content">
+    <header id="overview" class="card-heading">
+      <div>
+        <p>Warehouse <span lang="zh-CN">北区</span></p>
+        <h2>Daily Overview</h2>
+      </div>
+      <button type="button" id="refresh" data-action="reload">Refresh</button>
+    </header>
+
+    <!-- Metrics are accessible without scripting; widgets enhance on load. -->
+    <section class="card-grid" aria-labelledby="metrics-title">
+      <h2 id="metrics-title" hidden>Live metrics</h2>
+      <article class="card" data-status="normal">
+        <span class="metric__label">Active products</span>
+        <strong class="metric__value" id="product-count">128</strong>
+      </article>
+      <article class="card" data-status="warning">
+        <span class="metric__label">Pending orders</span>
+        <strong class="metric__value">16</strong>
+      </article>
+      <article class="card">
+        <span class="metric__label">Weekly shipped</span>
+        <strong class="metric__value">460</strong>
+        <svg id="inventory-chart" role="img" viewBox="0 0 420 120" xmlns="http://www.w3.org/2000/svg">
+          <title>Shipments per day</title>
+          <defs>
+            <linearGradient id="chart-fill" x2="0" y2="1">
+              <stop offset="0%" stop-color="#447ad9" stop-opacity="0.4" />
+              <stop offset="100%" stop-color="#447ad9" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path fill="url(#chart-fill)" d="M0,90 L70,74 L140,80 L210,38 L280,44 L350,22 L420,30 V120 H0 Z" />
+          <polyline fill="none" stroke="#437bd9" stroke-width="3"
+            points="0,90 70,74 140,80 210,38 280,44 350,22 420,30" />
+        </svg>
+      </article>
+    </section>
+
+    <section id="products" class="card" aria-labelledby="products-title">
+      <h2 id="products-title">Product inventory</h2>
+      <form id="product-filter" action="#products" method="get">
+        <label for="query">Product search</label>
+        <input id="query" name="q" type="search" autocomplete="off" placeholder="SKU or name">
+        <label for="stock-state">Stock state</label>
+        <select id="stock-state" name="state">
+          <option value="all">All products</option>
+          <option value="low">Low stock</option>
+          <option value="ok">Available</option>
+        </select>
+        <button type="submit">Filter</button>
+      </form>
+      <table>
+        <caption>Current warehouse balance</caption>
+        <thead><tr><th scope="col">SKU</th><th scope="col">Product</th><th scope="col">Balance</th></tr></thead>
+        <tbody id="inventory-rows">
+          <tr data-state="ok"><td>AX-21</td><td>Industrial sensor</td><td>42</td></tr>
+          <tr data-state="low"><td>BX-05</td><td>Rail connector</td><td>6</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="activity" class="card">
+      <details open><summary>Recent activity</summary>
+        <p><time datetime="2026-01-15T08:30:00Z">08:30</time> New inventory snapshot loaded.</p>
+      </details>
+    </section>
+    <noscript>Real-time filters require JavaScript. The initial inventory is available above.</noscript>
+  </main>
+
+  <template id="row-template">
+    <tr><td class="sku"></td><td class="title"></td><td class="stock"></td></tr>
+  </template>
+  <script type="application/json" id="bootstrap-data">
+    [
+      {"sku":"AX-21","title":"Industrial sensor","stock":42},
+      {"sku":"BX-05","title":"Rail connector","stock":6},
+      {"sku":"仓库-C","title":"Control module","stock":22}
+    ]
+  </script>
+  <script type="module">
+    const entries = JSON.parse(document.querySelector('#bootstrap-data').textContent);
+    const table = document.querySelector('#inventory-rows');
+    const template = document.querySelector('#row-template');
+    const form = document.querySelector('#product-filter');
+    function render(query, state) {
+      const matches = entries.filter(({ sku, title, stock }) => {
+        const found = `${sku} ${title}`.toLowerCase().includes(query.toLowerCase());
+        return found && (state === 'all' || (state === 'low' ? stock < 10 : stock >= 10));
+      });
+      const rows = matches.map(item => {
+        const row = template.content.firstElementChild.cloneNode(true);
+        row.dataset.state = item.stock < 10 ? 'low' : 'ok';
+        for (const key of ['sku', 'title', 'stock']) row.querySelector(`.${key}`).textContent = item[key];
+        return row;
+      });
+      table.replaceChildren(...rows);
+      document.querySelector('#product-count').textContent = matches.length;
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      render(form.elements.q.value, form.elements.state.value);
+    });
+    document.querySelector('#refresh').addEventListener('click', () => render('', 'all'));
+  </script>
+</body>
+</html>

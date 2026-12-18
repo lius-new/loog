@@ -1,0 +1,31 @@
+# Vendor and snapshot-specific policies.
+* text=auto
+[attr]vendored linguist-vendored=true
+[attr]snapshot -text -diff -merge
+[attr]minified text -diff linguist-generated=true
+
+vendor/** vendored
+vendor/**/*.min.js minified
+vendor/**/*.min.css minified
+generated/** linguist-generated=true -diff
+generated/assets/** snapshot
+tests/images/** snapshot
+tests/images/reference/**/*.svg text diff=xml !merge
+
+*.proto text eol=lf
+*.graphql text eol=lf
+*.gql text eol=lf
+*.jsonc text eol=lf
+*.patch text eol=lf
+*.diff text eol=lf
+
+*.sqlite binary
+*.sqlite3 -text -diff
+*.parquet filter=lfs diff=lfs merge=lfs -text
+*.tar.gz binary
+*.ico binary
+
+"design exports/landing page.svg" text eol=lf -diff
+"design exports/cover.png" filter=lfs diff=lfs -text
+vendor/example/LICENSE !linguist-vendored text
+.gitmodules text eol=lf

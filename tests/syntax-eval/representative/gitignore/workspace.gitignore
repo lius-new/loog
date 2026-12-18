@@ -1,0 +1,70 @@
+# Editor state and local workspace files.
+*.swp
+*.swo
+*~
+.#*
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/tasks.json
+.history/
+.project-settings.local.json
+
+# Language toolchains.
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/cache/
+.yarn/unplugged/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.mypy_cache/
+target/
+*.class
+*.o
+*.obj
+*.pdb
+*.ilk
+*.dSYM/
+*.egg-info/
+
+# Generated output, with selected exceptions.
+/build/
+/dist/
+/coverage/
+/public/generated/*
+!/public/generated/README.md
+!/public/generated/manifest.example.json
+/reports/**/*.tmp
+/reports/*.csv
+!/reports/schema.csv
+
+# Logs, backups and platform metadata.
+*.log
+logs/**
+!logs/.keep
+*.bak
+*.orig
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Example local configuration. Preserve checked-in templates.
+.env
+.env.*
+!.env.example
+!.env.test.template
+config/local/*.json
+!config/local/defaults.json
+secrets.local/
+
+# Match literal metacharacters and spaces in fixture names.
+\#draft.txt
+\!include-me.txt
+test\ data/**/*.tmp
+debug[0-9].txt
+cache-?.json
+*.trace
+!tests/reference/*.trace

@@ -68,6 +68,35 @@ Its role scores apply to its annotated ranges; comprehensive claims about
 production plugin quality require expansion to representative full-file cases
 and independently reviewed annotations.
 
+## Full-file representative corpus
+
+`tests/syntax-eval/representative/` contains larger, original project-style
+source files with normal source file extensions, organized by language. The
+manifest records source hashes, line and nonblank-line counts, and applicable
+syntax features. UTF-8 is used throughout; the request normalizes checkout CRLF
+to LF to give the same frozen source identity on different Git platforms.
+
+Prepare any language selection for the native syntax probe, without running
+the highlighter yet:
+
+```sh
+node scripts/syntax-eval/representative.mjs --languages go --out .tmp/representative-go
+```
+
+When the actual language packages are available, measure these complete files
+and generate the familiar side-by-side visual audit:
+
+```sh
+node scripts/syntax-eval/representative.mjs --languages go --packs /path/to/packages --visual --offline --out .tmp/representative-go
+```
+
+Omit `--languages` to use the entire corpus. `--measure` runs the syntax probe
+without producing images, while `--visual` also renders both themes. The
+representative files currently use observed-role comparisons and structural
+and viewport checks. Independent full-file labels must be established before
+their role accuracy is included in a quantitative F1 score. The original
+58-language labeled baseline remains separately reproducible.
+
 ## Gold annotations
 
 `tests/syntax-eval/gold/` contains independently authored expected roles. It

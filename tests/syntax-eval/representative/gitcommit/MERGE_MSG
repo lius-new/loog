@@ -1,0 +1,25 @@
+Merge branch 'feature/queue-retry' into feature/inventory-report
+
+Combine the queue retry changes with the inventory report snapshot API.
+The retry worker now receives the same immutable snapshot on each attempt,
+and records failures without changing the inventory revision.
+
+Resolved conflicts in the report worker by retaining the cancellation token
+and passing the new immutable snapshot into the export function.
+
+Reviewed-by: Example Reviewer <review@example.invalid>
+
+# Conflicts:
+#	src/reporting/worker.py
+#	tests/test_worker_retry.py
+#
+# On branch feature/inventory-report
+# All conflicts fixed but you are still merging.
+#
+# Changes to be committed:
+#	modified:   src/queue/retry.py
+#	modified:   src/reporting/worker.py
+#	new file:   tests/test_worker_retry.py
+#
+# Changes not staged for commit:
+#	modified:   docs/operations.md
