@@ -9,8 +9,9 @@ use crate::features::language_service::{reply, request::Feature};
 use crate::features::providers::{RequestHandle, RequestSpec};
 use loog_editor_core::text::TextBuffer;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -89,6 +90,13 @@ pub struct State {
     indent: HashMap<FileId, IndentJob>,
     /// Folds of a restored session, waiting for their file's text to be read.
     restoring: HashMap<ViewId, Vec<SavedFold>>,
+    /// The folds each view with some had when `sync` last looked, and its file.
+    last: HashMap<ViewId, (PathBuf, Vec<SavedFold>)>,
+    /// The folds of views that were closed, by file, oldest first, for a view that opens
+    /// the file again.
+    closed: Vec<(PathBuf, Vec<SavedFold>)>,
+    /// The views `sync` has seen, to tell one that has just opened from one that was there.
+    known: HashSet<ViewId>,
     /// What `saved` last answered for a view, so the session is not fingerprinted again
     /// on every frame: the text and folds it was made for, and the answer.
     printed: Arc<Mutex<HashMap<ViewId, Printed>>>,
@@ -361,6 +369,74 @@ pub fn sync(app: &mut AppState) {
         let id = views[view].document().unwrap();
         move_folded(folded, doc, doc.stamp(id))
     });
+    remember_closed(app);
+}
+
+/// The most files whose folds are kept after their tabs close.
+const REMEMBERED_FILES: usize = 64;
+
+/// Keeps the folds of a view that closed, and gives them to a view that opens the same
+/// file afterwards. Only for as long as the application runs; the session keeps the folds of
+/// the tabs that are open. What is given back is checked against the text like a restored
+/// session's, so a file that changed in the meantime loses the folds it no longer fits.
+fn remember_closed(app: &mut AppState) {
+    let live: Vec<ViewId> = app.workspace.views.keys().copied().collect();
+    // What each view has now, read before the state is borrowed.
+    let now: Vec<(ViewId, Option<PathBuf>, Vec<SavedFold>, bool)> = live
+        .iter()
+        .map(|&view| {
+            let path = app
+                .workspace
+                .view_document(view)
+                .and_then(|id| app.workspace.documents.get(&id))
+                .and_then(|doc| doc.meta.local_path().map(PathBuf::from));
+            let folds = if path.is_some() {
+                saved(app, view)
+            } else {
+                Vec::new()
+            };
+            let fresh = !app.editor.editing.folding.known.contains(&view);
+            (view, path, folds, fresh)
+        })
+        .collect();
+    let state = &mut app.editor.editing.folding;
+    let gone: Vec<ViewId> = state
+        .last
+        .keys()
+        .filter(|view| !live.contains(view))
+        .copied()
+        .collect();
+    for view in gone {
+        if let Some((path, folds)) = state.last.remove(&view) {
+            state.closed.retain(|(kept, _)| *kept != path);
+            state.closed.push((path, folds));
+            if state.closed.len() > REMEMBERED_FILES {
+                state.closed.remove(0);
+            }
+        }
+    }
+    for (view, path, folds, fresh) in now {
+        match path {
+            Some(path) if !folds.is_empty() => {
+                state.last.insert(view, (path, folds));
+            }
+            Some(path) => {
+                state.last.remove(&view);
+                // A view that opened with no folds of its own gets the file's, once.
+                if fresh && !state.views.contains_key(&view) && !state.restoring.contains_key(&view)
+                    && let Some(at) = state.closed.iter().position(|(kept, _)| *kept == path)
+                {
+                    let (_, folds) = state.closed.remove(at);
+                    state.restoring.insert(view, folds);
+                }
+            }
+            None => {
+                state.last.remove(&view);
+            }
+        }
+        state.known.insert(view);
+    }
+    state.known.retain(|view| live.contains(view));
 }
 
 type Document = crate::domain::workspace::OpenDocument;
@@ -1267,6 +1343,64 @@ mod tests {
         read_indent_now(&mut app, id, stamp);
         apply(&mut app, view, stamp, FoldAction::FoldAll);
         assert_eq!(collapsed(&app, view), [0..text.len() - 5]);
+    }
+    /// Opens `text` as `path`, folds the function in it, and closes the tab again.
+    fn fold_and_close(app: &mut AppState, path: &str, text: &str) {
+        let view = app.workspace.test_open_view(path.into(), text.into());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        apply(app, view, stamp, FoldAction::FoldLines { first: 1, last: 3 });
+        sync(app);
+        assert_eq!(collapsed(app, view).len(), 1);
+        let pane = app.workspace.pane_of(view).unwrap();
+        app.workspace.close_item(pane, view);
+        sync(app);
+    }
+    #[test]
+    fn folds_come_back_once_when_a_closed_file_is_opened_again() {
+        let mut app = AppState::new();
+        let text = "head\nfn f() {\n  body();\n}\ntail\n";
+        fold_and_close(&mut app, "again.rs", text);
+        let again = app.workspace.test_open_view("again.rs".into(), text.into());
+        sync(&mut app);
+        sync(&mut app);
+        assert_eq!(collapsed(&app, again), [5..text.len() - 5]);
+        // Opening it a third time finds nothing left to give.
+        let pane = app.workspace.pane_of(again).unwrap();
+        let id = app.workspace.view_document(again).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        apply(&mut app, again, stamp, FoldAction::UnfoldAll);
+        sync(&mut app);
+        app.workspace.close_item(pane, again);
+        sync(&mut app);
+        let third = app.workspace.test_open_view("again.rs".into(), text.into());
+        sync(&mut app);
+        sync(&mut app);
+        assert!(collapsed(&app, third).is_empty());
+    }
+    #[test]
+    fn folds_of_a_file_that_changed_while_closed_do_not_come_back() {
+        let mut app = AppState::new();
+        fold_and_close(&mut app, "moved.rs", "head\nfn f() {\n  body();\n}\ntail\n");
+        let again = app.workspace.test_open_view(
+            "moved.rs".into(),
+            "head\nfn g() {\n  body();\n}\ntail\n".into(),
+        );
+        sync(&mut app);
+        sync(&mut app);
+        assert!(collapsed(&app, again).is_empty());
+    }
+    #[test]
+    fn the_folds_of_a_file_still_open_in_another_view_are_not_given_to_a_new_one() {
+        let mut app = AppState::new();
+        let text = "head\nfn f() {\n  body();\n}\ntail\n";
+        let first = app.workspace.test_open_view("two.rs".into(), text.into());
+        sync(&mut app);
+        let other = app.workspace.test_open_view("other.rs".into(), text.into());
+        sync(&mut app);
+        sync(&mut app);
+        assert!(collapsed(&app, first).is_empty() && collapsed(&app, other).is_empty());
+        assert!(app.editor.editing.folding.closed.is_empty());
     }
     /// A (line, byte in the line) position, and the two of a selection.
     type Position = (usize, usize);

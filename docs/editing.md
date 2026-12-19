@@ -274,6 +274,12 @@ fingerprint of its first and last line; if the file changed on disk in the
 meantime and those lines are no longer the same, that fold is not restored. Folds
 of a file whose text is not ready or readable are dropped.
 
+Closing a tab keeps its folds for as long as Loog runs, for up to 64 files, and
+opening the same local file again in a new tab folds it as it was, once. They are
+checked against the text like a restored session's, so lines that changed in the
+meantime are not folded. A file that is still open in another tab gives nothing to
+a new one.
+
 ## Multiple cursors
 
 Ctrl+D (Cmd+D on macOS) selects the word at the caret, then adds the next
