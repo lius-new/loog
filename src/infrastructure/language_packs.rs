@@ -274,8 +274,6 @@ pub(crate) struct Activity {
 type TextResult = Result<Option<Arc<str>>, String>;
 #[derive(Default)]
 struct Loaded {
-    /// Embedded languages that had no grammar, until the application takes them.
-    unresolved: BTreeSet<String>,
     languages: HashMap<String, Result<Language, String>>,
     texts: HashMap<(String, String), TextResult>,
     /// Which file supplied each part of a text above, by the same key.
@@ -304,6 +302,10 @@ pub(crate) struct Packages {
     packages: BTreeMap<String, Installed>,
     identities: BTreeMap<String, Value>,
     loaded: Mutex<Loaded>,
+    /// Embedded languages that had no grammar, until the application takes them. Not in
+    /// `loaded`: that lock is held while a grammar loads, and the interface thread takes
+    /// this one after every highlight result.
+    unresolved: Mutex<BTreeSet<String>>,
     layering: Layering,
 }
 impl Packages {
@@ -334,6 +336,7 @@ impl Packages {
             packages: BTreeMap::new(),
             identities: BTreeMap::new(),
             loaded: Mutex::default(),
+            unresolved: Mutex::default(),
             layering: Layering::default(),
         }
     }
@@ -814,10 +817,10 @@ impl Resources for Packages {
         Self::report(&mut self.loaded.lock().unwrap(), error);
     }
     fn unresolved_language(&self, name: &str) {
-        let mut loaded = self.loaded.lock().unwrap();
+        let mut unresolved = self.unresolved.lock().unwrap();
         // Bounded: a document can name any number of languages.
-        if loaded.unresolved.len() < 64 {
-            loaded.unresolved.insert(name.to_owned());
+        if unresolved.len() < 64 {
+            unresolved.insert(name.to_owned());
         }
     }
 }
@@ -1175,8 +1178,8 @@ impl LivePackages {
     /// The embedded languages without a grammar seen since the last call.
     pub(crate) fn take_unresolved(&self) -> Vec<String> {
         let packages = self.current();
-        let mut loaded = packages.loaded.lock().unwrap();
-        std::mem::take(&mut loaded.unresolved).into_iter().collect()
+        let mut unresolved = packages.unresolved.lock().unwrap();
+        std::mem::take(&mut *unresolved).into_iter().collect()
     }
 
     pub(crate) fn query_problem_count(&self) -> usize {

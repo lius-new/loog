@@ -78,6 +78,8 @@ pub struct EditorState {
     pub pending_file: Option<crate::app::file_loading::PendingFile>,
     /// Registry extensions already offered for an open file without syntax, this session.
     pub(crate) highlight_offers: std::collections::BTreeSet<String>,
+    /// Embedded language names already looked up in the registry this session.
+    pub(crate) embedded_checked: std::collections::BTreeSet<String>,
     /// The pane divider being dragged.
     pub sash_drag: Option<crate::domain::pane_layout::Sash>,
 

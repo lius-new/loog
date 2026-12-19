@@ -56,14 +56,25 @@ pub(crate) fn check(context: &AppContext) {
 /// Offers an extension for each language an embedding asked for in the documents
 /// highlighted since the last call and that has no grammar. Runs inside an update.
 pub(crate) fn check_embedded(app: &mut AppState, context: &AppContext) {
-    let names = crate::infrastructure::language_packs::resources().take_unresolved();
+    // The syntax worker names the same languages again with every parse, so the registry
+    // is looked at once for each name: this runs after every highlight result.
+    let names = crate::infrastructure::language_packs::resources()
+        .take_unresolved()
+        .into_iter()
+        .filter(|name| !app.editor.embedded_checked.contains(name))
+        .collect::<Vec<_>>();
     if names.is_empty() {
         return;
     }
+    // No index yet: the names come again with the next parse.
     let Some(candidates) = candidates(context) else {
         return;
     };
     offer_embedded(app, &names, &candidates, installer(context));
+    // Bounded: a document can name any number of languages.
+    if app.editor.embedded_checked.len() < 256 {
+        app.editor.embedded_checked.extend(names);
+    }
 }
 
 fn offer_embedded(
