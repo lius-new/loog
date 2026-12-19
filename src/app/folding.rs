@@ -197,28 +197,73 @@ fn restore_waiting(app: &mut AppState) {
         }
     }
 }
+/// The whole lines a range covers: where the first starts and the last one ends, or `None`
+/// when it stays inside one line. Asked of the buffer, which costs a lookup in its line
+/// index for each of the four ends.
+fn lines_of(buffer: &TextBuffer, range: &Range<usize>) -> Option<(usize, usize)> {
+    let first = buffer.line_of(range.start);
+    let last = buffer.line_of(range.end - 1);
+    if last <= first {
+        return None;
+    }
+    let start = buffer.line_start(first);
+    let end = if last + 1 < buffer.line_count() {
+        buffer.line_start(last + 1)
+    } else {
+        buffer.len()
+    };
+    Some((start, end))
+}
+
+/// The same as [`lines_of`] for text in memory, read straight from the bytes around the
+/// range: a line break is an LF, so the first line starts after the last LF before the
+/// range and the last one ends after the first LF from its final byte on. `None` when
+/// the range stays in one line. A line longer than [`LINE_REACH`] is left to the line
+/// index, so that a few huge lines cannot make this slower than asking it.
+fn lines_around(buffer: &TextBuffer, range: &Range<usize>) -> Option<Option<(usize, usize)>> {
+    const LINE_REACH: usize = 4096;
+    let text = buffer.text().as_bytes();
+    // A break before the last byte puts the end on a later line than the start.
+    if !text[range.start..range.end - 1].contains(&b'\n') {
+        return Some(None);
+    }
+    let before = &text[range.start.saturating_sub(LINE_REACH)..range.start];
+    let start = match before.iter().rposition(|&byte| byte == b'\n') {
+        Some(at) => range.start - before.len() + at + 1,
+        None if range.start <= LINE_REACH => 0,
+        None => return None,
+    };
+    let after = &text[range.end - 1..(range.end - 1 + LINE_REACH).min(text.len())];
+    let end = match after.iter().position(|&byte| byte == b'\n') {
+        Some(at) => range.end - 1 + at + 1,
+        None if range.end - 1 + after.len() == text.len() => text.len(),
+        None => return None,
+    };
+    Some(Some((start, end)))
+}
+
 fn normalize(buffer: &TextBuffer, ranges: &[Range<usize>]) -> Arc<[Range<usize>]> {
-    let mut headers = BTreeMap::new();
+    let in_memory = !buffer.is_file_backed();
+    let mut headers: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
     for range in ranges {
         if range.start >= range.end || range.end > buffer.len() {
             continue;
         }
-        let first = buffer.line_of(range.start);
-        let last = buffer.line_of(range.end - 1);
-        if last <= first {
-            continue;
-        }
-        let start = buffer.line_start(first);
-        let end = if last + 1 < buffer.line_count() {
-            buffer.line_start(last + 1)
-        } else {
-            buffer.len()
+        let lines = match in_memory.then(|| lines_around(buffer, range)).flatten() {
+            Some(found) => found,
+            None => lines_of(buffer, range),
         };
-        headers
-            .entry(start)
-            .and_modify(|old: &mut usize| *old = (*old).max(end))
-            .or_insert(end);
+        headers.extend(lines);
     }
+    // One header per start, with the farthest end of those that share it.
+    headers.sort_unstable();
+    headers.dedup_by(|later, earlier| {
+        let same = later.0 == earlier.0;
+        if same {
+            earlier.1 = earlier.1.max(later.1);
+        }
+        same
+    });
     let mut accepted = Vec::new();
     let mut parents = Vec::new();
     for (start, end) in headers {
@@ -1369,6 +1414,49 @@ mod tests {
             lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0)
         ));
     }
+    /// Reading the line breaks from the text finds the same lines as the line index does,
+    /// for short lines, lines past the reach, CRLF and a text that ends with a break.
+    #[test]
+    fn lines_read_from_the_text_are_the_lines_the_index_finds() {
+        let mut texts = vec![
+            "a\nbb\r\nccc\n\ndddd\n".to_owned(),
+            "no break at all".to_owned(),
+            "\n\n\n".to_owned(),
+            "é\nü\nx".to_owned(),
+        ];
+        // A line past the reach, between short ones.
+        texts.push(format!("head\n{}\ntail\nlast", "x".repeat(10_000)));
+        let mut seed = 0x2545_f491_u64;
+        let mut next = move |limit: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % limit.max(1)
+        };
+        for text in &texts {
+            let buffer = TextBuffer::new(text);
+            // Only offsets between characters, as a syntax tree gives them.
+            let boundaries: Vec<usize> = text
+                .char_indices()
+                .map(|(at, _)| at)
+                .chain([text.len()])
+                .collect();
+            for _ in 0..2_000 {
+                let a = boundaries[next(boundaries.len())];
+                let b = boundaries[next(boundaries.len())];
+                let range = a.min(b)..a.max(b);
+                if range.is_empty() {
+                    continue;
+                }
+                assert_eq!(
+                    lines_around(&buffer, &range).unwrap_or_else(|| lines_of(&buffer, &range)),
+                    lines_of(&buffer, &range),
+                    "{range:?} in {text:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn nested_and_crossing_ranges_and_hidden_selection_are_normalized() {
         let buffer = TextBuffer::new("0\n1\n2\n3\n4\n5\n6\n7");
