@@ -80,7 +80,8 @@ const staging = path.resolve(options.to ?? path.join(root, 'target', 'dev-extens
 const env = { ...process.env, LOOG_SOURCE: process.env.LOOG_SOURCE ?? root };
 
 // `<id>-<version>-<platform>.loogext`; the newest file of each id and platform wins.
-const NAME = /^(.+)-\d+\.\d+\.\d+[^-]*-([^-]+)\.loogext$/;
+// Ids and platforms both contain hyphens (`loog.lsp.rust-analyzer`, `windows-x86_64`).
+const NAME = /^(.+?)-\d+\.\d+\.\d+[^-]*-(.+)\.loogext$/;
 function newestPackages(folder) {
   const dist = path.join(folder, 'dist');
   if (!fs.existsSync(dist)) return [];
