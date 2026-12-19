@@ -618,7 +618,10 @@ fn cmake_argument_is_registered_for_injections_without_a_separate_language() {
     let registry = Packages::discover(&temp.0, None).registry().unwrap();
     assert!(registry.grammar_by_name("cmake_argument").is_some());
     assert!(registry.language_by_name("cmake_argument").is_none());
-    assert_eq!(registry.resolve_path(Path::new("CMakeLists.txt")).name(), "cmake");
+    assert_eq!(
+        registry.resolve_path(Path::new("CMakeLists.txt")).name(),
+        "cmake"
+    );
 }
 
 #[test]

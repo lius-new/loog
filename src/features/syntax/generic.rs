@@ -355,7 +355,7 @@ mod tests {
         out
     }
 
-    fn class_of<'a>(line: &[(&'a str, Option<H>)], word: &str) -> Option<H> {
+    fn class_of(line: &[(&str, Option<H>)], word: &str) -> Option<H> {
         line.iter()
             .find(|(t, _)| t.trim() == word)
             .and_then(|(_, c)| *c)
@@ -736,9 +736,9 @@ mod tests {
             "typescript",
             "a = ref<Todo[]>(x)\nb = ref<'a' | 'b'>('a')\nc = reactive({})\nd = x < y\ne = i<n && n>(m)\n",
         );
-        for i in 0..3 {
+        for (i, line) in l.iter().enumerate().take(3) {
             assert_eq!(
-                class_of(&l[i], "ref").or(class_of(&l[i], "reactive")),
+                class_of(line, "ref").or(class_of(line, "reactive")),
                 Some(H::FUNCTION),
                 "line {i}"
             );

@@ -535,7 +535,7 @@ fn rst(src: &str, next: &str, st: &mut State, emit: &mut Emit) {
         let t = t.trim_end();
         t.len() >= 3
             && t.chars().next().is_some_and(|c| c.is_ascii_punctuation())
-            && t.chars().all(|c| Some(c) == t.chars().next())
+            && t.chars().all(|c| t.starts_with(c))
     };
     if adornment(src) {
         emit(lead..src.trim_end().len(), H::PUNCTUATION);
@@ -722,8 +722,8 @@ fn diff(src: &str, st: &mut State, emit: &mut Emit) {
     } else if src.starts_with("+++ ") || src.starts_with("--- ") {
         emit(0..4, H::PUNCTUATION);
         emit(4..all, H::FUNCTION_BUILTIN);
-    } else if src.starts_with("@@") {
-        let close = src[2..].find("@@").map(|e| e + 4);
+    } else if let Some(body) = src.strip_prefix("@@") {
+        let close = body.find("@@").map(|e| e + 4);
         match close {
             Some(close) => {
                 emit(0..2, H::PUNCTUATION);

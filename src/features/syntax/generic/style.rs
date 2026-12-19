@@ -138,8 +138,8 @@ fn scan(src: &str, rules: &Rules, st: &mut State, emit: &mut Emit) {
                 mode = Mode::Selector;
             }
         }
-        if rest.starts_with("/*") {
-            match rest[2..].find("*/") {
+        if let Some(body) = rest.strip_prefix("/*") {
+            match body.find("*/") {
                 Some(end) => {
                     emit(at..at + end + 4, H::COMMENT);
                     at += end + 4;

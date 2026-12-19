@@ -90,8 +90,7 @@ fn offer_embedded(
         if let Some(language) = registry.language_by_name(name) {
             asked.push(registry.definition(language).name.to_string());
         }
-        let Some(found) =
-            extension_for_language(&asked, candidates, &app.editor.highlight_offers)
+        let Some(found) = extension_for_language(&asked, candidates, &app.editor.highlight_offers)
         else {
             continue;
         };
@@ -109,9 +108,12 @@ fn active_file(app: &AppState) -> Option<(String, bool)> {
     let view = app.workspace.active()?;
     let id = app.workspace.view_document(view)?;
     let document = app.workspace.documents.get(&id)?;
-    document
-        .is_text()
-        .then(|| (document.meta.name.clone(), document.meta.lang.grammar().is_some()))
+    document.is_text().then(|| {
+        (
+            document.meta.name.clone(),
+            document.meta.lang.grammar().is_some(),
+        )
+    })
 }
 
 /// Raises the offer for `file` when `candidates` have an extension for it.

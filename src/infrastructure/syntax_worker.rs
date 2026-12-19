@@ -196,7 +196,7 @@ fn keep_for_drawing(state: &mut State) {
 enum Next {
     Stop,
     Again,
-    Index(generic::CheckpointBuild),
+    Index(Box<generic::CheckpointBuild>),
     Run(Request, Vec<Window>, Arc<AtomicBool>),
 }
 
@@ -297,7 +297,7 @@ impl Worker {
                             Next::Stop => break,
                             Next::Again => continue,
                             Next::Index(build) => {
-                                Self::index_slice(&background, build);
+                                Self::index_slice(&background, *build);
                                 continue;
                             }
                             Next::Run(request, windows, cancel) => (request, windows, cancel),
@@ -381,7 +381,7 @@ impl Worker {
             return state
                 .fallback_pending
                 .take()
-                .map_or(Next::Again, Next::Index);
+                .map_or(Next::Again, |build| Next::Index(Box::new(build)));
         };
         let Some(epoch) = state.epochs.get(&document) else {
             return Next::Again;

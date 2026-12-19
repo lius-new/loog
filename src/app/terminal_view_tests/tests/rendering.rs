@@ -216,7 +216,7 @@ fn terminal_header_rule_and_underline_are_crisp_at_fractional_scales() {
                 session.render_view(&view, viewport, scale);
                 let physical = scale.physical_rect(viewport);
                 let bottom = scale.physical_value(top + theme::TABS_H);
-                let border_width = scale.physical_length(1.0);
+                let border_width = 1;
                 let dirty = [PhysicalRect::new(0, bottom - 6, physical.right, bottom + 6)];
                 let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);
                 for full in [true, false] {

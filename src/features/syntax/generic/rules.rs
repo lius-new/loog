@@ -276,7 +276,7 @@ pub(super) fn builtin(name: &str) -> Option<Arc<Rules>> {
     let name = name.to_ascii_lowercase();
     BUILTIN
         .iter()
-        .find(|(names, _)| names.iter().any(|n| *n == name))
+        .find(|(names, _)| names.contains(&name))
         .map(|(_, rules)| rules.clone())
 }
 
@@ -285,7 +285,7 @@ pub(super) fn builtin_index(name: &str) -> Option<u16> {
     let name = name.to_ascii_lowercase();
     BUILTIN
         .iter()
-        .position(|(names, _)| names.iter().any(|n| *n == name))
+        .position(|(names, _)| names.contains(&name))
         .map(|i| i as u16)
 }
 

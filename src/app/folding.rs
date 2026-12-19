@@ -423,7 +423,9 @@ fn remember_closed(app: &mut AppState) {
             Some(path) => {
                 state.last.remove(&view);
                 // A view that opened with no folds of its own gets the file's, once.
-                if fresh && !state.views.contains_key(&view) && !state.restoring.contains_key(&view)
+                if fresh
+                    && !state.views.contains_key(&view)
+                    && !state.restoring.contains_key(&view)
                     && let Some(at) = state.closed.iter().position(|(kept, _)| *kept == path)
                 {
                     let (_, folds) = state.closed.remove(at);
@@ -1245,6 +1247,7 @@ pub fn tick(app: &mut AppState) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)] // the tests expect one range, not a list of indices
 mod tests {
     use super::*;
     use crate::domain::pane_layout::Direction;
@@ -1305,7 +1308,10 @@ mod tests {
                 .map(|a| (a.source, a.ranges.to_vec()))
         };
         read_indent_now(&mut app, id, stamp);
-        assert_eq!(source(&app), Some((Source::Indent, vec![0..text.len() - 5])));
+        assert_eq!(
+            source(&app),
+            Some((Source::Indent, vec![0..text.len() - 5]))
+        );
         assert_eq!(markers(&app, view, &(0..100)).len(), 1);
         // A tree's answer replaces it, and the indentation never replaces a tree's.
         let tree = 9..text.len() - 5;
@@ -1324,13 +1330,21 @@ mod tests {
         app.preferences.values_mut().editor.fold_by_indent = false;
         assert!(indent_input(&app, id).is_none(), "the setting turns it off");
         app.preferences.values_mut().editor.fold_by_indent = true;
-        let notes = app.workspace.test_open_view("notes.txt".into(), code.into());
+        let notes = app
+            .workspace
+            .test_open_view("notes.txt".into(), code.into());
         let notes = app.workspace.view_document(notes).unwrap();
-        assert!(indent_input(&app, notes).is_none(), "plain text has no code");
+        assert!(
+            indent_input(&app, notes).is_none(),
+            "plain text has no code"
+        );
         let big = format!("a:\n  b\n{}", "x\n".repeat(indent::MAX_LINES));
         let large = app.workspace.test_open_view("big.rs".into(), big);
         let large = app.workspace.view_document(large).unwrap();
-        assert!(indent_input(&app, large).is_none(), "a text of too many lines");
+        assert!(
+            indent_input(&app, large).is_none(),
+            "a text of too many lines"
+        );
     }
     #[test]
     fn the_fold_command_uses_the_indentation_when_nothing_else_answers() {
@@ -1349,7 +1363,12 @@ mod tests {
         let view = app.workspace.test_open_view(path.into(), text.into());
         let id = app.workspace.view_document(view).unwrap();
         let stamp = app.workspace.documents[&id].stamp(id);
-        apply(app, view, stamp, FoldAction::FoldLines { first: 1, last: 3 });
+        apply(
+            app,
+            view,
+            stamp,
+            FoldAction::FoldLines { first: 1, last: 3 },
+        );
         sync(app);
         assert_eq!(collapsed(app, view).len(), 1);
         let pane = app.workspace.pane_of(view).unwrap();

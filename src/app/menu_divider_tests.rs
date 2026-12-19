@@ -216,6 +216,8 @@ fn the_four_shadowed_menus_draw_one_physical_pixel_per_divider() {
 
     for factor in [0.8, 1.0, 1.25, 1.5, 1.75, 2.0] {
         let mut phases = [[0.0; 5]; 4];
+        // `position` indexes the second axis of several rows, not one slice.
+        #[allow(clippy::needless_range_loop)]
         for position in 0..5 {
             let n = position as f32;
             let viewport = UiRect::new(0.0, 0.0, 640.0, 700.0 + n * 8.0);

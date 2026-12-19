@@ -304,7 +304,7 @@ fn check_history_header_bottom(expanded: bool) {
             }
             let physical = scale.physical_rect(viewport);
             let edge = scale.physical_value(header_bottom);
-            let rule_width = scale.physical_length(1.0);
+            let rule_width = 1;
             let underline_width = scale.physical_length(2.0);
             let dirty = [PhysicalRect::new(0, edge - 5, physical.right, edge + 5)];
             let mut surface = crate::ui::test_support::TestSurface::new(4 * 1024 * 1024);

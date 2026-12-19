@@ -677,6 +677,7 @@ pub(crate) fn tile(window: Range<usize>, mut captures: Vec<Capture>) -> Vec<Toke
 /// document: it names the grammar directly, so it also checks a language pack
 /// before any file is associated with it.
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)] // one range covering the whole text
 pub(crate) fn highlight_with(
     resources: &dyn super::Resources,
     grammar: &str,

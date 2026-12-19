@@ -229,7 +229,8 @@ fn syntax_palette_sheets() {
                     eprintln!("{grammar}: {error}");
                     if let Some(roles) = &roles {
                         let record = serde_json::json!({ "language": language, "grammar": grammar, "error": error.to_string() });
-                        std::fs::write(roles.join(format!("{language}.json")), record.to_string()).unwrap();
+                        std::fs::write(roles.join(format!("{language}.json")), record.to_string())
+                            .unwrap();
                     }
                     continue;
                 }
@@ -238,7 +239,13 @@ fn syntax_palette_sheets() {
                 let list = |spans: &[TokenSpan]| -> Vec<serde_json::Value> {
                     spans
                         .iter()
-                        .map(|s| serde_json::json!([s.range.start, s.range.end, s.class.map(|c| c.name())]))
+                        .map(|s| {
+                            serde_json::json!([
+                                s.range.start,
+                                s.range.end,
+                                s.class.map(|c| c.name())
+                            ])
+                        })
                         .collect()
                 };
                 let record = serde_json::json!({

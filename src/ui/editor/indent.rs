@@ -222,9 +222,10 @@ const ENCLOSING_END_LINES: usize = 64;
 pub(super) fn enclosing(buffer: &TextBuffer, document: ViewId, line: usize) -> Vec<(usize, usize)> {
     type Key = (ViewId, u64, usize, Spacing);
     type Blocks = Vec<(usize, usize)>;
+    type WidthsKey = (ViewId, u64, Spacing);
     thread_local! {
         static RECENT: RefCell<Vec<(Key, Blocks)>> = const { RefCell::new(Vec::new()) };
-        static WIDTHS: RefCell<Option<((ViewId, u64, Spacing), Widths)>> = const { RefCell::new(None) };
+        static WIDTHS: RefCell<Option<(WidthsKey, Widths)>> = const { RefCell::new(None) };
     }
     let key = (
         document,

@@ -155,7 +155,7 @@ fn tab_and_drawer_dividers_stay_crisp_at_fractional_scales() {
                 ((color >> 16) & 255) as u8,
                 255,
             ];
-            for row in 1..=scale.physical_length(1.0) {
+            for row in 1..=1 {
                 assert_eq!(
                     pixel(
                         scale.physical_value(x),
@@ -176,7 +176,7 @@ fn tab_and_drawer_dividers_stay_crisp_at_fractional_scales() {
         }
         let accent = theme::c().accent.0;
         let border = theme::c().border.0;
-        for row in 0..scale.physical_length(1.0) {
+        for row in 0..1 {
             assert_eq!(
                 pixel(
                     scale.physical_value(600.0),

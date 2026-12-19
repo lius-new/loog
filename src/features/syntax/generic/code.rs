@@ -1129,7 +1129,7 @@ fn step(
             .any(|d| d.starts_with(open.as_str()) && rest.starts_with(d.as_str()))
             && !rest.starts_with(&format!(
                 "{open}{}",
-                &rules.block_comment.as_ref().map_or("", |(_, c)| c)
+                rules.block_comment.as_ref().map_or("", |(_, c)| c)
             ));
         st.inner = Inner::Comment { depth: 1, doc };
         cx.stmt = was_stmt;

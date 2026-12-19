@@ -113,6 +113,7 @@ fn closes_only(rest: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)] // the tests expect one range, not a list of indices
 mod tests {
     use super::*;
 

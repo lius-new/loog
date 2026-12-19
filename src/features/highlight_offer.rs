@@ -111,7 +111,10 @@ mod tests {
 
     #[test]
     fn an_embedded_language_skips_what_was_offered_or_installed() {
-        let mut candidates = [candidate("x.a", "A", &["css"]), candidate("x.b", "B", &["css"])];
+        let mut candidates = [
+            candidate("x.a", "A", &["css"]),
+            candidate("x.b", "B", &["css"]),
+        ];
         candidates[0].installed = true;
         let names = ["css".to_owned()];
         let found = extension_for_language(&names, &candidates, &BTreeSet::new()).unwrap();

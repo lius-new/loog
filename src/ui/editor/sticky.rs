@@ -179,7 +179,7 @@ mod tests {
     }
 
     fn lay(scroll_y: f32) -> Vec<(usize, f32)> {
-        let buffer = TextBuffer::new(&text());
+        let buffer = TextBuffer::new(text());
         let projection = DisplayMap::new(&buffer, None, &[]);
         layout(scroll_y, H, 5, &buffer, &projection, &scopes)
             .into_iter()

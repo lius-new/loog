@@ -76,9 +76,9 @@ fn text(src: &str, at: usize, rules: &Rules, st: &mut State, emit: &mut Emit) ->
     if next > 0 {
         return at + next;
     }
-    if rest.starts_with("<!--") {
+    if let Some(body) = rest.strip_prefix("<!--") {
         st.outer = Outer::Comment;
-        let end = rest[4..].find("-->");
+        let end = body.find("-->");
         return match end {
             Some(e) => {
                 st.outer = Outer::Plain;
