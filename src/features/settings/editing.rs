@@ -23,6 +23,8 @@ pub struct EditorSettings {
     pub indent_guides: bool,
     pub sticky_scroll: bool,
     pub sticky_scroll_max_lines: usize,
+    /// Offer folds from the indentation of a text no syntax tree or server folds.
+    pub fold_by_indent: bool,
     pub show_whitespace: bool,
     pub indent_size: usize,
     pub tab_width: usize,
@@ -38,6 +40,7 @@ impl Default for EditorSettings {
             indent_guides: true,
             sticky_scroll: true,
             sticky_scroll_max_lines: 7,
+            fold_by_indent: true,
             show_whitespace: false,
             indent_size: 2,
             tab_width: 4,
@@ -87,6 +90,8 @@ pub struct EditorOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticky_scroll_max_lines: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub fold_by_indent: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub show_whitespace: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_size: Option<usize>,
@@ -115,6 +120,9 @@ impl EditorOverrides {
         }
         if let Some(v) = self.sticky_scroll_max_lines {
             s.sticky_scroll_max_lines = v;
+        }
+        if let Some(v) = self.fold_by_indent {
+            s.fold_by_indent = v;
         }
         if let Some(v) = self.show_whitespace {
             s.show_whitespace = v;

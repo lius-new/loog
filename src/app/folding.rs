@@ -15,11 +15,31 @@ use std::{
     time::Duration,
 };
 
+mod indent;
+
+/// Where the ranges of an answer came from; a later answer of a lower one never replaces it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    /// An answer with nothing in it.
+    Nothing,
+    /// The indentation of the text, which needs no tree or server.
+    Indent,
+    Server,
+    /// The current syntax tree.
+    Syntax,
+}
 #[derive(Clone)]
 struct Available {
     stamp: DocumentStamp,
     ranges: Arc<[Range<usize>]>,
-    syntax: bool,
+    source: Source,
+}
+/// The indentation scan of one version of a document's text.
+#[derive(Clone)]
+struct IndentJob {
+    stamp: DocumentStamp,
+    /// Dropped once the scan is no longer wanted; `None` when it has run.
+    timer: Option<Arc<super::ui_timer::Timer>>,
 }
 #[derive(Clone)]
 struct Collapsed {
@@ -65,6 +85,8 @@ pub struct State {
     views: HashMap<ViewId, Collapsed>,
     pending: HashMap<FileId, Pending>,
     seen: HashMap<FileId, (DocumentStamp, Providers)>,
+    /// The documents whose indentation is being, or has been, read for their current text.
+    indent: HashMap<FileId, IndentJob>,
     /// Folds of a restored session, waiting for their file's text to be read.
     restoring: HashMap<ViewId, Vec<SavedFold>>,
     /// What `saved` last answered for a view, so the session is not fingerprinted again
@@ -318,6 +340,11 @@ pub fn sync(app: &mut AppState) {
             .get(id)
             .is_some_and(|d| d.is_text() && d.stamp(*id) == p.stamp)
     });
+    state.indent.retain(|id, job| {
+        documents
+            .get(id)
+            .is_some_and(|d| d.is_text() && d.stamp(*id) == job.stamp)
+    });
     state.seen.retain(|id, (stamp, _)| {
         documents
             .get(id)
@@ -515,7 +542,7 @@ pub fn publish_syntax(
         && state
             .available
             .get(&stamp.document)
-            .is_some_and(|a| a.stamp == stamp && a.syntax)
+            .is_some_and(|a| a.stamp == stamp && a.source == Source::Syntax)
     {
         return;
     }
@@ -524,7 +551,7 @@ pub fn publish_syntax(
         && state
             .available
             .get(&stamp.document)
-            .is_some_and(|a| a.stamp == stamp && !a.syntax && !a.ranges.is_empty())
+            .is_some_and(|a| a.stamp == stamp && !a.ranges.is_empty())
     {
         return;
     }
@@ -534,10 +561,18 @@ pub fn publish_syntax(
         Available {
             stamp,
             ranges,
-            syntax,
+            source: if syntax {
+                Source::Syntax
+            } else {
+                Source::Nothing
+            },
         },
     );
     if syntax {
+        // The tree answers better than the indentation would.
+        if let Some(job) = state.indent.get_mut(&stamp.document) {
+            job.timer = None;
+        }
         let intent = state.pending.remove(&stamp.document).and_then(|p| p.intent);
         if let Some(intent) = intent {
             fulfill(app, stamp, intent);
@@ -833,7 +868,7 @@ fn request(ctx: &AppContext, app: &mut AppState, id: FileId) {
         .folding
         .available
         .get(&id)
-        .is_some_and(|a| a.stamp == pending.stamp && a.syntax)
+        .is_some_and(|a| a.stamp == pending.stamp && a.source == Source::Syntax)
     {
         return;
     }
@@ -855,6 +890,93 @@ fn request(ctx: &AppContext, app: &mut AppState, id: FileId) {
         p.handle = Some(handle);
     }
 }
+/// The text of a document and its tab width, when its folds are to be read from the
+/// indentation: a text in memory of a size that is scanned in a moment, in a language, with
+/// the setting on. A plain text is not code, and its indentation is not structure.
+fn indent_input(app: &AppState, id: FileId) -> Option<(Arc<String>, usize)> {
+    let doc = app.workspace.documents.get(&id).filter(|d| d.is_text())?;
+    let buffer = &doc.buffer;
+    if buffer.is_file_backed()
+        || buffer.len() > indent::MAX_BYTES
+        || buffer.line_count() > indent::MAX_LINES
+        || doc.meta.lang.name() == crate::domain::language::PLAIN_TEXT
+        || !super::editing::effective(app, id).fold_by_indent
+    {
+        return None;
+    }
+    Some((buffer.text_snapshot(), buffer.options().tab_width))
+}
+/// Reads the indentation of the document's current text in the background, once its text
+/// has stood still for a moment and nothing better has answered by then.
+fn schedule_indent(ctx: &AppContext, app: &mut AppState, id: FileId) {
+    let Some(doc) = app.workspace.documents.get(&id) else {
+        return;
+    };
+    let stamp = doc.stamp(id);
+    let state = &app.editor.editing.folding;
+    if state.indent.get(&id).is_some_and(|job| job.stamp == stamp)
+        || state
+            .available
+            .get(&id)
+            .is_some_and(|a| a.stamp == stamp && a.source >= Source::Indent)
+    {
+        return;
+    }
+    // Whether or not it is wanted, it is decided once for each text.
+    let input = indent_input(app, id);
+    let mut job = IndentJob { stamp, timer: None };
+    if let (Some((text, tab_width)), Some(application)) =
+        (input, ctx.services().and_then(|r| r.application()))
+    {
+        let timed = ctx.clone();
+        job.timer = Some(Arc::new(super::ui_timer::background_after(
+            application,
+            Duration::from_millis(250),
+            move |cancelled| indent::ranges(&text, tab_width, cancelled),
+            move |ranges| timed.update(|app| publish_indent(app, stamp, ranges)),
+        )));
+    }
+    app.editor.editing.folding.indent.insert(id, job);
+}
+/// Reads the indentation now, for a command that cannot wait for the background scan.
+fn read_indent_now(app: &mut AppState, id: FileId, stamp: DocumentStamp) {
+    if let Some((text, tab_width)) = indent_input(app, id)
+        && let Some(ranges) = indent::ranges(&text, tab_width, &|| false)
+    {
+        publish_indent(app, stamp, ranges);
+    }
+}
+/// Offers the folds the indentation of a text makes, unless something better is there.
+fn publish_indent(app: &mut AppState, stamp: DocumentStamp, ranges: Vec<Range<usize>>) {
+    let current = app
+        .workspace
+        .documents
+        .get(&stamp.document)
+        .is_some_and(|d| d.is_text() && d.stamp(stamp.document) == stamp);
+    let state = &mut app.editor.editing.folding;
+    if let Some(job) = state.indent.get_mut(&stamp.document)
+        && job.stamp == stamp
+    {
+        job.timer = None;
+    }
+    if !current
+        || ranges.is_empty()
+        || state
+            .available
+            .get(&stamp.document)
+            .is_some_and(|a| a.stamp == stamp && a.source >= Source::Indent)
+    {
+        return;
+    }
+    state.available.insert(
+        stamp.document,
+        Available {
+            stamp,
+            ranges: ranges.into(),
+            source: Source::Indent,
+        },
+    );
+}
 pub fn observe(ctx: &AppContext, app: &mut AppState) {
     reveal(app);
     let Some(t) = super::language_ui::target(app, app.workspace.active_pane()) else {
@@ -866,12 +988,14 @@ pub fn observe(ctx: &AppContext, app: &mut AppState) {
         .folding
         .available
         .get(&t.document)
-        .is_some_and(|a| a.stamp == t.stamp && a.syntax)
+        .is_some_and(|a| a.stamp == t.stamp && a.source == Source::Syntax)
     {
         return;
     }
     let keys = providers(ctx, &t.resource);
     if keys.is_empty() {
+        // Nothing will answer, so the indentation is all there is to fold by.
+        schedule_indent(ctx, app, t.document);
         return;
     }
     let state = &mut app.editor.editing.folding;
@@ -909,6 +1033,20 @@ pub fn command(ctx: &AppContext, action: FoldAction, rect: lgui::prelude::UiRect
         let Some(t) = super::language_ui::target(app, app.workspace.active_pane()) else {
             return;
         };
+        // Folding what the cursor is in needs ranges. With no server to ask, the
+        // indentation gives them at once; with one, its answer is waited for.
+        if matches!(action, FoldAction::Fold | FoldAction::FoldAll)
+            && providers(ctx, &t.resource).is_empty()
+            && !app
+                .editor
+                .editing
+                .folding
+                .available
+                .get(&t.document)
+                .is_some_and(|a| a.stamp == t.stamp && !a.ranges.is_empty())
+        {
+            read_indent_now(app, t.document, t.stamp);
+        }
         // These never wait for a syntax tree or a server.
         if matches!(
             action,
@@ -980,7 +1118,7 @@ pub fn tick(app: &mut AppState) -> bool {
             .folding
             .available
             .get(&id)
-            .is_some_and(|a| a.stamp == pending.stamp && a.syntax)
+            .is_some_and(|a| a.stamp == pending.stamp && a.source == Source::Syntax)
         {
             continue;
         }
@@ -1001,14 +1139,27 @@ pub fn tick(app: &mut AppState) -> bool {
             })
             .collect::<Vec<_>>();
         let ranges = normalize(&doc.buffer, &ranges);
-        app.editor.editing.folding.available.insert(
-            id,
-            Available {
-                stamp: pending.stamp,
-                ranges,
-                syntax: false,
-            },
-        );
+        let available = &mut app.editor.editing.folding.available;
+        // A server with nothing to fold never takes away what the indentation found.
+        if !ranges.is_empty()
+            || !available
+                .get(&id)
+                .is_some_and(|a| a.stamp == pending.stamp && !a.ranges.is_empty())
+        {
+            let source = if ranges.is_empty() {
+                Source::Nothing
+            } else {
+                Source::Server
+            };
+            available.insert(
+                id,
+                Available {
+                    stamp: pending.stamp,
+                    ranges,
+                    source,
+                },
+            );
+        }
         changed = true;
         if let Some(intent) = pending.intent {
             fulfill(app, pending.stamp, intent);
@@ -1061,6 +1212,61 @@ mod tests {
         publish_syntax(&mut app, stamp, Some(Arc::from([retained])));
         sync(&mut app);
         assert!(app.editor.editing.folding.retained.is_empty());
+    }
+    #[test]
+    fn indentation_folds_a_text_without_a_tree_and_gives_way_to_one() {
+        let mut app = AppState::new();
+        let text = "fn f() {\n    a();\n    b();\n}\ntail\n";
+        let view = app.workspace.test_open_view("fold.rs".into(), text.into());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let source = |app: &AppState| {
+            app.editor
+                .editing
+                .folding
+                .available
+                .get(&id)
+                .map(|a| (a.source, a.ranges.to_vec()))
+        };
+        read_indent_now(&mut app, id, stamp);
+        assert_eq!(source(&app), Some((Source::Indent, vec![0..text.len() - 5])));
+        assert_eq!(markers(&app, view, &(0..100)).len(), 1);
+        // A tree's answer replaces it, and the indentation never replaces a tree's.
+        let tree = 9..text.len() - 5;
+        publish_syntax(&mut app, stamp, Some(Arc::from([tree.clone()])));
+        assert_eq!(source(&app), Some((Source::Syntax, vec![tree.clone()])));
+        publish_indent(&mut app, stamp, vec![0..text.len() - 5]);
+        assert_eq!(source(&app), Some((Source::Syntax, vec![tree])));
+    }
+    #[test]
+    fn indentation_is_not_read_for_plain_text_large_texts_or_when_it_is_off() {
+        let mut app = AppState::new();
+        let code = "a:\n  b\n";
+        let view = app.workspace.test_open_view("a.rs".into(), code.into());
+        let id = app.workspace.view_document(view).unwrap();
+        assert!(indent_input(&app, id).is_some());
+        app.preferences.values_mut().editor.fold_by_indent = false;
+        assert!(indent_input(&app, id).is_none(), "the setting turns it off");
+        app.preferences.values_mut().editor.fold_by_indent = true;
+        let notes = app.workspace.test_open_view("notes.txt".into(), code.into());
+        let notes = app.workspace.view_document(notes).unwrap();
+        assert!(indent_input(&app, notes).is_none(), "plain text has no code");
+        let big = format!("a:\n  b\n{}", "x\n".repeat(indent::MAX_LINES));
+        let large = app.workspace.test_open_view("big.rs".into(), big);
+        let large = app.workspace.view_document(large).unwrap();
+        assert!(indent_input(&app, large).is_none(), "a text of too many lines");
+    }
+    #[test]
+    fn the_fold_command_uses_the_indentation_when_nothing_else_answers() {
+        let mut app = AppState::new();
+        let text = "fn f() {\n    a();\n}\ntail\n";
+        let view = app.workspace.test_open_view("fold.rs".into(), text.into());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        assert!(!app.editor.editing.folding.available.contains_key(&id));
+        read_indent_now(&mut app, id, stamp);
+        apply(&mut app, view, stamp, FoldAction::FoldAll);
+        assert_eq!(collapsed(&app, view), [0..text.len() - 5]);
     }
     /// A (line, byte in the line) position, and the two of a selection.
     type Position = (usize, usize);

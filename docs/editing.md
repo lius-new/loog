@@ -243,7 +243,16 @@ Selection item, enabled while a selection spans two lines. In Vim, `zf{motion}`
 folds the lines the motion covers (`zfj`, `zf2j`, `zfip`) and `zf` on a visual
 selection folds the lines it covers.
 
-Ranges come from the current Tree-sitter tree, with a debounced LSP fallback.
+Ranges come from the current Tree-sitter tree, with a debounced LSP fallback. A
+document of a language that neither has answered for is folded by its indentation:
+a line followed by deeper lines opens a block that lasts while the lines stay deeper,
+blank lines never end it, and a line that only closes brackets at the header's own
+indentation ends it, so a folded `{ … }` hides its closing brace as a syntax fold does.
+Tabs count to the next tab stop. The indentation is read in the background once the
+text has stood still for a moment, and a tree's or server's answer replaces it. It is
+not read for plain text, for a text in memory over 8 MiB or 200,000 lines, or for a
+file that stays in its file; `editor.fold_by_indent` (default on, also per language)
+turns it off. Fold and Fold All read it at once if nothing else has answered.
 Every result is checked against document identity, incarnation, text version
 and language generation. Folding is independent in split views. Edits outside
 a folded region map its boundaries; edits inside it or missing revision history
@@ -256,7 +265,8 @@ the collapsed folds, so its cost does not grow with the document; only the
 fold arrows on screen are looked up. Wrapping needs one entry per row, so a
 document over the wrap limits above is folded without wrapping. Ranges come
 from the syntax tree, which the highlighter builds for documents up to its own
-size limit, or from the language server; crossing server ranges are rejected.
+size limit, from the language server, or from the indentation as above; crossing
+server ranges are rejected.
 Folding does not change the file or create text undo entries. The folds that are
 collapsed when Loog closes are saved with the tab in `workspace.json` and
 restored with the session. Each saved fold remembers its offsets and a short

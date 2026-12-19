@@ -474,7 +474,9 @@ fn lsp_folding_fallback_is_versioned_and_late_results_do_not_fold_a_switched_tab
             &path,
         ],
         |app| {
-            let _ = app;
+            // The server is asked here without being listed as a provider, so the
+            // indentation would fold at once; this test is about the server's answer.
+            app.preferences.values_mut().editor.fold_by_indent = false;
         },
     );
     h.until_ready();
