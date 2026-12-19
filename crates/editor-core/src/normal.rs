@@ -5,6 +5,7 @@ mod lines;
 pub use self::lines::{LineOperation, comment, lines};
 
 use crate::text::{Assoc, Edit, EditKind, EditorMut, Selection};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Movement {
@@ -215,6 +216,23 @@ pub fn delete_forward(editor: &mut EditorMut<'_>) {
     erase(editor, true, false);
 }
 
+/// When the caret sits in a line's leading spaces, the range back to the
+/// previous indent stop, so Backspace undoes one Tab instead of one space.
+pub(crate) fn indent_stop_range(editor: &EditorMut<'_>, cursor: usize) -> Option<Range<usize>> {
+    let options = editor.options();
+    if options.use_tabs {
+        return None;
+    }
+    let line_start = editor.line_start(editor.line_of(cursor));
+    let before = editor.slice(line_start..cursor);
+    if before.is_empty() || !before.chars().all(|c| c == ' ') {
+        return None;
+    }
+    let size = options.indent_size.clamp(1, 16);
+    let stop = (before.len() - 1) / size * size;
+    Some(line_start + stop..cursor)
+}
+
 /// Delete the selection, or one character or word before or after the caret.
 pub fn erase(editor: &mut EditorMut<'_>, forward: bool, word: bool) {
     if editor.has_secondary() {
@@ -227,13 +245,21 @@ pub fn erase(editor: &mut EditorMut<'_>, forward: bool, word: bool) {
         editor.break_undo_group();
         return;
     }
+    let stop = if !forward && !word && editor.selection().is_none() {
+        indent_stop_range(editor, cursor)
+    } else {
+        None
+    };
+    let smart = stop.is_some();
     let range = editor.selection().unwrap_or_else(|| match (forward, word) {
+        _ if smart => stop.clone().unwrap_or(cursor..cursor),
         (true, true) => cursor..editor.word_right(cursor),
         (true, false) => cursor..editor.next_grapheme(cursor),
         (false, true) => editor.word_left(cursor)..cursor,
         (false, false) => editor.prev_grapheme(cursor)..cursor,
     });
     let kind = match (forward, word) {
+        _ if smart => EditKind::Other,
         (_, true) => EditKind::Other,
         (true, false) => EditKind::Delete,
         (false, false) => EditKind::Backspace,
@@ -503,6 +529,25 @@ mod tests {
         b.select_all();
         paste(&mut b, "a\nb\r\nc");
         assert_eq!(b.text(), "a\r\nb\r\nc");
+    }
+
+    #[test]
+    fn backspace_in_leading_spaces_removes_one_indent_stop() {
+        let mut s = Single::new("a\n     b");
+        let mut b = s.ed();
+        b.set_cursor(7);
+        backspace(&mut b);
+        assert_eq!(b.text(), "a\n    b");
+        backspace(&mut b);
+        assert_eq!(b.text(), "a\n  b");
+        backspace(&mut b);
+        assert_eq!(b.text(), "a\nb");
+        // After text, spaces still go one at a time.
+        let mut s = Single::new("a   b");
+        let mut b = s.ed();
+        b.set_cursor(4);
+        backspace(&mut b);
+        assert_eq!(b.text(), "a  b");
     }
 
     #[test]

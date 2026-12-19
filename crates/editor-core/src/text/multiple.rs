@@ -212,6 +212,11 @@ pub fn erase(editor: &mut EditorMut<'_>, forward: bool, word: bool) {
             let r = s.range().unwrap_or_else(|| {
                 if !forward && !word && editor.is_empty_auto_pair(c) {
                     c - 1..c + 1
+                } else if let Some(stop) = (!forward && !word)
+                    .then(|| crate::normal::indent_stop_range(editor, c))
+                    .flatten()
+                {
+                    stop
                 } else {
                     match (forward, word) {
                         (true, true) => c..editor.word_right(c),
