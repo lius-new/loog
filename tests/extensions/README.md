@@ -46,6 +46,38 @@ The Rust guest needs `rustup target add wasm32-unknown-unknown`. The JavaScript
 guest installs its pinned toolchain (`tests/extensions/js-guest/package.json`)
 on first use and writes `target/extension-guest/js_guest.wasm`.
 
+## Run Loog from source with extensions from their own repositories
+
+Extensions such as `loog-languages/loog.lang.bash` or `loog-lsp-rust-analyzer`
+live in other checkouts. `scripts/extensions/dev.mjs` builds them, stages the
+packages and starts `cargo run` with them loaded:
+
+```sh
+node scripts/extensions/dev.mjs ../loog-languages/loog.lang.bash ../loog-lsp-rust-analyzer
+node scripts/extensions/dev.mjs ../loog-languages/loog.lang.bash --no-build -- --release
+```
+
+For each folder it runs `npm ci --ignore-scripts` when `node_modules` is missing,
+then `scripts/build.mjs <this platform>` if the folder has it, otherwise
+`build.mjs`. It takes the newest `.loogext` of each extension and platform from
+`dist/`, stages them with `loog-ext dev` (from the `loog-extensions` checkout) into
+`target/dev-extensions`, and runs `cargo run` with `LOOG_EXTENSIONS_DIR` set to it.
+Your own extensions directory is not touched.
+
+| Option | Effect |
+| --- | --- |
+| `--no-build` | use the `.loogext` files already in each `dist/` |
+| `--no-run` | stage only and print the command that starts the app |
+| `--release` | `cargo run --release` |
+| `--to <dir>` | staging folder instead of `target/dev-extensions` |
+| `--loog-ext <path>` | `loog-ext.mjs`; default `$LOOG_EXT`, then `../loog-extensions/scripts/loog-ext.mjs` |
+| `-- <args>` | passed to `cargo run` unchanged |
+
+`LOOG_SOURCE` defaults to this checkout for builds that compile against Loog. To
+pick up a rebuilt extension, run the command again, or build it yourself, run
+`loog-ext dev ... --to <dir>` and use `workspace::ReloadExtensions` in the running
+app. Highlight resources (`contributes.highlight`) still need a restart.
+
 ## Try a package in the app
 
 A package is a folder with `manifest.json` and (for behaviour) the component it
