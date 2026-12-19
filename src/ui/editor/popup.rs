@@ -32,6 +32,33 @@ pub(crate) struct Row {
     pub tag: &'static str,
 }
 
+/// The words of the bar under a list. `noun` is singular; the bar adds the plural.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hint {
+    pub key: &'static str,
+    pub verb: &'static str,
+    pub noun: &'static str,
+    /// The least width of the card; action titles are long, so they get more room.
+    pub min_width: f32,
+}
+
+impl Hint {
+    /// Completion: Tab takes the item.
+    pub const ACCEPT: Hint = Hint {
+        key: "Tab",
+        verb: "accept",
+        noun: "item",
+        min_width: MIN_W,
+    };
+    /// Code actions: Enter runs the action.
+    pub const APPLY: Hint = Hint {
+        key: "Enter",
+        verb: "apply",
+        noun: "action",
+        min_width: 340.0,
+    };
+}
+
 #[derive(Clone)]
 pub(crate) struct View {
     pub panel: bool,
@@ -63,6 +90,8 @@ pub(crate) struct View {
     pub anchor: Option<usize>,
     /// A bar under the list with the keys that work on it and the item count.
     pub footer: bool,
+    /// What the bar under the list names: the key that confirms, what it does, and what is counted.
+    pub hint: Hint,
     /// Draws the list as the references panel, with these details.
     pub references: Option<super::references::Info>,
     /// The caret and selection of the field, when the list has one.
@@ -131,7 +160,7 @@ fn size(view: &View, area: UiRect) -> (f32, f32) {
         })
         .fold(0.0f32, f32::max);
     let width = (widest + 2.0 * PAD + 16.0)
-        .clamp(MIN_W, MAX_W)
+        .clamp(view.hint.min_width.max(MIN_W), MAX_W)
         .min((area.width() - 8.0).max(120.0));
     let header = if view.query.is_some() { INPUT_H } else { 0.0 }
         + if view.title.is_some() { ROW_H } else { 0.0 };
@@ -266,17 +295,18 @@ fn with_footer(mut body: Element, view: &View, card: UiRect) -> Element {
     } else {
         view.total
     };
+    let noun = view.hint.noun;
     let count = if total == 1 {
-        "1 item".to_owned()
+        format!("1 {noun}")
     } else {
-        format!("{total} items")
+        format!("{total} {noun}s")
     };
     body = chrome::Footer::new(card)
         .icon_cap("arrow-up")
         .icon_cap("arrow-down")
         .word("select")
-        .cap("Tab")
-        .word("accept")
+        .cap(view.hint.key)
+        .word(view.hint.verb)
         .note(&count)
         .attach(body);
     body
@@ -546,6 +576,7 @@ mod tests {
             empty: "none".into(),
             anchor: None,
             footer: false,
+            hint: Hint::ACCEPT,
             references: None,
             field: Default::default(),
         }

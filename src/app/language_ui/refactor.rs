@@ -587,32 +587,29 @@ pub(super) fn action_popup(target: &Target, mut items: Vec<(u64, CodeAction)>) -
         .into_iter()
         .map(|(instance, action)| action_item(instance, action))
         .collect();
-    Some(
-        Popup::new(
-            Kind::CodeActions,
-            target.pane,
-            target.stamp,
-            Some(target.cursor),
-            rows,
-        )
-        .titled("Code actions"),
-    )
+    // No title: the chips, the bulb and the footer already say what the list is.
+    Some(Popup::new(
+        Kind::CodeActions,
+        target.pane,
+        target.stamp,
+        Some(target.cursor),
+        rows,
+    ))
 }
 
 fn action_item(instance: u64, action: CodeAction) -> Item {
     let badge = match action.kind.as_deref() {
         Some(kind) if kind.starts_with("quickfix") => "fx",
+        Some(kind) if kind.contains("generate") => "gn",
         Some(kind) if kind.starts_with("refactor") => "rf",
         Some(kind) if kind.starts_with("source") => "sr",
-        _ => "",
+        // Every row carries a chip, so the labels share one column.
+        _ => "ac",
     };
     let detail = action.disabled.clone().unwrap_or_default();
     Item {
-        label: if action.preferred {
-            format!("\u{2605} {}", action.title)
-        } else {
-            action.title.clone()
-        },
+        // The preferred action is first in the list; it needs no mark of its own.
+        label: action.title.clone(),
         detail,
         badge,
         faint: action.disabled.is_some(),
@@ -642,15 +639,18 @@ mod tests {
     }
 
     #[test]
-    fn preferred_actions_are_starred() {
-        let action = reply::code_actions(
-            &json!([{ "title": "Fix it", "kind": "quickfix", "isPreferred": true, "data": 1 }]),
+    fn preferred_actions_keep_a_plain_label_and_every_action_has_a_chip() {
+        let actions = reply::code_actions(
+            &json!([
+                { "title": "Fix it", "kind": "quickfix", "isPreferred": true, "data": 1 },
+                { "title": "Generate new", "kind": "refactor.generate", "data": 2 },
+                { "title": "No kind", "data": 3 }
+            ]),
             crate::features::language_service::capabilities::PositionEncoding::Utf16,
-        )
-        .pop()
-        .unwrap();
-        let item = action_item(1, action);
-        assert!(item.label.starts_with('\u{2605}'));
-        assert_eq!(item.badge, "fx");
+        );
+        let items: Vec<_> = actions.into_iter().map(|a| action_item(1, a)).collect();
+        assert_eq!(items[0].label, "Fix it");
+        let badges: Vec<_> = items.iter().map(|i| i.badge).collect();
+        assert_eq!(badges, ["fx", "gn", "ac"]);
     }
 }

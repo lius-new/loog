@@ -404,7 +404,8 @@ impl Popup {
             title: self.title.clone(),
             empty: self.empty.clone(),
             anchor: self.anchor,
-            footer: false,
+            footer: self.kind == Kind::CodeActions,
+            hint: crate::ui::editor::popup::Hint::APPLY,
             field: {
                 let mut caret = self.caret;
                 if let Some(query) = &self.query {

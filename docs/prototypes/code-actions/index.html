@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog code actions popup prototype</title>
+<style>
+  /* Measures follow src/ui/editor/popup.rs and chrome.rs: rows 24px, chip 20x16 radius 4, pad 4,
+     card radius 8, footer 28px with a rule. Colours: Aura Light for the page the screenshots came
+     from, Aura Dark from src/ui/theme.rs. The strip on top and the notes are prototype furniture. */
+  :root {
+    --page: #e9eaee; --bg: #ffffff; --surface: #ffffff; --border: #dcdee6; --line: #e8e9ef;
+    --sel: #e7e9fb; --hover: rgba(0,0,0,.04);
+    --accent: #6366f1; --t1: #2a2d3a; --t2: #5b6073; --t3: #8b90a3; --t4: #b4b8c6;
+    --warn: #f5b301; --ok: #16a34a; --err: #dc2626;
+    --add-bg: #e6f6ec; --del-bg: #fdeaea;
+    --kw: #d6409f; --fn: #2f6fdb; --ty: #b7791f; --st: #16a34a; --cm: #8b90a3;
+    --mono: "JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace;
+    --sans: "Inter",system-ui,"Segoe UI",sans-serif;
+    --shadow: 0 6px 20px rgba(20,22,40,.16);
+  }
+  body.dark {
+    --page: #0b0c0f; --bg: #14161b; --surface: #1c1f26; --border: #2c303c; --line: #262a35;
+    --sel: #2b2f4d; --hover: rgba(255,255,255,.06);
+    --accent: #818cf8; --t1: #e4e4e7; --t2: #a1a1aa; --t3: #71717a; --t4: #52525b;
+    --warn: #fbbf24; --add-bg: rgba(74,222,128,.14); --del-bg: rgba(244,63,94,.16);
+    --kw: #f472b6; --fn: #60a5fa; --ty: #fbbf24; --st: #4ade80; --cm: #75849c;
+    --shadow: 0 6px 20px rgba(0,0,0,.5);
+  }
+  * { box-sizing: border-box; }
+  html,body { margin: 0; }
+  body { background: var(--page); color: var(--t1); font: 12.5px/1.5 var(--sans); }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+
+  .proto { position: sticky; top: 0; z-index: 20; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 14px; background: #000; color: #888; font-size: 12px; }
+  .proto b { font-weight: 500; margin: 0 4px 0 12px; } .proto b:first-child { margin-left: 0; }
+  .proto button { background: #17181c; border: 1px solid #2a2c33; color: #aaa; padding: 3px 11px; border-radius: 999px; }
+  .proto button.on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 60px; }
+  h1 { font: 600 15px var(--sans); margin: 0 0 4px; }
+  .lede { color: var(--t2); margin: 0 0 16px; max-width: 780px; }
+  .grid { display: grid; grid-template-columns: minmax(0,1fr) 290px; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  /* ---------- editor ---------- */
+  .ed { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 0 24px; font: 13px var(--mono); min-height: 500px; overflow-x: auto; }
+  .ln { display: flex; height: 22px; align-items: center; white-space: pre; color: var(--t1); }
+  .ln .g { width: 22px; flex: none; display: grid; place-items: center; }
+  .ln .n { width: 30px; text-align: right; padding-right: 14px; color: var(--t4); flex: none; }
+  .ln.cur { background: var(--hover); }
+  .kw{color:var(--kw)} .fn{color:var(--fn)} .ty{color:var(--ty)} .st{color:var(--st)} .cm{color:var(--cm)}
+  .bulb { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; cursor: pointer; }
+  .bulb:hover, .bulb.open { background: var(--hover); }
+  .bulb svg { width: 14px; height: 14px; fill: none; stroke: var(--warn); stroke-width: 1.4; stroke-linecap: round; }
+  .bulb svg circle { fill: var(--warn); }
+  .anchor { position: relative; }
+
+  /* ---------- the card: one surface for every popup ---------- */
+  .card { position: absolute; z-index: 10; left: 0; top: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); font: 12.5px var(--sans); color: var(--t1); overflow: hidden; white-space: normal; user-select: none; }
+  .card.hidden { display: none; }
+  .title { height: 24px; line-height: 24px; padding: 0 8px; color: var(--t3); font-size: 11.5px; }
+  .list { padding: 4px; }
+  .row { position: relative; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px 0 6px; border-radius: 5px; color: var(--t2); cursor: pointer; white-space: nowrap; }
+  .row.sel { background: var(--sel); color: var(--t1); }
+  .row.sel::before { content: ""; position: absolute; left: 1px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+  .row.off { color: var(--t3); cursor: default; }
+  .chip { flex: none; width: 20px; height: 16px; border-radius: 4px; display: grid; place-items: center; font: 600 10px var(--mono); }
+  .chip.fx { color: #dc2626; background: color-mix(in srgb, #dc2626 14%, var(--surface)); }
+  .chip.rf { color: #6d5ff0; background: color-mix(in srgb, #6d5ff0 16%, var(--surface)); }
+  .chip.sr { color: #0891b2; background: color-mix(in srgb, #0891b2 16%, var(--surface)); }
+  .chip.gn { color: #16a34a; background: color-mix(in srgb, #16a34a 16%, var(--surface)); }
+  .lab { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .lab em { font-style: normal; font-weight: 600; color: var(--accent); }
+  .lab code { font: 11.5px var(--mono); color: inherit; }
+  .det { color: var(--t3); font-size: 11.5px; }
+  .key { flex: none; font: 11px var(--mono); color: var(--t3); }
+  .row.sel .det, .row.sel .key { color: var(--t2); }
+  .sec { height: 22px; line-height: 22px; padding: 0 8px; margin-top: 2px; color: var(--t3); font-size: 11px; }
+  .sec:first-child { margin-top: 0; }
+  .field { margin: 4px 4px 0; height: 22px; border-radius: 3px; background: var(--bg); padding: 0 6px; line-height: 22px; color: var(--t3); font-size: 12px; }
+  .field i { font-style: normal; color: var(--t1); } .field u { display: inline-block; width: 1px; height: 13px; vertical-align: -2px; background: var(--accent); margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .foot { display: flex; align-items: center; gap: 12px; height: 28px; border-top: 1px solid var(--line); padding: 0 12px; font-size: 11.5px; color: var(--t3); }
+  .foot .sp { flex: 1; }
+  .kbd { display: inline-block; font: 10.5px var(--mono); color: var(--t2); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; margin-right: 4px; line-height: 15px; }
+  .empty { padding: 10px 12px; color: var(--t3); }
+
+  /* concept C: list + preview side by side */
+  .split { display: flex; }
+  .split .list { width: 268px; flex: none; }
+  .preview { width: 330px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+  .pv-head { padding: 8px 12px 6px; }
+  .pv-head b { display: block; font-weight: 600; margin-bottom: 1px; }
+  .pv-head span { color: var(--t3); font-size: 11.5px; }
+  .diff { margin: 0 12px 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font: 11.5px/18px var(--mono); }
+  .diff div { padding: 0 8px; white-space: pre; overflow: hidden; }
+  .diff .a { background: var(--add-bg); } .diff .d { background: var(--del-bg); color: var(--t2); } .diff .c { color: var(--t3); }
+  .diff .h { padding: 0 8px; color: var(--t3); background: var(--hover); font-size: 11px; }
+  .pv-note { margin: 0 12px 10px; color: var(--t2); font-size: 12px; }
+  .pv-none { margin: 0 12px 10px; color: var(--t3); }
+
+  /* ---------- side notes ---------- */
+  .notes { font-size: 12px; color: var(--t2); }
+  .notes h2 { font: 600 12px var(--sans); color: var(--t1); margin: 0 0 6px; }
+  .notes ul { margin: 0 0 16px; padding-left: 16px; } .notes li { margin: 0 0 5px; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: #111; color: #eee; padding: 8px 14px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="proto">
+  <b>方案</b>
+  <button data-c="A" class="on">A 沿用补全列表</button>
+  <button data-c="B">B 按类型分组</button>
+  <button data-c="C">C 列表 + 预览</button>
+  <b>状态</b>
+  <button data-s="many" class="on">多个动作</button>
+  <button data-s="fix">只有一个修复</button>
+  <button data-s="long">很多动作 (滚动/过滤)</button>
+  <b>主题</b>
+  <button data-t="light" class="on">浅色</button>
+  <button data-t="dark">深色</button>
+</div>
+
+<div class="wrap">
+  <h1>代码操作（小灯泡）弹层</h1>
+  <p class="lede">点击行号旁的灯泡，或在代码上按 Ctrl+. 打开。↑↓ 选择，Enter 应用，Esc 关闭，输入文字可以过滤。三个方案共用同一块卡片表面（圆角 8、24px 行、28px 底栏），和悬停卡片、补全列表保持一家人。</p>
+  <div class="grid">
+    <div class="ed" id="ed"></div>
+    <div class="notes" id="notes"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const BULB = '<svg viewBox="0 0 16 16"><circle cx="8" cy="5" r="3.6"/><path d="M5.5 9.5v2.2h5V9.5M6.5 14h3"/></svg>';
+const code = [
+  ['<span class="cm">/// The square with a project\'s cargo icon.</span>'],
+  ['<span class="cm">#[derive(Clone, Copy, Debug, PartialEq, Eq)]</span>'],
+  ['<span class="kw">struct</span> <span class="ty">Tile</span>(<span class="ty">f32</span>, <span class="ty">f32</span>);', 'bulb'],
+  [''],
+  ['<span class="kw">impl</span> <span class="ty">Tile</span> {'],
+  ['    <span class="kw">fn</span> <span class="fn">area</span>(&amp;<span class="kw">self</span>) -&gt; <span class="ty">f32</span> { <span class="kw">self</span>.<span class="fn">0</span> * <span class="kw">self</span>.<span class="fn">1</span> }'],
+  ['}'],
+  [''],
+  ['<span class="kw">fn</span> <span class="fn">main</span>() {'],
+  ['    <span class="kw">let</span> t = <span class="ty">Tile</span>(<span class="st">2.0</span>, <span class="st">3.0</span>);'],
+  ['    <span class="fn">println!</span>(<span class="st">"{}"</span>, t.<span class="fn">area</span>());'],
+  ['}'],
+];
+
+const ACTIONS = {
+  many: [
+    {k:'fx', g:'Quick fix', t:'Convert to <code>cfg_attr</code>', pref:true, key:'1',
+     why:'Replaces the attribute with a conditional one.',
+     diff:[['c','@@ line 2'],['d','-#[derive(Clone, Copy, Debug)]'],['a','+#[cfg_attr(test, derive(Debug))]'],['a','+#[derive(Clone, Copy)]']]},
+    {k:'rf', g:'Refactor', t:'Convert to tuple struct', key:'2',
+     why:'Fields become positional.',
+     diff:[['c','@@ line 3'],['d','-struct Tile { w: f32, h: f32 }'],['a','+struct Tile(f32, f32);']]},
+    {k:'rf', g:'Refactor', t:'Extract into function', key:'3', off:'Select an expression first'},
+    {k:'gn', g:'Generate', t:'Generate impl for <code>Tile</code>', key:'4',
+     why:'Adds an empty impl block below the struct.',
+     diff:[['c','@@ line 4'],['a','+impl Tile {'],['a','+    $0'],['a','+}']]},
+    {k:'gn', g:'Generate', t:'Generate trait impl for <code>Tile</code>', key:'5',
+     why:'Asks which trait to implement.', diff:null},
+    {k:'gn', g:'Generate', t:'Generate <code>new</code>', key:'6',
+     why:'A constructor taking every field.',
+     diff:[['c','@@ line 6'],['a','+    fn new(w: f32, h: f32) -> Self {'],['a','+        Self(w, h)'],['a','+    }']]},
+  ],
+  fix: [
+    {k:'fx', g:'Quick fix', t:'Import <code>HashMap</code>', pref:true, key:'1', det:'std::collections',
+     why:'Adds a use declaration at the top of the file.',
+     diff:[['c','@@ line 1'],['a','+use std::collections::HashMap;']]},
+  ],
+};
+ACTIONS.long = [].concat(ACTIONS.many, [
+  {k:'sr', g:'Source', t:'Organize imports', key:'', det:''},
+  {k:'sr', g:'Source', t:'Add missing derives', key:'', det:''},
+  {k:'rf', g:'Refactor', t:'Inline variable', key:'', det:''},
+  {k:'rf', g:'Refactor', t:'Move to new module', key:'', det:''},
+  {k:'rf', g:'Refactor', t:'Replace <code>if</code> with <code>match</code>', key:'', det:''},
+  {k:'gn', g:'Generate', t:'Generate <code>Default</code> impl', key:'', det:''},
+  {k:'gn', g:'Generate', t:'Generate getter for <code>0</code>', key:'', det:''},
+  {k:'gn', g:'Generate', t:'Generate documentation', key:'', det:''},
+]);
+const BADGE = {fx:'fx', rf:'rf', sr:'sr', gn:'gn'};
+const strip = s => s.replace(/<[^>]+>/g,'');
+
+let concept='A', scene='many', query='', sel=0, open=true;
+
+const ed = document.getElementById('ed');
+function items(){
+  let a = ACTIONS[scene];
+  if (query) a = a.filter(x => strip(x.t).toLowerCase().includes(query.toLowerCase()));
+  return a;
+}
+function hi(t){
+  if(!query) return t;
+  const plain = strip(t); const i = plain.toLowerCase().indexOf(query.toLowerCase());
+  if (i<0 || t.includes('<')) return t;      // prototype: only plain labels get the match emphasis
+  return plain.slice(0,i)+'<em>'+plain.slice(i,i+query.length)+'</em>'+plain.slice(i+query.length);
+}
+function row(x,i,opts={}){
+  const sel_ = i===sel ? ' sel':'';
+  const off = x.off ? ' off':'';
+  const chip = opts.noChip ? '' : `<span class="chip ${x.k}">${BADGE[x.k]}</span>`;
+  const star = x.pref && !opts.noStar ? '<span style="color:var(--warn)">★</span>' : '';
+  const det = x.off ? `<span class="det">${x.off}</span>` : (x.det ? `<span class="det">${x.det}</span>`:'');
+  const key = opts.keys && x.key ? `<span class="key">${x.key}</span>` : '';
+  return `<div class="row${sel_}${off}" data-i="${i}">${chip}<span class="lab">${hi(x.t)}</span>${det}${key}</div>`;
+}
+const FIELD = () => query || concept!=='A' ? `<div class="field"><i>${query}</i>${query?'':'<span>Filter actions</span>'}<u></u></div>` : '';
+function foot(n, extra=''){
+  return `<div class="foot"><span><span class="kbd">↑</span><span class="kbd">↓</span>select</span><span><span class="kbd">Enter</span>apply</span>${extra}<span class="sp"></span><span>${n} action${n===1?'':'s'}</span></div>`;
+}
+
+function body(){
+  const a = items();
+  if (!a.length) return `<div class="empty">No matching actions</div>`;
+  if (concept==='A') {
+    // Same shape as the completion list: title, rows with chips, footer. Order as today (preferred, fixes, rest).
+    return `<div class="title">Code actions</div><div class="list">${a.map((x,i)=>row(x,i)).join('')}</div>`;
+  }
+  if (concept==='B') {
+    let out='', last=null;
+    a.forEach((x,i)=>{ if(x.g!==last){ out+=`<div class="sec">${x.g}</div>`; last=x.g; } out+=row(x,i,{noChip:true,keys:true}); });
+    return `<div class="list" style="max-height:290px;overflow:auto">${out}</div>`;
+  }
+  const cur = a[sel] || a[0];
+  const pv = !cur ? '' : `
+    <div class="pv-head"><b>${strip(cur.t)}</b><span>${cur.g}${cur.pref?' · preferred':''}</span></div>
+    ${cur.off ? `<div class="pv-note">Not available here: ${cur.off}.</div>` :
+      `${cur.why?`<div class="pv-note">${cur.why}</div>`:''}
+       ${cur.diff ? `<div class="diff">${cur.diff.map(([c,t])=>`<div class="${c==='c'?'h':c}">${t.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join('')}</div>`
+                  : `<div class="pv-none">Nothing to preview until you choose.</div>`}`}`;
+  return `<div class="split"><div class="list" style="max-height:300px;overflow:auto">${a.map((x,i)=>row(x,i,{noStar:true})).join('')}</div><div class="preview">${pv}</div></div>`;
+}
+
+function render(){
+  const n = items().length; if (sel>=n) sel = Math.max(0,n-1);
+  const lines = code.map((l,i)=>{
+    const bulb = l[1]==='bulb' ? `<div class="anchor"><div class="bulb${open?' open':''}" id="bulb" title="Code actions (Ctrl+.)">${BULB}</div></div>` : '';
+    return `<div class="ln${l[1]?' cur':''}"><span class="g">${bulb}</span><span class="n">${i+1+40}</span><span>${l[0]}</span></div>`;
+  }).join('');
+  let card='';
+  if (open) {
+    const w = concept==='C' ? 598 : concept==='B' ? 300 : 340;
+    const extra = concept==='B' ? '<span><span class="kbd">1-9</span>quick pick</span>' : concept==='C' ? '<span><span class="kbd">Tab</span>preview edit</span>' : '';
+    card = `<div class="card" id="card" style="left:44px;top:${12+22*3+4}px;width:${w}px">${concept==='A'?'':FIELD()}${body()}${foot(n, extra)}</div>`;
+  }
+  ed.innerHTML = lines + card;
+  document.getElementById('bulb').onclick = e => { e.stopPropagation(); open=!open; query=''; sel=0; render(); };
+  ed.querySelectorAll('.row').forEach(r=>{
+    r.onmousemove = () => { const i=+r.dataset.i; if(i!==sel){ sel=i; paintSel(); } };
+    r.onclick = e => { e.stopPropagation(); apply(+r.dataset.i); };
+  });
+  const c = document.getElementById('card'); if (c) c.onclick = e => e.stopPropagation();
+  notes();
+}
+function paintSel(){
+  if (concept==='C') { render(); return; }   // preview follows the selection
+  ed.querySelectorAll('.row').forEach(r => r.classList.toggle('sel', +r.dataset.i===sel));
+}
+function apply(i){
+  const x = items()[i]; if(!x) return;
+  if (x.off) { toast(`Unavailable: ${x.off}`); return; }
+  toast(`Applied: ${strip(x.t)}`); open=false; query=''; sel=0; render();
+}
+function toast(t){ const e=document.getElementById('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.h); toast.h=setTimeout(()=>e.classList.remove('on'),1600); }
+
+document.addEventListener('keydown', e=>{
+  if (e.ctrlKey && e.key==='.') { open=!open; query=''; sel=0; render(); e.preventDefault(); return; }
+  if (!open) return;
+  const n = items().length;
+  if (e.key==='ArrowDown') { sel=(sel+1)%Math.max(n,1); paintSel(); e.preventDefault(); }
+  else if (e.key==='ArrowUp') { sel=(sel-1+n)%Math.max(n,1); paintSel(); e.preventDefault(); }
+  else if (e.key==='Enter') { apply(sel); e.preventDefault(); }
+  else if (e.key==='Escape') { open=false; query=''; render(); }
+  else if (e.key==='Backspace') { query=query.slice(0,-1); sel=0; render(); }
+  else if (concept==='B' && /^[1-9]$/.test(e.key) && !query) { const i = items().findIndex(x=>x.key===e.key); if(i>=0) apply(i); }
+  else if (e.key.length===1 && !e.ctrlKey && !e.metaKey && !e.altKey) { query+=e.key; sel=0; render(); }
+});
+document.addEventListener('click', ()=>{ if(open){ open=false; query=''; render(); } });
+
+const NOTES = {
+  A: ['最小改动：保留现有结构（标题、chip、行），补上和补全列表一致的底栏。','星号 ★ 换成 “preferred” 靠排序表达，行内不再混一个字符。','没有 kind 的动作（现在 Generate 那几行）也要有 chip，否则标签列是空的，文字参差。','动作数量少时没有过滤框；超过一屏再出现。'],
+  B: ['按类型分组：Quick fix / Refactor / Generate / Source，行首不再需要 chip，用分组标题代替，更干净。','数字快捷键 1-9 直接应用，适合高频的 “修复第一个”。','顶部一直带过滤框，行数多时（rust-analyzer 常见 10+）可以直接打字。','代价：高度比 A 多出分组标题行。'],
+  C: ['选中一行就在右侧显示它的说明与将要产生的改动（diff），应用前就知道会改什么。','和悬停卡片一样的内容排版：标题、说明、代码块。','不可用的动作在预览里说明原因，而不是只在行尾显示灰字。','代价：卡片更宽 (≈600px)；靠近窗口右边缘时要翻到左侧或隐藏预览。'],
+};
+function notes(){
+  document.getElementById('notes').innerHTML =
+    `<h2>方案 ${concept}</h2><ul>${NOTES[concept].map(t=>`<li>${t}</li>`).join('')}</ul>
+     <h2>共同点</h2><ul>
+       <li>同一块卡片表面、24px 行、选中行左侧 2px 强调条，和补全列表一致。</li>
+       <li>只有刻意点击或 Ctrl+. 才会打开；移动光标就关闭。</li>
+       <li>禁用动作保留在列表里，选中时不可应用并说明原因。</li>
+       <li>只有一个动作时（“只有一个修复”）依然显示列表，不自动应用。</li></ul>`;
+}
+
+document.querySelectorAll('.proto button').forEach(b=>b.onclick = e=>{
+  e.stopPropagation();
+  const g = b.dataset.c ? 'c' : b.dataset.s ? 's' : 't';
+  document.querySelectorAll(`.proto button[data-${g}]`).forEach(x=>x.classList.toggle('on',x===b));
+  if (g==='c') concept=b.dataset.c; else if (g==='s') scene=b.dataset.s;
+  else document.body.classList.toggle('dark', b.dataset.t==='dark');
+  query=''; sel=0; open=true; render();
+});
+render();
+</script>
+</body>
+</html>
