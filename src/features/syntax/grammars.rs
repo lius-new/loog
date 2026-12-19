@@ -35,6 +35,8 @@ pub(crate) trait Resources: Send + Sync {
         None
     }
     fn report(&self, _error: &str) {}
+    /// An embedding named a language with no grammar, so its region kept the host's colours.
+    fn unresolved_language(&self, _name: &str) {}
 }
 
 /// A detached index can still handle plain text without installed resources.

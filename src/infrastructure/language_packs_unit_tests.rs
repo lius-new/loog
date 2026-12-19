@@ -776,3 +776,14 @@ fn bundled_grammars_load_with_a_supported_abi() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn embedded_languages_without_a_grammar_are_kept_until_taken() {
+    let live = LivePackages::new(Packages::empty());
+    let resources: &dyn Resources = &live;
+    resources.unresolved_language("css");
+    resources.unresolved_language("css");
+    resources.unresolved_language("rst");
+    assert_eq!(live.take_unresolved(), ["css", "rst"]);
+    assert!(live.take_unresolved().is_empty());
+}

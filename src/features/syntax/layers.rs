@@ -130,7 +130,9 @@ impl Tools<'_> {
         let mut layers = Vec::new();
         for region in injections::find(tree, text, &query, self.cancel)? {
             let Some(inner) = resolve_grammar(&region.language) else {
-                continue; // an unknown language keeps its host's colours
+                // An unknown language keeps its host's colours; the application may offer it.
+                self.resources.unresolved_language(&region.language);
+                continue;
             };
             for chunk in split(region) {
                 if layers.len() >= room {

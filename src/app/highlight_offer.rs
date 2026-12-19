@@ -7,11 +7,32 @@
 use crate::app::context::AppContext;
 use crate::app::notifications::Handler;
 use crate::app::state::AppState;
+use crate::domain::language::Registry;
 use crate::domain::notification_center::{Raise, Severity};
 use crate::features::highlight_menu::Candidate;
-use crate::features::highlight_offer::extension_for;
+use crate::features::highlight_offer::{extension_for, extension_for_language};
 use crate::features::localization::{tr, tr_with};
 use std::sync::Arc;
+
+/// The action that installs the extension it is given.
+fn installer(context: &AppContext) -> impl Fn(&str) -> Handler + use<> {
+    let context = context.clone();
+    move |extension| {
+        let (context, extension) = (context.clone(), extension.to_owned());
+        Arc::new(move || {
+            if let Some(host) = context.services().and_then(|runtime| runtime.extensions()) {
+                host.install(&context, &extension);
+            }
+        })
+    }
+}
+
+fn candidates(context: &AppContext) -> Option<Vec<Candidate>> {
+    context
+        .services()
+        .and_then(|runtime| runtime.extensions())
+        .and_then(|host| host.language_candidates())
+}
 
 /// Looks at the file now showing and, when the registry has an extension for its
 /// type, raises one notification offering to install it. Each extension is offered
@@ -25,23 +46,51 @@ pub(crate) fn check(context: &AppContext) {
         if has_grammar {
             return;
         }
-        let Some(candidates) = handle
-            .services()
-            .and_then(|runtime| runtime.extensions())
-            .and_then(|host| host.language_candidates())
-        else {
+        let Some(candidates) = candidates(&handle) else {
             return;
         };
-        let installer = handle.clone();
-        offer(app, &file, has_grammar, &candidates, move |extension| {
-            let (context, extension) = (installer.clone(), extension.to_owned());
-            Arc::new(move || {
-                if let Some(host) = context.services().and_then(|runtime| runtime.extensions()) {
-                    host.install(&context, &extension);
-                }
-            })
-        });
+        offer(app, &file, has_grammar, &candidates, installer(&handle));
     });
+}
+
+/// Offers an extension for each language an embedding asked for in the documents
+/// highlighted since the last call and that has no grammar. Runs inside an update.
+pub(crate) fn check_embedded(app: &mut AppState, context: &AppContext) {
+    let names = crate::infrastructure::language_packs::resources().take_unresolved();
+    if names.is_empty() {
+        return;
+    }
+    let Some(candidates) = candidates(context) else {
+        return;
+    };
+    offer_embedded(app, &names, &candidates, installer(context));
+}
+
+fn offer_embedded(
+    app: &mut AppState,
+    names: &[String],
+    candidates: &[Candidate],
+    installer: impl Fn(&str) -> Handler,
+) {
+    let registry = Registry::builtin();
+    for name in names {
+        // The embedding may use an alias (`js`); its canonical name matches too.
+        let mut asked = vec![name.clone()];
+        if let Some(language) = registry.language_by_name(name) {
+            asked.push(registry.definition(language).name.to_string());
+        }
+        let Some(found) =
+            extension_for_language(&asked, candidates, &app.editor.highlight_offers)
+        else {
+            continue;
+        };
+        let (extension, extension_name) = (found.extension.clone(), found.name.clone());
+        let text = tr_with(
+            "Part of this file is written in {language}. An extension adds its syntax highlighting: {extension}",
+            &[("language", name), ("extension", &extension_name)],
+        );
+        raise(app, &extension, text, &installer);
+    }
 }
 
 /// The name of the text file in the active view and whether its language has syntax.
@@ -54,36 +103,37 @@ fn active_file(app: &AppState) -> Option<(String, bool)> {
         .then(|| (document.meta.name.clone(), document.meta.lang.grammar().is_some()))
 }
 
-/// Raises the offer for `file` when `candidates` have an extension for it. `installer`
-/// makes the action that installs the extension it is given.
+/// Raises the offer for `file` when `candidates` have an extension for it.
 fn offer(
     app: &mut AppState,
     file: &str,
     has_grammar: bool,
     candidates: &[Candidate],
-    installer: impl FnOnce(&str) -> Handler,
+    installer: impl Fn(&str) -> Handler,
 ) -> Option<u64> {
     let found = extension_for(file, has_grammar, candidates, &app.editor.highlight_offers)?;
     // The candidate's name is already the short one ("Rust"), not "Rust Language".
     let (extension, name) = (found.extension.clone(), found.name.clone());
-    app.editor.highlight_offers.insert(extension.clone());
-    let install = installer(&extension);
-    // The wording is the application's own: the extension's name comes from the registry.
-    Some(
-        app.notify_with(
-            Raise::new(
-                "app",
-                tr("Syntax highlighting"),
-                Severity::Info,
-                tr_with(
-                    "An extension adds syntax highlighting for {file}: {extension}",
-                    &[("file", file), ("extension", &name)],
-                ),
-            )
+    let text = tr_with(
+        "An extension adds syntax highlighting for {file}: {extension}",
+        &[("file", file), ("extension", &name)],
+    );
+    Some(raise(app, &extension, text, &installer))
+}
+
+/// Remembers that `extension` was offered and raises its notification.
+fn raise(
+    app: &mut AppState,
+    extension: &str,
+    text: String,
+    installer: &impl Fn(&str) -> Handler,
+) -> u64 {
+    app.editor.highlight_offers.insert(extension.to_owned());
+    app.notify_with(
+        Raise::new("app", tr("Syntax highlighting"), Severity::Info, text)
             .key(format!("highlight-offer:{extension}"))
             .summary(tr("Install it now?")),
-            vec![(tr("Install").to_owned(), install)],
-        ),
+        vec![(tr("Install").to_owned(), installer(extension))],
     )
 }
 
@@ -119,6 +169,20 @@ mod tests {
         // Another file of the same type does not raise it again.
         assert!(offer(&mut app, "b.dmo", false, &candidates, nothing).is_none());
         assert_eq!(app.chrome.notifications.all().len(), 1);
+    }
+
+    #[test]
+    fn an_embedded_language_without_a_grammar_is_offered_its_extension_once() {
+        let mut app = AppState::new();
+        let candidates = [candidate("x.demo", &["dmo"])];
+        let names = ["dmo".to_owned(), "dmo".to_owned(), "unknown".to_owned()];
+        offer_embedded(&mut app, &names, &candidates, nothing);
+        let all = app.chrome.notifications.all();
+        assert_eq!(all.len(), 1);
+        assert!(all[0].title.contains("dmo") && all[0].title.contains("Demo"));
+        assert_eq!(all[0].key.as_deref(), Some("highlight-offer:x.demo"));
+        // The same extension is not offered again for a file either.
+        assert!(offer(&mut app, "a.dmo", false, &candidates, nothing).is_none());
     }
 
     #[test]

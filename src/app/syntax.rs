@@ -58,6 +58,7 @@ impl Highlighter {
                         changed = true;
                     }
                 }
+                super::highlight_offer::check_embedded(app, &state);
                 if !changed {
                     return false;
                 }

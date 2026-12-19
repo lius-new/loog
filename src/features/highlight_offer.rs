@@ -7,6 +7,14 @@
 use super::highlight_menu::{Candidate, file_types};
 use std::collections::BTreeSet;
 
+/// Installing it could help now and it was not offered already.
+fn usable(candidate: &Candidate, offered: &BTreeSet<String>) -> bool {
+    !candidate.installed
+        && candidate.installable
+        && !candidate.installing
+        && !offered.contains(&candidate.extension)
+}
+
 /// The extension of `candidates` worth offering for `file_name`, or `None` when the
 /// language already has syntax or the registry has nothing to install for the file.
 ///
@@ -26,12 +34,7 @@ pub fn extension_for<'a>(
     let types = file_types(file_name);
     candidates
         .iter()
-        .filter(|candidate| {
-            !candidate.installed
-                && candidate.installable
-                && !candidate.installing
-                && !offered.contains(&candidate.extension)
-        })
+        .filter(|candidate| usable(candidate, offered))
         .filter_map(|candidate| {
             let rank = types
                 .iter()
@@ -42,9 +45,80 @@ pub fn extension_for<'a>(
         .map(|(_, candidate)| candidate)
 }
 
+/// The extension of `candidates` that adds the language an embedding asked for.
+///
+/// `names` are what the embedding called it plus, when the application knows it, the
+/// language's canonical name; each is compared without case with the names of the
+/// languages an extension adds, then with the file types it recognizes (`js`, `rs`).
+/// The same rules as [`extension_for`] decide which extensions are left out.
+pub fn extension_for_language<'a>(
+    names: &[String],
+    candidates: &'a [Candidate],
+    offered: &BTreeSet<String>,
+) -> Option<&'a Candidate> {
+    let names = names
+        .iter()
+        .map(|name| name.trim().trim_start_matches('.').to_lowercase())
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>();
+    candidates
+        .iter()
+        .filter(|candidate| usable(candidate, offered))
+        .filter_map(|candidate| {
+            let by_name = candidate
+                .languages
+                .iter()
+                .any(|language| names.contains(&language.to_lowercase()));
+            let by_type = candidate
+                .file_types
+                .iter()
+                .any(|file_type| names.contains(file_type));
+            // A language name is a stronger claim than a file type.
+            let rank = if by_name {
+                0
+            } else if by_type {
+                1
+            } else {
+                return None;
+            };
+            Some((rank, candidate))
+        })
+        .min_by_key(|(rank, candidate)| (*rank, candidate.name.to_lowercase()))
+        .map(|(_, candidate)| candidate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_embedded_language_is_matched_by_name_then_by_file_type() {
+        let mut named = candidate("x.script", "Script", &["js"]);
+        named.languages = vec!["JavaScript".to_owned()];
+        let typed = candidate("x.alpha", "Alpha", &["js"]);
+        let candidates = [typed, named];
+        let offered = BTreeSet::new();
+        let found = |names: &[&str]| {
+            let names = names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+            extension_for_language(&names, &candidates, &offered).map(|c| c.extension.as_str())
+        };
+        assert_eq!(found(&["javascript"]), Some("x.script"));
+        // A name given with its file type still prefers the extension that names it.
+        assert_eq!(found(&["JS", "javascript"]), Some("x.script"));
+        assert_eq!(found(&["js"]), Some("x.alpha"));
+        assert_eq!(found(&["cobol", ""]), None);
+    }
+
+    #[test]
+    fn an_embedded_language_skips_what_was_offered_or_installed() {
+        let mut candidates = [candidate("x.a", "A", &["css"]), candidate("x.b", "B", &["css"])];
+        candidates[0].installed = true;
+        let names = ["css".to_owned()];
+        let found = extension_for_language(&names, &candidates, &BTreeSet::new()).unwrap();
+        assert_eq!(found.extension, "x.b");
+        let offered = BTreeSet::from(["x.b".to_owned()]);
+        assert!(extension_for_language(&names, &candidates, &offered).is_none());
+    }
 
     fn candidate(extension: &str, name: &str, types: &[&str]) -> Candidate {
         Candidate {
