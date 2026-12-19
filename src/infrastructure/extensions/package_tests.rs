@@ -172,14 +172,16 @@ fn an_incomplete_manifest_lists_everything_that_is_missing() {
         "publisher",
         "description",
         "categories",
-        "license",
-        "repository",
         "icon",
         "readme",
         "changelog",
         "engines.loog",
     ] {
         assert!(error.contains(&format!("`{field}`")), "{field}: {error}");
+    }
+    // A package may be closed source, so a license and a repository are not asked for.
+    for field in ["license", "repository"] {
+        assert!(!error.contains(&format!("`{field}`")), "{field}: {error}");
     }
     assert!(!temp.0.join("extensions/acme.night").exists());
 }
