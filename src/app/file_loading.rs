@@ -101,6 +101,7 @@ impl FileLoader {
                             pump_switches(app, loader.as_ref());
                             changed
                         });
+                        super::highlight_offer::check(&state);
                     } else {
                         crate::infrastructure::ui_dispatch::retire(prepared);
                     }

@@ -152,6 +152,7 @@ pub(crate) mod path_menu;
 
 pub(crate) mod close_dialog;
 pub(crate) mod highlight_menu;
+pub(crate) mod highlight_offer;
 pub(crate) mod language_services_menu;
 pub(crate) mod overwrite_prompt;
 pub(crate) mod resource_terminal;
