@@ -583,10 +583,7 @@ pub(super) fn action_popup(target: &Target, mut items: Vec<(u64, CodeAction)>) -
                 .is_some_and(|k| k.starts_with("quickfix")),
         )
     });
-    let rows = items
-        .into_iter()
-        .map(|(instance, action)| action_item(instance, action))
-        .collect();
+    let rows = rows(items);
     // No title: the chips, the bulb and the footer already say what the list is.
     Some(Popup::new(
         Kind::CodeActions,
@@ -595,6 +592,48 @@ pub(super) fn action_popup(target: &Target, mut items: Vec<(u64, CodeAction)>) -
         Some(target.cursor),
         rows,
     ))
+}
+
+/// Actions that name a group sit together under a folded heading, after the
+/// ungrouped ones. A group of one is not worth a heading and stays a plain row.
+fn rows(items: Vec<(u64, CodeAction)>) -> Vec<Item> {
+    let mut size = std::collections::HashMap::<String, usize>::new();
+    for (_, action) in &items {
+        if let Some(group) = &action.group {
+            *size.entry(group.clone()).or_default() += 1;
+        }
+    }
+    let grouped = |action: &CodeAction| {
+        action
+            .group
+            .clone()
+            .filter(|group| size.get(group).is_some_and(|n| *n > 1))
+    };
+    let mut flat = Vec::new();
+    let mut sections: Vec<(String, Vec<Item>)> = Vec::new();
+    for (instance, action) in items {
+        match grouped(&action) {
+            None => flat.push(action_item(instance, action)),
+            Some(name) => {
+                let item = action_item(instance, action);
+                match sections.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, members)) => members.push(item),
+                    None => sections.push((name, vec![item])),
+                }
+            }
+        }
+    }
+    for (name, members) in sections {
+        flat.push(Item {
+            label: name.clone(),
+            detail: members.len().to_string(),
+            badge: "",
+            faint: false,
+            payload: Payload::Section(name),
+        });
+        flat.extend(members);
+    }
+    flat
 }
 
 fn action_item(instance: u64, action: CodeAction) -> Item {
@@ -652,5 +691,23 @@ mod tests {
         assert_eq!(items[0].label, "Fix it");
         let badges: Vec<_> = items.iter().map(|i| i.badge).collect();
         assert_eq!(badges, ["fx", "gn", "ac"]);
+    }
+
+    #[test]
+    fn grouped_actions_sit_under_a_heading_after_the_plain_ones() {
+        let actions = reply::code_actions(
+            &json!([
+                { "title": "Var", "group": "Extract into...", "data": 1 },
+                { "title": "Fix", "kind": "quickfix", "data": 2 },
+                { "title": "Const", "group": "Extract into...", "data": 3 },
+                { "title": "Alone", "group": "Single", "data": 4 }
+            ]),
+            crate::features::language_service::capabilities::PositionEncoding::Utf16,
+        );
+        let rows = rows(actions.into_iter().map(|a| (1, a)).collect());
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Fix", "Alone", "Extract into...", "Var", "Const"]);
+        assert!(matches!(&rows[2].payload, Payload::Section(n) if n == "Extract into..."));
+        assert_eq!(rows[2].detail, "2");
     }
 }

@@ -437,7 +437,7 @@ pub(crate) fn run_payload(
     rect: lgui::prelude::UiRect,
 ) {
     match payload {
-        popup::Payload::Group(_) => {}
+        popup::Payload::Group(_) | popup::Payload::Section(_) => {}
         popup::Payload::PeekPlace(place) => peek::open(state, place),
         popup::Payload::Action { instance, action } => {
             refactor::run_action(state, instance, action, rect)

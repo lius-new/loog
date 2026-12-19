@@ -702,6 +702,8 @@ pub fn command(value: &Value) -> Option<Command> {
 pub struct CodeAction {
     pub title: String,
     pub kind: Option<String>,
+    /// Actions that share a group are listed together under its name.
+    pub group: Option<String>,
     pub preferred: bool,
     /// Why the action cannot be used right now.
     pub disabled: Option<String>,
@@ -723,6 +725,7 @@ pub fn code_actions(value: &Value, encoding: PositionEncoding) -> Vec<CodeAction
                 return Some(CodeAction {
                     title,
                     kind: None,
+                    group: None,
                     preferred: false,
                     disabled: None,
                     edit: None,
@@ -738,6 +741,7 @@ pub fn code_actions(value: &Value, encoding: PositionEncoding) -> Vec<CodeAction
             Some(CodeAction {
                 title,
                 kind: text(item, "kind"),
+                group: text(item, "group").filter(|g| !g.trim().is_empty()),
                 preferred: item.get("isPreferred").and_then(Value::as_bool) == Some(true),
                 disabled: item
                     .get("disabled")

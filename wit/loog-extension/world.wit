@@ -194,7 +194,9 @@ interface types {
     record workspace-edit { changes: list<workspace-change> }
     record workspace-edit-request { title: string, edit: workspace-edit }
     variant workspace-operation { edit(workspace-edit-request), show-document(file-location) }
-    record provider-action { title: string, kind: option<string>, preferred: bool, disabled: option<string>, edit: option<workspace-edit>, command: option<provider-command>, data: option<string> }
+    /// `group` names a set of related actions the menu folds under one heading
+    /// (such as `Extract into...`); actions with the same name belong together.
+    record provider-action { title: string, kind: option<string>, preferred: bool, disabled: option<string>, edit: option<workspace-edit>, command: option<provider-command>, data: option<string>, group: option<string> }
     record signature-parameter { label: string, documentation: option<string>, range: option<byte-range> }
     record signature-entry { label: string, documentation: option<string>, parameters: list<signature-parameter>, active-parameter: option<u32> }
     record signature-set { signatures: list<signature-entry>, active-signature: u32, active-parameter: option<u32> }

@@ -15,6 +15,9 @@ pub enum Payload {
     Place(Place),
     PeekPlace(Place),
     Group(loog_workspace_api::ResourceRef),
+    /// A heading the code-action list folds a named set of actions under. The
+    /// actions that belong to it follow the heading, up to the next heading.
+    Section(String),
     /// Run a code action of the server instance that offered it.
     Action {
         instance: u64,
@@ -136,6 +139,8 @@ pub struct Popup {
     pub listing: Listing,
     pub visible: usize,
     collapsed: std::collections::HashSet<loog_workspace_api::ResourceRef>,
+    /// The code-action sections that are unfolded; the rest start folded.
+    open_sections: std::collections::HashSet<String>,
 }
 
 /// Rows visible at once.
@@ -168,6 +173,7 @@ impl Popup {
             listing: Listing::References,
             visible: VISIBLE,
             collapsed: Default::default(),
+            open_sections: Default::default(),
         };
         popup.refilter();
         popup
@@ -356,6 +362,16 @@ impl Popup {
             }
             shown = grouped;
         }
+        if self.kind == Kind::CodeActions {
+            let mut folded = false;
+            shown.retain(|(at, _, _)| match &self.items[*at].payload {
+                Payload::Section(name) => {
+                    folded = !self.open_sections.contains(name);
+                    true
+                }
+                _ => !folded,
+            });
+        }
         if !typed.is_empty() && !self.kind.is_panel() {
             shown.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         }
@@ -382,6 +398,12 @@ impl Popup {
                                 "▸"
                             } else {
                                 "▾"
+                            }
+                        } else if let Payload::Section(name) = &item.payload {
+                            if self.open_sections.contains(name) {
+                                "▾"
+                            } else {
+                                "▸"
                             }
                         } else {
                             item.badge
@@ -505,6 +527,28 @@ impl Popup {
             self.keep_selection_visible();
         }
     }
+
+    /// Unfolds or folds a section of the code-action list; the heading stays selected.
+    pub fn toggle_section(&mut self, name: &str) {
+        if !self.open_sections.remove(name) {
+            self.open_sections.insert(name.to_owned());
+        }
+        self.refilter();
+        self.selected = self
+            .shown
+            .iter()
+            .position(|(at, _)| {
+                self.items
+                    .get(*at)
+                    .is_some_and(|item| matches!(&item.payload, Payload::Section(n) if n == name))
+            })
+            .unwrap_or(0);
+        self.scroll = self
+            .scroll
+            .min(self.shown.len().saturating_sub(self.visible));
+        self.keep_selection_visible();
+    }
+
     /// Folds or unfolds a file's group. The selection stays on its heading, so
     /// the highlight does not jump to the first row and the list does not scroll.
     pub fn toggle_group(&mut self, path: loog_workspace_api::ResourceRef) {
@@ -555,6 +599,29 @@ mod tests {
             None,
             labels.iter().map(|l| item(l)).collect(),
         )
+    }
+
+    #[test]
+    fn code_action_sections_start_folded_and_unfold_on_demand() {
+        let heading = Item {
+            payload: Payload::Section("More".into()),
+            ..item("More")
+        };
+        let mut p = popup(&[]);
+        p.kind = Kind::CodeActions;
+        p.set_items(vec![item("plain"), heading, item("one"), item("two")]);
+        let shown = |p: &Popup| -> Vec<String> {
+            p.shown
+                .iter()
+                .map(|(at, _)| p.items[*at].label.clone())
+                .collect()
+        };
+        assert_eq!(shown(&p), ["plain", "More"]);
+        p.toggle_section("More");
+        assert_eq!(shown(&p), ["plain", "More", "one", "two"]);
+        assert_eq!(p.selected_item().unwrap().label, "More");
+        p.toggle_section("More");
+        assert_eq!(shown(&p), ["plain", "More"]);
     }
 
     #[test]

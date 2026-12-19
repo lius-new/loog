@@ -1193,6 +1193,7 @@ impl Guest for Extension {
                                             arguments: "[]".into(),
                                         }),
                                         data: None,
+                                        group: None,
                                     }])
                                 }
                                 ProviderKind::ExecuteCommand => {

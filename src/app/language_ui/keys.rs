@@ -442,6 +442,17 @@ pub(crate) fn choose(state: &AppContext, rect: UiRect) {
             chosen = None;
             return;
         }
+        if let Some(Item {
+            payload: Payload::Section(name),
+            ..
+        }) = &chosen
+        {
+            if let Some(popup) = app.editor.language.popup.as_mut() {
+                popup.toggle_section(name);
+            }
+            chosen = None;
+            return;
+        }
         if chosen.as_ref().is_some_and(|item| !item.faint) {
             if app
                 .editor

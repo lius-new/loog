@@ -718,7 +718,7 @@ pub(super) fn answer(
         Answer::Highlights(_) => return None, // Published through the retained highlight channel.
         Answer::Actions(items) => {
             let actions = items.into_iter().map(|a| {
-                let mut value = json!({"title":a.title,"kind":a.kind,"isPreferred":a.preferred,"data":a.data});
+                let mut value = json!({"title":a.title,"kind":a.kind,"isPreferred":a.preferred,"data":a.data,"group":a.group});
                 if let Some(reason) = a.disabled { value["disabled"] = json!({"reason":reason}); }
                 if let Some(edit) = a.edit { value["edit"] = workspace_edit(edit)?; }
                 if let Some(c) = a.command { value["command"] = json!({"title":c.name,"command":c.name,"arguments":serde_json::from_str::<Value>(&c.arguments).ok()}); }
