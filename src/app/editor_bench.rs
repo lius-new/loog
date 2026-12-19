@@ -1,6 +1,9 @@
 //! Scripted editor input and timing at the native backend's present boundary.
 mod actions;
+mod environment;
 pub(crate) mod timing;
+
+use environment::Environment;
 
 use super::context::AppContext;
 use lgui::ApplicationHandle;
@@ -38,6 +41,8 @@ pub(crate) struct Bench(Arc<Run>);
 
 struct Run {
     fixture: PathBuf,
+    /// What is measured; its extensions are installed once the profile exists.
+    environment: Mutex<Environment>,
     output: PathBuf,
     rounds: usize,
     app: OnceLock<AppContext>,
@@ -112,16 +117,30 @@ impl EditorState {
 
 impl Bench {
     pub(crate) fn from_env() -> Result<Option<Self>, Box<dyn std::error::Error>> {
-        let fixture = std::env::var_os("LOOG_EDITOR_BENCH_FILE").map(PathBuf::from);
+        let file = std::env::var_os("LOOG_EDITOR_BENCH_FILE").map(PathBuf::from);
+        let environment = std::env::var_os("LOOG_EDITOR_BENCH_ENV").map(PathBuf::from);
         let output = std::env::var_os("LOOG_EDITOR_BENCH_OUT").map(PathBuf::from);
-        let (fixture, output) = match (fixture, output) {
-            (None, None) => return Ok(None),
-            (Some(fixture), Some(output)) => (fixture, output),
-            _ => return Err("set both LOOG_EDITOR_BENCH_FILE and LOOG_EDITOR_BENCH_OUT".into()),
+        let Some(output) = output else {
+            return if file.is_none() && environment.is_none() {
+                Ok(None)
+            } else {
+                Err("set LOOG_EDITOR_BENCH_OUT with LOOG_EDITOR_BENCH_ENV or LOOG_EDITOR_BENCH_FILE"
+                    .into())
+            };
         };
-        if !fixture.is_file() || !fixture.extension().is_some_and(|ext| ext == "go") {
-            return Err("LOOG_EDITOR_BENCH_FILE must name an existing .go fixture".into());
-        }
+        // An environment file says what to measure. A bare Go file is the shorthand
+        // for the built-in fallback with no extension installed.
+        let environment = match (environment, file) {
+            (Some(_), Some(_)) => {
+                return Err("set LOOG_EDITOR_BENCH_ENV or LOOG_EDITOR_BENCH_FILE, not both".into());
+            }
+            (Some(path), None) => Environment::from_file(&path)?,
+            (None, Some(file)) => Environment::fallback_go(file)?,
+            (None, None) => {
+                return Err("set LOOG_EDITOR_BENCH_ENV or LOOG_EDITOR_BENCH_FILE".into());
+            }
+        };
+        let fixture = environment.fixture.clone();
         if output
             .canonicalize()
             .ok()
@@ -139,6 +158,7 @@ impl Bench {
         }
         Ok(Some(Self(Arc::new(Run {
             fixture,
+            environment: Mutex::new(environment),
             output,
             rounds,
             app: OnceLock::new(),
@@ -150,6 +170,15 @@ impl Bench {
 
     pub(crate) fn fixture(&self) -> &Path {
         &self.0.fixture
+    }
+
+    /// Installs the environment's extensions into the isolated `profile`.
+    pub(crate) fn prepare_profile(&self, profile: &Path) -> Result<(), String> {
+        self.0.environment.lock().unwrap().install(profile)
+    }
+
+    fn environment(&self) -> Environment {
+        self.0.environment.lock().unwrap().clone()
     }
 
     pub(crate) fn outcome(&self) -> Result<(), String> {
@@ -196,6 +225,7 @@ impl Bench {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let report = Report {
                     fixture: driver.fixture(),
+                    environment: &driver.bench.environment(),
                     target_hz: 60,
                     rounds: driver.bench.0.rounds,
                     error: result.as_ref().err().map(String::as_str),
@@ -455,6 +485,8 @@ fn ms(value: Duration) -> f64 {
 #[derive(Serialize)]
 struct Report<'a> {
     fixture: &'a Path,
+    /// What the run measured against, so two reports can be told apart.
+    environment: &'a Environment,
     target_hz: usize,
     rounds: usize,
     error: Option<&'a str>,

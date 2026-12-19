@@ -38,11 +38,13 @@ pub(super) fn run(driver: &Driver) -> Result<(), String> {
         .fixture()
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let setup = wait_until(Duration::from_secs(20), "opening the Go fixture", || {
+    // The environment says which highlighting the file must get before it is measured.
+    let environment = driver.bench.environment();
+    let setup = wait_until(Duration::from_secs(20), "opening the fixture", || {
         let app = driver.app.get();
         let document = app.workspace.active_meta()?;
-        if document.lang.name() != "go"
-            || document.lang.grammar().is_some()
+        if document.lang.name() != environment.language
+            || document.lang.grammar().is_some() != environment.grammar
             || app.workspace.active_path()?.canonicalize().ok()? != fixture
         {
             return None;

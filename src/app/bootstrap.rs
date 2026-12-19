@@ -18,6 +18,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "editor-bench"))]
     let profile = None;
     if let Some(profile) = profile {
+        #[cfg(feature = "editor-bench")]
+        if let Some(bench) = &benchmark {
+            bench.prepare_profile(&profile)?;
+        }
         crate::infrastructure::user_paths::set_isolated_profile(profile)?;
     }
     #[cfg(feature = "editor-bench")]
