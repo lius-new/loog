@@ -46,8 +46,25 @@ pub(super) fn code_layer(f: &Frame, ready: &[crate::features::syntax::WindowToke
         )) else {
             continue;
         };
-        let mut clipped = clip(paint, -f.scroll_x, -f.scroll_y)
-            .key(format!("editor-row-band-{}-{band}", f.pane.get()));
+        // The decorations may overhang the rows of the band, so what is painted does,
+        // but the group is only the pointer's for its own rows. The next band is drawn
+        // after this one, and over the last row of it, it would take the pointer and
+        // its cursor from what is on that row, such as the label of a folded block.
+        let own_rows = viewport
+            .intersect(UiRect::new(
+                viewport.left,
+                top,
+                viewport.right,
+                top + ROWS_PER_CLIP as f32 * line_h,
+            ))
+            .unwrap_or_default();
+        let (offset_x, offset_y) = (-f.scroll_x, -f.scroll_y);
+        let mut clipped = Element::new(move |cx| {
+            lgui::core::UiElement::clip(cx.id, paint, offset_x, offset_y)
+                .hit_rect(own_rows)
+                .children(cx.children)
+        })
+        .key(format!("editor-row-band-{}-{band}", f.pane.get()));
         for row_index in first_row.max(f.visible_rows.start)..next_band.min(f.visible_rows.end) {
             let row = f
                 .state
@@ -596,7 +613,11 @@ pub(super) fn caret_layer(
     if let Some(session) = preedit {
         carets = preedit_box(carets, f, session, cursor_x, cursor_y);
     }
-    carets
+    // The layer's clip group spans the whole code viewport and is drawn after the code, so
+    // as the frontmost node under every point it took the pointer and its cursor from
+    // what lies below, such as the label of a folded block, whenever the caret was on
+    // screen in the focused editor. Nothing in it takes input.
+    carets.inert(true)
 }
 
 pub(super) fn secondary_carets(mut carets: Element, f: &Frame) -> Element {

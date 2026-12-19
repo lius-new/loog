@@ -509,6 +509,8 @@ mod events;
 mod extension_status;
 #[path = "editor_view_tests/geometry.rs"]
 mod geometry;
+#[path = "editor_view_tests/fold_cursor.rs"]
+mod fold_cursor;
 #[path = "editor_view_tests/gutter_guides.rs"]
 mod gutter_guides;
 #[path = "editor_view_tests/hover_navigation.rs"]
