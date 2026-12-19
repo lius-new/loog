@@ -170,7 +170,7 @@ fn sticky_headers(
             },
             directory.is_expanded,
             true,
-            false,
+            frame.hover.get().as_deref() == Some(directory.entry.key.as_str()),
             label_color,
         ));
         // The pinned row hides the guides of the directories above it, so

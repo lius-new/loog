@@ -44,6 +44,16 @@ pub(super) fn row_fill(fixed: Option<Color>, hovered: bool) -> VisualStyle {
     }
 }
 
+/// Fill of a pinned row: opaque, so rows scrolling beneath stay hidden, and
+/// the hover tone while the pointer is over it.
+fn sticky_fill(hovered: bool) -> VisualStyle {
+    VisualStyle::filled(if hovered {
+        theme::c().surface
+    } else {
+        theme::c().sidebar
+    })
+}
+
 /// A directory node row: left-click toggles expansion; right-click opens the
 /// context menu for this directory.
 /// A directory row's fixed fill (when selected) and its style.
@@ -60,7 +70,7 @@ pub(super) fn dir_row_paint(
         .filter(|selected| *selected)
         .map(|_| theme::c().active_line);
     let style = if sticky {
-        VisualStyle::filled(theme::c().sidebar)
+        sticky_fill(hovered)
     } else {
         row_fill(fixed, hovered)
     };
@@ -121,10 +131,15 @@ pub(super) fn dir_row(
     let mut row =
         Element::new(move |cx| UiElement::panel(row_id, row_rect, style).children(cx.children))
             .event_policy(EventPolicy::INTERACTIVE);
-    if !sticky {
-        row = follow_hover(row, tree.frame.hover, key, fixed)
-            .on_pointer_move(track_hover(tree.frame.hover, key));
+    if sticky {
+        let pinned_key = key.to_string();
+        row = row.bind(tree.frame.hover, move |hovered, node| {
+            node.style = sticky_fill(hovered.as_deref() == Some(pinned_key.as_str()));
+        });
+    } else {
+        row = follow_hover(row, tree.frame.hover, key, fixed);
     }
+    row = row.on_pointer_move(track_hover(tree.frame.hover, key));
 
     let commands = tree.commands.clone();
     let click_entry = entry.clone();
