@@ -70,6 +70,10 @@ pub(crate) fn stage<T>(name: &'static str, work: impl FnOnce() -> T) -> T {
             | "sticky.metrics"
             | "snapshot.search"
             | "snapshot.marks"
+            | "code.row"
+            | "code.decor"
+            | "code.spans"
+            | "code.shape"
     )
     .then(|| super::editor_bench::timing::scope(name));
     stage_named(Cow::Borrowed(name), work)

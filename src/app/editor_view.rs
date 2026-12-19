@@ -763,6 +763,10 @@ pub(crate) fn binding(
             let name = match stage {
                 RenderStage::Geometry => "view.geometry",
                 RenderStage::CodeLayout => "view.code-layout",
+                RenderStage::CodeRow => "code.row",
+                RenderStage::CodeDecor => "code.decor",
+                RenderStage::CodeSpans => "code.spans",
+                RenderStage::CodeShape => "code.shape",
             };
             super::editor_bench::timing::record(name, elapsed);
         })

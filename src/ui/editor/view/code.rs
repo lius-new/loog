@@ -49,7 +49,9 @@ pub(super) fn code_layer(f: &Frame, ready: &[crate::features::syntax::WindowToke
         let mut clipped = clip(paint, -f.scroll_x, -f.scroll_y)
             .key(format!("editor-row-band-{}-{band}", f.pane.get()));
         for row_index in first_row.max(f.visible_rows.start)..next_band.min(f.visible_rows.end) {
-            let row = Row::new(f, row_index);
+            let row = f
+                .state
+                .measure(RenderStage::CodeRow, || Row::new(f, row_index));
             row.measure_caret(&mut layer);
             // Keyed rows keep a token insertion from changing the identities of
             // nodes on unrelated lines and adding them to this frame's damage.
@@ -60,11 +62,13 @@ pub(super) fn code_layer(f: &Frame, ready: &[crate::features::syntax::WindowToke
                 row.y + line_h,
             ))
             .key(format!("editor-row-{}-{row_index}", f.pane.get()));
-            code = row.marks(code, &mut layer.diagnostic_hits);
-            code = row.guides_and_brackets(code, active_guide.as_ref());
-            code = row.whitespace(code);
-            code = row.hints_and_fold(code);
-            code = row.blame(code);
+            code = f.state.measure(RenderStage::CodeDecor, || {
+                let mut decorated = row.marks(code, &mut layer.diagnostic_hits);
+                decorated = row.guides_and_brackets(decorated, active_guide.as_ref());
+                decorated = row.whitespace(decorated);
+                decorated = row.hints_and_fold(decorated);
+                row.blame(decorated)
+            });
             clipped = clipped.child(row.text(code, ready));
         }
         layer.element = std::mem::replace(&mut layer.element, group(viewport)).child(clipped);
@@ -135,14 +139,16 @@ impl<'a> Row<'a> {
     fn layout(&self) -> Option<&LineLayout> {
         self.layout
             .get_or_init(|| {
-                layout_line_hinted(
-                    &self.line,
-                    &self.line_hints,
-                    self.line_left,
-                    self.y,
-                    self.f.layout_right,
-                    self.initial_column,
-                )
+                self.f.state.measure(RenderStage::CodeShape, || {
+                    layout_line_hinted(
+                        &self.line,
+                        &self.line_hints,
+                        self.line_left,
+                        self.y,
+                        self.f.layout_right,
+                        self.initial_column,
+                    )
+                })
             })
             .as_ref()
     }
@@ -464,17 +470,19 @@ impl<'a> Row<'a> {
         let mut char_offset = 0;
         let mut display_column = initial_column;
         let hint_positions: Vec<usize> = line_hints.iter().map(|(at, _)| *at).collect();
-        let spans = crate::ui::editor::hints::split_spans(
-            syntax::highlight_window(
-                buffer,
-                window.clone(),
-                ready
-                    .iter()
-                    .find(|tokens| tokens.range == window)
-                    .map(|tokens| tokens.spans.as_ref()),
-            ),
-            &hint_positions,
-        );
+        let spans = f.state.measure(RenderStage::CodeSpans, || {
+            crate::ui::editor::hints::split_spans(
+                syntax::highlight_window(
+                    buffer,
+                    window.clone(),
+                    ready
+                        .iter()
+                        .find(|tokens| tokens.range == window)
+                        .map(|tokens| tokens.spans.as_ref()),
+                ),
+                &hint_positions,
+            )
+        });
         let spans = match &s.link {
             Some(link) => tint_range(spans, window.start, link, theme::c().accent),
             None => spans,

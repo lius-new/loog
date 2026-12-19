@@ -281,6 +281,14 @@ type HighlightProvider = dyn Fn(
 pub(crate) enum RenderStage {
     Geometry,
     CodeLayout,
+    /// Working out where a row of code starts and what text it shows.
+    CodeRow,
+    /// What is drawn under and over a row's text: marks, guides, hints.
+    CodeDecor,
+    /// Turning the highlight of a row into coloured spans.
+    CodeSpans,
+    /// Laying out the glyphs of a row.
+    CodeShape,
 }
 
 #[derive(Clone)]

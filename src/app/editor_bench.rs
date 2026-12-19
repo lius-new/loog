@@ -447,10 +447,30 @@ struct Frame {
     frame_build_ms: f32,
     draw_present_ms: f32,
     native_frame_work_ms: f32,
+    /// How much the frame build had to work through.
+    build: BuildPhases,
     draw_commands_ms: f32,
     present_ms: f32,
     dirty_area_ratio: f32,
     stages_ms: BTreeMap<&'static str, f64>,
+}
+
+/// How much the frame build had to work through, as lgui counted it.
+#[derive(Serialize)]
+struct BuildPhases {
+    nodes: usize,
+    scene_compiled_nodes: usize,
+    host_mutations: usize,
+}
+
+impl BuildPhases {
+    fn of(render: &lgui::diagnostics::FrameRenderMetrics) -> Self {
+        Self {
+            nodes: render.node_count,
+            scene_compiled_nodes: render.scene_compiled_nodes,
+            host_mutations: render.host_mutations,
+        }
+    }
 }
 
 impl Frame {
@@ -470,6 +490,7 @@ impl Frame {
             frame_build_ms: sample.frame_build_ms,
             draw_present_ms: sample.draw_present_ms,
             native_frame_work_ms: sample.total_ms,
+            build: BuildPhases::of(&sample.render),
             draw_commands_ms: sample.present.draw_commands_ms,
             present_ms: sample.present.present_ms,
             dirty_area_ratio: sample.dirty_area_ratio,
