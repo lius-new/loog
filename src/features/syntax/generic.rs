@@ -687,6 +687,14 @@ mod tests {
     }
 
     #[test]
+    fn a_go_raw_string_ends_at_its_backtick_after_a_backslash() {
+        let src = "if strings.Contains(n, `\\`) {\n\treturn nil\n}\n";
+        let l = lines("go", src);
+        assert_eq!(class_of(&l[1], "return"), Some(H::KEYWORD));
+        assert_ne!(class_of(&l[1], "nil"), Some(H::STRING));
+    }
+
+    #[test]
     fn java_uppercase_names_use_type_context_before_constant_spelling() {
         let l = lines(
             "java",

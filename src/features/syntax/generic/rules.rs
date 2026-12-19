@@ -148,6 +148,7 @@ pub(crate) struct Rules {
     pub percent_literals: bool,
     pub pod: bool,
     pub raw_single: bool,
+    pub raw_strings: Vec<char>,
     pub quoted_keys: bool,
     pub statement_keys: bool,
     pub capital_types: bool,
@@ -172,6 +173,11 @@ fn set(given: &Option<Vec<String>>, ci: bool, builtin: &[&str], off: bool) -> Se
 }
 
 impl Rules {
+    /// Whether a string opened by `quote` has no backslash escapes.
+    pub(crate) fn raw_quote(&self, quote: char) -> bool {
+        (quote == '\'' && self.raw_single) || self.raw_strings.contains(&quote)
+    }
+
     pub(crate) fn new(name: &str, comments: &Comments, hl: &Highlight) -> Self {
         let ci = hl.case_insensitive.unwrap_or(false);
         let family = hl.family;
@@ -222,6 +228,7 @@ impl Rules {
             percent_literals: hl.percent_literals.unwrap_or(false),
             pod: hl.pod.unwrap_or(false),
             raw_single: hl.raw_single_quotes.unwrap_or(false),
+            raw_strings: hl.raw_strings.clone().unwrap_or_default(),
             quoted_keys: hl.quoted_keys.unwrap_or(false),
             statement_keys: hl.statement_keys.unwrap_or(false),
             capital_types: hl.capital_types.unwrap_or(true),

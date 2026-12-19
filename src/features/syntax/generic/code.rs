@@ -725,7 +725,7 @@ fn is_number_start(rest: &str, prefix: &str, rules: &Rules) -> bool {
 
 /// The end of `rest`'s string (after the closing `quote`), if it ends on this line.
 fn string_extent(rest: &str, quote: char, rules: &Rules) -> Option<usize> {
-    let escapes = !(quote == '\'' && rules.raw_single);
+    let escapes = !rules.raw_quote(quote);
     let mut chars = rest.char_indices().skip(1);
     while let Some((at, ch)) = chars.next() {
         if ch == '\\' && escapes {
@@ -754,7 +754,7 @@ fn string_body(
     while i < src.len() {
         let rest = &src[i..];
         let c = rest.chars().next().unwrap_or(' ');
-        if c == '\\' && !(quote == '\'' && rules.raw_single) {
+        if c == '\\' && !rules.raw_quote(quote) {
             let len = escape_len(rest);
             emit(seg..i, H::STRING);
             emit(i..i + len, H::STRING_ESCAPE);

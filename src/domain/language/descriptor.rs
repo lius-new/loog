@@ -208,6 +208,9 @@ pub struct Highlight {
     pub pod: Option<bool>,
     /// A `'` string has no backslash escapes (TOML and YAML literals, shell, SQL).
     pub raw_single_quotes: Option<bool>,
+    /// Strings opened by these characters have no backslash escapes, so a
+    /// trailing `\` does not swallow the closing quote (Go backtick strings).
+    pub raw_strings: Option<Vec<char>>,
     /// With `keys`, a quoted `"name":` is a property too (data formats). Left
     /// out, quoted keys stay strings, as in a Python or JavaScript dictionary.
     pub quoted_keys: Option<bool>,
@@ -294,6 +297,7 @@ impl Highlight {
         for (what, chars) in [
             ("strings", &self.strings),
             ("multiline_strings", &self.multiline_strings),
+            ("raw_strings", &self.raw_strings),
         ] {
             if let Some(chars) = chars
                 && (chars.len() > 8 || !chars.iter().all(|c| plain_char(*c)))

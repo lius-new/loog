@@ -11,6 +11,7 @@
     "declares": ["func"],
     "modules": ["import","package"],
     "multiline_strings": ["`"],
+    "raw_strings": ["`"],
     "strings": ["\"", "'", "`"],
     "capital_types": false,
     "keys": true
