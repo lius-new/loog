@@ -373,12 +373,19 @@ impl ExtensionService {
                 {
                     return None;
                 }
-                self.validate_language_answer(app, self.packages.get(id)?, &answer)
-                    .ok()?;
-                (
-                    language::answer(text, answer, call.job.context.as_ref())?,
-                    0,
-                )
+                // A refused answer reaches the user only as "the server gave no
+                // result"; the reason goes to stderr for whoever runs from a terminal.
+                if let Err(error) =
+                    self.validate_language_answer(app, self.packages.get(id)?, &answer)
+                {
+                    eprintln!("{id}: language answer refused: {error}");
+                    return None;
+                }
+                let Some(value) = language::answer(text, answer, call.job.context.as_ref()) else {
+                    eprintln!("{id}: language answer could not be converted (range or path)");
+                    return None;
+                };
+                (value, 0)
             }
             Provided::Edits { mut edits, .. } => {
                 if let Some(range) = &call.range {

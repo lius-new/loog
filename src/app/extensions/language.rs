@@ -140,52 +140,54 @@ impl ExtensionService {
         package: &Package,
         edit: &loog_extension_host::WireWorkspaceEdit,
     ) -> Result<(), ExtensionError> {
-        let check = |value: &str, resource: bool| {
-            let path = Path::new(value);
-            if !path.is_absolute() || value.contains('\0') {
-                return Err(ExtensionError::new(
-                    ErrorKind::InvalidEdit,
-                    "workspace edits need absolute file paths",
-                ));
-            }
-            if !resource
-                && app
-                    .workspace
-                    .documents
-                    .values()
-                    .any(|d| d.meta.local_path() == Some(path))
-            {
-                return Ok(());
-            }
-            if resource {
-                self.authorize(package, "workspace.files.write")?;
-            }
-            for root in app.explorer.model.roots() {
-                if let Ok(suffix) = path.strip_prefix(root) {
-                    let relative = suffix.to_string_lossy().replace('\\', "/");
-                    files::within(root, &relative)?;
-                    if !resource && let Ok(real) = path.canonicalize() {
-                        let base = root.canonicalize().map_err(|_| {
-                            ExtensionError::new(
-                                ErrorKind::ExpiredHandle,
-                                "workspace root is unavailable",
-                            )
-                        })?;
-                        if !real.starts_with(base) {
-                            return Err(ExtensionError::new(
-                                ErrorKind::PermissionDenied,
-                                "a text edit follows a link outside the workspace",
-                            ));
-                        }
-                    }
+        let check =
+            |value: &str, resource: bool| {
+                let given = Path::new(value);
+                if !given.is_absolute() || value.contains('\0') {
+                    return Err(ExtensionError::new(
+                        ErrorKind::InvalidEdit,
+                        "workspace edits need absolute file paths",
+                    ));
+                }
+                // Open files and folders are kept in their `\\?\D:\..` spelling on
+                // Windows, a server answers `d:/..`: compare them as the same file.
+                let path = comparable(given);
+                if !resource
+                    && app.workspace.documents.values().any(|d| {
+                        d.meta.local_path().map(comparable).as_deref() == Some(path.as_path())
+                    })
+                {
                     return Ok(());
                 }
-            }
-            Err(ExtensionError::new(
-                ErrorKind::PermissionDenied,
-                "the edit is outside open documents and workspace folders",
-            ))
-        };
+                if resource {
+                    self.authorize(package, "workspace.files.write")?;
+                }
+                for root in app.explorer.model.roots() {
+                    if let Ok(suffix) = path.strip_prefix(comparable(root)) {
+                        let relative = suffix.to_string_lossy().replace('\\', "/");
+                        files::within(root, &relative)?;
+                        if !resource && let Ok(real) = given.canonicalize() {
+                            let base = root.canonicalize().map_err(|_| {
+                                ExtensionError::new(
+                                    ErrorKind::ExpiredHandle,
+                                    "workspace root is unavailable",
+                                )
+                            })?;
+                            if !real.starts_with(base) {
+                                return Err(ExtensionError::new(
+                                    ErrorKind::PermissionDenied,
+                                    "a text edit follows a link outside the workspace",
+                                ));
+                            }
+                        }
+                        return Ok(());
+                    }
+                }
+                Err(ExtensionError::new(
+                    ErrorKind::PermissionDenied,
+                    format!("the edit is outside open documents and workspace folders: {value}"),
+                ))
+            };
         for change in &edit.changes {
             match change {
                 loog_extension_host::WorkspaceChange::Text(d) => check(&d.path, false)?,
@@ -560,6 +562,22 @@ pub(super) fn fits(kind: &WireKind, answer: &Provided) -> bool {
     }
 }
 
+/// The path without Windows' `\\?\D:\` spelling, so `\\?\D:\a\b` and `d:/a/b`
+/// (what a language server sends) compare equal. Other paths are unchanged.
+fn comparable(path: &Path) -> std::path::PathBuf {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    if let Some(Component::Prefix(prefix)) = parts.next()
+        && let Prefix::VerbatimDisk(drive) = prefix.kind()
+    {
+        let mut plain = std::path::PathBuf::from(format!("{}:\\", drive as char));
+        parts.next(); // the root directory that follows the drive
+        plain.extend(parts);
+        return plain;
+    }
+    path.to_path_buf()
+}
+
 fn bytes(text: &str, range: loog_extension_host::ByteRange) -> Option<Value> {
     let start = usize::try_from(range.start).ok()?;
     let end = usize::try_from(range.end).ok()?;
@@ -798,6 +816,25 @@ fn provider_capabilities(
 mod tests {
     use super::*;
     use crate::features::language_service::reply;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_windows_path_and_the_plain_one_are_the_same_file() {
+        let held = comparable(Path::new(r"\\?\D:\Documents\loog\src\main.rs"));
+        let sent = comparable(Path::new("d:/Documents/loog/src/main.rs"));
+        assert_eq!(held, sent);
+        assert!(
+            sent.strip_prefix(comparable(Path::new(r"\\?\D:\Documents\loog")))
+                .is_ok()
+        );
+        assert_ne!(
+            held,
+            comparable(Path::new(r"\\?\D:\Documents\other\src\main.rs"))
+        );
+        // A path with no verbatim prefix is left alone.
+        assert_eq!(comparable(Path::new("/tmp/a")), Path::new("/tmp/a"));
+    }
+
     #[test]
     fn completion_context_carries_the_bounded_native_filter_except_for_triggers() {
         let text = "fn 中变量a";
