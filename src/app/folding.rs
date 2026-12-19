@@ -846,6 +846,14 @@ pub fn toggle(
     {
         return false;
     }
+    let selections = |app: &AppState| {
+        app.workspace
+            .pane_of(view)
+            .and_then(|p| app.workspace.editor(p))
+            .map(|e| e.selections())
+            .unwrap_or_default()
+    };
+    let before = selections(app);
     let existing = app
         .editor
         .editing
@@ -883,7 +891,11 @@ pub fn toggle(
     if let Some(pane) = app.workspace.pane_of(view) {
         app.workspace.activate_pane(pane);
     }
-    super::editor::reveal_cursor(app, rect);
+    // A click on an arrow does not bring the view back to the caret, which may be far
+    // off screen; only a caret the fold had to move is shown again.
+    if selections(app) != before {
+        super::editor::reveal_cursor(app, rect);
+    }
     true
 }
 pub fn reveal(app: &mut AppState) {
@@ -1357,6 +1369,32 @@ mod tests {
         read_indent_now(&mut app, id, stamp);
         apply(&mut app, view, stamp, FoldAction::FoldAll);
         assert_eq!(collapsed(&app, view), [0..text.len() - 5]);
+    }
+    #[test]
+    fn clicking_an_arrow_does_not_scroll_back_to_a_caret_that_is_off_screen() {
+        let mut app = AppState::new();
+        let mut text = String::from("head\n");
+        for line in 0..60 {
+            text.push_str(&format!("line {line}\n"));
+        }
+        let view = app.workspace.test_open_view("long.rs".into(), text.clone().into());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let buffer = &app.workspace.documents[&id].buffer;
+        let range = buffer.line_start(41)..buffer.line_start(45);
+        publish_syntax(&mut app, stamp, Some(Arc::from([range.clone()])));
+        let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
+        // The caret is at the start of the text, and the view is scrolled well past it.
+        app.workspace.set_active_scroll(0.0, 400.0);
+        let scrolled = app.workspace.active_scroll();
+        assert!(scrolled.1 > 0.0);
+        assert!(toggle(&mut app, view, stamp, range.start, rect));
+        assert_eq!(collapsed(&app, view), [range.clone()]);
+        assert_eq!(app.workspace.active_scroll(), scrolled);
+        // Opening it again does not move the view either.
+        assert!(toggle(&mut app, view, stamp, range.start, rect));
+        assert!(collapsed(&app, view).is_empty());
+        assert_eq!(app.workspace.active_scroll(), scrolled);
     }
     /// Opens `text` as `path`, folds the function in it, and closes the tab again.
     fn fold_and_close(app: &mut AppState, path: &str, text: &str) {
