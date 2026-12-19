@@ -47,7 +47,9 @@ impl Highlighter {
                     };
                     if doc.stamp(document) == stamp {
                         if let Some(worker) = &worker {
-                            super::folding::publish_syntax(app, stamp, worker.folding(stamp));
+                            super::perf::stage("syntax.folding", || {
+                                super::folding::publish_syntax(app, stamp, worker.folding(stamp))
+                            });
                         }
                         changed = true;
                     } else if super::syntax_window::is_windowed(&doc.buffer)

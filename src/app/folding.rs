@@ -462,8 +462,19 @@ pub fn publish_syntax(
     else {
         return;
     };
-    let ranges = normalize(&doc.buffer, ranges.as_deref().unwrap_or(&[]));
+    // Every result for a text that did not change brings the same ranges again.
+    // Working them out takes a line lookup for each, which for a big file is longer
+    // than a frame, so what was published for this stamp is kept.
     let state = &mut app.editor.editing.folding;
+    if !state.pending.contains_key(&stamp.document)
+        && state
+            .available
+            .get(&stamp.document)
+            .is_some_and(|a| a.stamp == stamp && a.syntax)
+    {
+        return;
+    }
+    let ranges = normalize(&doc.buffer, ranges.as_deref().unwrap_or(&[]));
     if ranges.is_empty()
         && state
             .available
