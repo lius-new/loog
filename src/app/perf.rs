@@ -59,7 +59,17 @@ pub(crate) fn stage<T>(name: &'static str, work: impl FnOnce() -> T) -> T {
     #[cfg(feature = "editor-bench")]
     let _benchmark = matches!(
         name,
-        "view.syntax-query" | "view.snapshot" | "shell.render_app" | "change"
+        "view.syntax-query"
+            | "view.snapshot"
+            | "shell.render_app"
+            | "change"
+            | "state.get"
+            | "snapshot.document"
+            | "snapshot.folds"
+            | "snapshot.sticky"
+            | "sticky.metrics"
+            | "snapshot.search"
+            | "snapshot.marks"
     )
     .then(|| super::editor_bench::timing::scope(name));
     stage_named(Cow::Borrowed(name), work)

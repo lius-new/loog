@@ -150,7 +150,9 @@ fn pinned_headers(rect: UiRect, doc: &ViewDocument) -> Arc<[crate::ui::editor::s
     let left = rect.left
         + crate::ui::fonts::editor().gutter_w_for_lines(doc.buffer.line_count())
         + crate::ui::theme::CODE_PAD;
-    let metrics = crate::ui::editor::projection::metrics(rect, left, &doc.buffer, &doc.projection);
+    let metrics = super::perf::stage("sticky.metrics", || {
+        crate::ui::editor::projection::metrics(rect, left, &doc.buffer, &doc.projection)
+    });
     super::sticky::pinned(
         doc.id,
         &doc.buffer,
@@ -436,7 +438,7 @@ pub(crate) fn snapshot(
     rect: UiRect,
 ) -> ViewState {
     let focused_pane = app.workspace.active_pane() == pane;
-    let mut document = view_document(&app, pane, rect);
+    let mut document = super::perf::stage("snapshot.document", || view_document(&app, pane, rect));
     let has_repository = document
         .as_ref()
         .is_some_and(|doc| in_repository(&git, doc));
@@ -445,8 +447,10 @@ pub(crate) fn snapshot(
         .map(|doc| visible_source_lines(rect, doc))
         .unwrap_or(0..0);
     if let Some(doc) = document.as_mut() {
-        doc.folds = super::folding::markers(&app, doc.id, &visible_lines);
-        doc.sticky = pinned_headers(rect, doc);
+        doc.folds = super::perf::stage("snapshot.folds", || {
+            super::folding::markers(&app, doc.id, &visible_lines)
+        });
+        doc.sticky = super::perf::stage("snapshot.sticky", || pinned_headers(rect, doc));
     }
     let state = &app.editor;
     let vim_view = document
@@ -456,30 +460,36 @@ pub(crate) fn snapshot(
         .as_ref()
         .map(|doc| selection_ranges(state, doc, vim_view))
         .unwrap_or_default();
-    let search_matches = document
-        .as_ref()
-        .map(|doc| {
-            let mut found = search_matches(state, doc, &visible_lines);
-            found.extend(workspace_matches(&app, doc, &visible_lines));
-            found.extend(super::editor_find::highlights(
-                &app,
-                doc.stamp.document,
-                &visible_lines,
-            ));
-            found
-        })
-        .unwrap_or_default();
-    let (occurrence_lines, selection_occurrences) = document
-        .as_ref()
-        .and_then(|doc| {
-            let target = occurrence_target(doc, &selections)?;
-            Some(occurrences(doc, pane, &target, &visible_lines))
-        })
-        .unwrap_or_default();
-    let (line_changes, overview_marks) = document
-        .as_ref()
-        .and_then(|doc| change_marks(doc, &git, &visible_lines))
-        .unwrap_or_default();
+    let search_matches = super::perf::stage("snapshot.search", || {
+        document
+            .as_ref()
+            .map(|doc| {
+                let mut found = search_matches(state, doc, &visible_lines);
+                found.extend(workspace_matches(&app, doc, &visible_lines));
+                found.extend(super::editor_find::highlights(
+                    &app,
+                    doc.stamp.document,
+                    &visible_lines,
+                ));
+                found
+            })
+            .unwrap_or_default()
+    });
+    let ((occurrence_lines, selection_occurrences), (line_changes, overview_marks)) =
+        super::perf::stage("snapshot.marks", || {
+            let occurrences = document
+                .as_ref()
+                .and_then(|doc| {
+                    let target = occurrence_target(doc, &selections)?;
+                    Some(occurrences(doc, pane, &target, &visible_lines))
+                })
+                .unwrap_or_default();
+            let changes = document
+                .as_ref()
+                .and_then(|doc| change_marks(doc, &git, &visible_lines))
+                .unwrap_or_default();
+            (occurrences, changes)
+        });
     // Git read the saved file, so unsaved edits move the conflicts it found. A
     // saved edit changes the file before Git has read it again, so keep only
     // the conflicts whose markers are still where Git said.
