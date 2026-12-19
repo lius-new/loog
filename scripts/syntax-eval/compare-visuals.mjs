@@ -57,12 +57,13 @@ rect{fill:none;stroke-width:2.5;vector-effect:non-scaling-stroke;pointer-events:
 <header><h1>${title} · 兜底 / 原版插件 / 调整后插件</h1><div class="controls">
 <label>代码文件<select id="case"></select></label><label>主题<select id="theme"><option value="aura-dark">Aura Dark</option><option value="aura-light">Aura Light</option></select></label>
 <label>角色<select id="role"></select></label><label>范围<select id="scope"><option value="all">全部匹配角色</option><option value="before-errors">原版错误</option><option value="after-errors">调整后仍有错误</option></select></label>
+<label><input type="checkbox" id="outlines" checked>显示圈</label>
 <label>缩放 <input id="zoom" type="range" min="35" max="100" step="5" value="45"><span id="zoom-text">45%</span></label>
 </div><div class="legend"><span><b class="ok">绿圈</b> 命中期望角色</span><span><b class="bad">红圈</b> 角色异常</span><span>悬停圆圈查看期望及实际角色。横向滚动浏览同一完整代码的三个原生离屏图。</span></div></header>
 <main id="comparison"></main><script>
 const cases=${data};
 const el=id=>document.getElementById(id);
-const caseSelect=el('case'),roleSelect=el('role'),theme=el('theme'),scope=el('scope'),zoom=el('zoom'),comparison=el('comparison');
+const caseSelect=el('case'),roleSelect=el('role'),theme=el('theme'),scope=el('scope'),outlines=el('outlines'),zoom=el('zoom'),comparison=el('comparison');
 const titles={fallback:'兜底高亮',before:'原版插件',after:'调整后插件'};
 for(const item of cases) caseSelect.add(new Option(item.id==='rich'?'rich（复杂样例）':item.id,item.id));
 caseSelect.value=(cases.find(item=>item.kind==='representative')||cases[0]).id;
@@ -76,8 +77,8 @@ for(const [key,label] of Object.entries(titles)){const panel=document.createElem
 const title=document.createElement('div');title.className='panel-title';const name=document.createElement('span');name.textContent=label;const count=document.createElement('span');const hits=marks.filter(mark=>mark[key].match).length;count.textContent=hits+'/'+marks.length;title.append(name,count);
 const image=document.createElement('div');image.className='image';const img=document.createElement('img');img.src=item.panels[key][theme.value];img.alt=label+' '+item.id;img.width=item.width;img.height=item.height;image.append(img);
 const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 '+item.width+' '+item.height);
-for(const mark of marks) for(const r of mark.rects){const rect=document.createElementNS(svg.namespaceURI,'rect');const h=Math.min(r.height,34);for(const [attr,value]of Object.entries({x:r.x-2,y:r.y+(r.height-h)/2,width:r.width+4,height:h,rx:Math.min(h/2,12),class:mark[key].match?'good':'error'}))rect.setAttribute(attr,value);
+for(const mark of outlines.checked?marks:[]) for(const r of mark.rects){const rect=document.createElementNS(svg.namespaceURI,'rect');const h=Math.min(r.height,34);for(const [attr,value]of Object.entries({x:r.x-2,y:r.y+(r.height-h)/2,width:r.width+4,height:h,rx:Math.min(h/2,12),class:mark[key].match?'good':'error'}))rect.setAttribute(attr,value);
 const tooltip=document.createElementNS(svg.namespaceURI,'title');tooltip.textContent='L'+r.line+' '+mark.text+' | 期望 '+roleName(mark.role)+' | 实际 '+mark[key].roles.map(roleName).join(', ');rect.append(tooltip);svg.append(rect)}image.append(svg);panel.append(title,image);comparison.append(panel)}
 comparison.scrollTop=scrollTop;comparison.scrollLeft=scrollLeft}
-caseSelect.addEventListener('change',()=>{updateRoles();comparison.scrollTop=0;render()});for(const control of [roleSelect,theme,scope])control.addEventListener('change',render);zoom.addEventListener('input',render);updateRoles();render();
+caseSelect.addEventListener('change',()=>{updateRoles();comparison.scrollTop=0;render()});for(const control of [roleSelect,theme,scope,outlines])control.addEventListener('change',render);zoom.addEventListener('input',render);updateRoles();render();
 </script></body></html>\n`);
