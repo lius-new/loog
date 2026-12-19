@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
 
 use lgui::core::{Point, SemanticRole, Semantics, UiElement};
@@ -187,6 +188,27 @@ fn active_guide(buffer: &TextBuffer, cursor_line: usize, scan: usize) -> Option<
     })
 }
 
+/// The indentation width of lines, kept so that scrolling over the same lines does not read
+/// each of them again. A line with no text is remembered as such.
+#[derive(Default)]
+struct Widths(HashMap<usize, u32>);
+
+/// The most lines whose width is kept; more are dropped all at once.
+const MAX_KEPT_WIDTHS: usize = 16_384;
+const BLANK: u32 = u32::MAX;
+
+impl Widths {
+    /// The width of the indentation of `line`, or `None` when the line has no text.
+    fn of(&mut self, buffer: &TextBuffer, spacing: Spacing, line: usize) -> Option<usize> {
+        let width = *self.0.entry(line).or_insert_with(|| {
+            prefix(buffer, line).map_or(BLANK, |prefix| {
+                spacing.units(prefix).last().map_or(0, |unit| unit.end) as u32
+            })
+        });
+        (width != BLANK).then_some(width as usize)
+    }
+}
+
 /// How far up the lines enclosing a line are looked for.
 const ENCLOSING_SCAN_LINES: usize = 2000;
 /// How far down the end of each block is looked for. Only a block about to end
@@ -202,6 +224,7 @@ pub(super) fn enclosing(buffer: &TextBuffer, document: ViewId, line: usize) -> V
     type Blocks = Vec<(usize, usize)>;
     thread_local! {
         static RECENT: RefCell<Vec<(Key, Blocks)>> = const { RefCell::new(Vec::new()) };
+        static WIDTHS: RefCell<Option<((ViewId, u64, Spacing), Widths)>> = const { RefCell::new(None) };
     }
     let key = (
         document,
@@ -218,7 +241,20 @@ pub(super) fn enclosing(buffer: &TextBuffer, document: ViewId, line: usize) -> V
     }) {
         return found;
     }
-    let blocks = enclosing_blocks(buffer, line);
+    let blocks = WIDTHS.with(|widths| {
+        let mut widths = widths.borrow_mut();
+        let key = (document, key.1, key.3);
+        match widths.as_mut() {
+            Some((kept, map)) if *kept == key && map.0.len() <= MAX_KEPT_WIDTHS => {
+                scan_blocks(buffer, line, map)
+            }
+            _ => {
+                let map = Widths::default();
+                let (_, map) = widths.insert((key, map));
+                scan_blocks(buffer, line, map)
+            }
+        }
+    });
     RECENT.with(|recent| {
         let mut recent = recent.borrow_mut();
         if recent.len() >= 16 {
@@ -229,12 +265,11 @@ pub(super) fn enclosing(buffer: &TextBuffer, document: ViewId, line: usize) -> V
     blocks
 }
 
-fn enclosing_blocks(buffer: &TextBuffer, line: usize) -> Vec<(usize, usize)> {
+fn scan_blocks(buffer: &TextBuffer, line: usize, widths: &mut Widths) -> Vec<(usize, usize)> {
     let spacing = Spacing::for_buffer(buffer);
-    let width = |prefix: Cow<'_, str>| spacing.units(prefix).last().map_or(0, |unit| unit.end);
     let count = buffer.line_count();
     let Some((base, indent)) = (line..count.min(line + NEIGHBOR_SCAN_LINES))
-        .find_map(|line| prefix(buffer, line).map(|prefix| (line, width(prefix))))
+        .find_map(|line| widths.of(buffer, spacing, line).map(|width| (line, width)))
     else {
         return Vec::new();
     };
@@ -245,8 +280,7 @@ fn enclosing_blocks(buffer: &TextBuffer, line: usize) -> Vec<(usize, usize)> {
         if current == 0 {
             break;
         }
-        if let Some(prefix) = prefix(buffer, above) {
-            let indent = width(prefix);
+        if let Some(indent) = widths.of(buffer, spacing, above) {
             if indent < current {
                 headers.push((above, indent));
                 current = indent;
@@ -258,10 +292,9 @@ fn enclosing_blocks(buffer: &TextBuffer, line: usize) -> Vec<(usize, usize)> {
         if ends.iter().all(Option::is_some) {
             break;
         }
-        let Some(prefix) = prefix(buffer, below) else {
+        let Some(indent) = widths.of(buffer, spacing, below) else {
             continue;
         };
-        let indent = width(prefix);
         // The closing line belongs to the block it closes.
         let closes = buffer
             .line_text(below)
@@ -341,6 +374,10 @@ mod tests {
         assert_eq!((outer.column, outer.lines), (0, 1..=5));
         let inner = active(&buffer, 3).unwrap();
         assert_eq!((inner.column, inner.lines), (4, 4..=5));
+    }
+
+    fn enclosing_blocks(buffer: &TextBuffer, line: usize) -> Vec<(usize, usize)> {
+        scan_blocks(buffer, line, &mut Widths::default())
     }
 
     #[test]
