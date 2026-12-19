@@ -104,6 +104,51 @@ pub fn finish_scrollbar_drag(app: &mut AppState) -> bool {
     changed
 }
 
+/// What is at the top of the active view: where its first row starts in the text, and how
+/// far down in that row the view begins.
+#[derive(Clone, Copy)]
+pub(crate) struct TopAnchor {
+    offset: usize,
+    within: f32,
+}
+
+/// The top of the active view, to be put back with [`restore_top`] after a change that adds
+/// or removes rows above what is on screen, such as folding. Scrolling counts displayed rows
+/// from the top of the text, so without this the text on screen moves with every such change.
+pub(crate) fn top_anchor(app: &AppState, rect: UiRect) -> Option<TopAnchor> {
+    let buffer = app.workspace.active_editor()?;
+    let projection = super::editing::active_projection(app, rect);
+    let line_h = fonts::editor().line_h;
+    let (_, scroll_y) = app.workspace.active_scroll();
+    let first = (scroll_y.max(0.0) / line_h).floor() as usize;
+    let row = first.min(projection.len().saturating_sub(1));
+    Some(TopAnchor {
+        offset: projection.row(&buffer, row).range.start,
+        within: if row == first {
+            scroll_y.max(0.0) - row as f32 * line_h
+        } else {
+            0.0
+        },
+    })
+}
+
+/// Scrolls the active view so the text at `anchor` is where it was on screen. A line that is
+/// hidden now stands for the row of the fold that hides it.
+pub(crate) fn restore_top(app: &mut AppState, rect: UiRect, anchor: TopAnchor) {
+    let projection = super::editing::active_projection(app, rect);
+    let Some(buffer) = app.workspace.active_editor() else {
+        return;
+    };
+    let code_left =
+        rect.left + fonts::editor().gutter_w_for_lines(buffer.line_count()) + theme::CODE_PAD;
+    let metrics = projected::metrics(rect, code_left, &buffer, &projection);
+    let (scroll_x, _) = app.workspace.active_scroll();
+    let row = projection.row_of(&buffer, anchor.offset);
+    let scroll_y = row as f32 * fonts::editor().line_h + anchor.within;
+    app.workspace
+        .set_active_scroll(scroll_x, scroll_y.clamp(0.0, metrics.max_y));
+}
+
 pub(crate) fn reveal_cursor(app: &mut AppState, rect: UiRect) {
     super::folding::reveal(app);
     let projection = super::editing::active_projection(app, rect);

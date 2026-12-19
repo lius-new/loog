@@ -726,6 +726,11 @@ fn line_fold(buffer: &TextBuffer, first: usize, last: usize) -> Option<Range<usi
     Some(buffer.line_start(first)..end)
 }
 fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAction) {
+    // What is at the top of the view stays there, whatever the fold adds or hides above it.
+    let rect = app.editor.language.rect;
+    let top = rect
+        .filter(|_| app.workspace.active() == Some(view))
+        .and_then(|rect| super::editor::top_anchor(app, rect));
     let Some(doc) = app
         .workspace
         .documents
@@ -820,6 +825,9 @@ fn apply(app: &mut AppState, view: ViewId, stamp: DocumentStamp, action: FoldAct
     }
     app.editor.drag = None;
     normalize_selection(app, view);
+    if let (Some(rect), Some(top)) = (rect, top) {
+        super::editor::restore_top(app, rect, top);
+    }
 }
 pub fn toggle(
     app: &mut AppState,
@@ -853,7 +861,12 @@ pub fn toggle(
             .map(|e| e.selections())
             .unwrap_or_default()
     };
+    // The click is in this pane, whose view is the one that keeps its place on screen.
+    if let Some(pane) = app.workspace.pane_of(view) {
+        app.workspace.activate_pane(pane);
+    }
     let before = selections(app);
+    let top = super::editor::top_anchor(app, rect);
     let existing = app
         .editor
         .editing
@@ -888,8 +901,8 @@ pub fn toggle(
         folded.ranges.insert(range.start, range.end);
         normalize_selection(app, view);
     }
-    if let Some(pane) = app.workspace.pane_of(view) {
-        app.workspace.activate_pane(pane);
+    if let Some(top) = top {
+        super::editor::restore_top(app, rect, top);
     }
     // A click on an arrow does not bring the view back to the caret, which may be far
     // off screen; only a caret the fold had to move is shown again.
@@ -1395,6 +1408,45 @@ mod tests {
         assert!(toggle(&mut app, view, stamp, range.start, rect));
         assert!(collapsed(&app, view).is_empty());
         assert_eq!(app.workspace.active_scroll(), scrolled);
+    }
+    #[test]
+    fn folding_above_or_over_the_top_of_the_view_keeps_the_text_on_screen_where_it_was() {
+        let mut app = AppState::new();
+        let mut text = String::from("head\n");
+        for line in 0..60 {
+            text.push_str(&format!("line {line}\n"));
+        }
+        let view = app.workspace.test_open_view("long.rs".into(), text.into());
+        let id = app.workspace.view_document(view).unwrap();
+        let stamp = app.workspace.documents[&id].stamp(id);
+        let buffer = &app.workspace.documents[&id].buffer;
+        let above = buffer.line_start(10)..buffer.line_start(20);
+        let over = buffer.line_start(25)..buffer.line_start(35);
+        let top_of_line_30 = buffer.line_start(30);
+        publish_syntax(
+            &mut app,
+            stamp,
+            Some(Arc::from([above.clone(), over.clone()])),
+        );
+        let rect = lgui::prelude::UiRect::new(0.0, 0.0, 500.0, 300.0);
+        let line_h = crate::ui::fonts::editor().line_h;
+        let scroll_of = |app: &AppState| app.workspace.active_scroll().1;
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        // Line 30 is the top row, a little way scrolled.
+        app.workspace.set_active_scroll(0.0, 30.0 * line_h + 3.0);
+        // Nine lines above it are hidden: it moves up nine rows, and so does the view.
+        assert!(toggle(&mut app, view, stamp, above.start, rect));
+        assert!(near(scroll_of(&app), 21.0 * line_h + 3.0), "{}", scroll_of(&app));
+        let shown = crate::app::editing::active_projection(&app, rect);
+        let buffer = &app.workspace.documents[&id].buffer;
+        assert_eq!(shown.row_of(buffer, top_of_line_30), 21);
+        // The fold over line 30 hides it: the view stays on the header that stands for it.
+        assert!(toggle(&mut app, view, stamp, over.start, rect));
+        assert!(near(scroll_of(&app), 16.0 * line_h + 3.0), "{}", scroll_of(&app));
+        // Opening both puts every row back where it was.
+        assert!(toggle(&mut app, view, stamp, over.start, rect));
+        assert!(toggle(&mut app, view, stamp, above.start, rect));
+        assert!(near(scroll_of(&app), 25.0 * line_h + 3.0), "{}", scroll_of(&app));
     }
     /// Opens `text` as `path`, folds the function in it, and closes the tab again.
     fn fold_and_close(app: &mut AppState, path: &str, text: &str) {
