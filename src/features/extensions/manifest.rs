@@ -667,16 +667,8 @@ impl Manifest {
             "categories",
             "one to three of the allowed categories",
         );
-        need(
-            self.license.is_some(),
-            "license",
-            "an SPDX license such as MIT",
-        );
-        need(
-            self.repository.is_some(),
-            "repository",
-            "an https:// address",
-        );
+        // `license` and `repository` are not asked for: an extension may be closed source
+        // or only a downloadable file. When present they are checked by `validate`.
         need(
             self.icon.is_some(),
             "icon",
@@ -1229,8 +1221,6 @@ mod tests {
             "publisher",
             "description",
             "categories",
-            "license",
-            "repository",
             "icon",
             "readme",
             "changelog",
@@ -1238,6 +1228,13 @@ mod tests {
         ] {
             assert!(
                 missing.iter().any(|p| p.starts_with(&format!("`{field}`"))),
+                "{field}: {missing:?}"
+            );
+        }
+        // An extension without a license or a source repository is still publishable.
+        for field in ["license", "repository"] {
+            assert!(
+                !missing.iter().any(|p| p.starts_with(&format!("`{field}`"))),
                 "{field}: {missing:?}"
             );
         }
