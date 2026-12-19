@@ -44,7 +44,7 @@ export function saveGold(language, directory, classify, loog = defaultLoog) {
   const documents = [['annotations.json', representative.map(classifyCase)], ['rich.json', [classifyCase(rich)]]];
   fs.mkdirSync(directory, {recursive: true});
   for (const [name, cases] of documents) {
-    fs.writeFileSync(path.join(directory, name), `${JSON.stringify({schemaVersion: 1, language, cases}, null, 2)}\n`);
+    fs.writeFileSync(path.join(directory, name), `${JSON.stringify({schemaVersion: 1, language, cases})}\n`);
   }
   return documents.flatMap(([, cases]) => cases.map(item => ({id: item.id, annotations: item.annotations.length})));
 }

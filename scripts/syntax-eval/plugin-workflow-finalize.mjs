@@ -22,6 +22,9 @@ const gold = path.join(loog, 'tests/syntax-eval/representative-annotations');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const exists = fs.existsSync;
+// Integrated annotation sets are stored without indentation; compare their content, not their layout.
+const compact = file => `${JSON.stringify(read(file))}\n`;
+const canonical = file => createHash('sha256').update(compact(file)).digest('hex');
 
 function copySupplementalData(source, destination) {
   if (!exists(source)) return;
@@ -61,7 +64,7 @@ function candidate(selection) {
   }));
   for (const {source, destination} of pairs) {
     if (!exists(source)) throw new Error(`Missing frozen annotation set: ${source}`);
-    if (exists(destination) && sha(source) !== sha(destination)) throw new Error(`Conflicting annotation set: ${destination}`);
+    if (exists(destination) && canonical(source) !== canonical(destination)) throw new Error(`Conflicting annotation set: ${destination}`);
   }
   const built = read(path.join(directory, 'package.json'));
   const archive = path.join(directory, built.archive);
@@ -122,8 +125,8 @@ for (const job of jobs) {
   if (!job.state.applied) phase('apply', job);
   if (read(job.stateFile).applied !== job.trial) throw new Error(`${job.language} was not applied`);
   for (const {source, destination} of job.pairs) {
-    if (!exists(destination)) fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
-    if (sha(source) !== sha(destination)) throw new Error(`Annotation integration mismatch: ${destination}`);
+    if (!exists(destination)) fs.writeFileSync(destination, compact(source), {flag: 'wx'});
+    if (canonical(source) !== canonical(destination)) throw new Error(`Annotation integration mismatch: ${destination}`);
   }
   fs.writeFileSync(path.join(job.report, 'data', 'acceptance.json'), `${JSON.stringify(receipt, null, 2)}\n`);
   console.log(`Accepted ${job.language}:${job.trial}: ${receipt.before} → ${receipt.after}/${receipt.units}; ${receipt.images} images; timing ${receipt.timingComplete ? 'complete' : 'queued'}`);
