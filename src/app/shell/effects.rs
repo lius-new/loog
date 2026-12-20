@@ -593,6 +593,21 @@ pub(super) fn persist(cx: &mut RenderCx<'_, '_>, core: &Core, s: &AppState) {
         }
         || {}
     });
+    let recent_settings = s.settings_ui.recent.clone();
+    let recent_restored = cx
+        .state_with(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)))
+        .get();
+    cx.use_effect(recent_settings.clone(), move || {
+        if !recent_restored.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            workspace_persistence::queue_recent_settings(
+                recent_settings
+                    .iter()
+                    .map(|key| (*key).to_owned())
+                    .collect(),
+            );
+        }
+        || {}
+    });
     let document_state = state.clone();
     let active_view = (s.workspace.active_pane(), s.workspace.active());
     cx.use_effect(active_view, move || {

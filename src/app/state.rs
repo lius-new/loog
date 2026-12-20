@@ -165,6 +165,12 @@ impl AppState {
             .model
             .restore_list(session.open_folders, recents);
         app.explorer.resources.bookmarks = session.resource_roots;
+        app.settings_ui.recent = session
+            .recent_settings
+            .iter()
+            .filter_map(|key| crate::features::settings::registry::find(key))
+            .map(|def| def.key)
+            .collect();
         app.apply_settings(crate::infrastructure::settings_filesystem::load());
         app.refresh_shells();
         crate::app::explorer::hydrate_workspace_folders(&mut app);

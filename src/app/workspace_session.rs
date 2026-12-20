@@ -66,6 +66,10 @@ pub struct WorkspaceSession {
     pub show_terminal: bool,
     #[serde(default)]
     pub terminal_height: Option<f32>,
+    /// Settings changed on the Settings page, newest first. `settings.json` holds values only,
+    /// so the order lives here; keys of settings that no longer exist are dropped on load.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_settings: Vec<String>,
 }
 
 fn read_resource_roots<'de, D: serde::Deserializer<'de>>(
@@ -183,6 +187,28 @@ fn roots_writer() -> &'static std::sync::mpsc::Sender<RootsWrite> {
             .expect("could not start resource session writer");
         sender
     })
+}
+
+/// Saves the recently changed settings in the background; of several lists queued together
+/// only the last is written.
+pub(crate) fn queue_recent_settings(keys: Vec<String>) {
+    static WRITER: OnceLock<std::sync::mpsc::Sender<Vec<String>>> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (sender, receiver) = std::sync::mpsc::channel::<Vec<String>>();
+        std::thread::Builder::new()
+            .name("loog-recent-settings-writer".into())
+            .spawn(move || {
+                while let Ok(mut keys) = receiver.recv() {
+                    while let Ok(newer) = receiver.try_recv() {
+                        keys = newer;
+                    }
+                    let _ = update(|session| session.recent_settings = keys);
+                }
+            })
+            .expect("could not start recent settings writer");
+        sender
+    });
+    let _ = writer.send(keys);
 }
 
 pub fn save_terminal_workspace_root(root: Option<PathBuf>) -> io::Result<()> {
@@ -552,6 +578,36 @@ mod tests {
     }
 
     #[test]
+    fn recent_settings_are_saved_in_order_and_older_sessions_load_without_them() {
+        let root = env::temp_dir().join(format!("loog-session-recent-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("workspace.json");
+        fs::write(&path, r#"{"show_terminal":true}"#).unwrap();
+        assert!(
+            filesystem::read_session::<WorkspaceSession>(&path)
+                .unwrap()
+                .recent_settings
+                .is_empty()
+        );
+
+        update_at(&path, |session| {
+            session.recent_settings = vec!["vim.enabled".into(), "editor.indent_size".into()];
+        })
+        .unwrap();
+        let saved: WorkspaceSession = filesystem::read_session(&path).unwrap();
+        assert_eq!(saved.recent_settings, ["vim.enabled", "editor.indent_size"]);
+        assert!(saved.show_terminal, "other fields survive");
+
+        update_at(&path, |session| session.recent_settings.clear()).unwrap();
+        assert!(
+            !fs::read_to_string(&path)
+                .unwrap()
+                .contains("recent_settings")
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn session_replacement_preserves_other_fields_and_is_readable_after_each_save() {
         let root = env::temp_dir().join(format!("loog-session-atomic-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
@@ -676,6 +732,7 @@ mod tests {
             terminal_workspace_root: Some(PathBuf::from("two")),
             show_terminal: true,
             terminal_height: Some(320.0),
+            recent_settings: vec!["vim.enabled".into()],
         };
 
         let json = serde_json::to_string(&session).unwrap();
