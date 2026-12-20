@@ -88,8 +88,8 @@ widths, dirty-state checks, syntax colors and text layouts are cached.
   viewport scrolls continuously.
 - Right-click for Undo, Redo, Cut, Copy, Paste, Select All, Fold Selection,
   Format Document and Format Selection. Clipboard failures leave the source text
-  intact. Formatting asks the file's language server, like editor::Format and
-  editor::FormatSelections; Format Selection needs a selection.
+  intact. Formatting asks the file's language server, like editor.format and
+  editor.format_selections; Format Selection needs a selection.
 - Mouse wheel scrolls vertically; Shift-wheel scrolls horizontally.
 - Chinese IME preedit text is displayed at the caret, with the native candidate
   window anchored there. Only committed input changes the document.
@@ -173,8 +173,8 @@ are all commented; toggle again to restore them. Blank lines in a selection
 are skipped. Selections retain their direction and exclude a final line whose
 start is the selection endpoint. Each command is one undo step.
 
-The actions editor::MoveLineUp/Down, editor::DuplicateLineUp/Down,
-editor::DeleteLine and editor::ToggleComment can be rebound in keymap.json.
+The actions editor.move_line_up/Down, editor.duplicate_line_up/Down,
+editor.delete_line and editor.toggle_comment can be rebound in keymap.json.
 They apply in source Editor contexts, including explicit bindings in Vim;
 terminal, preview and text-diff views keep their own contexts.
 
@@ -228,9 +228,9 @@ geometry caches retain immutable source snapshots and are bounded per UI thread.
 Click a gutter triangle to fold a function, class or code block; click it again
 or the inline folded-lines label to expand. Ctrl+Shift+[ / ] folds/unfolds the
 current region; Ctrl+K Ctrl+0 folds all, Ctrl+K Ctrl+J unfolds all (Cmd on macOS).
-These editor::Fold/Unfold/FoldAll/UnfoldAll actions can be rebound.
+These editor.fold/Unfold/FoldAll/UnfoldAll actions can be rebound.
 
-editor::FoldSelection (Ctrl+K Ctrl+, , Cmd on macOS) folds what is selected, in
+editor.fold_selection (Ctrl+K Ctrl+, , Cmd on macOS) folds what is selected, in
 any document and with any amount selected: it needs no syntax tree, code block or
 language server. The first selected line stays as the header and the lines through
 the one holding the last selected character are hidden, so the selection must
@@ -286,7 +286,7 @@ Ctrl+D (Cmd+D on macOS) selects the word at the caret, then adds the next
 matching occurrence, wrapping at the end of the document. An existing custom
 selection searches for that exact text. Ctrl+Alt+Up/Down adds a cursor on the
 previous/next displayed row, including wrapped rows. These actions can be rebound
-as editor::SelectNextOccurrence, editor::AddCursorAbove and editor::AddCursorBelow.
+as editor.select_next_occurrence, editor.add_cursor_above and editor.add_cursor_below.
 
 Alt+click adds or removes a cursor; Shift+Alt+drag selects a rectangle across
 displayed rows. Tabs, wide characters and grapheme clusters use the same geometry

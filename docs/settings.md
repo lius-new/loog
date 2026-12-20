@@ -18,7 +18,7 @@ own highlight queries under `queries`. Loog does not split
 user data between the Roaming and Local AppData folders.
 
 A workspace folder can override settings in `.loog/settings.json`; the
-`workspace::OpenProjectSettingsFile` action creates and opens it. Appearance
+`workspace.open_project_settings_file` action creates and opens it. Appearance
 preferences, such as the theme and the interface scale, can only be set in the
 user `settings.json`. Choose the theme with **Select Theme** in the command
 palette (`Ctrl+Shift+P`), which lists every theme and saves the choice.
@@ -246,13 +246,13 @@ caret. The selection is retained while help refreshes, including when the server
 reorders its signatures; if it disappears, the server's current choice is used.
 The buttons keep focus in the editor, and the completion list's Up/Down keys still
 move through completions. Customize these bindings in the `SignatureHelp` context
-with `editor::PreviousSignature` and `editor::NextSignature`.
+with `editor.previous_signature` and `editor.next_signature`.
 
 Snippet placeholders can offer a list of values. Up/Down and PageUp/PageDown move
 through it; Enter, Tab, or a click chooses a value and updates its mirrors in one
 undo step. Tab then moves to the next placeholder, and Shift+Tab goes back.
 Escape dismisses the list so you can type your own value; Ctrl+Space reopens it
-at the current choice. This uses `editor::ShowSnippetChoices` in the
+at the current choice. This uses `editor.show_snippet_choices` in the
 `SnippetChoice` context. The list keeps focus in the editor and its confirmation
 keys are independent of `lsp.completion.accept_on`. Undo/Redo ends the snippet
 session; Escape outside the list also ends it.
@@ -274,35 +274,43 @@ Vim options and key mappings are kept in a `vimrc` file in the same folder as
 
 ## Key bindings
 
-Shortcuts come from a Zed-style keymap. The **Keymap** page (Ctrl + K Ctrl + S,
-or Settings → Keyboard → Open Keymap) opens in its own tab and lists every
-action with its bindings; filter it by action, keystroke or context. Its
-**Edit keymap.json** button opens your `keymap.json` in the
+Shortcuts come from layers: Loog's own bindings, Vim's (when Vim mode is on),
+your Vim mappings and, on top, your `keymap.json`. The **Keymap** page
+(Ctrl + K Ctrl + S, or Settings → Keyboard → Open Keymap) opens in its own tab
+and lists every action with its bindings and the layer each comes from; filter it
+by action, keystroke or scope. Rows can be rebound, switched off or reset there.
+Its **Edit keymap.json** button opens your `keymap.json` in the
 [configuration folder](#configuration-files). Saved changes apply immediately;
-entries with mistakes are reported and skipped.
+entries with mistakes are reported and skipped. A `keymap.json` in the format
+of earlier versions (a top-level array) is no longer read and must be rewritten.
 
 ```jsonc
-[
-  {
-    "context": "Editor",                     // where the bindings apply
-    "bindings": {
-      "alt-up": "editor::MoveToBeginning",   // keystrokes → action
-      "secondary-y": null,                   // null disables a default binding
-      "secondary-k secondary-d": ["pane::ActivateItem", 0] // sequences, arguments
+{
+  "rules": [
+    {
+      "scope": "editor",                      // where the rules apply
+      "bind": {
+        "alt+up": "editor.move_to_beginning", // keystrokes → action
+        "mod+k mod+d": { "do": "pane.activate", "with": 0 } // sequences, arguments
+      },
+      "unbind": ["mod+y"]                     // switch a built-in key off
     }
-  }
-]
+  ]
+}
 ```
 
-- **Keystrokes** join modifiers with `-`: `ctrl`, `alt`, `shift`, `cmd`, and
-  `secondary` (Command on macOS, Ctrl elsewhere). Separate a sequence with spaces.
-- **Contexts**: `Workspace` (always), `Editor`, `Terminal`, `Input`, `Menu`,
-  `TrustPrompt`, `HighlightMenu`, `LanguageServicesMenu`, `CloseConfirmation`, `OverwriteConfirmation`, `CloneRepository`. Combine them with `&&`, `||`, `!` and
-  `>` (ancestor), and test attributes such as `extension == rs` or `os == windows`.
-- **Precedence**: a binding in a more specific context wins (Editor over
-  Workspace); within one context, later bindings — yours — win.
+- **Keystrokes** join modifiers with `+`: `ctrl`, `alt`, `shift`, `meta`, and
+  `mod` (Command on macOS, Ctrl elsewhere). Separate a sequence with spaces.
+  Write the + key as `plus`; punctuation is written as typed (`mod+{`).
+- **Scopes** follow where the focus is: `workspace` (always), `editor`, `vim`,
+  `terminal`, `input`, `menu`, `popup`, `dialog` and others; `"*"` means any. A
+  rule can add a `when` condition such as `vim.mode == normal` or `os == windows`.
+- **Precedence**: a binding in a deeper scope wins, then a higher layer, then a
+  more specific `when`, then a later entry. To override a Vim key, put your rule in
+  the `vim` scope.
 
-The default bindings are in [`assets/keymaps/default.json`](../assets/keymaps/default.json).
+The built-in bindings are in [`assets/keymaps/loog.json`](../assets/keymaps/loog.json)
+and [`assets/keymaps/vim.json`](../assets/keymaps/vim.json).
 `LOOG_LOG_KEYS=1` in a debug build prints how each keystroke resolved.
 
 ## Markdown reading

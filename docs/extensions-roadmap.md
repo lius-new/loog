@@ -18,13 +18,13 @@ evidence.
 | --- | --- |
 | Packages | Folder with `manifest.json` under the per-user `extensions` directory; manifest checked on load (ids, paths, capabilities, events, settings, servers). Resource-only packages need no component. |
 | Runtime | Wasmtime component model, one instance per package, bounded rounds (`dispatch`), epoch interruption, memory limits, precompiled component cache. Rust and JavaScript guests run on **Windows x64 only**. |
-| Commands, edits | Commands and `extension::Run` key bindings, captured document and selection, atomic edits through the shared workspace transaction, one undo step. |
+| Commands, edits | Commands and `extension.run` key bindings, captured document and selection, atomic edits through the shared workspace transaction, one undo step. |
 | Providers | Diagnostics, formatting, completion (+ resolve), save participants, hover, definition, document outline, signature help, inlay hints, code actions. Answers join the language servers' replies, so the existing UI shows them. |
 | Host abilities | Settings (user and project), storage, bounded file read and find, bounded `GET`, create/rename/delete files with undo on failure, tasks (programs without a shell), published diagnostics. |
 | Trust and grants | Folders are untrusted by default; the innermost open folder decides. Loog asks about each open folder nobody has decided on, one at a time, and remembers the answer, a "no" included. While open folders are declined the title bar shows a "Restricted" note; clicking it asks again. Running programs needs the package grant and a trusted folder; nothing else is asked per folder. |
 | Language servers | A package's declared servers start only where all three of those hold, and are stopped at once when any of them changes. |
 | Data resources | Themes (palette, terminal colors, syntax styles), snippets (completion list) and language packs (`tree-sitter.json` inside the package, refreshed after extension operations). Each file is accepted or rejected on its own, with the reason. |
-| Management | `workspace::ShowExtensions`, `ReloadExtensions`, `RetryExtensions`, `StopExtensions`, trust and tool commands. |
+| Management | `workspace.show_extensions`, `ReloadExtensions`, `RetryExtensions`, `StopExtensions`, trust and tool commands. |
 
 ## Blocked
 

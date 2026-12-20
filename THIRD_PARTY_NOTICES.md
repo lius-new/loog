@@ -23,16 +23,6 @@ The packaging pipeline treats the runtime as a separate executable component;
 Loog invokes it through its command-line interface and does not link Git into
 the Loog binary.
 
-## Zed GPUI keymap
-
-The key-context predicate language and binding resolution in
-`src/input/context.rs`, `src/input/keymap.rs` and `src/input/dispatcher.rs` are
-adapted from the `gpui` crate of Zed (https://github.com/zed-industries/zed,
-`crates/gpui/src/keymap*` and `crates/gpui/src/key_dispatch.rs`), Copyright
-Zed Industries, Inc., licensed under the Apache License, Version 2.0. The
-adapted code was rewritten for Loog's types; its behavior and test cases follow
-the original.
-
 ## Tree-sitter and language grammars
 
 Syntax highlighting parses source with Tree-sitter and these grammars. All grammars, including JSON and Markdown,

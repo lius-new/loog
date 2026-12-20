@@ -34,7 +34,7 @@ Use Reload Extensions after editing an extension manifest directly.
 ## The highlight panel
 
 Click the language badge at the right end of the status bar, or run **Show
-Highlighting** (`workspace::ShowHighlighting`), to see what Loog can highlight.
+Highlighting** (`workspace.show_highlighting`), to see what Loog can highlight.
 The panel has four groups:
 
 | Group | What it lists |

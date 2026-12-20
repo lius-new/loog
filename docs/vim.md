@@ -10,7 +10,7 @@ features (indentation, multiple cursors, language services) is in
 
 Vim options and key mappings live in a `vimrc` file in the
 [configuration folder](settings.md#configuration-files), next to `settings.json`
-and `keymap.json`. Run **Open Vim Config** (`workspace::OpenVimConfigFile`) from
+and `keymap.json`. Run **Open Vim Config** (`workspace.open_vim_config_file`) from
 the command palette to create it from [an example](../assets/vimrc.example) and
 open it. Saved changes apply immediately. Copy the file between machines to
 share your setup.
@@ -58,8 +58,8 @@ nnoremap <Space> <Nop>            " do nothing
 - `<silent>`, `<buffer>`, `<nowait>`, `<unique>` and `<script>` are accepted and
   ignored.
 - A mapping in `keymap.json` for the same keys wins over one in the vimrc. See
-  [Key bindings](settings.md#key-bindings) for `vim::Keys`, which does the same
-  from `keymap.json`, and for other actions such as `editor::Save`.
+  [Key bindings](settings.md#key-bindings) for `vim.keys`, which does the same
+  from `keymap.json`, and for other actions such as `editor.save`.
 - Mapping commands also work on the command line (`:nnoremap ...`) and last until
   the vimrc is read again.
 

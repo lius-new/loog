@@ -10,9 +10,9 @@ Open a .md, .markdown, .mdown or .mkd file and use:
 
 | Action | Default shortcut | Behavior |
 | --- | --- | --- |
-| markdown::TogglePreview | Ctrl+Shift+V | Toggle the current tab between source and reading |
-| markdown::OpenPreviewToSide | Ctrl+K, V | Open or focus the explicitly associated side preview |
-| markdown::OpenSource | Configurable | Focus the associated source view |
+| markdown.toggle_preview | Ctrl+Shift+V | Toggle the current tab between source and reading |
+| markdown.open_preview_to_side | Ctrl+K, V | Open or focus the explicitly associated side preview |
+| markdown.open_source | Configurable | Focus the associated source view |
 
 Use Command instead of Ctrl on macOS. The tab context menu offers **Toggle
 Markdown Preview** for Markdown files only; the other two actions have no menu

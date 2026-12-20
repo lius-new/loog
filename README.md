@@ -84,7 +84,7 @@ window.
   An extension can answer its own routes after Loog asks you to confirm each
   link from outside.
 - **Customizable** — Aura, Ember and high-contrast themes plus theme
-  extensions, a Zed-style `keymap.json` with contexts and key sequences,
+  extensions, a layered `keymap.json` with scopes, key sequences and unbinding,
   per-project `.loog/settings.json`, interface scaling from 80% to 200% and
   Material file icons. Editor and terminal fonts are ordered font stacks with
   independent size, weight and line-height settings.
@@ -234,8 +234,7 @@ at your option. Unless you explicitly state otherwise, any contribution
 intentionally submitted for inclusion in Loog shall be dual licensed as above,
 without any additional terms or conditions.
 
-Loog includes third-party code (the vt100 parser, Tree-sitter, Wasmtime, parts of
-Zed's keymap design and, on Windows, Git); see
+Loog includes third-party code (the vt100 parser, Tree-sitter, Wasmtime and, on Windows, Git); see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 The Material Icon Theme icons carry their MIT license and attribution in
 [`assets/icon-themes/material`](assets/icon-themes/material).
