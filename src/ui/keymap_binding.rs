@@ -39,7 +39,6 @@ pub enum Command {
     ScrollTo {
         offset: f32,
     },
-    OpenUserFile,
     ClearSearch,
     /// Switches the search box between text and recording keystrokes.
     ToggleRecording,

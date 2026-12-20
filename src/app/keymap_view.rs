@@ -49,9 +49,6 @@ pub fn run(state: &AppContext, command: Command) {
 /// A page's scroll belongs to the pane that shows it, not to the focused pane.
 fn run_in(state: &AppContext, pane: PaneId, command: Command) {
     match command {
-        Command::OpenUserFile => {
-            crate::app::key_actions::open_user_keymap(state);
-        }
         Command::Unbind(row) => write_user_keymap(state, |text| edit::unbind(text, &row)),
         Command::Reset(row) => write_user_keymap(state, |text| {
             // The user's bindings for the action go, wherever they are, and the
@@ -91,7 +88,7 @@ fn apply(app: &mut crate::app::state::AppState, pane: PaneId, command: Command) 
                 recorder: Recorder::default(),
             });
         }
-        Command::OpenUserFile | Command::Unbind(_) | Command::Reset(_) => {}
+        Command::Unbind(_) | Command::Reset(_) => {}
     }
 }
 /// Change `keymap.json` and load the result at once; the file watcher would

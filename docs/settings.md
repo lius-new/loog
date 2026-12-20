@@ -313,8 +313,9 @@ your Vim mappings and, on top, your `keymap.json`. The **Keymap** page
 (Ctrl + K Ctrl + S, or Settings → Keyboard → Open Keymap) opens in its own tab
 and lists every action with its bindings and the layer each comes from; filter it
 by action, keystroke or scope. Rows can be rebound, switched off or reset there.
-Its **Edit keymap.json** button opens your `keymap.json` in the
-[configuration folder](#configuration-files). Saved changes apply immediately;
+To edit your `keymap.json` in the [configuration folder](#configuration-files)
+by hand, run **Open Keymap File** (`workspace.open_keymap_file`) from the command
+palette. Saved changes apply immediately;
 entries with mistakes are reported and skipped. A `keymap.json` in the format
 of earlier versions (a top-level array) is no longer read and must be rewritten.
 

@@ -1,6 +1,5 @@
 //! Keymap page shown in its own editor tab: every action with its key
-//! bindings, a search box that can also record keystrokes, and a shortcut to
-//! the user's `keymap.json`.
+//! bindings and a search box that can also record keystrokes.
 //!
 //! Bindings are changed in place: a row's tools record a new keystroke for it,
 //! take it away or undo the changes. Each change is written to `keymap.json`,
@@ -9,7 +8,7 @@
 use lgui::core::{
     CursorIcon, EventPolicy, UiElement, UiEventKind, UiFocusHandle, UiId, WheelUnit, clip,
 };
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
+use lgui::prelude::{Element, UiRect, VisualStyle, group, panel, text};
 
 use crate::features::keys::actions::{ACTIONS, Action};
 use crate::features::keys::chord::Keystroke;
@@ -36,7 +35,6 @@ const NOTE_H: f32 = 24.0;
 const TOOL_W: f32 = 22.0;
 const RECORD_W: f32 = 28.0;
 const SCROLL_STEP: f32 = 24.0;
-const BUTTON_PAD_X: f32 = 12.0;
 /// Column starts and widths as fractions of the table width.
 const COLUMNS: [(f32, f32); 4] = [(0.0, 0.40), (0.40, 0.22), (0.62, 0.28), (0.90, 0.10)];
 
@@ -244,7 +242,7 @@ pub fn render(
     ));
     top += HEADER_H;
 
-    // Toolbar: search on the left, Edit keymap.json on the right.
+    // Toolbar: the search box across the full width.
     content = toolbar(
         content,
         page_left,
@@ -302,11 +300,11 @@ fn set_hover(state: &Binding, next: Option<usize>) {
     });
 }
 
-/// The search box on the left and Edit keymap.json on the right. The box has the
+/// The search box, across the full width. The box has the
 /// record toggle at its right end; while it is on, the box shows the keystrokes
 /// pressed instead of the text field.
 fn toolbar(
-    mut content: Element,
+    content: Element,
     page_left: f32,
     page_right: f32,
     top: f32,
@@ -315,15 +313,7 @@ fn toolbar(
 ) -> Element {
     let c = theme::c();
     let ui = state.ui.get();
-    let button_label = tr("Edit keymap.json");
-    let button_w = measure(button_label, theme::UI_SIZE, 400) + BUTTON_PAD_X * 2.0;
-    let button = UiRect::new(page_right - button_w, top, page_right, top + TOOLBAR_H);
-    let search = UiRect::new(
-        page_left,
-        top,
-        (button.left - 12.0).max(page_left),
-        top + TOOLBAR_H,
-    );
+    let search = UiRect::new(page_left, top, page_right, top + TOOLBAR_H);
     let border = if ui.recording || ui.search.focused {
         c.accent
     } else {
@@ -368,21 +358,7 @@ fn toolbar(
         ui.recording,
         move || toggle.run(Command::ToggleRecording),
     ));
-    content = content.child(field);
-    let mut button_text = theme::sans(c.text, theme::UI_SIZE);
-    button_text.align = TextAlign::Center;
-    let open_state = state.clone();
-    content = content.child(
-        theme::bordered(button, c.surface, c.border, 4.0, 1.0)
-            .key("keymap-open-file")
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || {
-                open_state.run(Command::OpenUserFile);
-            })
-            .child(text(button, button_label, button_text)),
-    );
-    content
+    content.child(field)
 }
 
 /// A small icon button: dim, brighter under the pointer, accent while `active`.
