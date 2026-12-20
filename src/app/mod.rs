@@ -134,6 +134,8 @@ pub(crate) mod settings;
 pub(crate) mod key_actions;
 pub(crate) mod keymap_context;
 
+#[cfg(test)]
+mod keymap_performance;
 pub(crate) mod keymap_view;
 
 pub(crate) mod extensions_view;

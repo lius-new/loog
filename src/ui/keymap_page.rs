@@ -57,22 +57,41 @@ struct ShortcutRow {
     resettable: bool,
     /// Another action has the same keys in the same context.
     conflict: bool,
+    /// The searchable text of the row, lowercase, built once with the row.
+    haystack: String,
 }
 
 impl ShortcutRow {
     /// Whether every whitespace-separated term of `query` appears somewhere
     /// in the row, ignoring case.
     fn matches(&self, query: &str) -> bool {
-        let haystack = format!(
-            "{} {} {} {} {}",
-            self.description, self.action, self.keys, self.context, self.source
-        )
-        .to_lowercase();
-        query
-            .to_lowercase()
-            .split_whitespace()
-            .all(|term| haystack.contains(term))
+        self.matches_terms(&terms(query))
     }
+
+    fn matches_terms(&self, terms: &[String]) -> bool {
+        terms.iter().all(|term| self.haystack.contains(term.as_str()))
+    }
+}
+
+/// The rows of `keymap`, rebuilt only when the keymap itself is replaced: building
+/// them walks every binding, and the page draws a frame for each scroll step.
+fn cached_rows(keymap: &Arc<Keymap>) -> Arc<Vec<ShortcutRow>> {
+    type Cached = Option<(Arc<Keymap>, Arc<Vec<ShortcutRow>>)>;
+    static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((owner, rows)) = cache.as_ref() {
+        if Arc::ptr_eq(owner, keymap) {
+            return rows.clone();
+        }
+    }
+    let rows = Arc::new(shortcut_rows(keymap));
+    *cache = Some((keymap.clone(), rows.clone()));
+    rows
+}
+
+/// The lowercase whitespace-separated terms of a search.
+fn terms(query: &str) -> Vec<String> {
+    query.to_lowercase().split_whitespace().map(str::to_owned).collect()
 }
 
 /// Every action in catalog order with each of its active bindings; actions
@@ -84,13 +103,20 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
         .into_iter()
         .filter_map(|at| lower.entry(at).action)
         .collect();
-    let listed = keymap.listed();
+    // One pass over the entries, not one per action: a keymap can hold tens of
+    // thousands of them.
+    let mut by_action: std::collections::HashMap<&'static str, Vec<_>> = Default::default();
+    for at in keymap.listed() {
+        if let Some(action) = keymap.entry(at).action {
+            by_action.entry(action.name()).or_default().push(at);
+        }
+    }
     let mut rows = Vec::new();
     for meta in ACTIONS {
         let start = rows.len();
-        for &at in &listed {
+        for &at in by_action.get(meta.name).map(Vec::as_slice).unwrap_or_default() {
             let entry = keymap.entry(at);
-            let Some(bound) = entry.action.filter(|action| action.name() == meta.name) else {
+            let Some(bound) = entry.action else {
                 continue;
             };
             let action = match bound {
@@ -113,6 +139,7 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
                 resettable: row.is_user(),
                 edit: Some(row),
                 conflict: false,
+                haystack: String::new(),
             });
         }
         if rows.len() == start {
@@ -138,22 +165,38 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
                 // Built-in keys the user switched off come back.
                 resettable: action.is_some_and(|action| built_in.contains(&action)),
                 conflict: false,
+                haystack: String::new(),
             });
+        }
+    }
+    // A row collides when another action has the same keys in the same place.
+    let mut owners: std::collections::HashMap<(&[Keystroke], &str), (&str, bool)> =
+        Default::default();
+    for row in &rows {
+        if row.keystrokes.is_empty() {
+            continue;
+        }
+        let slot = owners
+            .entry((&row.keystrokes, &row.context))
+            .or_insert((&row.action, false));
+        if slot.0 != row.action {
+            slot.1 = true;
         }
     }
     let marks = rows
         .iter()
         .map(|row| {
             !row.keystrokes.is_empty()
-                && rows.iter().any(|other| {
-                    other.keystrokes == row.keystrokes
-                        && other.context == row.context
-                        && other.action != row.action
-                })
+                && owners[&(row.keystrokes.as_slice(), row.context.as_str())].1
         })
         .collect::<Vec<_>>();
     for (row, conflict) in rows.iter_mut().zip(marks) {
         row.conflict = conflict;
+        row.haystack = format!(
+            "{} {} {} {} {}",
+            row.description, row.action, row.keys, row.context, row.source
+        )
+        .to_lowercase();
     }
     rows
 }
@@ -174,15 +217,15 @@ pub fn render(
     let app = state.frame();
     let ui = state.ui.get();
     let query = ui.search.text().to_owned();
-    let all = shortcut_rows(&app.keymap);
+    let all = cached_rows(&app.keymap);
     let recorded = ui.recording.then(|| ui.recorder.keys().to_vec());
+    let words = terms(&query);
     let rows = all
         .iter()
         .filter(|row| match &recorded {
             Some(keys) => keys.is_empty() || row.keystrokes.starts_with(keys),
-            None => row.matches(&query),
+            None => row.matches_terms(&words),
         })
-        .cloned()
         .collect::<Vec<_>>();
     let editing = ui.editing.clone();
     let editing_at = editing.as_ref().and_then(|editing| {
@@ -258,6 +301,7 @@ pub fn render(
         Table {
             rows: &rows,
             all: &all,
+            view: rect,
             query: &query,
             recording: recorded.is_some(),
             editing: editing.as_ref(),
@@ -396,7 +440,9 @@ fn icon_button(
 
 /// What the table needs besides its rows.
 struct Table<'a> {
-    rows: &'a [ShortcutRow],
+    rows: &'a [&'a ShortcutRow],
+    /// The part of the screen the page shows; rows outside it are not built.
+    view: UiRect,
     /// Every row, to find what a keystroke collides with.
     all: &'a [ShortcutRow],
     query: &'a str,
@@ -409,6 +455,7 @@ struct Table<'a> {
 fn table(area: UiRect, data: Table<'_>) -> Element {
     let Table {
         rows,
+        view,
         all,
         query,
         recording,
@@ -467,6 +514,11 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
     for (index, row) in rows.iter().enumerate() {
         let editing_here = editing.filter(|editing| row.edit.as_ref() == Some(&editing.row));
         let height = ROW_H + if editing_here.is_some() { NOTE_H } else { 0.0 };
+        // Only the rows near the screen become elements; the rest only add their height.
+        if top + height < view.top - ROW_H * 4.0 || top > view.bottom + ROW_H * 4.0 {
+            top += height;
+            continue;
+        }
         let shown = editing_here.is_some() || hover == Some(index);
         let rect = UiRect::new(area.left, top, area.right, top + height);
         let fill = if editing_here.is_some() {
