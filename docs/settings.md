@@ -41,6 +41,27 @@ to `system`, `bash`, `power_shell` or `cmd`; these programs must exist in that
 environment. Local WSL and custom terminal profile IDs cannot select a remote
 program.
 
+## The Settings page
+
+**Open the Settings page** in the command palette opens the page for your user settings. It starts
+with a search box, the settings you changed last, and an index of areas that names what each
+one holds. Open an area to see its settings by group; rarely changed ones are behind **Show
+more settings**. Every control writes to `settings.json` at once, and **Reset** beside a
+changed setting returns it to its default.
+
+Typing in the search box lists matching settings with the area they belong to. Two filters
+narrow the list: `@changed` keeps only settings that differ from their default, and `#editor`
+(or the start of any area name, such as `#term`) keeps one area. Escape clears the box.
+
+The changed settings listed first are remembered in the session file `workspace.json`,
+newest first, and show only while they still differ from the default. A value edited in
+`settings.json` by hand is applied but does not join that list.
+
+The page does not list the colour theme or the display language: the extensions that supply
+themes and language packs offer those choices, with **Select Theme** and **Select Display
+Language** in the command palette. File associations and the list of encodings to try are
+set in `settings.json` only.
+
 ## Interface size
 
 Settings → Appearance → **Interface scale** resizes the entire app, including
