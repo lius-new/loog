@@ -5,9 +5,7 @@ use lgui::prelude::{Element, UiRect, VisualStyle, panel};
 
 use super::widgets::{Ids, line, paragraph};
 use crate::features::localization::{tr, tr_with};
-use crate::ui::extensions_binding::{
-    Binding, Block, Contribution, DetailTab, Entry, Table,
-};
+use crate::ui::extensions_binding::{Binding, Block, Contribution, DetailTab, Entry, Table};
 use crate::ui::tabs::{ellipsize, icon, measure_sans};
 use crate::ui::theme;
 
@@ -436,4 +434,3 @@ fn tab_blocks(
 
 /// How far one wheel notch of lines scrolls the detail, per line.
 const ROW_LINE: f32 = 20.0;
-

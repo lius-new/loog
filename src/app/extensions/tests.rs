@@ -435,7 +435,9 @@ impl Fixture {
                     assert!(self.executor.submit(job));
                 }
                 Effect::Toast(m) | Effect::Error(m) => messages.push(m),
-                Effect::Failed { id, title, text } => messages.push(format!("{id}: {title}: {text}")),
+                Effect::Failed { id, title, text } => {
+                    messages.push(format!("{id}: {title}: {text}"))
+                }
                 Effect::PublishHighlights { .. } => {}
                 Effect::PublishDiagnostics { source, items, .. } => {
                     self.published.push((source, items))

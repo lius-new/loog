@@ -485,7 +485,7 @@ mod tests {
         );
         run(&state, Command::SetQuery("#te".into()));
         let typing = texts(&mut session);
-        assert!(has(&typing, "#terminal") && has(&typing, "No settings match.") == false);
+        assert!(has(&typing, "#terminal") && !has(&typing, "No settings match."));
         run(&state, Command::SetQuery("@on wrap".into()));
         assert!(
             !has(&texts(&mut session), "FILTERS"),

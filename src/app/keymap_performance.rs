@@ -32,7 +32,13 @@ const ROW_H: f32 = 28.0;
 fn generated_layer(count: usize) -> Layer {
     let mut chords = Vec::new();
     for modifiers in [
-        "ctrl", "alt", "shift", "ctrl+alt", "ctrl+shift", "alt+shift", "ctrl+alt+shift",
+        "ctrl",
+        "alt",
+        "shift",
+        "ctrl+alt",
+        "ctrl+shift",
+        "alt+shift",
+        "ctrl+alt+shift",
     ] {
         for key in "abcdefghijklmnopqrstuvwxyz0123456789".chars() {
             chords.extend(Keystroke::parse(&format!("{modifiers}+{key}")).ok());
@@ -86,7 +92,10 @@ fn report(name: &str, rows: usize, frames: &[f64]) {
 #[ignore = "real text layout benchmark: Keymap page scrolling with many bindings"]
 fn keymap_scroll_benchmark() {
     let sizes: Vec<usize> = match std::env::var("LOOG_KEYMAP_BENCH_SIZES") {
-        Ok(list) => list.split(',').filter_map(|n| n.trim().parse().ok()).collect(),
+        Ok(list) => list
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect(),
         Err(_) => vec![1_000, 10_000, 50_000],
     };
     let context = ApplicationContext::empty(Default::default());

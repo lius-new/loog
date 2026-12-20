@@ -47,15 +47,14 @@ impl Step {
 
 /// The longest bound prefix of `input` as one replay (the first key when none is
 /// bound), and the keys left after it.
-fn take_prefix(
-    keymap: &Keymap,
-    env: &Env,
-    mut input: Vec<Keystroke>,
-) -> (Vec<Keystroke>, Replay) {
+fn take_prefix(keymap: &Keymap, env: &Env, mut input: Vec<Keystroke>) -> (Vec<Keystroke>, Replay) {
     for last in (0..input.len()).rev() {
         let candidates = keymap.resolve(&input[..=last], env).candidates;
         if !candidates.is_empty() {
-            let keystroke = input.drain(..=last).next_back().expect("a prefix is not empty");
+            let keystroke = input
+                .drain(..=last)
+                .next_back()
+                .expect("a prefix is not empty");
             return (
                 input,
                 Replay {
@@ -205,9 +204,9 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::features::keys::rules::test_support::*;
     use crate::features::keys::rules::{Keymap, Switches};
-    use super::*;
 
     fn run(keymap: &Keymap, scopes: &[&str], script: &[&str]) -> Vec<String> {
         let switches = Switches::new();
@@ -241,9 +240,7 @@ mod tests {
     fn describe_replays(replays: &[Replay]) -> String {
         replays
             .iter()
-            .map(|replay| {
-                format!("[{}:{}]", replay.keystroke, names(&replay.candidates))
-            })
+            .map(|replay| format!("[{}:{}]", replay.keystroke, names(&replay.candidates)))
             .collect::<Vec<_>>()
             .join("")
     }
@@ -255,7 +252,15 @@ mod tests {
         }
         if !step.pending.is_empty() {
             let keys: Vec<String> = step.pending.iter().map(ToString::to_string).collect();
-            text += &format!("wait({}{})", keys.join(" "), if step.pending_has_binding { ",bound" } else { "" });
+            text += &format!(
+                "wait({}{})",
+                keys.join(" "),
+                if step.pending_has_binding {
+                    ",bound"
+                } else {
+                    ""
+                }
+            );
         } else if !step.candidates.is_empty() {
             text += &format!("run({})", names(&step.candidates));
         } else {
@@ -312,7 +317,11 @@ mod tests {
         ]);
         assert_eq!(
             run(&keymap, &["editor"], &["a", "b", "x"]),
-            ["wait(a,bound)", "wait(a b,bound)", "[b:editor.redo]unclaimed"]
+            [
+                "wait(a,bound)",
+                "wait(a b,bound)",
+                "[b:editor.redo]unclaimed"
+            ]
         );
         assert_eq!(
             run(&keymap, &["editor"], &["a", "b", "x", "TIMEOUT"])[3],
@@ -348,7 +357,12 @@ mod tests {
             "base",
             None,
             &[
-                ("editor", None, &[("a", "editor.undo"), ("a b", "editor.redo")], &[]),
+                (
+                    "editor",
+                    None,
+                    &[("a", "editor.undo"), ("a b", "editor.redo")],
+                    &[],
+                ),
                 ("terminal", None, &[("x", "terminal.paste")], &[]),
             ],
         )]);
@@ -358,13 +372,19 @@ mod tests {
         let mut session = Session::default();
         let first = session.feed(
             &keymap,
-            &Env { path: &editor_path, switches: &switches },
+            &Env {
+                path: &editor_path,
+                switches: &switches,
+            },
             key("a"),
         );
         assert_eq!(first.pending, keys("a"));
         let second = session.feed(
             &keymap,
-            &Env { path: &terminal_path, switches: &switches },
+            &Env {
+                path: &terminal_path,
+                switches: &switches,
+            },
             key("x"),
         );
         assert_eq!(second.replays.len(), 1);
@@ -377,7 +397,10 @@ mod tests {
         let keymap = small(&[("a b", "editor.redo")]);
         let switches = Switches::new();
         let path = path(&["editor"]);
-        let env = Env { path: &path, switches: &switches };
+        let env = Env {
+            path: &path,
+            switches: &switches,
+        };
         let mut session = Session::default();
         session.feed(&keymap, &env, key("a"));
         let stale = session.generation();
@@ -394,7 +417,10 @@ mod tests {
         let keymap = small(&[("a b", "editor.redo")]);
         let switches = Switches::new();
         let path = path(&["editor"]);
-        let env = Env { path: &path, switches: &switches };
+        let env = Env {
+            path: &path,
+            switches: &switches,
+        };
         let mut session = Session::default();
         let start = session.generation();
         session.feed(&keymap, &env, key("c"));

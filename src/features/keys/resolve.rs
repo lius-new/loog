@@ -104,7 +104,7 @@ impl Keymap {
             })
             .filter_map(|at| self.rank(at, env).map(|rank| (rank, at)))
             .collect();
-        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found.sort_by_key(|b| std::cmp::Reverse(b.0));
         let mut candidates = Vec::new();
         for (_, at) in found {
             match self.entry(at).action {
@@ -147,7 +147,10 @@ impl Keymap {
         self.by_action.get(&action)?.iter().rev().find_map(|&at| {
             let keys = self.entry(at).keys.as_slice();
             self.rank(at, env)?;
-            let winner = self.exact(keys, env).first().map(|candidate| candidate.action);
+            let winner = self
+                .exact(keys, env)
+                .first()
+                .map(|candidate| candidate.action);
             (winner == Some(action)).then_some(keys)
         })
     }
@@ -168,11 +171,14 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::features::keys::rules::test_support::*;
     use crate::features::keys::rules::{Keymap, Switches};
-    use super::*;
 
-    fn env<'a>(path: &'a crate::features::keys::scope::FocusPath, switches: &'a Switches) -> Env<'a> {
+    fn env<'a>(
+        path: &'a crate::features::keys::scope::FocusPath,
+        switches: &'a Switches,
+    ) -> Env<'a> {
         Env { path, switches }
     }
 
@@ -192,13 +198,36 @@ mod tests {
             "base",
             None,
             &[
-                ("workspace", None, &[("ctrl+s", "workspace.open_search")], &[]),
-                ("editor", None, &[("ctrl+s", "editor.save"), ("ctrl+y", "editor.undo"), ("ctrl+z", "editor.undo")], &[]),
+                (
+                    "workspace",
+                    None,
+                    &[("ctrl+s", "workspace.open_search")],
+                    &[],
+                ),
+                (
+                    "editor",
+                    None,
+                    &[
+                        ("ctrl+s", "editor.save"),
+                        ("ctrl+y", "editor.undo"),
+                        ("ctrl+z", "editor.undo"),
+                    ],
+                    &[],
+                ),
             ],
         )]);
-        assert_eq!(winner(&keymap, "ctrl+s", &["workspace", "editor"]), Some("editor.save"));
-        assert_eq!(winner(&keymap, "ctrl+s", &["workspace"]), Some("workspace.open_search"));
-        assert_eq!(winner(&keymap, "ctrl+s", &["workspace", "terminal"]), Some("workspace.open_search"));
+        assert_eq!(
+            winner(&keymap, "ctrl+s", &["workspace", "editor"]),
+            Some("editor.save")
+        );
+        assert_eq!(
+            winner(&keymap, "ctrl+s", &["workspace"]),
+            Some("workspace.open_search")
+        );
+        assert_eq!(
+            winner(&keymap, "ctrl+s", &["workspace", "terminal"]),
+            Some("workspace.open_search")
+        );
         assert_eq!(winner(&keymap, "ctrl+q", &["workspace", "editor"]), None);
     }
 
@@ -208,20 +237,41 @@ mod tests {
             "base",
             None,
             &[
-                ("workspace", None, &[("escape", "workspace.close_overlay")], &[]),
+                (
+                    "workspace",
+                    None,
+                    &[("escape", "workspace.close_overlay")],
+                    &[],
+                ),
                 ("terminal", None, &[], &["escape"]),
             ],
         )]);
         assert_eq!(winner(&keymap, "escape", &["workspace", "terminal"]), None);
-        assert_eq!(winner(&keymap, "escape", &["workspace"]), Some("workspace.close_overlay"));
+        assert_eq!(
+            winner(&keymap, "escape", &["workspace"]),
+            Some("workspace.close_overlay")
+        );
     }
 
     #[test]
     fn in_the_same_place_the_upper_layer_wins() {
         let keymap = Keymap::new(vec![
-            layer("base", None, &[("editor", None, &[("ctrl+d", "editor.select_next_occurrence")], &[])]),
+            layer(
+                "base",
+                None,
+                &[(
+                    "editor",
+                    None,
+                    &[("ctrl+d", "editor.select_next_occurrence")],
+                    &[],
+                )],
+            ),
             layer("vim", Some("vim"), &[("vim", None, &[], &["ctrl+d"])]),
-            layer("user", None, &[("vim", None, &[("ctrl+d", "editor.find")], &[])]),
+            layer(
+                "user",
+                None,
+                &[("vim", None, &[("ctrl+d", "editor.find")], &[])],
+            ),
         ]);
         let mut switches = Switches::new();
         switches.insert("vim".to_owned());
@@ -239,15 +289,31 @@ mod tests {
         let without_user = Keymap::new(keymap.layers()[..2].to_vec());
         assert_eq!(first(&without_user, &switches), None);
         // With Vim off the layer does not apply.
-        assert_eq!(first(&without_user, &Switches::new()), Some("editor.select_next_occurrence"));
+        assert_eq!(
+            first(&without_user, &Switches::new()),
+            Some("editor.select_next_occurrence")
+        );
     }
 
     #[test]
     fn the_more_specific_place_wins_over_a_higher_layer() {
         let keymap = Keymap::new(vec![
-            layer("base", None, &[("popup", None, &[("escape", "menu.cancel")], &[])]),
+            layer(
+                "base",
+                None,
+                &[("popup", None, &[("escape", "menu.cancel")], &[])],
+            ),
             layer("vim", Some("vim"), &[("vim", None, &[], &["escape"])]),
-            layer("user", None, &[("workspace", None, &[("escape", "workspace.close_overlay")], &[])]),
+            layer(
+                "user",
+                None,
+                &[(
+                    "workspace",
+                    None,
+                    &[("escape", "workspace.close_overlay")],
+                    &[],
+                )],
+            ),
         ]);
         let mut switches = Switches::new();
         switches.insert("vim".to_owned());
@@ -260,18 +326,29 @@ mod tests {
                 .map(|c| c.action.name())
         };
         // The popup is deeper than Vim: its Escape stays.
-        assert_eq!(first(&["workspace", "editor", "vim", "popup"]), Some("menu.cancel"));
+        assert_eq!(
+            first(&["workspace", "editor", "vim", "popup"]),
+            Some("menu.cancel")
+        );
         // Vim is deeper than the user's workspace rule: the key goes to Vim.
         assert_eq!(first(&["workspace", "editor", "vim"]), None);
-        assert_eq!(first(&["workspace", "terminal"]), Some("workspace.close_overlay"));
+        assert_eq!(
+            first(&["workspace", "terminal"]),
+            Some("workspace.close_overlay")
+        );
     }
 
     #[test]
     fn a_condition_beats_none_in_either_order() {
         for reversed in [false, true] {
-            let mut rules: Vec<(&str, Option<&str>, &[(&str, &str)], &[&str])> = vec![
+            let mut rules: Vec<RuleSpec> = vec![
                 ("editor", None, &[("a", "editor.undo")], &[]),
-                ("editor", Some("editor.extension == rs"), &[("a", "editor.redo")], &[]),
+                (
+                    "editor",
+                    Some("editor.extension == rs"),
+                    &[("a", "editor.redo")],
+                    &[],
+                ),
             ];
             if reversed {
                 rules.reverse();
@@ -300,9 +377,18 @@ mod tests {
                 ("dialog", None, &[("enter", "dialog.confirm")], &[]),
             ],
         )]);
-        assert_eq!(winner(&keymap, "f1", &["dialog", "trust_prompt"]), Some("workspace.open_settings"));
-        assert_eq!(winner(&keymap, "f1", &["workspace"]), Some("workspace.open_keymap"));
-        assert_eq!(winner(&keymap, "enter", &["dialog", "trust_prompt"]), Some("dialog.confirm"));
+        assert_eq!(
+            winner(&keymap, "f1", &["dialog", "trust_prompt"]),
+            Some("workspace.open_settings")
+        );
+        assert_eq!(
+            winner(&keymap, "f1", &["workspace"]),
+            Some("workspace.open_keymap")
+        );
+        assert_eq!(
+            winner(&keymap, "enter", &["dialog", "trust_prompt"]),
+            Some("dialog.confirm")
+        );
         assert_eq!(winner(&keymap, "enter", &["workspace"]), None);
     }
 
@@ -313,12 +399,26 @@ mod tests {
             None,
             &[
                 ("output,diff", None, &[("ctrl+c", "editor.copy")], &[]),
-                ("workspace", None, &[("ctrl+c", "workspace.open_search")], &[]),
+                (
+                    "workspace",
+                    None,
+                    &[("ctrl+c", "workspace.open_search")],
+                    &[],
+                ),
             ],
         )]);
-        assert_eq!(winner(&keymap, "ctrl+c", &["workspace", "diff"]), Some("editor.copy"));
-        assert_eq!(winner(&keymap, "ctrl+c", &["workspace", "output"]), Some("editor.copy"));
-        assert_eq!(winner(&keymap, "ctrl+c", &["workspace", "editor"]), Some("workspace.open_search"));
+        assert_eq!(
+            winner(&keymap, "ctrl+c", &["workspace", "diff"]),
+            Some("editor.copy")
+        );
+        assert_eq!(
+            winner(&keymap, "ctrl+c", &["workspace", "output"]),
+            Some("editor.copy")
+        );
+        assert_eq!(
+            winner(&keymap, "ctrl+c", &["workspace", "editor"]),
+            Some("workspace.open_search")
+        );
     }
 
     #[test]
@@ -351,7 +451,10 @@ mod tests {
                 (
                     "workspace",
                     None,
-                    &[("ctrl+k ctrl+s", "workspace.open_keymap"), ("ctrl+k left", "pane.split_left")],
+                    &[
+                        ("ctrl+k ctrl+s", "workspace.open_keymap"),
+                        ("ctrl+k left", "pane.split_left"),
+                    ],
                     &[],
                 ),
                 ("terminal", None, &[], &["ctrl+k ctrl+s", "ctrl+k left"]),
@@ -360,7 +463,9 @@ mod tests {
         let switches = Switches::new();
         let pending = |scopes: &[&str]| {
             let path = path(scopes);
-            keymap.resolve(&keys("ctrl+k"), &env(&path, &switches)).pending
+            keymap
+                .resolve(&keys("ctrl+k"), &env(&path, &switches))
+                .pending
         };
         assert!(pending(&["workspace"]));
         assert!(!pending(&["workspace", "terminal"]));
@@ -368,12 +473,21 @@ mod tests {
 
     #[test]
     fn altgr_characters_find_bare_bindings() {
-        let keymap = Keymap::new(vec![layer("base", None, &[("workspace", None, &[("@", "workspace.open_search")], &[])])]);
+        let keymap = Keymap::new(vec![layer(
+            "base",
+            None,
+            &[("workspace", None, &[("@", "workspace.open_search")], &[])],
+        )]);
         let switches = Switches::new();
         let path = path(&["workspace"]);
         let typed = Keystroke::from_key(
             crate::features::keys::chord::KeyInput::Character("@"),
-            crate::features::keys::chord::Modifiers { ctrl: true, alt: true, shift: false, meta: false },
+            crate::features::keys::chord::Modifiers {
+                ctrl: true,
+                alt: true,
+                shift: false,
+                meta: false,
+            },
         )
         .unwrap();
         let resolution = keymap.resolve(&[typed], &env(&path, &switches));
@@ -386,9 +500,18 @@ mod tests {
             layer(
                 "base",
                 None,
-                &[("editor", None, &[("ctrl+shift+z", "editor.redo"), ("ctrl+y", "editor.redo")], &[])],
+                &[(
+                    "editor",
+                    None,
+                    &[("ctrl+shift+z", "editor.redo"), ("ctrl+y", "editor.redo")],
+                    &[],
+                )],
             ),
-            layer("user", None, &[("editor", None, &[("ctrl+u", "editor.redo")], &["ctrl+y"])]),
+            layer(
+                "user",
+                None,
+                &[("editor", None, &[("ctrl+u", "editor.redo")], &["ctrl+y"])],
+            ),
         ]);
         let switches = Switches::new();
         let path = path(&["workspace", "editor"]);
@@ -398,7 +521,11 @@ mod tests {
         let base_only = Keymap::new(keymap.layers()[..1].to_vec());
         let shown = base_only.shortcut_for(action("editor.redo"), &env).unwrap();
         assert_eq!(shown, keys("ctrl+y").as_slice());
-        assert!(base_only.shortcut_for(action("editor.undo"), &env).is_none());
+        assert!(
+            base_only
+                .shortcut_for(action("editor.undo"), &env)
+                .is_none()
+        );
     }
 
     #[test]
@@ -408,7 +535,12 @@ mod tests {
                 "base",
                 None,
                 &[
-                    ("editor", None, &[("ctrl+y", "editor.redo"), ("ctrl+z", "editor.undo")], &[]),
+                    (
+                        "editor",
+                        None,
+                        &[("ctrl+y", "editor.redo"), ("ctrl+z", "editor.undo")],
+                        &[],
+                    ),
                     ("terminal", None, &[("ctrl+y", "terminal.paste")], &[]),
                 ],
             ),

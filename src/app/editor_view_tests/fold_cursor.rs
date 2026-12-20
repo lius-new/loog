@@ -161,8 +161,16 @@ fn the_pointer_is_a_hand_over_the_label_of_a_folded_block_wherever_it_is() {
     let tall = format!("{short}{}", "more\n".repeat(80));
     let mut cases = vec![
         Case::new("short line", short, 420.0),
-        Case::new("wide characters", "fn 中文中文() {\n  hidden();\n}\nnext\n", 420.0),
-        Case::new("a tab in the header", "\tfn tabbed() {\n  hidden();\n}\nnext\n", 420.0),
+        Case::new(
+            "wide characters",
+            "fn 中文中文() {\n  hidden();\n}\nnext\n",
+            420.0,
+        ),
+        Case::new(
+            "a tab in the header",
+            "\tfn tabbed() {\n  hidden();\n}\nnext\n",
+            420.0,
+        ),
         Case::new("tall, so a scrollbar", &tall, 300.0),
     ];
     let mut at_end = Case::new("long line, scrolled to its end", &long_header, 420.0);

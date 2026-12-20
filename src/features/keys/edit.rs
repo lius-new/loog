@@ -49,7 +49,10 @@ impl Place {
             },
             ScopeSpec::Names(names) => {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                Self::new(&names, rule.when.as_ref().map(ToString::to_string).as_deref())
+                Self::new(
+                    &names,
+                    rule.when.as_ref().map(ToString::to_string).as_deref(),
+                )
             }
         }
     }
@@ -144,7 +147,10 @@ pub fn unbind(text: &str, row: &Row) -> Result<String, String> {
     let text = ensure_rules(text)?;
     for rule in read_rules(&text)? {
         if rule.place.as_ref() == Some(&row.place)
-            && rule.binds.iter().any(|(spelling, _)| same_keys(spelling, &row.keys))
+            && rule
+                .binds
+                .iter()
+                .any(|(spelling, _)| same_keys(spelling, &row.keys))
         {
             return Err(format!(
                 "{} is used by a binding of your own in keymap.json",
@@ -202,7 +208,12 @@ pub fn default_place(action: Action, lower: &Keymap) -> Place {
 
 /// Write `keys: action` at `place`, replacing whatever the file already says
 /// for those keys there.
-pub fn bind(text: &str, place: &Place, keys: &[Keystroke], action: Action) -> Result<String, String> {
+pub fn bind(
+    text: &str,
+    place: &Place,
+    keys: &[Keystroke],
+    action: Action,
+) -> Result<String, String> {
     let value = action.to_value();
     let mut text = ensure_rules(text)?;
     let rules = read_rules(&text)?;
@@ -211,9 +222,21 @@ pub fn bind(text: &str, place: &Place, keys: &[Keystroke], action: Action) -> Re
         .filter(|rule| rule.place.as_ref() == Some(place))
         .collect();
     // Keys the same rule switched off would be rejected next to the binding.
-    if let Some(rule) = own.iter().find(|rule| rule.unbinds.iter().any(|s| same_keys(s, keys))) {
-        let kept: Vec<&String> = rule.unbinds.iter().filter(|s| !same_keys(s, keys)).collect();
-        text = set_member(&text, rule.range.clone(), "unbind", (!kept.is_empty()).then(|| json!(kept)))?;
+    if let Some(rule) = own
+        .iter()
+        .find(|rule| rule.unbinds.iter().any(|s| same_keys(s, keys)))
+    {
+        let kept: Vec<&String> = rule
+            .unbinds
+            .iter()
+            .filter(|s| !same_keys(s, keys))
+            .collect();
+        text = set_member(
+            &text,
+            rule.range.clone(),
+            "unbind",
+            (!kept.is_empty()).then(|| json!(kept)),
+        )?;
         return bind(&text, place, keys, action);
     }
     for rule in &own {
@@ -282,7 +305,11 @@ fn remove_matching(
 fn write_unbind(text: &str, place: &Place, keys: &[Keystroke]) -> Result<String, String> {
     let rules = read_rules(text)?;
     let spelling = Keystroke::sequence_notation(keys);
-    if let Some(rule) = rules.iter().rev().find(|rule| rule.place.as_ref() == Some(place)) {
+    if let Some(rule) = rules
+        .iter()
+        .rev()
+        .find(|rule| rule.place.as_ref() == Some(place))
+    {
         if rule.unbinds.iter().any(|s| same_keys(s, keys)) {
             return Ok(text.to_owned());
         }
@@ -307,8 +334,17 @@ fn remove_unbind(text: &str, place: &Place, keys: &[Keystroke]) -> Result<String
         let Some(rule) = found else {
             break;
         };
-        let kept: Vec<&String> = rule.unbinds.iter().filter(|s| !same_keys(s, keys)).collect();
-        text = set_member(&text, rule.range, "unbind", (!kept.is_empty()).then(|| json!(kept)))?;
+        let kept: Vec<&String> = rule
+            .unbinds
+            .iter()
+            .filter(|s| !same_keys(s, keys))
+            .collect();
+        text = set_member(
+            &text,
+            rule.range,
+            "unbind",
+            (!kept.is_empty()).then(|| json!(kept)),
+        )?;
     }
     Ok(text)
 }
@@ -370,9 +406,13 @@ fn read_rules(text: &str) -> Result<Vec<RuleAt>, String> {
             Some(Value::String(source)) => Some(Some(source.as_str())),
             Some(_) => None,
         };
-        let place = scopes.zip(when).map(|(scopes, when)| Place::new(&scopes, when));
+        let place = scopes
+            .zip(when)
+            .map(|(scopes, when)| Place::new(&scopes, when));
         let binds = match fields.get("bind") {
-            Some(Value::Object(binds)) => binds.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            Some(Value::Object(binds)) => {
+                binds.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+            }
             _ => Vec::new(),
         };
         let unbinds = match fields.get("unbind") {
@@ -437,11 +477,11 @@ fn same_keys(spelling: &str, keys: &[Keystroke]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::features::keys::focus_path::VOCABULARY;
     use crate::features::keys::load::{Origin, USER_TEMPLATE, base_layer, load, vim_layer};
     use crate::features::keys::rules::{Env, Switches};
     use crate::features::keys::scope::{FocusPath, Scope};
-    use super::*;
 
     fn keys(source: &str) -> Vec<Keystroke> {
         Keystroke::parse_sequence(source).unwrap()
@@ -469,7 +509,13 @@ mod tests {
         }
         let switches = Switches::new();
         keymap
-            .resolve(&keys(pressed), &Env { path: &path, switches: &switches })
+            .resolve(
+                &keys(pressed),
+                &Env {
+                    path: &path,
+                    switches: &switches,
+                },
+            )
             .candidates
             .first()
             .map(|candidate| candidate.action.name())
@@ -488,7 +534,13 @@ mod tests {
     #[test]
     fn a_binding_goes_into_the_template_and_keeps_its_comments() {
         let place = Place::new(&["editor"], None);
-        let text = bind(USER_TEMPLATE, &place, &keys("alt+f5"), action("editor.undo")).unwrap();
+        let text = bind(
+            USER_TEMPLATE,
+            &place,
+            &keys("alt+f5"),
+            action("editor.undo"),
+        )
+        .unwrap();
         assert!(text.contains("// Your Loog key bindings"), "{text}");
         assert!(text.contains("\"alt+f5\": \"editor.undo\""), "{text}");
         assert_eq!(run(&stack(&text), EDITOR, "alt+f5"), Some("editor.undo"));
@@ -519,7 +571,10 @@ mod tests {
         let text = unbind(USER_TEMPLATE, &row).unwrap();
         assert!(text.contains("unbind"), "{text}");
         let keymap = stack(&text);
-        assert_eq!(run(&keymap, EDITOR, &Keystroke::sequence_notation(&row.keys)), None);
+        assert_eq!(
+            run(&keymap, EDITOR, &Keystroke::sequence_notation(&row.keys)),
+            None
+        );
         // Undoing the change brings it back.
         let text = reset(&text, action("editor.undo"), &lower).unwrap();
         let keymap = stack(&text);
@@ -535,7 +590,10 @@ mod tests {
         let row = default_row(&lower, "editor.undo", "editor");
         let text = rebind(USER_TEMPLATE, &row, &keys("alt+f7")).unwrap();
         let keymap = stack(&text);
-        assert_eq!(run(&keymap, EDITOR, &Keystroke::sequence_notation(&row.keys)), None);
+        assert_eq!(
+            run(&keymap, EDITOR, &Keystroke::sequence_notation(&row.keys)),
+            None
+        );
         assert_eq!(run(&keymap, EDITOR, "alt+f7"), Some("editor.undo"));
     }
 
@@ -581,7 +639,10 @@ mod tests {
         let text = bind("", &place, &keys("alt+f5"), action("editor.undo")).unwrap();
         let text = bind(&text, &place, &keys("alt+f6"), action("editor.redo")).unwrap();
         let text = reset(&text, action("editor.undo"), &lower()).unwrap();
-        assert!(!text.contains("alt+f5") && text.contains("alt+f6"), "{text}");
+        assert!(
+            !text.contains("alt+f5") && text.contains("alt+f6"),
+            "{text}"
+        );
     }
 
     #[test]

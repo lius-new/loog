@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn keystrokes_map_to_vim_keys() {
         let key = |source: &str| vim_key(&Keystroke::parse(source).unwrap());
-        assert_eq!(key("G"), Some(Key::Char('G')));
+        assert_eq!(key("shift+g"), Some(Key::Char('G')));
         assert_eq!(key("$"), Some(Key::Char('$')));
         assert_eq!(key("ctrl+r"), Some(Key::Ctrl('r')));
         assert_eq!(key("ctrl+["), Some(Key::Esc));

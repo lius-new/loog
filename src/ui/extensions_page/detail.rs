@@ -322,13 +322,10 @@ fn place(facts: &[Fact], width: f32) -> (Vec<(usize, f32)>, usize) {
 /// The footer, pinned to the bottom of the pane while the body scrolls above it.
 fn footer(rect: UiRect, facts: &[Fact], places: &[(usize, f32)]) -> Element {
     let c = theme::c();
-    let mut root = panel(rect, VisualStyle::filled(c.sidebar))
-        .child(crate::ui::components::divider::top(UiRect::new(
-            rect.left,
-            rect.top,
-            rect.right,
-            rect.top + 1.0,
-        )));
+    let mut root =
+        panel(rect, VisualStyle::filled(c.sidebar)).child(crate::ui::components::divider::top(
+            UiRect::new(rect.left, rect.top, rect.right, rect.top + 1.0),
+        ));
     let width = rect.width() - PAD_X * 2.0;
     for (fact, (line_no, x)) in facts.iter().zip(places) {
         let (label_w, value_w) = fact_widths(fact);
@@ -371,9 +368,9 @@ pub(super) fn footer_gutter(area: UiRect, entry: &Entry) -> Element {
     let (_, lines) = place(&facts(entry), area.width() - PAD_X * 2.0);
     let top = footer_top(area, lines);
     let rect = UiRect::new(area.left - SPLIT_GUTTER, top, area.left, area.bottom);
-    panel(rect, VisualStyle::filled(theme::c().sidebar)).child(
-        crate::ui::components::divider::top(UiRect::new(rect.left, top, rect.right, top + 1.0)),
-    )
+    panel(rect, VisualStyle::filled(theme::c().sidebar)).child(crate::ui::components::divider::top(
+        UiRect::new(rect.left, top, rect.right, top + 1.0),
+    ))
 }
 
 pub(super) fn render(
@@ -462,9 +459,19 @@ pub(super) fn render(
     let tabs_top = (y + 18.0).min(footer_top);
     let tabs_bottom = (tabs_top + TABS_H).min(footer_top.max(tabs_top));
     let header = UiRect::new(area.left, tabs_top, area.right, tabs_bottom);
-    let body = UiRect::new(area.left, tabs_bottom, area.right, footer_top.max(tabs_bottom));
+    let body = UiRect::new(
+        area.left,
+        tabs_bottom,
+        area.right,
+        footer_top.max(tabs_bottom),
+    );
     // The rule under the tabs runs from the content's left edge to its right edge.
-    let rule = UiRect::new(header.left + PAD_X, header.top, header.right - PAD_X, header.bottom);
+    let rule = UiRect::new(
+        header.left + PAD_X,
+        header.top,
+        header.right - PAD_X,
+        header.bottom,
+    );
     root.child(crate::ui::components::divider::bottom(rule))
         .child(tab_strip(header, tab, state))
         .child(

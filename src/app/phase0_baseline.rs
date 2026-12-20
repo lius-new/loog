@@ -101,7 +101,11 @@ fn phase0_keymap_jsonc_fixture_preserves_actions_and_partial_errors() {
     assert_eq!(loaded.problems.len(), 1);
     let entries = &loaded.layer.entries;
     assert_eq!(entries.len(), 4);
-    assert!(entries.iter().any(|entry| entry.action == Some(Action::Save)));
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.action == Some(Action::Save))
+    );
     // The unbinding of `mod+y`.
     assert!(entries.iter().any(|entry| entry.action.is_none()));
     assert!(

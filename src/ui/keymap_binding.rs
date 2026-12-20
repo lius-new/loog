@@ -1,7 +1,7 @@
 //! Keymap immutable frame, filter projection and semantic command port.
-use crate::features::keys::rules::Keymap;
 use crate::features::keys::edit::Row;
 use crate::features::keys::record::Recorder;
+use crate::features::keys::rules::Keymap;
 use crate::ui::components::{input::InputState, state_access::StateAccess};
 use std::sync::Arc;
 /// A row that is being given a new keystroke, and what has been pressed so far.

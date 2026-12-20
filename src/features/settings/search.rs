@@ -145,7 +145,7 @@ impl Searchable {
 /// What a suggested filter stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hint {
-    State(&'static str),
+    Status(&'static str),
     Area(Area),
 }
 
@@ -179,7 +179,7 @@ pub fn suggestions(text: &str) -> Vec<Suggestion> {
             .filter(|(filter, _)| filter.starts_with(token.as_str()) && fresh(filter))
             .map(|(filter, meaning)| Suggestion {
                 filter: (*filter).to_owned(),
-                hint: Hint::State(meaning),
+                hint: Hint::Status(meaning),
             })
             .collect();
     }

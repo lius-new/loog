@@ -285,10 +285,7 @@ mod tests {
 
     #[test]
     fn the_path_follows_the_focus() {
-        assert_eq!(
-            describe(|_| {}),
-            "workspace(os=OS, surface=editor)"
-        );
+        assert_eq!(describe(|_| {}), "workspace(os=OS, surface=editor)");
         assert_eq!(
             describe(|f| {
                 f.editor = true;

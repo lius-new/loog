@@ -1390,7 +1390,7 @@ mod tests {
         for line in 0..60 {
             text.push_str(&format!("line {line}\n"));
         }
-        let view = app.workspace.test_open_view("long.rs".into(), text.clone().into());
+        let view = app.workspace.test_open_view("long.rs".into(), text.clone());
         let id = app.workspace.view_document(view).unwrap();
         let stamp = app.workspace.documents[&id].stamp(id);
         let buffer = &app.workspace.documents[&id].buffer;
@@ -1402,7 +1402,7 @@ mod tests {
         let scrolled = app.workspace.active_scroll();
         assert!(scrolled.1 > 0.0);
         assert!(toggle(&mut app, view, stamp, range.start, rect));
-        assert_eq!(collapsed(&app, view), [range.clone()]);
+        assert_eq!(collapsed(&app, view), std::slice::from_ref(&range));
         assert_eq!(app.workspace.active_scroll(), scrolled);
         // Opening it again does not move the view either.
         assert!(toggle(&mut app, view, stamp, range.start, rect));
@@ -1416,7 +1416,7 @@ mod tests {
         for line in 0..60 {
             text.push_str(&format!("line {line}\n"));
         }
-        let view = app.workspace.test_open_view("long.rs".into(), text.into());
+        let view = app.workspace.test_open_view("long.rs".into(), text);
         let id = app.workspace.view_document(view).unwrap();
         let stamp = app.workspace.documents[&id].stamp(id);
         let buffer = &app.workspace.documents[&id].buffer;
@@ -1436,17 +1436,29 @@ mod tests {
         app.workspace.set_active_scroll(0.0, 30.0 * line_h + 3.0);
         // Nine lines above it are hidden: it moves up nine rows, and so does the view.
         assert!(toggle(&mut app, view, stamp, above.start, rect));
-        assert!(near(scroll_of(&app), 21.0 * line_h + 3.0), "{}", scroll_of(&app));
+        assert!(
+            near(scroll_of(&app), 21.0 * line_h + 3.0),
+            "{}",
+            scroll_of(&app)
+        );
         let shown = crate::app::editing::active_projection(&app, rect);
         let buffer = &app.workspace.documents[&id].buffer;
         assert_eq!(shown.row_of(buffer, top_of_line_30), 21);
         // The fold over line 30 hides it: the view stays on the header that stands for it.
         assert!(toggle(&mut app, view, stamp, over.start, rect));
-        assert!(near(scroll_of(&app), 16.0 * line_h + 3.0), "{}", scroll_of(&app));
+        assert!(
+            near(scroll_of(&app), 16.0 * line_h + 3.0),
+            "{}",
+            scroll_of(&app)
+        );
         // Opening both puts every row back where it was.
         assert!(toggle(&mut app, view, stamp, over.start, rect));
         assert!(toggle(&mut app, view, stamp, above.start, rect));
-        assert!(near(scroll_of(&app), 25.0 * line_h + 3.0), "{}", scroll_of(&app));
+        assert!(
+            near(scroll_of(&app), 25.0 * line_h + 3.0),
+            "{}",
+            scroll_of(&app)
+        );
     }
     /// Opens `text` as `path`, folds the function in it, and closes the tab again.
     fn fold_and_close(app: &mut AppState, path: &str, text: &str) {

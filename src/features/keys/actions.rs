@@ -94,7 +94,7 @@ actions! {
     NextNotification => "workspace.next_notification", "Show the next notification that needs an answer";
     PreviousNotification => "workspace.previous_notification", "Show the previous notification that needs an answer";
     DismissNotification => "workspace.dismiss_notification", "Dismiss the notification on the attention line";
-    RunNotificationAction => "workspace.run_notification_action", "Run the default action of the notification on the attention line";
+    RunNotification => "workspace.run_notification_action", "Run the default action of the notification on the attention line";
     ToggleProblemsPanel => "workspace.toggle_problems_panel", "Show or hide the Problems panel";
     ToggleTerminal => "workspace.toggle_terminal", "Show or hide the terminal panel";
     OpenSettings => "workspace.open_settings", "Open the Settings page";
@@ -570,7 +570,10 @@ mod tests {
             Action::SelectPageDown.editor_command(20),
             Some(Command::Move(Movement::PageDown(20), true))
         );
-        assert_eq!(Action::Backtab.editor_command(1), Some(Command::Indent(true)));
+        assert_eq!(
+            Action::Backtab.editor_command(1),
+            Some(Command::Indent(true))
+        );
         assert_eq!(Action::Save.editor_command(1), None);
         assert_eq!(Action::Save.namespace(), "editor");
     }

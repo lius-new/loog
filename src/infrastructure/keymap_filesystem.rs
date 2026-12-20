@@ -1,6 +1,6 @@
 //! Keymap file I/O; parsing, templates and the layers are pure feature data.
-pub use crate::features::keys::load::{FILE_NAME, Loaded, USER_TEMPLATE};
 use crate::features::keys::focus_path::VOCABULARY;
+pub use crate::features::keys::load::{FILE_NAME, Loaded, USER_TEMPLATE};
 use crate::features::keys::load::{Origin, load};
 use crate::infrastructure::session_filesystem::config_path;
 use std::path::PathBuf;

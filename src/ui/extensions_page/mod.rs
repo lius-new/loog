@@ -33,7 +33,10 @@ fn current<'a>(visible: &[&'a Entry], selected: Option<&str>) -> Option<&'a Entr
 /// The id of the extension the page shows for this frame and state: the selected one
 /// when the list still has it, otherwise the first. The app layer uses it to fetch the
 /// details of a registry extension that was shown without being clicked.
-pub fn shown(frame: &crate::ui::extensions_binding::Frame, ui: &ExtensionsUiState) -> Option<String> {
+pub fn shown(
+    frame: &crate::ui::extensions_binding::Frame,
+    ui: &ExtensionsUiState,
+) -> Option<String> {
     let query = ui.search.text().trim().to_owned();
     let items = list::listing(frame, &query);
     let entries = list::entries(&items);
@@ -91,15 +94,15 @@ pub fn render(
             Some(entry) => {
                 detail_at.set(Some(detail_area));
                 detail::render(
-                detail_area,
-                entry,
-                ui.tab,
-                detail::Context {
-                    registry: &frame.registry,
-                    asks: frame.asks.get(&entry.id).map(Vec::as_slice).unwrap_or(&[]),
-                    confirming: ui.confirming.as_deref() == Some(entry.id.as_str()),
-                },
-                &state,
+                    detail_area,
+                    entry,
+                    ui.tab,
+                    detail::Context {
+                        registry: &frame.registry,
+                        asks: frame.asks.get(&entry.id).map(Vec::as_slice).unwrap_or(&[]),
+                        confirming: ui.confirming.as_deref() == Some(entry.id.as_str()),
+                    },
+                    &state,
                 )
             }
             // Nothing installed and nothing searched for: the page invites finding something.

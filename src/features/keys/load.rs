@@ -127,7 +127,10 @@ pub fn load(source: &str, origin: Origin, vocabulary: &Vocabulary) -> Result<Loa
     Ok(Loaded { layer, problems })
 }
 
-fn header_info(header: &Map<String, Value>, problems: &mut Vec<String>) -> Result<LayerInfo, String> {
+fn header_info(
+    header: &Map<String, Value>,
+    problems: &mut Vec<String>,
+) -> Result<LayerInfo, String> {
     let text = |name: &str| match header.get(name) {
         Some(Value::String(text)) if !text.is_empty() => Ok(Some(text.clone())),
         Some(_) => Err(format!("`layer.{name}` must be a non-empty string")),
@@ -159,7 +162,9 @@ fn read_rule(
     };
     for key in fields.keys() {
         if !["scope", "when", "bind", "unbind"].contains(&key.as_str()) {
-            problems.push(format!("{label}: unknown field `{key}`; the rule is left out"));
+            problems.push(format!(
+                "{label}: unknown field `{key}`; the rule is left out"
+            ));
             return;
         }
     }
@@ -174,7 +179,8 @@ fn read_rule(
         None => None,
         Some(Value::String(source)) => match When::parse(source) {
             Ok(when) => {
-                if let Some(unknown) = when.names().into_iter().find(|n| !vocabulary.knows_name(n)) {
+                if let Some(unknown) = when.names().into_iter().find(|n| !vocabulary.knows_name(n))
+                {
                     problems.push(format!(
                         "{label}: `when` reads `{unknown}`, which is not a scope or fact"
                     ));
@@ -286,7 +292,9 @@ fn read_scope(value: Option<&Value>, vocabulary: &Vocabulary) -> Result<ScopeSpe
             ));
         }
     }
-    Ok(ScopeSpec::Names(names.into_iter().map(str::to_owned).collect()))
+    Ok(ScopeSpec::Names(
+        names.into_iter().map(str::to_owned).collect(),
+    ))
 }
 
 fn builtin(source: &str, name: &str) -> Layer {
@@ -309,8 +317,8 @@ pub fn vim_layer() -> Layer {
 
 #[cfg(test)]
 mod tests {
-    use crate::features::keys::rules::Keymap;
     use super::*;
+    use crate::features::keys::rules::Keymap;
 
     fn user(source: &str) -> Result<Loaded, String> {
         load(source, Origin::User, &VOCABULARY)
@@ -363,7 +371,11 @@ mod tests {
             .iter()
             .map(|entry| Keystroke::sequence_notation(&entry.keys))
             .collect();
-        let main = if cfg!(target_os = "macos") { "meta" } else { "mod" };
+        let main = if cfg!(target_os = "macos") {
+            "meta"
+        } else {
+            "mod"
+        };
         assert_eq!(
             keys,
             [format!("{main}+q"), "f7".to_owned(), "f8".to_owned()],
@@ -393,15 +405,21 @@ mod tests {
         assert!(user(r#"{ "layer": { "id": "x", "title": "X" }, "rules": [] }"#).is_err());
         assert!(load("", Origin::Bundled, &VOCABULARY).is_err());
         assert!(load(r#"{ "rules": [] }"#, Origin::Bundled, &VOCABULARY).is_err());
-        assert!(load(r#"{ "layer": { "id": "x" }, "rules": [] }"#, Origin::Bundled, &VOCABULARY).is_err());
+        assert!(
+            load(
+                r#"{ "layer": { "id": "x" }, "rules": [] }"#,
+                Origin::Bundled,
+                &VOCABULARY
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn an_old_style_list_is_reported_and_not_read() {
-        let error = user(
-            r#"[ { "context": "Editor", "bindings": { "ctrl-q": "editor::Undo" } } ]"#,
-        )
-        .unwrap_err();
+        let error =
+            user(r#"[ { "context": "Editor", "bindings": { "ctrl-q": "editor::Undo" } } ]"#)
+                .unwrap_err();
         assert!(error.contains("no longer read"), "{error}");
     }
 

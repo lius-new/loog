@@ -69,7 +69,9 @@ impl ShortcutRow {
     }
 
     fn matches_terms(&self, terms: &[String]) -> bool {
-        terms.iter().all(|term| self.haystack.contains(term.as_str()))
+        terms
+            .iter()
+            .all(|term| self.haystack.contains(term.as_str()))
     }
 }
 
@@ -78,7 +80,9 @@ impl ShortcutRow {
 fn cached_rows(keymap: &Arc<Keymap>) -> Arc<Vec<ShortcutRow>> {
     type Cached = Option<(Arc<Keymap>, Arc<Vec<ShortcutRow>>)>;
     static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
-    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((owner, rows)) = cache.as_ref() {
         if Arc::ptr_eq(owner, keymap) {
             return rows.clone();
@@ -91,7 +95,11 @@ fn cached_rows(keymap: &Arc<Keymap>) -> Arc<Vec<ShortcutRow>> {
 
 /// The lowercase whitespace-separated terms of a search.
 fn terms(query: &str) -> Vec<String> {
-    query.to_lowercase().split_whitespace().map(str::to_owned).collect()
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every action in catalog order with each of its active bindings; actions
@@ -114,7 +122,11 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
     let mut rows = Vec::new();
     for meta in ACTIONS {
         let start = rows.len();
-        for &at in by_action.get(meta.name).map(Vec::as_slice).unwrap_or_default() {
+        for &at in by_action
+            .get(meta.name)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
             let entry = keymap.entry(at);
             let Some(bound) = entry.action else {
                 continue;
@@ -652,14 +664,7 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
             .child(text(
                 cell(top, 3),
                 tr_dynamic(&row.source),
-                theme::mono(
-                    if row.user {
-                        c.accent
-                    } else {
-                        c.text_dim
-                    },
-                    theme::SMALL,
-                ),
+                theme::mono(if row.user { c.accent } else { c.text_dim }, theme::SMALL),
             ))
             .child(panel(
                 UiRect::new(area.left, top + height - 1.0, area.right, top + height),
@@ -775,17 +780,17 @@ mod tests {
             .collect::<Vec<_>>();
         // Ctrl+Shift+Z stays, Ctrl+Y is switched off, Alt+R is the user's.
         assert_eq!(redo.len(), 2, "{redo:?}");
-        assert!(redo.iter().any(|row| row.user && row.source == "Your keymap"));
+        assert!(
+            redo.iter()
+                .any(|row| row.user && row.source == "Your keymap")
+        );
         assert!(redo.iter().all(|row| row.keys != "Ctrl+Y"));
     }
 
     #[test]
     fn filter_matches_every_term_across_columns() {
         let rows = shortcut_rows(&builtin());
-        let undo = rows
-            .iter()
-            .find(|row| row.action == "editor.undo")
-            .unwrap();
+        let undo = rows.iter().find(|row| row.action == "editor.undo").unwrap();
         assert!(undo.matches(""));
         assert!(undo.matches("UNDO"));
         assert!(undo.matches("editor undo"));
@@ -798,10 +803,7 @@ mod tests {
     #[test]
     fn rows_know_what_editing_them_changes() {
         let rows = shortcut_rows(&builtin());
-        let undo = rows
-            .iter()
-            .find(|row| row.action == "editor.undo")
-            .unwrap();
+        let undo = rows.iter().find(|row| row.action == "editor.undo").unwrap();
         let edit = undo.edit.as_ref().expect("a plain action can be edited");
         assert_eq!(edit.action, Action::Undo);
         assert_eq!(edit.place.to_string(), "editor");

@@ -167,7 +167,9 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     for replay in step.replays {
         run_replay(env, &focus, replay);
     }
-    !step.pending.is_empty() || run_candidates(env, &step.candidates) || vim_key(env, &focus, &typed)
+    !step.pending.is_empty()
+        || run_candidates(env, &step.candidates)
+        || vim_key(env, &focus, &typed)
 }
 
 /// A list with a filter of its own (references, symbols) takes the typed
@@ -261,9 +263,7 @@ pub fn flush_pending(env: &KeyEnv, generation: u64) {
     let mut focus = None;
     env.state.try_update(|app| {
         let now = keymap_context::focus(app);
-        replays = app
-            .keymap
-            .flush(&keymap, &now.switches, Some(generation));
+        replays = app.keymap.flush(&keymap, &now.switches, Some(generation));
         focus = Some(now);
         !replays.is_empty()
     });
@@ -283,9 +283,7 @@ pub fn start_pending_timer(env: KeyEnv, generation: u64) -> impl FnOnce() {
     let worker = thread::Builder::new()
         .name("loog-key-sequence-timeout".to_owned())
         .spawn(move || {
-            if let Err(RecvTimeoutError::Timeout) =
-                stop_receiver.recv_timeout(PENDING_TIMEOUT)
-            {
+            if let Err(RecvTimeoutError::Timeout) = stop_receiver.recv_timeout(PENDING_TIMEOUT) {
                 match handle {
                     Some(handle) => handle.post(move || flush_pending(&env, generation)),
                     None => flush_pending(&env, generation),
@@ -376,7 +374,7 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
     }
     match action {
         Action::DismissNotification => crate::app::notifications::dismiss_current(&env.state),
-        Action::RunNotificationAction => crate::app::notifications::run_default(&env.state),
+        Action::RunNotification => crate::app::notifications::run_default(&env.state),
         Action::Fold => {
             super::folding::command(
                 &env.state,

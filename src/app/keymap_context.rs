@@ -650,7 +650,12 @@ mod vim_tests {
     fn vim_takes_conflicting_keys_and_leaves_application_shortcuts() {
         let app = vim_app();
         let focus = focus(&app);
-        let names: Vec<&str> = focus.path.scopes().iter().map(|s| s.name.as_str()).collect();
+        let names: Vec<&str> = focus
+            .path
+            .scopes()
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
         assert_eq!(names, ["workspace", "editor", "vim"]);
         assert_eq!(focus.path.lookup("vim.mode"), Some("normal"));
         let keymap = Keymap::new(vec![base_layer(), vim_layer()]);
@@ -659,7 +664,10 @@ mod vim_tests {
             assert!(result.is_unclaimed(), "{key} goes to Vim");
         }
         let save = dispatch(&keymap, &focus.env(), Vec::new(), ks("mod+s"));
-        assert_eq!(save.candidates.first().map(|c| c.action), Some(Action::Save));
+        assert_eq!(
+            save.candidates.first().map(|c| c.action),
+            Some(Action::Save)
+        );
     }
 
     #[test]

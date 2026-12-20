@@ -484,7 +484,7 @@ fn suggestion_row(row: UiRect, suggestion: Suggestion, app: &Frame, state: &Bind
     let c = theme::c();
     let first = search::suggestions(&app.query).first() == Some(&suggestion);
     let meaning = match suggestion.hint {
-        Hint::State(meaning) => tr(meaning).to_owned(),
+        Hint::Status(meaning) => tr(meaning).to_owned(),
         Hint::Area(area) => {
             let count = registry::defs()
                 .iter()

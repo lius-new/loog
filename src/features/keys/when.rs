@@ -380,7 +380,11 @@ impl When {
                 Test::OneOf(name, values) => write!(
                     f,
                     "{name} in [{}]",
-                    values.iter().map(|v| show(v)).collect::<Vec<_>>().join(", ")
+                    values
+                        .iter()
+                        .map(|v| show(v))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             },
             When::Not(inner) => {
@@ -496,7 +500,10 @@ mod tests {
     #[test]
     fn operators_group_and_bind_in_the_usual_order() {
         let insert = path("insert");
-        assert!(holds("vim && (vim.mode == insert || vim.mode == replace)", &insert));
+        assert!(holds(
+            "vim && (vim.mode == insert || vim.mode == replace)",
+            &insert
+        ));
         assert!(!holds("terminal && editor || popup", &insert));
         assert!(holds("terminal && editor || vim", &insert));
         assert!(holds("!(terminal || popup)", &insert));
@@ -506,15 +513,14 @@ mod tests {
     #[test]
     fn specificity_counts_tests() {
         assert_eq!(When::parse("editor").unwrap().specificity(), 1);
-        assert_eq!(
-            When::parse("a && b == c && !d").unwrap().specificity(),
-            3
-        );
+        assert_eq!(When::parse("a && b == c && !d").unwrap().specificity(), 3);
     }
 
     #[test]
     fn errors_name_the_position() {
-        for bad in ["", "a &&", "a == ", "(a", "a in b", "a in [b", "a $ b", "1a", "a b", "'x"] {
+        for bad in [
+            "", "a &&", "a == ", "(a", "a in b", "a in [b", "a $ b", "1a", "a b", "'x",
+        ] {
             assert!(When::parse(bad).is_err(), "{bad:?} should not parse");
         }
         let error = When::parse("a && $").unwrap_err();
@@ -524,7 +530,10 @@ mod tests {
     #[test]
     fn normalized_text_is_stable() {
         for (source, text) in [
-            ("vim.mode!=insert&&vim.mode!=replace", "vim.mode != insert && vim.mode != replace"),
+            (
+                "vim.mode!=insert&&vim.mode!=replace",
+                "vim.mode != insert && vim.mode != replace",
+            ),
             ("a||b&&c", "a || b && c"),
             ("(a||b)&&c", "(a || b) && c"),
             ("!(a&&b)", "!(a && b)"),

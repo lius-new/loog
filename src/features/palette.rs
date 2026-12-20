@@ -106,8 +106,7 @@ fn is_motion(name: &str) -> bool {
         "editor.select_larger_syntax_node",
         "editor.select_smaller_syntax_node",
     ];
-    (name.starts_with("editor.move") || name.starts_with("editor.select"))
-        && !KEEP.contains(&name)
+    (name.starts_with("editor.move") || name.starts_with("editor.select")) && !KEEP.contains(&name)
 }
 
 fn listed(name: &str) -> bool {

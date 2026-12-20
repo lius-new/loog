@@ -89,12 +89,7 @@ impl Layer {
     }
 
     /// Add a rule that is number `position` in its file.
-    pub fn add_rule_at(
-        &mut self,
-        position: usize,
-        scope: ScopeSpec,
-        when: Option<When>,
-    ) -> usize {
+    pub fn add_rule_at(&mut self, position: usize, scope: ScopeSpec, when: Option<When>) -> usize {
         self.rules.push(Rule {
             scope,
             when,
@@ -242,6 +237,14 @@ impl Keymap {
 pub(super) mod test_support {
     use super::*;
 
+    /// `(scope, when, binds, unbinds)` of one rule in a test layer.
+    pub type RuleSpec<'a> = (
+        &'a str,
+        Option<&'a str>,
+        &'a [(&'a str, &'a str)],
+        &'a [&'a str],
+    );
+
     pub fn keys(source: &str) -> Vec<Keystroke> {
         Keystroke::parse_sequence(source).unwrap()
     }
@@ -263,11 +266,7 @@ pub(super) mod test_support {
     }
 
     /// A layer with one rule per `(scope, when, binds, unbinds)`.
-    pub fn layer(
-        id: &str,
-        switch: Option<&str>,
-        rules: &[(&str, Option<&str>, &[(&str, &str)], &[&str])],
-    ) -> Layer {
+    pub fn layer(id: &str, switch: Option<&str>, rules: &[RuleSpec]) -> Layer {
         let mut layer = Layer::new(id, id, switch);
         for (scope, when, binds, unbinds) in rules {
             let spec = if *scope == "*" {

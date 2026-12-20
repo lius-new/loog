@@ -948,7 +948,9 @@ fn item_row(
             .shortcut_for(*action, &focus.env())
             .or_else(|| keymap.any_shortcut(*action))
             .map(|keys| {
-                key_chips(&crate::features::keys::chord::Keystroke::sequence_label(keys))
+                key_chips(&crate::features::keys::chord::Keystroke::sequence_label(
+                    keys,
+                ))
             })
             .unwrap_or_default(),
         Target::Extension(_)

@@ -24,8 +24,17 @@ fn intended(_context: &str, _sequence: &str) -> Option<&'static str> {
 
 fn surface(name: &str) -> &'static str {
     [
-        "editor", "markdown", "image", "preview", "diff", "settings", "keymap", "extensions",
-        "home", "welcome", "empty",
+        "editor",
+        "markdown",
+        "image",
+        "preview",
+        "diff",
+        "settings",
+        "keymap",
+        "extensions",
+        "home",
+        "welcome",
+        "empty",
     ]
     .into_iter()
     .find(|known| *known == name)
@@ -139,7 +148,10 @@ fn replays_json(replays: &[super::session::Replay]) -> Value {
             .iter()
             .map(|replay| {
                 let mut out = serde_json::Map::new();
-                out.insert("key".into(), text(std::slice::from_ref(&replay.keystroke)).into());
+                out.insert(
+                    "key".into(),
+                    text(std::slice::from_ref(&replay.keystroke)).into(),
+                );
                 if !replay.candidates.is_empty() {
                     out.insert("actions".into(), names(&replay.candidates).into());
                 }
@@ -164,10 +176,7 @@ fn expected_step(old: &Value) -> Value {
                     .iter()
                     .map(|replay| {
                         let mut entry = replay.as_object().unwrap().clone();
-                        entry.insert(
-                            "key".into(),
-                            normal(replay["key"].as_str().unwrap()).into(),
-                        );
+                        entry.insert("key".into(), normal(replay["key"].as_str().unwrap()).into());
                         Value::Object(entry)
                     })
                     .collect();
@@ -227,7 +236,12 @@ fn every_state_and_sequence_behaves_as_before() {
                 actual.push(describe_step(&step));
             }
             let expected: Vec<Value> = match results.get(&index.to_string()) {
-                Some(steps) => steps.as_array().unwrap().iter().map(expected_step).collect(),
+                Some(steps) => steps
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(expected_step)
+                    .collect(),
                 None => vec![Value::Object(Default::default()); sequence.len()],
             };
             checked += 1;
@@ -245,7 +259,12 @@ fn every_state_and_sequence_behaves_as_before() {
         mismatches.is_empty(),
         "{} of {checked} differ:\n{}",
         mismatches.len(),
-        mismatches.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        mismatches
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 

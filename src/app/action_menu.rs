@@ -66,7 +66,10 @@ fn tile_color(name: &str) -> lgui::prelude::Color {
 }
 
 fn shortcut(app: &AppState, action: Action) -> Option<String> {
-    crate::app::key_actions::shortcut_label(action, &crate::app::keymap_context::workspace_focus(app))
+    crate::app::key_actions::shortcut_label(
+        action,
+        &crate::app::keymap_context::workspace_focus(app),
+    )
 }
 
 fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {

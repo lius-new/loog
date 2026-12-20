@@ -453,11 +453,8 @@ mod tests {
 
     #[test]
     fn events_become_keystrokes() {
-        let typed = Keystroke::from_key(
-            KeyInput::Character("G"),
-            mods(true, false, true, false),
-        )
-        .unwrap();
+        let typed =
+            Keystroke::from_key(KeyInput::Character("G"), mods(true, false, true, false)).unwrap();
         assert_eq!(typed, parse("ctrl+shift+g"));
         let typed =
             Keystroke::from_key(KeyInput::Character("("), mods(false, false, true, false)).unwrap();
@@ -503,9 +500,6 @@ mod tests {
             assert_eq!(parse("f5").label(), "F5");
         }
         let sequence = Keystroke::parse_sequence("ctrl+k ctrl+s").unwrap();
-        assert_eq!(
-            Keystroke::sequence_label(&sequence).split(' ').count(),
-            2
-        );
+        assert_eq!(Keystroke::sequence_label(&sequence).split(' ').count(), 2);
     }
 }

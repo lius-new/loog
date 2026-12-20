@@ -56,10 +56,7 @@ fn binding_in(state: &AppContext, pane: Option<crate::domain::identity::PaneId>)
             // the details of whatever is shown. It does nothing once they are at hand.
             let ui = reader.get().extensions_ui.clone();
             if let Some(id) = crate::ui::extensions_page::shown(&frame, &ui)
-                && frame
-                    .available
-                    .iter()
-                    .any(|entry| entry.id == id)
+                && frame.available.iter().any(|entry| entry.id == id)
             {
                 host.load_details(&reader, &id);
             }
@@ -354,9 +351,9 @@ mod tests {
         assert!(has(&busy, "Installing…"));
     }
 
-    /// An installed extension can be kept at its version and sent back to the one before.
+    /// An installed extension can be sent back to the version before it.
     #[test]
-    fn an_installed_extension_can_be_pinned_and_sent_back() {
+    fn an_installed_extension_can_be_sent_back() {
         let context = ApplicationContext::empty(Default::default());
         let _fonts = crate::ui::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1280.0, 800.0);
@@ -389,15 +386,14 @@ mod tests {
         };
         let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text.contains(wanted));
         let plain = shown(false, Some("0.9.0"), false);
-        assert!(has(&plain, "Pin Version"));
         assert!(has(&plain, "Go Back to 0.9.0"));
-        let pinned = shown(true, None, false);
-        assert!(has(&pinned, "Unpin"));
-        assert!(has(&pinned, "Pinned"));
-        assert!(!has(&pinned, "Go Back"));
+        // The page has no pin buttons; an extension with no earlier version has nothing to go back to.
+        assert!(!has(&plain, "Pin Version") && !has(&plain, "Unpin"));
+        let first = shown(true, None, false);
+        assert!(!has(&first, "Go Back"));
         // What ships with Loog is not managed here.
         let bundled = shown(false, Some("0.9.0"), true);
-        assert!(!has(&bundled, "Pin Version") && !has(&bundled, "Go Back"));
+        assert!(!has(&bundled, "Go Back"));
     }
 
     /// With nothing installed the page invites a search, and a search that finds

@@ -164,7 +164,6 @@ mod tests {
         Keystroke::parse(text).unwrap()
     }
 
-
     fn keymap_page() -> AppContext {
         let state = crate::app::test_support::live(AppState::new());
         state.update(|app| {

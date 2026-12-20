@@ -268,9 +268,15 @@ mod tests {
     #[test]
     fn the_plus_key_and_punctuation_bind_as_typed() {
         let found = bound("nnoremap + dd");
-        assert_eq!(found.entries[0].keys, Keystroke::parse_sequence("plus").unwrap());
+        assert_eq!(
+            found.entries[0].keys,
+            Keystroke::parse_sequence("plus").unwrap()
+        );
         let found = bound("nnoremap $ x");
-        assert_eq!(found.entries[0].keys, Keystroke::parse_sequence("$").unwrap());
+        assert_eq!(
+            found.entries[0].keys,
+            Keystroke::parse_sequence("$").unwrap()
+        );
     }
 
     #[test]
