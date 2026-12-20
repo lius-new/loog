@@ -15,3 +15,7 @@ pub mod keystroke;
 pub mod recorder;
 
 pub mod model;
+
+// TEMPORARY: exports the current behavior for the rewrite's parity harness.
+#[cfg(test)]
+mod parity_dump;
