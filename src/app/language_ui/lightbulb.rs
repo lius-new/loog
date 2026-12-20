@@ -176,8 +176,10 @@ pub fn tick(ctx: &AppContext, app: &mut AppState) {
         .filter(|(_, action)| action.disabled.is_none())
         .collect();
     // Disabled rows remain available in a manually opened menu, but do not light
-    // the bulb when nothing can be chosen.
-    bulb.shown = (!actions.is_empty()).then_some((pending.target, actions));
+    // the bulb when nothing can be chosen. Source actions stay in the list but
+    // are no reason to light it: a server may offer them at every caret position.
+    let worth_a_bulb = actions.iter().any(|(_, action)| !action.is_source());
+    bulb.shown = worth_a_bulb.then_some((pending.target, actions));
 }
 
 pub fn for_view(ctx: &AppContext, app: &AppState, pane: PaneId) -> Option<u64> {

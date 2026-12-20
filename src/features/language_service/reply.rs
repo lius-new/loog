@@ -719,6 +719,14 @@ pub struct CodeAction {
     pub raw: Value,
 }
 
+impl CodeAction {
+    /// A source action (organize imports, fix all): it acts on the whole file, so it
+    /// is not a reason to point at the caret.
+    pub fn is_source(&self) -> bool {
+        self.kind.as_deref().is_some_and(|kind| kind.starts_with("source"))
+    }
+}
+
 /// `(Command | CodeAction)[] | null`.
 pub fn code_actions(value: &Value, encoding: PositionEncoding) -> Vec<CodeAction> {
     items(value)

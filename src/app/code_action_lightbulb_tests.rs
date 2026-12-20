@@ -705,3 +705,61 @@ fn diagnostic_card_quick_fix_hands_the_keys_back_to_the_editor() {
     assert!(c.h.state.get().editor.focused, "the caret is drawn again");
     assert_eq!(c.h.session.runtime().interaction_state().focused, focus);
 }
+
+/// A fake server whose code action answer is `actions`, held in a temporary file.
+fn case_answering(actions: Value) -> (Case, std::path::PathBuf) {
+    let file = std::env::temp_dir().join(format!(
+        "loog-bulb-actions-{}-{}.json",
+        std::process::id(),
+        LANGUAGE_CASES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&file, actions.to_string()).unwrap();
+    let case = Case::new(&["--code-actions-file", file.to_str().unwrap()]);
+    // The server reads it on every request, so the caller removes it at the end.
+    (case, file)
+}
+
+#[test]
+fn source_actions_alone_do_not_light_the_bulb() {
+    let (mut c, file) = case_answering(json!([
+        {"title":"Organize imports","kind":"source.organizeImports","edit":{"changes":{}}}
+    ]));
+    c.h.set_cursor(1);
+    let log = c.files.0.join("log.jsonl");
+    c.h.until("the code action request", |_| {
+        std::fs::read_to_string(&log).is_ok_and(|text| text.contains("textDocument/codeAction"))
+    });
+    // Give the answer time to be polled and rendered; the bulb must stay off.
+    for _ in 0..20 {
+        c.h.render();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let lit = revision(&c.h).is_some();
+    let _ = std::fs::remove_file(file);
+    assert!(!lit);
+}
+
+#[test]
+fn a_source_action_next_to_another_still_lights_the_bulb_and_stays_in_the_list() {
+    let (mut c, file) = case_answering(json!([
+        {"title":"Organize imports","kind":"source.organizeImports","edit":{"changes":{}}},
+        {"title":"Fix it","kind":"quickfix","edit":{"changes":{}}}
+    ]));
+    c.h.set_cursor(1);
+    let old = c.wait_bulb();
+    assert!(open(&c.h, old));
+    let app = c.h.state.get();
+    let titles: Vec<_> = app
+        .editor
+        .language
+        .popup
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|item| item.label.to_string())
+        .collect();
+    let _ = std::fs::remove_file(file);
+    assert!(titles.iter().any(|t| t == "Organize imports"), "{titles:?}");
+    assert!(titles.iter().any(|t| t == "Fix it"), "{titles:?}");
+}
