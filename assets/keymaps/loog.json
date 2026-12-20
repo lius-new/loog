@@ -1,0 +1,333 @@
+// Loog's own key bindings: the base layer, always on.
+//
+// A rule says where its keys apply (`scope`, and optionally `when`) and what
+// they do. Scopes, from the outermost to the focused element:
+//
+//   workspace   surface=editor|markdown|diff|preview|settings|keymap|...  os=...
+//     input       field=text|commit_message|search_query|search_results
+//     terminal | output | markdown | diff | preview
+//     editor      extension=...
+//       vim         mode=normal|visual|insert|replace   (Vim mode is on)
+//       snippet | snippet_choice | signature_help | language_peek | popup
+//     menu        an editor, Explorer, tab or Source Control menu is open
+//   dialog      (modal; workspace rules never reach through it)
+//     trust_prompt | close_confirmation | overwrite_confirmation
+//     | clone_repository | stash_switch | git_confirm | highlight_menu
+//     | language_services_menu | command_palette | branch_picker
+//
+// A deeper scope wins over a shallower one, a rule with a `when` over one without,
+// and a layer above (Vim, then your keymap.json) over this one. `unbind` takes
+// keys back: the focused element receives them.
+//
+// Change a shortcut on the Keymap page (workspace.open_keymap), or by hand in
+// your keymap.json.
+{
+  "layer": { "id": "loog", "title": "Loog" },
+  "rules": [
+    {
+      "scope": "workspace",
+      "bind": {
+        "mod+b": "workspace.toggle_drawer",
+        "mod+shift+f": "workspace.open_search",
+        "mod+shift+g": "workspace.toggle_source_control",
+        "mod+shift+h": "workspace.toggle_git_panel",
+        "mod+shift+u": "workspace.toggle_output",
+        "mod+`": "workspace.toggle_terminal",
+        "mod+,": "workspace.open_settings",
+        "mod+shift+p": "workspace.open_command_palette",
+        "mod+k mod+s": "workspace.open_keymap",
+        "mod+=": "workspace.increase_font_size",
+        "mod+plus": "workspace.increase_font_size",
+        "mod+-": "workspace.decrease_font_size",
+        "mod+0": "workspace.reset_font_size",
+        "escape": "workspace.close_overlay",
+        "mod+w": "pane.close_active_item",
+        "ctrl+tab": "pane.activate_next_item",
+        "ctrl+shift+tab": "pane.activate_prev_item",
+        "mod+1": { "do": "pane.activate", "with": 0 },
+        "mod+2": { "do": "pane.activate", "with": 1 },
+        "mod+3": { "do": "pane.activate", "with": 2 },
+        "mod+4": { "do": "pane.activate", "with": 3 },
+        "mod+5": { "do": "pane.activate", "with": 4 },
+        "mod+6": { "do": "pane.activate", "with": 5 },
+        "mod+7": { "do": "pane.activate", "with": 6 },
+        "mod+8": { "do": "pane.activate", "with": 7 },
+        "mod+9": "pane.activate_last_item",
+        "mod+\\": "pane.split_right",
+        "mod+k left": "pane.split_left",
+        "mod+k right": "pane.split_right",
+        "mod+k up": "pane.split_up",
+        "mod+k down": "pane.split_down",
+        "alt+left": "pane.go_back",
+        "alt+right": "pane.go_forward",
+        "mod+shift+o": "outline.toggle",
+        "mod+shift+m": "workspace.toggle_problems",
+        "shift+alt+h": "editor.show_call_hierarchy",
+        "mod+t": "symbols.toggle",
+        "mod+k mod+left": "workspace.activate_pane_left",
+        "mod+k mod+right": "workspace.activate_pane_right",
+        "mod+k mod+up": "workspace.activate_pane_up",
+        "mod+k mod+down": "workspace.activate_pane_down"
+      }
+    },
+    {
+      "scope": ["output", "diff"],
+      "bind": {
+        "mod+a": "editor.select_all",
+        "mod+c": "editor.copy",
+        "escape": "editor.cancel"
+      }
+    },
+    {
+      "scope": "editor",
+      "bind": {
+        "mod+s": "editor.save",
+        "mod+z": "editor.undo",
+        "mod+shift+z": "editor.redo",
+        "mod+y": "editor.redo",
+        "mod+a": "editor.select_all",
+        "mod+c": "editor.copy",
+        "mod+x": "editor.cut",
+        "mod+v": "editor.paste",
+        "escape": "editor.cancel",
+        "left": "editor.move_left",
+        "right": "editor.move_right",
+        "up": "editor.move_up",
+        "down": "editor.move_down",
+        "shift+left": "editor.select_left",
+        "shift+right": "editor.select_right",
+        "shift+up": "editor.select_up",
+        "shift+down": "editor.select_down",
+        "mod+left": "editor.move_to_previous_word_start",
+        "mod+right": "editor.move_to_next_word_end",
+        "mod+shift+left": "editor.select_to_previous_word_start",
+        "mod+shift+right": "editor.select_to_next_word_end",
+        "home": "editor.move_to_beginning_of_line",
+        "end": "editor.move_to_end_of_line",
+        "shift+home": "editor.select_to_beginning_of_line",
+        "shift+end": "editor.select_to_end_of_line",
+        "mod+home": "editor.move_to_beginning",
+        "mod+end": "editor.move_to_end",
+        "mod+shift+home": "editor.select_to_beginning",
+        "mod+shift+end": "editor.select_to_end",
+        "pageup": "editor.move_page_up",
+        "pagedown": "editor.move_page_down",
+        "shift+pageup": "editor.select_page_up",
+        "shift+pagedown": "editor.select_page_down",
+        "backspace": "editor.backspace",
+        "shift+backspace": "editor.backspace",
+        "delete": "editor.delete",
+        "shift+delete": "editor.delete",
+        "mod+backspace": "editor.delete_to_previous_word_start",
+        "mod+delete": "editor.delete_to_next_word_end",
+        "enter": "editor.newline",
+        "shift+enter": "editor.newline",
+        "tab": "editor.tab",
+        "shift+tab": "editor.backtab",
+        "mod+d": "editor.select_next_occurrence",
+        "mod+f": "editor.find",
+        "f3": "editor.find_next",
+        "shift+f3": "editor.find_previous",
+        "ctrl+alt+up": "editor.add_cursor_above",
+        "ctrl+alt+down": "editor.add_cursor_below",
+        "alt+z": "editor.toggle_soft_wrap",
+        "mod+{": "editor.fold",
+        "mod+}": "editor.unfold",
+        "mod+k mod+0": "editor.fold_all",
+        "mod+k mod+j": "editor.unfold_all",
+        "mod+k mod+,": "editor.fold_selection",
+        "alt+up": "editor.move_line_up",
+        "alt+down": "editor.move_line_down",
+        "shift+alt+up": "editor.duplicate_line_up",
+        "shift+alt+down": "editor.duplicate_line_down",
+        "mod+shift+k": "editor.delete_line",
+        "mod+/": "editor.toggle_comment",
+        "ctrl+space": "editor.show_completions",
+        "f2": "editor.rename",
+        "ctrl+shift+space": "editor.show_signature_help",
+        "shift+alt+right": "editor.select_larger_syntax_node",
+        "shift+alt+left": "editor.select_smaller_syntax_node",
+        "mod+.": "editor.toggle_code_actions",
+        "shift+alt+f": "editor.format",
+        "mod+k mod+f": "editor.format_selections",
+        "f12": "editor.go_to_definition",
+        "mod+f12": "editor.go_to_implementation",
+        "mod+shift+f12": "editor.go_to_type_definition",
+        "alt+f12": "editor.go_to_declaration",
+        "mod+alt+enter": "editor.peek_definition",
+        "shift+f12": "editor.find_all_references",
+        "mod+k mod+i": "editor.hover",
+        "f8": "editor.go_to_diagnostic",
+        "shift+f8": "editor.go_to_previous_diagnostic",
+        "alt+f8": "editor.go_to_conflict",
+        "alt+shift+f8": "editor.go_to_previous_conflict"
+      }
+    },
+    {
+      // Filling in a snippet.
+      "scope": "snippet",
+      "bind": {
+        "tab": "editor.next_snippet_tabstop",
+        "shift+tab": "editor.previous_snippet_tabstop"
+      }
+    },
+    {
+      "scope": "language_peek",
+      "bind": {
+        "escape": "editor.close_peek",
+        "enter": "editor.open_peek_target"
+      }
+    },
+    {
+      "scope": "snippet_choice",
+      "bind": { "ctrl+space": "editor.show_snippet_choices" }
+    },
+    {
+      // Change overloads without moving the caret or the completion selection.
+      "scope": "signature_help",
+      "bind": {
+        "alt+up": "editor.previous_signature",
+        "alt+down": "editor.next_signature"
+      }
+    },
+    {
+      // A list over the code takes the keys that move through it. Everything
+      // else (typing, deleting) still reaches the editor, or the list's own field.
+      "scope": "popup",
+      "bind": {
+        "up": "menu.select_previous",
+        "down": "menu.select_next",
+        "ctrl+p": "menu.select_previous",
+        "ctrl+n": "menu.select_next",
+        "pageup": "menu.page_up",
+        "pagedown": "menu.page_down",
+        "enter": "menu.confirm",
+        "tab": "menu.confirm_with_tab",
+        "escape": "menu.cancel"
+      }
+    },
+    {
+      "scope": "terminal",
+      "bind": {
+        "ctrl+c": "terminal.copy_or_interrupt",
+        "ctrl+shift+c": "terminal.copy",
+        "ctrl+v": "terminal.paste",
+        "shift+insert": "terminal.paste",
+        "mod+f": "terminal.find"
+      },
+      // These keys belong to the shell while the terminal has focus.
+      "unbind": [
+        "ctrl+w",
+        "escape",
+        "ctrl+tab",
+        "ctrl+shift+tab",
+        "mod+\\",
+        "mod+k mod+s",
+        "mod+k left",
+        "mod+k right",
+        "mod+k up",
+        "mod+k down",
+        "mod+k mod+left",
+        "mod+k mod+right",
+        "mod+k mod+up",
+        "mod+k mod+down"
+      ]
+    },
+    {
+      // Text fields cancel their own edit on Escape.
+      "scope": "input",
+      "unbind": ["escape"]
+    },
+    {
+      "scope": "input",
+      "when": "input.field == search_query",
+      "bind": {
+        "alt+c": "search.toggle_case",
+        "alt+w": "search.toggle_whole_word",
+        "alt+r": "search.toggle_regex",
+        "alt+f": "search.toggle_filters",
+        "down": "search.select_next_match",
+        "escape": "search.cancel"
+      }
+    },
+    {
+      "scope": "input",
+      "when": "input.field == search_results",
+      "bind": {
+        "alt+c": "search.toggle_case",
+        "alt+w": "search.toggle_whole_word",
+        "alt+r": "search.toggle_regex",
+        "alt+f": "search.toggle_filters",
+        "down": "search.select_next_match",
+        "up": "search.select_previous_match",
+        "enter": "search.open_match",
+        "escape": "search.cancel",
+        "mod+r": "search.refresh"
+      }
+    },
+    {
+      "scope": "input",
+      "when": "input.field == commit_message",
+      "bind": { "mod+enter": "git.commit" }
+    },
+    {
+      "scope": "menu",
+      "bind": { "escape": "menu.cancel" }
+    },
+    {
+      // Enter trusts the folder; Escape is a "no" that is remembered.
+      // Enter saves over the changes made on disk; Escape leaves the file alone.
+      // Enter stashes and switches; Bring Changes is a click.
+      "scope": [
+        "trust_prompt",
+        "overwrite_confirmation",
+        "clone_repository",
+        "git_confirm",
+        "stash_switch"
+      ],
+      "bind": {
+        "enter": "dialog.confirm",
+        "escape": "dialog.cancel"
+      }
+    },
+    {
+      "scope": "close_confirmation",
+      "bind": {
+        "enter": "dialog.confirm",
+        "escape": "dialog.cancel",
+        "mod+d": "dialog.secondary"
+      }
+    },
+    {
+      // Other keys edit the branch filter.
+      "scope": "branch_picker",
+      "bind": {
+        "up": "menu.select_previous",
+        "down": "menu.select_next",
+        "enter": "menu.confirm",
+        "escape": "menu.cancel"
+      }
+    },
+    {
+      // Other keys edit the language filter, or there is no field at all.
+      "scope": ["highlight_menu", "language_services_menu"],
+      "bind": { "escape": "menu.cancel" }
+    },
+    {
+      // Other keys edit the command filter.
+      "scope": "command_palette",
+      "bind": {
+        "up": "menu.select_previous",
+        "down": "menu.select_next",
+        "ctrl+p": "menu.select_previous",
+        "ctrl+n": "menu.select_next",
+        "pageup": "menu.page_up",
+        "pagedown": "menu.page_down",
+        "enter": "menu.confirm",
+        "tab": "menu.confirm_with_tab",
+        "mod+shift+p": "menu.cancel",
+        "escape": "menu.cancel"
+      }
+    }
+  ]
+}

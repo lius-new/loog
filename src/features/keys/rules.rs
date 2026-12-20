@@ -49,6 +49,8 @@ impl ScopeSpec {
 pub struct Rule {
     pub scope: ScopeSpec,
     pub when: Option<When>,
+    /// The rule's number in its file, from 1, for messages.
+    pub position: usize,
 }
 
 /// One binding (`action` is set) or unbinding (`None`) of a key sequence.
@@ -82,7 +84,22 @@ impl Layer {
     }
 
     pub fn add_rule(&mut self, scope: ScopeSpec, when: Option<When>) -> usize {
-        self.rules.push(Rule { scope, when });
+        let position = self.rules.len() + 1;
+        self.add_rule_at(position, scope, when)
+    }
+
+    /// Add a rule that is number `position` in its file.
+    pub fn add_rule_at(
+        &mut self,
+        position: usize,
+        scope: ScopeSpec,
+        when: Option<When>,
+    ) -> usize {
+        self.rules.push(Rule {
+            scope,
+            when,
+            position,
+        });
         self.rules.len() - 1
     }
 

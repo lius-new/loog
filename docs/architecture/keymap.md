@@ -84,9 +84,10 @@ base      assets/keymaps/loog.json                      always on
   overlay is active while its **switch** is on; the application turns switches on and
   off (`vim` follows the Vim setting). The engine treats switch names as opaque strings
   and knows nothing about Vim.
-- A layer above wins over every layer below it, whatever the scopes involved
+- In the same place, a layer above wins over every layer below it
   ([Resolution](#resolution)). That is what "the upper layer covers it, otherwise the
-  layer below applies" means.
+  layer below applies" means. A more specific place wins over a higher layer: a
+  popup's Escape stays, although the Vim layer takes Escape back from the editor.
 - A key a layer does not mention is not affected by it. The Vim layer is mostly
   [unbindings](#rules): it takes keys back from the layers below so that Vim receives
   them. Keys that nothing claims always go to the focused element, which for the editor
@@ -230,7 +231,7 @@ value = ident | "quoted string"
 - Keys: a single character as the layout produces it (`a`, `,`, `\`, `[`, `` ` ``,
   `-`, `=`), or a name. Names: `plus` (the `+` key), `space`, `enter`, `tab`,
   `escape`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`,
-  `up`, `down`, `left`, `right`, `f1` … `f24`.
+  `up`, `down`, `left`, `right`, `menu` (the context-menu key), `f1` … `f24`.
 - **Identity.** A keystroke is identified by the key the layout produces. `shift` is
   part of the identity only for letters and named keys. A character typed with Shift is
   written as the character: `(`, not `shift+9`. `shift+9` is rejected with a message
@@ -274,8 +275,8 @@ this.
    holds, and every one of its `bind` entries for exactly this sequence and its
    `unbind` entries for this sequence.
 2. Order them by, in this priority:
-   1. layer height, higher first;
-   2. the rule's depth on the path, deeper first (`*` is below `workspace`);
+   1. the rule's depth on the path, deeper first (`*` is below `workspace`);
+   2. layer height, higher first;
    3. the specificity of the condition, higher first: the number of tests in it, and
       none for a rule without one;
    4. position, later first: a later file position, or a later entry inside one rule's
@@ -294,7 +295,11 @@ Consequences the implementation must keep:
   for continuations that cannot run.
 - A rule with a condition beats a rule for the same scope without one, whatever their
   order. That is why `input` with `field == search_query` can override `input`.
-- A user rule beats a Vim unbinding, even from a shallower scope.
+- A popup, a snippet or a peek keeps its own keys in Vim mode: they are deeper than
+  `vim`, so the Vim layer's unbindings, which are at `vim`, do not reach them.
+- To take a key back from the Vim layer, bind it in the `vim` scope: the user layer is
+  above the Vim layer there. A rule in a shallower scope, such as `workspace`, does
+  not win, because `vim` is the more specific place.
 
 ## Dispatch
 
@@ -423,8 +428,10 @@ does not, except as listed in [Intended differences](#intended-differences).
 
 These change on purpose. The parity harness excludes them by name.
 
-1. **Layer first.** A user rule in any scope beats a Vim unbinding. Before, the deeper
-   Vim context won and a user had to write the rule in a Vim context.
+1. **Place, then layer.** The order is depth, then layer, then condition, then
+   position. It matches the old order for everything the default bindings do.
+   What is new is that the user layer outranks the base in the same place by being a
+   layer, not by being later in a file.
 2. **Specificity before file order.** Among rules of the same layer and depth, a rule with a condition
    wins regardless of order.
 3. **`scope` is required.** A binding without a context used to apply at the deepest
@@ -434,6 +441,9 @@ These change on purpose. The parity harness excludes them by name.
 6. **No ancestry operator.** `>` is gone; no default binding used it.
 7. **Format.** New notation, new action ids, a new file layout. Old files are not read.
 8. **Search fields.** `search_input` and `search_results` are one `input` scope with a `field`.
+9. **Fold keys.** The old file bound `shift+[` and `shift+]` for Fold and Unfold, keys
+   that are typed as `{` and `}` and so never matched. The new file binds `mod+{` and
+   `mod+}`. The parity test reads the old two keys as those characters.
 
 ## Parity harness
 

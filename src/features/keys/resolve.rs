@@ -26,11 +26,14 @@ pub struct Resolution {
     pub pending: bool,
 }
 
-/// How an applicable entry ranks; the greater wins.
+/// How an applicable entry ranks; the greater wins. The place comes first: a
+/// popup's Escape beats Vim's taking Escape back, because the popup is the more
+/// specific place. In the same place the upper layer wins, then the more
+/// specific condition, then the later entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
-    layer: usize,
     scope: usize,
+    layer: usize,
     specificity: usize,
     order: usize,
 }
@@ -157,7 +160,7 @@ impl Keymap {
             "{} (layer {}, rule {}) {}",
             candidate.action.name(),
             layer.info.id,
-            entry.rule + 1,
+            layer.rules[entry.rule].position,
             Keystroke::sequence_notation(&entry.keys),
         )
     }
@@ -214,11 +217,11 @@ mod tests {
     }
 
     #[test]
-    fn upper_layers_beat_lower_ones_whatever_the_scope() {
+    fn in_the_same_place_the_upper_layer_wins() {
         let keymap = Keymap::new(vec![
             layer("base", None, &[("editor", None, &[("ctrl+d", "editor.select_next_occurrence")], &[])]),
             layer("vim", Some("vim"), &[("vim", None, &[], &["ctrl+d"])]),
-            layer("user", None, &[("workspace", None, &[("ctrl+d", "editor.find")], &[])]),
+            layer("user", None, &[("vim", None, &[("ctrl+d", "editor.find")], &[])]),
         ]);
         let mut switches = Switches::new();
         switches.insert("vim".to_owned());
@@ -230,13 +233,37 @@ mod tests {
                 .first()
                 .map(|c| c.action.name())
         };
-        // The user's rule is in a shallower scope and still wins.
+        // The user's rule is in the Vim scope, above the Vim layer: it wins.
         assert_eq!(first(&keymap, &switches), Some("editor.find"));
-        // Without the user rule, the Vim unbinding takes the key back.
+        // Without it, the Vim layer takes the key back from the base.
         let without_user = Keymap::new(keymap.layers()[..2].to_vec());
         assert_eq!(first(&without_user, &switches), None);
         // With Vim off the layer does not apply.
         assert_eq!(first(&without_user, &Switches::new()), Some("editor.select_next_occurrence"));
+    }
+
+    #[test]
+    fn the_more_specific_place_wins_over_a_higher_layer() {
+        let keymap = Keymap::new(vec![
+            layer("base", None, &[("popup", None, &[("escape", "menu.cancel")], &[])]),
+            layer("vim", Some("vim"), &[("vim", None, &[], &["escape"])]),
+            layer("user", None, &[("workspace", None, &[("escape", "workspace.close_overlay")], &[])]),
+        ]);
+        let mut switches = Switches::new();
+        switches.insert("vim".to_owned());
+        let first = |scopes: &[&str]| {
+            let path = path(scopes);
+            keymap
+                .resolve(&keys("escape"), &env(&path, &switches))
+                .candidates
+                .first()
+                .map(|c| c.action.name())
+        };
+        // The popup is deeper than Vim: its Escape stays.
+        assert_eq!(first(&["workspace", "editor", "vim", "popup"]), Some("menu.cancel"));
+        // Vim is deeper than the user's workspace rule: the key goes to Vim.
+        assert_eq!(first(&["workspace", "editor", "vim"]), None);
+        assert_eq!(first(&["workspace", "terminal"]), Some("workspace.close_overlay"));
     }
 
     #[test]

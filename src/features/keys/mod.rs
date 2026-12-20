@@ -6,8 +6,13 @@
 
 pub mod actions;
 pub mod chord;
+pub mod focus_path;
+pub mod load;
 pub mod resolve;
 pub mod rules;
 pub mod scope;
 pub mod session;
 pub mod when;
+
+#[cfg(all(test, windows))]
+mod parity_tests;

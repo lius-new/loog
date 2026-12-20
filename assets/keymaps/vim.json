@@ -1,0 +1,64 @@
+// Loog's Vim layer: on while Vim mode is on (Settings > Editor > Vim mode).
+//
+// It sits above Loog's own bindings and only takes keys back from them, so Vim
+// receives the keys it needs. Everything it does not mention keeps its Loog
+// meaning, and keys that no binding claims go to Vim.
+//
+// To take a key back for Loog, bind it in your keymap.json with scope "vim":
+// your file is above this layer.
+{
+  "layer": { "id": "vim", "title": "Vim", "switch": "vim" },
+  "rules": [
+    {
+      "scope": "vim",
+      "when": "vim.mode != insert && vim.mode != replace",
+      "unbind": [
+        "escape",
+        "enter",
+        "shift+enter",
+        "backspace",
+        "shift+backspace",
+        "delete",
+        "shift+delete",
+        "tab",
+        "shift+tab",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "ctrl+a",
+        "ctrl+b",
+        "ctrl+d",
+        "ctrl+f",
+        "ctrl+i",
+        "ctrl+o",
+        "ctrl+r",
+        "ctrl+u",
+        "ctrl+v",
+        "ctrl+x"
+      ]
+    },
+    {
+      "scope": "vim",
+      "when": "vim.mode == insert || vim.mode == replace",
+      "unbind": [
+        "escape",
+        "backspace",
+        "shift+backspace",
+        "delete",
+        "shift+delete",
+        "enter",
+        "shift+enter",
+        "tab",
+        "ctrl+o",
+        "ctrl+r",
+        "ctrl+u",
+        "ctrl+w"
+      ]
+    }
+  ]
+}
