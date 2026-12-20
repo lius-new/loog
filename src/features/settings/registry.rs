@@ -1,0 +1,572 @@
+//! What the Settings page can show: every setting by key, with how to read, write and reset
+//! it on the user's `Settings`. Pure data; the page and the commands only look settings up here.
+//!
+//! Colour theme and display language are deliberately absent: they are offered by the
+//! extensions that supply the themes and language packs, so the application lists neither.
+
+use super::font;
+use super::rules::Settings;
+
+/// A value a control reads or writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Bool(bool),
+    /// Integer in the units the control shows (see [`Kind::Number::factor`]).
+    Int(i64),
+    /// The stored identifier of one option, or free text.
+    Text(String),
+}
+
+/// The part of the page a setting is listed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Area {
+    Appearance,
+    Editor,
+    CodeIntelligence,
+    Files,
+    Markdown,
+    Terminal,
+    Explorer,
+    SourceControl,
+    Updates,
+}
+
+impl Area {
+    pub const ALL: [Self; 9] = [
+        Self::Appearance,
+        Self::Editor,
+        Self::CodeIntelligence,
+        Self::Files,
+        Self::Markdown,
+        Self::Terminal,
+        Self::Explorer,
+        Self::SourceControl,
+        Self::Updates,
+    ];
+
+    /// Stable id used by the `#area` search filter.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Appearance => "appearance",
+            Self::Editor => "editor",
+            Self::CodeIntelligence => "code-intelligence",
+            Self::Files => "files",
+            Self::Markdown => "markdown",
+            Self::Terminal => "terminal",
+            Self::Explorer => "explorer",
+            Self::SourceControl => "source-control",
+            Self::Updates => "updates",
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::Editor => "Editor",
+            Self::CodeIntelligence => "Code intelligence",
+            Self::Files => "Files and encoding",
+            Self::Markdown => "Markdown",
+            Self::Terminal => "Terminal",
+            Self::Explorer => "Explorer",
+            Self::SourceControl => "Source control",
+            Self::Updates => "Updates",
+        }
+    }
+}
+
+/// Settings whose control is not a plain switch, number or choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Custom {
+    /// Interface scale: a percentage, or automatic.
+    UiScale,
+    /// Font family stack of the editor or the terminal.
+    EditorFontFamily,
+    TerminalFontFamily,
+    DefaultShell,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    Switch,
+    Number {
+        min: i64,
+        max: i64,
+        step: i64,
+        /// Stored value = shown value × `factor` (MiB shown, bytes stored).
+        factor: i64,
+        unit: &'static str,
+        /// Shown as a multiple of 100, as line heights are: 160 reads "1.6".
+        ratio: bool,
+    },
+    /// `(stored id, label)`.
+    Choice(&'static [(&'static str, &'static str)]),
+    Custom(Custom),
+}
+
+pub struct Def {
+    /// Dotted path of the setting in `settings.json`.
+    pub key: &'static str,
+    pub label: &'static str,
+    pub desc: &'static str,
+    pub area: Area,
+    pub group: &'static str,
+    /// Listed under "Show more settings" of its area.
+    pub advanced: bool,
+    pub kind: Kind,
+    get: fn(&Settings) -> Value,
+    set: fn(&mut Settings, Value),
+}
+
+impl Def {
+    pub fn get(&self, settings: &Settings) -> Value {
+        (self.get)(settings)
+    }
+
+    /// Writes `value` after bringing it into range; ignores a value of the wrong type or an
+    /// option this setting does not have.
+    pub fn set(&self, settings: &mut Settings, value: Value) {
+        let value = match (self.kind, value) {
+            (Kind::Switch, value @ Value::Bool(_)) => value,
+            (Kind::Number { min, max, .. }, Value::Int(n)) => Value::Int(n.clamp(min, max)),
+            (Kind::Choice(options), Value::Text(id)) => {
+                if !options.iter().any(|(option, _)| *option == id) {
+                    return;
+                }
+                Value::Text(id)
+            }
+            _ => return,
+        };
+        (self.set)(settings, value);
+    }
+
+    pub fn default_value(&self) -> Value {
+        self.get(&Settings::default())
+    }
+
+    pub fn is_changed(&self, settings: &Settings) -> bool {
+        self.get(settings) != self.default_value()
+    }
+
+    pub fn reset(&self, settings: &mut Settings) {
+        let default = Settings::default();
+        match self.kind {
+            Kind::Custom(custom) => custom.reset(settings, &default),
+            _ => (self.set)(settings, self.get(&default)),
+        }
+    }
+}
+
+impl Custom {
+    fn reset(self, settings: &mut Settings, default: &Settings) {
+        match self {
+            Self::UiScale => settings.ui_scale = default.ui_scale,
+            Self::EditorFontFamily => {
+                settings.editor_font.family.clone_from(&default.editor_font.family);
+            }
+            Self::TerminalFontFamily => {
+                settings.terminal_font.family.clone_from(&default.terminal_font.family);
+            }
+            Self::DefaultShell => settings.default_shell = default.default_shell,
+        }
+    }
+}
+
+fn nothing(_: &mut Settings, _: Value) {}
+
+macro_rules! switch {
+    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal, $adv:expr,
+     $($path:ident).+) => {
+        Def {
+            key: $key,
+            label: $label,
+            desc: $desc,
+            area: Area::$area,
+            group: $group,
+            advanced: $adv,
+            kind: Kind::Switch,
+            get: |s| Value::Bool(s.$($path).+),
+            set: |s, v| {
+                if let Value::Bool(v) = v {
+                    s.$($path).+ = v;
+                }
+            },
+        }
+    };
+}
+
+/// `factor` converts shown units to stored ones; `unit` and `ratio` only affect display.
+macro_rules! number {
+    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal, $adv:expr,
+     $min:expr, $max:expr, $step:expr, $factor:expr, $unit:literal, $ratio:literal;
+     $($path:ident).+) => {
+        Def {
+            key: $key,
+            label: $label,
+            desc: $desc,
+            area: Area::$area,
+            group: $group,
+            advanced: $adv,
+            kind: Kind::Number {
+                min: $min as i64,
+                max: $max as i64,
+                step: $step as i64,
+                factor: $factor,
+                unit: $unit,
+                ratio: $ratio,
+            },
+            get: |s| Value::Int(i64::try_from(s.$($path).+).unwrap_or(i64::MAX) / $factor),
+            set: |s, v| {
+                if let Value::Int(v) = v {
+                    s.$($path).+ = (v * $factor) as _;
+                }
+            },
+        }
+    };
+}
+
+const CLOSED: bool = false;
+const MORE: bool = true;
+
+const COMPLETION_KEYS: &[(&str, &str)] = &[
+    ("enter_and_tab", "Enter and Tab"),
+    ("enter", "Enter"),
+    ("tab", "Tab"),
+];
+const SEMANTIC: &[(&str, &str)] = &[("combined", "Combined"), ("off", "Off")];
+const LINE_ENDINGS: &[(&str, &str)] = &[("lf", "LF"), ("crlf", "CRLF")];
+const CHARSETS: &[(&str, &str)] = &[
+    ("utf8", "UTF-8"),
+    ("utf16le", "UTF-16 LE"),
+    ("utf16be", "UTF-16 BE"),
+    ("gbk", "GBK"),
+    ("gb18030", "GB18030"),
+    ("big5", "Big5"),
+    ("shift_jis", "Shift JIS"),
+    ("euc-jp", "EUC-JP"),
+    ("euc-kr", "EUC-KR"),
+    ("windows-1252", "Windows-1252"),
+];
+
+fn serde_name<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
+    }
+}
+
+fn from_serde_name<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
+}
+
+static DEFS: &[Def] = &[
+    Def {
+        key: "ui_scale",
+        label: "Interface scale",
+        desc: "Scale the entire app, including tabs, panels and menus.",
+        area: Area::Appearance,
+        group: "",
+        advanced: CLOSED,
+        kind: Kind::Custom(Custom::UiScale),
+        // Automatic is stored as null and shown as "Auto"; -1 stands for it here.
+        get: |s| Value::Int(s.ui_scale.map_or(-1, i64::from)),
+        set: nothing,
+    },
+    Def {
+        key: "editor_font.family",
+        label: "Font family",
+        desc: "Tried in order, top to bottom. The first installed font draws each character.",
+        area: Area::Editor,
+        group: "Text",
+        advanced: CLOSED,
+        kind: Kind::Custom(Custom::EditorFontFamily),
+        get: |s| Value::Text(s.editor_font.family.clone()),
+        set: nothing,
+    },
+    number!("editor_font.size", "Font size", "Size of code text in pixels.", Editor, "Text", CLOSED,
+        font::MIN_SIZE, font::MAX_SIZE, 1, 1, "px", false; editor_font.size),
+    number!("editor_font.weight", "Font weight", "400 is regular, 700 is bold.", Editor, "Text", CLOSED,
+        font::MIN_WEIGHT, font::MAX_WEIGHT, font::WEIGHT_STEP, 1, "", false; editor_font.weight),
+    number!("editor_font.line_height", "Line height",
+        "Height of each code line, as a multiple of the font size.", Editor, "Text", CLOSED,
+        font::MIN_LINE_HEIGHT, font::MAX_LINE_HEIGHT, font::LINE_HEIGHT_STEP, 1, "", true;
+        editor_font.line_height),
+    switch!("smooth_caret", "Smooth caret movement",
+        "Animate the caret when typing, navigating or clicking.", Editor, "Text", CLOSED,
+        smooth_caret),
+    switch!("editor.soft_wrap", "Soft wrap",
+        "Wrap long lines to the editor width without changing the text.", Editor, "Display", CLOSED,
+        editor.soft_wrap),
+    switch!("editor.match_brackets", "Matching brackets",
+        "Highlight the bracket that pairs with the one at the caret.", Editor, "Display", CLOSED,
+        editor.match_brackets),
+    switch!("editor.indent_guides", "Indent guides",
+        "Draw a vertical line at each indentation level.", Editor, "Display", CLOSED,
+        editor.indent_guides),
+    switch!("editor.sticky_scroll", "Sticky scroll",
+        "Keep the enclosing scopes pinned to the top while scrolling.", Editor, "Display", CLOSED,
+        editor.sticky_scroll),
+    number!("editor.sticky_scroll_max_lines", "Sticky scroll lines",
+        "Most scope lines pinned at once.", Editor, "Display", MORE, 1, 20, 1, 1, "", false;
+        editor.sticky_scroll_max_lines),
+    switch!("editor.show_whitespace", "Visible whitespace",
+        "Draw spaces and tabs as faint marks.", Editor, "Display", CLOSED, editor.show_whitespace),
+    switch!("editor.fold_by_indent", "Fold by indentation",
+        "Offer folds from indentation when no syntax tree or server provides them.", Editor,
+        "Display", MORE, editor.fold_by_indent),
+    switch!("editor.use_tabs", "Indent with tabs", "Insert a tab character instead of spaces.",
+        Editor, "Indentation", CLOSED, editor.use_tabs),
+    number!("editor.indent_size", "Indent size", "Columns per indentation level.", Editor,
+        "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.indent_size),
+    number!("editor.tab_width", "Tab width", "Columns a tab character occupies.", Editor,
+        "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.tab_width),
+    switch!("editor.auto_pairs", "Close brackets and quotes",
+        "Type an opening bracket or quote and get the closing one.", Editor, "Indentation", CLOSED,
+        editor.auto_pairs),
+    Def {
+        key: "editor.new_file_line_ending",
+        label: "Line ending of new files",
+        desc: "Existing files keep theirs.",
+        area: Area::Editor,
+        group: "Indentation",
+        advanced: CLOSED,
+        kind: Kind::Choice(LINE_ENDINGS),
+        get: |s| Value::Text(serde_name(&s.editor.new_file_line_ending)),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                if let Some(ending) = from_serde_name(&name) {
+                    s.editor.new_file_line_ending = ending;
+                }
+            }
+        },
+    },
+    switch!("vim.enabled", "Vim mode", "Modal editing with Vim keys.", Editor, "Vim", CLOSED,
+        vim.enabled),
+    switch!("vim.system_clipboard", "Use system clipboard",
+        "Yank, delete and put without a register use the system clipboard.", Editor, "Vim", CLOSED,
+        vim.system_clipboard),
+    switch!("vim.ignore_case", "Ignore case in search", "Search ignores letter case.", Editor,
+        "Vim", CLOSED, vim.ignore_case),
+    switch!("vim.smart_case", "Smart case", "Ignore case unless the pattern has a capital letter.",
+        Editor, "Vim", CLOSED, vim.smart_case),
+    switch!("vim.hlsearch", "Highlight search matches",
+        "Keep the matches of the last search highlighted.", Editor, "Vim", CLOSED, vim.hlsearch),
+    switch!("language_features.completion.auto", "Open completions while typing",
+        "Off: the list opens only with Ctrl+Space.", CodeIntelligence, "Completion", CLOSED,
+        language_features.completion.auto),
+    Def {
+        key: "language_features.completion.accept_on",
+        label: "Accept a completion with",
+        desc: "Key that inserts the selected item.",
+        area: Area::CodeIntelligence,
+        group: "Completion",
+        advanced: CLOSED,
+        kind: Kind::Choice(COMPLETION_KEYS),
+        get: |s| Value::Text(s.language_features.completion.accept_on.clone()),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                s.language_features.completion.accept_on = name;
+            }
+        },
+    },
+    switch!("language_features.completion.words_fallback", "Complete words of the file",
+        "Suggest words from the file when no server answers.", CodeIntelligence, "Completion",
+        CLOSED, language_features.completion.words_fallback),
+    number!("language_features.hover_delay_ms", "Hover delay",
+        "How long the pointer rests before hover opens.", CodeIntelligence, "Display", CLOSED,
+        0, 10_000, 50, 1, "ms", false; language_features.hover_delay_ms),
+    switch!("language_features.inlay_hints", "Inlay hints",
+        "Show parameter names and inferred types inside the code.", CodeIntelligence, "Display",
+        CLOSED, language_features.inlay_hints),
+    Def {
+        key: "language_features.semantic_highlighting",
+        label: "Semantic highlighting",
+        desc: "Combine server colours with the syntax colours.",
+        area: Area::CodeIntelligence,
+        group: "Display",
+        advanced: CLOSED,
+        kind: Kind::Choice(SEMANTIC),
+        get: |s| Value::Text(s.language_features.semantic_highlighting.clone()),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                s.language_features.semantic_highlighting = name;
+            }
+        },
+    },
+    number!("language_features.max_document_bytes", "Largest file sent to servers",
+        "Larger files are not sent to language servers.", CodeIntelligence, "Limits", MORE,
+        1, 512, 1, 1024 * 1024, "MiB", false; language_features.max_document_bytes),
+    Def {
+        key: "encoding.new_file.charset",
+        label: "Encoding of new files",
+        desc: "Existing files keep the encoding they were read with.",
+        area: Area::Files,
+        group: "Encoding",
+        advanced: CLOSED,
+        kind: Kind::Choice(CHARSETS),
+        get: |s| Value::Text(serde_name(&s.encoding.new_file.charset)),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                if let Some(charset) = from_serde_name(&name) {
+                    s.encoding.new_file.charset = charset;
+                    // A byte order mark exists only in the Unicode encodings.
+                    s.encoding.new_file.bom &= s.encoding.new_file.charset.unicode();
+                }
+            }
+        },
+    },
+    switch!("encoding.new_file.bom", "Byte order mark on new files",
+        "Write a BOM at the start of new files. Only the Unicode encodings have one.", Files,
+        "Encoding", MORE, encoding.new_file.bom),
+    switch!("encoding.auto_detect", "Detect encoding when opening",
+        "Guess the encoding of files that are not valid UTF-8.", Files, "Encoding", CLOSED,
+        encoding.auto_detect),
+    number!("markdown.font_size", "Text size", "Size of body text in the preview, in pixels.",
+        Markdown, "", CLOSED, 10, 32, 1, 1, "px", false; markdown.font_size),
+    number!("markdown.line_height", "Line height",
+        "Height of each line of preview text, in pixels.", Markdown, "", CLOSED, 14, 80, 1, 1, "px",
+        false; markdown.line_height),
+    number!("markdown.max_width", "Reading width", "Widest the preview text column grows.",
+        Markdown, "", CLOSED, 320, 1800, 20, 1, "px", false; markdown.max_width),
+    Def {
+        key: "terminal_font.family",
+        label: "Font family",
+        desc: "Empty: follow the editor font.",
+        area: Area::Terminal,
+        group: "Text",
+        advanced: CLOSED,
+        kind: Kind::Custom(Custom::TerminalFontFamily),
+        get: |s| Value::Text(s.terminal_font.family.clone()),
+        set: nothing,
+    },
+    number!("terminal_font.size", "Font size", "Size of terminal text in pixels.", Terminal, "Text",
+        CLOSED, font::MIN_SIZE, font::MAX_SIZE, 1, 1, "px", false; terminal_font.size),
+    number!("terminal_font.weight", "Font weight", "400 is regular, 700 is bold.", Terminal, "Text",
+        CLOSED, font::MIN_WEIGHT, font::MAX_WEIGHT, font::WEIGHT_STEP, 1, "", false;
+        terminal_font.weight),
+    number!("terminal_font.line_height", "Line height",
+        "Height of each terminal line, as a multiple of the font size.", Terminal, "Text", CLOSED,
+        font::MIN_LINE_HEIGHT, font::MAX_LINE_HEIGHT, font::LINE_HEIGHT_STEP, 1, "", true;
+        terminal_font.line_height),
+    Def {
+        key: "default_shell",
+        label: "Default shell",
+        desc: "Used when a new terminal opens without picking a shell.",
+        area: Area::Terminal,
+        group: "Shell",
+        advanced: CLOSED,
+        kind: Kind::Custom(Custom::DefaultShell),
+        get: |s| Value::Text(format!("{:?}", s.default_shell)),
+        set: nothing,
+    },
+    switch!("terminal_cursor_blink", "Cursor blinking", "Blink the terminal cursor while it has focus.",
+        Terminal, "Shell", CLOSED, terminal_cursor_blink),
+    switch!("explorer_auto_reveal", "Auto reveal active file",
+        "Expand the file tree to the active editor's file when you switch tabs.", Explorer, "",
+        CLOSED, explorer_auto_reveal),
+    switch!("git_inline_blame", "Inline blame", "Show who last changed the line at the caret.",
+        SourceControl, "", CLOSED, git_inline_blame),
+    switch!("git_split_diff", "Side-by-side diff", "Open diffs with the old and new versions in two columns.",
+        SourceControl, "", CLOSED, git_split_diff),
+    switch!("git_diff_change_highlight", "Highlight matching changes",
+        "Preview and focus the corresponding change in a split diff.", SourceControl, "", CLOSED,
+        git_diff_change_highlight),
+    switch!("git_tree_view", "Tree view", "Group changed files by folder in Source Control.",
+        SourceControl, "", CLOSED, git_tree_view),
+    switch!("check_for_updates", "Check for updates",
+        "Look for a new release at startup and daily, and offer it in the title bar.", Updates, "",
+        CLOSED, check_for_updates),
+];
+
+pub fn defs() -> &'static [Def] {
+    DEFS
+}
+
+pub fn find(key: &str) -> Option<&'static Def> {
+    DEFS.iter().find(|def| def.key == key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json_at<'a>(root: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        key.split('.').try_fold(root, |node, part| node.get(part))
+    }
+
+    #[test]
+    fn keys_are_unique_and_name_real_settings_json_paths() {
+        let document = serde_json::to_value(Settings::default()).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for def in defs() {
+            assert!(seen.insert(def.key), "{} is listed twice", def.key);
+            assert!(json_at(&document, def.key).is_some(), "{} is not in settings.json", def.key);
+        }
+    }
+
+    #[test]
+    fn every_setting_is_unchanged_by_default_and_reset_returns_there() {
+        let mut settings = Settings::default();
+        for def in defs() {
+            assert!(!def.is_changed(&settings), "{} differs from its default", def.key);
+        }
+        for def in defs() {
+            let other = match (def.kind, def.default_value()) {
+                (Kind::Switch, Value::Bool(on)) => Value::Bool(!on),
+                (Kind::Number { min, max, step, .. }, Value::Int(n)) => {
+                    Value::Int(if n + step <= max { n + step } else { (n - step).max(min) })
+                }
+                (Kind::Choice(options), Value::Text(now)) => Value::Text(
+                    options.iter().find(|(id, _)| *id != now).unwrap().0.to_owned(),
+                ),
+                _ => continue,
+            };
+            def.set(&mut settings, other);
+            assert!(def.is_changed(&settings), "{} did not change", def.key);
+            def.reset(&mut settings);
+            assert!(!def.is_changed(&settings), "{} did not reset", def.key);
+        }
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn numbers_are_clamped_and_converted_to_stored_units() {
+        let mut settings = Settings::default();
+        let indent = find("editor.indent_size").unwrap();
+        indent.set(&mut settings, Value::Int(99));
+        assert_eq!(settings.editor.indent_size, 16);
+        indent.set(&mut settings, Value::Int(-3));
+        assert_eq!(settings.editor.indent_size, 1);
+
+        let limit = find("language_features.max_document_bytes").unwrap();
+        assert_eq!(limit.default_value(), Value::Int(8));
+        limit.set(&mut settings, Value::Int(2));
+        assert_eq!(settings.language_features.max_document_bytes, 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn choices_reject_unknown_options_and_a_bom_follows_the_encoding() {
+        let mut settings = Settings::default();
+        let charset = find("encoding.new_file.charset").unwrap();
+        charset.set(&mut settings, Value::Text("klingon".into()));
+        assert_eq!(charset.get(&settings), Value::Text("utf8".into()));
+
+        settings.encoding.new_file.bom = true;
+        charset.set(&mut settings, Value::Text("gbk".into()));
+        assert!(!settings.encoding.new_file.bom);
+        assert_eq!(charset.get(&settings), Value::Text("gbk".into()));
+    }
+
+    #[test]
+    fn values_of_the_wrong_type_are_ignored() {
+        let mut settings = Settings::default();
+        find("editor.soft_wrap").unwrap().set(&mut settings, Value::Int(1));
+        find("editor.indent_size").unwrap().set(&mut settings, Value::Bool(true));
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn themes_and_display_languages_are_left_to_their_extensions() {
+        assert!(find("theme").is_none());
+        assert!(find("ui_language").is_none());
+    }
+}
