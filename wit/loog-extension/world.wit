@@ -184,7 +184,10 @@ interface types {
     record text-position { line: u32, column: u32 }
     record file-range { start: text-position, end: text-position, unit: column-unit }
     record file-location { path: string, range: file-range }
-    record file-text-edit { range: file-range, text: string }
+    /// `snippet` says `text` is an LSP snippet (`$1`, `${2:name}`, `$0`): the host
+    /// inserts the expanded text and walks the stops when the edit lands in the
+    /// document being edited.
+    record file-text-edit { range: file-range, text: string, snippet: bool }
     record file-edits { path: string, version: option<u64>, edits: list<file-text-edit> }
     /// Create an empty file. Supply its contents with a following text change.
     record workspace-create { path: string, overwrite: bool, ignore-if-exists: bool }

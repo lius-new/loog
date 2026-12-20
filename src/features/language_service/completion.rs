@@ -224,7 +224,7 @@ pub fn insertion(
     let mut additional: Vec<(Range<usize>, String)> = item
         .additional_edits
         .iter()
-        .map(|TextEdit { span, new_text }| {
+        .map(|TextEdit { span, new_text, .. }| {
             (
                 follow(span.bytes(requested), completion.cursor, typed),
                 new_text.clone(),

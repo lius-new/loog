@@ -13,26 +13,14 @@ fn typing_a_trigger_character_lets_the_server_format() {
 }
 
 #[test]
-fn the_language_extension_owns_its_ready_status_color_and_text() {
+fn the_language_extension_reports_that_it_is_ready_for_the_open_document() {
     let mut h = LanguageHarness::new("x\n", &["--features", "hover,definition,rename"]);
     h.until_ready();
-    let roots = h.state.get().extension_widgets.roots();
-    let status = roots
-        .iter()
-        .find(|node| node.origin.owner.as_ref() == "example.language-fixture")
-        .unwrap();
-    assert_eq!(status.properties.background, Some(0x10b981));
-    assert_eq!(status.properties.label.as_deref(), Some("Fixture: Ready"));
-    assert_eq!(
-        status
-            .children
+    // Loog draws the icon and the words; the extension only says how it is doing.
+    assert!(
+        h.service_reports()
             .iter()
-            .find(|node| node.properties.id.as_ref() == "language-status-text")
-            .unwrap()
-            .properties
-            .text
-            .as_deref(),
-        Some("Fixture")
+            .all(|(state, _)| matches!(state, loog_extension_host::ServiceState::Ready))
     );
     assert!(
         !h.runtime
@@ -55,14 +43,7 @@ fn granting_workspace_trust_again_restarts_the_relevant_language_owner() {
         .run;
     let root = std::env::temp_dir();
     crate::app::trust_prompt::decide(&h.state, &root, false);
-    h.until("trust revocation stops the client", |h| {
-        !h.state
-            .get()
-            .extension_widgets
-            .roots()
-            .iter()
-            .any(|root| root.properties.label.as_deref() == Some("Fixture: Ready"))
-    });
+    h.until("trust revocation stops the client", |h| !h.is_ready());
     crate::app::trust_prompt::decide(&h.state, &root, true);
     h.until_ready();
     assert!(
@@ -79,11 +60,10 @@ fn granting_workspace_trust_again_restarts_the_relevant_language_owner() {
 fn the_language_extension_updates_progress_and_reclaims_its_status_on_stop() {
     let mut h = LanguageHarness::new("fn alpha() {}\n", &["--progress", "--progress-cancellable"]);
     h.until("extension progress status", |h| {
-        h.state.get().extension_widgets.roots().iter().any(|root| {
-            root.properties.background == Some(0x818cf8)
-                && root.children.iter().any(|node| {
-                    node.properties.text.as_deref() == Some("Fixture: Loading project 3/10 30%")
-                })
+        h.service_reports().iter().any(|(state, detail)| {
+            matches!(state, loog_extension_host::ServiceState::Working)
+                && detail.contains("Loading project")
+                && detail.contains("3/10")
         })
     });
     let app = h.state.get();
@@ -96,6 +76,6 @@ fn the_language_extension_updates_progress_and_reclaims_its_status_on_stop() {
     h.until_ready();
     h.runtime.extensions().unwrap().stop_all(&h.state);
     h.until("status reclaimed with its owner", |h| {
-        h.state.get().extension_widgets.roots().is_empty()
+        h.service_reports().is_empty()
     });
 }

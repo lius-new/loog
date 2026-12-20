@@ -400,6 +400,7 @@ fn run(
                                         unit: ColumnUnit::Utf16,
                                     },
                                     text: spec["text"].as_str().unwrap_or("中").into(),
+                                    snippet: false,
                                 }],
                             })
                         })
@@ -1125,6 +1126,7 @@ impl Guest for Extension {
                                                 text: context
                                                     .and_then(|c| c.name.clone())
                                                     .unwrap_or_else(|| "renamed".into()),
+                                                snippet: false,
                                             }],
                                         })],
                                     })

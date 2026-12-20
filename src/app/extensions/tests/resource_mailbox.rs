@@ -551,6 +551,7 @@ fn resource_documents_cross_the_real_wasm_mailbox_with_typed_identity_and_stale_
                 encoding: api::session::ColumnEncoding::Utf8,
             },
             new_text: "renamed".into(),
+            snippet: false,
         }],
     };
     let mut invalid = edited.clone();
@@ -911,6 +912,7 @@ fn resource_documents_cross_the_real_wasm_mailbox_with_typed_identity_and_stale_
                 encoding: api::session::ColumnEncoding::Utf8,
             },
             new_text: "A".into(),
+            snippet: false,
         }],
     };
     assert_eq!(

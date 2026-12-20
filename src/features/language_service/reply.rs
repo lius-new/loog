@@ -291,12 +291,16 @@ pub fn symbols(value: &Value, encoding: PositionEncoding) -> Vec<Symbol> {
 pub struct TextEdit {
     pub span: Span,
     pub new_text: String,
+    /// `new_text` is an LSP snippet (`insertTextFormat: 2`), as a server sends
+    /// once the client declared `snippetTextEdit`.
+    pub snippet: bool,
 }
 
 fn edit(item: &Value, encoding: PositionEncoding) -> Option<TextEdit> {
     Some(TextEdit {
         span: span(item.get("range")?, encoding)?,
         new_text: text(item, "newText")?,
+        snippet: item.get("insertTextFormat").and_then(Value::as_u64) == Some(2),
     })
 }
 

@@ -636,7 +636,13 @@ pub(super) fn workspace_edit(edit: loog_extension_host::WireWorkspaceEdit) -> Op
                 let edits = document
                     .edits
                     .into_iter()
-                    .map(|edit| Some(json!({"range":range(edit.range)?,"newText":edit.text})))
+                    .map(|edit| {
+                        let mut value = json!({"range":range(edit.range)?,"newText":edit.text});
+                        if edit.snippet {
+                            value["insertTextFormat"] = json!(2);
+                        }
+                        Some(value)
+                    })
                     .collect::<Option<Vec<_>>>()?;
                 json!({"textDocument":{"uri":path(&document.path)?,"version":document.version},"edits":edits})
             }

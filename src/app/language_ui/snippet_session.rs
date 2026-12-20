@@ -323,6 +323,39 @@ impl Session {
     }
 }
 
+/// Where edit `at` starts once every one of `edits` is made. Each is the range it
+/// replaces and the byte length of its replacement: the edits before it in the
+/// text move it by how much they grew or shrank.
+pub fn landed(edits: &[(Range<usize>, usize)], at: usize) -> usize {
+    let start = edits[at].0.start;
+    let moved: isize = edits
+        .iter()
+        .enumerate()
+        .filter(|(i, (range, _))| range.start < start || (range.start == start && *i < at))
+        .map(|(_, (range, new_len))| *new_len as isize - range.len() as isize)
+        .sum();
+    start.saturating_add_signed(moved)
+}
+
+/// Walks the stops of `snippet`, which an edit has put at `origin` in `document`.
+/// Only the document being edited can be walked through; a snippet that landed in
+/// another one stays the plain text it was expanded to.
+pub fn begin_in(app: &mut AppState, document: FileId, origin: usize, snippet: &Snippet) {
+    if app.workspace.active_document() != Some(document) {
+        return;
+    }
+    let Some(version) = app
+        .workspace
+        .documents
+        .get(&document)
+        .map(|d| d.buffer.version())
+    else {
+        return;
+    };
+    let pane = app.workspace.active_pane();
+    begin(app, pane, origin, snippet, version);
+}
+
 /// Starts filling in `snippet`, inserted at `origin`, with the document at
 /// `version`. The first stop is selected.
 pub fn begin(app: &mut AppState, pane: PaneId, origin: usize, snippet: &Snippet, version: u64) {

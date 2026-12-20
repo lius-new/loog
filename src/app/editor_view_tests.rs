@@ -247,14 +247,37 @@ impl LanguageHarness {
 
     /// Waits until a server is ready and holds the document.
     fn until_ready(&mut self) {
-        self.until("the server to be ready", |h| {
-            h.state
-                .get()
-                .extension_widgets
-                .roots()
-                .iter()
-                .any(|root| root.properties.label.as_deref() == Some("Fixture: Ready"))
-        });
+        self.until("the server to be ready", |h| h.is_ready());
+    }
+
+    /// What the language extension says about its service for the open document:
+    /// each state with its words. Empty when it says nothing or is not running.
+    fn service_reports(&self) -> Vec<(loog_extension_host::ServiceState, String)> {
+        let app = self.state.get();
+        let Some(resource) = app
+            .workspace
+            .active_document()
+            .and_then(|id| app.workspace.documents.get(&id))
+            .map(|document| document.meta.resource.clone())
+        else {
+            return Vec::new();
+        };
+        self.runtime
+            .extensions()
+            .map(|host| {
+                host.service()
+                    .service_reports("example.language-fixture", Some(&resource))
+                    .into_iter()
+                    .map(|(state, detail)| (state, detail.unwrap_or_default().to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn is_ready(&self) -> bool {
+        self.service_reports()
+            .iter()
+            .any(|(state, _)| matches!(state, loog_extension_host::ServiceState::Ready))
     }
 
     /// The screen position of the character at `column` of `line`.

@@ -74,6 +74,17 @@ pub struct ResourceLocation {
 pub struct ResourceTextEdit {
     pub range: ResourceRange,
     pub new_text: String,
+    /// `new_text` is an LSP snippet: `$1`, `${2:name}` and `$0` mark where the
+    /// caret goes next. The host inserts the expanded text and walks the stops
+    /// when the edit lands in the document being edited, and inserts plain text
+    /// otherwise. Left out of the wire form when false, so hosts that predate it
+    /// still read every edit that does not use it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub snippet: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// A text-only proposal. The host applies it to buffers; saving is separate.

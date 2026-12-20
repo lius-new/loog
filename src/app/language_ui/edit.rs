@@ -4,12 +4,12 @@
 //! edit either happens completely or not at all. The edits of all documents are
 //! one undo step each, tagged with a shared transaction; undoing from any of
 //! them undoes them together, or says why it cannot.
-use super::{AppContext, AppState};
+use super::{AppContext, AppState, snippet_session};
 use crate::app::workspace_edits;
 use crate::domain::document::DocumentStamp;
 use crate::domain::identity::FileId;
 use crate::features::language_service::reply::{Change, DocumentEdit, WorkspaceEdit};
-use crate::features::language_service::uri;
+use crate::features::language_service::{snippet, uri};
 use lgui::prelude::UiRect;
 use loog_editor_core::text::{Edit, EditKind, Selection, TextBuffer};
 use std::collections::HashMap;
@@ -110,6 +110,9 @@ struct Planned {
     path: PathBuf,
     edits: Vec<Edit>,
     text: std::sync::Arc<String>,
+    /// The snippets among the edits, expanded, with where each starts in the
+    /// text once all the edits are made.
+    snippets: Vec<(usize, snippet::Snippet)>,
 }
 
 #[derive(Default)]
@@ -393,10 +396,11 @@ fn apply_steps(
     let active = app.workspace.active();
     let transaction = next_transaction(app);
     let mut documents: Vec<FileId> = Vec::new();
+    let mut snippets = Vec::new();
     let mut changed = 0;
     for step in plan.steps {
         match step {
-            Step::Text(planned) => {
+            Step::Text(mut planned) => {
                 let id = match app.workspace.file_id_for_path(&planned.path) {
                     Some(id) => id,
                     None => {
@@ -411,6 +415,11 @@ fn apply_steps(
                     !documents.contains(&id),
                     planned.edits,
                 )?;
+                snippets.extend(
+                    std::mem::take(&mut planned.snippets)
+                        .into_iter()
+                        .map(|(origin, parsed)| (id, origin, parsed)),
+                );
                 if !documents.contains(&id) {
                     documents.push(id);
                 }
@@ -482,6 +491,10 @@ fn apply_steps(
     if let Some(active) = active {
         app.workspace.reveal(active);
     }
+    let editing = app.workspace.active_document();
+    if let Some((id, origin, parsed)) = snippets.into_iter().find(|(id, ..)| Some(*id) == editing) {
+        snippet_session::begin_in(app, id, origin, &parsed);
+    }
     Ok(changed)
 }
 
@@ -529,23 +542,52 @@ fn plan_text(
         })
         .map(|d| d.buffer.line_ending())
         .unwrap_or_else(|| if text.contains("\r\n") { "\r\n" } else { "\n" });
+    let mut expanded = Vec::new();
     let edits: Vec<Edit> = document
         .edits
         .iter()
-        .map(|e| {
-            Edit::replace(
-                e.span.bytes(&text),
-                loog_editor_core::text::normalize_endings(&e.new_text, ending),
-            )
+        .enumerate()
+        .map(|(at, e)| {
+            if e.snippet {
+                // The text that goes in is the snippet with its placeholders
+                // expanded; the stops are offsets into exactly that text.
+                let mut parsed = snippet::parse(&e.new_text, &|_| None);
+                snippet::normalize_endings(&mut parsed, ending);
+                let inserted = parsed.text.clone();
+                expanded.push((at, parsed));
+                Edit::replace(e.span.bytes(&text), inserted)
+            } else {
+                Edit::replace(
+                    e.span.bytes(&text),
+                    loog_editor_core::text::normalize_endings(&e.new_text, ending),
+                )
+            }
         })
         .collect();
+    let snippets = if expanded.is_empty() {
+        Vec::new()
+    } else {
+        let sizes: Vec<_> = edits
+            .iter()
+            .map(|e| (e.range.clone(), e.text.len()))
+            .collect();
+        expanded
+            .into_iter()
+            .map(|(at, parsed)| (snippet_session::landed(&sizes, at), parsed))
+            .collect()
+    };
     let mut preview = TextBuffer::new(text.as_ref().clone());
     let mut selection = Selection::default();
     loog_editor_core::text::EditorMut::new(&mut preview, &mut selection, Vec::new())
         .edit(EditKind::Other, edits.clone(), |_, _| Selection::default())
         .map_err(|e| format!("the edits do not fit the file: {e}"))?;
     virtual_docs.insert(path.clone(), (preview.text_snapshot(), origin));
-    Ok(Planned { path, edits, text })
+    Ok(Planned {
+        path,
+        edits,
+        text,
+        snippets,
+    })
 }
 
 /// Files read for the edit, overridden by the text of open documents.
@@ -796,6 +838,36 @@ mod tests {
     }
 
     #[test]
+    fn a_snippet_edit_selects_its_first_stop_where_it_landed_in_the_edited_file() {
+        let (mut app, paths) = app_with(&[("snippet.rs", "fn a() {}")]);
+        let at = |character: u32| json!({ "line": 0, "character": character });
+        // The plain edit before the snippet grows the line by eight bytes.
+        let edit = workspace_edit(
+            &json!({ "documentChanges": [{
+                "textDocument": { "uri": uri_of(&paths[0]), "version": 1 },
+                "edits": [
+                    { "range": { "start": at(3), "end": at(4) }, "newText": "long_name" },
+                    { "range": { "start": at(8), "end": at(8) },
+                      "newText": "dbg!(${1:x});$0", "insertTextFormat": 2 }
+                ]
+            }] }),
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let request = request(&app, edit);
+        assert_eq!(apply_now(&mut app, &request, HashMap::new()), Ok(1));
+        assert_eq!(text_of(&app, &paths[0]), "fn long_name() {dbg!(x);}");
+        assert_eq!(
+            app.workspace.active_editor_mut().unwrap().selection(),
+            Some(21..22)
+        );
+        assert_eq!(
+            app.editor.language.snippet.as_ref().map(|s| s.stop_count()),
+            Some(2)
+        );
+    }
+
+    #[test]
     fn edits_in_several_open_files_apply_together_and_undo_together() {
         let (mut app, paths) = app_with(&[("a.rs", "one two"), ("b.rs", "three four")]);
         let edit = edit_json(&[
@@ -997,6 +1069,7 @@ mod tests {
                 PositionEncoding::Utf8,
             ),
             new_text: String::new(),
+            snippet: false,
         };
     }
 

@@ -1,39 +1,39 @@
 {
-  "sourceFingerprint": "29f898c08584eb9422e2215b1adc67ea0d3bda1b8cd8e447c573b7c03829c63c",
-  "wasmSha256": "75352739add46bdd3e2efdb305c24db2c68c518008590716c719030b94df3d4f",
-  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "sourceFingerprint": "f4763e44de785d3670e91a045f539483d40bc4edac885c08a62aaf9373d4d0ce",
+  "wasmSha256": "858b94818001845e10538140f1d58c05c074994de109b80cf8f50642638a4585",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
   "inputs": [
     [
       "extensions/language-clients/fixtures/native-ui/build.mjs",
-      "becd56edd67e1f442febd983cbdfc695568460574e2f1c5db85b911af1ca55dd"
+      "8d0fb05c3b37c076227865496f480a851f1e77dcfc61e196dc39701552e60931"
     ],
     [
       "extensions/language-clients/fixtures/native-ui/rust/build.rs",
-      "ef3421ddac09fbbd89aedf6a6c1cd7d3124a618a8888a30adfc562b1a9569ab8"
+      "ec96283d8d99d1f2c16e3882b0e83c1f585dbc3b408e03ff2d462a156f7820b3"
     ],
     [
       "extensions/language-clients/fixtures/native-ui/rust/Cargo.lock",
-      "402848cc2243168b43e59ccdfde3f7040103dfa51959e6ec01e98efaf3313003"
+      "ad8f69e50790eedb8ec9fca49f9d2067bf4e5d497c5345161364bbd172ace0df"
     ],
     [
       "extensions/language-clients/fixtures/native-ui/rust/Cargo.toml",
-      "096f4e3ec9a7460097d51c85abc5dc9b7895ecd109106d54a9735bd11a6ce278"
+      "0e42ca26612bbe7ae11dc565c694b923120ab898de2a84f9a66455eddbc15f80"
     ],
     [
       "extensions/language-clients/fixtures/native-ui/rust/src/lib.rs",
-      "5adb4df4117ed327654111d0dd4d1ccc9a5b60a5bc8333e96e8d4c9d5d2daecb"
+      "4bc4b8d3d799708a7b84246928fbcb74e5393ae48a6c31dfe278191c5e5aebcd"
     ],
     [
       "extensions/language-clients/rust/build.mjs",
-      "651752dbcc06de67f64a82a79b2c3bd14947affbcf26199c467d5cff2f9a0c24"
+      "b64cadd2fc858a449ba8ca090efbb71db209a6bea2f33156ac510995f9c1be0c"
     ],
     [
       "extensions/language-clients/rust/componentize/Cargo.lock",
-      "40161890c443f0ed524c06342d2124ae46fb9ad0534f3be7a36c54810f877a4a"
+      "00dd3f970b3b6b334ff2a47519613b4bac32fa88761f3905af0170956b81962b"
     ],
     [
       "extensions/language-clients/rust/componentize/Cargo.toml",
-      "b93b06de1488fd8b835c0aee7b5c8a6b6303e0676e8d6f032d6fdcc7c258ad1d"
+      "4e3ed29f30d820d1e40ba864d16a0616e832275f25f2d4549ea2f8a6d2aba078"
     ],
     [
       "extensions/language-clients/rust/componentize/src/main.rs",
@@ -41,55 +41,131 @@
     ],
     [
       "extensions/language-clients/rust/src/client.rs",
-      "a67ab4780377550e6734b8c07c84f4401db4e2fd5310cbc20279278b19e84435"
+      "a5902ddf4a648f02230ccfec264a859fb5f076aae5ed3f313eac9ca4adb7fce9"
     ],
     [
       "extensions/language-clients/rust/src/config_tests.rs",
-      "c16893dbaddab34b6832d95ce56cf88c5682f719c2af67182b9dd8ca87a92fbf"
+      "d328dec4dbd000886f4d3b8a557efa87ea9be0db041f6283d423afab5164215f"
     ],
     [
       "extensions/language-clients/rust/src/config.rs",
-      "01d44faeef28e5b55ce0f37f087e98e65df3ba38a6c861c811fb132e2efa3fc5"
+      "ff45a438f7e4c35324999ee6fdb356406a17923d79232da69b03d7af1e202115"
+    ],
+    [
+      "extensions/language-clients/rust/src/findings.rs",
+      "ae49dd8d08a6dc66c76d307bdba2baf729c83ebdbaaeac34b4bf1cd238666923"
     ],
     [
       "extensions/language-clients/rust/src/host.rs",
-      "4e452ca3f3f6c7ca0c513b83429da143134a1fce6d4595feccdd6c0c15d565a5"
+      "197b20cee75aa8882bd22f51c48630ba9add7c31cc30cda86dd2a29dd91bc47f"
     ],
     [
       "extensions/language-clients/rust/src/lib.rs",
-      "0215833fb9f439235ad89b1f4060277c25c606736e4a40f98d3a81481c6acf7a"
+      "5339aa2a89d15f67780191f472af7f656f01fc846286b64d0c6b339bc0efda66"
     ],
     [
       "extensions/language-clients/rust/src/protocol.rs",
-      "4f57bfddef529480c85bde718d40dc8ad6d3cb4002a875a6d21445f518e18901"
+      "145db31e9290700c107286ae0c6bb7d50468e8ff4d78d576e80490788eec2510"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_actions.rs",
+      "88b78b9f78722490290d6a5460589594229695f98a5333be36d300ab6edd5c5c"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_capabilities.rs",
+      "28b41d3cf18fc5b1f5e62e02f2d41925fcf27118be59f8517b0ea5845de2efd3"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_completion.rs",
+      "9cd18b240e1ebbfe17a26b06c60b2ace75c7326531773da0ba3d798003e2abb5"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_diagnostics.rs",
+      "c560163f668b0d12d5141e2bd4b7ab73189d436dc1d4219ae68a5b12c09484ff"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_edits.rs",
+      "d954968353bf580ff87de2f1229513da56a933666943ff1a6c045d53626a082e"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_format.rs",
+      "d6b34f2a335b2071c25033cdf6bd8270b5e03cd04cf2b7e630274c2bbe4831ee"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_locations.rs",
+      "76cf1c071bec80c3b8c8aa2c7f2561a222c782910075fd4a1ef1fd5cc770ef9d"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_program.rs",
+      "7f0cef91748522a3932f9a6660b6cadd85912ea3ce8ba273afccc555be84ba1e"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_rename.rs",
+      "707ee528eb52068e1c646f320d675d69d06710805c43bfe86375b74124738972"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_status.rs",
+      "c87812040a2565668a920093d5d771291d279d2bf1ff751acbe5e386b7bdbe77"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided_tools.rs",
+      "b8ac86b685e5eed20b1a73b057f118a6da9cf5371483fd2c2ba77dd5d03f5f73"
+    ],
+    [
+      "extensions/language-clients/rust/src/provided.rs",
+      "be05be13b1e027f9c21e96f2962a888bd846684479382b100996669774b56e12"
     ],
     [
       "extensions/language-clients/rust/src/providers.rs",
-      "f8ec3d5446e3d30fbea46bebbdb2578f0496354e4db0853d9a7ee4a29cb94839"
+      "7b15a90ee1686880db45920d8b5ad163213f4977bcf34e16230af90dd0ffca6d"
     ],
     [
       "extensions/language-clients/rust/src/results.rs",
-      "b72d830e34ea92b03a318dfee5642e6d03519a5e6c8aa98e27acd5b6817701bd"
+      "812604d470375b3baaea0bb070eccb2a121652b764897c5fa2533a0ad2e0c206"
     ],
     [
       "extensions/language-clients/rust/src/rpc.rs",
-      "d1b98c3ccc0ac97f1f53025883a44a3ed3a3bb6962f84777393d75bf22511ce2"
+      "3ab7dd2819989014f01eee4d3600a6680b612f0bc48d3fbe2bbd9e22d123d61e"
     ],
     [
       "extensions/language-clients/rust/src/status.rs",
-      "b601fae319ba0f6b80ee23511a80281c8a923d420a53295fefc5b98b5bbfa6e3"
+      "5f4b24f87d56a74688217059b30e3e257ed86be2951c4205e34558e2b6fee68c"
     ],
     [
       "extensions/language-clients/rust/src/tests.rs",
-      "63b9a9f6cbf351fb879544b11782faa057dd35a7f3d8a75c3c985625d577d49c"
+      "95f16871b1561a50f76d9ba16dc72be8e0f2483acf0e670a2dca2a9505773c9a"
+    ],
+    [
+      "loog/wit/loog-extension/deps/deeplink/world.wit",
+      "bfc06651fc495835d7276dce967a76d788cf8650fdc33b472780714a1a7f306e"
+    ],
+    [
+      "loog/wit/loog-extension/deps/notify/world.wit",
+      "56f50e2ff52cc736989ae5fdde60206c561645ac8f689e46a0cf0b61d1bb2e86"
+    ],
+    [
+      "loog/wit/loog-extension/deps/palette/world.wit",
+      "1860220464916acd839c7c3a719903a7c284bf76abd54b1aff71986d8c4f3e41"
+    ],
+    [
+      "loog/wit/loog-extension/deps/recent/world.wit",
+      "aa5d5287ba417eccd9890b29b6773e9644902e643bfd16abab05bd8f85c0607e"
+    ],
+    [
+      "loog/wit/loog-extension/deps/service/world.wit",
+      "868ff085bc019f7838df96f2d51be0c27e4aca54ce1d23e549b5cf81c15309fe"
     ],
     [
       "loog/wit/loog-extension/deps/ui/world.wit",
-      "f74d711c7f00f683336f9d2d1c76c7fe98983df5c0fc6464fd9f54fe66f571cd"
+      "d58af2989b5d22492a75ab66bb30ed2fc3be026d4dadf935713be021d15d17e5"
+    ],
+    [
+      "loog/wit/loog-extension/deps/workspace/world.wit",
+      "a8ae155bdf6c40ce966cbc7c44d10dcc6be6a946987bfe37a1ae16633fd1f78f"
     ],
     [
       "loog/wit/loog-extension/world.wit",
-      "a957292624b87dc2ae1c3a9341db8dd85b2ab7995409a574871cfcea0e6ef5ff"
+      "fcd3a1465fdb8dec15c91049f2f437c47787ff558ebaf595335692853d762f33"
     ]
   ]
 }

@@ -3,6 +3,7 @@
 use super::{
     AppContext, AppState,
     edit::{self, Request},
+    snippet_session,
 };
 use crate::{
     app::workspace_edits,
@@ -10,6 +11,7 @@ use crate::{
     features::language_service::{
         position::{LineIndex, Position, PositionEncoding},
         reply::Change,
+        snippet,
     },
 };
 use loog_workspace_api::{
@@ -329,6 +331,8 @@ pub(crate) fn commit(
     }
     let before = app.workspace.clone();
     let active = app.workspace.active();
+    // The snippets the edit put in, and where each landed in its document.
+    let mut snippets = vec![];
     let result = (|| {
         let mut changes = vec![];
         for document in documents {
@@ -346,7 +350,9 @@ pub(crate) fn commit(
                 return Err("The read returned a different resource".into());
             }
             let index = LineIndex::new(buffer.buffer.text());
+            let ending = buffer.buffer.line_ending();
             let mut edits = vec![];
+            let mut expanded = vec![];
             for edit in &document.edits {
                 let unit = match edit.range.encoding {
                     ColumnEncoding::Utf8 => PositionEncoding::Utf8,
@@ -367,7 +373,30 @@ pub(crate) fn commit(
                 {
                     return Err("An edit position is outside its resource".into());
                 }
-                edits.push((bytes, edit.new_text.clone()));
+                let text = if edit.snippet {
+                    // The text that goes in is the snippet with its placeholders
+                    // expanded; the stops are offsets into exactly that text.
+                    let mut parsed = snippet::parse(&edit.new_text, &|_| None);
+                    snippet::normalize_endings(&mut parsed, ending);
+                    let text = parsed.text.clone();
+                    expanded.push((edits.len(), parsed));
+                    text
+                } else {
+                    edit.new_text.clone()
+                };
+                edits.push((bytes, text));
+            }
+            if !expanded.is_empty() {
+                let sizes: Vec<_> = edits
+                    .iter()
+                    .map(|(range, text)| {
+                        let grown = loog_editor_core::text::normalize_endings(text, ending);
+                        (range.clone(), grown.len())
+                    })
+                    .collect();
+                for (at, parsed) in expanded {
+                    snippets.push((id, snippet_session::landed(&sizes, at), parsed));
+                }
             }
             changes.push(workspace_edits::DocumentChange {
                 file: id,
@@ -392,8 +421,16 @@ pub(crate) fn commit(
     })();
     if result.is_err() {
         app.workspace = before;
-    } else if let Some(active) = active {
-        app.workspace.reveal(active);
+    } else {
+        if let Some(active) = active {
+            app.workspace.reveal(active);
+        }
+        let editing = app.workspace.active_document();
+        if let Some((id, origin, parsed)) =
+            snippets.into_iter().find(|(id, ..)| Some(*id) == editing)
+        {
+            snippet_session::begin_in(app, id, origin, &parsed);
+        }
     }
     result
 }
@@ -439,6 +476,7 @@ mod tests {
                     encoding: ColumnEncoding::Utf16,
                 },
                 new_text: "值\n新".into(),
+                snippet: false,
             }],
         }
     }
@@ -549,5 +587,70 @@ mod tests {
         let other = resource("two", "/a.rs");
         assert!(documents(&request(&app, vec![document(&a), document(&other)])).is_err());
         assert!(documents(&request(&app, vec![document(&a), document(&a)])).is_err());
+    }
+    fn on_first_line(from: u32, to: u32, text: &str, snippet: bool) -> ResourceTextEdit {
+        let at = |character| ResourcePosition { line: 0, character };
+        ResourceTextEdit {
+            range: ResourceRange {
+                start: at(from),
+                end: at(to),
+                encoding: ColumnEncoding::Utf8,
+            },
+            new_text: text.into(),
+            snippet,
+        }
+    }
+    fn edits_of(resource: &ResourceRef, edits: Vec<ResourceTextEdit>) -> ResourceDocumentEdit {
+        ResourceDocumentEdit {
+            resource: resource.clone(),
+            version: None,
+            edits,
+        }
+    }
+    #[test]
+    fn a_snippet_edit_in_the_edited_document_selects_its_first_stop_where_it_landed() {
+        let mut app = AppState::new();
+        let a = resource("one", "/a.rs");
+        app.workspace
+            .open_prepared_text(prepared(&a, "fn a() {}"), OpenMode::Permanent);
+        // The plain edit before it grows the line by eight bytes.
+        let documents = vec![edits_of(
+            &a,
+            vec![
+                on_first_line(3, 4, "long_name", false),
+                on_first_line(8, 8, "dbg!(${1:x});$0", true),
+            ],
+        )];
+        let req = request(&app, documents);
+        assert_eq!(commit(&mut app, &req, HashMap::new()), Ok(1));
+        let id = app.workspace.file_id_for_resource(&a).unwrap();
+        assert_eq!(
+            app.workspace.documents[&id].buffer.text(),
+            "fn long_name() {dbg!(x);}"
+        );
+        assert_eq!(
+            app.workspace.active_editor_mut().unwrap().selection(),
+            Some(21..22)
+        );
+        assert_eq!(
+            app.editor.language.snippet.as_ref().map(|s| s.stop_count()),
+            Some(2)
+        );
+    }
+    #[test]
+    fn a_snippet_edit_elsewhere_inserts_its_expanded_text_and_starts_no_session() {
+        let mut app = AppState::new();
+        let a = resource("one", "/a.rs");
+        let b = resource("one", "/b.rs");
+        app.workspace
+            .open_prepared_text(prepared(&a, "fn a() {}"), OpenMode::Permanent);
+        app.workspace
+            .open_prepared_text(prepared(&b, "fn b() {}"), OpenMode::Permanent);
+        let documents = vec![edits_of(&a, vec![on_first_line(8, 8, "f(${1:x})$0", true)])];
+        let req = request(&app, documents);
+        assert_eq!(commit(&mut app, &req, HashMap::new()), Ok(1));
+        let id = app.workspace.file_id_for_resource(&a).unwrap();
+        assert_eq!(app.workspace.documents[&id].buffer.text(), "fn a() {f(x)}");
+        assert!(app.editor.language.snippet.is_none());
     }
 }

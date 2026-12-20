@@ -1,6 +1,7 @@
-Private Rust language client: MIT OR Apache-2.0.
-Source: https://github.com/lius-new/loog-language-servers
+Private Rust component: MIT OR Apache-2.0.
+Source: https://github.com/lius-new/loog-extensions/tree/main/language-clients/rust
 The component contains no JavaScript engine. Rust dependency licenses are included below licenses/rust.
+Status icons: Material Design Icons by Pictogrammers (https://github.com/Templarian/MaterialDesign), Apache-2.0; see loog-client-LICENSE-APACHE.
 
 aho-corasick 1.1.5: Unlicense OR MIT; https://github.com/BurntSushi/aho-corasick
 anyhow 1.0.104: MIT OR Apache-2.0; https://github.com/dtolnay/anyhow
