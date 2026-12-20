@@ -202,6 +202,7 @@ impl MarkdownService {
             ParseStatus::Pending => return Ok(None),
             ParseStatus::Stopped => return Err("Documentation service stopped".into()),
         };
+        let parse = publication.revision;
         let ink = Ink::current();
         let (font_size, line_height) = if base.is_some() {
             let app = self.context.get();
@@ -242,7 +243,13 @@ impl MarkdownService {
             publication,
         }) {
             Status::Ready(value) => value,
-            Status::Pending => return Ok(None),
+            // A new width is laid out in the background. Until it is ready the card
+            // keeps showing the layout of the same document at the previous width, so
+            // resizing the window does not blank it on every step.
+            Status::Pending => match self.render.latest(Consumer::Card(owner)) {
+                Some(previous) if previous.key.parse == parse => previous,
+                _ => return Ok(None),
+            },
             Status::Failed(error) => return Err(error),
         };
         let reader = reader_frame(
