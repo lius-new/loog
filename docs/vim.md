@@ -57,7 +57,8 @@ nnoremap <Space> <Nop>            " do nothing
   mapping existed, so `map` and `noremap` behave the same.
 - `<silent>`, `<buffer>`, `<nowait>`, `<unique>` and `<script>` are accepted and
   ignored.
-- A mapping in `keymap.json` for the same keys wins over one in the vimrc. See
+- A mapping in `keymap.json` for the same keys wins over one in the vimrc when its
+  rule is in the `vim` scope. See
   [Key bindings](settings.md#key-bindings) for `vim.keys`, which does the same
   from `keymap.json`, and for other actions such as `editor.save`.
 - Mapping commands also work on the command line (`:nnoremap ...`) and last until
