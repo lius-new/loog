@@ -490,6 +490,22 @@ mod tests {
             "the refusal is shown"
         );
 
+        run(&state, Command::SetQuery("@".into()));
+        let typing = texts(&mut session);
+        assert!(has(&typing, "FILTERS") && has(&typing, "@recent") && has(&typing, "Tab"));
+        assert!(
+            !has(&typing, "ALL SETTINGS"),
+            "suggestions replace the front page"
+        );
+        run(&state, Command::SetQuery("#te".into()));
+        let typing = texts(&mut session);
+        assert!(has(&typing, "#terminal") && has(&typing, "No settings match.") == false);
+        run(&state, Command::SetQuery("@on wrap".into()));
+        assert!(
+            !has(&texts(&mut session), "FILTERS"),
+            "a finished word needs none"
+        );
+
         run(&state, Command::SetQuery("zzzz".into()));
         assert!(has(&texts(&mut session), "No settings match."));
         run(&state, Command::SetQuery("hover".into()));

@@ -49,9 +49,17 @@ one holds. Open an area to see its settings by group; rarely changed ones are be
 more settings**. Every control writes to `settings.json` at once, and **Reset** beside a
 changed setting returns it to its default.
 
-Typing in the search box lists matching settings with the area they belong to. Two filters
-narrow the list: `@changed` keeps only settings that differ from their default, and `#editor`
-(or the start of any area name, such as `#term`) keeps one area. Escape clears the box.
+Typing in the search box lists matching settings with the area they belong to. Filters narrow
+the list, and can be combined with words and with each other (`#terminal @changed`):
+
+- `@changed`: settings that differ from their default.
+- `@recent`: the recently changed settings, the latest first.
+- `@on` and `@off`: switches that are currently on, or off.
+- `#editor`, or the start of any area name such as `#term`: one area.
+
+Typing `@` or `#` suggests the filters it can become above the results; click one, or press
+Tab for the first, to type it in. A plain word that is an area name, such as `terminal`, also
+suggests `#terminal`. Escape clears the box.
 
 The changed settings listed first are remembered in the session file `workspace.json`,
 newest first, and show only while they still differ from the default. A value edited in

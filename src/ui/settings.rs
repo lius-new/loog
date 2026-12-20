@@ -4,12 +4,14 @@
 //! areas), one area, or the results of what was typed. Controls dispatch semantic commands;
 //! app-level effects persist the values, so there is no separate apply/save step.
 
-use lgui::core::{CursorIcon, EventPolicy, UiElement, UiEventContext, UiId, WheelUnit, clip};
+use lgui::core::{
+    CursorIcon, EventPolicy, LogicalKey, NamedKey, UiElement, UiEventContext, UiId, WheelUnit, clip,
+};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, component, group, panel, text};
 
 use crate::features::localization::tr;
 use crate::features::settings::registry::{self, Area, Custom, Def, Kind, List, Value};
-use crate::features::settings::search::{self, Query, Searchable};
+use crate::features::settings::search::{self, Hint, Query, Searchable, Suggestion};
 use crate::features::update::About;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
@@ -33,6 +35,8 @@ const GROUP_H: f32 = 34.0;
 const BACK_H: f32 = 34.0;
 const AREA_HEAD_H: f32 = 40.0;
 const MESSAGE_H: f32 = 40.0;
+const SUGGEST_H: f32 = 32.0;
+const SUGGEST_FILTER_W: f32 = 150.0;
 const MORE_H: f32 = 44.0;
 const ROW_H: f32 = 58.0;
 const CELL_H: f32 = 58.0;
@@ -84,6 +88,7 @@ enum Item {
     Group(&'static str),
     Row(&'static Def, Option<String>),
     Message(&'static str),
+    Suggestion(Suggestion),
     More(Area, bool),
     Index(Vec<Area>),
     Version,
@@ -119,16 +124,30 @@ fn crumb(def: &Def) -> String {
 
 fn items(app: &Frame) -> Vec<Item> {
     let query = Query::parse(&app.query);
+    // Filters the word being typed could become sit above whatever it finds.
+    let mut list = Vec::new();
+    let suggestions = search::suggestions(&app.query);
+    if !suggestions.is_empty() {
+        list.push(Item::Heading("Filters"));
+        list.extend(suggestions.into_iter().map(Item::Suggestion));
+    }
     if !query.is_empty() {
-        let found = search::find(&query, &app.prefs, searchable);
+        let recent: Vec<&str> = app.recent.to_vec();
+        let found = search::find(&query, &app.prefs, &recent, searchable);
         if found.is_empty() {
-            return vec![Item::Message("No settings match.")];
+            list.push(Item::Message("No settings match."));
+        } else {
+            list.extend(
+                found
+                    .into_iter()
+                    .take(RESULTS_SHOWN)
+                    .map(|def| Item::Row(def, Some(crumb(def)))),
+            );
         }
-        return found
-            .into_iter()
-            .take(RESULTS_SHOWN)
-            .map(|def| Item::Row(def, Some(crumb(def))))
-            .collect();
+        return list;
+    }
+    if !list.is_empty() {
+        return list;
     }
     let Some(area) = app.area else {
         let mut list = vec![Item::Heading("Recent")];
@@ -194,6 +213,7 @@ fn item_height(item: &Item, app: &Frame, page_w: f32) -> f32 {
         Item::AreaHead(_) => AREA_HEAD_H,
         Item::Group(_) => GROUP_H,
         Item::Message(_) => MESSAGE_H,
+        Item::Suggestion(_) => SUGGEST_H,
         Item::More(..) => MORE_H,
         Item::Version => ROW_H,
         Item::Index(areas) => {
@@ -306,6 +326,7 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
             page_right,
             rect.top + TOP_PAD + SEARCH_H,
         ),
+        &app.query,
         state.clone(),
     ));
     page = page.child(filter_hints(
@@ -353,49 +374,68 @@ fn scrollbar_thumb(thumb: scrollbar::PageThumb, state: &Binding) -> Element {
 }
 
 /// The box that searches every setting; Escape clears it.
-fn search_box(rect: UiRect, state: Binding) -> Element {
+fn search_box(rect: UiRect, query: &str, state: Binding) -> Element {
     type Read = fn(&SettingsUiState) -> &InputState;
     type Write = fn(&mut SettingsUiState) -> &mut InputState;
     let (read, write): (Read, Write) = (|ui| &ui.query, |ui| &mut ui.query);
-    theme::bordered(rect, theme::c().surface, theme::c().border, 4.0, 1.0).child(
-        component(
-            UiRect::new(
-                rect.left + 8.0,
-                rect.top + 1.0,
-                (rect.right - 8.0).max(rect.left + 8.0),
-                rect.bottom - 1.0,
-            ),
-            move |cx, &inner| {
-                let id = cx.use_stable_id();
-                let focus = cx.focus_handle(id.clone());
-                let cancel = state.clone();
-                let focused = state.clone();
-                input::render_access(
-                    inner,
-                    id,
-                    focus,
-                    InputBinding::new_access(state.ui.clone(), read, write),
-                    AccessInputOptions {
-                        label: tr("Search settings"),
-                        placeholder: tr("Search settings"),
-                        style: InputStyle {
-                            text: theme::mono(theme::c().text, theme::UI_SIZE),
-                            placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
-                            caret: theme::c().text,
-                            selection: theme::c().selection,
+    // Tab types in the first suggestion; the input leaves Tab alone, so it reaches this box.
+    let first = search::suggestions(query)
+        .first()
+        .map(|suggestion| search::accept(query, &suggestion.filter));
+    let accept = state.clone();
+    theme::bordered(rect, theme::c().surface, theme::c().border, 4.0, 1.0)
+        .on_key_down(move |cx, event| {
+            let plain = !(event.modifiers.ctrl()
+                || event.modifiers.alt()
+                || event.modifiers.meta()
+                || event.modifiers.shift());
+            if let (true, Some(typed), LogicalKey::Named(NamedKey::Tab)) =
+                (plain, &first, &event.key)
+            {
+                accept.run(Command::SetQuery(typed.clone()));
+                cx.prevent_default();
+                cx.stop_propagation();
+            }
+        })
+        .child(
+            component(
+                UiRect::new(
+                    rect.left + 8.0,
+                    rect.top + 1.0,
+                    (rect.right - 8.0).max(rect.left + 8.0),
+                    rect.bottom - 1.0,
+                ),
+                move |cx, &inner| {
+                    let id = cx.use_stable_id();
+                    let focus = cx.focus_handle(id.clone());
+                    let cancel = state.clone();
+                    let focused = state.clone();
+                    input::render_access(
+                        inner,
+                        id,
+                        focus,
+                        InputBinding::new_access(state.ui.clone(), read, write),
+                        AccessInputOptions {
+                            label: tr("Search settings"),
+                            placeholder: tr("Search settings"),
+                            style: InputStyle {
+                                text: theme::mono(theme::c().text, theme::UI_SIZE),
+                                placeholder: theme::mono(theme::c().text_faint, theme::UI_SIZE),
+                                caret: theme::c().text,
+                                selection: theme::c().selection,
+                            },
+                            on_submit: None,
+                            on_cancel: Some(std::sync::Arc::new(move || {
+                                cancel.run(Command::ClearQuery);
+                            })),
+                            on_blur: None,
                         },
-                        on_submit: None,
-                        on_cancel: Some(std::sync::Arc::new(move || {
-                            cancel.run(Command::ClearQuery);
-                        })),
-                        on_blur: None,
-                    },
-                )
-                .on_focus(move |_| focused.run(Command::FontFocus))
-            },
+                    )
+                    .on_focus(move |_| focused.run(Command::FontFocus))
+                },
+            )
+            .key("settings-search"),
         )
-        .key("settings-search"),
-    )
 }
 
 /// "Filters @changed #editor …": what the box understands, each one a click away.
@@ -414,21 +454,22 @@ fn filter_hints(row: UiRect, state: &Binding) -> Element {
         theme::sans(c.text_faint, theme::SMALL + 1.0),
     ));
     left += measure(label, theme::SMALL + 1.0, 400) + 12.0;
-    let mut hints = vec![("@changed".to_owned(), tr("what you changed"))];
-    hints.extend(
-        search::filter_areas()
-            .into_iter()
-            .map(|area| (format!("#{}", area.id()), tr("one area"))),
-    );
-    for (n, (filter, meaning)) in hints.into_iter().enumerate() {
-        let width = measure(&filter, theme::SMALL + 1.0, 400) + TEXT_MARGIN;
+    // Whole filters go in as they are; "#" only starts one, so the areas are suggested.
+    let hints = [
+        ("@changed", tr("what you changed"), "@changed "),
+        ("@recent", tr("latest first"), "@recent "),
+        ("@on", tr("switches that are on"), "@on "),
+        ("#", tr("pick an area"), "#"),
+    ];
+    for (n, (filter, meaning, typed)) in hints.into_iter().enumerate() {
+        let width = measure(filter, theme::SMALL + 1.0, 400) + TEXT_MARGIN;
         let meaning_w = measure(meaning, theme::SMALL + 1.0, 400) + TEXT_MARGIN;
         let cell = UiRect::new(left, row.top, left + width + 6.0 + meaning_w, row.bottom);
         if cell.right > row.right {
             break;
         }
         let click = state.clone();
-        let query = format!("{filter} ");
+        let query = typed.to_owned();
         element = element.child(
             panel(cell, VisualStyle::default())
                 .key(format!("settings-filter-{n}"))
@@ -447,6 +488,54 @@ fn filter_hints(row: UiRect, state: &Binding) -> Element {
                 )),
         );
         left = cell.right + 14.0;
+    }
+    element
+}
+
+/// A filter the word being typed could become; a click, or Tab for the first, types it in.
+fn suggestion_row(row: UiRect, suggestion: Suggestion, app: &Frame, state: &Binding) -> Element {
+    let c = theme::c();
+    let first = search::suggestions(&app.query).first() == Some(&suggestion);
+    let meaning = match suggestion.hint {
+        Hint::State(meaning) => tr(meaning).to_owned(),
+        Hint::Area(area) => {
+            let count = registry::defs()
+                .iter()
+                .filter(|def| def.area == area)
+                .count();
+            format!("{} \u{b7} {count}", tr(area.name()))
+        }
+    };
+    let typed = search::accept(&app.query, &suggestion.filter);
+    let click = state.clone();
+    let mut element = panel(row, VisualStyle::default())
+        .key(format!("settings-suggestion-{}", suggestion.filter))
+        .event_policy(EventPolicy::INTERACTIVE)
+        .cursor(CursorIcon::Pointer)
+        .on_click(move || click.run(Command::SetQuery(typed.clone())))
+        .child(text(
+            UiRect::new(row.left, row.top, row.left + SUGGEST_FILTER_W, row.bottom),
+            suggestion.filter,
+            theme::mono(c.text, theme::UI_SIZE),
+        ))
+        .child(text(
+            UiRect::new(
+                row.left + SUGGEST_FILTER_W,
+                row.top,
+                (row.right - 48.0).max(row.left + SUGGEST_FILTER_W),
+                row.bottom,
+            ),
+            meaning,
+            theme::sans(c.text_dim, theme::UI_SIZE),
+        ));
+    if first {
+        let mut style = theme::mono(c.text_faint, theme::SMALL);
+        style.align = TextAlign::Right;
+        element = element.child(text(
+            UiRect::new(row.right - 48.0, row.top, row.right, row.bottom),
+            tr("Tab"),
+            style,
+        ));
     }
     element
 }
@@ -470,6 +559,7 @@ fn draw_item(item: Item, row: UiRect, app: &Frame, state: &Binding) -> Element {
             tr(message),
             theme::sans(c.text_dim, theme::UI_SIZE),
         )),
+        Item::Suggestion(suggestion) => suggestion_row(row, suggestion, app, state),
         Item::Back => back_button(row, state.clone()),
         Item::AreaHead(area) => group(row).child(text(
             UiRect::new(row.left, row.top + 4.0, row.right, row.bottom),
