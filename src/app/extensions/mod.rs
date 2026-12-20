@@ -345,6 +345,14 @@ pub enum Effect {
     },
     Toast(String),
     Error(String),
+    /// An extension that could not start or stopped on its own. It becomes a
+    /// notification of that extension, with its channel in Output one action away; the
+    /// cause is already in that channel, so nothing is written to it again.
+    Failed {
+        id: String,
+        title: &'static str,
+        text: String,
+    },
 }
 
 /// What a provider said, as the reply a language server would give.

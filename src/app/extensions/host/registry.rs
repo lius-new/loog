@@ -35,6 +35,9 @@ pub(super) struct State {
     refreshed: bool,
     problem: Option<String>,
     installing: BTreeSet<String>,
+    /// The updates already announced, as `(id, version)`, so a refresh does not
+    /// announce them again.
+    announced: BTreeSet<(String, String)>,
     /// What the index carries for the list, decoded once per index: the sequence
     /// it was made from, and the result by extension id.
     previews: (u64, BTreeMap<String, Preview>),
@@ -341,6 +344,103 @@ impl ExtensionHost {
         });
     }
 
+    /// The installed extensions an update can apply to, with their versions, and the
+    /// ids of every loaded extension.
+    fn installed_versions(&self) -> (BTreeMap<String, Installed>, BTreeSet<String>) {
+        let recorded = self
+            .root()
+            .map(|root| crate::infrastructure::extensions::state::read(&root))
+            .unwrap_or_default();
+        let mut installed = BTreeMap::new();
+        let mut known = BTreeSet::new();
+        for package in self.inner.service.lock().unwrap().packages() {
+            known.insert(package.manifest.id.clone());
+            // What ships with Loog is updated with Loog.
+            if !package.is_bundled() {
+                installed.insert(
+                    package.manifest.id.clone(),
+                    Installed {
+                        version: package.manifest.version.clone(),
+                        requires: package.manifest.requires.clone(),
+                        pinned: recorded
+                            .extensions
+                            .get(&package.manifest.id)
+                            .is_some_and(|entry| entry.pinned),
+                    },
+                );
+            }
+        }
+        (installed, known)
+    }
+
+    /// Tell the person about the updates the index just loaded offers: one
+    /// notification per extension and version, raised once. A newer version replaces
+    /// the older notice of the same extension. An update that asks for something that
+    /// matters is only announced; it is accepted on the extension's page, where what it
+    /// asks for is shown.
+    fn announce_updates(&self, context: &AppContext, app: &mut AppState) {
+        use crate::domain::notification_center::{Raise, Severity};
+        use crate::features::localization::{tr_dynamic, tr_with};
+        let found = {
+            let state = self.inner.registry.lock().unwrap();
+            let Some(loaded) = state.loaded.as_ref().filter(|loaded| !loaded.expired) else {
+                return;
+            };
+            let Some(platform) = current_platform() else {
+                return;
+            };
+            let (installed, _) = self.installed_versions();
+            updates(&loaded.index, &installed, LOOG, platform)
+                .into_iter()
+                .map(|(id, from, to)| {
+                    let name = loaded
+                        .index
+                        .entry(&id)
+                        .map_or_else(|| id.clone(), |entry| entry.name.clone());
+                    let simple = loaded
+                        .index
+                        .entry(&id)
+                        .and_then(|e| e.versions.iter().find(|v| v.version == to))
+                        .is_none_or(|version| asks(version).is_empty());
+                    (id, name, from, to, simple)
+                })
+                .collect::<Vec<_>>()
+        };
+        for (id, name, from, to, simple) in found {
+            if !self
+                .inner
+                .registry
+                .lock()
+                .unwrap()
+                .announced
+                .insert((id.clone(), to.clone()))
+            {
+                continue;
+            }
+            let raise = Raise::new(
+                "app",
+                tr_dynamic("Extensions"),
+                Severity::Info,
+                tr_with("Update available for {name}", &[("name", &name)]),
+            )
+            .key(format!("extension.update.{id}"))
+            .summary(tr_with(
+                "Version {from} can be updated to {to}.",
+                &[("from", &from), ("to", &to)],
+            ));
+            let mut handlers: Vec<(String, crate::app::notifications::Handler)> = Vec::new();
+            if simple {
+                let host = self.clone_handle();
+                let context = context.clone();
+                handlers.push((
+                    tr_dynamic("Update"),
+                    std::sync::Arc::new(move || host.install(&context, &id)),
+                ));
+            }
+            app.notify_with(raise, handlers);
+        }
+    }
+
     /// Add what the registry offers to `frame`: the extensions to install, the
     /// updates of installed ones, and how the registry stands.
     pub(super) fn add_registry(&self, frame: &mut Frame) {
@@ -370,29 +470,7 @@ impl ExtensionHost {
         let Some(platform) = current_platform().filter(|_| !loaded.expired) else {
             return;
         };
-        let recorded = self
-            .root()
-            .map(|root| crate::infrastructure::extensions::state::read(&root))
-            .unwrap_or_default();
-        let mut installed = BTreeMap::new();
-        let mut known = BTreeSet::new();
-        for package in self.inner.service.lock().unwrap().packages() {
-            known.insert(package.manifest.id.clone());
-            // What ships with Loog is updated with Loog.
-            if !package.is_bundled() {
-                installed.insert(
-                    package.manifest.id.clone(),
-                    Installed {
-                        version: package.manifest.version.clone(),
-                        requires: package.manifest.requires.clone(),
-                        pinned: recorded
-                            .extensions
-                            .get(&package.manifest.id)
-                            .is_some_and(|entry| entry.pinned),
-                    },
-                );
-            }
-        }
+        let (installed, known) = self.installed_versions();
         for (id, _, to) in updates(&loaded.index, &installed, LOOG, platform) {
             let Some(entry) = frame.installed.iter_mut().find(|entry| entry.id == id) else {
                 continue;
@@ -580,8 +658,10 @@ impl ExtensionHost {
                                 Err(problem) => state.problem = Some(problem),
                             }
                         }
-                        // Repaint with the new index.
-                        context.update(|_| {});
+                        // Repaint with the new index, and say what it offers to update.
+                        let host = ExtensionHost { inner };
+                        let announcing = context.clone();
+                        context.update(move |app| host.announce_updates(&announcing, app));
                     });
                 }
             });

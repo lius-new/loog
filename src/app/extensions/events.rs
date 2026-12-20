@@ -544,7 +544,11 @@ impl ExtensionService {
                     self.waiting_runs.remove(&pending.call);
                 }
                 let mut effects = self.clear_sources(id);
-                effects.push(Effect::Error(format!("{id}: could not start: {error}")));
+                effects.push(Effect::Failed {
+                    id: id.to_owned(),
+                    title: "Could not start extension",
+                    text: error.to_string(),
+                });
                 effects
             }
         }
@@ -576,7 +580,11 @@ impl ExtensionService {
         self.calls.retain(|_, call| call.extension != id);
         let mut effects = self.clear_sources(id);
         effects.extend(self.cancel_tasks_of(id));
-        effects.push(Effect::Error(format!("{id}: stopped: {error}")));
+        effects.push(Effect::Failed {
+            id: id.to_owned(),
+            title: "Extension stopped",
+            text: error.to_string(),
+        });
         effects
     }
 }

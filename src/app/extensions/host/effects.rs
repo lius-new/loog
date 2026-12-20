@@ -667,6 +667,14 @@ impl Inner {
             } => crate::app::recent_extensions::apply(app, &id, &version, requests),
             Effect::Toast(message) => app.show_toast(message),
             Effect::Error(message) => app.show_error(message),
+            Effect::Failed { id, title, text } => {
+                let channel = crate::features::output::extension_channel(&id);
+                // One notification per extension: a second failure replaces the first
+                // instead of folding two extensions together by their shared title.
+                let raise = crate::app::notifications::failure(&id, &channel, title, &text)
+                    .key(format!("extension.failed.{id}"));
+                app.notify(raise);
+            }
             other => return Some(other),
         }
         None
