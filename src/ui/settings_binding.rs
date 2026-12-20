@@ -28,6 +28,11 @@ pub struct SettingsUiState {
     pub recent: Vec<&'static str>,
     /// The choice setting whose options are listed.
     pub select: Option<&'static str>,
+    /// The pattern and the language typed for a new file association.
+    pub assoc_pattern: InputState,
+    pub assoc_language: InputState,
+    /// Why the last association was refused.
+    pub assoc_error: Option<String>,
 }
 /// The parts of `SettingsUiState` the font stacks are drawn from.
 #[derive(Clone, Default)]
@@ -50,6 +55,7 @@ pub struct Frame {
     pub more: Vec<Area>,
     pub recent: Vec<&'static str>,
     pub select: Option<&'static str>,
+    pub assoc_error: Option<String>,
 }
 pub enum Command {
     /// Writes one registered setting, by its `settings.json` path.
@@ -66,6 +72,13 @@ pub enum Command {
     /// Lists, or hides, the options of a choice setting.
     ToggleSelect(&'static str),
     CloseSelect,
+    /// Moves an entry of a list setting one place up (`true`) or down.
+    ListMove(&'static str, usize, bool),
+    ListRemove(&'static str, usize),
+    /// Appends an encoding, by its stored id, to the encodings to try.
+    AddEncoding(String),
+    /// Appends the typed pattern and language to the file associations.
+    AddAssociation,
     UiScaleStep(bool),
     UiScaleReset,
     /// Appends a family to a font stack.

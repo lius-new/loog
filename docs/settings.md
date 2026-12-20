@@ -59,8 +59,13 @@ newest first, and show only while they still differ from the default. A value ed
 
 The page does not list the colour theme or the display language: the extensions that supply
 themes and language packs offer those choices, with **Select Theme** and **Select Display
-Language** in the command palette. File associations and the list of encodings to try are
-set in `settings.json` only.
+Language** in the command palette.
+
+Under Files and encoding, **File associations** and **Encodings to try** are lists: each
+entry can move up or down or be removed. Encodings are added from the ones not listed yet;
+a file association is a pattern and a language id typed in, checked like `settings.json` is
+when it loads (an invalid pattern is refused with the reason). Rules are tried in order and
+the first match wins.
 
 ## Interface size
 

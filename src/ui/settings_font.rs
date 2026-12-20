@@ -541,7 +541,7 @@ fn command_clone(command: &Command) -> Command {
 }
 
 /// A small icon button; `icon_key` names a registered icon.
-fn glyph_button(
+pub(super) fn glyph_button(
     rect: UiRect,
     icon_key: &'static str,
     key: &str,

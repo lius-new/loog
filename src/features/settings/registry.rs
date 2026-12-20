@@ -101,6 +101,144 @@ pub enum Kind {
     /// `(stored id, label)`.
     Choice(&'static [(&'static str, &'static str)]),
     Custom(Custom),
+    /// An ordered list edited entry by entry.
+    List(List),
+}
+
+/// The settings that are ordered lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum List {
+    /// `encoding.candidates`: charsets tried when detecting an encoding.
+    Encodings,
+    /// `file_associations`: path pattern and language rules, first match wins.
+    Associations,
+}
+
+/// One entry of a [`List`] as the page shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub main: String,
+    /// The language of a file association; empty for an encoding.
+    pub detail: String,
+}
+
+impl List {
+    pub fn entries(self, settings: &Settings) -> Vec<Entry> {
+        match self {
+            Self::Encodings => settings
+                .encoding
+                .candidates
+                .iter()
+                .map(|charset| Entry {
+                    main: charset_label(serde_name(charset)),
+                    detail: String::new(),
+                })
+                .collect(),
+            Self::Associations => settings
+                .file_associations
+                .iter()
+                .map(|rule| Entry {
+                    main: rule.pattern.clone(),
+                    detail: rule.language.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The whole list as one comparable text, so "changed" and Recent work like for any setting.
+    fn snapshot(self, settings: &Settings) -> String {
+        match self {
+            Self::Encodings => serde_json::to_string(&settings.encoding.candidates),
+            Self::Associations => serde_json::to_string(&settings.file_associations),
+        }
+        .unwrap_or_default()
+    }
+
+    pub fn remove(self, settings: &mut Settings, index: usize) {
+        match self {
+            Self::Encodings => remove_at(&mut settings.encoding.candidates, index),
+            Self::Associations => remove_at(&mut settings.file_associations, index),
+        }
+    }
+
+    /// Moves an entry one place up (`true`) or down; at either end nothing happens.
+    pub fn shift(self, settings: &mut Settings, index: usize, up: bool) {
+        match self {
+            Self::Encodings => shift_at(&mut settings.encoding.candidates, index, up),
+            Self::Associations => shift_at(&mut settings.file_associations, index, up),
+        }
+    }
+
+    /// Encodings that can still be added: every one not listed yet, as `(id, label)`.
+    pub fn available_encodings(settings: &Settings) -> Vec<(&'static str, &'static str)> {
+        CHARSETS
+            .iter()
+            .copied()
+            .filter(|(id, _)| {
+                from_serde_name::<crate::domain::encoding::Charset>(id)
+                    .is_some_and(|charset| !settings.encoding.candidates.contains(&charset))
+            })
+            .collect()
+    }
+
+    pub fn add_encoding(settings: &mut Settings, id: &str) {
+        if let Some(charset) = from_serde_name::<crate::domain::encoding::Charset>(id) {
+            if !settings.encoding.candidates.contains(&charset) {
+                settings.encoding.candidates.push(charset);
+            }
+        }
+    }
+
+    /// Appends a rule after checking it the way `settings.json` is checked on load.
+    pub fn add_association(
+        settings: &mut Settings,
+        pattern: &str,
+        language: &str,
+    ) -> Result<(), String> {
+        let rule = super::rules::FileAssociation {
+            pattern: pattern.trim().to_owned(),
+            language: language.trim().to_owned(),
+        };
+        crate::domain::language::validate_association(rule.spec())?;
+        settings.file_associations.push(rule);
+        Ok(())
+    }
+
+    fn reset(self, settings: &mut Settings, default: &Settings) {
+        match self {
+            Self::Encodings => settings
+                .encoding
+                .candidates
+                .clone_from(&default.encoding.candidates),
+            Self::Associations => settings
+                .file_associations
+                .clone_from(&default.file_associations),
+        }
+    }
+}
+
+fn remove_at<T>(list: &mut Vec<T>, index: usize) {
+    if index < list.len() {
+        list.remove(index);
+    }
+}
+
+fn shift_at<T>(list: &mut [T], index: usize, up: bool) {
+    let to = if up {
+        index.checked_sub(1)
+    } else {
+        Some(index + 1)
+    };
+    if let Some(to) = to.filter(|to| *to < list.len() && index < list.len()) {
+        list.swap(index, to);
+    }
+}
+
+fn charset_label(id: String) -> String {
+    CHARSETS
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map_or(id, |(_, label)| (*label).to_owned())
 }
 
 pub struct Def {
@@ -151,6 +289,7 @@ impl Def {
         let default = Settings::default();
         match self.kind {
             Kind::Custom(custom) => custom.reset(settings, &default),
+            Kind::List(list) => list.reset(settings, &default),
             _ => (self.set)(settings, self.get(&default)),
         }
     }
@@ -561,6 +700,28 @@ static DEFS: &[Def] = &[
         CLOSED,
         encoding.auto_detect
     ),
+    Def {
+        key: "encoding.candidates",
+        label: "Encodings to try",
+        desc: "Tried in order when detecting.",
+        area: Area::Files,
+        group: "Encoding",
+        advanced: MORE,
+        kind: Kind::List(List::Encodings),
+        get: |s| Value::Text(List::Encodings.snapshot(s)),
+        set: nothing,
+    },
+    Def {
+        key: "file_associations",
+        label: "File associations",
+        desc: "Treat files that match a pattern as a language. First match wins.",
+        area: Area::Files,
+        group: "Associations",
+        advanced: CLOSED,
+        kind: Kind::List(List::Associations),
+        get: |s| Value::Text(List::Associations.snapshot(s)),
+        set: nothing,
+    },
     number!("markdown.font_size", "Text size", "Size of body text in the preview, in pixels.",
         Markdown, "", CLOSED, 10, 32, 1, 1, "px", false; markdown.font_size),
     number!("markdown.line_height", "Line height",
@@ -775,6 +936,66 @@ mod tests {
         assert_eq!(stepped(450, 100, 100, false), 400, "and down");
         assert_eq!(stepped(8, 1, 1, true), 9);
         assert_eq!(stepped(0, 0, 50, false), -50, "callers clamp afterwards");
+    }
+
+    #[test]
+    fn encoding_lists_add_only_new_entries_and_move_and_remove_in_place() {
+        let mut settings = Settings::default();
+        let def = find("encoding.candidates").unwrap();
+        let Kind::List(list) = def.kind else {
+            panic!("a list");
+        };
+        let first = list.entries(&settings);
+        assert_eq!(first.len(), 7);
+        assert_eq!(first[0].main, "GBK");
+        assert!(!def.is_changed(&settings));
+
+        let available = List::available_encodings(&settings);
+        assert!(available.iter().all(|(id, _)| *id != "gbk"));
+        assert!(available.iter().any(|(id, _)| *id == "utf8"));
+        List::add_encoding(&mut settings, "utf8");
+        List::add_encoding(&mut settings, "utf8");
+        List::add_encoding(&mut settings, "klingon");
+        assert_eq!(
+            list.entries(&settings).len(),
+            8,
+            "added once, unknown ignored"
+        );
+        assert!(def.is_changed(&settings));
+
+        list.shift(&mut settings, 0, true);
+        list.shift(&mut settings, 7, false);
+        assert_eq!(list.entries(&settings)[0].main, "GBK", "ends stay put");
+        list.shift(&mut settings, 0, false);
+        assert_eq!(list.entries(&settings)[1].main, "GBK");
+        list.remove(&mut settings, 99);
+        list.remove(&mut settings, 1);
+        assert_eq!(list.entries(&settings).len(), 7);
+
+        def.reset(&mut settings);
+        assert!(!def.is_changed(&settings));
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn associations_are_checked_before_they_are_added() {
+        let mut settings = Settings::default();
+        let def = find("file_associations").unwrap();
+        assert!(List::add_association(&mut settings, "  *.conf ", " ini ").is_ok());
+        assert!(List::add_association(&mut settings, "", "ini").is_err());
+        assert!(List::add_association(&mut settings, "*.x", "").is_err());
+        let Kind::List(list) = def.kind else {
+            panic!("a list");
+        };
+        let entries = list.entries(&settings);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            (entries[0].main.as_str(), entries[0].detail.as_str()),
+            ("*.conf", "ini")
+        );
+        assert!(def.is_changed(&settings));
+        def.reset(&mut settings);
+        assert!(settings.file_associations.is_empty());
     }
 
     #[test]

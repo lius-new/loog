@@ -130,6 +130,7 @@ pub(crate) mod theme_package;
 
 pub(crate) mod settings_binding;
 pub(crate) mod settings_font;
+pub(crate) mod settings_list;
 
 pub(crate) mod keymap_events;
 

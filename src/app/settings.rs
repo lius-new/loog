@@ -36,6 +36,7 @@ pub fn frame_in(app: &AppState, pane: PaneId) -> Frame {
         more: app.settings_ui.more.clone(),
         recent: app.settings_ui.recent.clone(),
         select: app.settings_ui.select,
+        assoc_error: app.settings_ui.assoc_error.clone(),
     }
 }
 pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
@@ -123,8 +124,36 @@ fn apply(app: &mut AppState, pane: PaneId, command: Command) {
             ui.select = (ui.select != Some(key)).then_some(key);
         }
         Command::CloseSelect => app.settings_ui.select = None,
+        Command::ListMove(key, index, up) => {
+            edit_list(app, key, |list, settings| list.shift(settings, index, up));
+        }
+        Command::ListRemove(key, index) => {
+            edit_list(app, key, |list, settings| list.remove(settings, index));
+        }
+        Command::AddEncoding(id) => {
+            app.settings_ui.select = None;
+            edit_list(app, "encoding.candidates", |_, settings| {
+                crate::features::settings::registry::List::add_encoding(settings, &id);
+            });
+        }
+        Command::AddAssociation => {
+            use crate::features::settings::registry::List;
+            let pattern = app.settings_ui.assoc_pattern.text().to_owned();
+            let language = app.settings_ui.assoc_language.text().to_owned();
+            let mut settings = app.settings();
+            match List::add_association(&mut settings, &pattern, &language) {
+                Ok(()) => {
+                    app.apply_settings(settings);
+                    app.settings_ui.assoc_pattern.clear();
+                    app.settings_ui.assoc_language.clear();
+                    app.settings_ui.assoc_error = None;
+                }
+                Err(error) => app.settings_ui.assoc_error = Some(error),
+            }
+        }
         Command::OpenArea(area) => {
             app.settings_ui.select = None;
+            app.settings_ui.assoc_error = None;
             app.settings_ui.area = area;
             app.settings_ui.query.clear();
             app.settings_ui.font_picker = None;
@@ -212,6 +241,23 @@ fn apply(app: &mut AppState, pane: PaneId, command: Command) {
         }
     }
 }
+/// Edits the list setting `key` through the same path as [`edit_registered`].
+fn edit_list(
+    app: &mut AppState,
+    key: &str,
+    edit: impl FnOnce(
+        crate::features::settings::registry::List,
+        &mut crate::infrastructure::settings_filesystem::Settings,
+    ),
+) {
+    use crate::features::settings::registry::Kind;
+    edit_registered(app, key, |def, settings| {
+        if let Kind::List(list) = def.kind {
+            edit(list, settings);
+        }
+    });
+}
+
 /// Applies an edit of one registered setting through the same path a `settings.json` reload
 /// takes, so every side effect of a changed value happens once, in one place.
 fn edit_registered(
@@ -419,6 +465,31 @@ mod tests {
         );
         assert!(has(&after, "CRLF") && !has(&after, "LF"), "{after:?}");
 
+        run(&state, Command::OpenArea(Some(Area::Files)));
+        let files = texts(&mut session);
+        assert!(has(&files, "File associations") && has(&files, "Nothing listed."));
+        assert!(has(&files, "Pattern, such as *.conf or docs/**/*.txt") && has(&files, "Add"));
+        assert!(!has(&files, "Encodings to try"), "advanced until shown");
+        run(&state, Command::ToggleMore(Area::Files));
+        let files = texts(&mut session);
+        assert!(
+            has(&files, "Encodings to try") && has(&files, "GBK") && has(&files, "Add encoding")
+        );
+        run(&state, Command::ToggleSelect("encoding.candidates"));
+        assert!(
+            has(&texts(&mut session), "UTF-8"),
+            "encodings not yet listed are offered"
+        );
+        run(&state, Command::AddEncoding("utf8".into()));
+        let files = texts(&mut session);
+        assert!(has(&files, "UTF-8") && state.get().settings_ui.select.is_none());
+        run(&state, Command::AddAssociation);
+        assert!(state.get().settings_ui.assoc_error.is_some());
+        assert!(
+            texts(&mut session).len() > files.len() - 2,
+            "the refusal is shown"
+        );
+
         run(&state, Command::SetQuery("zzzz".into()));
         assert!(has(&texts(&mut session), "No settings match."));
         run(&state, Command::SetQuery("hover".into()));
@@ -605,6 +676,51 @@ mod tests {
             state.get().settings_ui.recent[..2],
             ["terminal_font.family", "ui_scale"]
         );
+    }
+
+    #[test]
+    fn list_settings_are_edited_entry_by_entry_and_join_the_recent_changes() {
+        let state = crate::app::test_support::live(AppState::new());
+        let encodings = || state.get().settings().encoding.candidates.len();
+        assert_eq!(encodings(), 7);
+        run(&state, Command::ListRemove("encoding.candidates", 0));
+        run(&state, Command::AddEncoding("utf8".into()));
+        assert_eq!(encodings(), 7);
+        assert_eq!(
+            state.get().settings().encoding.candidates[0].name(),
+            "gb18030"
+        );
+        run(&state, Command::ListMove("encoding.candidates", 0, false));
+        assert_eq!(
+            state.get().settings().encoding.candidates[1].name(),
+            "gb18030"
+        );
+        assert_eq!(state.get().settings_ui.recent[0], "encoding.candidates");
+        run(&state, Command::Reset("encoding.candidates"));
+        assert_eq!(encodings(), 7);
+        assert_eq!(state.get().settings().encoding.candidates[0].name(), "GBK");
+
+        // A rule needs a pattern and a language; a refusal says why and changes nothing.
+        run(&state, Command::AddAssociation);
+        assert!(state.get().settings_ui.assoc_error.is_some());
+        assert!(state.get().settings().file_associations.is_empty());
+        state.update(|app| {
+            app.settings_ui.assoc_pattern.set_text("*.conf");
+            app.settings_ui.assoc_language.set_text("ini");
+        });
+        run(&state, Command::AddAssociation);
+        let app = state.get();
+        assert_eq!(app.settings().file_associations.len(), 1);
+        assert_eq!(app.settings_ui.assoc_error, None);
+        assert_eq!(
+            app.settings_ui.assoc_pattern.text(),
+            "",
+            "the fields empty after adding"
+        );
+        assert_eq!(app.settings_ui.recent[0], "file_associations");
+        drop(app);
+        run(&state, Command::ListRemove("file_associations", 0));
+        assert!(state.get().settings().file_associations.is_empty());
     }
 
     #[test]

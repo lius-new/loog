@@ -8,7 +8,7 @@ use lgui::core::{CursorIcon, EventPolicy, UiElement, UiEventContext, UiId, Wheel
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, component, group, panel, text};
 
 use crate::features::localization::tr;
-use crate::features::settings::registry::{self, Area, Custom, Def, Kind, Value};
+use crate::features::settings::registry::{self, Area, Custom, Def, Kind, List, Value};
 use crate::features::settings::search::{self, Query, Searchable};
 use crate::features::update::About;
 use crate::ui::components::input::{
@@ -38,7 +38,7 @@ const ROW_H: f32 = 58.0;
 const CELL_H: f32 = 58.0;
 const CELL_GAP: f32 = 12.0;
 const CONTROL_GAP: f32 = 24.0;
-const RESET_W: f32 = 46.0;
+pub(super) const RESET_W: f32 = 46.0;
 const RECENT_SHOWN: usize = 5;
 const RESULTS_SHOWN: usize = 20;
 pub(super) const SWITCH_W: f32 = 30.0;
@@ -210,6 +210,7 @@ fn item_height(item: &Item, app: &Frame, page_w: f32) -> f32 {
             Kind::Custom(Custom::DefaultShell) => {
                 crate::ui::terminal::settings::height(&app.profile, &app.terminal_ui)
             }
+            Kind::List(list) => super::settings_list::height(list, app),
             _ => ROW_H,
         },
     }
@@ -256,6 +257,7 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
     let mut top = view.top - scroll_y;
     let mut font_rows = Vec::new();
     let mut open_select = None;
+    let mut open_encodings = None;
     for item in items(&app) {
         let height = item_height(&item, &app, page_w);
         let row = UiRect::new(page_left, top, page_right, top + height);
@@ -269,6 +271,9 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
         if let Item::Row(def, _) = &item {
             if matches!(def.kind, Kind::Choice(_)) && app.select == Some(def.key) {
                 open_select = Some((*def, row));
+            }
+            if matches!(def.kind, Kind::List(List::Encodings)) && app.select == Some(def.key) {
+                open_encodings = Some(super::settings_list::add_encoding_rect(row, &app));
             }
             match def.kind {
                 Kind::Custom(Custom::EditorFontFamily) => font_rows.push((FontTarget::Editor, row)),
@@ -323,6 +328,9 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
             &app,
             &state,
         ));
+    }
+    if let Some(anchor) = open_encodings {
+        page = page.child(encoding_list(rect, anchor, &app, &state));
     }
     clip(rect, 0.0, 0.0).child(page)
 }
@@ -652,6 +660,7 @@ fn control_width(def: &Def) -> f32 {
         Kind::Number { .. } => STEPPER_W,
         Kind::Choice(_) => SELECT_W,
         Kind::Custom(_) => STEPPER_W + 62.0,
+        Kind::List(_) => 0.0,
     }
 }
 
@@ -662,6 +671,9 @@ fn setting_row(
     app: &Frame,
     state: Binding,
 ) -> Element {
+    if let Kind::List(list) = def.kind {
+        return super::settings_list::render(row, def, list, app, state);
+    }
     match def.kind {
         Kind::Custom(Custom::DefaultShell) => {
             return crate::ui::terminal::settings::render(row, state.profile.clone());
@@ -882,26 +894,76 @@ fn select_list(
         Value::Text(id) => id,
         _ => String::new(),
     };
+    let key = def.key;
+    option_list(
+        viewport,
+        anchor,
+        options.to_vec(),
+        &current,
+        key,
+        std::sync::Arc::new(move |id| Command::Set(key, Value::Text(id.to_owned()))),
+        state,
+    )
+}
+
+/// The encodings that can still be added, under the button that opened the list.
+fn encoding_list(viewport: UiRect, anchor: UiRect, app: &Frame, state: &Binding) -> Element {
+    option_list(
+        viewport,
+        anchor,
+        List::available_encodings(&app.prefs),
+        "",
+        "encoding.candidates",
+        std::sync::Arc::new(|id| Command::AddEncoding(id.to_owned())),
+        state,
+    )
+}
+
+/// A card of options under `anchor`; `pick` turns the chosen id into the command to run.
+fn option_list(
+    viewport: UiRect,
+    anchor: UiRect,
+    options: Vec<(&'static str, &'static str)>,
+    current: &str,
+    key: &'static str,
+    pick: std::sync::Arc<dyn Fn(&'static str) -> Command + Send + Sync>,
+    state: &Binding,
+) -> Element {
     let widest = options
         .iter()
         .map(|(_, label)| measure(tr(label), theme::UI_SIZE, 400))
         .fold(0.0, f32::max);
     let width = (widest + 2.0 * 10.0 + TEXT_MARGIN).max(anchor.width());
-    let height = options.len() as f32 * OPTION_H + 2.0 * popover::PAD;
+    let height = options.len().max(1) as f32 * OPTION_H + 2.0 * popover::PAD;
     let close = state.clone();
-    let key = def.key;
     popover::Popover::new(
         viewport,
         anchor,
         popover::Placement {
             side: popover::Side::Below,
-            align: popover::Align::End,
+            align: if anchor.width() < 100.0 {
+                popover::Align::Start
+            } else {
+                popover::Align::End
+            },
         },
         (width, height),
         std::sync::Arc::new(move || close.run(Command::CloseSelect)),
     )
     .trigger(anchor)
     .render("settings-select-list", |inner| {
+        if options.is_empty() {
+            return vec![Element::from(text(
+                UiRect::new(
+                    inner.left + 10.0,
+                    inner.top,
+                    inner.right,
+                    inner.top + OPTION_H,
+                ),
+                tr("Nothing left to add."),
+                theme::sans(theme::c().text_dim, theme::UI_SIZE),
+            ))];
+        }
         options
             .iter()
             .enumerate()
@@ -913,12 +975,12 @@ fn select_list(
                     inner.top + (n + 1) as f32 * OPTION_H,
                 );
                 let chosen = *id == current;
-                let click = state.clone();
+                let (click, pick, id) = (state.clone(), pick.clone(), *id);
                 panel(option, VisualStyle::default())
                     .key(format!("settings-option-{key}-{id}"))
                     .event_policy(EventPolicy::INTERACTIVE)
                     .cursor(CursorIcon::Pointer)
-                    .on_click(move || click.run(Command::Set(key, Value::Text((*id).to_owned()))))
+                    .on_click(move || click.run(pick(id)))
                     .child(text(
                         UiRect::new(option.left + 10.0, option.top, option.right, option.bottom),
                         tr(label),
