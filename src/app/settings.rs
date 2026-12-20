@@ -33,7 +33,6 @@ pub fn frame_in(app: &AppState, pane: PaneId) -> Frame {
             .about(&crate::features::update::Version::current()),
         query: app.settings_ui.query.text().to_owned(),
         area: app.settings_ui.area,
-        more: app.settings_ui.more.clone(),
         recent: app.settings_ui.recent.clone(),
         select: app.settings_ui.select,
         assoc_error: app.settings_ui.assoc_error.clone(),
@@ -68,7 +67,6 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
         let changes_settings = !matches!(
             command,
             Command::OpenArea(_)
-                | Command::ToggleMore(_)
                 | Command::SetQuery(_)
                 | Command::ClearQuery
                 | Command::ToggleSelect(_)
@@ -159,14 +157,6 @@ fn apply(app: &mut AppState, pane: PaneId, command: Command) {
             app.settings_ui.font_picker = None;
             let (x, _) = app.workspace.scroll(pane);
             app.workspace.set_scroll(pane, x, 0.0);
-        }
-        Command::ToggleMore(area) => {
-            let more = &mut app.settings_ui.more;
-            if let Some(at) = more.iter().position(|open| *open == area) {
-                more.remove(at);
-            } else {
-                more.push(area);
-            }
         }
         Command::SetQuery(text) => {
             app.settings_ui.query.set_text(text);
@@ -438,13 +428,11 @@ mod tests {
         );
         assert!(has(&editor, "Indent size") && has(&editor, "Vim mode"));
         assert!(
-            !has(&editor, "Sticky scroll lines"),
-            "advanced settings start folded"
+            has(&editor, "Sticky scroll lines"),
+            "every setting of the area is listed"
         );
-        assert!(has(&editor, "Show more settings"));
+        assert!(!has(&editor, "Show more settings"));
         assert!(has(&editor, "OTHER SETTINGS") && has(&editor, "Terminal"));
-        run(&state, Command::ToggleMore(Area::Editor));
-        assert!(has(&texts(&mut session), "Sticky scroll lines"));
 
         let closed = texts(&mut session);
         assert!(
@@ -469,8 +457,6 @@ mod tests {
         let files = texts(&mut session);
         assert!(has(&files, "File associations") && has(&files, "Nothing listed."));
         assert!(has(&files, "Pattern, such as *.conf or docs/**/*.txt") && has(&files, "Add"));
-        assert!(!has(&files, "Encodings to try"), "advanced until shown");
-        run(&state, Command::ToggleMore(Area::Files));
         let files = texts(&mut session);
         assert!(
             has(&files, "Encodings to try") && has(&files, "GBK") && has(&files, "Add encoding")
@@ -758,16 +744,6 @@ mod tests {
             Some(crate::features::settings::registry::Area::Terminal)
         );
         drop(app);
-        run(
-            &state,
-            Command::ToggleMore(crate::features::settings::registry::Area::Editor),
-        );
-        assert_eq!(state.get().settings_ui.more.len(), 1);
-        run(
-            &state,
-            Command::ToggleMore(crate::features::settings::registry::Area::Editor),
-        );
-        assert!(state.get().settings_ui.more.is_empty());
     }
 
     #[test]

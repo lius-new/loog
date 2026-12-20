@@ -45,8 +45,8 @@ program.
 
 **Open the Settings page** in the command palette opens the page for your user settings. It starts
 with a search box, the settings you changed last, and an index of areas that names what each
-one holds. Open an area to see its settings by group; rarely changed ones are behind **Show
-more settings**. Every control writes to `settings.json` at once, and **Reset** beside a
+one holds. Open an area to see all of its settings by group. Every control writes to
+`settings.json` at once, and **Reset** beside a
 changed setting returns it to its default.
 
 Typing in the search box lists matching settings with the area they belong to. Filters narrow

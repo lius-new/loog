@@ -248,8 +248,6 @@ pub struct Def {
     pub desc: &'static str,
     pub area: Area,
     pub group: &'static str,
-    /// Listed under "Show more settings" of its area.
-    pub advanced: bool,
     pub kind: Kind,
     get: fn(&Settings) -> Value,
     set: fn(&mut Settings, Value),
@@ -334,7 +332,7 @@ pub fn stepped(value: i64, min: i64, step: i64, up: bool) -> i64 {
 fn nothing(_: &mut Settings, _: Value) {}
 
 macro_rules! switch {
-    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal, $adv:expr,
+    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal,
      $($path:ident).+) => {
         Def {
             key: $key,
@@ -342,7 +340,6 @@ macro_rules! switch {
             desc: $desc,
             area: Area::$area,
             group: $group,
-            advanced: $adv,
             kind: Kind::Switch,
             get: |s| Value::Bool(s.$($path).+),
             set: |s, v| {
@@ -356,7 +353,7 @@ macro_rules! switch {
 
 /// `factor` converts shown units to stored ones; `unit` and `ratio` only affect display.
 macro_rules! number {
-    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal, $adv:expr,
+    ($key:literal, $label:literal, $desc:literal, $area:ident, $group:literal,
      $min:expr, $max:expr, $step:expr, $factor:expr, $unit:literal, $ratio:literal;
      $($path:ident).+) => {
         Def {
@@ -365,7 +362,6 @@ macro_rules! number {
             desc: $desc,
             area: Area::$area,
             group: $group,
-            advanced: $adv,
             kind: Kind::Number {
                 min: $min as i64,
                 max: $max as i64,
@@ -383,9 +379,6 @@ macro_rules! number {
         }
     };
 }
-
-const CLOSED: bool = false;
-const MORE: bool = true;
 
 const COMPLETION_KEYS: &[(&str, &str)] = &[
     ("enter_and_tab", "Enter and Tab"),
@@ -425,7 +418,6 @@ static DEFS: &[Def] = &[
         desc: "Scale the entire app, including tabs, panels and menus.",
         area: Area::Appearance,
         group: "",
-        advanced: CLOSED,
         kind: Kind::Custom(Custom::UiScale),
         // Automatic is stored as null and shown as "Auto"; -1 stands for it here.
         get: |s| Value::Int(s.ui_scale.map_or(-1, i64::from)),
@@ -437,17 +429,16 @@ static DEFS: &[Def] = &[
         desc: "Tried in order, top to bottom. The first installed font draws each character.",
         area: Area::Editor,
         group: "Text",
-        advanced: CLOSED,
         kind: Kind::Custom(Custom::EditorFontFamily),
         get: |s| Value::Text(s.editor_font.family.clone()),
         set: nothing,
     },
-    number!("editor_font.size", "Font size", "Size of code text in pixels.", Editor, "Text", CLOSED,
+    number!("editor_font.size", "Font size", "Size of code text in pixels.", Editor, "Text",
         font::MIN_SIZE, font::MAX_SIZE, 1, 1, "px", false; editor_font.size),
-    number!("editor_font.weight", "Font weight", "400 is regular, 700 is bold.", Editor, "Text", CLOSED,
+    number!("editor_font.weight", "Font weight", "400 is regular, 700 is bold.", Editor, "Text",
         font::MIN_WEIGHT, font::MAX_WEIGHT, font::WEIGHT_STEP, 1, "", false; editor_font.weight),
     number!("editor_font.line_height", "Line height",
-        "Height of each code line, as a multiple of the font size.", Editor, "Text", CLOSED,
+        "Height of each code line, as a multiple of the font size.", Editor, "Text",
         font::MIN_LINE_HEIGHT, font::MAX_LINE_HEIGHT, font::LINE_HEIGHT_STEP, 1, "", true;
         editor_font.line_height),
     switch!(
@@ -456,7 +447,6 @@ static DEFS: &[Def] = &[
         "Animate the caret when typing, navigating or clicking.",
         Editor,
         "Text",
-        CLOSED,
         smooth_caret
     ),
     switch!(
@@ -465,7 +455,6 @@ static DEFS: &[Def] = &[
         "Wrap long lines to the editor width without changing the text.",
         Editor,
         "Display",
-        CLOSED,
         editor.soft_wrap
     ),
     switch!(
@@ -474,7 +463,6 @@ static DEFS: &[Def] = &[
         "Highlight the bracket that pairs with the one at the caret.",
         Editor,
         "Display",
-        CLOSED,
         editor.match_brackets
     ),
     switch!(
@@ -483,7 +471,6 @@ static DEFS: &[Def] = &[
         "Draw a vertical line at each indentation level.",
         Editor,
         "Display",
-        CLOSED,
         editor.indent_guides
     ),
     switch!(
@@ -492,11 +479,10 @@ static DEFS: &[Def] = &[
         "Keep the enclosing scopes pinned to the top while scrolling.",
         Editor,
         "Display",
-        CLOSED,
         editor.sticky_scroll
     ),
     number!("editor.sticky_scroll_max_lines", "Sticky scroll lines",
-        "Most scope lines pinned at once.", Editor, "Display", MORE, 1, 20, 1, 1, "", false;
+        "Most scope lines pinned at once.", Editor, "Display", 1, 20, 1, 1, "", false;
         editor.sticky_scroll_max_lines),
     switch!(
         "editor.show_whitespace",
@@ -504,7 +490,6 @@ static DEFS: &[Def] = &[
         "Draw spaces and tabs as faint marks.",
         Editor,
         "Display",
-        CLOSED,
         editor.show_whitespace
     ),
     switch!(
@@ -513,7 +498,6 @@ static DEFS: &[Def] = &[
         "Offer folds from indentation when no syntax tree or server provides them.",
         Editor,
         "Display",
-        MORE,
         editor.fold_by_indent
     ),
     switch!(
@@ -522,20 +506,18 @@ static DEFS: &[Def] = &[
         "Insert a tab character instead of spaces.",
         Editor,
         "Indentation",
-        CLOSED,
         editor.use_tabs
     ),
     number!("editor.indent_size", "Indent size", "Columns per indentation level.", Editor,
-        "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.indent_size),
+        "Indentation", 1, 16, 1, 1, "", false; editor.indent_size),
     number!("editor.tab_width", "Tab width", "Columns a tab character occupies.", Editor,
-        "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.tab_width),
+        "Indentation", 1, 16, 1, 1, "", false; editor.tab_width),
     switch!(
         "editor.auto_pairs",
         "Close brackets and quotes",
         "Type an opening bracket or quote and get the closing one.",
         Editor,
         "Indentation",
-        CLOSED,
         editor.auto_pairs
     ),
     Def {
@@ -544,7 +526,6 @@ static DEFS: &[Def] = &[
         desc: "Existing files keep theirs.",
         area: Area::Editor,
         group: "Indentation",
-        advanced: CLOSED,
         kind: Kind::Choice(LINE_ENDINGS),
         get: |s| Value::Text(serde_name(&s.editor.new_file_line_ending)),
         set: |s, v| {
@@ -561,7 +542,6 @@ static DEFS: &[Def] = &[
         "Modal editing with Vim keys.",
         Editor,
         "Vim",
-        CLOSED,
         vim.enabled
     ),
     switch!(
@@ -570,7 +550,6 @@ static DEFS: &[Def] = &[
         "Yank, delete and put without a register use the system clipboard.",
         Editor,
         "Vim",
-        CLOSED,
         vim.system_clipboard
     ),
     switch!(
@@ -579,7 +558,6 @@ static DEFS: &[Def] = &[
         "Search ignores letter case.",
         Editor,
         "Vim",
-        CLOSED,
         vim.ignore_case
     ),
     switch!(
@@ -588,7 +566,6 @@ static DEFS: &[Def] = &[
         "Ignore case unless the pattern has a capital letter.",
         Editor,
         "Vim",
-        CLOSED,
         vim.smart_case
     ),
     switch!(
@@ -597,7 +574,6 @@ static DEFS: &[Def] = &[
         "Keep the matches of the last search highlighted.",
         Editor,
         "Vim",
-        CLOSED,
         vim.hlsearch
     ),
     switch!(
@@ -606,7 +582,6 @@ static DEFS: &[Def] = &[
         "Off: the list opens only with Ctrl+Space.",
         CodeIntelligence,
         "Completion",
-        CLOSED,
         language_features.completion.auto
     ),
     Def {
@@ -615,7 +590,6 @@ static DEFS: &[Def] = &[
         desc: "Key that inserts the selected item.",
         area: Area::CodeIntelligence,
         group: "Completion",
-        advanced: CLOSED,
         kind: Kind::Choice(COMPLETION_KEYS),
         get: |s| Value::Text(s.language_features.completion.accept_on.clone()),
         set: |s, v| {
@@ -630,11 +604,10 @@ static DEFS: &[Def] = &[
         "Suggest words from the file when no server answers.",
         CodeIntelligence,
         "Completion",
-        CLOSED,
         language_features.completion.words_fallback
     ),
     number!("language_features.hover_delay_ms", "Hover delay",
-        "How long the pointer rests before hover opens.", CodeIntelligence, "Display", CLOSED,
+        "How long the pointer rests before hover opens.", CodeIntelligence, "Display",
         0, 10_000, 50, 1, "ms", false; language_features.hover_delay_ms),
     switch!(
         "language_features.inlay_hints",
@@ -642,7 +615,6 @@ static DEFS: &[Def] = &[
         "Show parameter names and inferred types inside the code.",
         CodeIntelligence,
         "Display",
-        CLOSED,
         language_features.inlay_hints
     ),
     Def {
@@ -651,7 +623,6 @@ static DEFS: &[Def] = &[
         desc: "Combine server colours with the syntax colours.",
         area: Area::CodeIntelligence,
         group: "Display",
-        advanced: CLOSED,
         kind: Kind::Choice(SEMANTIC),
         get: |s| Value::Text(s.language_features.semantic_highlighting.clone()),
         set: |s, v| {
@@ -661,7 +632,7 @@ static DEFS: &[Def] = &[
         },
     },
     number!("language_features.max_document_bytes", "Largest file sent to servers",
-        "Larger files are not sent to language servers.", CodeIntelligence, "Limits", MORE,
+        "Larger files are not sent to language servers.", CodeIntelligence, "Limits",
         1, 512, 1, 1024 * 1024, "MiB", false; language_features.max_document_bytes),
     Def {
         key: "encoding.new_file.charset",
@@ -669,7 +640,6 @@ static DEFS: &[Def] = &[
         desc: "Existing files keep the encoding they were read with.",
         area: Area::Files,
         group: "Encoding",
-        advanced: CLOSED,
         kind: Kind::Choice(CHARSETS),
         get: |s| Value::Text(serde_name(&s.encoding.new_file.charset)),
         set: |s, v| {
@@ -688,7 +658,6 @@ static DEFS: &[Def] = &[
         "Write a BOM at the start of new files. Only the Unicode encodings have one.",
         Files,
         "Encoding",
-        MORE,
         encoding.new_file.bom
     ),
     switch!(
@@ -697,7 +666,6 @@ static DEFS: &[Def] = &[
         "Guess the encoding of files that are not valid UTF-8.",
         Files,
         "Encoding",
-        CLOSED,
         encoding.auto_detect
     ),
     Def {
@@ -706,7 +674,6 @@ static DEFS: &[Def] = &[
         desc: "Tried in order when detecting.",
         area: Area::Files,
         group: "Encoding",
-        advanced: MORE,
         kind: Kind::List(List::Encodings),
         get: |s| Value::Text(List::Encodings.snapshot(s)),
         set: nothing,
@@ -717,36 +684,34 @@ static DEFS: &[Def] = &[
         desc: "Treat files that match a pattern as a language. First match wins.",
         area: Area::Files,
         group: "Associations",
-        advanced: CLOSED,
         kind: Kind::List(List::Associations),
         get: |s| Value::Text(List::Associations.snapshot(s)),
         set: nothing,
     },
     number!("markdown.font_size", "Text size", "Size of body text in the preview, in pixels.",
-        Markdown, "", CLOSED, 10, 32, 1, 1, "px", false; markdown.font_size),
+        Markdown, "", 10, 32, 1, 1, "px", false; markdown.font_size),
     number!("markdown.line_height", "Line height",
-        "Height of each line of preview text, in pixels.", Markdown, "", CLOSED, 14, 80, 1, 1, "px",
+        "Height of each line of preview text, in pixels.", Markdown, "", 14, 80, 1, 1, "px",
         false; markdown.line_height),
     number!("markdown.max_width", "Reading width", "Widest the preview text column grows.",
-        Markdown, "", CLOSED, 320, 1800, 20, 1, "px", false; markdown.max_width),
+        Markdown, "", 320, 1800, 20, 1, "px", false; markdown.max_width),
     Def {
         key: "terminal_font.family",
         label: "Font family",
         desc: "Empty: follow the editor font.",
         area: Area::Terminal,
         group: "Text",
-        advanced: CLOSED,
         kind: Kind::Custom(Custom::TerminalFontFamily),
         get: |s| Value::Text(s.terminal_font.family.clone()),
         set: nothing,
     },
     number!("terminal_font.size", "Font size", "Size of terminal text in pixels.", Terminal, "Text",
-        CLOSED, font::MIN_SIZE, font::MAX_SIZE, 1, 1, "px", false; terminal_font.size),
+        font::MIN_SIZE, font::MAX_SIZE, 1, 1, "px", false; terminal_font.size),
     number!("terminal_font.weight", "Font weight", "400 is regular, 700 is bold.", Terminal, "Text",
-        CLOSED, font::MIN_WEIGHT, font::MAX_WEIGHT, font::WEIGHT_STEP, 1, "", false;
+        font::MIN_WEIGHT, font::MAX_WEIGHT, font::WEIGHT_STEP, 1, "", false;
         terminal_font.weight),
     number!("terminal_font.line_height", "Line height",
-        "Height of each terminal line, as a multiple of the font size.", Terminal, "Text", CLOSED,
+        "Height of each terminal line, as a multiple of the font size.", Terminal, "Text",
         font::MIN_LINE_HEIGHT, font::MAX_LINE_HEIGHT, font::LINE_HEIGHT_STEP, 1, "", true;
         terminal_font.line_height),
     Def {
@@ -755,7 +720,6 @@ static DEFS: &[Def] = &[
         desc: "Used when a new terminal opens without picking a shell.",
         area: Area::Terminal,
         group: "Shell",
-        advanced: CLOSED,
         kind: Kind::Custom(Custom::DefaultShell),
         get: |s| Value::Text(format!("{:?}", s.default_shell)),
         set: nothing,
@@ -766,7 +730,6 @@ static DEFS: &[Def] = &[
         "Blink the terminal cursor while it has focus.",
         Terminal,
         "Shell",
-        CLOSED,
         terminal_cursor_blink
     ),
     switch!(
@@ -775,7 +738,6 @@ static DEFS: &[Def] = &[
         "Expand the file tree to the active editor's file when you switch tabs.",
         Explorer,
         "",
-        CLOSED,
         explorer_auto_reveal
     ),
     switch!(
@@ -784,7 +746,6 @@ static DEFS: &[Def] = &[
         "Show who last changed the line at the caret.",
         SourceControl,
         "",
-        CLOSED,
         git_inline_blame
     ),
     switch!(
@@ -793,7 +754,6 @@ static DEFS: &[Def] = &[
         "Open diffs with the old and new versions in two columns.",
         SourceControl,
         "",
-        CLOSED,
         git_split_diff
     ),
     switch!(
@@ -802,7 +762,6 @@ static DEFS: &[Def] = &[
         "Preview and focus the corresponding change in a split diff.",
         SourceControl,
         "",
-        CLOSED,
         git_diff_change_highlight
     ),
     switch!(
@@ -811,7 +770,6 @@ static DEFS: &[Def] = &[
         "Group changed files by folder in Source Control.",
         SourceControl,
         "",
-        CLOSED,
         git_tree_view
     ),
     switch!(
@@ -820,7 +778,6 @@ static DEFS: &[Def] = &[
         "Look for a new release at startup and daily, and offer it in the title bar.",
         Updates,
         "",
-        CLOSED,
         check_for_updates
     ),
 ];
@@ -936,6 +893,26 @@ mod tests {
         assert_eq!(stepped(450, 100, 100, false), 400, "and down");
         assert_eq!(stepped(8, 1, 1, true), 9);
         assert_eq!(stepped(0, 0, 50, false), -50, "callers clamp afterwards");
+    }
+
+    #[test]
+    fn the_settings_of_a_group_are_listed_together() {
+        // The page lists an area in registry order and starts a heading whenever the group
+        // changes, so a group split in two would be headed twice.
+        for area in Area::ALL {
+            let mut seen: Vec<&str> = Vec::new();
+            for def in defs().iter().filter(|def| def.area == area) {
+                if seen.last() != Some(&def.group) {
+                    assert!(
+                        !seen.contains(&def.group) || def.group.is_empty(),
+                        "{} is split in {:?}",
+                        def.group,
+                        area
+                    );
+                    seen.push(def.group);
+                }
+            }
+        }
     }
 
     #[test]

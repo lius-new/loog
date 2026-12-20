@@ -37,7 +37,6 @@ const AREA_HEAD_H: f32 = 40.0;
 const MESSAGE_H: f32 = 40.0;
 const SUGGEST_H: f32 = 32.0;
 const SUGGEST_FILTER_W: f32 = 150.0;
-const MORE_H: f32 = 44.0;
 const ROW_H: f32 = 58.0;
 const CELL_H: f32 = 58.0;
 const CELL_GAP: f32 = 12.0;
@@ -89,7 +88,6 @@ enum Item {
     Row(&'static Def, Option<String>),
     Message(&'static str),
     Suggestion(Suggestion),
-    More(Area, bool),
     Index(Vec<Area>),
     Version,
 }
@@ -171,23 +169,13 @@ fn items(app: &Frame) -> Vec<Item> {
         .iter()
         .filter(|def| def.area == area)
         .collect();
-    let expanded = app.more.contains(&area);
-    let push_rows = |list: &mut Vec<Item>, advanced: bool| {
-        let mut last = None;
-        for def in defs.iter().filter(|def| def.advanced == advanced) {
-            if last != Some(def.group) && !def.group.is_empty() {
-                list.push(Item::Group(def.group));
-            }
-            last = Some(def.group);
-            list.push(Item::Row(def, None));
+    let mut last = None;
+    for def in &defs {
+        if last != Some(def.group) && !def.group.is_empty() {
+            list.push(Item::Group(def.group));
         }
-    };
-    push_rows(&mut list, false);
-    if defs.iter().any(|def| def.advanced) {
-        list.push(Item::More(area, expanded));
-        if expanded {
-            push_rows(&mut list, true);
-        }
+        last = Some(def.group);
+        list.push(Item::Row(def, None));
     }
     if area == Area::Updates {
         list.push(Item::Version);
@@ -214,7 +202,6 @@ fn item_height(item: &Item, app: &Frame, page_w: f32) -> f32 {
         Item::Group(_) => GROUP_H,
         Item::Message(_) => MESSAGE_H,
         Item::Suggestion(_) => SUGGEST_H,
-        Item::More(..) => MORE_H,
         Item::Version => ROW_H,
         Item::Index(areas) => {
             let rows = areas.len().div_ceil(columns(page_w));
@@ -571,7 +558,6 @@ fn draw_item(item: Item, row: UiRect, app: &Frame, state: &Binding) -> Element {
             tr(name).to_uppercase(),
             theme::mono(c.text_dim, theme::SMALL).tracking(0.8),
         )),
-        Item::More(area, expanded) => more_button(row, area, expanded, state.clone()),
         Item::Index(areas) => index(row, &areas, state),
         Item::Version => version_row(row, app.about.clone(), state.clone()),
         Item::Row(def, crumb) => setting_row(row, def, crumb, app, state.clone()),
@@ -606,42 +592,6 @@ fn back_button(row: UiRect, state: Binding) -> Element {
         ))
         .child(text(
             UiRect::new(button.left + 24.0, button.top, button.right, button.bottom),
-            label,
-            theme::sans(color, theme::UI_SIZE),
-        ))
-}
-
-fn more_button(row: UiRect, area: Area, expanded: bool, state: Binding) -> Element {
-    let label = if expanded {
-        tr("Show fewer settings")
-    } else {
-        tr("Show more settings")
-    };
-    let width = 22.0 + measure(label, theme::UI_SIZE, 400) + TEXT_MARGIN;
-    let button = UiRect::new(row.left, row.top + 10.0, row.left + width, row.bottom - 8.0);
-    let color = theme::c().accent;
-    panel(button, VisualStyle::default())
-        .key("settings-more")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || state.run(Command::ToggleMore(area)))
-        .child(icon(
-            UiId::owned("settings-more-icon"),
-            if expanded {
-                "chevron-down"
-            } else {
-                "chevron-right"
-            },
-            theme::icon_rect(UiRect::new(
-                button.left,
-                button.top,
-                button.left + 18.0,
-                button.bottom,
-            )),
-            color,
-        ))
-        .child(text(
-            UiRect::new(button.left + 20.0, button.top, button.right, button.bottom),
             label,
             theme::sans(color, theme::UI_SIZE),
         ))

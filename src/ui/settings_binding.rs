@@ -22,8 +22,6 @@ pub struct SettingsUiState {
     pub query: InputState,
     /// The area shown, or the front page.
     pub area: Option<Area>,
-    /// Areas whose rarely changed settings are listed.
-    pub more: Vec<Area>,
     /// Keys of the settings changed here, newest first.
     pub recent: Vec<&'static str>,
     /// The choice setting whose options are listed.
@@ -52,7 +50,6 @@ pub struct Frame {
     pub about: crate::features::update::About,
     pub query: String,
     pub area: Option<Area>,
-    pub more: Vec<Area>,
     pub recent: Vec<&'static str>,
     pub select: Option<&'static str>,
     pub assoc_error: Option<String>,
@@ -64,8 +61,6 @@ pub enum Command {
     Reset(&'static str),
     /// Shows one area of the page, or its front page for `None`.
     OpenArea(Option<Area>),
-    /// Shows or hides an area's rarely changed settings.
-    ToggleMore(Area),
     /// Replaces the search text, as the filter hints do.
     SetQuery(String),
     ClearQuery,
