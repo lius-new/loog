@@ -36,6 +36,10 @@ pub struct Frame {
     pub about: crate::features::update::About,
 }
 pub enum Command {
+    /// Writes one registered setting, by its `settings.json` path.
+    Set(&'static str, crate::features::settings::registry::Value),
+    /// Returns one registered setting to its default.
+    Reset(&'static str),
     Toggle(Setting),
     UiScaleStep(bool),
     UiScaleReset,

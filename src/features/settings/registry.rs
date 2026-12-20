@@ -161,10 +161,16 @@ impl Custom {
         match self {
             Self::UiScale => settings.ui_scale = default.ui_scale,
             Self::EditorFontFamily => {
-                settings.editor_font.family.clone_from(&default.editor_font.family);
+                settings
+                    .editor_font
+                    .family
+                    .clone_from(&default.editor_font.family);
             }
             Self::TerminalFontFamily => {
-                settings.terminal_font.family.clone_from(&default.terminal_font.family);
+                settings
+                    .terminal_font
+                    .family
+                    .clone_from(&default.terminal_font.family);
             }
             Self::DefaultShell => settings.default_shell = default.default_shell,
         }
@@ -290,38 +296,94 @@ static DEFS: &[Def] = &[
         "Height of each code line, as a multiple of the font size.", Editor, "Text", CLOSED,
         font::MIN_LINE_HEIGHT, font::MAX_LINE_HEIGHT, font::LINE_HEIGHT_STEP, 1, "", true;
         editor_font.line_height),
-    switch!("smooth_caret", "Smooth caret movement",
-        "Animate the caret when typing, navigating or clicking.", Editor, "Text", CLOSED,
-        smooth_caret),
-    switch!("editor.soft_wrap", "Soft wrap",
-        "Wrap long lines to the editor width without changing the text.", Editor, "Display", CLOSED,
-        editor.soft_wrap),
-    switch!("editor.match_brackets", "Matching brackets",
-        "Highlight the bracket that pairs with the one at the caret.", Editor, "Display", CLOSED,
-        editor.match_brackets),
-    switch!("editor.indent_guides", "Indent guides",
-        "Draw a vertical line at each indentation level.", Editor, "Display", CLOSED,
-        editor.indent_guides),
-    switch!("editor.sticky_scroll", "Sticky scroll",
-        "Keep the enclosing scopes pinned to the top while scrolling.", Editor, "Display", CLOSED,
-        editor.sticky_scroll),
+    switch!(
+        "smooth_caret",
+        "Smooth caret movement",
+        "Animate the caret when typing, navigating or clicking.",
+        Editor,
+        "Text",
+        CLOSED,
+        smooth_caret
+    ),
+    switch!(
+        "editor.soft_wrap",
+        "Soft wrap",
+        "Wrap long lines to the editor width without changing the text.",
+        Editor,
+        "Display",
+        CLOSED,
+        editor.soft_wrap
+    ),
+    switch!(
+        "editor.match_brackets",
+        "Matching brackets",
+        "Highlight the bracket that pairs with the one at the caret.",
+        Editor,
+        "Display",
+        CLOSED,
+        editor.match_brackets
+    ),
+    switch!(
+        "editor.indent_guides",
+        "Indent guides",
+        "Draw a vertical line at each indentation level.",
+        Editor,
+        "Display",
+        CLOSED,
+        editor.indent_guides
+    ),
+    switch!(
+        "editor.sticky_scroll",
+        "Sticky scroll",
+        "Keep the enclosing scopes pinned to the top while scrolling.",
+        Editor,
+        "Display",
+        CLOSED,
+        editor.sticky_scroll
+    ),
     number!("editor.sticky_scroll_max_lines", "Sticky scroll lines",
         "Most scope lines pinned at once.", Editor, "Display", MORE, 1, 20, 1, 1, "", false;
         editor.sticky_scroll_max_lines),
-    switch!("editor.show_whitespace", "Visible whitespace",
-        "Draw spaces and tabs as faint marks.", Editor, "Display", CLOSED, editor.show_whitespace),
-    switch!("editor.fold_by_indent", "Fold by indentation",
-        "Offer folds from indentation when no syntax tree or server provides them.", Editor,
-        "Display", MORE, editor.fold_by_indent),
-    switch!("editor.use_tabs", "Indent with tabs", "Insert a tab character instead of spaces.",
-        Editor, "Indentation", CLOSED, editor.use_tabs),
+    switch!(
+        "editor.show_whitespace",
+        "Visible whitespace",
+        "Draw spaces and tabs as faint marks.",
+        Editor,
+        "Display",
+        CLOSED,
+        editor.show_whitespace
+    ),
+    switch!(
+        "editor.fold_by_indent",
+        "Fold by indentation",
+        "Offer folds from indentation when no syntax tree or server provides them.",
+        Editor,
+        "Display",
+        MORE,
+        editor.fold_by_indent
+    ),
+    switch!(
+        "editor.use_tabs",
+        "Indent with tabs",
+        "Insert a tab character instead of spaces.",
+        Editor,
+        "Indentation",
+        CLOSED,
+        editor.use_tabs
+    ),
     number!("editor.indent_size", "Indent size", "Columns per indentation level.", Editor,
         "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.indent_size),
     number!("editor.tab_width", "Tab width", "Columns a tab character occupies.", Editor,
         "Indentation", CLOSED, 1, 16, 1, 1, "", false; editor.tab_width),
-    switch!("editor.auto_pairs", "Close brackets and quotes",
-        "Type an opening bracket or quote and get the closing one.", Editor, "Indentation", CLOSED,
-        editor.auto_pairs),
+    switch!(
+        "editor.auto_pairs",
+        "Close brackets and quotes",
+        "Type an opening bracket or quote and get the closing one.",
+        Editor,
+        "Indentation",
+        CLOSED,
+        editor.auto_pairs
+    ),
     Def {
         key: "editor.new_file_line_ending",
         label: "Line ending of new files",
@@ -339,20 +401,60 @@ static DEFS: &[Def] = &[
             }
         },
     },
-    switch!("vim.enabled", "Vim mode", "Modal editing with Vim keys.", Editor, "Vim", CLOSED,
-        vim.enabled),
-    switch!("vim.system_clipboard", "Use system clipboard",
-        "Yank, delete and put without a register use the system clipboard.", Editor, "Vim", CLOSED,
-        vim.system_clipboard),
-    switch!("vim.ignore_case", "Ignore case in search", "Search ignores letter case.", Editor,
-        "Vim", CLOSED, vim.ignore_case),
-    switch!("vim.smart_case", "Smart case", "Ignore case unless the pattern has a capital letter.",
-        Editor, "Vim", CLOSED, vim.smart_case),
-    switch!("vim.hlsearch", "Highlight search matches",
-        "Keep the matches of the last search highlighted.", Editor, "Vim", CLOSED, vim.hlsearch),
-    switch!("language_features.completion.auto", "Open completions while typing",
-        "Off: the list opens only with Ctrl+Space.", CodeIntelligence, "Completion", CLOSED,
-        language_features.completion.auto),
+    switch!(
+        "vim.enabled",
+        "Vim mode",
+        "Modal editing with Vim keys.",
+        Editor,
+        "Vim",
+        CLOSED,
+        vim.enabled
+    ),
+    switch!(
+        "vim.system_clipboard",
+        "Use system clipboard",
+        "Yank, delete and put without a register use the system clipboard.",
+        Editor,
+        "Vim",
+        CLOSED,
+        vim.system_clipboard
+    ),
+    switch!(
+        "vim.ignore_case",
+        "Ignore case in search",
+        "Search ignores letter case.",
+        Editor,
+        "Vim",
+        CLOSED,
+        vim.ignore_case
+    ),
+    switch!(
+        "vim.smart_case",
+        "Smart case",
+        "Ignore case unless the pattern has a capital letter.",
+        Editor,
+        "Vim",
+        CLOSED,
+        vim.smart_case
+    ),
+    switch!(
+        "vim.hlsearch",
+        "Highlight search matches",
+        "Keep the matches of the last search highlighted.",
+        Editor,
+        "Vim",
+        CLOSED,
+        vim.hlsearch
+    ),
+    switch!(
+        "language_features.completion.auto",
+        "Open completions while typing",
+        "Off: the list opens only with Ctrl+Space.",
+        CodeIntelligence,
+        "Completion",
+        CLOSED,
+        language_features.completion.auto
+    ),
     Def {
         key: "language_features.completion.accept_on",
         label: "Accept a completion with",
@@ -368,15 +470,27 @@ static DEFS: &[Def] = &[
             }
         },
     },
-    switch!("language_features.completion.words_fallback", "Complete words of the file",
-        "Suggest words from the file when no server answers.", CodeIntelligence, "Completion",
-        CLOSED, language_features.completion.words_fallback),
+    switch!(
+        "language_features.completion.words_fallback",
+        "Complete words of the file",
+        "Suggest words from the file when no server answers.",
+        CodeIntelligence,
+        "Completion",
+        CLOSED,
+        language_features.completion.words_fallback
+    ),
     number!("language_features.hover_delay_ms", "Hover delay",
         "How long the pointer rests before hover opens.", CodeIntelligence, "Display", CLOSED,
         0, 10_000, 50, 1, "ms", false; language_features.hover_delay_ms),
-    switch!("language_features.inlay_hints", "Inlay hints",
-        "Show parameter names and inferred types inside the code.", CodeIntelligence, "Display",
-        CLOSED, language_features.inlay_hints),
+    switch!(
+        "language_features.inlay_hints",
+        "Inlay hints",
+        "Show parameter names and inferred types inside the code.",
+        CodeIntelligence,
+        "Display",
+        CLOSED,
+        language_features.inlay_hints
+    ),
     Def {
         key: "language_features.semantic_highlighting",
         label: "Semantic highlighting",
@@ -414,12 +528,24 @@ static DEFS: &[Def] = &[
             }
         },
     },
-    switch!("encoding.new_file.bom", "Byte order mark on new files",
-        "Write a BOM at the start of new files. Only the Unicode encodings have one.", Files,
-        "Encoding", MORE, encoding.new_file.bom),
-    switch!("encoding.auto_detect", "Detect encoding when opening",
-        "Guess the encoding of files that are not valid UTF-8.", Files, "Encoding", CLOSED,
-        encoding.auto_detect),
+    switch!(
+        "encoding.new_file.bom",
+        "Byte order mark on new files",
+        "Write a BOM at the start of new files. Only the Unicode encodings have one.",
+        Files,
+        "Encoding",
+        MORE,
+        encoding.new_file.bom
+    ),
+    switch!(
+        "encoding.auto_detect",
+        "Detect encoding when opening",
+        "Guess the encoding of files that are not valid UTF-8.",
+        Files,
+        "Encoding",
+        CLOSED,
+        encoding.auto_detect
+    ),
     number!("markdown.font_size", "Text size", "Size of body text in the preview, in pixels.",
         Markdown, "", CLOSED, 10, 32, 1, 1, "px", false; markdown.font_size),
     number!("markdown.line_height", "Line height",
@@ -458,23 +584,69 @@ static DEFS: &[Def] = &[
         get: |s| Value::Text(format!("{:?}", s.default_shell)),
         set: nothing,
     },
-    switch!("terminal_cursor_blink", "Cursor blinking", "Blink the terminal cursor while it has focus.",
-        Terminal, "Shell", CLOSED, terminal_cursor_blink),
-    switch!("explorer_auto_reveal", "Auto reveal active file",
-        "Expand the file tree to the active editor's file when you switch tabs.", Explorer, "",
-        CLOSED, explorer_auto_reveal),
-    switch!("git_inline_blame", "Inline blame", "Show who last changed the line at the caret.",
-        SourceControl, "", CLOSED, git_inline_blame),
-    switch!("git_split_diff", "Side-by-side diff", "Open diffs with the old and new versions in two columns.",
-        SourceControl, "", CLOSED, git_split_diff),
-    switch!("git_diff_change_highlight", "Highlight matching changes",
-        "Preview and focus the corresponding change in a split diff.", SourceControl, "", CLOSED,
-        git_diff_change_highlight),
-    switch!("git_tree_view", "Tree view", "Group changed files by folder in Source Control.",
-        SourceControl, "", CLOSED, git_tree_view),
-    switch!("check_for_updates", "Check for updates",
-        "Look for a new release at startup and daily, and offer it in the title bar.", Updates, "",
-        CLOSED, check_for_updates),
+    switch!(
+        "terminal_cursor_blink",
+        "Cursor blinking",
+        "Blink the terminal cursor while it has focus.",
+        Terminal,
+        "Shell",
+        CLOSED,
+        terminal_cursor_blink
+    ),
+    switch!(
+        "explorer_auto_reveal",
+        "Auto reveal active file",
+        "Expand the file tree to the active editor's file when you switch tabs.",
+        Explorer,
+        "",
+        CLOSED,
+        explorer_auto_reveal
+    ),
+    switch!(
+        "git_inline_blame",
+        "Inline blame",
+        "Show who last changed the line at the caret.",
+        SourceControl,
+        "",
+        CLOSED,
+        git_inline_blame
+    ),
+    switch!(
+        "git_split_diff",
+        "Side-by-side diff",
+        "Open diffs with the old and new versions in two columns.",
+        SourceControl,
+        "",
+        CLOSED,
+        git_split_diff
+    ),
+    switch!(
+        "git_diff_change_highlight",
+        "Highlight matching changes",
+        "Preview and focus the corresponding change in a split diff.",
+        SourceControl,
+        "",
+        CLOSED,
+        git_diff_change_highlight
+    ),
+    switch!(
+        "git_tree_view",
+        "Tree view",
+        "Group changed files by folder in Source Control.",
+        SourceControl,
+        "",
+        CLOSED,
+        git_tree_view
+    ),
+    switch!(
+        "check_for_updates",
+        "Check for updates",
+        "Look for a new release at startup and daily, and offer it in the title bar.",
+        Updates,
+        "",
+        CLOSED,
+        check_for_updates
+    ),
 ];
 
 pub fn defs() -> &'static [Def] {
@@ -499,7 +671,11 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for def in defs() {
             assert!(seen.insert(def.key), "{} is listed twice", def.key);
-            assert!(json_at(&document, def.key).is_some(), "{} is not in settings.json", def.key);
+            assert!(
+                json_at(&document, def.key).is_some(),
+                "{} is not in settings.json",
+                def.key
+            );
         }
     }
 
@@ -507,16 +683,29 @@ mod tests {
     fn every_setting_is_unchanged_by_default_and_reset_returns_there() {
         let mut settings = Settings::default();
         for def in defs() {
-            assert!(!def.is_changed(&settings), "{} differs from its default", def.key);
+            assert!(
+                !def.is_changed(&settings),
+                "{} differs from its default",
+                def.key
+            );
         }
         for def in defs() {
             let other = match (def.kind, def.default_value()) {
                 (Kind::Switch, Value::Bool(on)) => Value::Bool(!on),
                 (Kind::Number { min, max, step, .. }, Value::Int(n)) => {
-                    Value::Int(if n + step <= max { n + step } else { (n - step).max(min) })
+                    Value::Int(if n + step <= max {
+                        n + step
+                    } else {
+                        (n - step).max(min)
+                    })
                 }
                 (Kind::Choice(options), Value::Text(now)) => Value::Text(
-                    options.iter().find(|(id, _)| *id != now).unwrap().0.to_owned(),
+                    options
+                        .iter()
+                        .find(|(id, _)| *id != now)
+                        .unwrap()
+                        .0
+                        .to_owned(),
                 ),
                 _ => continue,
             };
@@ -540,7 +729,10 @@ mod tests {
         let limit = find("language_features.max_document_bytes").unwrap();
         assert_eq!(limit.default_value(), Value::Int(8));
         limit.set(&mut settings, Value::Int(2));
-        assert_eq!(settings.language_features.max_document_bytes, 2 * 1024 * 1024);
+        assert_eq!(
+            settings.language_features.max_document_bytes,
+            2 * 1024 * 1024
+        );
     }
 
     #[test]
@@ -559,8 +751,12 @@ mod tests {
     #[test]
     fn values_of_the_wrong_type_are_ignored() {
         let mut settings = Settings::default();
-        find("editor.soft_wrap").unwrap().set(&mut settings, Value::Int(1));
-        find("editor.indent_size").unwrap().set(&mut settings, Value::Bool(true));
+        find("editor.soft_wrap")
+            .unwrap()
+            .set(&mut settings, Value::Int(1));
+        find("editor.indent_size")
+            .unwrap()
+            .set(&mut settings, Value::Bool(true));
         assert_eq!(settings, Settings::default());
     }
 

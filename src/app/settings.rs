@@ -67,6 +67,10 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
         return;
     }
     state.update(|app| match command {
+        Command::Set(key, value) => {
+            edit_registered(app, key, |def, settings| def.set(settings, value))
+        }
+        Command::Reset(key) => edit_registered(app, key, |def, settings| def.reset(settings)),
         Command::Toggle(setting) => setting.toggle(app),
         Command::UiScaleStep(up) => {
             app.preferences.values_mut().ui_scale =
@@ -141,6 +145,24 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
         Command::OpenUserFile => {}
     });
 }
+/// Applies an edit of one registered setting through the same path a `settings.json` reload
+/// takes, so every side effect of a changed value happens once, in one place.
+fn edit_registered(
+    app: &mut AppState,
+    key: &str,
+    edit: impl FnOnce(
+        &crate::features::settings::registry::Def,
+        &mut crate::infrastructure::settings_filesystem::Settings,
+    ),
+) {
+    let Some(def) = crate::features::settings::registry::find(key) else {
+        return;
+    };
+    let mut settings = app.settings();
+    edit(def, &mut settings);
+    app.apply_settings(settings);
+}
+
 /// Moves the open "Add font" list to the row `target(current)`, kept within
 /// the list; a different filter than the one the scroll was set for starts
 /// from the top.
@@ -347,6 +369,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn registered_settings_are_set_and_reset_through_the_apply_path() {
+        use crate::features::settings::registry::Value;
+        let state = crate::app::test_support::live(AppState::new());
+        run(&state, Command::Set("editor.indent_size", Value::Int(8)));
+        run(&state, Command::Set("vim.enabled", Value::Bool(true)));
+        run(&state, Command::Set("editor_font.size", Value::Int(16)));
+        run(&state, Command::Set("git_inline_blame", Value::Bool(true)));
+        let app = state.get();
+        assert_eq!(app.settings().editor.indent_size, 8);
+        assert!(
+            app.editor.vim.options.enabled,
+            "enabling Vim reaches the editor"
+        );
+        assert_eq!(app.preferences.values().editor_font.size, 16);
+        assert!(app.git.ui.inline_blame);
+        drop(app);
+
+        run(&state, Command::Reset("vim.enabled"));
+        run(&state, Command::Reset("editor.indent_size"));
+        run(&state, Command::Set("no.such.setting", Value::Bool(true)));
+        let app = state.get();
+        assert!(!app.editor.vim.options.enabled);
+        assert_eq!(app.settings().editor.indent_size, 2);
+        assert_eq!(
+            app.preferences.values().editor_font.size,
+            16,
+            "other settings keep their value"
+        );
     }
 
     #[test]
