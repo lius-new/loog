@@ -2,14 +2,9 @@
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::domain::identity::PaneId;
-use crate::features::keys::actions::Action;
 use crate::ui::components::state_access::StateAccess;
-#[cfg(test)]
-use crate::ui::fonts;
 use crate::ui::fonts::{FontSettings, join_stack, parse_stack};
-#[cfg(test)]
-use crate::ui::settings::FontField;
-use crate::ui::settings::{self, FontTarget, Setting};
+use crate::ui::settings::{self, FontTarget};
 use crate::ui::settings_binding::{Binding, Command, FontView, Frame};
 use lgui::prelude::{Element, UiRect};
 pub fn frame(app: &AppState) -> Frame {
@@ -36,6 +31,10 @@ pub fn frame_in(app: &AppState, pane: PaneId) -> Frame {
         about: app
             .update
             .about(&crate::features::update::Version::current()),
+        query: app.settings_ui.query.text().to_owned(),
+        area: app.settings_ui.area,
+        more: app.settings_ui.more.clone(),
+        recent: app.settings_ui.recent.clone(),
     }
 }
 pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
@@ -62,16 +61,80 @@ pub fn run(state: &AppContext, command: Command) {
     run_in(state, pane, command);
 }
 fn run_in(state: &AppContext, pane: PaneId, command: Command) {
-    if matches!(command, Command::OpenUserFile) {
-        crate::app::key_actions::open_user_settings(state);
+    state.update(|app| {
+        // Only commands that can change a setting are worth comparing before and after.
+        let changes_settings = !matches!(
+            command,
+            Command::OpenArea(_)
+                | Command::ToggleMore(_)
+                | Command::SetQuery(_)
+                | Command::ClearQuery
+                | Command::FontPicker(_)
+                | Command::FontPickerScroll(_)
+                | Command::FontPickerScrollTo(_)
+                | Command::FontFocus
+                | Command::Scroll { .. }
+                | Command::ScrollTo { .. }
+        );
+        let before = changes_settings.then(|| app.settings());
+        apply(app, pane, command);
+        if let Some(before) = before {
+            record_recent(app, &before);
+        }
+    });
+}
+
+/// Puts every setting whose value differs from `before` at the front of the recent list.
+fn record_recent(
+    app: &mut AppState,
+    before: &crate::infrastructure::settings_filesystem::Settings,
+) {
+    let after = app.settings();
+    let mut changed: Vec<&'static str> = crate::features::settings::registry::defs()
+        .iter()
+        .filter(|def| def.get(before) != def.get(&after))
+        .map(|def| def.key)
+        .collect();
+    if changed.is_empty() {
         return;
     }
-    state.update(|app| match command {
+    let recent = &mut app.settings_ui.recent;
+    recent.retain(|key| !changed.contains(key));
+    changed.append(recent);
+    changed.truncate(RECENT_KEPT);
+    *recent = changed;
+}
+
+/// How many recently changed settings are remembered; the page shows a few of them.
+const RECENT_KEPT: usize = 20;
+
+fn apply(app: &mut AppState, pane: PaneId, command: Command) {
+    match command {
         Command::Set(key, value) => {
             edit_registered(app, key, |def, settings| def.set(settings, value))
         }
         Command::Reset(key) => edit_registered(app, key, |def, settings| def.reset(settings)),
-        Command::Toggle(setting) => setting.toggle(app),
+        Command::OpenArea(area) => {
+            app.settings_ui.area = area;
+            app.settings_ui.query.clear();
+            app.settings_ui.font_picker = None;
+            let (x, _) = app.workspace.scroll(pane);
+            app.workspace.set_scroll(pane, x, 0.0);
+        }
+        Command::ToggleMore(area) => {
+            let more = &mut app.settings_ui.more;
+            if let Some(at) = more.iter().position(|open| *open == area) {
+                more.remove(at);
+            } else {
+                more.push(area);
+            }
+        }
+        Command::SetQuery(text) => {
+            app.settings_ui.query.set_text(text);
+            let (x, _) = app.workspace.scroll(pane);
+            app.workspace.set_scroll(pane, x, 0.0);
+        }
+        Command::ClearQuery => app.settings_ui.query.clear(),
         Command::UiScaleStep(up) => {
             app.preferences.values_mut().ui_scale =
                 crate::features::settings::scale::step(app.preferences.values().ui_scale, up);
@@ -127,10 +190,6 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
             FontTarget::Terminal.set_stack(app, &stack);
             app.settings_ui.font_picker = None;
         }
-        Command::FontStep(target, field, up) => {
-            let font = field.step(target.get(app), up);
-            target.set(app, font);
-        }
         Command::FontFocus => app.terminal.ui.terminal_focused = false,
         Command::Scroll { delta, max } => {
             let (x, y) = app.workspace.scroll(pane);
@@ -141,9 +200,7 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
             let (x, _) = app.workspace.scroll(pane);
             app.workspace.set_scroll(pane, x, offset.max(0.0));
         }
-        Command::OpenKeymap => app.apply(Action::OpenKeymap),
-        Command::OpenUserFile => {}
-    });
+    }
 }
 /// Applies an edit of one registered setting through the same path a `settings.json` reload
 /// takes, so every side effect of a changed value happens once, in one place.
@@ -181,38 +238,6 @@ fn scroll_font_list(app: &mut AppState, target_row: impl FnOnce(usize) -> i64) {
     };
     let next = target_row(current).clamp(0, last as i64) as usize;
     app.settings_ui.font_scroll = (next, filter);
-}
-impl Setting {
-    pub(crate) fn toggle(self, app: &mut AppState) {
-        match self {
-            Self::UiScale | Self::DefaultShell => {}
-            Self::EditorFontFamily
-            | Self::EditorFontSize
-            | Self::EditorFontWeight
-            | Self::EditorLineHeight
-            | Self::TerminalFontFamily
-            | Self::TerminalFontSize
-            | Self::TerminalFontWeight
-            | Self::TerminalLineHeight => {}
-            Self::TerminalCursorBlink => app.preferences.values_mut().terminal_cursor_blink ^= true,
-            Self::MatchBrackets => app.preferences.values_mut().editor.match_brackets ^= true,
-            Self::IndentGuides => app.preferences.values_mut().editor.indent_guides ^= true,
-            Self::StickyScroll => app.preferences.values_mut().editor.sticky_scroll ^= true,
-            Self::ShowWhitespace => app.preferences.values_mut().editor.show_whitespace ^= true,
-            Self::SoftWrap => app.preferences.values_mut().editor.soft_wrap ^= true,
-            Self::SmoothCaret => app.preferences.values_mut().smooth_caret ^= true,
-            Self::ExplorerAutoReveal => app.preferences.values_mut().explorer_auto_reveal ^= true,
-            Self::InlineBlame => app.git.ui.inline_blame ^= true,
-            Self::SplitDiff => app.git.ui.split_diff ^= true,
-            Self::TreeView => app.git.ui.tree_view ^= true,
-            Self::VimMode => {
-                let enabled = !app.editor.vim.options.enabled;
-                crate::app::editor_vim::set_enabled(app, enabled);
-            }
-            Self::VimSystemClipboard => app.editor.vim.options.system_clipboard ^= true,
-            Self::CheckForUpdates => app.preferences.values_mut().check_for_updates ^= true,
-        }
-    }
 }
 impl FontTarget {
     pub(crate) fn get(self, app: &AppState) -> &FontSettings {
@@ -257,6 +282,8 @@ impl FontTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::keys::actions::Action;
+    use crate::ui::fonts;
 
     #[test]
     fn interface_scale_commands_clamp_and_reset_without_changing_fonts() {
@@ -297,6 +324,81 @@ mod tests {
     }
 
     #[test]
+    fn the_front_page_an_area_and_search_results_show_what_they_promise() {
+        use crate::features::settings::registry::{Area, Value};
+        use lgui::application::AppView;
+        use lgui::core::UiScale;
+        use lgui::session::UiSession;
+        use std::sync::{Arc, Mutex};
+        let exposed = Arc::new(Mutex::new(None::<AppContext>));
+        let output = exposed.clone();
+        let view: AppView = Arc::new(move |cx| {
+            let state = AppContext::detached(cx.state_with(AppState::new));
+            *output.lock().unwrap() = Some(state.clone());
+            let pane = state.get().workspace.active_pane();
+            render(
+                pane,
+                cx.viewport(),
+                state,
+                lgui::core::UiId::new("settings-test"),
+            )
+        });
+        let mut session = UiSession::new();
+        let viewport = UiRect::new(0.0, 0.0, 1000.0, 3000.0);
+        session.render_view(&view, viewport, UiScale::ONE);
+        let state = exposed.lock().unwrap().clone().unwrap();
+        let texts = |session: &mut UiSession| {
+            session.render_view(&view, viewport, UiScale::ONE);
+            session
+                .tree()
+                .nodes()
+                .iter()
+                .filter_map(|node| node.text.as_deref().map(str::to_owned))
+                .collect::<Vec<_>>()
+        };
+        let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+
+        let front = texts(&mut session);
+        assert!(
+            has(&front, "RECENT") && has(&front, "ALL SETTINGS"),
+            "{front:?}"
+        );
+        assert!(has(&front, "Settings you change show up here."));
+        for area in Area::ALL {
+            assert!(has(&front, area.name()), "{} is listed", area.name());
+        }
+        assert!(!has(&front, "Soft wrap"));
+
+        run(&state, Command::Set("editor.soft_wrap", Value::Bool(true)));
+        let front = texts(&mut session);
+        assert!(has(&front, "Soft wrap"), "a changed setting is recent");
+        assert!(has(&front, "Reset"));
+
+        run(&state, Command::OpenArea(Some(Area::Editor)));
+        let editor = texts(&mut session);
+        assert!(
+            has(&editor, "Editor") && has(&editor, "Settings"),
+            "title and back button"
+        );
+        assert!(has(&editor, "Indent size") && has(&editor, "Vim mode"));
+        assert!(
+            !has(&editor, "Sticky scroll lines"),
+            "advanced settings start folded"
+        );
+        assert!(has(&editor, "Show more settings"));
+        assert!(has(&editor, "OTHER SETTINGS") && has(&editor, "Terminal"));
+        run(&state, Command::ToggleMore(Area::Editor));
+        assert!(has(&texts(&mut session), "Sticky scroll lines"));
+
+        run(&state, Command::SetQuery("zzzz".into()));
+        assert!(has(&texts(&mut session), "No settings match."));
+        run(&state, Command::SetQuery("hover".into()));
+        let found = texts(&mut session);
+        assert!(has(&found, "Hover delay"), "{found:?}");
+        assert!(!has(&found, "Indent size"));
+    }
+
+    #[test]
     fn interface_scale_controls_render_and_receive_clicks_at_different_scales() {
         use lgui::application::{AppView, ApplicationContext};
         use lgui::core::{InputEvent, Point, PointerButton, PointerData, UiScale};
@@ -322,6 +424,11 @@ mod tests {
             let viewport = UiRect::new(0.0, 0.0, 1000.0 / factor, 900.0 / factor);
             session.render_view(&view, viewport, scale);
             let state = exposed.lock().unwrap().clone().unwrap();
+            run(
+                &state,
+                Command::OpenArea(Some(crate::features::settings::registry::Area::Appearance)),
+            );
+            session.render_view(&view, viewport, scale);
             for (label, expected) in [("+", Some(110)), ("\u{2212}", Some(100)), ("Reset", None)] {
                 let button = session
                     .tree()
@@ -403,105 +510,103 @@ mod tests {
     }
 
     #[test]
-    fn toggles_flip_their_backing_preference() {
-        let mut app = AppState::new();
-        for setting in [
-            Setting::TerminalCursorBlink,
-            Setting::SmoothCaret,
-            Setting::ExplorerAutoReveal,
-            Setting::InlineBlame,
-            Setting::SplitDiff,
-            Setting::TreeView,
-            Setting::VimMode,
-            Setting::VimSystemClipboard,
-        ] {
-            let before = setting.enabled(&frame(&app)).expect("on/off setting");
-            setting.toggle(&mut app);
-            assert_eq!(setting.enabled(&frame(&app)), Some(!before), "{setting:?}");
-        }
-    }
-
-    #[test]
-    fn default_shell_is_a_choice_not_a_toggle() {
-        let mut app = AppState::new();
-        let before = app.preferences.values().default_shell;
-        assert_eq!(Setting::DefaultShell.enabled(&frame(&app)), None);
-        Setting::DefaultShell.toggle(&mut app);
-        assert_eq!(app.preferences.values().default_shell, before);
-    }
-
-    #[test]
-    fn font_steppers_move_within_their_range() {
-        let font = FontSettings::EDITOR;
-        assert_eq!(FontField::Size.step(&font, true).size, 13);
-        assert_eq!(FontField::Size.step(&font, false).size, 11);
-        assert_eq!(FontField::LineHeight.step(&font, true).line_height, 170);
-
-        let smallest = FontSettings {
-            size: fonts::MIN_SIZE,
-            line_height: fonts::MIN_LINE_HEIGHT,
-            ..font.clone()
-        };
-        assert_eq!(FontField::Size.step(&smallest, false).size, fonts::MIN_SIZE);
-        let (_, can_down, can_up) = FontField::Size.value(&smallest);
-        assert!(!can_down && can_up);
-        assert_eq!(
-            FontField::LineHeight.step(&smallest, false).line_height,
-            fonts::MIN_LINE_HEIGHT
-        );
-
-        let off_grid = FontSettings {
-            line_height: 155,
-            ..font.clone()
-        };
-        assert_eq!(
-            FontField::LineHeight.step(&off_grid, false).line_height,
-            150
-        );
-        assert_eq!(FontField::LineHeight.step(&off_grid, true).line_height, 160);
-        assert_eq!(FontField::LineHeight.value(&off_grid).0, "1.55");
-        assert_eq!(FontField::LineHeight.value(&font).0, "1.6");
-    }
-
-    #[test]
-    fn font_weight_commands_clamp_snap_and_keep_editor_and_terminal_independent() {
+    fn number_settings_step_within_their_range_and_keep_the_editor_scroll() {
+        use crate::features::settings::registry::{self, Kind, Value};
         let mut app = AppState::new();
         app.workspace
             .open_path("weight.rs".into(), "fn main() {}\n".repeat(100));
         app.workspace.set_active_scroll(17.0, 240.0);
         let state = crate::app::test_support::live(app);
-        for _ in 0..3 {
+        let step = |key: &'static str, up: bool| {
+            let def = registry::find(key).unwrap();
+            let Kind::Number { min, step, .. } = def.kind else {
+                panic!("{key} is not a number");
+            };
+            let Value::Int(now) = def.get(&state.get().settings()) else {
+                panic!("{key} has no number");
+            };
             run(
                 &state,
-                Command::FontStep(FontTarget::Editor, FontField::Weight, true),
+                Command::Set(key, Value::Int(registry::stepped(now, min, step, up))),
             );
+        };
+        for _ in 0..3 {
+            step("editor_font.weight", true);
         }
         assert_eq!(state.get().settings().editor_font.weight, 700);
         assert_eq!(state.get().settings().terminal_font.weight, 400);
         assert_eq!(state.get().workspace.active_scroll(), (17.0, 240.0));
-        run(
-            &state,
-            Command::FontStep(FontTarget::Terminal, FontField::Weight, false),
-        );
+        step("terminal_font.weight", false);
         assert_eq!(state.get().settings().terminal_font.weight, 300);
         assert_eq!(state.get().settings().editor_font.weight, 700);
         for (up, limit) in [(true, fonts::MAX_WEIGHT), (false, fonts::MIN_WEIGHT)] {
             for _ in 0..12 {
-                run(
-                    &state,
-                    Command::FontStep(FontTarget::Editor, FontField::Weight, up),
-                );
+                step("editor_font.weight", up);
             }
-            let font = state.get().settings().editor_font;
-            assert_eq!(font.weight, limit);
-            assert_eq!(FontField::Weight.value(&font), (limit.to_string(), up, !up));
+            assert_eq!(state.get().settings().editor_font.weight, limit);
         }
-        let font = FontSettings {
-            weight: 450,
-            ..FontSettings::EDITOR
-        };
-        assert_eq!(FontField::Weight.step(&font, false).weight, 400);
-        assert_eq!(FontField::Weight.step(&font, true).weight, 500);
+        step("editor_font.line_height", true);
+        assert_eq!(state.get().settings().editor_font.line_height, 170);
+    }
+
+    #[test]
+    fn the_page_remembers_what_changed_newest_first_and_each_setting_once() {
+        use crate::features::settings::registry::Value;
+        let state = crate::app::test_support::live(AppState::new());
+        run(&state, Command::Set("editor.soft_wrap", Value::Bool(true)));
+        run(&state, Command::Set("vim.enabled", Value::Bool(true)));
+        run(&state, Command::Set("editor.indent_size", Value::Int(4)));
+        run(&state, Command::Set("editor.soft_wrap", Value::Bool(false)));
+        assert_eq!(
+            state.get().settings_ui.recent,
+            ["editor.soft_wrap", "editor.indent_size", "vim.enabled"]
+        );
+        // Writing the value a setting already has is not a change.
+        run(&state, Command::Set("vim.enabled", Value::Bool(true)));
+        // Neither is looking around.
+        run(&state, Command::OpenArea(None));
+        assert_eq!(state.get().settings_ui.recent[0], "editor.soft_wrap");
+        // The interface scale and the font stack are settings too.
+        run(&state, Command::UiScaleStep(true));
+        run(
+            &state,
+            Command::FontAdd(FontTarget::Terminal, "Consolas".into()),
+        );
+        assert_eq!(
+            state.get().settings_ui.recent[..2],
+            ["terminal_font.family", "ui_scale"]
+        );
+    }
+
+    #[test]
+    fn page_navigation_resets_the_scroll_and_clears_the_search() {
+        let state = crate::app::test_support::live(AppState::new());
+        run(&state, Command::SetQuery("@changed ".into()));
+        assert_eq!(state.get().settings_ui.query.text(), "@changed ");
+        let pane = state.get().workspace.active_pane();
+        state.update(|app| app.workspace.set_scroll(pane, 0.0, 300.0));
+        run(
+            &state,
+            Command::OpenArea(Some(crate::features::settings::registry::Area::Terminal)),
+        );
+        let app = state.get();
+        assert_eq!(app.settings_ui.query.text(), "");
+        assert_eq!(app.workspace.scroll(pane).1, 0.0);
+        assert_eq!(
+            frame(&app).area,
+            Some(crate::features::settings::registry::Area::Terminal)
+        );
+        drop(app);
+        run(
+            &state,
+            Command::ToggleMore(crate::features::settings::registry::Area::Editor),
+        );
+        assert_eq!(state.get().settings_ui.more.len(), 1);
+        run(
+            &state,
+            Command::ToggleMore(crate::features::settings::registry::Area::Editor),
+        );
+        assert!(state.get().settings_ui.more.is_empty());
     }
 
     #[test]
@@ -634,30 +739,6 @@ mod tests {
         let app = state.get();
         assert_eq!(app.settings_ui.font_picker, None);
         assert_eq!(app.settings_ui.font_filter.text(), "");
-    }
-
-    #[test]
-    fn font_settings_are_choices_not_toggles() {
-        let mut app = AppState::new();
-        for setting in [
-            Setting::EditorFontFamily,
-            Setting::EditorFontSize,
-            Setting::EditorFontWeight,
-            Setting::EditorLineHeight,
-            Setting::TerminalFontFamily,
-            Setting::TerminalFontSize,
-            Setting::TerminalFontWeight,
-            Setting::TerminalLineHeight,
-        ] {
-            assert_eq!(setting.enabled(&frame(&app)), None, "{setting:?}");
-            assert!(setting.font().is_some(), "{setting:?}");
-            setting.toggle(&mut app);
-        }
-        assert_eq!(app.preferences.values().editor_font, FontSettings::EDITOR);
-        assert_eq!(
-            app.preferences.values().terminal_font,
-            FontSettings::TERMINAL
-        );
     }
 
     #[test]
@@ -852,6 +933,7 @@ mod snapshot_tests {
 #[cfg(test)]
 mod keyboard_tests {
     use super::*;
+    use crate::features::keys::actions::Action;
     use lgui::{
         application::{AppView, ApplicationContext},
         core::{

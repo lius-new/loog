@@ -1,5 +1,6 @@
 //! Settings value frame, projected drafts and semantic command port.
-use super::settings::{FontField, FontTarget, Setting};
+use super::settings::FontTarget;
+use crate::features::settings::registry::Area;
 use crate::features::settings::rules::Settings;
 use crate::ui::components::{input::InputState, state_access::StateAccess};
 use std::sync::Arc;
@@ -17,6 +18,14 @@ pub struct SettingsUiState {
     pub terminal_custom: bool,
     /// Where the page's scrollbar thumb was grabbed while it is dragged.
     pub scrollbar_grab: Option<f32>,
+    /// The text of the search box.
+    pub query: InputState,
+    /// The area shown, or the front page.
+    pub area: Option<Area>,
+    /// Areas whose rarely changed settings are listed.
+    pub more: Vec<Area>,
+    /// Keys of the settings changed here, newest first.
+    pub recent: Vec<&'static str>,
 }
 /// The parts of `SettingsUiState` the font stacks are drawn from.
 #[derive(Clone, Default)]
@@ -34,13 +43,23 @@ pub struct Frame {
     pub profile: crate::ui::terminal::settings_binding::Frame,
     pub terminal_ui: crate::ui::terminal::state::TerminalUiState,
     pub about: crate::features::update::About,
+    pub query: String,
+    pub area: Option<Area>,
+    pub more: Vec<Area>,
+    pub recent: Vec<&'static str>,
 }
 pub enum Command {
     /// Writes one registered setting, by its `settings.json` path.
     Set(&'static str, crate::features::settings::registry::Value),
     /// Returns one registered setting to its default.
     Reset(&'static str),
-    Toggle(Setting),
+    /// Shows one area of the page, or its front page for `None`.
+    OpenArea(Option<Area>),
+    /// Shows or hides an area's rarely changed settings.
+    ToggleMore(Area),
+    /// Replaces the search text, as the filter hints do.
+    SetQuery(String),
+    ClearQuery,
     UiScaleStep(bool),
     UiScaleReset,
     /// Appends a family to a font stack.
@@ -60,7 +79,7 @@ pub enum Command {
     FontPickerScroll(i32),
     /// Makes the terminal follow the editor's stack, or edit its own.
     FontFollow(bool),
-    FontStep(FontTarget, FontField, bool),
+    /// A text field of the page took the keyboard away from the terminal.
     FontFocus,
     Scroll {
         delta: f32,
@@ -70,8 +89,6 @@ pub enum Command {
     ScrollTo {
         offset: f32,
     },
-    OpenUserFile,
-    OpenKeymap,
 }
 #[derive(Clone)]
 pub struct Binding {

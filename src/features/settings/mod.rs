@@ -5,6 +5,7 @@ pub mod language;
 pub mod project;
 pub mod registry;
 pub mod rules;
+pub mod search;
 pub mod scale;
 pub mod theme_id;
 

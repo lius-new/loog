@@ -177,6 +177,21 @@ impl Custom {
     }
 }
 
+/// The value one step up or down from `value`, on the grid that starts at `min`, so a value
+/// written by hand lines up again with the first step.
+pub fn stepped(value: i64, min: i64, step: i64, up: bool) -> i64 {
+    let step = step.max(1);
+    let offset = value - min;
+    let next = if up {
+        (offset.div_euclid(step) + 1) * step
+    } else if offset.rem_euclid(step) == 0 {
+        offset - step
+    } else {
+        offset.div_euclid(step) * step
+    };
+    min + next
+}
+
 fn nothing(_: &mut Settings, _: Value) {}
 
 macro_rules! switch {
@@ -746,6 +761,20 @@ mod tests {
         charset.set(&mut settings, Value::Text("gbk".into()));
         assert!(!settings.encoding.new_file.bom);
         assert_eq!(charset.get(&settings), Value::Text("gbk".into()));
+    }
+
+    #[test]
+    fn steps_snap_to_the_grid_from_the_minimum() {
+        assert_eq!(stepped(400, 100, 100, true), 500);
+        assert_eq!(stepped(400, 100, 100, false), 300);
+        assert_eq!(
+            stepped(450, 100, 100, true),
+            500,
+            "a hand-written value snaps up"
+        );
+        assert_eq!(stepped(450, 100, 100, false), 400, "and down");
+        assert_eq!(stepped(8, 1, 1, true), 9);
+        assert_eq!(stepped(0, 0, 50, false), -50, "callers clamp afterwards");
     }
 
     #[test]
