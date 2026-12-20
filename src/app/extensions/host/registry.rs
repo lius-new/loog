@@ -997,14 +997,11 @@ mod tests {
             .iter()
             .map(|table| match table {
                 Contribution::Table(table) => (table.title, table.total),
-                _ => unreachable!("only tables are made here"),
             })
             .collect();
         // The installed page's order, with kinds this Loog does not know last.
         assert_eq!(titles, [("Themes", 2), ("Settings", 1), ("Other", 1)]);
-        let Contribution::Table(themes) = &tables[0] else {
-            unreachable!()
-        };
+        let Contribution::Table(themes) = &tables[0];
         assert_eq!(themes.rows[0], ["a.dark", "themes/dark.json", ""]);
 
         assert_eq!(date_of("2026-11-01T00:00:00.000Z"), "2026-11-01");

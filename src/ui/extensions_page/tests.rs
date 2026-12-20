@@ -1,5 +1,6 @@
 use super::*;
-use crate::ui::extensions_binding::ExtensionsUiState;
+use crate::ui::extensions_binding::{ExtensionsUiState, Frame};
+use std::sync::Arc;
 
 fn entry(id: &str, enabled: bool, update: bool) -> Entry {
     use crate::ui::extensions_binding::{Installed, Update};
@@ -55,10 +56,48 @@ fn ids<'a>(entries: &[&'a Entry]) -> Vec<&'a str> {
     entries.iter().map(|entry| entry.id.as_str()).collect()
 }
 
+fn visible<'a>(frame: &'a Frame, query: &str) -> Vec<&'a Entry> {
+    list::entries(&list::listing(frame, query))
+}
+
+#[test]
+fn the_registry_is_never_listed_in_full_only_its_best_matches() {
+    let mut frame = frame();
+    frame.available = (0..100)
+        .map(|i| {
+            let mut found = entry(&format!("x.found{i:03}"), true, false);
+            found.installed = None;
+            found
+        })
+        .collect();
+    assert_eq!(visible(&frame, "").len(), 3);
+    let found = visible(&frame, "found");
+    assert_eq!(found.len(), list::CATALOG_LIMIT);
+    assert!(found.iter().all(|entry| entry.installed.is_none()));
+    // The best matches lead: a name that starts with the query beats one that contains it.
+    frame.available[50].name = "found first".to_owned();
+    assert_eq!(visible(&frame, "found")[0].id, "x.found050");
+}
+
+#[test]
+fn what_needs_attention_leads_the_list_only_when_something_does() {
+    let frame = frame();
+    let items = list::listing(&frame, "");
+    assert!(matches!(items[0], list::Item::Heading(_)));
+    assert_eq!(ids(&list::entries(&items)), ["c.update", "a.on", "b.off"]);
+    let quiet = Frame {
+        installed: vec![entry("b.off", false, false), entry("a.on", true, false)],
+        ..Default::default()
+    };
+    let items = list::listing(&quiet, "");
+    assert!(matches!(items[0], list::Item::Row { .. }));
+    assert_eq!(ids(&list::entries(&items)), ["a.on", "b.off"]);
+}
+
 #[test]
 fn the_list_shows_what_is_installed_and_a_search_adds_what_the_registry_offers() {
     let frame = frame();
-    assert_eq!(ids(&visible(&frame, "")), ["a.on", "b.off", "c.update"]);
+    assert_eq!(ids(&visible(&frame, "")), ["c.update", "a.on", "b.off"]);
     assert_eq!(ids(&visible(&frame, "UPDATE")), ["c.update"]);
     // Installed matches come first, then the registry's extensions.
     assert_eq!(
@@ -74,8 +113,8 @@ fn the_detail_falls_back_to_the_first_result() {
     let frame = frame();
     let entries = visible(&frame, "");
     assert_eq!(current(&entries, Some("b.off")).unwrap().id, "b.off");
-    assert_eq!(current(&entries, Some("gone")).unwrap().id, "a.on");
-    assert_eq!(current(&entries, None).unwrap().id, "a.on");
+    assert_eq!(current(&entries, Some("gone")).unwrap().id, "c.update");
+    assert_eq!(current(&entries, None).unwrap().id, "c.update");
     assert!(current(&[], Some("a.on")).is_none());
 }
 
@@ -115,12 +154,13 @@ fn installed_extension_list_materializes_only_the_visible_rows() {
     let mut session = UiSession::new();
     session.render_view(&view, viewport, UiScale::ONE);
     assert!(session.tree().nodes().len() < 600);
+    // The list is alphabetical, so "entry.999" is the last row.
     assert!(
         !session
             .tree()
             .nodes()
             .iter()
-            .any(|n| n.text.as_deref() == Some("entry.4999"))
+            .any(|n| n.text.as_deref() == Some("entry.999"))
     );
     let application = ApplicationContext::empty(Default::default());
     let output = session.handle_input(InputEvent::Wheel {
@@ -139,7 +179,7 @@ fn installed_extension_list_materializes_only_the_visible_rows() {
             .tree()
             .nodes()
             .iter()
-            .any(|n| n.text.as_deref() == Some("entry.4999"))
+            .any(|n| n.text.as_deref() == Some("entry.999"))
     );
 }
 
@@ -517,7 +557,7 @@ fn a_pad_follows_the_pointer_through_one_hover_key_and_the_page_clears_it_betwee
     };
     assert_eq!(hover(), None);
     // The second row of the list.
-    move_to(&mut session, Point::new(100.0, 140.0));
+    move_to(&mut session, Point::new(100.0, 94.0));
     assert!(
         hover().is_some_and(|key| key.starts_with("ext.row.")),
         "{:?}",

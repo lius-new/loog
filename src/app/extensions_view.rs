@@ -605,7 +605,7 @@ mod tests {
             )
         });
         let mut session = UiSession::new();
-        for (scale, expected) in [(0.8, [29, 58]), (1.25, [45, 90])] {
+        for (scale, expected) in [(0.8, [14, 51]), (1.25, [23, 80])] {
             session.render_view(&view, rect, UiScale::new(scale));
             let requests = session.tree().scene().image_requests();
             assert_eq!(requests.len(), 3, "two list icons and one detail icon");
@@ -634,12 +634,15 @@ mod tests {
     }
 
     #[test]
-    fn an_extension_with_an_update_says_so_on_its_row() {
+    fn an_extension_with_an_update_offers_it_in_its_detail() {
         let context = ApplicationContext::empty(Default::default());
         let _fonts = crate::ui::test_support::install_text_environment(&context);
         let rect = UiRect::new(0.0, 0.0, 1280.0, 800.0);
         let view: AppView = Arc::new(move |cx| {
-            let ui = cx.state_with(ExtensionsUiState::default);
+            let ui = cx.state_with(|| ExtensionsUiState {
+                selected: Some("acme.weave".to_owned()),
+                ..Default::default()
+            });
             let search = cx.use_stable_id();
             let focus = cx.focus_handle(search.clone());
             let binding = Binding::new(StateAccess::from(ui), || FRAME.clone(), |_| {});
@@ -707,7 +710,7 @@ mod tests {
             assert!(
                 !texts(&session)
                     .iter()
-                    .any(|text| text == "Open extensions folder" || text == "Reload")
+                    .any(|text| text == "Open extensions folder")
             );
             let node = session.tree().nodes().iter().find(|node| {
                 node.semantics.as_ref().and_then(|s| s.name.as_deref()) == Some("Import Extension")

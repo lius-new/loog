@@ -66,7 +66,7 @@ pub(super) fn view(
     area.key(key)
 }
 
-fn thumb(
+pub(super) fn thumb(
     rect: UiRect,
     content_bottom: f32,
     scroll: f32,

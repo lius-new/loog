@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Extensions page: round 4</title>
+<style>
+  /* Round 4. What round 3 got wrong: counts and an Installed/Available switch (noise), a grid and an icon rail that do not scale
+     and do not identify anything. Rules used here: the person's own extensions are a bounded list shown in full; the catalog is
+     never listed, only searched, and only the best few matches are ever rendered (so 100,000 entries cost the same as 50);
+     the name is the only identifier in a row; a number appears only when it asks for action. Generic data only.
+     Hash routes: #unified #split #grouped, add -dark. */
+  body { --page:#e8e8ee; --bg:#fafafa; --side:#f2f2f5; --line:#e2e2e8; --hover:#ebebf0; --sel:#e7e7f7;
+    --accent:#5b4fe0; --accent-soft:#4a3fc9; --on-accent:#fff; --hd:#111114;
+    --t1:#1c1c21; --t2:#52525b; --t3:#71717a; --t4:#a1a1aa; --ok:#059669; --warn:#b45309; --err:#dc2626; color-scheme: light; }
+  body[data-th=dark] { --page:#0b0c0f; --bg:#14161b; --side:#111216; --line:#262a35; --hover:#1a1d24; --sel:#1f232d;
+    --accent:#818cf8; --accent-soft:#c7ccff; --on-accent:#101223; --hd:#f4f4f5;
+    --t1:#d4d4d8; --t2:#a1a1aa; --t3:#71717a; --t4:#52525b; --ok:#34d399; --warn:#eab308; --err:#f43f5e; color-scheme: dark; }
+  :root { --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace; --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--t1); font: 14px/1.55 var(--sans); padding: 28px 16px 64px; }
+  main { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+  h1.pt { font: 600 22px/1.3 var(--sans); margin: 0 0 4px; }
+  p.lead { margin: 0; color: var(--t2); max-width: 92ch; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+  .tabs button { font: inherit; cursor: pointer; text-align: left; border: 1px solid var(--line); background: var(--side); color: var(--t2); border-radius: 8px; padding: 8px 14px; display: grid; gap: 1px; min-width: 230px; flex: 1; }
+  .tabs button b { color: var(--t1); font-weight: 600; }
+  .tabs button span { font-size: 12px; color: var(--t3); }
+  .tabs button.on { border-color: var(--accent); background: var(--sel); }
+  .frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; background: var(--side); }
+  .cols h4 { margin: 0 0 4px; font: 600 13px var(--sans); }
+  .cols ul { margin: 0; padding-left: 18px; color: var(--t2); display: grid; gap: 3px; font-size: 13px; }
+
+  /* ---------- window ---------- */
+  .win { width: 100%; min-width: 1000px; height: 640px; position: relative; display: flex; flex-direction: column; font: 12px/1.3 var(--mono); color: var(--t2); user-select: none; overflow: hidden; background: var(--bg); }
+  .win button { font: inherit; color: inherit; cursor: pointer; border: 0; background: transparent; padding: 0; text-align: left; }
+  .win input { font: inherit; }
+  .win :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+  .tb { flex: none; height: 32px; background: var(--side); display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); padding-left: 6px; }
+  .tab { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); color: var(--t1); border-top: 1.5px solid var(--accent); white-space: nowrap; }
+  .tab .x { color: var(--t4); }
+  .view { flex: 1; min-height: 0; display: flex; position: relative; }
+  .st { flex: none; height: 24px; background: var(--side); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--t3); }
+  .st span + span { margin-left: 14px; }
+  .sc { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .toast { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); background: var(--hd); color: var(--bg); padding: 5px 12px; border-radius: 6px; z-index: 40; opacity: 0; transition: opacity .15s; pointer-events: none; white-space: nowrap; }
+  .toast.on { opacity: 1; }
+  .dim { color: var(--t4); } .mut { color: var(--t3); } .hi { color: var(--t1); } .ac { color: var(--accent-soft); } .okc { color: var(--ok); } .wn { color: var(--warn); } .er { color: var(--err); }
+  .ico { flex: none; display: inline-grid; place-items: center; background: #16181e; border-radius: 4px; font-weight: 700; font-family: var(--mono); line-height: 1; vertical-align: middle; }
+  .win .btn { height: 26px; padding: 0 12px; border-radius: 5px; border: 1px solid var(--line); color: var(--t1); background: var(--side); white-space: nowrap; }
+  .win .btn:hover { background: var(--hover); }
+  .win .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .win .btn.pri:hover { filter: brightness(1.08); }
+  .win .btn[disabled] { color: var(--t4); cursor: default; background: transparent; filter: none; }
+  .lnk { color: var(--accent-soft); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-soft) 35%, transparent); text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
+  .lnk:hover { text-decoration-color: currentColor; }
+  .fld { height: 26px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; color: var(--t1); outline: 0; user-select: text; min-width: 0; font: inherit; width: 100%; }
+  .fld:focus { border-color: var(--accent); }
+  .fld::placeholder { color: var(--t4); }
+  .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .hl { color: var(--accent-soft); font-weight: 700; }
+
+  /* list */
+  .ls { flex: none; width: 300px; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; min-height: 0; }
+  .ls-h { padding: 10px; display: grid; gap: 6px; flex: none; }
+  .ls-h .back { height: 20px; color: var(--accent-soft); }
+  .sc2 { padding: 12px 12px 4px; font: 10.5px var(--mono); letter-spacing: .06em; color: var(--t3); text-transform: uppercase; display: flex; justify-content: space-between; }
+  .sc2.c { cursor: pointer; padding-top: 8px; padding-bottom: 6px; position: sticky; top: 0; background: var(--side); z-index: 2; }
+  .sc2.c:hover { color: var(--t1); }
+  .li { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; cursor: pointer; min-width: 0; color: var(--t1); }
+  .li.two { height: 42px; }
+  .li:hover { background: var(--hover); }
+  .li.sel { background: var(--sel); }
+  .li.off .nx { color: var(--t4); }
+  .li .tx { min-width: 0; display: grid; gap: 2px; flex: 1; }
+  .li .tx .ds { color: var(--t3); font-size: 11px; }
+  .li .mk { flex: none; font-size: 11px; margin-left: auto; }
+  .hint { padding: 8px 12px; color: var(--t4); font-size: 11px; line-height: 1.5; }
+  .empty { padding: 16px 12px; color: var(--t3); }
+  .lf { flex: none; border-top: 1px solid var(--line); padding: 9px 12px; }
+
+  /* detail: README is the main content; identity is demoted to one muted block */
+  .dt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .dt-sc { flex: 1; min-height: 0; }
+  .dt-in { padding: 24px 32px 28px; }
+  .dt-h { display: flex; gap: 18px; align-items: flex-start; }
+  .dt-h > div { min-width: 0; display: grid; gap: 4px; flex: 1; }
+  .dt-h > .dt-a { flex: none; display: flex; margin: 0; }
+  .dt-h h3 { margin: 0; font: 700 20px var(--mono); color: var(--hd); }
+  .dt-h p { margin: 2px 0 0; font: 13.5px/1.5 var(--sans); color: var(--t2); }
+  .dt-a { display: flex; gap: 6px; align-items: center; margin: 14px 0 0; flex-wrap: wrap; }
+  .dt-n { margin: 14px 0 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 12.5px var(--sans); display: flex; gap: 12px; align-items: baseline; }
+  .dt-tabs { display: flex; gap: 18px; align-items: flex-end; height: 30px; margin-top: 18px; border-bottom: 1px solid var(--line); }
+  .win .dt-tabs button { height: 29px; color: var(--t3); font-size: 11.5px; }
+  .win .dt-tabs button:hover { color: var(--t1); }
+  .win .dt-tabs button:not(.sub) { font-size: 12.5px; }
+  .win .dt-tabs button.on { color: var(--t1); box-shadow: inset 0 -1.5px 0 var(--accent); }
+  .dt-body { padding-top: 14px; }
+  .dt-body .doc { max-width: 100ch; }
+  .dt h5 { margin: 0 0 6px; font: 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--t3); font-weight: 400; padding-bottom: 4px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  .doc { font: 13.5px/1.65 var(--sans); color: var(--t2); }
+  .doc p { margin: 0 0 9px; } .doc b { color: var(--t1); }
+  .doc code { background: var(--side); padding: 1px 4px; border-radius: 3px; color: var(--t1); font: 12px var(--mono); }
+  .ad { margin-bottom: 16px; }
+  .ar { display: grid; grid-template-columns: minmax(140px, 240px) minmax(0, 1fr); gap: 16px; padding: 5px 0; font-size: 12.5px; }
+  .ar span:first-child { color: var(--t1); }
+  .ar span:last-child { color: var(--t3); font-size: 11.5px; }
+  .lg p { margin: 0 0 5px; font: 12.5px/1.5 var(--sans); color: var(--t2); } .lg b { color: var(--t1); font-family: var(--mono); font-weight: 500; font-size: 12px; }
+  .mt { flex: none; padding: 8px 32px; background: var(--side); border-top: 1px solid var(--line); color: var(--t4); font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .mt b { color: var(--t3); font-weight: 400; }
+</style>
+</head>
+<body data-th="light">
+<main>
+  <div>
+    <h1 class="pt">Extensions 页面：第四轮</h1>
+    <p class="lead">第三轮的错误：到处放 “Installed 8 / Available 14”、用按列平铺和图标栏。这一轮的前提改成：<b>你自己的扩展是有上限的短列表，整个列出来；目录永远不“列出”，只能搜索，而且只渲染最相关的几条</b>，所以十万个和五十个渲染成本一样。列表里名称是唯一的标识；数字只在需要你处理时出现（这里没有）。样例目录有约 500 个扩展，试试输入 “ko”、“lang”、“theme”。</p>
+  </div>
+  <div class="row">
+    <div class="tabs" id="tabs"></div>
+    <div class="row" id="thm"></div>
+  </div>
+  <div class="frame" id="frame"></div>
+  <div class="cols" id="notes"></div>
+  <div class="cols">
+    <div><h4>三个方向共同的规则</h4><ul>
+      <li>列表和详情同时常驻；详情里 README 是主体，标识符、发布者、许可证等压成底部一行灰字，贡献表里的文件和 id 是右侧小灰字。</li>
+      <li>没有多选，没有勾选框。没有“已安装/可安装”的数量和开关。</li>
+      <li>目录结果最多渲染 8 条，行内多一行说明帮助区分；要找别的，继续输入。</li>
+      <li>↑↓ 换扩展，打字直接过滤，不需要先点搜索框。</li>
+    </ul></div>
+    <div><h4>边界</h4><ul>
+      <li>只画通用数据：名称、版本、说明、分类、启用/禁用/启动失败/可更新、README、更新日志、扩展自己声明的贡献表文字。</li>
+      <li>不出现主题预览、服务重启、运行时依赖等某类插件的专属界面。</li>
+    </ul></div>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------------- sample data (generic shape) ---------------- */
+const L = (t, name, files, id) => ({t, h:['Name','Files','Id'], r:[[name, files, id]]});
+const X = [
+ {id:'aura',n:'Aura Themes',v:'0.1.1',p:'Loog',inst:1,on:1,g:'◐',gc:'#818cf8',cat:['Themes'],ident:'loog.theme.aura',size:'0.3 MB',lic:'MIT',
+  d:'The Aura Light, Ember and High Contrast color themes.',
+  grp:[{t:'Color themes',h:['Name','Base','Id'],r:[['Aura Light','Light','aura-light'],['Ember','Dark','ember'],['High Contrast','Dark','high-contrast']]}],
+  md:'<p>Color themes for Loog, next to the built-in <b>Aura Dark</b>.</p><p><b>Aura Light</b> is a clean light theme with an indigo accent. <b>Ember</b> is a warm stone-and-ember dark theme. <b>High Contrast</b> has a black background, bright text and strong borders.</p><p>Choose one in the command palette (<code>Ctrl+Shift+P</code>, then the color theme command). A theme changes colors only; how the editor behaves does not change.</p><p><b>Make your own.</b> A theme is one small JSON file that starts from a built-in theme and names what it changes. The files in <code>themes/</code> list every color, so they also show what can be changed.</p>'},
+ {id:'bash',n:'Bash Language',v:'0.1.11',p:'Loog',pin:1,inst:1,on:1,g:'>_',gc:'#34d399',cat:['Programming Languages'],ident:'loog.lang.bash',size:'0.4 MB',lic:'MIT',d:'Syntax highlighting for Bash.',grp:[L('Languages','Bash','.sh .bash .zsh','bash')]},
+ {id:'json',n:'JSON Language',v:'0.1.4',p:'Loog',inst:1,on:1,g:'{}',gc:'#fbbf24',cat:['Programming Languages'],ident:'loog.lang.json',size:'0.2 MB',lic:'MIT',upd:'0.1.5',d:'Syntax highlighting for JSON.',grp:[L('Languages','JSON','.json .jsonc','json')]},
+ {id:'md',n:'Markdown Language',v:'0.1.4',p:'Loog',inst:1,on:1,g:'M↓',gc:'#60a5fa',cat:['Programming Languages'],ident:'loog.lang.markdown',size:'0.5 MB',lic:'MIT',upd:'0.1.5',d:'Syntax highlighting for Markdown, with fenced code blocks.',grp:[L('Languages','Markdown','.md .markdown','markdown')],
+  md:'<p>Syntax highlighting for Markdown files.</p><p>Fenced code blocks are highlighted with the grammar of the language named after the fence, when an extension for that language is installed.</p>'},
+ {id:'node',n:'Node.js Runtime',v:'0.1.11',p:'Loog',pin:1,inst:1,on:1,g:'⬢',gc:'#4ade80',cat:['Runtimes'],ident:'loog.runtime.node',size:'38 MB',lic:'MIT',d:'The Node.js runtime that JavaScript language servers need.',grp:[{t:'Runtimes',h:['Name','Version','Id'],r:[['Node.js','22.11 LTS','node']]}]},
+ {id:'rust',n:'rust-analyzer Language Server',v:'0.1.12',p:'Loog',pin:1,inst:1,on:1,g:'⚙',gc:'#fb923c',cat:['Language Servers'],ident:'loog.server.rust-analyzer',size:'41 MB',lic:'MIT',d:'The rust-analyzer language server.',grp:[L('Language servers','rust-analyzer','.rs Cargo.toml','rust-analyzer')]},
+ {id:'ts',n:'TypeScript Language',v:'0.1.12',p:'Loog',inst:1,on:1,g:'TS',gc:'#3b82f6',cat:['Programming Languages'],ident:'loog.lang.typescript',size:'0.6 MB',lic:'MIT',d:'Syntax highlighting for TypeScript.',grp:[L('Languages','TypeScript','.ts .tsx .mts .cts','typescript')]},
+ {id:'tsls',n:'TypeScript Language Server',v:'0.1.12',p:'Loog',pin:1,inst:1,on:1,g:'TS',gc:'#38bdf8',cat:['Language Servers'],ident:'loog.server.typescript',size:'9 MB',lic:'MIT',fail:'The process exited with code 127: node was not found.',d:'The TypeScript Language Server language server.',grp:[L('Language servers','TypeScript','.ts .tsx .js .mjs','typescript-language-server')]}
+];
+/* catalog: a few handwritten entries plus ~480 generated ones. In the real page this is a remote search, never a list. */
+[['rsyn','Rust Language','Programming Languages','rs','#fb923c','Syntax highlighting for Rust.','Rust','.rs'],
+ ['py','Python Language','Programming Languages','py','#facc15','Syntax highlighting for Python.','Python','.py .pyi'],
+ ['yaml','YAML Language','Programming Languages','Y','#f87171','Syntax highlighting for YAML.','YAML','.yml .yaml'],
+ ['html','HTML Language','Programming Languages','<>','#fb923c','Syntax highlighting for HTML.','HTML','.html .htm'],
+ ['css','CSS Language','Programming Languages','#','#60a5fa','Syntax highlighting for CSS.','CSS','.css'],
+ ['sql','SQL Language','Programming Languages','SQ','#a78bfa','Syntax highlighting for SQL.','SQL','.sql'],
+ ['toml','TOML Language','Programming Languages','T','#a3a3a3','Syntax highlighting for TOML.','TOML','.toml'],
+ ['gols','gopls Language Server','Language Servers','Go','#22d3ee','The Go language server.','gopls','.go go.mod'],
+ ['clangd','clangd Language Server','Language Servers','C','#60a5fa','The clangd language server for C and C++.','clangd','.c .h .cpp'],
+ ['pyls','Pyright Language Server','Language Servers','py','#38bdf8','The Pyright language server for Python.','Pyright','.py .pyi'],
+ ['catp','Catppuccin Themes','Themes','C','#cba6f7','Soothing pastel themes.','Catppuccin Mocha','Dark'],
+ ['solar','Solarized Themes','Themes','S','#fbbf24','Precision colors for machines and people.','Solarized Dark','Dark'],
+ ['grub','Gruvbox Themes','Themes','G','#d79921','Retro groove color themes.','Gruvbox Dark','Dark'],
+ ['vim','Vim Keymap','Keymaps','V','#34d399','Vim-style modal key bindings.','Vim','Normal, Insert, Visual']
+].forEach(([id,n,cat,g,gc,d,name,f]) => X.push({id,n,v:'0.1.' + (id.length + 2),p:id === 'catp' ? 'Catppuccin' : 'Loog',inst:0,g,gc,cat:[cat],ident:'loog.' + id,size:'1 MB',lic:'MIT',d,grp:[{t:cat === 'Themes' ? 'Color themes' : cat === 'Keymaps' ? 'Keymaps' : cat === 'Language Servers' ? 'Language servers' : 'Languages',h:['Name','Files','Id'],r:[[name,f,id]]}]}));
+const WA = 'Kotlin Swift Ruby PHP Lua Zig Elixir Haskell Scala Dart Julia Perl OCaml Nim Terraform Docker GraphQL Protobuf LaTeX Svelte Vue Angular Tailwind Prisma Nix CMake Gradle Maven Clojure Erlang F# Fortran COBOL Ada Racket Scheme Crystal Groovy Solidity Verilog VHDL Assembly PowerShell Fish Awk Jq Regex Ini Dotenv Nginx Apache Kubernetes Helm Ansible Bazel Meson Ninja Jupyter Org Asciidoc Restructured Mermaid PlantUML OpenAPI Thrift Cap\'n Avro Parquet Arrow Lisp Prolog Smalltalk Pascal Delphi Objective-C D Vala Odin Gleam Roc Unison Idris Agda Lean Coq Isabelle'.split(' ');
+const KD = [['Language','Programming Languages','Syntax highlighting for'],['Language Server','Language Servers','The language server for'],['Themes','Themes','Color themes inspired by'],['Keymap','Keymaps','Key bindings for'],['Snippets','Snippets','Code snippets for'],['Formatter','Formatters','Formats code written in'],['Linter','Linters','Lint rules for']];
+const PAL = ['#fb923c','#34d399','#60a5fa','#f87171','#a78bfa','#fbbf24','#22d3ee','#4ade80'];
+WA.forEach((a, i) => KD.forEach(([k, cat, d], j) => { if ((i + j) % 5 === 4) return; const n = a + ' ' + k; X.push({id:'g' + i + '_' + j,n,v:'0.1.' + ((i + j) % 9),p:'Community',inst:0,g:a.slice(0, 2),gc:PAL[(i + j) % 8],cat:[cat],ident:'community.' + a.toLowerCase() + '.' + k.toLowerCase().replace(' ', '-'),size:'1 MB',lic:'MIT',d:d + ' ' + a + '.',grp:[{t:cat,h:['Name','Detail','Id'],r:[[a + ' ' + k,'',a.toLowerCase()]]}]}); }));
+X.forEach(x => { x.log = [[x.v,'Updated bundled data and metadata.'],['0.1.0','First release.']]; if (x.upd) x.log.unshift([x.upd,'Fixes for edge cases. Available as an update.']); x.loc = 'target\\debug\\extensions\\' + x.ident; });
+const byId = new Map(X.map(x => [x.id, x]));
+const get = id => byId.get(id);
+function stat(x) {
+  if (!x.inst) return ['avail','Not installed','dim'];
+  if (!x.on) return ['off','Disabled','dim'];
+  if (x.fail) return ['fail','Could not start','er'];
+  return ['ok','Enabled','okc'];
+}
+const G = {ok:'●',off:'○',fail:'✕',avail:'+'};
+const ic = (x, sz = 20) => `<span class="ico" style="width:${sz}px;height:${sz}px;color:${x.gc};font-size:${Math.round(sz * .42)}px">${x.g}</span>`;
+const sl = x => { const [k,t,c] = stat(x); return `<span class="${c}">${G[k]} ${t}</span>`; };
+const mark = x => x.inst && x.on && x.fail ? '<span class="mk er" title="Could not start">✕</span>' : x.inst && x.upd ? '<span class="mk wn" title="Update available">↑</span>' : '';
+const attention = x => x.inst && ((x.on && x.fail) || x.upd);
+
+/* ---------------- search ---------------- */
+const TOP = 8;
+function score(x, q) {
+  const n = x.n.toLowerCase();
+  if (n.startsWith(q)) return 4;
+  if (n.split(/\s+/).some(w => w.startsWith(q))) return 3;
+  if (n.includes(q)) return 2;
+  return (x.d + ' ' + x.cat.join(' ')).toLowerCase().includes(q) ? 1 : 0;
+}
+const rank = (list, q) => list.map(x => [x, score(x, q)]).filter(s => s[1]).sort((a, b) => b[1] - a[1] || a[0].n.localeCompare(b[0].n)).map(s => s[0]);
+const mine = () => X.filter(x => x.inst);
+const hlt = n => { const q = st.q.trim(); if (!q) return esc(n); const i = n.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? esc(n) : esc(n.slice(0, i)) + '<span class="hl">' + esc(n.slice(i, i + q.length)) + '</span>' + esc(n.slice(i + q.length)); };
+
+/* ---------------- state ---------------- */
+const h0 = location.hash.slice(1).split('-');
+const st = {c: ['unified','split','grouped'].includes(h0[0]) ? h0[0] : 'unified', th: h0[1] === 'dark' ? 'dark' : 'light', q:'', mode:'mine', cur:'aura', cl:new Set(), allLog:false, fq:false};
+
+/* each concept answers: which sections does the list show for the current query/mode */
+function sections() {
+  const q = st.q.trim().toLowerCase(), M = mine().sort((a, b) => a.n.localeCompare(b.n));
+  if (st.c === 'unified') {
+    if (!q) { const att = M.filter(attention), rest = M.filter(x => !attention(x)); return [att.length && {label:'Needs attention', rows:att}, {label:att.length ? 'Extensions' : '', rows:rest, hint:'Type to search the catalog too.'}].filter(Boolean); }
+    const mm = rank(M, q), cc = rank(X.filter(x => !x.inst), q), top = cc.slice(0, TOP);
+    return [mm.length && {label:'Yours', rows:mm}, top.length && {label:'Catalog', rows:top, full:1, hint:cc.length > TOP ? 'Best matches only. Keep typing to narrow.' : ''}].filter(Boolean);
+  }
+  if (st.mode === 'find') {
+    const cc = q ? rank(X.filter(x => !x.inst), q) : X.filter(x => !x.inst);
+    return [{label:q ? 'Catalog' : 'Popular', rows:cc.slice(0, TOP), full:1, hint:cc.length > TOP ? (q ? 'Best matches only. Keep typing to narrow.' : 'Type to search the catalog.') : ''}];
+  }
+  if (q) return [{label:'', rows:rank(M, q)}];
+  if (st.c === 'split') return [{label:'', rows:M}];
+  const g = {}; M.forEach(x => (g[x.cat[0]] = g[x.cat[0]] || []).push(x));
+  return Object.keys(g).sort().map(c => ({label:c, coll:1, rows:st.cl.has(c) ? [] : g[c]}));
+}
+const flat = () => sections().flatMap(s => s.rows);
+function ensureCur() { const f = flat(); if (f.length && !f.some(x => x.id === st.cur)) st.cur = f[0].id; }
+
+/* ---------------- list pane ---------------- */
+const row = (x, full) => full
+  ? `<div class="li two ${x.id === st.cur ? 'sel' : ''}" data-a="cur:${x.id}">${ic(x, 20)}<span class="tx"><span class="ell hi">${hlt(x.n)}</span><span class="ds ell">${esc(x.d)}</span></span></div>`
+  : `<div class="li ${x.id === st.cur ? 'sel' : ''} ${x.inst && !x.on ? 'off' : ''}" data-a="cur:${x.id}">${ic(x, 16)}<span class="nx ell">${hlt(x.n)}</span>${mark(x)}</div>`;
+function listPane() {
+  const secs = sections(), find = st.c !== 'unified' && st.mode === 'find';
+  const body = secs.map(s => `${s.label ? `<div class="sc2 ${s.coll ? 'c' : ''}" ${s.coll ? `data-a="cl:${esc(s.label)}"` : ''}><span>${s.coll ? (st.cl.has(s.label) ? '▸ ' : '▾ ') : ''}${s.label}</span></div>` : ''}${s.rows.map(x => row(x, s.full)).join('')}${s.hint ? `<div class="hint">${s.hint}</div>` : ''}`).join('') || `<div class="empty">Nothing matches “${esc(st.q)}”.</div>`;
+  const ph = find ? 'Search the catalog' : st.c === 'unified' ? 'Search your extensions and the catalog' : 'Search your extensions';
+  return `<div class="ls"><div class="ls-h">${find ? '<button class="back" data-a="mode:mine">‹ Your extensions</button>' : ''}<input class="fld" id="q" data-in="q" value="${esc(st.q)}" placeholder="${ph}"></div>
+    <div class="sc" style="flex:1;min-height:0">${body}</div>${st.c !== 'unified' && !find ? '<div class="lf"><button class="lnk" data-a="mode:find">Find more extensions…</button></div>' : ''}</div>`;
+}
+
+/* ---------------- detail ---------------- */
+function actions(x) {
+  if (!x.inst) return `<button class="btn pri" data-a="in:${x.id}">Install</button>`;
+  const retry = x.on && x.fail ? `<button class="btn" data-a="toast:Restarted ${esc(x.n)}">Retry</button>` : '';
+  return `${x.upd ? `<button class="btn pri" data-a="up:${x.id}">Update to ${x.upd}</button>` : ''}${retry}<button class="btn" data-a="tg:${x.id}">${x.on ? 'Disable' : 'Enable'}</button><button class="btn" data-a="un:${x.id}" ${x.pin ? 'disabled title="Pinned extensions ship with Loog"' : ''}>Uninstall</button>`;
+}
+const outLink = x => `<button class="lnk" data-a="toast:Would open the Output panel on “${esc(x.n)}”">Show output</button>`;
+function detail(x) {
+  const v = st.view;
+  const body = v === 'adds'
+    ? x.grp.map(g => `<div class="ad"><h5><span>${g.t}</span></h5>${g.r.map(r => `<div class="ar"><span>${esc(r[0])}</span><span class="ell">${esc(r.slice(1).filter(Boolean).join(' · '))}</span></div>`).join('')}</div>`).join('')
+    : v === 'log'
+    ? `<div class="lg">${x.log.map(([n, t]) => `<p><b>${n}</b> ${t}</p>`).join('')}</div>`
+    : `<div class="doc">${x.md || '<p>' + x.d + '</p>'}</div>`;
+  return `<div class="dt"><div class="dt-sc sc"><div class="dt-in">
+    <div class="dt-h">${ic(x, 64)}<div><h3>${x.n}</h3><div>${sl(x)}<span class="dim"> · v${x.v}${x.pin ? ' · Pinned' : ''}</span></div><p>${x.d}</p></div><div class="dt-a">${actions(x)}</div></div>
+    ${x.fail && x.inst && x.on ? `<div class="dt-n er"><span>✕ Could not start: ${x.fail}</span>${outLink(x)}</div>` : ''}
+    ${x.upd && x.inst ? `<div class="dt-n wn"><span>Update ${x.upd} is available: ${x.log[0][1]}</span></div>` : ''}
+    <div class="dt-tabs"><button class="${v === 'readme' ? 'on' : ''}" data-a="view:readme">Readme</button><span style="flex:1"></span><button class="sub ${v === 'adds' ? 'on' : ''}" data-a="view:adds">Contributes</button><button class="sub ${v === 'log' ? 'on' : ''}" data-a="view:log">Changelog</button></div>
+    <div class="dt-body">${body}</div>
+  </div></div>
+  <div class="mt"><span><b>Publisher</b> ${x.p}</span><span><b>Id</b> ${x.ident}</span><span><b>License</b> ${x.lic}</span><span><b>Size</b> ${x.size}</span><span><b>Categories</b> ${x.cat.join(', ')}</span><span><b>Location</b> ${x.loc}</span>${x.inst ? outLink(x) : ''}</div></div>`;
+}
+const view = () => listPane() + detail(get(st.cur));
+
+/* ---------------- shell ---------------- */
+const CON = [
+  {k:'unified',t:'1 · One list, search reaches the catalog',s:'Your extensions in full; typing adds the best catalog matches below',
+   n:[['想法','只有一个列表、一个搜索框，没有模式。不输入时：你的全部扩展按名称排列，需要处理的（启动失败、可更新）单独浮到最上面，没有时这一段不存在。输入后：先是你自己的匹配，然后是目录里最好的 8 条（行内多一行说明以便区分），其余用“继续输入”引导。'],
+      ['规模','你的扩展有上限，整列显示；目录永远只渲染 8 条，十万条和五十条一样快。'],
+      ['舍弃的','在不输入的状态下没有“逛目录”的入口；想看热门或分类要另外设计。']]},
+  {k:'split',t:'2 · Yours, and a separate catalog',s:'Stable personal list; “Find more extensions…” switches the list to the catalog',
+   n:[['想法','列表左栏平时只是“我的扩展”，位置固定、顺序稳定，肌肉记忆可用。点底部的 “Find more extensions…” 才把同一栏换成目录（带返回），目录不输入时显示 8 条热门，输入后显示最佳 8 条。'],
+      ['规模','两个互不混杂的东西：你的（有限）和目录（无限）。搜索框只搜当前这一个，永远不会在你的扩展里混进陌生结果。'],
+      ['舍弃的','搜一个不确定是否已装的扩展，要先想一下它在哪边；多一次点击进入目录。']]},
+  {k:'grouped',t:'3 · Yours, grouped by category',s:'Collapsible category headings for a long personal list; catalog as in 2',
+   n:[['想法','当“我的扩展”很长（上百个）时，用扩展自己声明的分类做可折叠的分组标题，折叠状态保留；标题不带数字。输入后分组消失，变成一个按匹配度排序的列表。目录部分与方向 2 相同。'],
+      ['规模','把几十到上百的个人列表切成几段，每段可折叠；打字过滤始终可用。'],
+      ['舍弃的','分类要靠扩展自己写对；没有分类的扩展没有归属。折叠后当前选中项可能看不见。']]}
+];
+function render() {
+  document.body.dataset.th = st.th;
+  if (st.cur !== st._c) { st._c = st.cur; st.view = 'readme'; }
+  const C = CON.find(c => c.k === st.c);
+  $('#tabs').innerHTML = CON.map(c => `<button class="${c.k === st.c ? 'on' : ''}" data-a="con:${c.k}"><b>${c.t}</b><span>${c.s}</span></button>`).join('');
+  $('#thm').innerHTML = `<div style="display:flex;border:1px solid var(--line);border-radius:6px;padding:2px;background:var(--bg);gap:1px;font:12px var(--mono)">${['light','dark'].map(t => `<button style="font:inherit;cursor:pointer;border:0;border-radius:4px;height:22px;padding:0 9px;background:${st.th === t ? 'var(--sel)' : 'transparent'};color:${st.th === t ? 'var(--t1)' : 'var(--t2)'}" data-a="th:${t}">${t === 'light' ? 'Aura Light' : 'Aura Dark'}</button>`).join('')}</div>`;
+  const bad = mine().filter(x => x.on && x.fail).length;
+  $('#frame').innerHTML = `<div class="win"><div class="tb"><div class="tab"><span>⊞</span>Extensions<span class="x">×</span></div></div><div class="view">${view()}</div>
+    <div class="st"><div><span>⚙</span><span>⎇ main*</span><span>⊗ 0</span><span>⚠ 0</span><span>ⓘ 2</span></div><div>${bad ? bad + ' extension could not start' : ''}</div></div><div class="toast" id="toast"></div></div>`;
+  $('#notes').innerHTML = C.n.map(([h,t]) => `<div><h4>${h}</h4><div style="color:var(--t2);font-size:13px">${t}</div></div>`).join('');
+  if (st.fq) { const q = $('#q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+}
+let tt;
+function toast(msg) { render(); const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1800); }
+
+document.addEventListener('input', e => { if (e.target.dataset.in === 'q') { st.q = e.target.value; ensureCur(); st.fq = true; render(); } });
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const f = flat(); if (!f.length) return; const i = f.findIndex(x => x.id === st.cur);
+    st.cur = f[Math.max(0, Math.min(f.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))].id; e.preventDefault(); st.fq = e.target.id === 'q'; render();
+  } else if (e.key.length === 1 && e.target.tagName !== 'INPUT') { const q = $('#q'); if (q) q.focus(); }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const [a, ...r] = el.dataset.a.split(':'), arg = r.join(':'); st.fq = false;
+  const x = get(arg);
+  switch (a) {
+    case 'con': st.c = arg; st.q = ''; st.mode = 'mine'; ensureCur(); location.hash = arg + (st.th === 'dark' ? '-dark' : ''); render(); break;
+    case 'th': st.th = arg; render(); break;
+    case 'cur': st.cur = arg; render(); break;
+    case 'mode': st.mode = arg; st.q = ''; ensureCur(); st.fq = true; render(); break;
+    case 'cl': st.cl.has(arg) ? st.cl.delete(arg) : st.cl.add(arg); render(); break;
+    case 'view': st.view = arg; render(); break;
+    case 'toast': toast(arg); break;
+    case 'tg': x.on = x.on ? 0 : 1; toast((x.on ? 'Enabled ' : 'Disabled ') + x.n); break;
+    case 'in': x.inst = 1; x.on = 1; toast('Installed ' + x.n); break;
+    case 'un': if (!x.pin) { x.inst = 0; x.on = 0; toast('Uninstalled ' + x.n); } break;
+    case 'up': x.v = x.upd; x.upd = null; x.log.shift(); toast('Updated ' + x.n + ' to ' + x.v); break;
+  }
+});
+render();
+</script>
+</body>
+</html>

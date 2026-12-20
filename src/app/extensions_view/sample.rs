@@ -1,7 +1,7 @@
 //! Placeholder entries the Extensions page shows until the extension manager
 //! feeds it.
 use crate::ui::extensions_binding::{
-    Block, Contribution, Entry, Frame, Installed, Notice, Release, Table, ThemeCard, Update,
+    Block, Contribution, Entry, Frame, Installed, Notice, Release, Table, Update,
 };
 
 fn s(value: &str) -> String {
@@ -242,32 +242,22 @@ fn night() -> Entry {
                 "Two color themes made for long sessions. Choose them in Settings → Theme. They change colors only; your editor behaves exactly as before.",
             )),
         ],
-        contributions: vec![Contribution::Themes(vec![
-            ThemeCard {
-                name: s("Acme Night"),
-                rejected: None,
-                background: 0x15120f,
-                foreground: 0xe8dccb,
-                keyword: 0xf2a65a,
-                function: 0x8fb7e8,
-                string: 0x9ccf8a,
-                comment: 0x7d7266,
-                number: 0xe58f65,
-            },
-            ThemeCard {
-                name: s("Acme Dusk"),
-                rejected: Some(s(
-                    "Not loaded: themes/dusk.json uses an unknown color “bgg”.",
-                )),
-                background: 0,
-                foreground: 0,
-                keyword: 0,
-                function: 0,
-                string: 0,
-                comment: 0,
-                number: 0,
-            },
-        ])],
+        contributions: vec![Contribution::Table(Table {
+            icon: "extension-theme",
+            title: "Color themes",
+            total: 2,
+            head: ["Name", "File", "Status"],
+            mono: [false, true, false],
+            rows: vec![
+                [s("Acme Night"), s("themes/night.json"), s("Loaded")],
+                [
+                    s("Acme Dusk"),
+                    s("themes/dusk.json"),
+                    s("Not loaded: unknown color “bgg”"),
+                ],
+            ],
+            more: 0,
+        })],
         changelog: releases(&[
             ("1.2.0", "2026-09-30", "Added Acme Dusk (not valid yet)."),
             ("1.0.0", "2026-08-14", "First release."),

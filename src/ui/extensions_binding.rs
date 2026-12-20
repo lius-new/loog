@@ -19,18 +19,14 @@ pub enum DetailTab {
 pub struct ExtensionsUiState {
     /// User-selected fraction of the extension page reserved for the list.
     pub split_ratio: Option<f32>,
-    pub contribution_expanded: std::collections::BTreeSet<Arc<str>>,
-    pub contribution_selected: Option<Arc<str>>,
-    pub contribution_scroll: f32,
     pub search: InputState,
     pub selected: Option<String>,
     pub tab: DetailTab,
     /// The extension whose installation is waiting for the user to accept what it asks for.
     pub confirming: Option<String>,
-    /// The scroll of the list, of the detail body and of the facts beside a readme.
+    /// The scroll of the list and of the detail body.
     pub list: ScrollState,
     pub detail: ScrollState,
-    pub aside: ScrollState,
     /// Key of the pad under the pointer.
     pub hover: Option<String>,
 }
@@ -89,25 +85,9 @@ pub struct Table {
     pub more: usize,
 }
 
-/// A color theme as a small preview card.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThemeCard {
-    pub name: String,
-    /// `None` when the theme loaded; otherwise why it did not.
-    pub rejected: Option<String>,
-    pub background: u32,
-    pub foreground: u32,
-    pub keyword: u32,
-    pub function: u32,
-    pub string: u32,
-    pub comment: u32,
-    pub number: u32,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Contribution {
     Table(Table),
-    Themes(Vec<ThemeCard>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -196,7 +176,6 @@ impl Entry {
             .iter()
             .map(|contribution| match contribution {
                 Contribution::Table(table) => table.total,
-                Contribution::Themes(themes) => themes.len(),
             })
             .sum()
     }
@@ -213,9 +192,8 @@ impl Entry {
         let adds: String = self
             .contributions
             .iter()
-            .filter_map(|contribution| match contribution {
-                Contribution::Table(table) => Some(table),
-                Contribution::Themes(_) => None,
+            .map(|contribution| match contribution {
+                Contribution::Table(table) => table,
             })
             .flat_map(|table| table.rows.iter())
             .flat_map(|row| row.iter())
