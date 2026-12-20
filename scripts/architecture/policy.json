@@ -72,7 +72,7 @@
       "remove_in": "composition"
     },
     "keymap": {
-      "owner": "features/keymap/model private sequence/version model",
+      "owner": "features/keys/session private pending sequence",
       "remove_in": "composition"
     },
     "keymap_ui": {
@@ -1209,20 +1209,6 @@
     "editor_languages": {
       "owner": "features/settings/model: code editing preferences",
       "migrated_in": "editor preferences"
-    }
-  },
-  "keymap_model_ownership": {
-    "pending": {
-      "owner": "features/keymap/model",
-      "migrated_in": "R8.2"
-    },
-    "pending_seq": {
-      "owner": "features/keymap/model",
-      "migrated_in": "R8.2"
-    },
-    "version": {
-      "owner": "features/keymap/model",
-      "migrated_in": "R8.2"
     }
   },
   "tabs_ui_ownership": {

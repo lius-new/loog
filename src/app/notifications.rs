@@ -7,7 +7,7 @@
 
 use crate::domain::action::{ActionRef, Resolution};
 use crate::domain::notification_center::{Notification, Raise};
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::features::output::ChannelId;
 
 use super::state::AppState;
@@ -56,7 +56,7 @@ pub fn resolve(action: &ActionRef) -> Resolution<Resolved> {
             }
             _ => Resolution::Unavailable("No Output channel was named".into()),
         },
-        "workspace" => match Action::from_json(&serde_json::Value::String(action.id.clone())) {
+        _ if action.id.starts_with("workspace.") => match Action::from_name(&action.id) {
             Ok(keymap) => Resolution::Run(Resolved::Keymap(keymap)),
             Err(_) => Resolution::Unavailable(format!("Unknown action {}", action.id)),
         },
@@ -673,7 +673,7 @@ mod tests {
             Resolution::Unavailable(_)
         ));
         assert!(matches!(
-            resolve(&ActionRef::new("workspace::ToggleOutput", "x")),
+            resolve(&ActionRef::new("workspace.toggle_output", "x")),
             Resolution::Run(Resolved::Keymap(Action::ToggleOutput))
         ));
     }

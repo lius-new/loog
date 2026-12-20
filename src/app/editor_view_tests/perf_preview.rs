@@ -42,7 +42,7 @@ fn hover_card_preview() {
 #[test]
 fn the_filter_draws_its_selection_and_a_caret_at_the_left_edge() {
     use crate::app::language_ui::field::{Edit, Motion};
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "references"]);
     h.until_ready();
     h.act(Action::FindAllReferences);

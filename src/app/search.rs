@@ -535,7 +535,7 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     use crate::features::search;
     use crate::features::search::{Matcher, SearchSpec};
     use loog_workspace_api::ResourceRef;

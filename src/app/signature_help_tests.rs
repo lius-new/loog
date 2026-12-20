@@ -1,7 +1,7 @@
 //! Signature overload selection through the real document bridge and layout tree.
 use super::*;
-use crate::features::keymap::{
-    action::Action, dispatcher::dispatch_key, keymap_file::default_keymap, keystroke::Keystroke,
+use crate::features::keys::{
+    actions::Action, active::builtin, chord::Keystroke, session::dispatch,
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -114,15 +114,16 @@ fn position(h: &LanguageHarness) -> Option<(usize, usize)> {
         .and_then(|view| view.position)
 }
 fn key(h: &LanguageHarness, stroke: &str) -> Option<Action> {
-    dispatch_key(
-        &default_keymap(),
+    let focus = crate::app::keymap_context::focus(&h.state.get());
+    dispatch(
+        &builtin(),
+        &focus.env(),
         Vec::new(),
         Keystroke::parse(stroke).unwrap(),
-        &crate::app::keymap_context::context_stack(&h.state.get()),
     )
-    .actions
+    .candidates
     .first()
-    .copied()
+    .map(|candidate| candidate.action)
 }
 
 fn drawn_words(h: &LanguageHarness) -> String {
@@ -150,8 +151,8 @@ fn overload_keys_cycle_locally_and_keep_parameter_docs_caret_and_completion_navi
     let before = c.requests().len();
     let text = c.h.document_text();
     let cursor = c.h.cursor();
-    assert_eq!(key(&c.h, "alt-down"), Some(Action::NextSignature));
-    assert_eq!(key(&c.h, "alt-up"), Some(Action::PreviousSignature));
+    assert_eq!(key(&c.h, "alt+down"), Some(Action::NextSignature));
+    assert_eq!(key(&c.h, "alt+up"), Some(Action::PreviousSignature));
     c.h.act(Action::PreviousSignature);
     assert_eq!(position(&c.h), Some((2, 2)));
     assert!(c.h.has_text("😀: str"));
@@ -181,15 +182,15 @@ fn overload_keys_cycle_locally_and_keep_parameter_docs_caret_and_completion_navi
     });
     assert_eq!(key(&c.h, "up"), Some(Action::MenuSelectPrevious));
     assert_eq!(key(&c.h, "down"), Some(Action::MenuSelectNext));
-    assert_eq!(key(&c.h, "alt-down"), Some(Action::NextSignature));
+    assert_eq!(key(&c.h, "alt+down"), Some(Action::NextSignature));
     c.h.type_text("a");
     c.h.state.update(|app| {
         app.editor.vim.options.enabled = true;
         crate::app::editor_vim::sync_view(app);
     });
-    assert_eq!(key(&c.h, "alt-up"), Some(Action::PreviousSignature));
+    assert_eq!(key(&c.h, "alt+up"), Some(Action::PreviousSignature));
     c.h.state.update(crate::app::language_ui::signature::close);
-    assert_ne!(key(&c.h, "alt-down"), Some(Action::NextSignature));
+    assert_ne!(key(&c.h, "alt+down"), Some(Action::NextSignature));
 }
 
 #[test]
@@ -320,7 +321,7 @@ fn retriggers_echo_the_selected_wire_signature_and_preserve_selection_across_reo
         drawn_words(h).contains("Integer overload")
     });
     assert!(drawn_words(&c.h).contains("Integer overload"));
-    assert_ne!(key(&c.h, "alt-down"), Some(Action::NextSignature));
+    assert_ne!(key(&c.h, "alt+down"), Some(Action::NextSignature));
     c.h.type_text(")");
     assert!(c.h.state.get().editor.language.signature.is_none());
 }

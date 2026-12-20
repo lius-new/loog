@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn renaming_asks_for_a_name_and_applies_the_servers_edit() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn alpha() {}\n", &["--features", "rename"]);
     h.until_ready();
     h.set_cursor(4);
@@ -32,7 +32,7 @@ fn renaming_asks_for_a_name_and_applies_the_servers_edit() {
 
 #[test]
 fn a_position_that_cannot_be_renamed_says_so() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn alpha() {}\n", &["--features", "hover"]);
     h.until_ready();
     h.act(Action::Rename);
@@ -42,7 +42,7 @@ fn a_position_that_cannot_be_renamed_says_so() {
 
 #[test]
 fn code_actions_are_listed_and_the_chosen_ones_edit_or_resolve_first() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-actions-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -75,7 +75,7 @@ fn code_actions_are_listed_and_the_chosen_ones_edit_or_resolve_first() {
 
 #[test]
 fn formatting_applies_the_servers_edits_and_undo_takes_them_back() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn alpha() {}\n", &["--features", "formatting"]);
     h.until_ready();
     h.act(Action::Format);
@@ -114,7 +114,7 @@ fn typing_an_opening_bracket_shows_the_signature_and_closing_it_hides_it() {
 
 #[test]
 fn escape_closes_the_signature_help() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("f\n", &["--features", "signature"]);
     h.until_ready();
     h.set_cursor(1);

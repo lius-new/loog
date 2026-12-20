@@ -15,7 +15,7 @@ pub(crate) fn menu(
     state: AppContext,
     focus: lgui::core::UiFocusHandle,
 ) -> lgui::prelude::Element {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     use crate::ui::editor::menu::{self, Choice, Event, Item};
     use loog_editor_core::commands::Command;
     let app = state.get();

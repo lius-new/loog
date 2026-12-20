@@ -4,7 +4,7 @@ use crate::app::state::{AppState, MainSurface};
 use crate::domain::identity::PaneId;
 use crate::features::git::diff_document::ChangesLayout;
 use crate::features::git::diff_selection::{DiffSelection, SelectionUnit};
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::chrome::diff_binding::{Binding, Command, EditorFrame, Snapshot};
 use crate::ui::diff_editor::{TOOLBAR_H, code_left, row_h, scroll_metrics};
 use crate::ui::diff_selection::{Geometry, point_at};

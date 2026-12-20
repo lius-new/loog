@@ -313,7 +313,7 @@ mod conflict_buttons;
 
 impl LanguageHarness {
     /// Performs a keymap action the way the key handler does.
-    fn act(&mut self, action: crate::features::keymap::action::Action) {
+    fn act(&mut self, action: crate::features::keys::actions::Action) {
         crate::app::language_ui::keys::perform_with(&self.state, self.rect, action);
         self.render();
     }

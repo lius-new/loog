@@ -6,7 +6,7 @@
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::features::extensions::trust::Decision;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::infrastructure::extensions::trust_store::TrustStore;
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};

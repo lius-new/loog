@@ -2,11 +2,10 @@
 use crate::app::context::AppContext;
 use crate::app::state::MainSurface;
 use crate::domain::identity::PaneId;
-use crate::features::keymap::bindings;
-use crate::features::keymap::edit;
-use crate::features::keymap::keymap_file;
-use crate::features::keymap::keystroke::Keystroke;
-use crate::features::keymap::recorder::Recorder;
+use crate::features::keys::active;
+use crate::features::keys::chord::Keystroke;
+use crate::features::keys::edit;
+use crate::features::keys::record::Recorder;
 use crate::infrastructure::keymap_filesystem;
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::keymap_binding::{Binding, Command, Editing, Frame};
@@ -25,7 +24,7 @@ pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
         move || {
             let app = reader.get();
             Frame {
-                keymap: bindings::current(),
+                keymap: active::current(),
                 scroll: app.workspace.scroll(pane),
                 location: crate::infrastructure::keymap_filesystem::user_path()
                     .map(|path| {
@@ -55,19 +54,9 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
         }
         Command::Unbind(row) => write_user_keymap(state, |text| edit::unbind(text, &row)),
         Command::Reset(row) => write_user_keymap(state, |text| {
-            // The user's bindings may be in the row's context, and the built-in
-            // ones they switched off in the contexts those are bound in.
-            let defaults = keymap_file::defaults();
-            let mut contexts = vec![row.context.clone()];
-            for binding in defaults.iter().filter(|b| b.action == row.action) {
-                let context = binding.context_label();
-                if !contexts.contains(&context) {
-                    contexts.push(context);
-                }
-            }
-            contexts.iter().try_fold(text.to_owned(), |text, context| {
-                edit::reset(&text, row.action, context, defaults)
-            })
+            // The user's bindings for the action go, wherever they are, and the
+            // built-in ones they switched off come back.
+            edit::reset(text, row.action, &edit::lower(&active::current()))
         }),
         command => state.update(|app| apply(app, pane, command)),
     }
@@ -178,6 +167,7 @@ mod tests {
         Keystroke::parse(text).unwrap()
     }
 
+
     fn keymap_page() -> AppContext {
         let state = crate::app::test_support::live(AppState::new());
         state.update(|app| {
@@ -189,7 +179,7 @@ mod tests {
     #[test]
     fn keystrokes_run_normally_until_something_records_them() {
         let state = keymap_page();
-        assert!(!record_key(&state, &key("secondary-d")));
+        assert!(!record_key(&state, &key("mod+d")));
         assert!(state.get().keymap_ui.recorder.is_empty());
     }
 
@@ -197,26 +187,26 @@ mod tests {
     fn a_recording_search_box_takes_every_keystroke_and_escape_ends_it() {
         let state = keymap_page();
         run(&state, Command::ToggleRecording);
-        assert!(record_key(&state, &key("secondary-shift-d")));
+        assert!(record_key(&state, &key("mod+shift+d")));
         assert!(record_key(&state, &key("f5")));
         assert_eq!(state.get().keymap_ui.recorder.keys().len(), 2);
         assert!(record_key(&state, &key("escape")));
         let app = state.get();
         assert!(!app.keymap_ui.recording && app.keymap_ui.recorder.is_empty());
-        assert!(!record_key(&state, &key("secondary-d")));
+        assert!(!record_key(&state, &key("mod+d")));
     }
 
     #[test]
     fn editing_a_row_takes_keystrokes_and_escape_cancels_without_writing() {
         let state = keymap_page();
         let row = edit::Row {
-            action: crate::features::keymap::action::Action::SelectAll,
-            context: "Editor".to_owned(),
+            action: crate::features::keys::actions::Action::SelectAll,
+            place: edit::Place::new(&["editor"], None),
             keys: Vec::new(),
-            source: crate::features::keymap::bindings::BindingSource::Default,
+            layer: "loog".to_owned(),
         };
         run(&state, Command::Edit(row));
-        assert!(record_key(&state, &key("secondary-alt-a")));
+        assert!(record_key(&state, &key("mod+alt+a")));
         assert!(state.get().keymap_ui.editing.is_some());
         assert!(record_key(&state, &key("escape")));
         assert!(state.get().keymap_ui.editing.is_none());
@@ -228,6 +218,6 @@ mod tests {
         state.update(|app| {
             app.keymap_ui.recording = true;
         });
-        assert!(!record_key(&state, &key("secondary-d")));
+        assert!(!record_key(&state, &key("mod+d")));
     }
 }

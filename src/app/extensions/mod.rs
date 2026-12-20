@@ -653,7 +653,7 @@ fn execution_denial(denial: Denial) -> &'static str {
     match denial {
         Denial::PackageNotGranted => "this extension has not been granted local execution",
         Denial::RootNotTrusted => {
-            "the folder is not trusted; trust it when Loog asks, or run workspace::TrustWorkspace"
+            "the folder is not trusted; trust it when Loog asks, or run workspace.trust_workspace"
         }
         Denial::NoTargetRoot => "a task needs a folder",
     }

@@ -885,14 +885,10 @@ fn stale_frame_release_cancels_the_gesture_without_opening_a_link() {
     reader.state.update(|app| app.editor.focused = false);
     assert!(!super::markdown_view::key_action(
         &reader.state,
-        crate::features::keymap::action::Action::SelectAll,
+        crate::features::keys::actions::Action::SelectAll,
         reader.clipboard.clone()
     ));
-    assert!(
-        !super::keymap_context::context_stack(&reader.state.get())
-            .iter()
-            .any(|context| context.primary() == Some("Markdown"))
-    );
+    assert!(!super::keymap_context::focus(&reader.state.get()).has("markdown"));
 }
 
 #[test]

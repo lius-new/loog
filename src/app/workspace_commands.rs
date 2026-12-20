@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn keyboard_close_uses_the_guarded_request_for_the_active_tab() {
-        use crate::features::keymap::action::Action;
+        use crate::features::keys::actions::Action;
 
         let mut app = AppState::new();
         let clean = app

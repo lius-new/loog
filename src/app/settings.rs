@@ -2,7 +2,7 @@
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::domain::identity::PaneId;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::components::state_access::StateAccess;
 #[cfg(test)]
 use crate::ui::fonts;

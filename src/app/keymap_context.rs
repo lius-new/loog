@@ -1,7 +1,38 @@
-//! Projects application facts for pure key-context precedence rules.
+//! Projects application facts into the focus path the key engine reads.
 use crate::app::state::{AppState, MainSurface};
-use crate::features::keymap::context::KeyContext;
-pub use crate::features::keymap::context_stack::*;
+use crate::features::keys::focus_path::{
+    ContextFacts, editor_path, focus_path, switches, workspace_path,
+};
+use crate::features::keys::rules::{Env, Switches};
+use crate::features::keys::scope::FocusPath;
+
+/// Where the keyboard is, and which switches are on: what one key press is
+/// resolved against.
+#[derive(Clone, Debug)]
+pub struct Focus {
+    pub path: FocusPath,
+    pub switches: Switches,
+}
+
+impl Focus {
+    pub fn env(&self) -> Env<'_> {
+        Env {
+            path: &self.path,
+            switches: &self.switches,
+        }
+    }
+
+    /// The scope the keyboard is in, the innermost one on the path.
+    pub fn innermost(&self) -> Option<&str> {
+        self.path.scopes().last().map(|scope| scope.name.as_str())
+    }
+
+    /// Whether the focus is inside `scope`.
+    pub fn has(&self, scope: &str) -> bool {
+        self.path.depth_of(scope).is_some()
+    }
+}
+
 fn surface_name(surface: MainSurface) -> &'static str {
     match surface {
         MainSurface::Editor => "editor",
@@ -17,6 +48,7 @@ fn surface_name(surface: MainSurface) -> &'static str {
         MainSurface::Empty => "empty",
     }
 }
+
 pub fn facts(app: &AppState) -> ContextFacts {
     ContextFacts {
         surface: surface_name(app.main_surface()),
@@ -86,28 +118,51 @@ pub fn facts(app: &AppState) -> ContextFacts {
             || app.git.ui.menu.is_some(),
     }
 }
-pub fn context_stack(app: &AppState) -> Vec<KeyContext> {
-    crate::features::keymap::context_stack::context_stack(&facts(app))
+
+/// Where the keyboard is now.
+pub fn focus(app: &AppState) -> Focus {
+    let facts = facts(app);
+    Focus {
+        path: focus_path(&facts),
+        switches: switches(&facts),
+    }
 }
-pub fn workspace_context(app: &AppState) -> KeyContext {
-    crate::features::keymap::context_stack::workspace_context(&facts(app))
+
+/// The workspace alone, for the shortcut shown beside a command that works anywhere.
+pub fn workspace_focus(app: &AppState) -> Focus {
+    let facts = facts(app);
+    Focus {
+        path: workspace_path(&facts),
+        switches: switches(&facts),
+    }
 }
-pub fn editor_context(app: &AppState) -> KeyContext {
-    crate::features::keymap::context_stack::editor_context(&facts(app))
+
+/// The workspace and the editor in it, for the shortcut shown beside an editing command.
+pub fn editor_focus(app: &AppState) -> Focus {
+    let facts = facts(app);
+    Focus {
+        path: editor_path(&facts),
+        switches: switches(&facts),
+    }
 }
-pub fn vim_context(app: &AppState) -> KeyContext {
-    crate::features::keymap::context_stack::vim_context(&facts(app))
-}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::OnceLock;
+
     use lgui::core::{KeyModifiers, KeyState, KeyboardEvent, LogicalKey, NamedKey};
 
     use super::*;
     use crate::app::state::{CloseContinuation, CloseRequest};
-    use crate::features::keymap::action::Action;
-    use crate::features::keymap::dispatcher::dispatch_key;
-    use crate::features::keymap::keymap_file::default_keymap;
-    use crate::features::keymap::keystroke::Keystroke;
+    use crate::features::keys::actions::Action;
+    use crate::features::keys::active::builtin;
+    use crate::features::keys::rules::Keymap;
+    use crate::features::keys::session::dispatch;
+
+    fn keymap() -> &'static Keymap {
+        static KEYMAP: OnceLock<Keymap> = OnceLock::new();
+        KEYMAP.get_or_init(builtin)
+    }
 
     fn secondary() -> KeyModifiers {
         if cfg!(target_os = "macos") {
@@ -134,18 +189,23 @@ mod tests {
         event(LogicalKey::Named(key), modifiers)
     }
 
-    /// The first action the default keymap runs for `event` in `app`.
+    /// The first action the built-in keymap runs for `event` in `app`.
     fn action(app: &AppState, event: KeyboardEvent) -> Option<Action> {
         let keystroke = crate::ui::keymap_events::from_event(&event).unwrap();
-        dispatch_key(
-            &default_keymap(),
-            Vec::new(),
-            keystroke,
-            &context_stack(app),
-        )
-        .actions
-        .first()
-        .copied()
+        let focus = focus(app);
+        dispatch(keymap(), &focus.env(), Vec::new(), keystroke)
+            .candidates
+            .first()
+            .map(|candidate| candidate.action)
+    }
+
+    fn scopes(app: &AppState) -> Vec<String> {
+        focus(app)
+            .path
+            .scopes()
+            .iter()
+            .map(|scope| scope.name.clone())
+            .collect()
     }
 
     fn editor_app() -> AppState {
@@ -157,25 +217,22 @@ mod tests {
     }
 
     #[test]
-    fn stacks_follow_focus_and_modals() {
+    fn paths_follow_focus_and_modals() {
         let app = editor_app();
-        let stack = context_stack(&app);
-        assert_eq!(describe(&stack[1..]), "Editor extension=rs");
-        assert_eq!(stack[0].get("surface"), Some("editor"));
+        assert_eq!(scopes(&app), ["workspace", "editor"]);
+        let focus = focus(&app);
+        assert_eq!(focus.path.lookup("editor.extension"), Some("rs"));
+        assert_eq!(focus.path.lookup("surface"), Some("editor"));
 
         let mut terminal = editor_app();
         terminal.editor.focused = false;
         terminal.terminal.ui.terminal_focused = true;
         terminal.editor.menu = Some((0.0, 0.0));
-        let primaries = context_stack(&terminal)
-            .iter()
-            .map(|context| context.primary().unwrap().to_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(primaries, [WORKSPACE, TERMINAL, MENU]);
+        assert_eq!(scopes(&terminal), ["workspace", "terminal", "menu"]);
 
         let mut dialog = editor_app();
         dialog.git.ui.clone_visible = true;
-        assert_eq!(describe(&context_stack(&dialog)), "Dialog CloneRepository");
+        assert_eq!(scopes(&dialog), ["dialog", "clone_repository"]);
     }
 
     #[test]
@@ -194,7 +251,7 @@ mod tests {
             restore_terminal: false,
             non_primary_press: false,
         });
-        assert_eq!(describe(&context_stack(&app)), "Dialog BranchPicker");
+        assert_eq!(scopes(&app), ["dialog", "branch_picker"]);
         let none = KeyModifiers::empty();
         for (key, expected) in [
             (NamedKey::ArrowUp, Action::MenuSelectPrevious),
@@ -217,7 +274,7 @@ mod tests {
             Some(Action::OpenCommandPalette)
         );
         app.palette.visible = true;
-        assert_eq!(describe(&context_stack(&app)), "Dialog CommandPalette");
+        assert_eq!(scopes(&app), ["dialog", "command_palette"]);
         for (key, expected) in [
             (NamedKey::ArrowUp, Action::MenuSelectPrevious),
             (NamedKey::ArrowDown, Action::MenuSelectNext),
@@ -272,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn workspace_search_keys_use_input_context_and_do_not_reach_editor() {
+    fn workspace_search_keys_use_input_scope_and_do_not_reach_editor() {
         let mut app = editor_app();
         assert_eq!(
             action(&app, character("F", secondary() | KeyModifiers::SHIFT)),
@@ -455,6 +512,7 @@ mod tests {
         );
         assert_eq!(action(&app, character("0", s)), Some(Action::ResetFontSize));
     }
+
     #[test]
     fn terminal_keeps_shell_keys_and_clipboard_conventions() {
         let mut app = AppState::new();
@@ -495,16 +553,9 @@ mod tests {
                 Some(Action::ToggleDrawer)
             );
             // Ctrl+K is the shell's kill-line, not the start of a sequence.
-            let keystroke = Keystroke::parse("ctrl-k").unwrap();
-            assert!(
-                dispatch_key(
-                    &default_keymap(),
-                    Vec::new(),
-                    keystroke,
-                    &context_stack(&app)
-                )
-                .is_unbound()
-            );
+            let keystroke = crate::features::keys::chord::Keystroke::parse("ctrl+k").unwrap();
+            let focus = focus(&app);
+            assert!(dispatch(keymap(), &focus.env(), Vec::new(), keystroke).is_unclaimed());
         }
     }
 
@@ -544,34 +595,42 @@ mod tests {
 
     #[test]
     fn sequences_open_the_keymap_page() {
+        use crate::features::keys::chord::Keystroke;
         let app = AppState::new();
-        let keymap = default_keymap();
-        let stack = context_stack(&app);
-        let first = dispatch_key(
-            &keymap,
+        let focus = focus(&app);
+        let first = dispatch(
+            keymap(),
+            &focus.env(),
             Vec::new(),
-            Keystroke::parse("secondary-k").unwrap(),
-            &stack,
+            Keystroke::parse("mod+k").unwrap(),
         );
         assert!(!first.pending.is_empty());
-        let second = dispatch_key(
-            &keymap,
+        let second = dispatch(
+            keymap(),
+            &focus.env(),
             first.pending,
-            Keystroke::parse("secondary-s").unwrap(),
-            &stack,
+            Keystroke::parse("mod+s").unwrap(),
         );
-        assert_eq!(second.actions, [Action::OpenKeymap]);
+        assert_eq!(
+            second
+                .candidates
+                .iter()
+                .map(|candidate| candidate.action)
+                .collect::<Vec<_>>(),
+            [Action::OpenKeymap]
+        );
     }
 }
 
 #[cfg(test)]
 mod vim_tests {
     use super::*;
-    use crate::features::keymap::action::Action;
-    use crate::features::keymap::bindings::BindingSource;
-    use crate::features::keymap::dispatcher::dispatch_key;
-    use crate::features::keymap::keymap_file;
-    use crate::features::keymap::keystroke::Keystroke;
+    use crate::features::keys::actions::Action;
+    use crate::features::keys::chord::Keystroke;
+    use crate::features::keys::focus_path::VOCABULARY;
+    use crate::features::keys::load::{Origin, base_layer, load, vim_layer};
+    use crate::features::keys::rules::Keymap;
+    use crate::features::keys::session::dispatch;
 
     fn vim_app() -> AppState {
         let mut app = AppState::new();
@@ -590,32 +649,33 @@ mod vim_tests {
     #[test]
     fn vim_takes_conflicting_keys_and_leaves_application_shortcuts() {
         let app = vim_app();
-        let stack = context_stack(&app);
-        assert_eq!(
-            describe(&stack[1..]),
-            "Editor extension=rs > Vim mode=normal"
-        );
-        let keymap = keymap_file::default_keymap();
-        for key in ["escape", "ctrl-v", "ctrl-r", "ctrl-d", "left", "enter", "j"] {
-            let result = dispatch_key(&keymap, Vec::new(), ks(key), &stack);
-            assert!(result.is_unbound(), "{key} goes to Vim");
+        let focus = focus(&app);
+        let names: Vec<&str> = focus.path.scopes().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["workspace", "editor", "vim"]);
+        assert_eq!(focus.path.lookup("vim.mode"), Some("normal"));
+        let keymap = Keymap::new(vec![base_layer(), vim_layer()]);
+        for key in ["escape", "ctrl+v", "ctrl+r", "ctrl+d", "left", "enter", "j"] {
+            let result = dispatch(&keymap, &focus.env(), Vec::new(), ks(key));
+            assert!(result.is_unclaimed(), "{key} goes to Vim");
         }
-        let save = dispatch_key(&keymap, Vec::new(), ks("secondary-s"), &stack);
-        assert_eq!(save.actions.first(), Some(&Action::Save));
+        let save = dispatch(&keymap, &focus.env(), Vec::new(), ks("mod+s"));
+        assert_eq!(save.candidates.first().map(|c| c.action), Some(Action::Save));
     }
 
     #[test]
-    fn user_mappings_are_key_sequences_in_vim_contexts() {
+    fn user_mappings_are_key_sequences_in_vim_scopes() {
         let mut app = vim_app();
-        let user = keymap_file::parse(
-            r#"[{ "context": "Vim && mode == insert", "bindings": { "j k": ["vim::Keys", "<Esc>"] } }]"#,
-            BindingSource::User,
+        let user = load(
+            r#"{ "rules": [{ "scope": "vim", "when": "vim.mode == insert",
+                "bind": { "j k": { "do": "vim.keys", "with": "<Esc>" } } }] }"#,
+            Origin::User,
+            &VOCABULARY,
         )
         .unwrap();
-        assert!(user.errors.is_empty());
-        let keymap = keymap_file::build(user.bindings);
-        let normal = context_stack(&app);
-        assert!(dispatch_key(&keymap, Vec::new(), ks("j"), &normal).is_unbound());
+        assert!(user.problems.is_empty(), "{:?}", user.problems);
+        let keymap = Keymap::new(vec![base_layer(), vim_layer(), user.layer]);
+        let normal = focus(&app);
+        assert!(dispatch(&keymap, &normal.env(), Vec::new(), ks("j")).is_unclaimed());
 
         let mut editor = app.workspace.active_editor_mut().unwrap();
         let mut host = NoHost;
@@ -625,19 +685,19 @@ mod vim_tests {
             &mut host,
         );
         drop(editor);
-        let insert = context_stack(&app);
-        let first = dispatch_key(&keymap, Vec::new(), ks("j"), &insert);
+        let insert = focus(&app);
+        let first = dispatch(&keymap, &insert.env(), Vec::new(), ks("j"));
         assert_eq!(first.pending, [ks("j")]);
-        let second = dispatch_key(&keymap, first.pending, ks("k"), &insert);
-        let Some(Action::VimKeys(keys)) = second.actions.first() else {
-            panic!("jk maps to vim::Keys");
+        let second = dispatch(&keymap, &insert.env(), first.pending, ks("k"));
+        let Some(Action::VimKeys(keys)) = second.candidates.first().map(|c| c.action) else {
+            panic!("jk maps to vim.keys");
         };
         assert_eq!(keys.keys(), "<Esc>");
         // Another key after `j` types the `j` and then itself.
-        let first = dispatch_key(&keymap, Vec::new(), ks("j"), &insert);
-        let other = dispatch_key(&keymap, first.pending, ks("x"), &insert);
-        assert_eq!(other.replay.len(), 1);
-        assert!(other.replay[0].actions.is_empty() && other.is_unbound());
+        let first = dispatch(&keymap, &insert.env(), Vec::new(), ks("j"));
+        let other = dispatch(&keymap, &insert.env(), first.pending, ks("x"));
+        assert_eq!(other.replays.len(), 1);
+        assert!(other.replays[0].candidates.is_empty() && other.is_unclaimed());
     }
 
     struct NoHost;

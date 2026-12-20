@@ -369,10 +369,10 @@ impl MarkdownService {
     }
     pub fn card_key_action(
         &self,
-        action: crate::features::keymap::action::Action,
+        action: crate::features::keys::actions::Action,
         clipboard: &dyn lgui::services::Clipboard,
     ) -> Result<bool, String> {
-        use crate::features::keymap::action::Action;
+        use crate::features::keys::actions::Action;
         let target = self
             .cards
             .lock()

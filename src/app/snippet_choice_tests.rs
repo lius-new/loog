@@ -1,8 +1,8 @@
 //! Choice snippets received from an LSP server, through the editor and window tree.
 use super::*;
 use crate::app::language_ui::snippet_session as snippets;
-use crate::features::keymap::{
-    action::Action, dispatcher::dispatch_key, keymap_file::default_keymap, keystroke::Keystroke,
+use crate::features::keys::{
+    actions::Action, active::builtin, chord::Keystroke, session::dispatch,
 };
 
 struct SnippetFile(std::path::PathBuf);
@@ -150,15 +150,16 @@ fn server_variable_transforms_use_the_real_completion_document_path() {
 }
 
 fn key(h: &LanguageHarness, stroke: &str) -> Option<Action> {
-    dispatch_key(
-        &default_keymap(),
+    let focus = crate::app::keymap_context::focus(&h.state.get());
+    dispatch(
+        &builtin(),
+        &focus.env(),
         Vec::new(),
         Keystroke::parse(stroke).unwrap(),
-        &crate::app::keymap_context::context_stack(&h.state.get()),
     )
-    .actions
+    .candidates
     .first()
-    .copied()
+    .map(|candidate| candidate.action)
 }
 
 fn choice_index(h: &LanguageHarness) -> usize {
@@ -194,7 +195,7 @@ fn snippet_choice_keys_accept_independently_of_completion_settings_and_tab_visit
         h.act(Action::MenuCancel);
         assert!(!snippets::choice_visible(&h.state.get()));
         assert!(h.state.get().editor.language.snippet.is_some());
-        assert_eq!(key(&h, "ctrl-space"), Some(Action::ShowSnippetChoices));
+        assert_eq!(key(&h, "ctrl+space"), Some(Action::ShowSnippetChoices));
         h.act(Action::ShowSnippetChoices);
         assert_eq!(choice_index(&h), 1);
     }
@@ -290,7 +291,7 @@ fn snippet_choices_allow_literal_typing_and_explicit_completion_without_reopenin
         Arc::new(TestClipboard::default()),
     );
     assert!(h.state.get().editor.language.snippet.is_none());
-    assert_eq!(key(&h, "ctrl-space"), Some(Action::ShowCompletions));
+    assert_eq!(key(&h, "ctrl+space"), Some(Action::ShowCompletions));
 }
 
 #[test]

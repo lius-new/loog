@@ -5,6 +5,7 @@
 //! application's scopes mean.
 
 pub mod actions;
+pub mod active;
 pub mod chord;
 pub mod edit;
 pub mod focus_path;

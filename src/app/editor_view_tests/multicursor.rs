@@ -420,7 +420,7 @@ fn multicursor_cancels_pending_completion_and_snippets_before_late_reply() {
 
 #[test]
 fn multicursor_save_formats_crlf_bytes_and_maps_all_selections_with_undo() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     use lgui::ServicesContextExt;
     use loog_editor_core::text::Selection;
     let source = "fn alpha() {}\r\nlast";

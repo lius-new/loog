@@ -193,7 +193,7 @@ ActionRef { id, label, args, role }
 
 | Field | Meaning |
 |---|---|
-| `id` | A stable, namespaced name: `workspace::ReloadExtensions`, `extension::Run`, `output::Show`. Same spelling as keymap actions. |
+| `id` | A stable, namespaced name: `workspace.reload_extensions` (a key action) or `output::Show`. Key actions use the same ids as the key files. |
 | `label` | What the person reads (at most 32 bytes). |
 | `args` | Bounded opaque data (at most 4 KiB) that Loog carries and never interprets. |
 | `role` | `default` or `secondary`. The first action is the default one. An unknown role is read as `secondary`. |

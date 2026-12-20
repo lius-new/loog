@@ -1,17 +1,18 @@
-//! The user's `vimrc`: options go to the Vim layer, key mappings become key
-//! bindings that send keys to Vim (`vim::Keys`), so the keymap's sequence
-//! handling, timeout and precedence apply to them. Bindings from
-//! `keymap.json` are added after these and take precedence.
-use std::sync::{Arc, Mutex};
+//! The user's `vimrc`: options go to the Vim layer, key mappings become a key
+//! layer whose bindings send keys to Vim (`vim.keys`), so the keymap's sequence
+//! handling, timeout and precedence apply to them. The layer is above Vim's own
+//! bindings, and `keymap.json` is above it.
+use std::sync::Mutex;
 
 use loog_editor_core::vim::Key;
 use loog_editor_core::vim::rc::{self, MapModes, MapOp, Mapping};
 
 use crate::app::context::AppContext;
-use crate::features::keymap::action::{Action, VimKeys};
-use crate::features::keymap::bindings::{Binding, BindingSource};
-use crate::features::keymap::context::ContextPredicate;
-use crate::features::keymap::keystroke::Keystroke;
+use crate::features::keys::actions::{Action, VimKeys};
+use crate::features::keys::chord::Keystroke;
+use crate::features::keys::focus_path::VIM_SWITCH;
+use crate::features::keys::rules::{Layer, ScopeSpec};
+use crate::features::keys::when::When;
 use crate::infrastructure::config_watcher::{self, ConfigWatcher};
 use crate::infrastructure::vimrc_filesystem as file;
 
@@ -20,20 +21,27 @@ static MAPPINGS: Mutex<Vec<Mapping>> = Mutex::new(Vec::new());
 /// Mapping commands Vim ran, until the keymap has been rebuilt with them.
 static STASHED: Mutex<Vec<rc::Rc>> = Mutex::new(Vec::new());
 
-/// The key bindings for the current mappings, in definition order.
-pub fn bindings() -> Vec<Binding> {
+/// The layer for the current mappings, in definition order; none without mappings.
+pub fn layer() -> Option<Layer> {
     let mappings = MAPPINGS.lock().expect("vimrc mappings lock");
-    mappings
-        .iter()
-        .flat_map(|mapping| bindings_for(mapping).unwrap_or_default())
-        .collect()
+    let mut layer = Layer::new("vimrc", "Vim mappings", Some(VIM_SWITCH));
+    for mapping in mappings.iter() {
+        // A mapping that cannot be bound was reported when the file was read.
+        let _ = add_mapping(&mut layer, mapping);
+    }
+    (!layer.entries.is_empty()).then_some(layer)
 }
 
 fn keystroke_for(key: Key) -> Option<Keystroke> {
     let source = match key {
         Key::Char(' ') => "space".to_owned(),
+        Key::Char('+') => "plus".to_owned(),
+        // A capital is the letter with Shift, as the keyboard reports it.
+        Key::Char(character) if character.is_uppercase() => {
+            format!("shift+{}", character.to_lowercase())
+        }
         Key::Char(character) => character.to_string(),
-        Key::Ctrl(character) => format!("ctrl-{character}"),
+        Key::Ctrl(character) => format!("ctrl+{character}"),
         Key::Esc => "escape".to_owned(),
         Key::Enter => "enter".to_owned(),
         Key::Tab => "tab".to_owned(),
@@ -56,7 +64,8 @@ fn keystroke_for(key: Key) -> Option<Keystroke> {
     (crate::app::editor_keys::vim_key(&keystroke) == Some(key)).then_some(keystroke)
 }
 
-fn bindings_for(mapping: &Mapping) -> Result<Vec<Binding>, String> {
+/// Bind `mapping` in each of its modes.
+fn add_mapping(layer: &mut Layer, mapping: &Mapping) -> Result<(), String> {
     let keystrokes = mapping
         .lhs
         .iter()
@@ -76,20 +85,16 @@ fn bindings_for(mapping: &Mapping) -> Result<Vec<Binding>, String> {
     let keys: String = mapping.rhs.iter().map(Key::notation).collect();
     let action = Action::VimKeys(VimKeys::intern(&keys));
     let modes = [
-        (mapping.modes.normal, "Vim && mode == normal"),
-        (mapping.modes.visual, "Vim && mode == visual"),
-        (mapping.modes.insert, "Vim && mode == insert"),
+        (mapping.modes.normal, "vim.mode == normal"),
+        (mapping.modes.visual, "vim.mode == visual"),
+        (mapping.modes.insert, "vim.mode == insert"),
     ];
-    Ok(modes
-        .into_iter()
-        .filter(|(enabled, _)| *enabled)
-        .map(|(_, context)| Binding {
-            keystrokes: keystrokes.clone(),
-            action,
-            predicate: ContextPredicate::parse(context).ok().map(Arc::new),
-            source: BindingSource::User,
-        })
-        .collect())
+    for (_, condition) in modes.into_iter().filter(|(enabled, _)| *enabled) {
+        let when = When::parse(condition).map_err(|error| error.to_string())?;
+        let rule = layer.add_rule(ScopeSpec::named(&["vim"]), Some(when));
+        layer.bind(rule, keystrokes.clone(), action);
+    }
+    Ok(())
 }
 
 fn apply_maps(ops: Vec<MapOp>) {
@@ -161,7 +166,7 @@ pub fn reload(state: &AppContext) {
     let mut warnings = parsed.warnings.clone();
     for op in &parsed.maps {
         if let MapOp::Map(mapping) = op
-            && let Err(error) = bindings_for(mapping)
+            && let Err(error) = add_mapping(&mut Layer::new("check", "check", None), mapping)
         {
             warnings.push(error);
         }
@@ -210,34 +215,62 @@ mod tests {
         rc::parse(source).0.mappings()[0].clone()
     }
 
+    /// The layer for one mapping.
+    fn bound(source: &str) -> Layer {
+        let mut layer = Layer::new("vimrc", "Vim mappings", Some(VIM_SWITCH));
+        add_mapping(&mut layer, &mapping(source)).unwrap();
+        layer
+    }
+
+    fn condition(layer: &Layer, entry: usize) -> String {
+        layer.rules[layer.entries[entry].rule]
+            .when
+            .as_ref()
+            .unwrap()
+            .to_string()
+    }
+
     #[test]
     fn mappings_become_bindings_for_their_modes() {
-        let found = bindings_for(&mapping("map <C-j> dd")).unwrap();
-        assert_eq!(found.len(), 2);
+        let found = bound("map <C-j> dd");
+        assert_eq!(found.entries.len(), 2);
         assert_eq!(
-            found[0].keystrokes,
-            Keystroke::parse_sequence("ctrl-j").unwrap()
+            found.entries[0].keys,
+            Keystroke::parse_sequence("ctrl+j").unwrap()
         );
-        assert_eq!(found[0].context_label(), "Vim && mode == normal");
-        assert_eq!(found[1].context_label(), "Vim && mode == visual");
-        let found = bindings_for(&mapping("inoremap jk <Esc>")).unwrap();
-        assert_eq!(found.len(), 1);
+        assert_eq!(condition(&found, 0), "vim.mode == normal");
+        assert_eq!(condition(&found, 1), "vim.mode == visual");
+        let found = bound("inoremap jk <Esc>");
+        assert_eq!(found.entries.len(), 1);
         assert_eq!(
-            found[0].keystrokes,
+            found.entries[0].keys,
             Keystroke::parse_sequence("j k").unwrap()
         );
-        assert_eq!(found[0].action, Action::VimKeys(VimKeys::intern("<Esc>")));
+        assert_eq!(
+            found.entries[0].action,
+            Some(Action::VimKeys(VimKeys::intern("<Esc>")))
+        );
     }
 
     #[test]
     fn leader_space_and_capitals_bind_as_typed() {
-        let found = bindings_for(&mapping("let mapleader = \" \"\nnnoremap <leader>G :w<CR>"));
-        let found = found.unwrap();
+        let found = bound("let mapleader = \" \"\nnnoremap <leader>G :w<CR>");
         assert_eq!(
-            found[0].keystrokes,
-            Keystroke::parse_sequence("space G").unwrap()
+            found.entries[0].keys,
+            Keystroke::parse_sequence("space shift+g").unwrap()
         );
-        assert_eq!(found[0].action, Action::VimKeys(VimKeys::intern(":w<CR>")));
+        assert_eq!(
+            found.entries[0].action,
+            Some(Action::VimKeys(VimKeys::intern(":w<CR>")))
+        );
+    }
+
+    #[test]
+    fn the_plus_key_and_punctuation_bind_as_typed() {
+        let found = bound("nnoremap + dd");
+        assert_eq!(found.entries[0].keys, Keystroke::parse_sequence("plus").unwrap());
+        let found = bound("nnoremap $ x");
+        assert_eq!(found.entries[0].keys, Keystroke::parse_sequence("$").unwrap());
     }
 
     #[test]
@@ -246,14 +279,18 @@ mod tests {
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
         assert!(!parsed.options.is_empty());
         for mapping in parsed.mappings() {
-            assert!(bindings_for(mapping).is_ok(), "{mapping:?}");
+            let mut layer = Layer::new("vimrc", "Vim mappings", Some(VIM_SWITCH));
+            assert!(add_mapping(&mut layer, mapping).is_ok(), "{mapping:?}");
         }
     }
 
     #[test]
     fn nop_binds_to_no_keys() {
-        let found = bindings_for(&mapping("nnoremap <Space> <Nop>")).unwrap();
-        assert_eq!(found[0].action, Action::VimKeys(VimKeys::intern("")));
+        let found = bound("nnoremap <Space> <Nop>");
+        assert_eq!(
+            found.entries[0].action,
+            Some(Action::VimKeys(VimKeys::intern("")))
+        );
     }
 
     #[test]

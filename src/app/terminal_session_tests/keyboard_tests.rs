@@ -37,27 +37,31 @@ fn win32_input_negotiation_survives_chunks_clear_and_resize() {
 
 #[test]
 fn user_unbinding_releases_reserved_keys_to_the_terminal() {
-    use crate::features::keymap::{
-        bindings::BindingSource, dispatcher::dispatch_key, keymap_file, keystroke::Keystroke,
-    };
-    let parsed = keymap_file::parse(
-        r#"[{"context":"Terminal","bindings":{"ctrl-b":null}}]"#,
-        BindingSource::User,
+    use crate::features::keys::active::builtin;
+    use crate::features::keys::chord::Keystroke;
+    use crate::features::keys::focus_path::VOCABULARY;
+    use crate::features::keys::load::{Origin, base_layer, load, vim_layer};
+    use crate::features::keys::rules::Keymap;
+    use crate::features::keys::session::dispatch;
+    let parsed = load(
+        r#"{ "rules": [{ "scope": "terminal", "unbind": ["ctrl+b"] }] }"#,
+        Origin::User,
+        &VOCABULARY,
     )
     .unwrap();
-    assert!(parsed.errors.is_empty());
-    let keymap = keymap_file::build(parsed.bindings);
+    assert!(parsed.problems.is_empty());
+    let keymap = Keymap::new(vec![base_layer(), vim_layer(), parsed.layer]);
     let mut app = crate::app::state::AppState::new();
     app.terminal.ui.terminal_focused = true;
-    let stack = crate::app::keymap_context::context_stack(&app);
+    let focus = crate::app::keymap_context::focus(&app);
     for (key, expected) in [("b", 2), ("g", 7), ("p", 16)] {
-        let result = dispatch_key(
+        let result = dispatch(
             &keymap,
+            &focus.env(),
             vec![],
-            Keystroke::parse(&format!("ctrl-{key}")).unwrap(),
-            &stack,
+            Keystroke::parse(&format!("ctrl+{key}")).unwrap(),
         );
-        assert!(result.is_unbound());
+        assert!(result.is_unclaimed());
         let event = KeyboardEvent {
             state: KeyState::Down,
             key: LogicalKey::Character(key.into()),
@@ -69,16 +73,16 @@ fn user_unbinding_releases_reserved_keys_to_the_terminal() {
             Some(vec![expected])
         );
     }
-    let default = keymap_file::default_keymap();
+    let default = builtin();
     if !cfg!(target_os = "macos") {
         assert!(
-            !dispatch_key(
+            !dispatch(
                 &default,
+                &focus.env(),
                 vec![],
-                Keystroke::parse("ctrl-b").unwrap(),
-                &stack
+                Keystroke::parse("ctrl+b").unwrap(),
             )
-            .is_unbound()
+            .is_unclaimed()
         );
     }
 }

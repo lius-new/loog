@@ -5,7 +5,7 @@ use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::domain::language::Registry;
 use crate::features::highlight_menu::{self, Input, Installed};
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::components::input::InputState;
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::highlight_menu::{Badge, Binding, Command, Frame, Row};

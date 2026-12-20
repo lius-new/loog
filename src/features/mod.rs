@@ -7,7 +7,6 @@ pub(crate) mod git;
 pub(crate) mod highlight_menu;
 pub(crate) mod highlight_offer;
 pub(crate) mod highlighting;
-pub(crate) mod keymap;
 pub(crate) mod keys;
 pub(crate) mod language_service;
 pub(crate) mod language_services_menu;

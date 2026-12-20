@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn an_explicit_hover_retries_the_same_symbol_after_content_modified() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-hover-retry-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -188,7 +188,7 @@ fn a_server_without_hover_leaves_the_pointer_alone() {
 
 #[test]
 fn go_to_definition_jumps_selects_and_goes_back() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "definition"]);
     h.until_ready();
     h.set_cursor(15);
@@ -202,7 +202,7 @@ fn go_to_definition_jumps_selects_and_goes_back() {
 
 #[test]
 fn a_server_without_definitions_says_so() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "hover"]);
     h.until_ready();
     h.act(Action::GoToDefinition);
@@ -219,7 +219,7 @@ fn a_server_without_definitions_says_so() {
 
 #[test]
 fn definition_peek_keeps_the_document_and_history_until_opened_and_rejects_old_events() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "definition"]);
     h.until_ready();
     h.set_cursor(15);
@@ -247,7 +247,7 @@ fn definition_peek_keeps_the_document_and_history_until_opened_and_rejects_old_e
 
 #[test]
 fn definition_peek_expires_on_edits_and_late_definition_responses_do_not_navigate() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(
         NAV_SOURCE,
         &["--features", "definition", "--slow-ms", "180"],
@@ -267,7 +267,7 @@ fn definition_peek_expires_on_edits_and_late_definition_responses_do_not_navigat
 
 #[test]
 fn navigation_history_uses_line_and_column_after_a_prior_line_changes_length() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let source = "// comment\nfn alpha() {}\n";
     let mut h = LanguageHarness::new(source, &["--features", "definition"]);
     h.until_ready();
@@ -310,7 +310,7 @@ fn peeking_an_unopened_target_does_not_create_a_tab_and_dismissal_invalidates_qu
     });
     assert_eq!(h.state.get().workspace.documents.len(), tabs);
     assert_eq!(h.cursor(), cursor);
-    h.act(crate::features::keymap::action::Action::OpenPeekTarget);
+    h.act(crate::features::keys::actions::Action::OpenPeekTarget);
     h.until("opened preview target", |h| {
         h.state.get().workspace.active_path() == Some(opened.as_path())
     });
@@ -320,7 +320,7 @@ fn peeking_an_unopened_target_does_not_create_a_tab_and_dismissal_invalidates_qu
 
 #[test]
 fn references_open_a_list_whose_rows_go_to_their_places() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "references"]);
     h.until_ready();
     h.act(Action::FindAllReferences);
@@ -344,7 +344,7 @@ fn references_open_a_list_whose_rows_go_to_their_places() {
 
 #[test]
 fn escape_closes_the_list_without_going_anywhere() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "references"]);
     h.until_ready();
     h.set_cursor(15);
@@ -357,7 +357,7 @@ fn escape_closes_the_list_without_going_anywhere() {
 
 #[test]
 fn the_outline_filters_as_you_type_and_goes_to_the_symbol() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "symbols"]);
     h.until_ready();
     h.act(Action::ToggleOutline);
@@ -379,7 +379,7 @@ fn the_outline_filters_as_you_type_and_goes_to_the_symbol() {
 
 #[test]
 fn the_workspace_symbol_search_asks_again_as_the_text_changes() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--features", "workspaceSymbols"]);
     h.until_ready();
     h.act(Action::ToggleProjectSymbols);
@@ -392,7 +392,7 @@ fn the_workspace_symbol_search_asks_again_as_the_text_changes() {
 
 #[test]
 fn problems_are_visited_in_order_and_wrap() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new(NAV_SOURCE, &["--diagnostics"]);
     h.until_ready();
     h.until("diagnostics", |h| {

@@ -11,7 +11,6 @@ use loog_extension_host::{PaletteActivity, PaletteCommand, PaletteMode, PaletteV
 use crate::app::context::AppContext;
 use crate::app::key_actions::{self, KeyEnv};
 use crate::app::state::AppState;
-use crate::features::keymap::bindings;
 use crate::features::localization::{self, tr};
 use crate::features::palette::{self, Entry, Hit, Target};
 use crate::features::settings::theme_id::ThemeId;
@@ -363,7 +362,7 @@ pub fn open(state: &AppContext) {
         let mut published = published_entries(&palette.published);
         published.extend(retained_entries(&retained, &palette.published));
         let mut entries = palette::catalog_with(&extension_commands, published);
-        let source_id = crate::features::keymap::action::Action::ToggleSource.name();
+        let source_id = crate::features::keys::actions::Action::ToggleSource.name();
         match source {
             None => entries.retain(|entry| entry.id != source_id),
             Some(choice) => {
@@ -937,7 +936,8 @@ fn key_chips(label: &str) -> Vec<String> {
 
 fn item_row(
     palette: &PaletteState,
-    keymap: &crate::features::keymap::bindings::Keymap,
+    keymap: &crate::features::keys::rules::Keymap,
+    focus: &crate::app::keymap_context::Focus,
     position: usize,
     hit: &Hit,
     selected: bool,
@@ -945,9 +945,11 @@ fn item_row(
     let entry = &palette.entries[hit.index];
     let keys = match &entry.target {
         Target::Action(action) => keymap
-            .bindings_for_action(*action)
-            .next_back()
-            .map(|binding| key_chips(&binding.label()))
+            .shortcut_for(*action, &focus.env())
+            .or_else(|| keymap.any_shortcut(*action))
+            .map(|keys| {
+                key_chips(&crate::features::keys::chord::Keystroke::sequence_label(keys))
+            })
             .unwrap_or_default(),
         Target::Extension(_)
         | Target::Theme(_)
@@ -1027,7 +1029,9 @@ fn frame(app: &AppState) -> Frame {
     // The list stays where the keys, the wheel or the extension put it: bringing the active
     // row into view is done when it changes, not on every draw, or the wheel would be undone.
     let top = top.min(lines.len().saturating_sub(VISIBLE_ROWS));
-    let keymap = bindings::current();
+    let keymap = crate::features::keys::active::current();
+    // The palette is a dialog, so its keys are those of the editor behind it.
+    let focus = crate::app::keymap_context::editor_focus(app);
     let rows = lines
         .iter()
         .skip(top)
@@ -1037,6 +1041,7 @@ fn frame(app: &AppState) -> Frame {
             Line::Hit(position) => Row::Item(item_row(
                 palette,
                 &keymap,
+                &focus,
                 *position,
                 &hits[*position],
                 !inactive && *position == selected,

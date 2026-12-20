@@ -147,7 +147,7 @@ fn perform(
         Action::ToggleMarkdown => {
             state.update(|app| {
                 app.workspace.activate(pane, target);
-                app.apply(crate::features::keymap::action::Action::ToggleMarkdown);
+                app.apply(crate::features::keys::actions::Action::ToggleMarkdown);
             });
         }
         Action::KeepOpen => {

@@ -123,10 +123,10 @@ pub fn text(app: &super::super::state::AppState) -> Option<String> {
 /// Copies or clears the selection for the shortcuts of the Output context.
 pub(crate) fn key_action(
     state: &AppContext,
-    action: crate::features::keymap::action::Action,
+    action: crate::features::keys::actions::Action,
     clipboard: lgui::services::ClipboardHandle,
 ) -> bool {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let app = state.get();
     if current(&app).is_none_or(|s| s.is_empty()) {
         return false;

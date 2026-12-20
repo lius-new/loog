@@ -477,7 +477,7 @@ fn status_items(s: &StatusFrame) -> Items {
         items.push((
             format!(
                 "{} …",
-                crate::features::keymap::keystroke::Keystroke::sequence_label(&s.pending)
+                crate::features::keys::chord::Keystroke::sequence_label(&s.pending)
             ),
             theme::mono_bold(theme::c().accent, theme::SMALL),
         ));

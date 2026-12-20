@@ -205,8 +205,8 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::test_support::*;
-    use super::super::rules::{Keymap, Switches};
+    use crate::features::keys::rules::test_support::*;
+    use crate::features::keys::rules::{Keymap, Switches};
     use super::*;
 
     fn run(keymap: &Keymap, scopes: &[&str], script: &[&str]) -> Vec<String> {

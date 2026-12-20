@@ -8,7 +8,7 @@ use super::{
     AppContext, completion, expand, hover, navigate, refactor, signature, snippet_session,
 };
 use crate::app::key_actions::KeyEnv;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::features::language_service::request::Feature;
 use lgui::prelude::UiRect;
 

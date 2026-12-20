@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::app::workspace::{AppPage, Workspace};
 use crate::domain::pane_layout::{Direction, PaneId};
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::features::terminal::ShellKind;
 use crate::ui::theme::ThemeId;
 
@@ -77,7 +77,7 @@ pub struct AppState {
     /// Font family fields on the Settings page; committed on Enter or blur.
     pub settings_ui: crate::ui::settings_binding::SettingsUiState,
     /// Keystrokes of a key sequence waiting for its next key.
-    pub keymap: crate::features::keymap::model::Model,
+    pub keymap: crate::features::keys::session::Session,
     /// Filter typed into the Keymap page.
     pub keymap_ui: crate::ui::keymap_binding::KeymapUiState,
     /// The command palette opened by `workspace::OpenCommandPalette`.

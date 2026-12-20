@@ -1,5 +1,5 @@
 //! Decode GUI key events into pure key facts.
-use crate::features::keymap::keystroke::{KeyInput, Keystroke, Modifiers};
+use crate::features::keys::chord::{KeyInput, Keystroke, Modifiers};
 use lgui::core::{KeyState, KeyboardEvent, LogicalKey, NamedKey};
 pub fn from_event(event: &KeyboardEvent) -> Option<Keystroke> {
     if event.state != KeyState::Down {
@@ -9,7 +9,7 @@ pub fn from_event(event: &KeyboardEvent) -> Option<Keystroke> {
         ctrl: event.modifiers.ctrl(),
         alt: event.modifiers.alt(),
         shift: event.modifiers.shift(),
-        platform: event.modifiers.meta(),
+        meta: event.modifiers.meta(),
     };
     let input = match &event.key {
         LogicalKey::Named(name) => KeyInput::Named(named_key(name)?),
@@ -73,10 +73,10 @@ mod tests {
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         ))
         .unwrap();
-        assert_eq!(typed, Keystroke::parse("ctrl-shift-g").unwrap());
+        assert_eq!(typed, Keystroke::parse("ctrl+shift+g").unwrap());
         let typed =
             crate::ui::keymap_events::from_event(&character("b", KeyModifiers::CONTROL)).unwrap();
-        assert!(typed.should_match(&Keystroke::parse("ctrl-b").unwrap()));
+        assert!(typed.matches(&Keystroke::parse("ctrl+b").unwrap()));
     }
 
     #[test]
@@ -93,7 +93,7 @@ mod tests {
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         ))
         .unwrap();
-        assert_eq!(typed, Keystroke::parse("ctrl-shift-tab").unwrap());
+        assert_eq!(typed, Keystroke::parse("ctrl+shift+tab").unwrap());
     }
 
     #[test]
@@ -117,8 +117,8 @@ mod tests {
             KeyModifiers::CONTROL | KeyModifiers::ALT,
         ))
         .unwrap();
-        assert!(typed.should_match(&Keystroke::parse("@").unwrap()));
-        assert!(typed.should_match(&Keystroke::parse("ctrl-alt-@").unwrap()));
-        assert!(!typed.should_match(&Keystroke::parse("ctrl-@").unwrap()));
+        assert!(typed.matches(&Keystroke::parse("@").unwrap()));
+        assert!(typed.matches(&Keystroke::parse("ctrl+alt+@").unwrap()));
+        assert!(!typed.matches(&Keystroke::parse("ctrl+@").unwrap()));
     }
 }

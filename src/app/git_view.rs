@@ -3,7 +3,7 @@ use crate::app::context::AppContext;
 use crate::app::state::{FileDragSource, FileDragState};
 use crate::features::git::actions::StashMode;
 use crate::features::git::{DiffRequest, GitStoreSnapshot};
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::git::commands::{Binding, Command, Frame};
 use lgui::prelude::State;

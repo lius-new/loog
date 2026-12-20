@@ -1,8 +1,6 @@
 //! Command palette catalog and fuzzy search: what can be run, and how a
 //! query ranks it. Pure data; the palette's state and drawing live elsewhere.
-use serde_json::Value;
-
-use crate::features::keymap::action::{ACTIONS, Action};
+use crate::features::keys::actions::{ACTIONS, Action};
 use crate::features::settings::theme_id::ThemeId;
 
 /// What choosing an entry does.
@@ -79,61 +77,62 @@ const CONTEXT_NAMESPACES: &[&str] = &["menu", "dialog", "search", "terminal", "v
 
 /// Editor actions that exist to be bound to a key, not to be picked by name.
 const KEYSTROKE_ONLY: &[&str] = &[
-    "editor::Backspace",
-    "editor::Delete",
-    "editor::DeleteToPreviousWordStart",
-    "editor::DeleteToNextWordEnd",
-    "editor::Newline",
-    "editor::Tab",
-    "editor::Backtab",
-    "editor::Cancel",
-    "editor::NextSnippetTabstop",
-    "editor::PreviousSnippetTabstop",
-    "editor::ShowSnippetChoices",
-    "editor::NextSignature",
-    "editor::PreviousSignature",
-    "editor::OpenPeekTarget",
-    "editor::ClosePeek",
-    "workspace::CloseOverlay",
-    "workspace::OpenCommandPalette",
+    "editor.backspace",
+    "editor.delete",
+    "editor.delete_to_previous_word_start",
+    "editor.delete_to_next_word_end",
+    "editor.newline",
+    "editor.tab",
+    "editor.backtab",
+    "editor.cancel",
+    "editor.next_snippet_tabstop",
+    "editor.previous_snippet_tabstop",
+    "editor.show_snippet_choices",
+    "editor.next_signature",
+    "editor.previous_signature",
+    "editor.open_peek_target",
+    "editor.close_peek",
+    "workspace.close_overlay",
+    "workspace.open_command_palette",
 ];
 
 /// Cursor movement and selection growth, except the ones worth searching for.
 fn is_motion(name: &str) -> bool {
     const KEEP: &[&str] = &[
-        "editor::MoveLineUp",
-        "editor::MoveLineDown",
-        "editor::SelectAll",
-        "editor::SelectNextOccurrence",
-        "editor::SelectLargerSyntaxNode",
-        "editor::SelectSmallerSyntaxNode",
+        "editor.move_line_up",
+        "editor.move_line_down",
+        "editor.select_all",
+        "editor.select_next_occurrence",
+        "editor.select_larger_syntax_node",
+        "editor.select_smaller_syntax_node",
     ];
-    (name.starts_with("editor::Move") || name.starts_with("editor::Select"))
+    (name.starts_with("editor.move") || name.starts_with("editor.select"))
         && !KEEP.contains(&name)
 }
 
 fn listed(name: &str) -> bool {
-    let namespace = name.split("::").next().unwrap_or_default();
+    let namespace = name.split('.').next().unwrap_or_default();
     !CONTEXT_NAMESPACES.contains(&namespace) && !KEYSTROKE_ONLY.contains(&name) && !is_motion(name)
 }
 
-/// `OpenSettings` as `Open Settings`.
+/// `open_settings` as `Open Settings`.
 pub fn humanize(name: &str) -> String {
-    let mut title = String::new();
-    let mut previous: Option<char> = None;
-    for c in name.chars() {
-        if c.is_uppercase() && previous.is_some_and(|p| p.is_lowercase() || p.is_ascii_digit()) {
-            title.push(' ');
-        }
-        title.push(c);
-        previous = Some(c);
-    }
-    title
+    name.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn category(namespace: &str) -> String {
     match namespace {
-        "outline" | "project_symbols" => "Go To".to_owned(),
+        "outline" | "symbols" => "Go To".to_owned(),
         "git" => "Git".to_owned(),
         other => {
             let mut chars = other.chars();
@@ -158,10 +157,10 @@ pub fn catalog_with(extension_commands: &[(String, String)], published: Vec<Entr
         .iter()
         .filter(|meta| !meta.takes_argument && listed(meta.name))
     {
-        let Ok(action) = Action::from_json(&Value::String(meta.name.to_owned())) else {
+        let Ok(action) = Action::from_name(meta.name) else {
             continue;
         };
-        let (namespace, name) = meta.name.split_once("::").unwrap_or(("", meta.name));
+        let (namespace, name) = meta.name.split_once('.').unwrap_or(("", meta.name));
         entries.push(Entry {
             id: meta.name.to_owned(),
             title: crate::features::localization::tr_dynamic(&humanize(name)),
@@ -311,27 +310,27 @@ mod tests {
     }
 
     #[test]
-    fn humanize_splits_camel_case() {
-        assert_eq!(humanize("OpenSettings"), "Open Settings");
-        assert_eq!(humanize("GoToDefinition"), "Go To Definition");
-        assert_eq!(humanize("Save"), "Save");
+    fn humanize_capitalizes_the_words_of_an_id() {
+        assert_eq!(humanize("open_settings"), "Open Settings");
+        assert_eq!(humanize("go_to_definition"), "Go To Definition");
+        assert_eq!(humanize("save"), "Save");
     }
 
     #[test]
     fn catalog_lists_commands_and_hides_keystroke_plumbing() {
         let entries = catalog(&[("acme.sample.run".into(), "Sample: Run".into())]);
         let has = |id: &str| entries.iter().any(|entry| entry.id == id);
-        assert!(has("workspace::OpenSettings"));
-        assert!(has("editor::Save"));
-        assert!(has("editor::MoveLineUp"));
+        assert!(has("workspace.open_settings"));
+        assert!(has("editor.save"));
+        assert!(has("editor.move_line_up"));
         assert!(has("acme.sample.run"));
-        assert!(!has("menu::Confirm"));
-        assert!(!has("editor::MoveLeft"));
-        assert!(!has("editor::SelectLeft"));
-        assert!(!has("workspace::OpenCommandPalette"));
+        assert!(!has("menu.confirm"));
+        assert!(!has("editor.move_left"));
+        assert!(!has("editor.select_left"));
+        assert!(!has("workspace.open_command_palette"));
         let settings = entries
             .iter()
-            .find(|entry| entry.id == "workspace::OpenSettings")
+            .find(|entry| entry.id == "workspace.open_settings")
             .unwrap();
         assert_eq!(settings.title, "Open Settings");
         assert_eq!(settings.category, "Workspace");
@@ -416,7 +415,7 @@ mod localization_keys {
     }
 
     fn humanize_key(id: &str) -> String {
-        let name = id.split_once("::").map_or(id, |(_, name)| name);
+        let name = id.split_once('.').map_or(id, |(_, name)| name);
         humanize(name)
     }
 }

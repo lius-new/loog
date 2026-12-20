@@ -309,7 +309,7 @@ pub fn vim_layer() -> Layer {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::Keymap;
+    use crate::features::keys::rules::Keymap;
     use super::*;
 
     fn user(source: &str) -> Result<Loaded, String> {

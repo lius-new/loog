@@ -99,7 +99,7 @@ export function allowed(file, dependency) {
     (['src/domain/encoding.rs','src/domain/workspace_session.rs','src/domain/window_geometry.rs','src/domain/language/descriptor.rs','src/domain/recent.rs'].includes(file)&&['serde','serde_json'].includes(root))||
     (root==='serde'&&['src/domain/language/descriptor/declaration.rs','src/domain/language/descriptor/lexical.rs'].includes(file));
   if(file==='src/features/markdown.rs'||file.startsWith('src/features/markdown/'))return ['features','domain','unicode_segmentation'].includes(root)||(file==='src/features/markdown/parser.rs'&&root==='pulldown_cmark');
-  if(file.startsWith('src/features/keymap/'))return ['features','domain','serde_json','input','Movement'].includes(root);
+  if(file.startsWith('src/features/keys/'))return ['features','domain','serde_json','input','Movement'].includes(root);
   if(file.startsWith('src/infrastructure/lsp/'))return false;
   if(file==='src/infrastructure/process_job.rs')return ['infrastructure','windows_sys','libc','std::process','std::thread'].includes(root);
   if(file==='src/infrastructure/extensions/watches.rs'&&root==='notify')return true;
@@ -233,11 +233,11 @@ export function violations(sources, policy) {
     }
     if(file==='src/ui/chrome/tab_state.rs') {const fields=structFields(source,'UiState'),known=Object.keys(policy.tabs_ui_ownership??{});for(const f of fields)if(!known.includes(f))problems.push('TabUiState.'+f+': unregistered owner');for(const f of known)if(!fields.includes(f))problems.push('TabUiState.'+f+': stale registration');}
 
-    if(file.startsWith('src/features/keymap/')) {
+    if(file.startsWith('src/features/keys/')) {
       if(policy.exceptions[file]||terminalStandardServices(ts)||ts.some(t=>['AppState','AppRuntime','Workspace','State','ApplicationHandle','KeyboardEvent','LogicalKey','NamedKey','KeyState','KeyModifiers','InputState','UiRect','TerminalHandle','TerminalController','TerminalRuntime','FileLoader','Child'].includes(t)))problems.push(file+': Keymap rules must be root GUI/native independent and have no exceptions');
-      if(ts.some((t,i)=>t==='super'&&ts[i+1]==='::'&&ts[i+2]==='super')||/#\s*\[\s*path\s*=/.test(source)||ts.some((t,i)=>['include','include_bytes'].includes(t)&&ts[i+1]==='!')||(ts.some((t,i)=>t==='include_str'&&ts[i+1]==='!')&&(file!=='src/features/keymap/keymap_file.rs'||!source.includes('include_str!("../../../assets/keymaps/default.json")'))))problems.push(file+': Keymap rules cannot include or escape to adapter sources');
+      if(ts.some((t,i)=>t==='super'&&ts[i+1]==='::'&&ts[i+2]==='super')||/#\s*\[\s*path\s*=/.test(source)||ts.some((t,i)=>['include','include_bytes'].includes(t)&&ts[i+1]==='!')||(ts.some((t,i)=>t==='include_str'&&ts[i+1]==='!')&&!(file==='src/features/keys/load.rs'&&source.includes('include_str!("../../../assets/keymaps/loog.json")')&&source.includes('include_str!("../../../assets/keymaps/vim.json")')||file==='src/features/keys/parity_tests.rs'&&source.includes('include_str!("tests/parity.json")'))))problems.push(file+': Keymap rules cannot include or escape to adapter sources');
     }
-    for(const [f,name,register,privateFields] of [['src/features/settings/model.rs','Model','settings_model_ownership',true],['src/features/settings/model.rs','Values','settings_values_ownership',false],['src/features/keymap/model.rs','Model','keymap_model_ownership',true]])if(file===f) {
+    for(const [f,name,register,privateFields] of [['src/features/settings/model.rs','Model','settings_model_ownership',true],['src/features/settings/model.rs','Values','settings_values_ownership',false]])if(file===f) {
       const fields=structFields(source,name),known=Object.keys(policy[register]??{});for(const field of fields)if(!known.includes(field))problems.push(name+'.'+field+': unregistered R8 model field');for(const field of known)if(!fields.includes(field))problems.push(name+'.'+field+': stale R8 model registration');
       if(privateFields) {const body=source.slice(source.indexOf('struct '+name)).split('}')[0];if(/\bpub\b/.test(body.slice(body.indexOf('{'))))problems.push(file+': R8 model storage must be private');}
     }

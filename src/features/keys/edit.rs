@@ -109,6 +109,19 @@ impl Row {
     }
 }
 
+/// The layers below the user's, which the user's file changes: what undoing a
+/// change goes back to, and where a new binding is put.
+pub fn lower(keymap: &Keymap) -> Keymap {
+    Keymap::new(
+        keymap
+            .layers()
+            .iter()
+            .filter(|layer| layer.info.id != USER_LAYER)
+            .cloned()
+            .collect(),
+    )
+}
+
 /// Give `row` the keystrokes `keys`: its old key stops working and the new one
 /// runs the action. A row without a key just gains one.
 pub fn rebind(text: &str, row: &Row, keys: &[Keystroke]) -> Result<String, String> {
@@ -424,10 +437,10 @@ fn same_keys(spelling: &str, keys: &[Keystroke]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::focus_path::VOCABULARY;
-    use super::super::load::{Origin, USER_TEMPLATE, base_layer, load, vim_layer};
-    use super::super::rules::{Env, Switches};
-    use super::super::scope::{FocusPath, Scope};
+    use crate::features::keys::focus_path::VOCABULARY;
+    use crate::features::keys::load::{Origin, USER_TEMPLATE, base_layer, load, vim_layer};
+    use crate::features::keys::rules::{Env, Switches};
+    use crate::features::keys::scope::{FocusPath, Scope};
     use super::*;
 
     fn keys(source: &str) -> Vec<Keystroke> {

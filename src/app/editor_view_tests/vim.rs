@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn vim_editor_completion_snippet_pairing_and_escape_share_input_ownership() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::configured("\n", &["--features", "completion"], |app| {
         app.editor.vim.options.enabled = true
     });
@@ -33,7 +33,7 @@ fn vim_editor_completion_snippet_pairing_and_escape_share_input_ownership() {
 
 #[test]
 fn vim_editor_pending_completion_cannot_reopen_after_escape() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!(
         "loog-vim-completion-{}-{}.jsonl",
         std::process::id(),
@@ -99,7 +99,7 @@ fn vim_editor_pending_completion_cannot_reopen_after_escape() {
 
 #[test]
 fn vim_editor_save_formatting_preserves_multi_selections_and_insert_history() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     use loog_editor_core::text::Selection;
     let source = "fn alpha() {}\r\nlast";
     let mut h = LanguageHarness::configured(source, &["--features", "formatting"], |app| {

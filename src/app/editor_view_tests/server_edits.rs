@@ -39,7 +39,7 @@ fn the_other_occurrences_of_a_symbol_are_tinted_once_the_caret_rests() {
 
 #[test]
 fn growing_the_selection_walks_out_through_the_servers_ranges_and_shrinking_walks_back() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("abcdefghij\n", &["--features", "selection"]);
     h.until_ready();
     h.set_cursor(1);
@@ -57,7 +57,7 @@ fn growing_the_selection_walks_out_through_the_servers_ranges_and_shrinking_walk
 
 #[test]
 fn a_server_can_edit_the_document_and_hear_that_it_was_done() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-apply-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -89,7 +89,7 @@ fn a_server_can_edit_the_document_and_hear_that_it_was_done() {
 
 #[test]
 fn a_server_can_ask_for_a_document_to_be_shown() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-show-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -119,7 +119,7 @@ fn a_server_can_ask_for_a_document_to_be_shown() {
 
 #[test]
 fn saving_formats_and_applies_the_chosen_actions_first() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::configured(
         "fn alpha() {}\n",
         &["--features", "formatting,codeAction"],
@@ -139,7 +139,7 @@ fn saving_formats_and_applies_the_chosen_actions_first() {
 
 #[test]
 fn a_server_that_does_not_answer_never_keeps_the_file_from_being_saved() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::configured(
         "fn alpha() {}\n",
         &["--features", "formatting", "--ignore-requests"],
@@ -161,7 +161,7 @@ fn a_server_that_does_not_answer_never_keeps_the_file_from_being_saved() {
 
 #[test]
 fn a_language_without_save_settings_saves_without_waiting_for_the_server() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn alpha() {}\n", &["--features", "formatting"]);
     h.until_ready();
     h.act(Action::Save);

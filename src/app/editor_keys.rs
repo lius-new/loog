@@ -1,12 +1,12 @@
 //! Platform key conversion stays outside the independent editing core.
-use crate::features::keymap::keystroke::Keystroke;
+use crate::features::keys::chord::Keystroke;
 use loog_editor_core::vim::Key;
 
 /// The Vim key for a keystroke, or `None` for chords Vim leaves alone
 /// (Alt, Cmd, shifted named keys).
 pub(crate) fn vim_key(keystroke: &Keystroke) -> Option<Key> {
     let modifiers = keystroke.modifiers;
-    if modifiers.alt || modifiers.platform {
+    if modifiers.alt || modifiers.meta {
         return None;
     }
     if modifiers.ctrl {
@@ -56,11 +56,11 @@ mod tests {
         let key = |source: &str| vim_key(&Keystroke::parse(source).unwrap());
         assert_eq!(key("G"), Some(Key::Char('G')));
         assert_eq!(key("$"), Some(Key::Char('$')));
-        assert_eq!(key("ctrl-r"), Some(Key::Ctrl('r')));
-        assert_eq!(key("ctrl-["), Some(Key::Esc));
+        assert_eq!(key("ctrl+r"), Some(Key::Ctrl('r')));
+        assert_eq!(key("ctrl+["), Some(Key::Esc));
         assert_eq!(key("escape"), Some(Key::Esc));
         assert_eq!(key("space"), Some(Key::Char(' ')));
-        assert_eq!(key("alt-x"), None);
-        assert_eq!(key("shift-left"), None);
+        assert_eq!(key("alt+x"), None);
+        assert_eq!(key("shift+left"), None);
     }
 }

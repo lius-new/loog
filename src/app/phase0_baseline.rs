@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::app::workspace_session::{SavedPaneNode, WorkspaceSession};
-use crate::features::keymap::action::Action;
-use crate::features::keymap::bindings::BindingSource;
+use crate::features::keys::actions::Action;
 use crate::features::terminal::ShellKind;
 use crate::infrastructure::settings_filesystem::{self as settings_persistence, Scope};
 
@@ -91,36 +90,29 @@ fn phase0_settings_jsonc_fixture_preserves_valid_values_and_scope() {
 
 #[test]
 fn phase0_keymap_jsonc_fixture_preserves_actions_and_partial_errors() {
-    let loaded = crate::features::keymap::keymap_file::parse(
+    use crate::features::keys::focus_path::VOCABULARY;
+    use crate::features::keys::load::{Origin, load};
+    let loaded = load(
         include_str!("../../tests/fixtures/keymap.jsonc"),
-        BindingSource::User,
+        Origin::User,
+        &VOCABULARY,
     )
     .unwrap();
-    assert_eq!(loaded.errors.len(), 1);
-    assert_eq!(loaded.bindings.len(), 4);
+    assert_eq!(loaded.problems.len(), 1);
+    let entries = &loaded.layer.entries;
+    assert_eq!(entries.len(), 4);
+    assert!(entries.iter().any(|entry| entry.action == Some(Action::Save)));
+    // The unbinding of `mod+y`.
+    assert!(entries.iter().any(|entry| entry.action.is_none()));
     assert!(
-        loaded
-            .bindings
+        entries
             .iter()
-            .any(|binding| binding.action == Action::Save)
+            .any(|entry| entry.action == Some(Action::ActivateItem(0)))
     );
     assert!(
-        loaded
-            .bindings
+        entries
             .iter()
-            .any(|binding| binding.action == Action::NoAction)
-    );
-    assert!(
-        loaded
-            .bindings
-            .iter()
-            .any(|binding| binding.action == Action::ActivateItem(0))
-    );
-    assert!(
-        loaded
-            .bindings
-            .iter()
-            .any(|binding| matches!(binding.action, Action::VimKeys(_)))
+            .any(|entry| matches!(entry.action, Some(Action::VimKeys(_))))
     );
 }
 

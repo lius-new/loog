@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn automatic_completion_can_be_turned_off_and_the_key_still_works() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::configured("\n", &["--features", "completion"], |app| {
         app.preferences
             .values_mut()
@@ -21,7 +21,7 @@ fn automatic_completion_can_be_turned_off_and_the_key_still_works() {
 
 #[test]
 fn without_a_server_the_words_of_the_file_complete() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("alphabet beta alphanumeric\n", &["--features", "hover"]);
     h.until_ready();
     h.set_cursor(27);
@@ -34,7 +34,7 @@ fn without_a_server_the_words_of_the_file_complete() {
 
 #[test]
 fn enter_alone_can_be_the_key_that_accepts() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::configured("\n", &["--features", "completion"], |app| {
         app.preferences
             .values_mut()
@@ -56,7 +56,7 @@ fn enter_alone_can_be_the_key_that_accepts() {
 
 #[test]
 fn callers_are_listed_and_choosing_one_goes_to_the_call() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn f() {\n    f();\n}\n", &["--features", "callHierarchy"]);
     h.until_ready();
     h.set_cursor(3);
@@ -70,7 +70,7 @@ fn callers_are_listed_and_choosing_one_goes_to_the_call() {
 
 #[test]
 fn supertypes_and_outgoing_calls_use_their_own_requests() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-hier-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -96,7 +96,7 @@ fn supertypes_and_outgoing_calls_use_their_own_requests() {
 
 #[test]
 fn code_lenses_with_commands_are_listed_and_run() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!("loog-lens-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let log_arg = log.display().to_string();
@@ -116,7 +116,7 @@ fn code_lenses_with_commands_are_listed_and_run() {
 
 #[test]
 fn the_problems_of_the_open_files_are_listed_with_the_worst_first() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("fn f() {}\nsecond\n", &["--diagnostics"]);
     h.until_ready();
     h.until("diagnostics", |h| {
@@ -160,7 +160,7 @@ fn the_problems_of_the_open_files_are_listed_with_the_worst_first() {
 
 #[test]
 fn lazy_code_lenses_resolve_before_their_command_runs() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let log = std::env::temp_dir().join(format!(
         "loog-lazy-lens-{}.log",
         LANGUAGE_CASES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

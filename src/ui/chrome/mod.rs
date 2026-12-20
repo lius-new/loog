@@ -210,7 +210,7 @@ pub struct FileStatus {
 #[derive(Clone)]
 pub struct StatusFrame {
     pub extension_widgets: Vec<Arc<crate::features::extensions::ui::Node>>,
-    pub pending: Vec<crate::features::keymap::keystroke::Keystroke>,
+    pub pending: Vec<crate::features::keys::chord::Keystroke>,
     pub file: Option<FileStatus>,
     pub vim: Option<(loog_editor_core::vim::Mode, loog_editor_core::vim::Status)>,
     /// What the active file's diagnostics and syntax downloads say.

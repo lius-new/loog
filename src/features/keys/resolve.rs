@@ -168,11 +168,11 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::test_support::*;
-    use super::super::rules::{Keymap, Switches};
+    use crate::features::keys::rules::test_support::*;
+    use crate::features::keys::rules::{Keymap, Switches};
     use super::*;
 
-    fn env<'a>(path: &'a super::super::scope::FocusPath, switches: &'a Switches) -> Env<'a> {
+    fn env<'a>(path: &'a crate::features::keys::scope::FocusPath, switches: &'a Switches) -> Env<'a> {
         Env { path, switches }
     }
 
@@ -279,7 +279,7 @@ mod tests {
             let keymap = Keymap::new(vec![layer("base", None, &rules)]);
             let switches = Switches::new();
             let mut path = path(&["workspace"]);
-            path.push(super::super::scope::Scope::new("editor").with("extension", "rs"));
+            path.push(crate::features::keys::scope::Scope::new("editor").with("extension", "rs"));
             let first = keymap
                 .resolve(&keys("a"), &env(&path, &switches))
                 .candidates[0]
@@ -372,8 +372,8 @@ mod tests {
         let switches = Switches::new();
         let path = path(&["workspace"]);
         let typed = Keystroke::from_key(
-            super::super::chord::KeyInput::Character("@"),
-            super::super::chord::Modifiers { ctrl: true, alt: true, shift: false, meta: false },
+            crate::features::keys::chord::KeyInput::Character("@"),
+            crate::features::keys::chord::Modifiers { ctrl: true, alt: true, shift: false, meta: false },
         )
         .unwrap();
         let resolution = keymap.resolve(&[typed], &env(&path, &switches));

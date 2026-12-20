@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::domain::recent::RecentId;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::features::localization::tr;
 use crate::ui::action_menu::{Event, Item, Tile};
 use crate::ui::theme;
@@ -66,10 +66,7 @@ fn tile_color(name: &str) -> lgui::prelude::Color {
 }
 
 fn shortcut(app: &AppState, action: Action) -> Option<String> {
-    crate::app::key_actions::shortcut_label(
-        action,
-        &[crate::app::keymap_context::workspace_context(app)],
-    )
+    crate::app::key_actions::shortcut_label(action, &crate::app::keymap_context::workspace_focus(app))
 }
 
 fn rows(state: &AppContext, app: &AppState, kind: Kind) -> Vec<(Item, Choice)> {

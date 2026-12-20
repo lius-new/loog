@@ -199,7 +199,7 @@ fn search_panel_renders_bounded_rows_and_switches_drawer_at_normal_and_small_siz
         let view: AppView = Arc::new(move |cx| {
             let state = AppContext::detached(cx.state_with(|| {
                 let mut app = AppState::new();
-                app.apply(crate::features::keymap::action::Action::OpenSearch);
+                app.apply(crate::features::keys::actions::Action::OpenSearch);
                 app.explorer.model.restore(vec!["demo".into()], Vec::new());
                 app.search.ui.query.set_text("needle");
                 app.search.ui.filters_open = true;

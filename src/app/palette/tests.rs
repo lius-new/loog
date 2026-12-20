@@ -29,7 +29,7 @@ fn the_theme_list_offers_every_theme_and_marks_the_current_one() {
 
 #[test]
 fn the_theme_preview_follows_selection_and_clears_on_cancel() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
 
     let mut app = AppState::new();
     let saved = app.preferences.values().theme;
@@ -68,7 +68,7 @@ fn the_command_list_offers_the_theme_picker() {
     let entries = palette::catalog(&[]);
     let select = entries
         .iter()
-        .find(|entry| entry.id == "workspace::SelectTheme")
+        .find(|entry| entry.id == "workspace.select_theme")
         .expect("Select Theme is listed");
     assert_eq!(select.title, "Select Theme");
 }

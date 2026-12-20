@@ -1,8 +1,20 @@
-//! Keymap file I/O; parsing, templates and defaults are pure feature data.
-pub use crate::features::keymap::keymap_file::*;
+//! Keymap file I/O; parsing, templates and the layers are pure feature data.
+pub use crate::features::keys::load::{FILE_NAME, Loaded, USER_TEMPLATE};
+use crate::features::keys::focus_path::VOCABULARY;
+use crate::features::keys::load::{Origin, load};
 use crate::infrastructure::session_filesystem::config_path;
 use std::path::PathBuf;
 use std::{fs, io};
+
+/// What `keymap.json` held.
+pub enum UserKeymap {
+    /// There is no file.
+    Missing,
+    Loaded(Loaded),
+    /// The file cannot be used as a whole, or cannot be read.
+    Invalid(String),
+}
+
 pub fn user_path() -> Option<PathBuf> {
     config_path(FILE_NAME)
 }
@@ -12,8 +24,8 @@ pub fn load_user() -> UserKeymap {
         return UserKeymap::Missing;
     };
     match fs::read_to_string(&path) {
-        Ok(content) => match parse(&content, BindingSource::User) {
-            Ok(outcome) => UserKeymap::Loaded(outcome),
+        Ok(content) => match load(&content, Origin::User, &VOCABULARY) {
+            Ok(loaded) => UserKeymap::Loaded(loaded),
             Err(error) => UserKeymap::Invalid(error),
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => UserKeymap::Missing,
@@ -59,5 +71,3 @@ pub fn ensure_user_file() -> io::Result<PathBuf> {
     }
     Ok(path)
 }
-
-use crate::features::keymap::bindings::BindingSource;

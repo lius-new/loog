@@ -261,7 +261,7 @@ pub(super) fn window_focus_events(cx: &mut RenderCx<'_, '_>, core: &Core) {
                 window_focus_state.try_update(|app| {
                     // A key sequence does not survive leaving the window.
                     let had_pending = !app.keymap.pending().is_empty();
-                    app.keymap.clear_pending();
+                    app.keymap.clear();
                     app.editor.modifiers = lgui::core::KeyModifiers::default();
                     let split_drag = app.editor.diff_split.drag.take().is_some()
                         | app.terminal.ui.terminal_split_drag.take().is_some()
@@ -1179,7 +1179,7 @@ pub(super) fn key_effects(cx: &mut RenderCx<'_, '_>, core: &Core, arr: &Arrangem
     let key_env = arr.m.key_env.clone();
     // A key sequence waiting for its next keystroke times out after a pause;
     // each new keystroke bumps the sequence number and restarts the timer.
-    let pending_timer = (!s.keymap.pending().is_empty()).then_some(s.keymap.pending_seq());
+    let pending_timer = (!s.keymap.pending().is_empty()).then_some(s.keymap.generation());
     let pending_env = key_env.clone();
     cx.use_effect(pending_timer, move || {
         let stop = pending_timer.map(|seq| key_actions::start_pending_timer(pending_env, seq));

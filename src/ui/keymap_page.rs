@@ -11,12 +11,11 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, group, panel, text};
 
-use crate::features::keymap::action::{ACTIONS, Action};
-use crate::features::keymap::bindings::{BindingSource, Keymap};
-use crate::features::keymap::edit::{self, Row};
-use crate::features::keymap::keymap_file;
-use crate::features::keymap::keystroke::Keystroke;
-use crate::features::localization::{tr, tr_with};
+use crate::features::keys::actions::{ACTIONS, Action};
+use crate::features::keys::chord::Keystroke;
+use crate::features::keys::edit::{self, Row};
+use crate::features::keys::rules::Keymap;
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::components::scrollbar;
 use crate::ui::drawer::drawer_icon;
@@ -47,8 +46,12 @@ struct ShortcutRow {
     action: String,
     description: &'static str,
     keys: String,
+    /// Where the keys apply, as the page shows it.
     context: String,
-    source: &'static str,
+    /// The title of the layer the binding comes from.
+    source: String,
+    /// The binding is the user's own.
+    user: bool,
     keystrokes: Vec<Keystroke>,
     /// What changing the row edits; `None` for an action that needs an argument.
     edit: Option<Row>,
@@ -77,34 +80,40 @@ impl ShortcutRow {
 /// Every action in catalog order with each of its active bindings; actions
 /// without a binding get one row so they stay discoverable.
 fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
-    let defaults = keymap_file::defaults();
+    let lower = edit::lower(keymap);
+    let built_in: std::collections::HashSet<Action> = lower
+        .listed()
+        .into_iter()
+        .filter_map(|at| lower.entry(at).action)
+        .collect();
+    let listed = keymap.listed();
     let mut rows = Vec::new();
     for meta in ACTIONS {
         let start = rows.len();
-        for binding in keymap
-            .active_bindings()
-            .filter(|binding| binding.action.name() == meta.name)
-        {
-            let action = match binding.action {
+        for &at in &listed {
+            let entry = keymap.entry(at);
+            let Some(bound) = entry.action.filter(|action| action.name() == meta.name) else {
+                continue;
+            };
+            let action = match bound {
                 Action::ActivateItem(index) => format!("{} {index}", meta.name),
                 Action::VimKeys(keys) => format!("{} {}", meta.name, keys.keys()),
                 Action::RunExtension(command) => format!("{} {}", meta.name, command.id()),
                 _ => meta.name.to_owned(),
             };
+            let Some(row) = Row::of(keymap, at) else {
+                continue;
+            };
             rows.push(ShortcutRow {
                 action,
                 description: meta.description,
-                keys: binding.label(),
-                context: binding.context_label(),
-                source: binding.source.label(),
-                keystrokes: binding.keystrokes.clone(),
-                edit: Some(Row {
-                    action: binding.action,
-                    context: binding.context_label(),
-                    keys: binding.keystrokes.clone(),
-                    source: binding.source,
-                }),
-                resettable: binding.source == BindingSource::User,
+                keys: Keystroke::sequence_label(&entry.keys),
+                context: row.place.to_string(),
+                source: keymap.layer_info(at).title.clone(),
+                user: row.is_user(),
+                keystrokes: entry.keys.clone(),
+                resettable: row.is_user(),
+                edit: Some(row),
                 conflict: false,
             });
         }
@@ -115,17 +124,21 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
                 description: meta.description,
                 keys: "—".to_owned(),
                 context: String::new(),
-                source: "",
+                source: String::new(),
+                user: false,
                 keystrokes: Vec::new(),
                 edit: action.map(|action| Row {
                     action,
-                    context: edit::default_context(action, defaults),
+                    place: edit::default_place(action, &lower),
                     keys: Vec::new(),
-                    source: BindingSource::Default,
+                    layer: lower
+                        .layers()
+                        .first()
+                        .map(|layer| layer.info.id.clone())
+                        .unwrap_or_default(),
                 }),
                 // Built-in keys the user switched off come back.
-                resettable: action
-                    .is_some_and(|action| defaults.iter().any(|binding| binding.action == action)),
+                resettable: action.is_some_and(|action| built_in.contains(&action)),
                 conflict: false,
             });
         }
@@ -563,7 +576,7 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
         } else {
             let color = if row.keystrokes.is_empty() {
                 c.text_ghost
-            } else if row.source == BindingSource::User.label() {
+            } else if row.user {
                 c.accent
             } else {
                 c.text_soft
@@ -610,9 +623,9 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
             ))
             .child(text(
                 cell(top, 3),
-                tr(row.source),
+                tr_dynamic(&row.source),
                 theme::mono(
-                    if row.source == "User" {
+                    if row.user {
                         c.accent
                     } else {
                         c.text_dim
@@ -642,7 +655,7 @@ fn edit_note(row: &ShortcutRow, editing: &Editing, all: &[ShortcutRow]) -> Strin
             .filter(|other| {
                 other.keystrokes == keys
                     && other.action != row.action
-                    && (other.context == editing.row.context) == same_context
+                    && (other.context == editing.row.place.to_string()) == same_context
             })
             .map(|other| {
                 if same_context {
@@ -696,12 +709,20 @@ fn search_input(rect: UiRect, state: Binding, focus: UiFocusHandle, id: UiId) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::keymap::bindings::BindingSource;
-    use crate::features::keymap::keymap_file::{build, default_keymap, parse};
+    use crate::features::keys::active::builtin;
+    use crate::features::keys::focus_path::VOCABULARY;
+    use crate::features::keys::load::{Origin, base_layer, load, vim_layer};
+
+    /// The built-in keymap with the user's file `source` above it.
+    fn with_user(source: &str) -> Keymap {
+        let user = load(source, Origin::User, &VOCABULARY).unwrap();
+        assert!(user.problems.is_empty(), "{:?}", user.problems);
+        Keymap::new(vec![base_layer(), vim_layer(), user.layer])
+    }
 
     #[test]
     fn rows_list_every_action_and_reflect_overrides() {
-        let rows = shortcut_rows(&default_keymap());
+        let rows = shortcut_rows(&builtin());
         for meta in ACTIONS {
             assert!(
                 rows.iter().any(|row| row.action.starts_with(meta.name)),
@@ -709,58 +730,58 @@ mod tests {
                 meta.name
             );
         }
-        assert!(rows.iter().any(|row| row.action == "pane::ActivateItem 7"));
+        assert!(rows.iter().any(|row| row.action == "pane.activate 7"));
         let unbound = rows
             .iter()
-            .find(|row| row.action == "workspace::CloneRepository")
+            .find(|row| row.action == "workspace.clone_repository")
             .unwrap();
         assert_eq!(unbound.keys, "—");
 
-        let user = parse(
-            r#"[{ "context": "Editor", "bindings": { "secondary-y": null, "alt-r": "editor::Redo" } }]"#,
-            BindingSource::User,
-        )
-        .unwrap();
-        let rows = shortcut_rows(&build(user.bindings));
+        let rows = shortcut_rows(&with_user(
+            r#"{ "rules": [{ "scope": "editor",
+                "bind": { "alt+r": "editor.redo" }, "unbind": ["mod+y"] }] }"#,
+        ));
         let redo = rows
             .iter()
-            .filter(|row| row.action == "editor::Redo")
+            .filter(|row| row.action == "editor.redo")
             .collect::<Vec<_>>();
+        // Ctrl+Shift+Z stays, Ctrl+Y is switched off, Alt+R is the user's.
         assert_eq!(redo.len(), 2, "{redo:?}");
-        assert!(redo.iter().any(|row| row.source == "User"));
+        assert!(redo.iter().any(|row| row.user && row.source == "Your keymap"));
+        assert!(redo.iter().all(|row| row.keys != "Ctrl+Y"));
     }
 
     #[test]
     fn filter_matches_every_term_across_columns() {
-        let rows = shortcut_rows(&default_keymap());
+        let rows = shortcut_rows(&builtin());
         let undo = rows
             .iter()
-            .find(|row| row.action == "editor::Undo")
+            .find(|row| row.action == "editor.undo")
             .unwrap();
         assert!(undo.matches(""));
         assert!(undo.matches("UNDO"));
         assert!(undo.matches("editor undo"));
-        assert!(undo.matches("default"));
+        assert!(undo.matches("loog"));
         assert!(!undo.matches("undo terminal"));
-        let terminal = rows.iter().filter(|row| row.matches("terminal::")).count();
+        let terminal = rows.iter().filter(|row| row.matches("terminal.")).count();
         assert!(terminal >= 3);
     }
 
     #[test]
     fn rows_know_what_editing_them_changes() {
-        let rows = shortcut_rows(&default_keymap());
+        let rows = shortcut_rows(&builtin());
         let undo = rows
             .iter()
-            .find(|row| row.action == "editor::Undo")
+            .find(|row| row.action == "editor.undo")
             .unwrap();
         let edit = undo.edit.as_ref().expect("a plain action can be edited");
         assert_eq!(edit.action, Action::Undo);
-        assert_eq!(edit.context, "Editor");
+        assert_eq!(edit.place.to_string(), "editor");
         assert!(!undo.resettable && !undo.conflict);
 
         let unbound = rows
             .iter()
-            .find(|row| row.action == "workspace::CloneRepository")
+            .find(|row| row.action == "workspace.clone_repository")
             .unwrap();
         let edit = unbound.edit.as_ref().unwrap();
         assert!(edit.keys.is_empty());
@@ -769,41 +790,36 @@ mod tests {
 
     #[test]
     fn user_rows_can_be_reset_and_switched_off_defaults_come_back() {
-        let user = parse(
-            r#"[{ "context": "Editor", "bindings": { "secondary-z": null, "alt-r": "editor::Undo" } }]"#,
-            BindingSource::User,
-        )
-        .unwrap();
-        let rows = shortcut_rows(&build(user.bindings));
+        let rows = shortcut_rows(&with_user(
+            r#"{ "rules": [{ "scope": "editor",
+                "bind": { "alt+r": "editor.undo" }, "unbind": ["mod+z"] }] }"#,
+        ));
         let own = rows
             .iter()
-            .find(|row| row.action == "editor::Undo" && row.source == "User")
+            .find(|row| row.action == "editor.undo" && row.user)
             .unwrap();
         assert!(own.resettable);
         // Every built-in key of the action was kept apart from the one switched off.
         assert!(
             !rows
                 .iter()
-                .any(|row| row.action == "editor::Undo" && row.keys == "Ctrl+Z")
+                .any(|row| row.action == "editor.undo" && row.keys == "Ctrl+Z")
         );
     }
 
     #[test]
-    fn two_actions_on_the_same_keys_in_one_context_are_flagged() {
-        let user = parse(
-            r#"[{ "context": "Editor", "bindings": { "secondary-z": "editor::Redo" } }]"#,
-            BindingSource::User,
-        )
-        .unwrap();
-        let rows = shortcut_rows(&build(user.bindings));
+    fn two_actions_on_the_same_keys_in_one_place_are_flagged() {
+        let rows = shortcut_rows(&with_user(
+            r#"{ "rules": [{ "scope": "editor", "bind": { "mod+z": "editor.redo" } }] }"#,
+        ));
         // The key label depends on the platform (Ctrl+Z, Cmd+Z), so take it from the user's row.
         let own = rows
             .iter()
-            .find(|row| row.action == "editor::Redo" && row.source == "User")
+            .find(|row| row.action == "editor.redo" && row.user)
             .unwrap();
         let clashing = rows
             .iter()
-            .filter(|row| row.keys == own.keys && row.context == "Editor")
+            .filter(|row| row.keys == own.keys && row.context == "editor")
             .collect::<Vec<_>>();
         assert!(clashing.len() >= 2 && clashing.iter().all(|row| row.conflict));
     }

@@ -353,7 +353,7 @@ pub(crate) fn prompt_element(
 
 /// Show a page or panel. A closed list: no page runs anything by being shown.
 fn show_page(app: &mut AppState, page: Page, query: Option<String>, install: Option<Install>) {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     use crate::ui::terminal::state::PanelTab;
     match page {
         Page::Settings => {
@@ -386,7 +386,7 @@ fn show_page(app: &mut AppState, page: Page, query: Option<String>, install: Opt
 
 /// Show Search with the link's options and run it.
 fn show_search(app: &mut AppState, query: SearchQuery) {
-    app.apply(crate::features::keymap::action::Action::OpenSearch);
+    app.apply(crate::features::keys::actions::Action::OpenSearch);
     let ui = &mut app.search.ui;
     ui.query.set_text(query.text);
     ui.regex = query.regex;

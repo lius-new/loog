@@ -326,7 +326,7 @@ test('settings native adapters and removed root paths cannot retain application 
 });
 
 test('keymap pure rules reject hidden GUI state native I/O and ancestor includes',()=>{
-  for(const source of ['use lgui::KeyboardEvent;','type Alias=Wrapper<AppState>;','use std::{fs as native};','std::env::current_dir();','use super::super::state;','include!("adapter.rs");'])assert.ok(violations({'src/features/keymap/fake.rs':source},policy()).length>0,source);
+  for(const source of ['use lgui::KeyboardEvent;','type Alias=Wrapper<AppState>;','use std::{fs as native};','std::env::current_dir();','use super::super::state;','include!("adapter.rs");'])assert.ok(violations({'src/features/keys/fake.rs':source},policy()).length>0,source);
 });
 test('settings and keymap views cannot recover root or native capabilities',()=>{
   for(const file of ['src/ui/settings.rs','src/ui/settings_binding.rs','src/ui/keymap_page.rs','src/ui/keymap_binding.rs'])for(const source of ['use crate::app::state::AppState;','struct Frame { hidden: Arc<TerminalHandle> }','std::env::current_dir();'])assert.ok(violations({[file]:source},policy()).length>0,file+source);

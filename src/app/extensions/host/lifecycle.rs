@@ -231,7 +231,7 @@ impl ExtensionHost {
                     }
                     Ok(()) => {
                         app.extensions_ui.show_installed(done.id.clone());
-                        app.apply(crate::features::keymap::action::Action::OpenExtensions);
+                        app.apply(crate::features::keys::actions::Action::OpenExtensions);
                         if !rejected.is_empty() {
                             app.report_extension_failure(
                                 &done.id,
@@ -405,7 +405,7 @@ impl ExtensionHost {
     }
 
     /// Stop every running extension, which also stops the language servers they
-    /// declare. `workspace::ReloadExtensions` brings them back.
+    /// declare. `workspace.reload_extensions` brings them back.
     pub(crate) fn stop_all(&self, context: &AppContext) {
         context.update(|app| {
             let mut service = self.inner.service.lock().unwrap();
@@ -420,7 +420,7 @@ impl ExtensionHost {
                 self.inner.apply(app, effects);
             }
             app.show_toast(format!(
-                "Stopped {count} extension(s); reload them with workspace::ReloadExtensions"
+                "Stopped {count} extension(s); reload them with workspace.reload_extensions"
             ));
         });
     }

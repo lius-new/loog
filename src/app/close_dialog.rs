@@ -2,7 +2,7 @@
 use crate::app::context::AppContext;
 use crate::app::state::CloseContinuation;
 use crate::app::workspace_commands as workspace_actions;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::chrome::{CloseBinding, CloseCommand, CloseOutcome};
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};

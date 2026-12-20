@@ -4,6 +4,7 @@
 //! This is the one place that knows what Loog's scopes mean. The engine and
 //! the key files only see the names and facts listed in [`VOCABULARY`].
 
+use super::rules::Switches;
 use super::scope::{FocusPath, Scope};
 
 /// The scopes a key file may name, with the facts each carries.
@@ -206,6 +207,37 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
     if facts.menu {
         path.push(Scope::new("menu"));
     }
+    path
+}
+
+/// The switches that are on: the Vim layer applies while Vim drives the editor.
+pub fn switches(facts: &ContextFacts) -> Switches {
+    let mut on = Switches::new();
+    if facts.vim_active {
+        on.insert(VIM_SWITCH.to_owned());
+    }
+    on
+}
+
+/// The path of the workspace alone, for the shortcut shown beside a command
+/// that works anywhere (a menu, a button).
+pub fn workspace_path(facts: &ContextFacts) -> FocusPath {
+    let mut path = FocusPath::new()
+        .global("os", os_name())
+        .global("surface", facts.surface);
+    path.push(Scope::new("workspace"));
+    path
+}
+
+/// The path of the workspace and the editor in it, for the shortcut shown
+/// beside an editing command.
+pub fn editor_path(facts: &ContextFacts) -> FocusPath {
+    let mut path = workspace_path(facts);
+    let mut editor = Scope::new("editor");
+    if let Some(extension) = facts.extension.as_deref() {
+        editor = editor.with("extension", &extension.to_ascii_lowercase());
+    }
+    path.push(editor);
     path
 }
 

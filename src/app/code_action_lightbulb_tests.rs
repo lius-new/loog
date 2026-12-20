@@ -1,7 +1,7 @@
 //! Availability, stale events and deliberate action execution through the editor.
 use super::*;
 use crate::app::language_ui::lightbulb;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use serde_json::{Value, json};
 
 struct Files(std::path::PathBuf);

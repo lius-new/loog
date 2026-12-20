@@ -6,7 +6,7 @@
 use crate::app::context::AppContext;
 use crate::app::state::AppState;
 use crate::domain::document::FileId;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use lgui::core::{UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect};
 use std::sync::Arc;

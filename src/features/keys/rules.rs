@@ -206,6 +206,19 @@ impl Keymap {
             .collect()
     }
 
+    /// The keys of the last binding of `action` that no unbinding covers,
+    /// wherever it applies. For a list that is not tied to one place, such as
+    /// the command palette.
+    pub fn any_shortcut(&self, action: Action) -> Option<&[Keystroke]> {
+        let listed = self.listed();
+        self.by_action
+            .get(&action)?
+            .iter()
+            .rev()
+            .find(|at| listed.contains(at))
+            .map(|&at| self.entry(at).keys.as_slice())
+    }
+
     fn covers(&self, unbound: EntryRef, bound: EntryRef) -> bool {
         if self.entry(unbound).keys != self.entry(bound).keys {
             return false;
@@ -244,7 +257,7 @@ pub(super) mod test_support {
     pub fn path(scopes: &[&str]) -> FocusPath {
         let mut path = FocusPath::new().global("os", "windows");
         for scope in scopes {
-            path.push(super::super::scope::Scope::new(scope));
+            path.push(crate::features::keys::scope::Scope::new(scope));
         }
         path
     }

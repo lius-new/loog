@@ -735,10 +735,10 @@ pub fn sync_sources(app: &mut AppState) {
 }
 pub fn key_action(
     state: &AppContext,
-    action: crate::features::keymap::action::Action,
+    action: crate::features::keys::actions::Action,
     clipboard: lgui::services::ClipboardHandle,
 ) -> bool {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let app = state.get();
     if app.main_surface() != crate::app::state::MainSurface::Markdown || !app.editor.focused {
         return false;

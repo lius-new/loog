@@ -1,18 +1,21 @@
 // Valid bindings survive an invalid action; comments and trailing commas parse.
-[
-  {
-    "context": "Editor",
-    "bindings": {
-      "secondary-s": "editor::Save",
-      "secondary-y": null,
-      "secondary-k secondary-d": ["pane::ActivateItem", 0],
-      "alt-up": "fixture::UnknownAction",
+{
+  "rules": [
+    {
+      "scope": "editor",
+      "bind": {
+        "mod+s": "editor.save",
+        "mod+k mod+d": { "do": "pane.activate", "with": 0 },
+        "alt+up": "fixture.unknown_action",
+      },
+      "unbind": ["mod+y"],
     },
-  },
-  {
-    "context": "Vim && mode == insert",
-    "bindings": {
-      "j k": ["vim::Keys", "<Esc>"],
+    {
+      "scope": "vim",
+      "when": "vim.mode == insert",
+      "bind": {
+        "j k": { "do": "vim.keys", "with": "<Esc>" },
+      },
     },
-  },
-]
+  ],
+}

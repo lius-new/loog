@@ -783,7 +783,7 @@ impl ExtensionHost {
             app.extensions_ui
                 .show_installed(found.first().cloned().unwrap_or_default());
             app.extensions_ui.search.set_text(search);
-            app.apply(crate::features::keymap::action::Action::OpenExtensions);
+            app.apply(crate::features::keys::actions::Action::OpenExtensions);
         });
         if let Some(id) = first {
             self.load_details(context, &id);

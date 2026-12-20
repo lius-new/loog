@@ -7,6 +7,7 @@
 //! text fields) unchanged.
 use crate::app::context::AppContext;
 
+use std::sync::Mutex;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 
@@ -18,16 +19,17 @@ use lgui::services::ServicesContextExt;
 
 use crate::app::close_dialog as close_confirmation;
 use crate::app::editor_vim as vim_input;
-use crate::app::keymap_context::{self as context_stack, EDITOR, TERMINAL, VIM};
+use crate::app::keymap_context::{self, Focus};
 use crate::app::state::AppState;
 use crate::app::terminal::{self, ClipboardShortcut};
 use crate::app::workspace_commands as workspace_actions;
 use crate::features::git::GitStoreSnapshot;
-use crate::features::keymap::action::Action;
-use crate::features::keymap::bindings as keymap;
-use crate::features::keymap::context::KeyContext;
-use crate::features::keymap::dispatcher::{self, Replay};
-use crate::features::keymap::keystroke::Keystroke;
+use crate::features::keys::actions::Action;
+use crate::features::keys::active;
+use crate::features::keys::chord::Keystroke;
+use crate::features::keys::resolve::Candidate;
+use crate::features::keys::rules::Layer;
+use crate::features::keys::session::{PENDING_TIMEOUT, Replay};
 use crate::infrastructure::config_watcher::{self as config_watcher, ConfigWatcher};
 use crate::infrastructure::keymap_filesystem::{self as keymap_file, UserKeymap};
 use crate::infrastructure::settings_filesystem::{self as settings_persistence, UserSettings};
@@ -111,8 +113,7 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     }
     let mut composing = false;
     let mut workspace_picker = false;
-    let mut pending = Vec::new();
-    let mut stack = Vec::new();
+    let mut focus = None;
     env.state.try_update(|app| {
         workspace_picker = app.terminal.ui.terminal_workspace_picker.is_some();
         composing = app.editor.is_composing()
@@ -124,8 +125,7 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
             || !app.keymap_ui.search.preedit.is_empty()
             || !app.extensions_ui.search.preedit.is_empty()
             || app.search.composing();
-        pending = app.keymap.pending().to_vec();
-        stack = context_stack::context_stack(app);
+        focus = Some(keymap_context::focus(app));
         false
     });
     // Composition and the workspace picker handle their own input before
@@ -133,34 +133,41 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     if composing || workspace_picker {
         return false;
     }
-    let keymap = keymap::current();
+    let Some(focus) = focus else {
+        return false;
+    };
+    let keymap = active::current();
     let typed = keystroke.clone();
-    let result = dispatcher::dispatch_key(&keymap, pending, keystroke, &stack);
+    let mut step = None;
+    env.state.try_update(|app| {
+        let before = app.keymap.generation();
+        step = Some(app.keymap.feed(&keymap, &focus.env(), keystroke));
+        app.keymap.generation() != before
+    });
+    let Some(step) = step else {
+        return false;
+    };
     // `LOOG_LOG_KEYS=1 cargo run` traces how each keystroke resolved.
     #[cfg(debug_assertions)]
     if std::env::var_os("LOOG_LOG_KEYS").is_some() {
         eprintln!(
-            "[keymap] {typed} in {} -> actions {:?}, pending {:?}, replay {}",
-            context_stack::describe(&stack),
-            result
-                .actions
+            "[keys] {typed} in {} -> {:?}, pending {:?}, replay {}",
+            focus.path,
+            step.candidates
                 .iter()
-                .map(|action| action.name())
+                .map(|candidate| keymap.describe(candidate))
                 .collect::<Vec<_>>(),
-            result
-                .pending
+            step.pending
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>(),
-            result.replay.len(),
+            step.replays.len(),
         );
     }
-    for replay in result.replay {
-        run_replay(env, &stack, replay);
+    for replay in step.replays {
+        run_replay(env, &focus, replay);
     }
-    let waiting = !result.pending.is_empty();
-    set_pending(&env.state, result.pending);
-    waiting || run_actions(env, &result.actions) || vim_key(env, &stack, &typed)
+    !step.pending.is_empty() || run_candidates(env, &step.candidates) || vim_key(env, &focus, &typed)
 }
 
 /// A list with a filter of its own (references, symbols) takes the typed
@@ -178,9 +185,9 @@ fn filter_key(env: &KeyEnv, keystroke: &Keystroke) -> bool {
     let mac = cfg!(target_os = "macos");
     // The modifier of copy and paste, and the one that moves or deletes by word.
     let command = if mac {
-        m.platform && !m.ctrl
+        m.meta && !m.ctrl
     } else {
-        m.ctrl && !m.platform
+        m.ctrl && !m.meta
     };
     let by_word = if mac { m.alt } else { m.ctrl };
     let clipboard = env.application.clipboard();
@@ -198,9 +205,9 @@ fn filter_key(env: &KeyEnv, keystroke: &Keystroke) -> bool {
         }
     }
     let other = if mac {
-        m.ctrl || m.platform
+        m.ctrl || m.meta
     } else {
-        m.alt || m.platform
+        m.alt || m.meta
     };
     let named = matches!(
         key,
@@ -227,7 +234,7 @@ fn filter_key(env: &KeyEnv, keystroke: &Keystroke) -> bool {
         };
         return send(FieldKey::Edit(edit));
     }
-    if m.ctrl || m.alt || m.platform {
+    if m.ctrl || m.alt || m.meta {
         return false;
     }
     keystroke.text().is_some_and(|text| {
@@ -236,8 +243,8 @@ fn filter_key(env: &KeyEnv, keystroke: &Keystroke) -> bool {
 }
 
 /// Offer a keystroke no binding claimed to Vim, when it drives the editor.
-fn vim_key(env: &KeyEnv, stack: &[KeyContext], keystroke: &Keystroke) -> bool {
-    if !stack.iter().any(|context| context.primary() == Some(VIM)) {
+fn vim_key(env: &KeyEnv, focus: &Focus, keystroke: &Keystroke) -> bool {
+    if !focus.has("vim") {
         return false;
     }
     let Some(key) = crate::app::editor_keys::vim_key(keystroke) else {
@@ -247,41 +254,41 @@ fn vim_key(env: &KeyEnv, stack: &[KeyContext], keystroke: &Keystroke) -> bool {
     vim_input::handle_key(&env.state, key, env.editor_rect, clipboard.as_ref())
 }
 
-/// Resolve a sequence that timed out, if `seq` still identifies it.
-pub fn flush_pending(env: &KeyEnv, seq: u64) {
-    let mut pending = Vec::new();
-    let mut stack = Vec::new();
+/// Resolve a sequence that timed out, if `generation` still identifies it.
+pub fn flush_pending(env: &KeyEnv, generation: u64) {
+    let keymap = active::current();
+    let mut replays = Vec::new();
+    let mut focus = None;
     env.state.try_update(|app| {
-        if app.keymap.pending_seq() != seq || app.keymap.pending().is_empty() {
-            return false;
-        }
-        pending = app.keymap.take_pending();
-        app.keymap.bump_pending();
-        stack = context_stack::context_stack(app);
-        true
+        let now = keymap_context::focus(app);
+        replays = app
+            .keymap
+            .flush(&keymap, &now.switches, Some(generation));
+        focus = Some(now);
+        !replays.is_empty()
     });
-    if pending.is_empty() {
+    let Some(focus) = focus else {
         return;
-    }
-    for replay in dispatcher::flush(&keymap::current(), pending, &stack) {
-        run_replay(env, &stack, replay);
+    };
+    for replay in replays {
+        run_replay(env, &focus, replay);
     }
 }
 
 /// Wait out the pending-sequence timeout on a worker thread and flush on the
 /// UI thread. Dropping the returned guard (a newer keystroke) cancels it.
-pub fn start_pending_timer(env: KeyEnv, seq: u64) -> impl FnOnce() {
+pub fn start_pending_timer(env: KeyEnv, generation: u64) -> impl FnOnce() {
     let (stop_sender, stop_receiver) = mpsc::channel::<()>();
     let handle = env.application.try_resource::<ApplicationHandle>();
     let worker = thread::Builder::new()
         .name("loog-key-sequence-timeout".to_owned())
         .spawn(move || {
             if let Err(RecvTimeoutError::Timeout) =
-                stop_receiver.recv_timeout(dispatcher::PENDING_TIMEOUT)
+                stop_receiver.recv_timeout(PENDING_TIMEOUT)
             {
                 match handle {
-                    Some(handle) => handle.post(move || flush_pending(&env, seq)),
-                    None => flush_pending(&env, seq),
+                    Some(handle) => handle.post(move || flush_pending(&env, generation)),
+                    None => flush_pending(&env, generation),
                 }
             }
         })
@@ -294,37 +301,28 @@ pub fn start_pending_timer(env: KeyEnv, seq: u64) -> impl FnOnce() {
     }
 }
 
-fn set_pending(state: &AppContext, pending: Vec<Keystroke>) {
-    state.try_update(move |app| {
-        if app.keymap.pending() == pending {
-            return false;
-        }
-        app.keymap.set_pending(pending);
-        app.keymap.bump_pending();
-        true
-    });
+/// Run bindings in precedence order until one applies: an action that does
+/// not apply right now lets the next one try.
+fn run_candidates(env: &KeyEnv, candidates: &[Candidate]) -> bool {
+    candidates
+        .iter()
+        .any(|candidate| perform(env, candidate.action))
 }
 
-/// Run actions in precedence order until one applies (Zed's fall-through
-/// for actions that propagate).
-fn run_actions(env: &KeyEnv, actions: &[Action]) -> bool {
-    actions.iter().any(|&action| perform(env, action))
-}
-
-fn run_replay(env: &KeyEnv, stack: &[KeyContext], replay: Replay) {
-    if run_actions(env, &replay.actions) || vim_key(env, stack, &replay.keystroke) {
+fn run_replay(env: &KeyEnv, focus: &Focus, replay: Replay) {
+    if run_candidates(env, &replay.candidates) || vim_key(env, focus, &replay.keystroke) {
         return;
     }
     let Some(text) = replay.keystroke.text() else {
         return;
     };
-    match stack.last().and_then(KeyContext::primary) {
-        Some(EDITOR | VIM) => {
+    match focus.innermost() {
+        Some("editor" | "vim") => {
             let rect = env.editor_rect;
             env.state
                 .update(move |app| crate::app::editor::insert_text(app, &text, rect));
         }
-        Some(TERMINAL) => {
+        Some("terminal") => {
             if let Some(controller) = env
                 .terminal
                 .as_ref()
@@ -466,7 +464,6 @@ fn perform_action(env: &KeyEnv, action: Action) -> bool {
 /// Search, terminal, extension commands and Vim keys.
 fn perform_search(env: &KeyEnv, action: Action) -> bool {
     match action {
-        Action::NoAction => false,
         Action::SearchToggleCase
         | Action::SearchToggleWord
         | Action::SearchToggleRegex
@@ -827,32 +824,40 @@ pub fn open_user_keymap(state: &AppContext) -> bool {
 
 // ---- User keymap -------------------------------------------------------------
 
-/// Load `keymap.json` over the defaults and install the result. Problems are
-/// reported in a toast; a file that does not parse keeps the previous keymap.
+/// The user's layer from the last file that could be read, kept when a later
+/// edit leaves the file unusable.
+static USER_LAYER: Mutex<Option<Layer>> = Mutex::new(None);
+
+/// Load `keymap.json` over the built-in layers and install the result. Problems
+/// are reported in a toast; a file that cannot be read as a whole keeps the
+/// layer of the last good one.
 pub fn reload_user_keymap(state: &AppContext) {
-    let user = match keymap_file::load_user() {
-        UserKeymap::Missing => Vec::new(),
-        UserKeymap::Loaded(outcome) => {
-            if let Some(first) = outcome.errors.first() {
-                let message = match outcome.errors.len() {
+    let mut user = USER_LAYER.lock().expect("user keymap lock");
+    match keymap_file::load_user() {
+        UserKeymap::Missing => *user = None,
+        UserKeymap::Loaded(loaded) => {
+            if let Some(first) = loaded.problems.first() {
+                let message = match loaded.problems.len() {
                     1 => format!("keymap.json: {first}"),
                     count => format!("keymap.json: {first} (and {} more)", count - 1),
                 };
                 state.update(move |app| app.show_error(message));
             }
-            outcome.bindings
+            *user = Some(loaded.layer);
         }
         UserKeymap::Invalid(error) => {
             state
                 .update(move |app| app.show_error(format!("keymap.json was not applied: {error}")));
-            return;
         }
-    };
-    // The vimrc's mappings come first, so `keymap.json` overrides them.
-    let mut bindings = crate::app::vimrc::bindings();
-    bindings.extend(user);
-    keymap::install(keymap_file::build(bindings));
-    state.update(|app| app.keymap.reloaded());
+    }
+    // The vimrc's mappings are above Vim's own bindings, and `keymap.json` above them.
+    let mut above = Vec::new();
+    above.extend(crate::app::vimrc::layer());
+    above.extend(user.clone());
+    active::install(above);
+    drop(user);
+    // A sequence typed under the old keymap means nothing under the new one.
+    state.update(|app| app.keymap.clear());
 }
 
 /// Reloads the user keymap whenever `keymap.json` changes on disk.
@@ -995,22 +1000,16 @@ pub fn watch_user_settings(state: AppContext) -> Option<ConfigWatcher> {
 
 // ---- Labels ------------------------------------------------------------------
 
-/// The label of the binding that triggers `action` in `stack`, if any.
-pub fn shortcut_label(action: Action, stack: &[KeyContext]) -> Option<String> {
-    keymap::current()
-        .binding_for_action(action, stack)
-        .map(|binding| binding.label())
+/// The label of the keys that run `action` from `focus`, if any.
+pub fn shortcut_label(action: Action, focus: &Focus) -> Option<String> {
+    active::current()
+        .shortcut_for(action, &focus.env())
+        .map(Keystroke::sequence_label)
 }
 
 /// Shortcut label for an editor action, as seen from the focused editor.
 pub fn editor_shortcut_label(app: &AppState, action: Action) -> Option<String> {
-    shortcut_label(
-        action,
-        &[
-            context_stack::workspace_context(app),
-            context_stack::editor_context(app),
-        ],
-    )
+    shortcut_label(action, &keymap_context::editor_focus(app))
 }
 
 /// Trust or stop trusting the folder of the active file (the innermost

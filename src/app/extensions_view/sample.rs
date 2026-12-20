@@ -189,8 +189,8 @@ fn selection_tools() -> Entry {
             Block::Heading(s("Add a shortcut")),
             Block::Paragraph(s("Commands can be bound in keymap.json:")),
             Block::Code(strings(&[
-                "[{ \"context\": \"Editor\", \"bindings\": {",
-                "  \"ctrl-alt-u\": [\"extension::Run\", \"example.tools.uppercase\"] } }]",
+                "{ \"rules\": [{ \"scope\": \"editor\", \"bind\": {",
+                "  \"ctrl+alt+u\": { \"do\": \"extension.run\", \"with\": \"example.tools.uppercase\" } } }] }",
             ])),
         ],
         contributions: vec![

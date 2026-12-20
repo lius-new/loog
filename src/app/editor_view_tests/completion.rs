@@ -19,7 +19,7 @@ fn typing_opens_a_completion_list_that_narrows_with_more_typing() {
 
 #[test]
 fn completion_refresh_can_shrink_reorder_or_empty_the_candidates() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let file = std::env::temp_dir().join(format!(
         "loog-completion-refresh-{}-{}.json",
         std::process::id(),
@@ -93,7 +93,7 @@ fn completion_refresh_can_shrink_reorder_or_empty_the_candidates() {
 
 #[test]
 fn enter_accepts_the_highlighted_item_in_place_of_the_typed_word() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("x = \n", &["--features", "completion"]);
     h.until_ready();
     h.set_cursor(4);
@@ -107,7 +107,7 @@ fn enter_accepts_the_highlighted_item_in_place_of_the_typed_word() {
 
 #[test]
 fn a_snippet_item_leaves_its_stops_to_fill_in() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
     h.until_ready();
     h.type_text("be");
@@ -133,7 +133,7 @@ fn a_snippet_item_leaves_its_stops_to_fill_in() {
 
 #[test]
 fn escape_closes_the_list_and_leaves_the_text_alone() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
     h.until_ready();
     h.type_text("a");
@@ -145,7 +145,7 @@ fn escape_closes_the_list_and_leaves_the_text_alone() {
 
 #[test]
 fn the_completion_key_asks_even_with_nothing_typed() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
     h.until_ready();
     h.act(Action::ShowCompletions);
@@ -154,7 +154,7 @@ fn the_completion_key_asks_even_with_nothing_typed() {
 
 #[test]
 fn read_only_text_closes_completion_and_blocks_typing_and_manual_requests() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
     h.until_ready();
     h.type_text("a");
@@ -196,7 +196,7 @@ fn a_trigger_character_opens_the_list_without_a_word() {
 
 #[test]
 fn the_highlighted_item_keeps_its_documentation_once_the_server_resolves_it() {
-    use crate::features::keymap::action::Action;
+    use crate::features::keys::actions::Action;
     let mut h = LanguageHarness::new("\n", &["--features", "completion"]);
     h.until_ready();
     h.type_text("a");

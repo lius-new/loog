@@ -204,7 +204,7 @@ fn request_new(
     let cwd = new_workspace_directory(&app);
     if cwd.is_none() && app.explorer.model.roots().len() > 1 {
         state.update(|app| {
-            app.keymap.clear_pending();
+            app.keymap.clear();
             app.terminal.ui.terminal_shell_menu = false;
             app.terminal.ui.terminal_tab_context_menu = None;
             app.terminal.ui.terminal_menu_hover = None;

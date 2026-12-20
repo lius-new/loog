@@ -2,7 +2,7 @@
 use crate::app::context::AppContext;
 use crate::app::state::{AppState, MainSurface};
 use crate::app::terminal_binding::TerminalStore;
-use crate::features::keymap::action::Action;
+use crate::features::keys::actions::Action;
 use crate::ui::chrome::{
     HomeBinding, HomeCommand, HomeFrame, HomeShortcuts, PathSegment, PathTarget, Project,
     TitleBinding, TitleFrame,
@@ -123,8 +123,8 @@ pub fn title(rect: UiRect, state: AppContext) -> Element {
 }
 /// The keys the welcome page names beside its actions, as the active keymap binds them.
 fn home_shortcuts(app: &AppState) -> HomeShortcuts {
-    let stack = [crate::app::keymap_context::workspace_context(app)];
-    let label = |action| crate::app::key_actions::shortcut_label(action, &stack);
+    let focus = crate::app::keymap_context::workspace_focus(app);
+    let label = |action| crate::app::key_actions::shortcut_label(action, &focus);
     HomeShortcuts {
         command_palette: label(Action::OpenCommandPalette),
         settings: label(Action::OpenSettings),
