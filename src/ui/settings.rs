@@ -16,6 +16,7 @@ use crate::ui::components::input::{
 };
 use crate::ui::components::{divider, scrollbar};
 use crate::ui::fonts::FontSettings;
+use crate::ui::popover;
 use crate::ui::settings_binding::{Binding, Command, Frame, SettingsUiState};
 use crate::ui::tabs::{TEXT_MARGIN, ellipsize, icon, measure};
 use crate::ui::theme;
@@ -254,6 +255,7 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
     let mut body = group(view);
     let mut top = view.top - scroll_y;
     let mut font_rows = Vec::new();
+    let mut open_select = None;
     for item in items(&app) {
         let height = item_height(&item, &app, page_w);
         let row = UiRect::new(page_left, top, page_right, top + height);
@@ -265,6 +267,9 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
             )
         );
         if let Item::Row(def, _) = &item {
+            if matches!(def.kind, Kind::Choice(_)) && app.select == Some(def.key) {
+                open_select = Some((*def, row));
+            }
             match def.kind {
                 Kind::Custom(Custom::EditorFontFamily) => font_rows.push((FontTarget::Editor, row)),
                 Kind::Custom(Custom::TerminalFontFamily) => {
@@ -309,6 +314,15 @@ pub fn render(rect: UiRect, state: Binding, id: UiId) -> Element {
     ));
     if let Some(thumb) = scrollbar::PageThumb::new(view, content_h, scroll_y) {
         page = page.child(scrollbar_thumb(thumb, &state));
+    }
+    if let Some((def, row)) = open_select {
+        page = page.child(select_list(
+            rect,
+            def,
+            control_rect(row, SELECT_W),
+            &app,
+            &state,
+        ));
     }
     clip(rect, 0.0, 0.0).child(page)
 }
@@ -805,7 +819,13 @@ fn setting_row(
     element
 }
 
-/// A closed choice list. Pressing it takes the next option; a real drop-down replaces this.
+/// The control of a row, vertically centred at its right end.
+fn control_rect(row: UiRect, width: f32) -> UiRect {
+    let top = row.top + (row.height() - STEPPER_H) / 2.0;
+    UiRect::new(row.right - width, top, row.right, top + STEPPER_H)
+}
+
+/// A closed choice list showing the current option; pressing it opens [`select_list`].
 fn select(
     rect: UiRect,
     key: &'static str,
@@ -814,19 +834,17 @@ fn select(
     state: Binding,
 ) -> Element {
     let c = theme::c();
-    let position = options
+    let label = options
         .iter()
-        .position(|(id, _)| *id == current)
-        .unwrap_or(0);
-    let next = options[(position + 1) % options.len()].0;
-    let label = options.get(position).map_or("", |(_, label)| tr(label));
+        .find(|(id, _)| *id == current)
+        .map_or("", |(_, label)| tr(label));
     let label = ellipsize(label, rect.width() - 30.0, theme::UI_SIZE, 400);
     theme::bordered(rect, c.surface, c.border, 4.0, 1.0)
         .key(format!("settings-select-{key}"))
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .on_click(move |cx: &mut UiEventContext| {
-            state.run(Command::Set(key, Value::Text(next.to_owned())));
+            state.run(Command::ToggleSelect(key));
             cx.stop_propagation();
         })
         .child(text(
@@ -845,6 +863,77 @@ fn select(
             )),
             c.text_dim,
         ))
+}
+
+const OPTION_H: f32 = 26.0;
+
+/// The options of an open choice list, under its control, the current one in the accent colour.
+fn select_list(
+    viewport: UiRect,
+    def: &'static Def,
+    anchor: UiRect,
+    app: &Frame,
+    state: &Binding,
+) -> Element {
+    let Kind::Choice(options) = def.kind else {
+        return group(viewport);
+    };
+    let current = match def.get(&app.prefs) {
+        Value::Text(id) => id,
+        _ => String::new(),
+    };
+    let widest = options
+        .iter()
+        .map(|(_, label)| measure(tr(label), theme::UI_SIZE, 400))
+        .fold(0.0, f32::max);
+    let width = (widest + 2.0 * 10.0 + TEXT_MARGIN).max(anchor.width());
+    let height = options.len() as f32 * OPTION_H + 2.0 * popover::PAD;
+    let close = state.clone();
+    let key = def.key;
+    popover::Popover::new(
+        viewport,
+        anchor,
+        popover::Placement {
+            side: popover::Side::Below,
+            align: popover::Align::End,
+        },
+        (width, height),
+        std::sync::Arc::new(move || close.run(Command::CloseSelect)),
+    )
+    .trigger(anchor)
+    .render("settings-select-list", |inner| {
+        options
+            .iter()
+            .enumerate()
+            .map(|(n, (id, label))| {
+                let option = UiRect::new(
+                    inner.left,
+                    inner.top + n as f32 * OPTION_H,
+                    inner.right,
+                    inner.top + (n + 1) as f32 * OPTION_H,
+                );
+                let chosen = *id == current;
+                let click = state.clone();
+                panel(option, VisualStyle::default())
+                    .key(format!("settings-option-{key}-{id}"))
+                    .event_policy(EventPolicy::INTERACTIVE)
+                    .cursor(CursorIcon::Pointer)
+                    .on_click(move || click.run(Command::Set(key, Value::Text((*id).to_owned()))))
+                    .child(text(
+                        UiRect::new(option.left + 10.0, option.top, option.right, option.bottom),
+                        tr(label),
+                        theme::sans(
+                            if chosen {
+                                theme::c().accent
+                            } else {
+                                theme::c().text
+                            },
+                            theme::UI_SIZE,
+                        ),
+                    ))
+            })
+            .collect()
+    })
 }
 
 fn scale_picker(rect: UiRect, percent: Option<u16>, state: Binding) -> Element {

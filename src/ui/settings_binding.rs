@@ -26,6 +26,8 @@ pub struct SettingsUiState {
     pub more: Vec<Area>,
     /// Keys of the settings changed here, newest first.
     pub recent: Vec<&'static str>,
+    /// The choice setting whose options are listed.
+    pub select: Option<&'static str>,
 }
 /// The parts of `SettingsUiState` the font stacks are drawn from.
 #[derive(Clone, Default)]
@@ -47,6 +49,7 @@ pub struct Frame {
     pub area: Option<Area>,
     pub more: Vec<Area>,
     pub recent: Vec<&'static str>,
+    pub select: Option<&'static str>,
 }
 pub enum Command {
     /// Writes one registered setting, by its `settings.json` path.
@@ -60,6 +63,9 @@ pub enum Command {
     /// Replaces the search text, as the filter hints do.
     SetQuery(String),
     ClearQuery,
+    /// Lists, or hides, the options of a choice setting.
+    ToggleSelect(&'static str),
+    CloseSelect,
     UiScaleStep(bool),
     UiScaleReset,
     /// Appends a family to a font stack.

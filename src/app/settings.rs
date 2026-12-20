@@ -35,6 +35,7 @@ pub fn frame_in(app: &AppState, pane: PaneId) -> Frame {
         area: app.settings_ui.area,
         more: app.settings_ui.more.clone(),
         recent: app.settings_ui.recent.clone(),
+        select: app.settings_ui.select,
     }
 }
 pub fn binding(state: &AppContext, pane: PaneId) -> Binding {
@@ -69,6 +70,8 @@ fn run_in(state: &AppContext, pane: PaneId, command: Command) {
                 | Command::ToggleMore(_)
                 | Command::SetQuery(_)
                 | Command::ClearQuery
+                | Command::ToggleSelect(_)
+                | Command::CloseSelect
                 | Command::FontPicker(_)
                 | Command::FontPickerScroll(_)
                 | Command::FontPickerScrollTo(_)
@@ -111,10 +114,17 @@ const RECENT_KEPT: usize = 20;
 fn apply(app: &mut AppState, pane: PaneId, command: Command) {
     match command {
         Command::Set(key, value) => {
+            app.settings_ui.select = None;
             edit_registered(app, key, |def, settings| def.set(settings, value))
         }
         Command::Reset(key) => edit_registered(app, key, |def, settings| def.reset(settings)),
+        Command::ToggleSelect(key) => {
+            let ui = &mut app.settings_ui;
+            ui.select = (ui.select != Some(key)).then_some(key);
+        }
+        Command::CloseSelect => app.settings_ui.select = None,
         Command::OpenArea(area) => {
+            app.settings_ui.select = None;
             app.settings_ui.area = area;
             app.settings_ui.query.clear();
             app.settings_ui.font_picker = None;
@@ -389,6 +399,25 @@ mod tests {
         assert!(has(&editor, "OTHER SETTINGS") && has(&editor, "Terminal"));
         run(&state, Command::ToggleMore(Area::Editor));
         assert!(has(&texts(&mut session), "Sticky scroll lines"));
+
+        let closed = texts(&mut session);
+        assert!(
+            has(&closed, "LF") && !has(&closed, "CRLF"),
+            "only the current option shows"
+        );
+        run(&state, Command::ToggleSelect("editor.new_file_line_ending"));
+        assert!(has(&texts(&mut session), "CRLF"), "the options are listed");
+        run(
+            &state,
+            Command::Set("editor.new_file_line_ending", Value::Text("crlf".into())),
+        );
+        let after = texts(&mut session);
+        assert_eq!(
+            state.get().settings_ui.select,
+            None,
+            "choosing closes the list"
+        );
+        assert!(has(&after, "CRLF") && !has(&after, "LF"), "{after:?}");
 
         run(&state, Command::SetQuery("zzzz".into()));
         assert!(has(&texts(&mut session), "No settings match."));
