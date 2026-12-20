@@ -38,6 +38,8 @@ pub(super) struct State {
     /// The updates already announced, as `(id, version)`, so a refresh does not
     /// announce them again.
     announced: BTreeSet<(String, String)>,
+    /// The extensions whose details were asked for in this run and not yet held.
+    loading: BTreeSet<String>,
     /// What the index carries for the list, decoded once per index: the sequence
     /// it was made from, and the result by extension id.
     previews: (u64, BTreeMap<String, Preview>),
@@ -568,7 +570,7 @@ impl ExtensionHost {
             return;
         };
         let reference = {
-            let state = self.inner.registry.lock().unwrap();
+            let mut state = self.inner.registry.lock().unwrap();
             let Some(reference) = state
                 .loaded
                 .as_ref()
@@ -584,6 +586,10 @@ impl ExtensionHost {
             {
                 return;
             }
+            // The page asks on every frame for what it shows; one fetch at a time.
+            if !state.loading.insert(id.to_owned()) {
+                return;
+            }
             reference
         };
         let inner = self.inner.clone();
@@ -596,12 +602,14 @@ impl ExtensionHost {
                     fetch::details(&fetch::cache_dir(&root), &id, &reference, &fetch::http);
                 let application = inner.application.clone();
                 application.post(move || {
-                    // A page without details still shows what the index lists.
+                    // A page without details still shows what the index lists. A fetch
+                    // that failed stays marked, so the page does not retry it on every frame.
                     let Ok(details) = result else {
                         return;
                     };
                     {
                         let mut state = inner.registry.lock().unwrap();
+                        state.loading.remove(&id);
                         state.details.retain(|(held, _, _)| *held != id);
                         state.details.push((id, reference.sha256, details));
                         let excess = state.details.len().saturating_sub(KEPT_DETAILS);

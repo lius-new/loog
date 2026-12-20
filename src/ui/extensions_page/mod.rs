@@ -16,7 +16,7 @@ use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel};
 
 use self::list::SearchBox;
 use self::widgets::{Ids, Kind, line};
-use crate::ui::extensions_binding::{Binding, Command, Entry};
+use crate::ui::extensions_binding::{Binding, Command, Entry, ExtensionsUiState};
 use crate::ui::theme;
 
 const LIST_MIN_W: f32 = 240.0;
@@ -28,6 +28,16 @@ fn current<'a>(visible: &[&'a Entry], selected: Option<&str>) -> Option<&'a Entr
     selected
         .and_then(|id| visible.iter().copied().find(|entry| entry.id == id))
         .or_else(|| visible.first().copied())
+}
+
+/// The id of the extension the page shows for this frame and state: the selected one
+/// when the list still has it, otherwise the first. The app layer uses it to fetch the
+/// details of a registry extension that was shown without being clicked.
+pub fn shown(frame: &crate::ui::extensions_binding::Frame, ui: &ExtensionsUiState) -> Option<String> {
+    let query = ui.search.text().trim().to_owned();
+    let items = list::listing(frame, &query);
+    let entries = list::entries(&items);
+    current(&entries, ui.selected.as_deref()).map(|entry| entry.id.clone())
 }
 
 pub fn render(

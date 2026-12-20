@@ -47,11 +47,23 @@ fn binding_in(state: &AppContext, pane: Option<crate::domain::identity::PaneId>)
             |app| &mut app.extensions_ui,
         ),
         move || {
-            reader
-                .services()
-                .and_then(|runtime| runtime.extensions())
-                .map(|host| host.frame())
-                .unwrap_or_default()
+            let Some(host) = reader.services().and_then(|runtime| runtime.extensions()) else {
+                return crate::ui::extensions_binding::Frame::default();
+            };
+            let frame = host.frame();
+            // The page shows the first result of a search without it being clicked;
+            // a registry extension's README comes from its details file, so ask for
+            // the details of whatever is shown. It does nothing once they are at hand.
+            let ui = reader.get().extensions_ui.clone();
+            if let Some(id) = crate::ui::extensions_page::shown(&frame, &ui)
+                && frame
+                    .available
+                    .iter()
+                    .any(|entry| entry.id == id)
+            {
+                host.load_details(&reader, &id);
+            }
+            frame
         },
         move |command| run(&writer, command),
     )
