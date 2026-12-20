@@ -371,8 +371,9 @@ mod tests {
             .iter()
             .map(|entry| Keystroke::sequence_notation(&entry.keys))
             .collect();
+        // `ctrl+q` is the main modifier everywhere except macOS, where Cmd is.
         let main = if cfg!(target_os = "macos") {
-            "meta"
+            "ctrl"
         } else {
             "mod"
         };
