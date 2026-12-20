@@ -166,6 +166,68 @@ pub fn push_element(text: &str, element: &Value) -> Option<String> {
     })
 }
 
+/// The value of the member at `path` (object keys from the root) as a byte
+/// range. `None` when it is absent or a parent is not an object.
+pub fn member_range(text: &str, path: &[&str]) -> Option<Range<usize>> {
+    let mut object = root_object(text)?;
+    for (index, key) in path.iter().enumerate() {
+        let member = members(text, object).into_iter().find(|m| m.key == *key)?;
+        if index + 1 == path.len() {
+            return Some(member.value);
+        }
+        if text.as_bytes()[member.value.start] != b'{' {
+            return None;
+        }
+        object = member.value;
+    }
+    None
+}
+
+/// The elements of the array that spans `array` (from `[` past `]`), as byte ranges.
+pub fn elements_in(text: &str, array: Range<usize>) -> Vec<Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut elements = Vec::new();
+    let mut index = array.start + 1;
+    while index < array.end {
+        index = skip_trivia(bytes, index);
+        match bytes.get(index) {
+            Some(b',') => index += 1,
+            Some(b']') | None => break,
+            Some(_) => {
+                let stop = value_end(bytes, index);
+                if stop == index {
+                    break;
+                }
+                elements.push(index..stop);
+                index = stop;
+            }
+        }
+    }
+    elements
+}
+
+/// Append `element` to the array that spans `array`, keeping every comment.
+pub fn push_element_in(text: &str, array: Range<usize>, element: &Value) -> String {
+    let closing_indent = line_indent(text, array.start);
+    let indent = format!("{closing_indent}  ");
+    let formatted = format_value(element, &indent);
+    if let Some(last) = elements_in(text, array.clone()).last() {
+        return splice(text, last.end..last.end, &format!(",\n{indent}{formatted}"));
+    }
+    let close = array.end - 1;
+    match text[..close].rfind('\n') {
+        // The bracket stands alone on its line: put the element on the line before it.
+        Some(line) if text[line + 1..close].trim().is_empty() => {
+            splice(text, line + 1..line + 1, &format!("{indent}{formatted}\n"))
+        }
+        _ => splice(
+            text,
+            close..close,
+            &format!("\n{indent}{formatted}\n{closing_indent}"),
+        ),
+    }
+}
+
 fn set_in(text: &str, object: Range<usize>, path: &[&str], value: Option<&Value>) -> String {
     let Some((key, rest)) = path.split_first() else {
         return text.to_owned();
@@ -297,7 +359,12 @@ struct Member {
 }
 
 fn root_object(text: &str) -> Option<Range<usize>> {
-    let start = skip_trivia(text.as_bytes(), 0);
+    let bom = if text.starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        0
+    };
+    let start = skip_trivia(text.as_bytes(), bom);
     (text.as_bytes().get(start) == Some(&b'{')).then(|| start..value_end(text.as_bytes(), start))
 }
 

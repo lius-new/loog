@@ -208,10 +208,8 @@ fn read_rule(
             return;
         }
     };
-    if binds.is_none() && unbinds.is_none() {
-        problems.push(format!("{label}: it has neither `bind` nor `unbind`"));
-        return;
-    }
+    // A rule with nothing in it is allowed: the Keymap page leaves one behind
+    // when the last entry of a rule goes.
 
     let mut bound: Vec<(Vec<Keystroke>, Action)> = Vec::new();
     for (keys, value) in binds.into_iter().flatten() {
@@ -372,7 +370,7 @@ mod tests {
             "{:?}",
             loaded.problems
         );
-        assert_eq!(loaded.problems.len(), 10, "{:#?}", loaded.problems);
+        assert_eq!(loaded.problems.len(), 9, "{:#?}", loaded.problems);
     }
 
     #[test]
