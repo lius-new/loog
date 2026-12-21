@@ -1,7 +1,11 @@
 # Key bindings
 
-Status: draft (2026-12-20). Nothing in this document is implemented yet. It replaces the
-current `src/features/keymap` module and its `keymap.json` format.
+Status: implemented (2026-12-21, `e22f97ef` and `1ddf5117`). The rewrite replaced
+`src/features/keymap` and its `keymap.json` format; the engine is `src/features/keys`
+(base, Vim and user layers), checked against the [parity harness](#parity-harness). Where
+the text below still says "will", read it as the specification the code follows. Extension
+layers are not implemented: no manifest field contributes a layer yet (see the
+[extension platform plan](extension-platform-plan.md), P1).
 
 This is the specification for rewriting Loog's key binding system from scratch. It
 describes behavior and data formats; it does not describe an implementation. The
