@@ -553,6 +553,14 @@ fn run(
             let result = loog::notify::notifications::raise("sync", &notification);
             host::log(0, &format!("raised {result:?}"));
         }
+        other if other.starts_with("example.tools.call:") => {
+            let rest = &other["example.tools.call:".len()..];
+            let (command, args) = rest.split_once('|').unwrap_or((rest, "null"));
+            match loog::commands::registry::execute(command, args) {
+                Ok(call) => host::log(0, &format!("call started {call}")),
+                Err(why) => host::log(0, &format!("call refused: {why}")),
+            }
+        }
         "example.tools.lease" => match loog::editor::selection::acquire() {
             Some(token) => host::log(0, &format!("lease {token}")),
             None => host::log(0, "lease none"),
@@ -615,6 +623,23 @@ impl Guest for Extension {
                             state.selections.len()
                         ),
                     )
+                }
+            }
+        }
+        for event in loog::commands::registry::poll() {
+            match event {
+                loog::commands::registry::Event::Completed(done) => {
+                    host::log(0, &format!("completed {} {:?}", done.call, done.outcome))
+                }
+                loog::commands::registry::Event::Invoked(invocation) => {
+                    host::log(
+                        0,
+                        &format!("invoked {} {} {}", invocation.call, invocation.command, invocation.args),
+                    );
+                    loog::commands::registry::respond(invocation.call, Ok(&invocation.args));
+                }
+                loog::commands::registry::Event::Cancelled(call) => {
+                    host::log(0, &format!("cancelled {call}"))
                 }
             }
         }

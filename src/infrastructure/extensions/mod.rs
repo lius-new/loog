@@ -99,6 +99,12 @@ pub enum Job {
     WorkspaceWakeAfter {
         milliseconds: u64,
     },
+    /// The application answers, forwards or withdraws a call between extensions.
+    Command {
+        id: String,
+        generation: u64,
+        delivery: loog_extension_host::CommandDelivery,
+    },
     /// A key rule sent keys to one of the extension's hooks.
     Hook {
         id: String,
@@ -294,6 +300,11 @@ pub enum Event {
         submissions: Vec<loog_extension_host::workspace::Submitted>,
     },
     WorkspaceWake,
+    CommandRequests {
+        id: String,
+        generation: u64,
+        requests: Vec<loog_extension_host::CommandRequest>,
+    },
     ContextKeys {
         id: String,
         generation: u64,
@@ -746,6 +757,18 @@ impl Worker {
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
                 if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Command {
+                id,
+                generation,
+                delivery,
+            } => {
+                let delivered = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_command(delivery));
+                if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
@@ -1487,7 +1510,8 @@ fn round_events(
         || slot.instance.has_rows_events()
         || slot.instance.has_canvas_events()
         || slot.instance.has_selection_events()
-        || slot.instance.has_hook_events();
+        || slot.instance.has_hook_events()
+        || slot.instance.has_command_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);
@@ -1510,6 +1534,14 @@ fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec
             id: id.to_owned(),
             generation,
             keys,
+        });
+    }
+    let command_requests = slot.instance.take_command_requests();
+    if !command_requests.is_empty() {
+        events.push(Event::CommandRequests {
+            id: id.to_owned(),
+            generation,
+            requests: command_requests,
         });
     }
     if !notifications.is_empty() {

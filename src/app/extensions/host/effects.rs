@@ -665,6 +665,7 @@ impl Inner {
                 version,
                 requests,
             } => crate::app::recent_extensions::apply(app, &id, &version, requests),
+            Effect::HostCommand(action) => app.apply(action),
             Effect::Toast(message) => app.show_toast(message),
             Effect::Error(message) => app.show_error(message),
             Effect::Failed { id, title, text } => {

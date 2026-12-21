@@ -1,6 +1,6 @@
 # Typed command registry (P2.7)
 
-Status: design, awaiting review. Nothing here is implemented. Candidate contract.
+Status: implemented as a candidate (2026-12-21), minus the points listed under "Built and not built".
 
 ## What exists
 
@@ -39,3 +39,32 @@ Streaming results, and the versioning of a public command's schema across extens
 
 D2 invokes a host command and another extension's command. The driver lives in
 `loog-extensions`; until it exists this stays a design.
+
+## Built and not built
+
+Built (`loog:commands/registry@0.1.0`, `contributes.commands` fields, capability
+`commands.call`):
+
+- `public`, `args`, `result` and `when` on a command declaration, checked when the manifest
+  loads: a schema must belong to the subset in `features/extensions/schema.rs` (types `null`,
+  `boolean`, `integer`, `number`, `string`, `array` with `items`, `object` with `properties` and
+  `required`; nothing else, nesting at most 6), and `when` must parse.
+- `execute`, `cancel`, `respond`, `poll` for the guest. The application routes by the number it
+  gives the callee, checks the grant, `public`, that the callee is running, the arguments, the
+  `when` over the callee's own context keys, the nesting depth (4) and, on the way back, the
+  result. Per extension 16 calls in flight, arguments and results 64 KiB.
+- Stopping or replacing an extension fails the calls it was answering and withdraws the calls it
+  made.
+- **Application commands** `host.<id>`: a fixed list of nine view toggles that take no
+  arguments and return `null` (`HOST_COMMANDS` in `src/app/extensions/commands.rs`); each is an
+  action id of the key engine run through `AppState::apply`. The list is deliberately small;
+  more are added when a driver needs them, with a schema when they take arguments.
+
+Not built: a caller identity for the callee (the callee cannot see who called), streaming
+results, a deadline for a call that is never answered (the caller can cancel; an unanswered
+call holds one of its 16 slots until then or until an extension stops), and listing commands
+with their schemas for the Keymap page. Tests: schema, manifest, host queue, a guest test that
+calls, answers and hears a completion, and service tests for routing, refusal, `when`, depth
+and cleanup. The driver (D2 in `loog-extensions`) is not in this repository, so "D2 invokes a
+host command and another extension's command" is shown only with a test guest and the
+service, not with a second real package.

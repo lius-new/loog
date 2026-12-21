@@ -434,6 +434,7 @@ impl Fixture {
                     }
                     assert!(self.executor.submit(job));
                 }
+                Effect::HostCommand(action) => self.app.apply(action),
                 Effect::Toast(m) | Effect::Error(m) => messages.push(m),
                 Effect::Failed { id, title, text } => {
                     messages.push(format!("{id}: {title}: {text}"))

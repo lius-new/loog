@@ -14,6 +14,7 @@ pub mod range;
 pub mod registry;
 pub mod resource_paths;
 pub mod savediff;
+pub mod schema;
 pub mod settings;
 pub mod snippets;
 pub mod trust;

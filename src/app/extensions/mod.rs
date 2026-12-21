@@ -44,6 +44,7 @@ pub(crate) mod host;
 mod language;
 mod links;
 pub(crate) use links::Target as LinkTarget;
+mod commands;
 mod hooks;
 mod packages;
 mod processes;
@@ -188,6 +189,8 @@ const PENDING_COMMANDS: usize = 16;
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Effect {
+    /// An application command an extension called through `loog:commands/registry`.
+    HostCommand(crate::features::keys::actions::Action),
     /// Notifications an extension raised or withdrew, in order. `name` is what people
     /// know the extension by; it is the only source label the extension gets.
     Notifications {
@@ -513,6 +516,9 @@ pub struct ExtensionService {
     pending_recent_entries: HashMap<String, Vec<String>>,
     /// The context keys each running extension has set, with the generation that set them.
     context_keys: HashMap<String, (u64, Vec<(String, loog_extension_host::ContextValue)>)>,
+    /// Calls between extensions that have not finished, by the number the callee answers with.
+    invocations: HashMap<u64, commands::Invocation>,
+    next_invocation: u64,
     /// Confirmed links waiting for their extension to start, by extension id.
     pending_links: HashMap<String, Vec<links::Waiting>>,
     /// Links handed to an extension that has not answered: the extension and the deadline.

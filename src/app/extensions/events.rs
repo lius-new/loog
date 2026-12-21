@@ -191,6 +191,11 @@ impl ExtensionService {
                 }
                 vec![]
             }
+            Event::CommandRequests {
+                id,
+                generation,
+                requests,
+            } => self.commands_requested(id, generation, requests),
             Event::ContextKeys {
                 id,
                 generation,

@@ -265,3 +265,255 @@ fn the_input_mode_belongs_to_a_running_extension_and_goes_when_it_does() {
         "disabling gives the keys back"
     );
 }
+
+fn command_fixture(name: &str) -> Fixture {
+    let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+    manifest["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .push("commands.call".into());
+    manifest["contributes"]["commands"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "example.tools.open",
+        "title": "Open",
+        "public": true,
+        "context": "window",
+        "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" } } },
+        "result": { "type": "object", "properties": { "lines": { "type": "integer" } } }
+    }));
+    manifest["contributes"]["commands"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "example.tools.gated", "title": "Gated", "public": true, "context": "window",
+            "when": "ready"
+        }));
+    let mut f = fixture_with(name, "hello", 0..0, &manifest.to_string());
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    f
+}
+
+fn call(command: &str, args: &str, number: u64) -> loog_extension_host::CommandRequest {
+    loog_extension_host::CommandRequest::Call {
+        call: number,
+        command: command.into(),
+        args: args.into(),
+    }
+}
+
+fn deliveries(effects: Vec<Effect>) -> Vec<(String, loog_extension_host::CommandDelivery)> {
+    effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Submit(Job::Command { id, delivery, .. }) => Some((id, delivery)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_is_checked_routed_to_the_callee_and_its_answer_checked_and_returned() {
+    use loog_extension_host::CommandDelivery::{Completed, Invoked};
+    let mut f = command_fixture("command-route");
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    let mut route = |f: &mut Fixture, requests| {
+        deliveries(
+            f.service
+                .commands_requested("example.tools".into(), generation, requests),
+        )
+    };
+    let failed = |sent: &[(String, loog_extension_host::CommandDelivery)], call: u64| {
+        sent.iter()
+            .any(|(_, d)| matches!(d, Completed { call: c, outcome: Err(_) } if *c == call))
+    };
+
+    // Refusals come back to the caller and never reach the callee.
+    for (command, args) in [
+        ("example.tools.open", r#"{"path":3}"#),
+        ("example.tools.open", "{}"),
+        ("example.tools.open", "not json"),
+        ("example.tools.nothing", "null"),
+        ("example.tools.gated", "null"),
+        ("host.workspace.revoke_workspace_trust", "null"),
+        ("host.workspace.toggle_output", "1"),
+    ] {
+        let sent = route(&mut f, vec![call(command, args, 1)]);
+        assert!(failed(&sent, 1), "{command} {args}: {sent:?}");
+        assert!(!sent.iter().any(|(_, d)| matches!(d, Invoked { .. })));
+    }
+
+    // A good call is delivered with the callee's own number, not the caller's.
+    let sent = route(
+        &mut f,
+        vec![call("example.tools.open", r#"{"path":"a.rs"}"#, 5)],
+    );
+    let [
+        (
+            callee,
+            Invoked {
+                call: number,
+                command,
+                args,
+            },
+        ),
+    ] = &sent[..]
+    else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(callee, "example.tools");
+    assert_eq!(command, "example.tools.open");
+    assert_eq!(args, r#"{"path":"a.rs"}"#);
+    let number = *number;
+
+    // An answer that does not fit the result schema is turned into an error.
+    let bad = route(
+        &mut f,
+        vec![loog_extension_host::CommandRequest::Respond {
+            call: number,
+            outcome: Ok(r#"{"lines":"many"}"#.into()),
+        }],
+    );
+    assert!(failed(&bad, 5), "{bad:?}");
+    // Answering a call that is gone does nothing.
+    assert!(
+        route(
+            &mut f,
+            vec![loog_extension_host::CommandRequest::Respond {
+                call: number,
+                outcome: Ok("null".into())
+            }]
+        )
+        .is_empty()
+    );
+
+    // A fitting answer reaches the caller under the caller's number.
+    let sent = route(
+        &mut f,
+        vec![call("example.tools.open", r#"{"path":"b.rs"}"#, 6)],
+    );
+    let [(_, Invoked { call: number, .. })] = &sent[..] else {
+        panic!("{sent:?}")
+    };
+    let done = route(
+        &mut f,
+        vec![loog_extension_host::CommandRequest::Respond {
+            call: *number,
+            outcome: Ok(r#"{"lines":12}"#.into()),
+        }],
+    );
+    assert!(
+        matches!(&done[..], [(_, Completed { call: 6, outcome: Ok(text) })] if text == r#"{"lines":12}"#)
+    );
+
+    // Cancelling withdraws the invocation and completes the call as an error.
+    let sent = route(
+        &mut f,
+        vec![call("example.tools.open", r#"{"path":"c.rs"}"#, 7)],
+    );
+    assert_eq!(sent.len(), 1);
+    let cancelled = route(
+        &mut f,
+        vec![loog_extension_host::CommandRequest::Cancel { call: 7 }],
+    );
+    assert!(failed(&cancelled, 7));
+    assert!(
+        cancelled
+            .iter()
+            .any(|(_, d)| matches!(d, loog_extension_host::CommandDelivery::Cancelled { .. }))
+    );
+}
+
+#[test]
+fn a_gated_command_follows_its_when_and_an_application_command_runs_without_the_callee() {
+    use loog_extension_host::{
+        CommandDelivery::{Completed, Invoked},
+        ContextValue::Bool,
+    };
+    let mut f = command_fixture("command-when");
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    f.service.context_keys_changed(
+        "example.tools".into(),
+        generation,
+        vec![("ready".into(), Bool(true))],
+    );
+    let sent = deliveries(f.service.commands_requested(
+        "example.tools".into(),
+        generation,
+        vec![call("example.tools.gated", "null", 1)],
+    ));
+    assert!(matches!(&sent[..], [(_, Invoked { .. })]), "{sent:?}");
+
+    let effects = f.service.commands_requested(
+        "example.tools".into(),
+        generation,
+        vec![call("host.workspace.toggle_output", "null", 2)],
+    );
+    assert!(effects.iter().any(|e| matches!(e, Effect::HostCommand(_))));
+    assert!(deliveries(effects).iter().any(|(_, d)| matches!(
+        d,
+        Completed {
+            call: 2,
+            outcome: Ok(_)
+        }
+    )));
+
+    // Without the grant nothing is routed.
+    f.service.grants = Grants::default();
+    let sent = deliveries(f.service.commands_requested(
+        "example.tools".into(),
+        generation,
+        vec![call("example.tools.gated", "null", 3)],
+    ));
+    assert!(
+        matches!(
+            &sent[..],
+            [(
+                _,
+                Completed {
+                    call: 3,
+                    outcome: Err(_)
+                }
+            )]
+        ),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn calls_nest_to_a_depth_and_stopping_an_extension_ends_its_calls() {
+    use loog_extension_host::CommandDelivery::{Completed, Invoked};
+    let mut f = command_fixture("command-depth");
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    // Each call is made by the extension that is already answering one: a chain.
+    let mut depth = 0;
+    let mut refused = false;
+    for number in 1..=8 {
+        let sent = deliveries(f.service.commands_requested(
+            "example.tools".into(),
+            generation,
+            vec![call("example.tools.open", r#"{"path":"x"}"#, number)],
+        ));
+        match &sent[..] {
+            [(_, Invoked { .. })] => depth += 1,
+            [
+                (
+                    _,
+                    Completed {
+                        outcome: Err(why), ..
+                    },
+                ),
+            ] => {
+                assert!(why.contains("nest"), "{why}");
+                refused = true;
+                break;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(refused, "the chain ended");
+    assert_eq!(depth, 4);
+
+    let ended = deliveries(f.service.end_invocations("example.tools"));
+    assert!(!ended.is_empty());
+    assert!(f.service.invocations.is_empty());
+}

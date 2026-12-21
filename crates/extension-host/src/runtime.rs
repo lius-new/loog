@@ -37,6 +37,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:recent/entries@0.1.0",
     "loog:editor/selection@0.1.0",
     "loog:input/hooks@0.1.0",
+    "loog:commands/registry@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -543,6 +544,17 @@ impl Instance {
     }
     pub fn has_hook_events(&self) -> bool {
         self.store.data().hook_events.has_events()
+    }
+    /// What the extension asked of other extensions this round.
+    pub fn take_command_requests(&mut self) -> Vec<CommandRequest> {
+        self.store.data_mut().commands.take_requests()
+    }
+    /// The application answers, forwards or withdraws a call.
+    pub fn deliver_command(&mut self, delivery: CommandDelivery) {
+        self.store.data_mut().commands.deliver(delivery);
+    }
+    pub fn has_command_events(&self) -> bool {
+        self.store.data().commands.has_events()
     }
     pub fn has_canvas_events(&self) -> bool {
         self.store.data().canvas_events.has_events()

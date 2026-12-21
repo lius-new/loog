@@ -287,6 +287,19 @@ pub struct CommandDecl {
     pub title: String,
     #[serde(default)]
     pub context: CommandContext,
+    /// Other extensions may call it through `loog:commands/registry`; off by default.
+    #[serde(default)]
+    pub public: bool,
+    /// Schema of the arguments (see `schema`); none means it takes no arguments.
+    #[serde(default)]
+    pub args: Option<serde_json::Value>,
+    /// Schema of the result; none means it returns nothing.
+    #[serde(default)]
+    pub result: Option<serde_json::Value>,
+    /// The command may be called only while this condition (over the extension's own
+    /// context keys) holds.
+    #[serde(default)]
+    pub when: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -494,6 +507,7 @@ pub const CAPABILITIES: &[&str] = &[
     "notify",
     "recent",
     "input",
+    "commands.call",
 ];
 
 pub const EVENTS: &[&str] = &[
@@ -793,6 +807,26 @@ impl Manifest {
             self.namespaced(&resource.id)?;
             unique(&resource.id)?;
             check_package_path(&resource.path)?;
+        }
+        for command in &c.commands {
+            for (field, schema) in [("args", &command.args), ("result", &command.result)] {
+                if let Some(schema) = schema
+                    && let Err(problem) = super::schema::check_schema(schema)
+                {
+                    return Err(ManifestError::BadMetadata(format!(
+                        "command {}: `{field}` schema: {problem}",
+                        command.id
+                    )));
+                }
+            }
+            if let Some(when) = &command.when
+                && let Err(problem) = loog_extension_host::When::parse(when)
+            {
+                return Err(ManifestError::BadMetadata(format!(
+                    "command {}: `when`: {problem}",
+                    command.id
+                )));
+            }
         }
         if !c.hooks.is_empty() && !self.capabilities.iter().any(|cap| cap == "input") {
             return Err(ManifestError::BadMetadata(
@@ -1629,5 +1663,30 @@ mod tests {
             Manifest::parse(data_only),
             Err(ManifestError::BehaviourWithoutComponent("hooks"))
         ));
+    }
+
+    #[test]
+    fn a_command_may_declare_public_schemas_and_a_when_and_a_bad_one_is_refused() {
+        let with_command = |extra: &str| {
+            let source = SELECTION_TOOLS.replace(
+                r#""title": "Uppercase Selection""#,
+                &format!(r#""title": "Uppercase Selection"{extra}"#),
+            );
+            Manifest::parse(&source)
+        };
+        assert!(
+            with_command(
+                r#", "public": true, "args": { "type": "object", "properties": { "a": { "type": "string" } } }, "result": { "type": "integer" }, "when": "ready && !busy""#
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#", "args": { "type": "text" }"#,
+            r#", "result": { "type": "object", "required": ["x"] }"#,
+            r#", "when": "a &&""#,
+            r#", "surprise": 1"#,
+        ] {
+            assert!(with_command(bad).is_err(), "{bad}");
+        }
     }
 }

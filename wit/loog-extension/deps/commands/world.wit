@@ -1,0 +1,48 @@
+package loog:commands@0.1.0;
+
+/// Call commands, and answer calls, with typed arguments and results.
+///
+/// Calling needs the manifest capability `commands.call`. A command is callable from another
+/// extension only when its declaration in `contributes.commands` says `public: true`; its
+/// `args` and `result` schemas (a small subset of JSON Schema) are checked by Loog before
+/// the callee sees the arguments and before the caller sees the result, and its `when`
+/// condition must hold over the callee's own context keys. Application commands are named
+/// `host.<id>` and are limited to a short list of those Loog marks public; they take no
+/// arguments and return `null`.
+///
+/// Arguments and results are JSON text of at most 64 KiB. At most 16 calls of one extension
+/// are in flight, and calls nest at most 4 deep, so a cycle ends with a refusal.
+interface registry {
+    record invocation {
+        /// Answer with `respond` using this number.
+        call: u64,
+        command: string,
+        /// JSON, already checked against the command's `args` schema.
+        args: string,
+    }
+
+    record completion {
+        call: u64,
+        /// JSON of the result, or the reason the call failed or was refused.
+        outcome: result<string, string>,
+    }
+
+    variant event {
+        /// The call this extension made has finished.
+        completed(completion),
+        /// Another extension, or this one, called a command this extension owns.
+        invoked(invocation),
+        /// The caller gave up on an invocation; the answer is no longer wanted.
+        cancelled(u64),
+    }
+
+    /// Start a call. An immediate refusal (no such command, not allowed, bad arguments, too
+    /// many calls) is the error; everything later arrives as `completed`.
+    execute: func(command: string, args: string) -> result<u64, string>;
+    /// Give up on a call made with `execute`. It still completes, as an error.
+    cancel: func(call: u64);
+    /// Answer an invocation, with the JSON result or the reason it failed.
+    respond: func(call: u64, outcome: result<string, string>);
+    /// Called from guest dispatch. The executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}

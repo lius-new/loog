@@ -286,6 +286,24 @@ impl bindings::loog::ui::canvas::Host for HostState {
     }
 }
 
+impl bindings::loog::commands::registry::Host for HostState {
+    fn execute(&mut self, command: String, args: String) -> Result<u64, String> {
+        self.commands.execute(command, args)
+    }
+
+    fn cancel(&mut self, call: u64) {
+        self.commands.cancel(call);
+    }
+
+    fn respond(&mut self, call: u64, outcome: Result<String, String>) {
+        self.commands.respond(call, outcome);
+    }
+
+    fn poll(&mut self) -> Vec<bindings::loog::commands::registry::Event> {
+        self.commands.poll()
+    }
+}
+
 impl bindings::loog::input::hooks::Host for HostState {
     fn poll(&mut self) -> Vec<bindings::loog::input::hooks::KeyEvent> {
         self.hook_events.poll()

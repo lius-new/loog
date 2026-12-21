@@ -38,6 +38,7 @@ impl ExtensionService {
         }
         // Language requests waiting on this extension are told there is no answer.
         let mut gone = self.pump_workspaces();
+        gone.extend(self.end_invocations(extension));
         gone.push(Effect::ClearNotifications {
             id: extension.to_owned(),
         });

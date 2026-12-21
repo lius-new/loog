@@ -1046,3 +1046,71 @@ fn a_guest_reads_the_keys_a_rule_sent_to_its_hook_in_order() {
         ]
     );
 }
+
+#[test]
+fn a_guest_calls_a_command_answers_an_invocation_and_hears_how_its_call_ended() {
+    use loog_extension_host::{CommandDelivery, CommandRequest};
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance
+        .dispatch(&[command(
+            r#"example.tools.call:other.ext.open|{"path":"a.rs"}"#,
+            None,
+            vec![],
+        )])
+        .unwrap();
+    let requests = instance.take_command_requests();
+    assert_eq!(
+        requests,
+        [CommandRequest::Call {
+            call: 1,
+            command: "other.ext.open".into(),
+            args: r#"{"path":"a.rs"}"#.into()
+        }]
+    );
+    // The application delivers the answer; the call finishes once.
+    instance.deliver_command(CommandDelivery::Completed {
+        call: 1,
+        outcome: Ok(r#"{"lines":3}"#.into()),
+    });
+    instance.deliver_command(CommandDelivery::Completed {
+        call: 1,
+        outcome: Ok("stale".into()),
+    });
+    // Someone calls a command of this extension: the guest answers with the arguments.
+    instance.deliver_command(CommandDelivery::Invoked {
+        call: 40,
+        command: "example.tools.echo".into(),
+        args: "[1,2]".into(),
+    });
+    instance.deliver_command(CommandDelivery::Cancelled { call: 41 });
+    assert!(instance.has_command_events());
+    instance.dispatch(&[]).unwrap();
+    assert!(!instance.has_command_events());
+    let logs = logs_of(&instance);
+    for expected in [
+        "call started 1",
+        r#"completed 1 Ok("{\"lines\":3}")"#,
+        "invoked 40 example.tools.echo [1,2]",
+        "cancelled 41",
+    ] {
+        assert!(logs.contains(&expected.to_owned()), "{expected}: {logs:?}");
+    }
+    assert!(!logs.iter().any(|line| line.contains("stale")), "{logs:?}");
+    assert_eq!(
+        instance.take_command_requests(),
+        [CommandRequest::Respond {
+            call: 40,
+            outcome: Ok("[1,2]".into())
+        }]
+    );
+    // A refusal is immediate.
+    instance
+        .dispatch(&[command(
+            &format!("example.tools.call:x.y.z|{}", "a".repeat(70_000)),
+            None,
+            vec![],
+        )])
+        .unwrap();
+    assert!(logs_of(&instance).iter().any(|l| l.starts_with("call refused")));
+}
