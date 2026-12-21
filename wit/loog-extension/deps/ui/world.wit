@@ -51,6 +51,64 @@ interface cursor {
     set: func(node: u64, value: option<style>) -> result<_, string>;
 }
 
+/// Layout, text and color of an owned UI node beyond what its description carries.
+///
+/// A separate interface, so the original `ui-description` keeps its ABI. Every field is
+/// optional and an unset field keeps the host default. A color may name a role of the
+/// displayed theme; the host resolves it when it paints, so a theme change reaches the
+/// node without any message to the extension. Sizes and weights are roles of the
+/// application's text styles, not points.
+interface style {
+    enum align { start, center, end, stretch }
+    enum justify { start, center, end, space-between, space-around, space-evenly }
+
+    record layout {
+        /// Share of the parent's free space along its axis. Default 0.
+        grow: option<f32>,
+        /// Share of a shortfall this node gives up. Default 1 for a node with an explicit
+        /// size and 0 for one sized by its content.
+        shrink: option<f32>,
+        /// This node's alignment across the parent's axis, overriding the parent's.
+        align-self: option<align>,
+        /// For a container: the alignment of its children across its axis.
+        align-items: option<align>,
+        /// For a container: how its children are spread along its axis.
+        justify: option<justify>,
+        /// For a row: whether children move to a new line when they do not fit.
+        wrap: option<bool>,
+    }
+
+    enum family { mono, sans }
+    enum text-size { small, normal }
+    enum weight { regular, semibold, bold }
+
+    record text-style {
+        family: option<family>,
+        size: option<text-size>,
+        weight: option<weight>,
+        /// Break a text node between words to fit its width instead of cutting it off.
+        wrap: option<bool>,
+    }
+
+    /// Colors of the displayed theme. They are the same roles a preview worker receives.
+    enum color-role {
+        background, panel, surface, foreground, muted-foreground, border, hover,
+        selection, selection-foreground, accent, accent-hover, on-accent, scrollbar,
+        warning, error,
+    }
+
+    variant color { rgb(u32), role(color-role) }
+
+    /// Replace the description's `foreground` and `background` when set.
+    record colors { foreground: option<color>, background: option<color> }
+
+    record style { layout: layout, text: text-style, colors: colors }
+
+    /// Set the style of an owned node; none restores the defaults. It replaces the whole
+    /// style, not individual fields.
+    set: func(node: u64, value: option<style>) -> result<_, string>;
+}
+
 /// Motion of a node, described by the extension and run by the host.
 ///
 /// The host has no named effects: an extension says which properties change, through

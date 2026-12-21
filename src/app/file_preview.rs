@@ -28,23 +28,27 @@ type Renderer = (Owner, preview::Renderer);
 type Source = (u64, u64);
 
 pub(super) fn theme_snapshot(id: crate::ui::theme::ThemeId) -> ThemeSnapshot {
+    use crate::features::extensions::ui::Role;
+    use crate::ui::extension_widgets::role_rgb;
+    // One mapping serves preview workers and extension trees, so a role means one color.
     let palette = &id.theme().palette;
+    let role = |role| role_rgb(palette, role);
     ThemeSnapshot {
-        background: palette.bg.0,
-        panel: palette.sidebar.0,
-        surface: palette.surface.0,
-        foreground: palette.text.0,
-        muted_foreground: palette.text_dim.0,
-        border: palette.border.0,
-        hover: palette.active_line.0,
-        selection: palette.selection.0,
-        selection_foreground: palette.text.0,
-        accent: palette.accent.0,
-        accent_hover: palette.accent_hover.0,
-        on_accent: palette.on_accent.0,
-        scrollbar: palette.scrollbar.0,
-        warning: palette.warning.0,
-        error: palette.error.0,
+        background: role(Role::Background),
+        panel: role(Role::Panel),
+        surface: role(Role::Surface),
+        foreground: role(Role::Foreground),
+        muted_foreground: role(Role::MutedForeground),
+        border: role(Role::Border),
+        hover: role(Role::Hover),
+        selection: role(Role::Selection),
+        selection_foreground: role(Role::SelectionForeground),
+        accent: role(Role::Accent),
+        accent_hover: role(Role::AccentHover),
+        on_accent: role(Role::OnAccent),
+        scrollbar: role(Role::Scrollbar),
+        warning: role(Role::Warning),
+        error: role(Role::Error),
     }
 }
 
@@ -884,6 +888,7 @@ pub(super) fn status_layer(rect: UiRect, app: &AppState, state: AppContext) -> O
         visible: true,
         label: None,
         cursor: None,
+        style: Default::default(),
     };
     let root = Arc::new(Node {
         origin: origin("@root".into(), 0),

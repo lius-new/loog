@@ -240,6 +240,25 @@ an instance-owned UI node. Use `none` to restore the node's normal cursor.
 A custom-drawn surface can choose a cursor for its own pointer interaction
 through its adapter, such as the [preview reply](file-previews.md#replies).
 
+## Node style
+
+`loog:ui/style@0.1.0` provides `set(node, style)` to give an instance-owned UI node
+layout, text and color beyond its description; `none` restores the defaults, and a
+call replaces the whole style. Layout has `grow`, `shrink` (0 to 64), `align-self`,
+and for containers `align-items`, `justify` and `wrap`. Text has `family` (mono or
+sans), `size` (small or normal), `weight` and `wrap`, all roles of the application's
+text styles, never points. A color is an RGB value or a role of the displayed theme
+(`background`, `panel`, `surface`, `foreground`, `muted-foreground`, `border`,
+`hover`, `selection`, `selection-foreground`, `accent`, `accent-hover`, `on-accent`,
+`scrollbar`, `warning`, `error`), the same roles a preview worker receives. The
+application resolves a role when it paints, so a theme change needs no message to the
+extension. A style set here wins over the description's `foreground` and `background`.
+
+The interface is independent of the base `ui-description`, which is unchanged. A style
+counts as one operation of the round's budget. It is unavailable during save
+participation. The application does not branch on a role, a family or any value an
+extension chose. See [Extension node tree growth](extension-node-tree.md).
+
 ## Plugin-owned vector icons
 
 The existing icon string accepts a registered icon name or

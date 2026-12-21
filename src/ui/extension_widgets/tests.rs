@@ -7,6 +7,7 @@ mod input_relative;
 mod labels;
 mod motion;
 mod overlay;
+mod style;
 #[test]
 fn the_window_overlay_layer_does_not_mask_the_resize_cursors_under_it() {
     use lgui::application::AppView;
@@ -58,6 +59,7 @@ fn node(kind: Kind) -> Arc<Node> {
             visible: true,
             label: Some("Extension status".into()),
             cursor: None,
+            style: Default::default(),
         },
         motion: Default::default(),
         children: vec![],

@@ -2,7 +2,8 @@ use super::*;
 use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Smoothing, Track};
 use crate::features::extensions::ui::{
-    Attachment, FlatNode, Kind, Origin, Payload, Properties, Relation,
+    Alignment, Attachment, Family, FlatNode, Kind, Origin, Payload, Properties, Relation, Role,
+    Spread, Style, TextSize, Tint, Weight,
 };
 use loog_extension_host::{
     UiCursor, UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
@@ -25,6 +26,71 @@ fn cursor_of(style: UiCursor) -> CursorStyle {
         UiCursor::ResizeColumn => CursorStyle::ResizeColumn,
         UiCursor::ResizeRow => CursorStyle::ResizeRow,
         UiCursor::ScrollAll => CursorStyle::ScrollAll,
+    }
+}
+
+/// What the extension set through `loog:ui/style`, in the model the renderer reads.
+fn style_of(asked: &loog_extension_host::UiStyle) -> Style {
+    use loog_extension_host::{
+        StyleAlign, StyleColor, StyleColorRole as R, StyleFamily, StyleJustify, StyleTextSize,
+        StyleWeight,
+    };
+    let align = |value: StyleAlign| match value {
+        StyleAlign::Start => Alignment::Start,
+        StyleAlign::Center => Alignment::Center,
+        StyleAlign::End => Alignment::End,
+        StyleAlign::Stretch => Alignment::Stretch,
+    };
+    let tint = |value: &StyleColor| match value {
+        StyleColor::Rgb(rgb) => Tint::Rgb(*rgb),
+        StyleColor::Role(role) => Tint::Role(match role {
+            R::Background => Role::Background,
+            R::Panel => Role::Panel,
+            R::Surface => Role::Surface,
+            R::Foreground => Role::Foreground,
+            R::MutedForeground => Role::MutedForeground,
+            R::Border => Role::Border,
+            R::Hover => Role::Hover,
+            R::Selection => Role::Selection,
+            R::SelectionForeground => Role::SelectionForeground,
+            R::Accent => Role::Accent,
+            R::AccentHover => Role::AccentHover,
+            R::OnAccent => Role::OnAccent,
+            R::Scrollbar => Role::Scrollbar,
+            R::Warning => Role::Warning,
+            R::Error => Role::Error,
+        }),
+    };
+    Style {
+        grow: asked.layout.grow,
+        shrink: asked.layout.shrink,
+        align_self: asked.layout.align_self.map(align),
+        align_items: asked.layout.align_items.map(align),
+        justify: asked.layout.justify.map(|value| match value {
+            StyleJustify::Start => Spread::Start,
+            StyleJustify::Center => Spread::Center,
+            StyleJustify::End => Spread::End,
+            StyleJustify::SpaceBetween => Spread::Between,
+            StyleJustify::SpaceAround => Spread::Around,
+            StyleJustify::SpaceEvenly => Spread::Evenly,
+        }),
+        wrap_children: asked.layout.wrap,
+        family: asked.text.family.map(|value| match value {
+            StyleFamily::Mono => Family::Mono,
+            StyleFamily::Sans => Family::Sans,
+        }),
+        size: asked.text.size.map(|value| match value {
+            StyleTextSize::Small => TextSize::Small,
+            StyleTextSize::Normal => TextSize::Normal,
+        }),
+        weight: asked.text.weight.map(|value| match value {
+            StyleWeight::Regular => Weight::Regular,
+            StyleWeight::Semibold => Weight::Semibold,
+            StyleWeight::Bold => Weight::Bold,
+        }),
+        wrap_text: asked.text.wrap,
+        foreground: asked.colors.foreground.as_ref().map(tint),
+        background: asked.colors.background.as_ref().map(tint),
     }
 }
 
@@ -261,6 +327,7 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
             visible: p.visible,
             label: p.label,
             cursor: node.cursor.map(cursor_of),
+            style: node.style.as_ref().map(style_of).unwrap_or_default(),
         },
         motion: motion_of(&node.motion),
     }

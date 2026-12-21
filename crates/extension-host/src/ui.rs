@@ -245,6 +245,7 @@ impl Tree {
                 motion: UiMotion::default(),
                 shared: None,
                 cursor: None,
+                style: None,
             },
         );
         self.sequence.push(node);
@@ -318,6 +319,36 @@ impl Tree {
         let target = self.owned_node_mut(node)?;
         if target.cursor != cursor {
             target.cursor = cursor;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Replace the whole style of an owned node; `None` restores the defaults. Numbers
+    /// must be finite and within the same bounds as the description's sizes.
+    pub fn set_style(&mut self, node: u64, style: Option<UiStyle>) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        if let Some(style) = &style {
+            let share = |value: Option<f32>| {
+                value.is_none_or(|n| n.is_finite() && (0.0..=64.0).contains(&n))
+            };
+            if !share(style.layout.grow) || !share(style.layout.shrink) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "grow and shrink must be between 0 and 64",
+                ));
+            }
+            let rgb = |color: &Option<StyleColor>| !matches!(color, Some(StyleColor::Rgb(value)) if *value > 0xFF_FFFF);
+            if !rgb(&style.colors.foreground) || !rgb(&style.colors.background) {
+                return Err(host_error(ErrorKind::InvalidEdit, "invalid UI color"));
+            }
+        }
+        // The generated record has no equality; its serialized form is the value.
+        let same = |a: &Option<UiStyle>, b: &Option<UiStyle>| {
+            serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+        };
+        if !same(&target.style, &style) {
+            target.style = style;
             self.dirty = true;
         }
         Ok(())
@@ -726,6 +757,70 @@ mod tests {
 
         tree.remove(node).unwrap();
         assert!(tree.set_cursor(node, resize).is_err());
+    }
+
+    fn styled(grow: Option<f32>, foreground: Option<StyleColor>) -> UiStyle {
+        UiStyle {
+            layout: StyleLayout {
+                grow,
+                shrink: None,
+                align_self: None,
+                align_items: None,
+                justify: None,
+                wrap: None,
+            },
+            text: StyleText {
+                family: None,
+                size: None,
+                weight: None,
+                wrap: None,
+            },
+            colors: StyleColors {
+                foreground,
+                background: None,
+            },
+        }
+    }
+    #[test]
+    fn owned_node_style_is_replaced_whole_validated_and_cleared() {
+        let mut tree = Tree::default();
+        let node = tree
+            .create(UiParent::Mount("ui.detached".into()), props("panel"))
+            .unwrap();
+        assert!(tree.take().unwrap()[0].style.is_none());
+
+        let themed = Some(styled(
+            Some(1.0),
+            Some(StyleColor::Role(StyleColorRole::MutedForeground)),
+        ));
+        tree.set_style(node, themed.clone()).unwrap();
+        let taken = tree.take().unwrap();
+        let set = taken[0].style.as_ref().unwrap();
+        assert_eq!(set.layout.grow, Some(1.0));
+        assert!(matches!(
+            set.colors.foreground,
+            Some(StyleColor::Role(StyleColorRole::MutedForeground))
+        ));
+        tree.set_style(node, themed.clone()).unwrap();
+        assert!(tree.take().is_none(), "an unchanged style is not a change");
+
+        for bad in [
+            styled(Some(f32::NAN), None),
+            styled(Some(-1.0), None),
+            styled(Some(65.0), None),
+            styled(None, Some(StyleColor::Rgb(0x1_00_00_00))),
+        ] {
+            assert!(tree.set_style(node, Some(bad)).is_err());
+        }
+        assert!(
+            tree.take().is_none(),
+            "a refused style leaves the previous one"
+        );
+
+        tree.set_style(node, None).unwrap();
+        assert!(tree.take().unwrap()[0].style.is_none());
+        tree.remove(node).unwrap();
+        assert!(tree.set_style(node, themed).is_err());
     }
 
     #[test]

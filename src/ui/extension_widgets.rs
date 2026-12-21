@@ -3,13 +3,108 @@ pub(crate) mod text_input;
 
 use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::Player;
-use crate::features::extensions::ui::{Attachment, Kind, Node, Origin, Payload, Relation};
+use crate::features::extensions::ui::{
+    Alignment, Attachment, Family, Kind, Node, Origin, Payload, Relation, Role, Spread, TextSize,
+    Tint, Weight,
+};
 use crate::ui::theme;
 use lgui::core::*;
 use lgui::prelude::panel;
 use lgui::services::ServicesContextExt;
 use std::sync::Arc;
 pub type Sink = Arc<dyn Fn(Origin, Payload) + Send + Sync>;
+
+/// The color of a theme role. The preview protocol's theme snapshot uses the same mapping,
+/// so a worker and an extension tree see one set of colors for one role.
+pub(crate) fn role_rgb(palette: &theme::Palette, role: Role) -> u32 {
+    match role {
+        Role::Background => palette.bg.0,
+        Role::Panel => palette.sidebar.0,
+        Role::Surface => palette.surface.0,
+        Role::Foreground => palette.text.0,
+        Role::MutedForeground => palette.text_dim.0,
+        Role::Border => palette.border.0,
+        Role::Hover => palette.active_line.0,
+        Role::Selection => palette.selection.0,
+        Role::SelectionForeground => palette.text.0,
+        Role::Accent => palette.accent.0,
+        Role::AccentHover => palette.accent_hover.0,
+        Role::OnAccent => palette.on_accent.0,
+        Role::Scrollbar => palette.scrollbar.0,
+        Role::Warning => palette.warning.0,
+        Role::Error => palette.error.0,
+    }
+}
+
+/// A node's foreground or background: what `loog:ui/style` set, else the description's
+/// own RGB. A role is resolved here, at paint time, against the displayed theme.
+fn tint_of(style: Option<Tint>, plain: Option<u32>) -> Option<Color> {
+    match style.or(plain.map(Tint::Rgb))? {
+        Tint::Rgb(rgb) => Some(Color(rgb)),
+        Tint::Role(role) => Some(Color(role_rgb(theme::c(), role))),
+    }
+}
+
+/// The font a node's text is set in, from the roles an extension may choose.
+#[derive(Clone, Copy)]
+struct TextSpec {
+    family: Family,
+    size: f32,
+    weight: i32,
+}
+impl TextSpec {
+    fn of(p: &crate::features::extensions::ui::Properties) -> Self {
+        Self {
+            family: p.style.family.unwrap_or(Family::Mono),
+            size: match p.style.size {
+                Some(TextSize::Normal) => theme::UI_SIZE,
+                _ => theme::SMALL,
+            },
+            weight: match p.style.weight {
+                Some(Weight::Bold) => 700,
+                Some(Weight::Semibold) => 600,
+                _ => 400,
+            },
+        }
+    }
+    fn style(self, color: Color, wrap: bool) -> TextStyle {
+        let families = match self.family {
+            Family::Mono => theme::MONO_FAMILIES,
+            Family::Sans => crate::ui::fonts::SANS_FAMILIES,
+        };
+        let mut style = TextStyle::new(color, self.size, self.weight).font_families(families);
+        if wrap {
+            style.wrap = TextWrap::Words;
+        }
+        style
+    }
+    /// The advance of `text`, in the face that will draw it.
+    fn advance(self, text: &str) -> f32 {
+        match self.family {
+            Family::Mono => crate::ui::tabs::measure(text, self.size, self.weight),
+            Family::Sans => crate::ui::tabs::measure_sans(text, self.size, self.weight),
+        }
+    }
+}
+
+fn align_of(value: Alignment) -> Align {
+    match value {
+        Alignment::Start => Align::Start,
+        Alignment::Center => Align::Center,
+        Alignment::End => Align::End,
+        Alignment::Stretch => Align::Stretch,
+    }
+}
+fn justify_of(value: Spread) -> Justify {
+    match value {
+        Spread::Start => Justify::Start,
+        Spread::Center => Justify::Center,
+        Spread::End => Justify::End,
+        Spread::Between => Justify::SpaceBetween,
+        Spread::Around => Justify::SpaceAround,
+        Spread::Evenly => Justify::SpaceEvenly,
+    }
+}
 
 /// A public placement target for any extension's transient form or panel.
 /// The owner supplies its content, visibility and dismiss controls.
@@ -192,19 +287,21 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
         let initial = external.clone();
         let input = cx.state_with(move || (initial.clone(), lgui::TextInputModel::new(initial)));
         let height = p.height.unwrap_or(28.0);
+        let spec = TextSpec::of(p);
+        let wrap_text = p.style.wrap_text == Some(true);
         // Auto-sized text occupies its shaped advance. Paragraph paint bounds get
         // separate slack below, so avoiding line wrapping does not add layout gaps.
-        let auto_text = p.kind == Kind::Text && p.width.is_none() && !external.is_empty();
+        let auto_text =
+            p.kind == Kind::Text && p.width.is_none() && !external.is_empty() && !wrap_text;
         let compact_button = p.kind == Kind::Button && node.children.is_empty() && p.padding == 0.0;
-        let width = node_width(p, &external, compact_button);
+        let width = node_width(p, &external, compact_button, spec);
         let rect = UiRect::new(0.0, 0.0, width.unwrap_or(0.0), height);
-        let color = p.foreground.map(Color).unwrap_or(theme::c().text);
+        let color = tint_of(p.style.foreground, p.foreground).unwrap_or(theme::c().text);
         // Named families: without them the box is measured in one font and painted in
-        // another, and a block sized by its text cuts the text off. Status text is mono.
-        let style = theme::mono(color, theme::SMALL);
-        let panel_style = p
-            .background
-            .map(Color)
+        // another, and a block sized by its text cuts the text off. Status text is mono
+        // unless the extension chose a role.
+        let style = spec.style(color, wrap_text);
+        let panel_style = tint_of(p.style.background, p.background)
             .map(VisualStyle::filled)
             .unwrap_or_default();
         let mut element = match p.kind {
@@ -290,7 +387,7 @@ fn compact_button_element(
         let left = (rect.width() - size) / 2.0;
         let top = (height - size) / 2.0;
         let icon_rect = UiRect::new(left, top, left + size, top + size);
-        let tint = p.foreground.map(Color).unwrap_or(theme::c().text_muted);
+        let tint = tint_of(p.style.foreground, p.foreground).unwrap_or(theme::c().text_muted);
         button = button.child(Element::new(move |cx| {
             UiElement::icon(cx.id, icon_rect, icon.clone()).icon_style(IconStyle::new(tint))
         }));
@@ -393,16 +490,15 @@ fn node_width(
     p: &crate::features::extensions::ui::Properties,
     external: &str,
     compact_button: bool,
+    spec: TextSpec,
 ) -> Option<f32> {
     p.width.or(match p.kind {
         Kind::TextInput => Some(120.0),
         Kind::Icon => Some(16.0),
-        Kind::Text if !external.is_empty() => {
-            Some(crate::ui::tabs::measure(external, theme::SMALL, 400))
-        }
+        Kind::Text if !external.is_empty() => Some(spec.advance(external)),
         Kind::Button if compact_button && p.icon.is_some() => Some(22.0),
         Kind::Button if compact_button && !external.is_empty() => {
-            Some(crate::ui::tabs::measure(external, theme::SMALL, 400) + 12.0)
+            Some(spec.advance(external) + 12.0)
         }
         _ => None,
     })
@@ -421,14 +517,29 @@ fn place_node(
     // A node sized by its content keeps that size: when the bar is short of room
     // the block that fits its text is not squeezed until the text is cut off.
     let content_sized = p.width.is_none();
+    let style = &p.style;
+    // A node that grows, or wraps its text, has no height of its own unless it was given
+    // one: the parent's free space or the wrapped text decides.
+    let height_from_layout = p.height.is_none()
+        && (style.grow.is_some_and(|grow| grow > 0.0) || style.wrap_text == Some(true));
     let sizing = SizeConstraints::new(
         width.map(Dimension::Points).unwrap_or(Dimension::Content),
-        Dimension::Points(height),
+        if height_from_layout {
+            Dimension::Content
+        } else {
+            Dimension::Points(height)
+        },
     );
     let flex = FlexItem {
+        grow: style.grow.unwrap_or(0.0),
         // Icons occupy a smaller box than the surrounding status text row.
-        align_self: (p.kind == Kind::Icon).then_some(Align::Center),
-        shrink: if content_sized { 0.0 } else { 1.0 },
+        align_self: style
+            .align_self
+            .map(align_of)
+            .or((p.kind == Kind::Icon).then_some(Align::Center)),
+        shrink: style
+            .shrink
+            .unwrap_or(if content_sized { 0.0 } else { 1.0 }),
         ..FlexItem::default()
     };
     let visibility = if p.visible {
@@ -471,6 +582,7 @@ fn container_element(
 ) -> Element {
     let p = &node.properties;
     let height = p.height.unwrap_or(28.0);
+    let base = FlexLayout::default();
     let mut group = panel(rect, panel_style).layout(LayoutSpec::Flex(FlexLayout {
         axis: if p.kind == Kind::Column {
             Axis::Vertical
@@ -479,7 +591,9 @@ fn container_element(
         },
         gap: p.gap,
         padding: EdgeInsets::all(p.padding),
-        ..Default::default()
+        align: p.style.align_items.map_or(base.align, align_of),
+        justify: p.style.justify.map_or(base.justify, justify_of),
+        wrap: p.style.wrap_children.unwrap_or(base.wrap),
     }));
     if !external.is_empty() {
         group = group.child(

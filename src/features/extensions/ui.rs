@@ -38,6 +38,79 @@ pub enum Attachment {
         placement: Box<Attachment>,
     },
 }
+/// A color of the displayed theme, named by role. The renderer resolves it when it paints,
+/// so a theme change needs no message to the extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Background,
+    Panel,
+    Surface,
+    Foreground,
+    MutedForeground,
+    Border,
+    Hover,
+    Selection,
+    SelectionForeground,
+    Accent,
+    AccentHover,
+    OnAccent,
+    Scrollbar,
+    Warning,
+    Error,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    Rgb(u32),
+    Role(Role),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alignment {
+    Start,
+    Center,
+    End,
+    Stretch,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spread {
+    Start,
+    Center,
+    End,
+    Between,
+    Around,
+    Evenly,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Mono,
+    Sans,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSize {
+    Small,
+    Normal,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Regular,
+    Semibold,
+    Bold,
+}
+/// What an extension set through `loog:ui/style`; every field unset is the default look.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Style {
+    pub grow: Option<f32>,
+    pub shrink: Option<f32>,
+    pub align_self: Option<Alignment>,
+    pub align_items: Option<Alignment>,
+    pub justify: Option<Spread>,
+    pub wrap_children: Option<bool>,
+    pub family: Option<Family>,
+    pub size: Option<TextSize>,
+    pub weight: Option<Weight>,
+    pub wrap_text: Option<bool>,
+    pub foreground: Option<Tint>,
+    pub background: Option<Tint>,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Properties {
     pub id: Arc<str>,
@@ -53,6 +126,7 @@ pub struct Properties {
     pub visible: bool,
     pub label: Option<String>,
     pub cursor: Option<CursorStyle>,
+    pub style: Style,
 }
 
 #[cfg(test)]
@@ -77,6 +151,7 @@ mod tests {
                 visible,
                 label: None,
                 cursor: None,
+                style: Style::default(),
             },
             motion: Default::default(),
         }

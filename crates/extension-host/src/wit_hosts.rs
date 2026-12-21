@@ -198,6 +198,16 @@ impl bindings::loog::ui::cursor::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::style::Host for HostState {
+    fn set(&mut self, node: u64, value: Option<UiStyle>) -> Result<(), String> {
+        self.unrestricted("styling UI nodes")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_style(node, value)
+            .map_err(|error| error.message)
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")

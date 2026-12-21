@@ -76,6 +76,11 @@ pub use bindings::loog::ui::motion::{
     Track as MotionTrack,
 };
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
+pub use bindings::loog::ui::style::{
+    Align as StyleAlign, Color as StyleColor, ColorRole as StyleColorRole, Colors as StyleColors,
+    Family as StyleFamily, Justify as StyleJustify, Layout as StyleLayout, Style as UiStyle,
+    TextSize as StyleTextSize, TextStyle as StyleText, Weight as StyleWeight,
+};
 pub use bindings::loog::ui::tree::{
     Placement as UiPlacement, Relation as UiRelation, Target as UiTarget,
 };
@@ -96,6 +101,8 @@ pub struct UiNode {
     pub motion: UiMotion,
     pub shared: Option<UiContribution>,
     pub cursor: Option<UiCursor>,
+    /// Layout, text and color beyond the description, from `loog:ui/style`.
+    pub style: Option<UiStyle>,
 }
 pub use publication_budget::{Budget as PublicationBudget, Credit as PublicationCredit};
 
