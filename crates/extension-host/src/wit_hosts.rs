@@ -252,6 +252,16 @@ impl bindings::loog::ui::rows::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::scroll::Host for HostState {
+    fn configure(&mut self, node: u64, spec: Option<UiScroll>) -> Result<(), String> {
+        self.unrestricted("making a scroll area")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_scroll(node, spec)
+            .map_err(|error| error.message)
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")

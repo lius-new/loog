@@ -255,9 +255,12 @@ indexes, not key codes. Theme roles are the application's, not a plugin's.
    here was checked visually.
 2. T1.4 windowed list (P2.3). **Done as a candidate** (2026-12-21): `loog:ui/rows`, fixed row
    height, an explicit list size, click select and activate, no keyboard yet, no T1.5
-   semantics yet. Then a general T1.3 scroll container.
+   semantics yet.
+3. T1.3 scroll container (P2.3). **Done as a candidate** (2026-12-21): `loog:ui/scroll`,
+   vertical, with the content height stated by the extension, so no measurement is
+   needed. No offset read or set and no `scrolled` event yet.
    Tested against a node placed where `tree.place` already allows; no new frame.
-3. Measurement 1; the diff transport only if it shows a cost.
+4. Measurement 1; the diff transport only if it shows a cost.
 
 Each step is one compile and one focused test: validation and ownership in
 `crates/extension-host` (the existing tree tests), rendering in

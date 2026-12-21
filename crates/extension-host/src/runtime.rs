@@ -21,6 +21,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:ui/cursor@0.1.0",
     "loog:ui/style@0.1.0",
     "loog:ui/rows@0.1.0",
+    "loog:ui/scroll@0.1.0",
     "loog:ui/motion@0.1.0",
     "loog:ui/shared@0.1.0",
     "loog:service/status@0.1.0",

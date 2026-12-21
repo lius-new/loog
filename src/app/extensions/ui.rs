@@ -351,6 +351,7 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
                     selected: rows.selected,
                 }),
                 row: node.row,
+                scroll: node.scroll.map(|scroll| scroll.content_height),
             },
         },
         motion: motion_of(&node.motion),

@@ -295,6 +295,19 @@ Not yet: keyboard navigation, screen reader roles (T1.5), variable row height, a
 list that fills its parent. The first is a host change; the last needs a measured size.
 Nothing here was checked visually.
 
+## Scroll areas
+
+`loog:ui/scroll@0.1.0` (candidate) turns an owned node with an explicit `width` and
+`height` into a vertical scroll area. Its children are laid out in a column (the node's
+`padding` and `gap`) as wide as the node and `content-height` tall, 0 to 1,000,000 px;
+the host clips them, scrolls them by wheel or by dragging the thumb, and keeps the
+offset. Because the host does not measure children, the extension states the content
+height; content that is taller than that is cut off, and children shrink to fit when it
+is shorter. The extension is not called while the person scrolls.
+
+Not yet: reading or setting the offset, a `scrolled` event, horizontal scrolling and a
+scroll area that fills its parent. Nothing here was checked visually.
+
 ## Plugin-owned vector icons
 
 The existing icon string accepts a registered icon name or

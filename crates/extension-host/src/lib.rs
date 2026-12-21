@@ -79,6 +79,7 @@ pub use bindings::loog::ui::motion::{
     Track as MotionTrack,
 };
 pub use bindings::loog::ui::rows::{Event as RowsEvent, Spec as UiRows};
+pub use bindings::loog::ui::scroll::Spec as UiScroll;
 mod list_events;
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
 pub use bindings::loog::ui::style::{
@@ -112,6 +113,8 @@ pub struct UiNode {
     pub rows: Option<UiRows>,
     /// Which row of its parent list this node is.
     pub row: Option<u32>,
+    /// Set when the node scrolls its children, from `loog:ui/scroll`.
+    pub scroll: Option<UiScroll>,
 }
 pub use publication_budget::{Budget as PublicationBudget, Credit as PublicationCredit};
 

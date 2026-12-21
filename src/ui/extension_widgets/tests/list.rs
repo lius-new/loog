@@ -16,6 +16,7 @@ fn row(id: &str, number: u64, index: u32) -> Arc<Node> {
     value.properties.list = Listing {
         windowed: None,
         row: Some(index),
+        scroll: None,
     };
     Arc::new(value)
 }
@@ -36,6 +37,7 @@ fn list(selected: Option<u32>, rows: Vec<Arc<Node>>) -> Arc<Node> {
             selected,
         }),
         row: None,
+        scroll: None,
     };
     value.children = rows;
     Arc::new(value)
@@ -92,5 +94,40 @@ fn only_the_visible_rows_are_drawn_each_at_its_slot_and_the_range_is_reported() 
         events.lock().unwrap().contains(&Payload::Range(0, 6)),
         "got {:?}",
         events.lock().unwrap()
+    );
+}
+
+#[test]
+fn a_scroll_area_lays_its_children_out_down_its_content_taller_than_its_view() {
+    let item = |id: &str, number: u64| {
+        let mut value = (*row(id, number, 0)).clone();
+        value.properties.list.row = None;
+        value.properties.height = Some(30.0);
+        Arc::new(value)
+    };
+    let (a, b, c) = (item("a", 2), item("b", 3), item("c", 4));
+    let mut area = (*list(None, vec![a.clone(), b.clone(), c.clone()])).clone();
+    area.properties.list = Listing {
+        windowed: None,
+        row: None,
+        scroll: Some(100.0),
+    };
+    area.properties.gap = 5.0;
+    area.properties.height = Some(60.0);
+    let session = laid_out(Arc::new(area), Arc::default());
+    let top = |node: &Arc<Node>| {
+        session
+            .tree()
+            .public_node(&node.origin.public_id())
+            .unwrap()
+            .bounds
+            .top
+    };
+    assert_eq!(top(&a), 0.0);
+    assert_eq!(top(&b), 35.0);
+    assert_eq!(
+        top(&c),
+        70.0,
+        "the third child lies below the 60 px view"
     );
 }

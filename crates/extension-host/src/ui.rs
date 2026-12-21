@@ -2,6 +2,8 @@ use super::*;
 
 /// Most rows one windowed list may stand for.
 const MAX_ROWS: u32 = 1_000_000;
+/// Tallest scroll content, in logical pixels.
+const MAX_CONTENT_HEIGHT: f32 = 1_000_000.0;
 
 /// What an extension asked the host to do with one node's look while it is composited.
 /// `revision` changes with every request, so a consumer can tell something is new.
@@ -251,6 +253,7 @@ impl Tree {
                 style: None,
                 rows: None,
                 row: None,
+                scroll: None,
             },
         );
         self.sequence.push(node);
@@ -394,6 +397,37 @@ impl Tree {
                 .map(|r| (r.count, r.row_height.to_bits(), r.selected));
         if !same {
             target.rows = rows;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Turn an owned node into a vertical scroll area, or with `None` back into a plain
+    /// node. The host does not measure the children, so the extension gives the height of
+    /// the content, and the node needs an explicit size.
+    pub fn set_scroll(&mut self, node: u64, scroll: Option<UiScroll>) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        if let Some(scroll) = &scroll {
+            if !scroll.content_height.is_finite()
+                || !(0.0..=MAX_CONTENT_HEIGHT).contains(&scroll.content_height)
+            {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "scroll content is 0 to 1,000,000 pixels tall",
+                ));
+            }
+            let sized = |size: Option<f32>| size.is_some_and(|size| size > 0.0);
+            if !sized(target.description.width) || !sized(target.description.height) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "a scroll area needs an explicit width and height",
+                ));
+            }
+        }
+        let same = target.scroll.as_ref().map(|s| s.content_height.to_bits())
+            == scroll.as_ref().map(|s| s.content_height.to_bits());
+        if !same {
+            target.scroll = scroll;
             self.dirty = true;
         }
         Ok(())
@@ -890,6 +924,36 @@ mod tests {
             row_height: 24.0,
             selected: None,
         }
+    }
+    #[test]
+    fn a_scroll_area_needs_a_size_and_a_finite_content_height() {
+        let mut tree = Tree::default();
+        let mut sized = props("area");
+        sized.width = Some(100.0);
+        sized.height = Some(100.0);
+        let area = tree
+            .create(UiParent::Mount("ui.detached".into()), sized)
+            .unwrap();
+        let plain = tree
+            .create(UiParent::Mount("ui.detached".into()), props("plain"))
+            .unwrap();
+        let spec = |content_height| Some(UiScroll { content_height });
+        assert!(tree.set_scroll(plain, spec(500.0)).is_err());
+        for bad in [-1.0, f32::NAN, f32::INFINITY, MAX_CONTENT_HEIGHT + 1.0] {
+            assert!(tree.set_scroll(area, spec(bad)).is_err());
+        }
+        tree.set_scroll(area, spec(500.0)).unwrap();
+        assert_eq!(
+            tree.take().unwrap()[0]
+                .scroll
+                .as_ref()
+                .map(|s| s.content_height),
+            Some(500.0)
+        );
+        tree.set_scroll(area, spec(500.0)).unwrap();
+        assert!(tree.take().is_none(), "the same height is no change");
+        tree.set_scroll(area, None).unwrap();
+        assert!(tree.take().unwrap()[0].scroll.is_none());
     }
     #[test]
     fn a_list_needs_a_size_and_valid_rows_and_a_row_claims_its_index_from_a_sibling() {

@@ -124,6 +124,8 @@ pub struct Windowed {
 pub struct Listing {
     pub windowed: Option<Windowed>,
     pub row: Option<u32>,
+    /// The height of the content, when the node is a scroll area.
+    pub scroll: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Properties {

@@ -341,6 +341,13 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
             Kind::Block | Kind::Row | Kind::Column if p.list.windowed.is_some() => {
                 list_element(node.clone(), props.sink.clone(), rect, panel_style)
             }
+            Kind::Block | Kind::Row | Kind::Column if p.list.scroll.is_some() => scroll_element(
+                &node,
+                &props.sink,
+                rect,
+                p.list.scroll.unwrap_or(0.0),
+                panel_style,
+            ),
             _ => container_element(&node, &props.sink, rect, panel_style, style, &external),
         };
         if matches!(p.kind, Kind::Block | Kind::Button) {
@@ -442,6 +449,36 @@ fn list_element(node: Arc<Node>, sink: Sink, rect: UiRect, panel_style: VisualSt
         panel(rect, panel_style).child(list)
     })
     .key(key)
+}
+
+/// A scroll area: the host clips the children, scrolls them by wheel or thumb and keeps
+/// the offset. The children sit in a column as tall as the extension said the content is.
+fn scroll_element(
+    node: &Node,
+    sink: &Sink,
+    rect: UiRect,
+    content_height: f32,
+    panel_style: VisualStyle,
+) -> Element {
+    let p = &node.properties;
+    let content = UiRect::new(0.0, 0.0, rect.width(), content_height.max(0.0));
+    let inner = panel(content, panel_style)
+        .layout(LayoutSpec::Flex(FlexLayout {
+            axis: Axis::Vertical,
+            gap: p.gap,
+            padding: EdgeInsets::all(p.padding),
+            ..FlexLayout::default()
+        }))
+        .children(
+            node.children
+                .iter()
+                .map(|child| render(child.clone(), sink.clone())),
+        );
+    lgui::scroll_view(rect, (rect.width(), content.height()))
+        .vertical()
+        .thumb_color(theme::c().scrollbar)
+        .child(inner)
+        .into()
 }
 /// A button sized by its content: a filled hover highlight with an icon or a label.
 fn compact_button_element(

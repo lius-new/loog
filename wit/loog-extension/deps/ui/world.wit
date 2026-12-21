@@ -109,11 +109,10 @@ interface style {
     set: func(node: u64, value: option<style>) -> result<_, string>;
 }
 
-/// Motion of a node, described by the extension and run by the host.
+/// A long list that draws only the rows that are visible.
 ///
-/// The host has no named effects: an extension says which properties change, through
-/// which values, over how long, and the host interpolates while the node is composited.
-/// Nothing here changes layout, and nothing crosses to the extension while it runs.
+/// The extension says how many rows there are and makes the nodes of the rows the host
+/// reports as visible. The host owns scrolling, the scrollbar and the selection highlight.
 interface rows {
     record spec {
         /// How many rows the list stands for, 0 to 1,000,000. Only the rows the extension
@@ -150,6 +149,29 @@ interface rows {
     poll: func() -> list<event>;
 }
 
+/// Clipped, wheel-scrollable content with a scrollbar.
+///
+/// The host owns the offset and the thumb, and the extension is not called while the
+/// person scrolls. Because the host does not measure the extension's children, the
+/// extension says how tall its content is.
+interface scroll {
+    record spec {
+        /// The height of the content in logical pixels, 0 to 1,000,000. The content is
+        /// the node's children, laid out as in a column of the node's `padding` and `gap`
+        /// and as wide as the node.
+        content-height: f32,
+    }
+
+    /// Make an owned node a vertical scroll area, or with `none` a plain node again. The
+    /// node needs an explicit `width` and `height` in its description.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+}
+
+/// Motion of a node, described by the extension and run by the host.
+///
+/// The host has no named effects: an extension says which properties change, through
+/// which values, over how long, and the host interpolates while the node is composited.
+/// Nothing here changes layout, and nothing crosses to the extension while it runs.
 interface motion {
     /// What is moved. Rotation is in degrees, translations in logical pixels, scales
     /// are factors, opacity is 0 to 1. Turning and scaling are about the node's center.
