@@ -4,8 +4,8 @@ pub(crate) mod text_input;
 use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::Player;
 use crate::features::extensions::ui::{
-    Alignment, Attachment, Family, Kind, Node, Origin, Payload, Relation, Role, Spread, TextSize,
-    Tint, Weight,
+    Alignment, Attachment, Family, Kind, Node, Origin, Payload, PointerKey, PointerPhase, Relation,
+    Role, Spread, Surface, TextSize, Tint, Weight,
 };
 use crate::ui::theme;
 use lgui::core::*;
@@ -348,6 +348,9 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                 p.list.scroll.unwrap_or(0.0),
                 panel_style,
             ),
+            Kind::Block | Kind::Row | Kind::Column if p.list.canvas.is_some() => {
+                canvas_element(&node, &props.sink, rect, p.list.canvas.clone().unwrap())
+            }
             _ => container_element(&node, &props.sink, rect, panel_style, style, &external),
         };
         if matches!(p.kind, Kind::Block | Kind::Button) {
@@ -432,17 +435,19 @@ fn list_element(node: Arc<Node>, sink: Sink, rect: UiRect, panel_style: VisualSt
             }
             let (click_sink, origin) = (sink.clone(), owner.clone());
             let selected = spec.selected == Some(index);
-            cell.on_event(UiEventKind::Click, move |cx, _| {
-                cx.stop_propagation();
-                // The first click selects; a click on the selected row activates it.
-                click_sink(
-                    origin.clone(),
-                    if selected {
-                        Payload::Activated(index)
-                    } else {
-                        Payload::Selected(index)
-                    },
-                );
+            // On pointer down, which a row's own content does not stop, unlike its click.
+            // The first press selects; a press on the selected row activates it.
+            cell.on_pointer_down_with_button(move |_, _, button| {
+                if button == PointerButton::Left {
+                    click_sink(
+                        origin.clone(),
+                        if selected {
+                            Payload::Activated(index)
+                        } else {
+                            Payload::Selected(index)
+                        },
+                    );
+                }
             })
             .key(format!("row.{index}"))
         });
@@ -479,6 +484,88 @@ fn scroll_element(
         .thumb_color(theme::c().scrollbar)
         .child(inner)
         .into()
+}
+
+/// A canvas: pixels the extension drew, scaled to fill the node, and the pointer over them
+/// reported in pixels of the surface. The extension owns what the pixels show.
+fn canvas_element(node: &Node, sink: &Sink, rect: UiRect, surface: Surface) -> Element {
+    let origin = node.origin.clone();
+    let pixels_key = format!("{}.canvas", origin.public_id());
+    let sink = sink.clone();
+    local_space_component(rect, move |_, local| {
+        let scale = move |point: Point| {
+            (
+                point.x * surface.width as f32 / local.width().max(1.0),
+                point.y * surface.height as f32 / local.height().max(1.0),
+            )
+        };
+        let pointer = {
+            let (sink, origin) = (sink.clone(), origin.clone());
+            move |point: Point, phase, button| {
+                let (x, y) = scale(point);
+                sink(
+                    origin.clone(),
+                    Payload::Pointer {
+                        x,
+                        y,
+                        phase,
+                        button,
+                    },
+                );
+            }
+        };
+        let (down, up, motion) = (pointer.clone(), pointer.clone(), pointer);
+        let (wheel_sink, wheel_origin) = (sink.clone(), origin.clone());
+        let image = surface.bgra.clone().map(|bgra| {
+            let source = UiImageSource::pixels(
+                pixels_key.as_str(),
+                surface.revision,
+                PhysicalSize::new(surface.width as i32, surface.height as i32),
+                bgra,
+            )
+            .expect("the host validated the frame size");
+            let request = crate::ui::image_rendering::image(source)
+                .cache_policy(lgui::memory::ImageCachePolicy::WhileVisible)
+                .namespace("extension-canvas");
+            let id = UiId::owned(format!("{pixels_key}.pixels"));
+            Element::new(move |_| {
+                UiElement::requested_image(id.clone(), local, request.clone(), ImageFit::Fill)
+            })
+        });
+        let mut root = panel(local, VisualStyle::default())
+            .event_policy(EventPolicy::INTERACTIVE)
+            .on_pointer_down_with_button(move |context, pointer, button| {
+                let button = match button {
+                    PointerButton::Left => Some(PointerKey::Primary),
+                    PointerButton::Right => Some(PointerKey::Secondary),
+                    PointerButton::Middle => Some(PointerKey::Middle),
+                    _ => None,
+                };
+                down(pointer.point, PointerPhase::Down, button);
+                context.stop_propagation();
+            })
+            .on_pointer_up(move |context, pointer| {
+                up(pointer.point, PointerPhase::Up, None);
+                context.stop_propagation();
+            })
+            .on_pointer_move(move |_, pointer| motion(pointer.point, PointerPhase::Move, None))
+            .on_wheel(move |context, delta| {
+                let unit = if delta.unit == WheelUnit::Lines {
+                    36.0
+                } else {
+                    1.0
+                };
+                wheel_sink(
+                    wheel_origin.clone(),
+                    Payload::Wheel(delta.x * unit, delta.y * unit),
+                );
+                context.stop_propagation();
+            });
+        if let Some(image) = image {
+            root = root.child(image);
+        }
+        root
+    })
 }
 /// A button sized by its content: a filled hover highlight with an icon or a label.
 fn compact_button_element(

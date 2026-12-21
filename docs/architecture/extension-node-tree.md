@@ -260,7 +260,8 @@ indexes, not key codes. Theme roles are the application's, not a plugin's.
    vertical, with the content height stated by the extension, so no measurement is
    needed. No offset read or set and no `scrolled` event yet.
    Tested against a node placed where `tree.place` already allows; no new frame.
-4. Measurement 1; the diff transport only if it shows a cost.
+4. Canvas (P2.4). **Done as a candidate** (2026-12-21): `loog:ui/canvas`, guest-drawn frames and pointer/wheel input.
+5. Measurement 1; the diff transport only if it shows a cost.
 
 Each step is one compile and one focused test: validation and ownership in
 `crates/extension-host` (the existing tree tests), rendering in

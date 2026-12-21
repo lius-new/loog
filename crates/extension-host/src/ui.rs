@@ -4,6 +4,10 @@ use super::*;
 const MAX_ROWS: u32 = 1_000_000;
 /// Tallest scroll content, in logical pixels.
 const MAX_CONTENT_HEIGHT: f32 = 1_000_000.0;
+/// Longest edge of a canvas, in pixels.
+const MAX_CANVAS_EDGE: u32 = 2048;
+/// Most frame bytes one extension keeps across its canvases.
+const MAX_CANVAS_BYTES: usize = 32 * 1024 * 1024;
 
 /// What an extension asked the host to do with one node's look while it is composited.
 /// `revision` changes with every request, so a consumer can tell something is new.
@@ -254,6 +258,7 @@ impl Tree {
                 rows: None,
                 row: None,
                 scroll: None,
+                canvas: None,
             },
         );
         self.sequence.push(node);
@@ -399,6 +404,97 @@ impl Tree {
             target.rows = rows;
             self.dirty = true;
         }
+        Ok(())
+    }
+
+    /// Turn an owned node into a canvas, or with `None` back into a plain node. Changing
+    /// the size drops the frame, which was drawn for another size.
+    pub fn set_canvas(
+        &mut self,
+        node: u64,
+        spec: Option<bindings::loog::ui::canvas::Spec>,
+    ) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        let Some(spec) = spec else {
+            if target.canvas.take().is_some() {
+                self.dirty = true;
+            }
+            return Ok(());
+        };
+        let edge = |value: u32| (1..=MAX_CANVAS_EDGE).contains(&value);
+        if !edge(spec.width) || !edge(spec.height) {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "a canvas is 1 to 2048 pixels on each side",
+            ));
+        }
+        let sized = |size: Option<f32>| size.is_some_and(|size| size > 0.0);
+        if !sized(target.description.width) || !sized(target.description.height) {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "a canvas needs an explicit width and height",
+            ));
+        }
+        if target
+            .canvas
+            .as_ref()
+            .is_none_or(|known| (known.width, known.height) != (spec.width, spec.height))
+        {
+            target.canvas = Some(UiCanvas {
+                width: spec.width,
+                height: spec.height,
+                revision: target.canvas.as_ref().map_or(0, |known| known.revision),
+                frame: None,
+            });
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Replace the frame of a canvas. The bytes are exactly its size in premultiplied BGRA,
+    /// and the frames of all the extension's canvases stay within one budget.
+    pub fn present(&mut self, node: u64, bgra: Vec<u8>) -> Result<(), HostError> {
+        self.budget()?;
+        let others: usize = self
+            .nodes
+            .values()
+            .filter(|other| other.node != node)
+            .filter_map(|other| {
+                other
+                    .canvas
+                    .as_ref()?
+                    .frame
+                    .as_ref()
+                    .map(|frame| frame.len())
+            })
+            .sum();
+        let target = self.nodes.get_mut(&node).ok_or_else(|| {
+            host_error(
+                ErrorKind::ExpiredHandle,
+                "UI node does not belong to this instance",
+            )
+        })?;
+        let Some(canvas) = target.canvas.as_mut() else {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "the node is not a canvas",
+            ));
+        };
+        if bgra.len() != canvas.width as usize * canvas.height as usize * 4 {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "a frame is exactly width * height * 4 bytes",
+            ));
+        }
+        if others + bgra.len() > MAX_CANVAS_BYTES {
+            return Err(host_error(
+                ErrorKind::LimitExceeded,
+                "canvas frames exceed the extension's 32 MiB budget",
+            ));
+        }
+        canvas.revision += 1;
+        canvas.frame = Some(bgra.into());
+        self.dirty = true;
         Ok(())
     }
 
@@ -924,6 +1020,77 @@ mod tests {
             row_height: 24.0,
             selected: None,
         }
+    }
+    #[test]
+    fn a_canvas_takes_exact_frames_within_a_budget_and_a_resize_drops_the_frame() {
+        use bindings::loog::ui::canvas::Spec;
+        let mut tree = Tree::default();
+        let mut sized = props("surface");
+        sized.width = Some(100.0);
+        sized.height = Some(100.0);
+        let canvas = tree
+            .create(UiParent::Mount("ui.detached".into()), sized)
+            .unwrap();
+        let plain = tree
+            .create(UiParent::Mount("ui.detached".into()), props("plain"))
+            .unwrap();
+        let spec = |width, height| Some(Spec { width, height });
+        assert!(tree.set_canvas(plain, spec(4, 4)).is_err());
+        for bad in [(0, 4), (4, 0), (2049, 4)] {
+            assert!(tree.set_canvas(canvas, spec(bad.0, bad.1)).is_err());
+        }
+        assert!(
+            tree.present(canvas, vec![0; 64]).is_err(),
+            "not a canvas yet"
+        );
+        tree.set_canvas(canvas, spec(4, 4)).unwrap();
+        assert!(tree.present(canvas, vec![0; 63]).is_err());
+        tree.present(canvas, vec![7; 64]).unwrap();
+        tree.present(canvas, vec![8; 64]).unwrap();
+        let taken = tree.take().unwrap();
+        let shown = taken[0].canvas.as_ref().unwrap();
+        assert_eq!(shown.revision, 2);
+        assert_eq!(shown.frame.as_deref(), Some(&[8u8; 64][..]));
+
+        tree.set_canvas(canvas, spec(4, 4)).unwrap();
+        tree.take();
+        tree.set_canvas(canvas, spec(2, 2)).unwrap();
+        assert!(
+            tree.take().unwrap()[0]
+                .canvas
+                .as_ref()
+                .unwrap()
+                .frame
+                .is_none()
+        );
+
+        // Two full-size canvases of 16 MiB each fill the budget; a third byte does not fit.
+        let mut second_props = props("second");
+        second_props.width = Some(100.0);
+        second_props.height = Some(100.0);
+        let second = tree
+            .create(UiParent::Mount("ui.detached".into()), second_props)
+            .unwrap();
+        tree.set_canvas(canvas, spec(2048, 2048)).unwrap();
+        tree.set_canvas(second, spec(2048, 2048)).unwrap();
+        tree.present(canvas, vec![0; 2048 * 2048 * 4]).unwrap();
+        tree.present(second, vec![0; 2048 * 2048 * 4]).unwrap();
+        let mut third_props = props("third");
+        third_props.width = Some(100.0);
+        third_props.height = Some(100.0);
+        let third = tree
+            .create(UiParent::Mount("ui.detached".into()), third_props)
+            .unwrap();
+        tree.set_canvas(third, spec(1, 1)).unwrap();
+        assert!(
+            tree.present(third, vec![0; 4]).is_err(),
+            "two 16 MiB frames fill the budget"
+        );
+        tree.present(canvas, vec![0; 2048 * 2048 * 4]).unwrap();
+        assert!(
+            tree.present(second, vec![0; 2048 * 2048 * 4 + 4]).is_err(),
+            "a frame of the wrong size is refused"
+        );
     }
     #[test]
     fn a_scroll_area_needs_a_size_and_a_finite_content_height() {

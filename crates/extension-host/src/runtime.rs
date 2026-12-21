@@ -22,6 +22,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:ui/style@0.1.0",
     "loog:ui/rows@0.1.0",
     "loog:ui/scroll@0.1.0",
+    "loog:ui/canvas@0.1.0",
     "loog:ui/motion@0.1.0",
     "loog:ui/shared@0.1.0",
     "loog:service/status@0.1.0",
@@ -500,6 +501,35 @@ impl Instance {
     /// The person activated a row of the list `node`.
     pub fn deliver_rows_activated(&mut self, node: u64, index: u32) {
         self.store.data_mut().row_events.activated(node, index);
+    }
+    /// The pointer did something over the canvas `node`, at a position in surface pixels.
+    pub fn deliver_canvas_pointer(
+        &mut self,
+        node: u64,
+        x: f32,
+        y: f32,
+        phase: CanvasPhase,
+        button: Option<CanvasButton>,
+    ) {
+        self.store.data_mut().canvas_events.pointer(
+            crate::bindings::loog::ui::canvas::PointerEvent {
+                node,
+                x,
+                y,
+                phase,
+                button,
+            },
+        );
+    }
+    /// The wheel turned over the canvas `node`, by `x` and `y` pixels.
+    pub fn deliver_canvas_wheel(&mut self, node: u64, x: f32, y: f32) {
+        self.store
+            .data_mut()
+            .canvas_events
+            .wheel(crate::bindings::loog::ui::canvas::WheelEvent { node, x, y });
+    }
+    pub fn has_canvas_events(&self) -> bool {
+        self.store.data().canvas_events.has_events()
     }
     pub fn has_rows_events(&self) -> bool {
         self.store.data().row_events.has_events()

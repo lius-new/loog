@@ -262,6 +262,30 @@ impl bindings::loog::ui::scroll::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::canvas::Host for HostState {
+    fn configure(
+        &mut self,
+        node: u64,
+        spec: Option<bindings::loog::ui::canvas::Spec>,
+    ) -> Result<(), String> {
+        self.unrestricted("making a canvas")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_canvas(node, spec)
+            .map_err(|error| error.message)
+    }
+
+    fn present(&mut self, node: u64, bgra: Vec<u8>) -> Result<(), String> {
+        self.unrestricted("drawing on a canvas")
+            .map_err(|error| error.message)?;
+        self.ui.present(node, bgra).map_err(|error| error.message)
+    }
+
+    fn poll(&mut self) -> Vec<CanvasEvent> {
+        self.canvas_events.poll()
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")

@@ -119,13 +119,34 @@ pub struct Windowed {
     pub row_height: f32,
     pub selected: Option<u32>,
 }
+/// Pixels an extension drew, premultiplied BGRA. Frames are large, so two surfaces are
+/// equal when they share the same frame, not when every byte matches.
+#[derive(Clone, Debug)]
+pub struct Surface {
+    pub width: u32,
+    pub height: u32,
+    pub revision: u64,
+    pub bgra: Option<Arc<[u8]>>,
+}
+impl PartialEq for Surface {
+    fn eq(&self, other: &Self) -> bool {
+        (self.width, self.height, self.revision) == (other.width, other.height, other.revision)
+            && match (&self.bgra, &other.bgra) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
 /// What `loog:ui/rows` set on a node: it is a list, or it is one row of a parent list.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listing {
     pub windowed: Option<Windowed>,
     pub row: Option<u32>,
     /// The height of the content, when the node is a scroll area.
     pub scroll: Option<f32>,
+    /// The pixel surface, when the node is a canvas.
+    pub canvas: Option<Surface>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Properties {
@@ -313,6 +334,18 @@ impl Origin {
         .into()
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerPhase {
+    Down,
+    Move,
+    Up,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerKey {
+    Primary,
+    Secondary,
+    Middle,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
     Click,
@@ -326,6 +359,15 @@ pub enum Payload {
     Selected(u32),
     /// The person activated a row of a list.
     Activated(u32),
+    /// The pointer did something over a canvas, in pixels of its surface.
+    Pointer {
+        x: f32,
+        y: f32,
+        phase: PointerPhase,
+        button: Option<PointerKey>,
+    },
+    /// The wheel turned over a canvas, in pixels.
+    Wheel(f32, f32),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {

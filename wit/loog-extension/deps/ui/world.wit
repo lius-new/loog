@@ -167,6 +167,42 @@ interface scroll {
     configure: func(node: u64, spec: option<spec>) -> result<_, string>;
 }
 
+/// A surface of pixels the extension draws and the host shows.
+///
+/// For what the node tree cannot express: charts, graphs, a drag canvas. The extension
+/// owns every pixel, so it also owns what the host's widgets give for free: text
+/// selection, accessibility and redrawing when the theme changes. Prefer the node tree
+/// where it can say what is needed. The node is placed like any other with `loog:ui/tree`.
+interface canvas {
+    record spec {
+        /// The size of the pixel surface, 1 to 2048 each. It is scaled to fill the node.
+        width: u32,
+        height: u32,
+    }
+
+    enum phase { down, move, up }
+    enum button { primary, secondary, middle }
+
+    variant event {
+        /// A pointer event, in pixels of the surface, not of the node.
+        pointer(pointer-event),
+        /// The wheel turned over the surface; `x` and `y` are pixels, positive down.
+        wheel(wheel-event),
+    }
+    record pointer-event { node: u64, x: f32, y: f32, phase: phase, button: option<button> }
+    record wheel-event { node: u64, x: f32, y: f32 }
+
+    /// Make an owned node a canvas, or with `none` a plain node again. The node needs an
+    /// explicit `width` and `height` in its description. Changing the size clears the
+    /// frame.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+    /// Replace the pixels: exactly `width * height * 4` bytes of premultiplied BGRA. The
+    /// host keeps one frame per canvas and at most 32 MiB of frames per extension.
+    present: func(node: u64, bgra: list<u8>) -> result<_, string>;
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}
+
 /// Motion of a node, described by the extension and run by the host.
 ///
 /// The host has no named effects: an extension says which properties change, through

@@ -99,6 +99,13 @@ pub enum Job {
     WorkspaceWakeAfter {
         milliseconds: u64,
     },
+    /// What the person did over a canvas the extension made.
+    Canvas {
+        id: String,
+        generation: u64,
+        node: u64,
+        event: CanvasInput,
+    },
     /// What the person did with a windowed list the extension made.
     Rows {
         id: String,
@@ -514,6 +521,20 @@ struct Slot {
     requests: HashMap<u64, (u64, std::time::Instant)>,
     logs: loog_extension_host::PublicationBudget,
 }
+/// What the person did over a canvas, in pixels of its surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CanvasInput {
+    Pointer {
+        x: f32,
+        y: f32,
+        phase: crate::features::extensions::ui::PointerPhase,
+        button: Option<crate::features::extensions::ui::PointerKey>,
+    },
+    Wheel {
+        x: f32,
+        y: f32,
+    },
+}
 /// What the person did with a row of a windowed list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowsInput {
@@ -705,6 +726,41 @@ impl Worker {
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
                 if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Canvas {
+                id,
+                generation,
+                node,
+                event,
+            } => {
+                use crate::features::extensions::ui::{PointerKey, PointerPhase};
+                use loog_extension_host::{CanvasButton, CanvasPhase};
+                let delivered = self.slot(&id, generation).map(|slot| match event {
+                    CanvasInput::Pointer {
+                        x,
+                        y,
+                        phase,
+                        button,
+                    } => slot.instance.deliver_canvas_pointer(
+                        node,
+                        x,
+                        y,
+                        match phase {
+                            PointerPhase::Down => CanvasPhase::Down,
+                            PointerPhase::Move => CanvasPhase::Move,
+                            PointerPhase::Up => CanvasPhase::Up,
+                        },
+                        button.map(|button| match button {
+                            PointerKey::Primary => CanvasButton::Primary,
+                            PointerKey::Secondary => CanvasButton::Secondary,
+                            PointerKey::Middle => CanvasButton::Middle,
+                        }),
+                    ),
+                    CanvasInput::Wheel { x, y } => slot.instance.deliver_canvas_wheel(node, x, y),
+                });
+                if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
@@ -1382,7 +1438,8 @@ fn round_events(
         || slot.instance.has_link_events()
         || slot.instance.has_notification_events()
         || slot.instance.has_recent_events()
-        || slot.instance.has_rows_events();
+        || slot.instance.has_rows_events()
+        || slot.instance.has_canvas_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);

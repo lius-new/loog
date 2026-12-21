@@ -3,7 +3,7 @@ use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Smoothing, Track};
 use crate::features::extensions::ui::{
     Alignment, Attachment, Family, FlatNode, Kind, Listing, Origin, Payload, Properties, Relation,
-    Role, Spread, Style, TextSize, Tint, Weight, Windowed,
+    Role, Spread, Style, Surface, TextSize, Tint, Weight, Windowed,
 };
 use loog_extension_host::{
     UiCursor, UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
@@ -224,6 +224,29 @@ impl ExtensionService {
                 event,
             })];
         }
+        let canvas = match payload {
+            Payload::Pointer {
+                x,
+                y,
+                phase,
+                button,
+            } => Some(CanvasInput::Pointer {
+                x,
+                y,
+                phase,
+                button,
+            }),
+            Payload::Wheel(x, y) => Some(CanvasInput::Wheel { x, y }),
+            _ => None,
+        };
+        if let Some(event) = canvas {
+            return vec![Effect::Submit(Job::Canvas {
+                id: origin.owner.to_string(),
+                generation: origin.generation,
+                node: origin.node,
+                event,
+            })];
+        }
         let payload = match payload {
             Payload::Click => UiEventPayload::Click,
             Payload::Input(text) if text.len() <= 4096 => UiEventPayload::Input(text),
@@ -236,7 +259,11 @@ impl ExtensionService {
             }
             Payload::Visibility(visible) => UiEventPayload::Visibility(visible),
             Payload::Focus(focused) => UiEventPayload::Focus(focused),
-            Payload::Range(..) | Payload::Selected(_) | Payload::Activated(_) => return vec![],
+            Payload::Range(..)
+            | Payload::Selected(_)
+            | Payload::Activated(_)
+            | Payload::Pointer { .. }
+            | Payload::Wheel(..) => return vec![],
         };
         let entry = self
             .ui_events
@@ -352,6 +379,12 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
                 }),
                 row: node.row,
                 scroll: node.scroll.map(|scroll| scroll.content_height),
+                canvas: node.canvas.map(|canvas| Surface {
+                    width: canvas.width,
+                    height: canvas.height,
+                    revision: canvas.revision,
+                    bgra: canvas.frame,
+                }),
             },
         },
         motion: motion_of(&node.motion),

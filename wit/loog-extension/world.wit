@@ -704,6 +704,7 @@ world extension-ui {
     import loog:ui/style@0.1.0;
     import loog:ui/rows@0.1.0;
     import loog:ui/scroll@0.1.0;
+    import loog:ui/canvas@0.1.0;
     import loog:ui/motion@0.1.0;
     import loog:ui/shared@0.1.0;
     import loog:service/status@0.1.0;

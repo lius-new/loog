@@ -80,6 +80,10 @@ pub use bindings::loog::ui::motion::{
 };
 pub use bindings::loog::ui::rows::{Event as RowsEvent, Spec as UiRows};
 pub use bindings::loog::ui::scroll::Spec as UiScroll;
+mod canvas_events;
+pub use bindings::loog::ui::canvas::{
+    Button as CanvasButton, Event as CanvasEvent, Phase as CanvasPhase,
+};
 mod list_events;
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
 pub use bindings::loog::ui::style::{
@@ -115,6 +119,8 @@ pub struct UiNode {
     pub row: Option<u32>,
     /// Set when the node scrolls its children, from `loog:ui/scroll`.
     pub scroll: Option<UiScroll>,
+    /// Set when the node is a canvas, from `loog:ui/canvas`.
+    pub canvas: Option<UiCanvas>,
 }
 pub use publication_budget::{Budget as PublicationBudget, Credit as PublicationCredit};
 
@@ -333,3 +339,16 @@ mod host_impl;
 mod runtime;
 mod wit_hosts;
 pub use self::runtime::*;
+
+/// A pixel surface an extension draws, as the host keeps it.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct UiCanvas {
+    pub width: u32,
+    pub height: u32,
+    /// Counts the frames presented, so a changed frame is told from an unchanged one
+    /// without comparing pixels.
+    pub revision: u64,
+    /// Premultiplied BGRA, `width * height * 4` bytes, once the extension has drawn.
+    #[serde(skip)]
+    pub frame: Option<std::sync::Arc<[u8]>>,
+}

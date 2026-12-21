@@ -288,8 +288,9 @@ says are visible, so a list costs as many nodes as it shows.
 - The host owns the scroll offset, the visible range, the wheel, the scrollbar and the
   highlight of the `selected` row. Nothing crosses to the extension while scrolling.
 - `poll()` returns `range(first, last)` (the visible rows plus one row of overscan,
-  coalesced to the latest), `selected(index)` and `activated(index)`. A click selects a
-  row, and a click on the selected row activates it.
+  coalesced to the latest), `selected(index)` and `activated(index)`. Pressing a
+  row selects it, and pressing the selected row activates it. The press is the host's, so
+  it works over row content that handles its own click.
 
 Not yet: keyboard navigation, screen reader roles (T1.5), variable row height, and a
 list that fills its parent. The first is a host change; the last needs a measured size.
@@ -307,6 +308,24 @@ is shorter. The extension is not called while the person scrolls.
 
 Not yet: reading or setting the offset, a `scrolled` event, horizontal scrolling and a
 scroll area that fills its parent. Nothing here was checked visually.
+
+## Canvas
+
+`loog:ui/canvas@0.1.0` (candidate) is a pixel surface as a node. The extension makes a
+sized node a canvas of 1 to 2048 pixels per side and presents frames of exactly
+`width * height * 4` bytes of premultiplied BGRA; the host scales the surface to fill the
+node and keeps one frame per canvas, 32 MiB of frames per extension. The node is placed
+like any other, with `loog:ui/tree`. `poll()` returns pointer events (down, move, up and
+the button) and wheel turns in pixels of the surface; motion keeps only the latest unread
+position and wheel turns add up.
+
+The extension owns every pixel, so it also owns what the host's widgets give for free:
+text selection, accessibility and redrawing when the theme changes (a canvas gets no
+theme message yet). Prefer the node tree where it can say what is needed.
+
+The frame is drawn by the extension's own code in the Wasm guest. A worker process that
+draws into a node, as a preview does for an editor tab, is not built: it needs a driver
+that cannot afford to draw in the guest. Nothing here was checked visually.
 
 ## Plugin-owned vector icons
 

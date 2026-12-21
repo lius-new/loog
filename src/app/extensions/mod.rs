@@ -18,7 +18,7 @@ use crate::features::extensions::trust::{Denial, Grants, PackageIdentity};
 use crate::features::language_service::sync::Stamp;
 use crate::infrastructure::extensions::ProviderJob;
 use crate::infrastructure::extensions::tasks;
-use crate::infrastructure::extensions::{Event, Job, Outcome, RowsInput, Run};
+use crate::infrastructure::extensions::{CanvasInput, Event, Job, Outcome, RowsInput, Run};
 use loog_extension_api::admission::EditLimits;
 use loog_extension_api::budget::{CallBudget, InteractionLimits};
 use loog_extension_api::events::{Delivery, DocumentStream};
