@@ -163,6 +163,9 @@ pub struct Contributes {
     /// Key binding layers: JSONC files in the format of the user's `keymap.json`.
     #[serde(default)]
     pub keymaps: Vec<KeymapDecl>,
+    /// Keys the extension may be sent by a key rule (`extension.key`); needs the `input` capability.
+    #[serde(default)]
+    pub hooks: Vec<HookDecl>,
     /// Display languages: a catalog of replacements for the application's own text.
     #[serde(default)]
     pub locales: Vec<LocaleDecl>,
@@ -341,6 +344,15 @@ pub struct ResourceDecl {
     pub path: String,
 }
 
+/// A hook: a name a key rule can send keys to. The extension reads them from
+/// `loog:input/hooks`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookDecl {
+    /// Namespaced like a command: `vendor.name.hook`.
+    pub id: String,
+}
+
 /// A layer of key bindings the package contributes. It sits above Loog's own bindings and
 /// below the Vim layer and the user's file; it declares no layer header, and its id and
 /// title come from here.
@@ -481,6 +493,7 @@ pub const CAPABILITIES: &[&str] = &[
     "deeplink",
     "notify",
     "recent",
+    "input",
 ];
 
 pub const EVENTS: &[&str] = &[
@@ -781,6 +794,15 @@ impl Manifest {
             unique(&resource.id)?;
             check_package_path(&resource.path)?;
         }
+        if !c.hooks.is_empty() && !self.capabilities.iter().any(|cap| cap == "input") {
+            return Err(ManifestError::BadMetadata(
+                "contributes.hooks needs the `input` capability".to_owned(),
+            ));
+        }
+        for hook in &c.hooks {
+            self.namespaced(&hook.id)?;
+            unique(&hook.id)?;
+        }
         for keymap in &c.keymaps {
             self.namespaced(&keymap.id)?;
             unique(&keymap.id)?;
@@ -920,6 +942,9 @@ impl Manifest {
         if !self.has_behaviour() {
             if !c.commands.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("commands"));
+            }
+            if !c.hooks.is_empty() {
+                return Err(ManifestError::BehaviourWithoutComponent("hooks"));
             }
             if !c.deeplinks.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("deeplinks"));
@@ -1565,6 +1590,44 @@ mod tests {
         assert!(matches!(
             preview(1, r#", "theme": true"#),
             Err(ManifestError::BadMetadata(_))
+        ));
+    }
+
+    #[test]
+    fn hooks_need_the_input_capability_a_component_and_the_extension_namespace() {
+        let hooks = |hook: &str, capability: &str| {
+            with(
+                r#""capabilities": ["documents.read", "workspace.edit"],"#,
+                &format!(r#""capabilities": ["documents.read"{capability}],"#),
+            )
+            .and_then(|_| {
+                let source = SELECTION_TOOLS
+                    .replace(
+                        r#""capabilities": ["documents.read", "workspace.edit"],"#,
+                        &format!(r#""capabilities": ["documents.read"{capability}],"#),
+                    )
+                    .replace(
+                        r#""contributes": {"#,
+                        &format!(r#""contributes": {{ "hooks": [{{ "id": "{hook}" }}],"#),
+                    );
+                Manifest::parse(&source)
+            })
+        };
+        assert!(hooks("example.selection-tools.mode", r#", "input""#).is_ok());
+        assert!(matches!(
+            hooks("example.selection-tools.mode", ""),
+            Err(ManifestError::BadMetadata(_))
+        ));
+        assert!(matches!(
+            hooks("other.mode", r#", "input""#),
+            Err(ManifestError::NotNamespaced { .. })
+        ));
+        let data_only = r#"{ "schema": 1, "id": "example.x", "version": "0.1.0",
+            "capabilities": ["input"],
+            "contributes": { "hooks": [{ "id": "example.x.mode" }] } }"#;
+        assert!(matches!(
+            Manifest::parse(data_only),
+            Err(ManifestError::BehaviourWithoutComponent("hooks"))
         ));
     }
 }

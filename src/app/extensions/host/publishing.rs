@@ -123,6 +123,17 @@ impl ExtensionHost {
         self.publish_resources(app);
     }
 
+    /// Publish which extension owns input and its mode, so the key engine sees it as the
+    /// focus path's `input_mode` scope. Returns whether it changed.
+    pub(crate) fn publish_input_mode(&self, app: &mut AppState) -> bool {
+        let mode = self.inner.service.lock().unwrap().input_mode();
+        if app.extension_input.mode == mode {
+            return false;
+        }
+        app.extension_input.mode = mode;
+        true
+    }
+
     /// Publish the enabled contribution set before syncing open documents and
     /// providers. Every operation that changes the package set advances its
     /// resource revision, including replacement at the same disk path.

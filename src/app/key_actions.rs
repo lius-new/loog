@@ -136,6 +136,24 @@ pub fn handle_key_down(env: &KeyEnv, event: &KeyboardEvent) -> bool {
     let Some(focus) = focus else {
         return false;
     };
+    // The keys a rule matches are the pending ones and this one; an extension hook gets them.
+    {
+        let typed_text = {
+            let app = env.state.get();
+            let mut parts: Vec<String> = app
+                .keymap
+                .pending()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            parts.push(keystroke.to_string());
+            parts.join(" ")
+        };
+        env.state.try_update(|app| {
+            app.extension_input.typed = typed_text;
+            false
+        });
+    }
     let keymap = active::current();
     let typed = keystroke.clone();
     let mut step = None;
@@ -514,6 +532,20 @@ fn perform_search(env: &KeyEnv, action: Action) -> bool {
                     &terminal.focus,
                 ),
                 None => env.state.update(|app| app.apply(action)),
+            }
+            true
+        }
+        Action::ExtensionKey(hook) => {
+            let keys = env.state.get().extension_input.typed.clone();
+            match env
+                .state
+                .services()
+                .and_then(|runtime| runtime.extensions())
+            {
+                Some(host) => host.run_hook(&env.state, &hook.id(), &keys),
+                None => env
+                    .state
+                    .update(|app| app.show_error("Extensions are not available")),
             }
             true
         }

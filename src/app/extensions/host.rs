@@ -405,6 +405,14 @@ impl ExtensionHost {
         });
     }
 
+    /// A key rule sent `keys` to an extension's hook.
+    pub(crate) fn run_hook(&self, context: &AppContext, hook: &str, keys: &str) {
+        context.update(|app| {
+            let effects = self.inner.service.lock().unwrap().run_hook(hook, keys);
+            self.inner.apply(app, effects);
+        });
+    }
+
     /// The palette rows kept for extensions that are not running.
     pub(crate) fn retained_rows(&self) -> Vec<(String, Vec<loog_extension_host::PaletteEntry>)> {
         self.inner.service.lock().unwrap().retained_rows()

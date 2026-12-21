@@ -18,6 +18,7 @@ pub const SCOPES: &[(&str, &[&str])] = &[
     ("preview", &[]),
     ("editor", &["extension"]),
     ("vim", &["mode"]),
+    ("input_mode", &["owner", "name"]),
     ("snippet", &[]),
     ("snippet_choice", &[]),
     ("signature_help", &[]),
@@ -114,6 +115,9 @@ pub struct ContextFacts {
     pub snippet_choice: bool,
     pub signature: bool,
     pub language_peek: bool,
+    /// An extension owns the input mode: its id and the mode's name. Generic: the engine
+    /// reads two strings and knows nothing about who sets them.
+    pub input_mode: Option<(String, String)>,
 }
 
 pub fn os_name() -> &'static str {
@@ -191,6 +195,13 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
         path.push(editor);
         if facts.vim_active {
             path.push(Scope::new("vim").with("mode", facts.vim_mode));
+        }
+        if let Some((owner, name)) = &facts.input_mode {
+            path.push(
+                Scope::new("input_mode")
+                    .with("owner", owner)
+                    .with("name", name),
+            );
         }
         for (open, name) in [
             (facts.snippet, "snippet"),
@@ -274,6 +285,7 @@ mod tests {
             snippet_choice: false,
             signature: false,
             language_peek: false,
+            input_mode: None,
         }
     }
 
@@ -352,5 +364,38 @@ mod tests {
         assert!(VOCABULARY.knows_name("os"));
         assert!(!VOCABULARY.knows_name("vim.nope"));
         assert!(!VOCABULARY.knows_name("nope"));
+    }
+
+    #[test]
+    fn a_rule_in_the_input_mode_scope_applies_only_while_an_extension_announces_that_mode() {
+        use crate::features::keys::load::{base_layer, load_contributed};
+        use crate::features::keys::rules::{Env, Keymap};
+        let source = r#"{ "rules": [ { "scope": "input_mode",
+            "when": "input_mode.name == 'normal'",
+            "bind": { "h": { "do": "extension.key", "with": "example.tools.mode" } } } ] }"#;
+        let loaded = load_contributed(source, "example.tools.keys", "Keys", &VOCABULARY).unwrap();
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        let keymap = Keymap::new(vec![base_layer(), loaded.layer]);
+        let key = crate::features::keys::chord::Keystroke::parse_sequence("h").unwrap();
+        let switches = Switches::new();
+        let resolve = |mode: Option<(&str, &str)>| {
+            let mut facts = blank();
+            facts.editor = true;
+            facts.input_mode = mode.map(|(a, b)| (a.to_owned(), b.to_owned()));
+            let path = focus_path(&facts);
+            keymap
+                .resolve(
+                    &key,
+                    &Env {
+                        path: &path,
+                        switches: &switches,
+                    },
+                )
+                .candidates
+                .len()
+        };
+        assert_eq!(resolve(None), 0);
+        assert_eq!(resolve(Some(("example.tools", "insert"))), 0);
+        assert_eq!(resolve(Some(("example.tools", "normal"))), 1);
     }
 }

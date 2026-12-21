@@ -99,6 +99,13 @@ pub enum Job {
     WorkspaceWakeAfter {
         milliseconds: u64,
     },
+    /// A key rule sent keys to one of the extension's hooks.
+    Hook {
+        id: String,
+        generation: u64,
+        hook: String,
+        keys: String,
+    },
     /// Where the caret is in the focused text document, for an extension that reads documents.
     Selection {
         id: String,
@@ -287,6 +294,11 @@ pub enum Event {
         submissions: Vec<loog_extension_host::workspace::Submitted>,
     },
     WorkspaceWake,
+    ContextKeys {
+        id: String,
+        generation: u64,
+        keys: Vec<(String, loog_extension_host::ContextValue)>,
+    },
     WorkspaceOperation {
         id: String,
         generation: u64,
@@ -734,6 +746,19 @@ impl Worker {
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
                 if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Hook {
+                id,
+                generation,
+                hook,
+                keys,
+            } => {
+                let delivered = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_hook(hook, keys));
+                if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
@@ -1461,7 +1486,8 @@ fn round_events(
         || slot.instance.has_recent_events()
         || slot.instance.has_rows_events()
         || slot.instance.has_canvas_events()
-        || slot.instance.has_selection_events();
+        || slot.instance.has_selection_events()
+        || slot.instance.has_hook_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);
@@ -1479,6 +1505,13 @@ fn workspace_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec
     let watches = slot.instance.take_watch_controls();
     let configurations = slot.instance.take_provider_configurations();
     let operations = slot.instance.take_workspace_operations();
+    if let Some(keys) = slot.instance.take_context_keys() {
+        events.push(Event::ContextKeys {
+            id: id.to_owned(),
+            generation,
+            keys,
+        });
+    }
     if !notifications.is_empty() {
         events.push(Event::Notifications {
             id: id.to_owned(),

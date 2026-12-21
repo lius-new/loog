@@ -111,6 +111,7 @@ pub fn facts(app: &AppState) -> ContextFacts {
         snippet_choice: crate::app::language_ui::snippet_session::has_choices(app),
         signature: crate::app::language_ui::signature::can_step(app),
         language_peek: app.editor.language.peek.is_some(),
+        input_mode: app.extension_input.mode.clone(),
         menu: app.editor.menu.is_some()
             || app.explorer.ui.menu.is_some()
             || app.editor.tabs.tab_context_menu.is_some()

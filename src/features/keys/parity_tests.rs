@@ -51,6 +51,7 @@ fn mode(name: &str) -> &'static str {
 fn facts_from(value: &Value) -> ContextFacts {
     let flag = |name: &str| value[name].as_bool().unwrap_or_else(|| panic!("{name}"));
     ContextFacts {
+        input_mode: None,
         surface: surface(value["surface"].as_str().unwrap()),
         extension: value["extension"].as_str().map(str::to_owned),
         vim_mode: mode(value["vim_mode"].as_str().unwrap()),

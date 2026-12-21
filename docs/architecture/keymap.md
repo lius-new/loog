@@ -579,3 +579,10 @@ after confirming no file in the new module mentions its origin.
 
 - Whether the user file may use `"*"`. This document allows it.
 - Schemes and their migration modes. See [Future: keymap schemes](#future-keymap-schemes).
+
+## Extension hooks
+
+A rule may send the typed keys to an extension: `{ "do": "extension.key", "with": "vendor.name.hook" }`.
+The key is consumed. Inside the editor the focus path gains an `input_mode` scope (facts `owner`
+and `name`) while an extension announces an input mode, so a package layer can bind keys only
+for that mode. See [extension input hooks](extension-input-hooks.md).

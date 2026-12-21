@@ -134,7 +134,9 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
             let action = match bound {
                 Action::ActivateItem(index) => format!("{} {index}", meta.name),
                 Action::VimKeys(keys) => format!("{} {}", meta.name, keys.keys()),
-                Action::RunExtension(command) => format!("{} {}", meta.name, command.id()),
+                Action::RunExtension(command) | Action::ExtensionKey(command) => {
+                    format!("{} {}", meta.name, command.id())
+                }
                 _ => meta.name.to_owned(),
             };
             let Some(row) = Row::of(keymap, at) else {

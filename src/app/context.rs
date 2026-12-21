@@ -45,7 +45,7 @@ impl AppContext {
     fn sync_extension_resources(&self, app: &mut AppState) -> bool {
         self.services()
             .and_then(|runtime| runtime.extensions())
-            .is_some_and(|host| host.publish_resources(app))
+            .is_some_and(|host| host.publish_resources(app) | host.publish_input_mode(app))
     }
     /// Tells the language servers about document changes this update made.
     fn sync_document_services(&self, app: &AppState) {

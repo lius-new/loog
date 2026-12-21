@@ -1,0 +1,24 @@
+package loog:input@0.1.0;
+
+/// Keys that reach an extension because a key rule named one of its hooks.
+///
+/// The extension needs the manifest capability `input` and declares the hook in
+/// `contributes.hooks`. A rule `{ "do": "extension.key", "with": "<hook id>" }` in a key layer,
+/// usually a layer the package contributes, makes Loog consume the key and send it here. Loog
+/// does not wait for an answer: the key is already handled when the event is sent. The
+/// extension answers by acting, normally with `loog:editor/selection` to know where the caret
+/// is and `apply-edit` with a selection lease to change text, so an answer that arrives after
+/// the caret moved is refused as stale rather than applied in the wrong place.
+interface hooks {
+    record key-event {
+        /// The hook id from the key rule.
+        hook: string,
+        /// The keys that matched the rule, in the notation of key files: `ctrl+k`, or a
+        /// sequence separated by spaces.
+        keys: string,
+    }
+
+    /// Called from guest dispatch. The executor schedules a round when events arrive. At most
+    /// 64 events wait; when more arrive the oldest are dropped.
+    poll: func() -> list<key-event>;
+}

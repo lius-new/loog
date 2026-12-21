@@ -46,11 +46,36 @@ times in a row is switched off for the session and the user is told.
 - **Disabling** the extension removes its rules (they are in a package layer) and the
   built-in behaviour returns with no other step.
 
-## P3.2: smallest implementation
+## P3.2: what was built (2026-12-21)
 
-A hook rule action and one `loog:input/hooks` interface with `poll`, `answer(call, handled |
-pass | edits)`. A driver (D3) owns one mode. Vim stays built in and the default. Not started:
-the queue-crossing latency is now measured (above) and leaves room, so it may start when D3 exists.
+The smallest hook differs from the design above in one way: **it does not wait**. The key
+rule consumes the key and sends it; the extension answers by acting. This avoids blocking the
+UI thread and needs no `pass` answer, and the stale-edit protection of `loog:editor/selection`
+(P0.2) is what keeps a late answer from landing in the wrong place. A hook that wants the
+next rule to see a key is not possible; a mode that must pass keys through binds only the keys
+it owns.
+
+- **Interface** `loog:input/hooks`: `poll() -> list<key-event { hook, keys }>`, at most 64
+  queued, `keys` at most 128 bytes. The manifest declares `contributes.hooks` (namespaced
+  ids) and the `input` capability; hooks need a component.
+- **Rule action** `{ "do": "extension.key", "with": "<hook id>" }`: consume the key and send
+  the keys that matched the rule (pending keys and this one, in key file notation).
+- **Input mode** as a key-engine fact: an extension sets the context key `input.mode` to
+  text. The first running extension by id that does owns input, and the focus path gets an
+  `input_mode` scope with facts `owner` and `name` inside the editor, so a rule can say
+  `"scope": "input_mode", "when": "input_mode.name == 'normal'"`. Stopping or disabling the
+  extension removes the scope on the next update.
+- **Where the rules live**: a package layer (`contributes.keymaps`), above Loog's bindings and
+  below Vim. The Vim layer still wins above it while Vim is on, so a mode owner is used with
+  Vim off. Vim stays built in and the default.
+- **Disabling** the extension removes its layer and its mode; the built-in behaviour returns.
+
+Not built: the guest round-trip budget (2 ms) and the three-strikes switch-off, because with
+no waiting a slow extension cannot stall a key; its edits only arrive late. Undo grouping of a
+hook's edits with the typing burst, and conflict reporting for two hooks on one key, are open.
+Tests: queue, action id, manifest rules, scope matching, running-extension and grant checks,
+and mode ownership. No guest test (it needs a rebuilt test guest) and no check in the real
+application.
 
 ## P3.3: should built-in Vim move to an extension?
 

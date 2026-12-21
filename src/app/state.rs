@@ -87,6 +87,8 @@ pub struct AppState {
     /// Search, source, selection and tab of the Extensions page.
     pub extensions_ui: crate::ui::extensions_binding::ExtensionsUiState,
     pub extension_widgets: crate::features::extensions::ui::Model,
+    /// Input an extension owns: the mode it announced and the keys of the rule being run.
+    pub extension_input: crate::features::extensions::input::Input,
     /// Release checks and the title bar update button.
     pub update: crate::features::update::Model,
 }
@@ -140,6 +142,7 @@ impl AppState {
             language_services_menu: Default::default(),
             extensions_ui: Default::default(),
             extension_widgets: Default::default(),
+            extension_input: Default::default(),
             update: Default::default(),
         }
     }

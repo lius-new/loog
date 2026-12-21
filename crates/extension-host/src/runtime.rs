@@ -36,6 +36,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:notify/notifications@0.1.0",
     "loog:recent/entries@0.1.0",
     "loog:editor/selection@0.1.0",
+    "loog:input/hooks@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -535,6 +536,13 @@ impl Instance {
     }
     pub fn has_selection_events(&self) -> bool {
         self.store.data().selections.has_events()
+    }
+    /// A key rule named one of the extension's hooks.
+    pub fn deliver_hook(&mut self, hook: String, keys: String) {
+        self.store.data_mut().hook_events.push(hook, keys);
+    }
+    pub fn has_hook_events(&self) -> bool {
+        self.store.data().hook_events.has_events()
     }
     pub fn has_canvas_events(&self) -> bool {
         self.store.data().canvas_events.has_events()

@@ -15,6 +15,7 @@ impl ExtensionService {
             retained: Default::default(),
             pending_palette_entries: HashMap::new(),
             pending_recent_entries: HashMap::new(),
+            context_keys: HashMap::new(),
             pending_links: HashMap::new(),
             open_links: HashMap::new(),
             next_link: 0,

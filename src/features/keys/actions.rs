@@ -27,6 +27,8 @@ macro_rules! actions {
             ActivateItem(usize),
             /// `{ "do": "vim.keys", "with": "<Esc>" }`: send keys to Vim, unmapped.
             VimKeys(VimKeys),
+            /// `{ "do": "extension.key", "with": "vendor.name.hook" }`: send the typed keys to an extension.
+            ExtensionKey(ExtensionCommand),
             /// `{ "do": "extension.run", "with": "vendor.name.command" }`.
             RunExtension(ExtensionCommand),
         }
@@ -37,6 +39,11 @@ macro_rules! actions {
             ActionMeta {
                 name: "pane.activate",
                 description: "Activate the tab at a zero-based position",
+                takes_argument: true,
+            },
+            ActionMeta {
+                name: "extension.key",
+                description: "Send the typed keys to a hook of an extension",
                 takes_argument: true,
             },
             ActionMeta {
@@ -66,6 +73,7 @@ macro_rules! actions {
                     Action::ActivateItem(_) => "pane.activate",
                     Action::VimKeys(_) => "vim.keys",
                     Action::RunExtension(_) => "extension.run",
+                    Action::ExtensionKey(_) => "extension.key",
                 }
             }
         }
@@ -354,6 +362,18 @@ impl Action {
                         .ok_or_else(|| {
                             ActionError("`pane.activate` needs a non-negative index".to_owned())
                         }),
+                    ("extension.key", Some(argument)) => argument
+                        .as_str()
+                        .filter(|id| {
+                            id.split('.').count() >= 3 && !id.contains(char::is_whitespace)
+                        })
+                        .map(|id| Action::ExtensionKey(ExtensionCommand::intern(id)))
+                        .ok_or_else(|| {
+                            ActionError(
+                                "`extension.key` needs a hook id like \"vendor.name.hook\""
+                                    .to_owned(),
+                            )
+                        }),
                     ("extension.run", Some(argument)) => argument
                         .as_str()
                         .filter(|id| {
@@ -398,7 +418,9 @@ impl Action {
         match self {
             Action::ActivateItem(index) => json!({ "do": self.name(), "with": index }),
             Action::VimKeys(keys) => json!({ "do": self.name(), "with": keys.keys() }),
-            Action::RunExtension(command) => json!({ "do": self.name(), "with": command.id() }),
+            Action::RunExtension(command) | Action::ExtensionKey(command) => {
+                json!({ "do": self.name(), "with": command.id() })
+            }
             _ => Value::String(self.name().to_owned()),
         }
     }
@@ -516,6 +538,7 @@ mod tests {
             let value = match meta.name {
                 "vim.keys" => json!({ "do": meta.name, "with": "<Esc>" }),
                 "extension.run" => json!({ "do": meta.name, "with": "example.tools.uppercase" }),
+                "extension.key" => json!({ "do": meta.name, "with": "example.tools.mode" }),
                 _ if meta.takes_argument => json!({ "do": meta.name, "with": 0 }),
                 _ => json!(meta.name),
             };
@@ -562,6 +585,19 @@ mod tests {
             Action::from_value(&json!({ "do": "extension.run", "with": "uppercase" })).is_err()
         );
         assert!(Action::from_value(&json!({ "do": "extension.run", "with": 3 })).is_err());
+    }
+
+    #[test]
+    fn an_extension_key_action_names_a_hook() {
+        let action =
+            Action::from_value(&json!({ "do": "extension.key", "with": "example.tools.mode" }))
+                .unwrap();
+        let Action::ExtensionKey(hook) = action else {
+            panic!("{action:?}")
+        };
+        assert_eq!(hook.id(), "example.tools.mode");
+        assert_eq!(action.name(), "extension.key");
+        assert!(Action::from_value(&json!({ "do": "extension.key", "with": "mode" })).is_err());
     }
 
     #[test]

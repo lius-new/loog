@@ -191,6 +191,14 @@ impl ExtensionService {
                 }
                 vec![]
             }
+            Event::ContextKeys {
+                id,
+                generation,
+                keys,
+            } => {
+                self.context_keys_changed(id, generation, keys);
+                vec![]
+            }
             Event::Notifications {
                 id,
                 generation,

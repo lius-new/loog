@@ -44,6 +44,7 @@ pub(crate) mod host;
 mod language;
 mod links;
 pub(crate) use links::Target as LinkTarget;
+mod hooks;
 mod packages;
 mod processes;
 mod recent;
@@ -510,6 +511,8 @@ pub struct ExtensionService {
     pending_palette_entries: HashMap<String, Vec<String>>,
     /// Recent entries chosen while an extension was starting, handed over once it has.
     pending_recent_entries: HashMap<String, Vec<String>>,
+    /// The context keys each running extension has set, with the generation that set them.
+    context_keys: HashMap<String, (u64, Vec<(String, loog_extension_host::ContextValue)>)>,
     /// Confirmed links waiting for their extension to start, by extension id.
     pending_links: HashMap<String, Vec<links::Waiting>>,
     /// Links handed to an extension that has not answered: the extension and the deadline.

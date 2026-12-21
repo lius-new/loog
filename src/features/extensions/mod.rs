@@ -4,6 +4,7 @@
 //! `app/extensions`.
 pub mod activation;
 pub mod command;
+pub mod input;
 pub mod lifecycle;
 pub mod manifest;
 pub mod motion;

@@ -286,6 +286,12 @@ impl bindings::loog::ui::canvas::Host for HostState {
     }
 }
 
+impl bindings::loog::input::hooks::Host for HostState {
+    fn poll(&mut self) -> Vec<bindings::loog::input::hooks::KeyEvent> {
+        self.hook_events.poll()
+    }
+}
+
 impl bindings::loog::editor::selection::Host for HostState {
     fn acquire(&mut self) -> Option<u64> {
         self.selections.acquire()

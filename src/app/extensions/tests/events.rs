@@ -197,3 +197,71 @@ fn measure_queue_round_trip() {
         samples.last().unwrap()
     );
 }
+
+fn hook_fixture(name: &str) -> Fixture {
+    let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+    manifest["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .push("input".into());
+    manifest["contributes"]["hooks"] = serde_json::json!([{ "id": "example.tools.mode" }]);
+    fixture_with(name, "hello", 0..0, &manifest.to_string())
+}
+
+#[test]
+fn a_declared_hook_of_a_running_extension_with_the_grant_gets_the_keys_and_nothing_else_does() {
+    let mut f = hook_fixture("hook-keys");
+    // Not running yet: nothing is sent, and an unknown hook is an error.
+    assert!(f.service.run_hook("example.tools.mode", "h").is_empty());
+    assert!(matches!(
+        &f.service.run_hook("example.tools.other", "h")[..],
+        [Effect::Error(_)]
+    ));
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    let effects = f.service.run_hook("example.tools.mode", "ctrl+k h");
+    assert!(matches!(
+        &effects[..],
+        [Effect::Submit(Job::Hook { hook, keys, .. })]
+            if hook == "example.tools.mode" && keys == "ctrl+k h"
+    ));
+    // Without the grant nothing is sent.
+    f.service.grants = Grants::default();
+    assert!(f.service.run_hook("example.tools.mode", "h").is_empty());
+}
+
+#[test]
+fn the_input_mode_belongs_to_a_running_extension_and_goes_when_it_does() {
+    use loog_extension_host::ContextValue::Text;
+    let mut f = hook_fixture("hook-mode");
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    assert_eq!(f.service.input_mode(), None);
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    f.service.context_keys_changed(
+        "example.tools".into(),
+        generation,
+        vec![("input.mode".into(), Text("normal".into()))],
+    );
+    assert_eq!(
+        f.service.input_mode(),
+        Some(("example.tools".to_owned(), "normal".to_owned()))
+    );
+    // A stale generation is ignored.
+    f.service.context_keys_changed(
+        "example.tools".into(),
+        generation + 1,
+        vec![("input.mode".into(), Text("insert".into()))],
+    );
+    assert_eq!(f.service.input_mode().unwrap().1, "normal");
+    f.service
+        .packages
+        .get_mut("example.tools")
+        .unwrap()
+        .disabled = true;
+    assert_eq!(
+        f.service.input_mode(),
+        None,
+        "disabling gives the keys back"
+    );
+}
