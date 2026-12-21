@@ -286,6 +286,24 @@ impl bindings::loog::ui::canvas::Host for HostState {
     }
 }
 
+impl bindings::loog::tasks::runnables::Host for HostState {
+    fn publish(
+        &mut self,
+        set: String,
+        items: Vec<bindings::loog::tasks::runnables::Runnable>,
+    ) -> Result<(), String> {
+        self.runnables.publish(set, items)
+    }
+
+    fn withdraw(&mut self, set: String) {
+        self.runnables.withdraw(set);
+    }
+
+    fn poll(&mut self) -> Vec<bindings::loog::tasks::runnables::Event> {
+        self.runnables.poll()
+    }
+}
+
 impl bindings::loog::commands::registry::Host for HostState {
     fn execute(&mut self, command: String, args: String) -> Result<u64, String> {
         self.commands.execute(command, args)

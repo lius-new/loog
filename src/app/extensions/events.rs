@@ -191,6 +191,14 @@ impl ExtensionService {
                 }
                 vec![]
             }
+            Event::Runnables {
+                id,
+                generation,
+                changes,
+            } => {
+                self.runnables_changed(id, generation, changes);
+                vec![]
+            }
             Event::CommandRequests {
                 id,
                 generation,

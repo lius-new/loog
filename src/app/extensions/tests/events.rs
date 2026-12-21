@@ -316,7 +316,7 @@ fn a_call_is_checked_routed_to_the_callee_and_its_answer_checked_and_returned() 
     use loog_extension_host::CommandDelivery::{Completed, Invoked};
     let mut f = command_fixture("command-route");
     let generation = f.service.packages["example.tools"].lifecycle.generation();
-    let mut route = |f: &mut Fixture, requests| {
+    let route = |f: &mut Fixture, requests| {
         deliveries(
             f.service
                 .commands_requested("example.tools".into(), generation, requests),
@@ -516,4 +516,112 @@ fn calls_nest_to_a_depth_and_stopping_an_extension_ends_its_calls() {
     let ended = deliveries(f.service.end_invocations("example.tools"));
     assert!(!ended.is_empty());
     assert!(f.service.invocations.is_empty());
+}
+
+fn runnable_fixture(name: &str) -> Fixture {
+    let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+    manifest["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .push("tasks".into());
+    manifest["contributes"]["runnables"] = serde_json::json!([
+        { "id": "example.tools.tests", "selector": { "languages": ["Rust"] } },
+        { "id": "example.tools.scripts" }
+    ]);
+    let mut f = fixture_with(name, "hello", 0..0, &manifest.to_string());
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    f
+}
+
+fn items(ids: &[&str]) -> Vec<loog_extension_host::RunnableItem> {
+    ids.iter()
+        .map(|id| loog_extension_host::RunnableItem {
+            id: (*id).into(),
+            label: format!("Run {id}"),
+            detail: None,
+            group: vec![],
+            kind: "test".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn offered_items_are_listed_by_selector_and_choosing_one_tells_only_the_current_extension() {
+    use loog_extension_host::RunnableChange;
+    let mut f = runnable_fixture("runnables");
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    let change = |set: &str, ids: &[&str]| RunnableChange {
+        set: set.into(),
+        items: Some(items(ids)),
+    };
+    f.service.runnables_changed(
+        "example.tools".into(),
+        generation,
+        vec![
+            change("example.tools.tests", &["a", "b"]),
+            change("example.tools.scripts", &["s"]),
+            change("example.tools.undeclared", &["x"]),
+        ],
+    );
+    let labels = |f: &Fixture, language: Option<&str>| -> Vec<String> {
+        f.service
+            .runnable_rows(language)
+            .into_iter()
+            .map(|row| row.item.id)
+            .collect()
+    };
+    // The selector keeps the Rust set to Rust documents; the unselected one is always listed;
+    // the set it did not declare never is.
+    assert_eq!(labels(&f, Some("Rust")), ["a", "b", "s"]);
+    assert_eq!(labels(&f, Some("Python")), ["s"]);
+    assert_eq!(labels(&f, None), ["s"]);
+
+    let effects = f
+        .service
+        .run_runnable("example.tools", generation, "example.tools.tests", "b");
+    assert!(matches!(
+        &effects[..],
+        [Effect::Submit(Job::Runnable { set, item, .. })] if set == "example.tools.tests" && item == "b"
+    ));
+    // An item that is gone, or from another generation, is refused.
+    for (generation, item) in [(generation, "gone"), (generation + 1, "b")] {
+        let effects =
+            f.service
+                .run_runnable("example.tools", generation, "example.tools.tests", item);
+        assert!(matches!(&effects[..], [Effect::Error(_)]), "{effects:?}");
+    }
+
+    // Withdrawing a set takes it off the list; stopping the extension takes everything.
+    f.service.runnables_changed(
+        "example.tools".into(),
+        generation,
+        vec![RunnableChange {
+            set: "example.tools.tests".into(),
+            items: None,
+        }],
+    );
+    assert_eq!(labels(&f, Some("Rust")), ["s"]);
+    f.service
+        .packages
+        .get_mut("example.tools")
+        .unwrap()
+        .disabled = true;
+    assert!(labels(&f, Some("Rust")).is_empty());
+}
+
+#[test]
+fn items_need_the_tasks_grant() {
+    let mut f = runnable_fixture("runnables-grant");
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+    f.service.grants = Grants::default();
+    f.service.runnables_changed(
+        "example.tools".into(),
+        generation,
+        vec![loog_extension_host::RunnableChange {
+            set: "example.tools.scripts".into(),
+            items: Some(items(&["s"])),
+        }],
+    );
+    assert!(f.service.runnable_rows(None).is_empty());
 }

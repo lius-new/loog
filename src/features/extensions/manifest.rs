@@ -166,6 +166,9 @@ pub struct Contributes {
     /// Keys the extension may be sent by a key rule (`extension.key`); needs the `input` capability.
     #[serde(default)]
     pub hooks: Vec<HookDecl>,
+    /// Sets of things the extension can offer to run; needs `tasks` and a component.
+    #[serde(default)]
+    pub runnables: Vec<RunnableDecl>,
     /// Display languages: a catalog of replacements for the application's own text.
     #[serde(default)]
     pub locales: Vec<LocaleDecl>,
@@ -355,6 +358,18 @@ pub struct ProviderDecl {
 pub struct ResourceDecl {
     pub id: String,
     pub path: String,
+}
+
+/// A set of runnable items: where the extension publishes them, and where they are offered.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunnableDecl {
+    /// Namespaced like a command.
+    pub id: String,
+    /// The set is listed only while the active document is in one of these languages; with
+    /// none it is listed always.
+    #[serde(default)]
+    pub selector: Selector,
 }
 
 /// A hook: a name a key rule can send keys to. The extension reads them from
@@ -828,6 +843,15 @@ impl Manifest {
                 )));
             }
         }
+        if !c.runnables.is_empty() && !self.capabilities.iter().any(|cap| cap == "tasks") {
+            return Err(ManifestError::BadMetadata(
+                "contributes.runnables needs the `tasks` capability".to_owned(),
+            ));
+        }
+        for set in &c.runnables {
+            self.namespaced(&set.id)?;
+            unique(&set.id)?;
+        }
         if !c.hooks.is_empty() && !self.capabilities.iter().any(|cap| cap == "input") {
             return Err(ManifestError::BadMetadata(
                 "contributes.hooks needs the `input` capability".to_owned(),
@@ -979,6 +1003,9 @@ impl Manifest {
             }
             if !c.hooks.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("hooks"));
+            }
+            if !c.runnables.is_empty() {
+                return Err(ManifestError::BehaviourWithoutComponent("runnables"));
             }
             if !c.deeplinks.is_empty() {
                 return Err(ManifestError::BehaviourWithoutComponent("deeplinks"));
@@ -1688,5 +1715,32 @@ mod tests {
         ] {
             assert!(with_command(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn runnable_sets_need_tasks_a_component_and_the_extension_namespace() {
+        let with_set = |id: &str, capability: &str| {
+            let source = SELECTION_TOOLS
+                .replace(
+                    r#""capabilities": ["documents.read", "workspace.edit"],"#,
+                    &format!(r#""capabilities": ["documents.read"{capability}],"#),
+                )
+                .replace(
+                    r#""contributes": {"#,
+                    &format!(
+                        r#""contributes": {{ "runnables": [{{ "id": "{id}", "selector": {{ "languages": ["Rust"] }} }}],"#
+                    ),
+                );
+            Manifest::parse(&source)
+        };
+        assert!(with_set("example.selection-tools.tests", r#", "tasks""#).is_ok());
+        assert!(matches!(
+            with_set("example.selection-tools.tests", ""),
+            Err(ManifestError::BadMetadata(_))
+        ));
+        assert!(matches!(
+            with_set("other.tests", r#", "tasks""#),
+            Err(ManifestError::NotNamespaced { .. })
+        ));
     }
 }

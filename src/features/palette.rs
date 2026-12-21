@@ -28,6 +28,14 @@ pub enum Target {
         owner: String,
         id: String,
     },
+    /// An item an extension offers to run. Choosing it tells that extension, if it is still the
+    /// one that offered it.
+    Runnable {
+        owner: String,
+        generation: u64,
+        set: String,
+        id: String,
+    },
     /// A choice of the session an extension has open in the palette.
     Choice(Box<ChoiceMeta>),
 }

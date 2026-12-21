@@ -18,6 +18,7 @@ impl ExtensionService {
             context_keys: HashMap::new(),
             invocations: HashMap::new(),
             next_invocation: 0,
+            runnables: HashMap::new(),
             pending_links: HashMap::new(),
             open_links: HashMap::new(),
             next_link: 0,

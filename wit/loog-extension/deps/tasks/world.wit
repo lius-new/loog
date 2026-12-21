@@ -1,0 +1,43 @@
+package loog:tasks@0.1.0;
+
+/// Things an extension can run, listed for the person to choose from.
+///
+/// The extension declares each set in `contributes.runnables` (a namespaced id and a selector
+/// of languages) and needs the capability `tasks`. It publishes the items of a set when it
+/// knows them and publishes again when they change; Loog lists the items of every running
+/// extension whose selector matches the active document, in the command palette under
+/// "Run", grouped by the item's `group` and labelled with the extension's name. Choosing an
+/// item tells the extension, which starts whatever it means with the host's task interface and
+/// shows the results itself. Loog does not interpret `kind` and keeps no result model.
+interface runnables {
+    record runnable {
+        /// Unique within its set; handed back unchanged when the item is chosen. 1 to 128 bytes.
+        id: string,
+        /// What the person sees. 1 to 120 characters.
+        label: string,
+        /// A second line: a path, a command. At most 200 characters.
+        detail: option<string>,
+        /// Where it sits in a tree, outermost first: at most 4 names of at most 60 characters.
+        group: list<string>,
+        /// The extension's own word for what this is. At most 40 characters; not interpreted.
+        kind: string,
+    }
+
+    record chosen {
+        set: string,
+        id: string,
+    }
+
+    variant event {
+        /// The person chose this item.
+        run(chosen),
+    }
+
+    /// Replace the items of a set. At most 1000 items. Refused when an item is malformed; nothing changes then. Loog ignores
+    /// a set the manifest does not declare.
+    publish: func(set: string, items: list<runnable>) -> result<_, string>;
+    /// Take the whole set off the list.
+    withdraw: func(set: string);
+    /// Called from guest dispatch. The executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}

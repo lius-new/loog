@@ -405,6 +405,34 @@ impl ExtensionHost {
         });
     }
 
+    /// What running extensions offer to run while the active document is in `language`.
+    pub(crate) fn runnable_rows(
+        &self,
+        language: Option<&str>,
+    ) -> Vec<super::runnable_sets::RunnableRow> {
+        self.inner.service.lock().unwrap().runnable_rows(language)
+    }
+
+    /// The person chose a runnable item in the palette.
+    pub(crate) fn run_runnable(
+        &self,
+        context: &AppContext,
+        owner: &str,
+        generation: u64,
+        set: &str,
+        item: &str,
+    ) {
+        context.update(|app| {
+            let effects = self
+                .inner
+                .service
+                .lock()
+                .unwrap()
+                .run_runnable(owner, generation, set, item);
+            self.inner.apply(app, effects);
+        });
+    }
+
     /// A key rule sent `keys` to an extension's hook.
     pub(crate) fn run_hook(&self, context: &AppContext, hook: &str, keys: &str) {
         context.update(|app| {

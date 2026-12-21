@@ -347,6 +347,19 @@ pub fn open(state: &AppContext) {
         .and_then(|runtime| runtime.extensions())
         .map(|host| host.retained_rows())
         .unwrap_or_default();
+    let language = state.get().workspace.active_document().and_then(|file| {
+        state
+            .get()
+            .workspace
+            .documents
+            .get(&file)
+            .map(|document| document.meta.lang.definition().name.to_string())
+    });
+    let runnables = state
+        .services()
+        .and_then(|runtime| runtime.extensions())
+        .map(|host| host.runnable_rows(language.as_deref()))
+        .unwrap_or_default();
     // The "Open as" command is listed only for a file that has another form to open in, and
     // named after it.
     let source = state
@@ -361,6 +374,7 @@ pub fn open(state: &AppContext) {
         palette.close();
         let mut published = published_entries(&palette.published);
         published.extend(retained_entries(&retained, &palette.published));
+        published.extend(runnable_entries(&runnables));
         let mut entries = palette::catalog_with(&extension_commands, published);
         let source_id = crate::features::keys::actions::Action::ToggleSource.name();
         match source {
@@ -901,6 +915,21 @@ fn run_target(env: &KeyEnv, target: Target) {
                 .state
                 .update(|app| app.show_error("Extensions are not available")),
         },
+        Target::Runnable {
+            owner,
+            generation,
+            set,
+            id,
+        } => match env
+            .state
+            .services()
+            .and_then(|runtime| runtime.extensions())
+        {
+            Some(host) => host.run_runnable(&env.state, &owner, generation, &set, &id),
+            None => env
+                .state
+                .update(|app| app.show_error("Extensions are not available")),
+        },
         // A choice only means something to the session it belongs to.
         Target::Choice(_) => {}
         Target::Extension(id) => match env
@@ -958,6 +987,7 @@ fn item_row(
         | Target::Language(_)
         | Target::ExtensionEntry { .. }
         | Target::RetainedEntry { .. }
+        | Target::Runnable { .. }
         | Target::Choice(_) => Vec::new(),
     };
     let meta = match &entry.target {
@@ -977,6 +1007,7 @@ fn item_row(
             Target::Extension(_)
                 | Target::ExtensionEntry { .. }
                 | Target::RetainedEntry { .. }
+                | Target::Runnable { .. }
                 | Target::Choice(_)
         ),
         trailing: meta.and_then(|meta| meta.trailing.clone()),
@@ -1128,3 +1159,28 @@ pub fn binding(state: &AppContext, env: KeyEnv) -> Binding {
 
 #[cfg(test)]
 mod tests;
+
+/// The items extensions offer to run, listed under the extension's name and the item's group.
+fn runnable_entries(rows: &[super::extensions::RunnableRow]) -> Vec<Entry> {
+    rows.iter()
+        .map(|row| {
+            let mut category = row.owner_name.clone();
+            for name in &row.item.group {
+                category.push_str(" › ");
+                category.push_str(name);
+            }
+            Entry {
+                id: format!("{}:{}:{}", row.owner, row.set, row.item.id),
+                title: row.item.label.clone(),
+                category,
+                description: row.item.detail.clone().unwrap_or_default(),
+                target: Target::Runnable {
+                    owner: row.owner.clone(),
+                    generation: row.generation,
+                    set: row.set.clone(),
+                    id: row.item.id.clone(),
+                },
+            }
+        })
+        .collect()
+}

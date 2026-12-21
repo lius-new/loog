@@ -38,6 +38,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:editor/selection@0.1.0",
     "loog:input/hooks@0.1.0",
     "loog:commands/registry@0.1.0",
+    "loog:tasks/runnables@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -555,6 +556,17 @@ impl Instance {
     }
     pub fn has_command_events(&self) -> bool {
         self.store.data().commands.has_events()
+    }
+    /// Sets of runnable items the extension published or withdrew since the last call.
+    pub fn take_runnable_changes(&mut self) -> Vec<RunnableChange> {
+        self.store.data_mut().runnables.take_changes()
+    }
+    /// The person chose a runnable item.
+    pub fn deliver_runnable_choice(&mut self, set: String, id: String) {
+        self.store.data_mut().runnables.choose(set, id);
+    }
+    pub fn has_runnable_events(&self) -> bool {
+        self.store.data().runnables.has_events()
     }
     pub fn has_canvas_events(&self) -> bool {
         self.store.data().canvas_events.has_events()

@@ -83,12 +83,14 @@ pub use bindings::loog::ui::scroll::Spec as UiScroll;
 mod canvas_events;
 mod commands;
 mod hook_events;
+mod runnables;
 mod selection;
 pub use bindings::loog::editor::selection::Event as SelectionEvent;
 pub use bindings::loog::ui::canvas::{
     Button as CanvasButton, Event as CanvasEvent, Phase as CanvasPhase,
 };
 pub use commands::{CommandDelivery, CommandRequest};
+pub use runnables::{RunnableChange, RunnableItem};
 mod list_events;
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
 pub use bindings::loog::ui::style::{

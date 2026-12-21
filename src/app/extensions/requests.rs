@@ -26,6 +26,7 @@ impl ExtensionService {
         self.pending_palette_entries.remove(extension);
         self.pending_recent_entries.remove(extension);
         self.forget_links(extension);
+        self.runnables.remove(extension);
         self.retire_workspaces(extension);
         if let Some(package) = self.packages.get_mut(extension) {
             package.document_views.clear();

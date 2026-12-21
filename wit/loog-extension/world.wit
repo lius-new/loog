@@ -725,4 +725,5 @@ world extension-workspace {
     import loog:editor/selection@0.1.0;
     import loog:input/hooks@0.1.0;
     import loog:commands/registry@0.1.0;
+    import loog:tasks/runnables@0.1.0;
 }

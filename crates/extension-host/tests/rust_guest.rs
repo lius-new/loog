@@ -1112,5 +1112,42 @@ fn a_guest_calls_a_command_answers_an_invocation_and_hears_how_its_call_ended() 
             vec![],
         )])
         .unwrap();
-    assert!(logs_of(&instance).iter().any(|l| l.starts_with("call refused")));
+    assert!(
+        logs_of(&instance)
+            .iter()
+            .any(|l| l.starts_with("call refused"))
+    );
+}
+
+#[test]
+fn a_guest_offers_items_to_run_and_is_told_which_one_was_chosen() {
+    use loog_extension_host::RunnableChange;
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance
+        .dispatch(&[command("example.tools.offer", None, vec![])])
+        .unwrap();
+    let changes = instance.take_runnable_changes();
+    let [RunnableChange { set, items: Some(items) }] = &changes[..] else {
+        panic!("{changes:?}")
+    };
+    assert_eq!(set, "example.tools.tests");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].group, ["tests", "unit"]);
+    assert_eq!(items[1].label, "Second");
+
+    instance.deliver_runnable_choice("example.tools.tests".into(), "b".into());
+    assert!(instance.has_runnable_events());
+    instance
+        .dispatch(&[command("example.tools.unoffer", None, vec![])])
+        .unwrap();
+    assert!(!instance.has_runnable_events());
+    assert!(logs_of(&instance).contains(&"run example.tools.tests b".to_owned()));
+    assert_eq!(
+        instance.take_runnable_changes(),
+        [RunnableChange {
+            set: "example.tools.tests".into(),
+            items: None
+        }]
+    );
 }

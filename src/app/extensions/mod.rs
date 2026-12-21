@@ -49,7 +49,9 @@ mod hooks;
 mod packages;
 mod processes;
 mod recent;
+mod runnable_sets;
 pub(crate) use recent::RecentStatus;
+pub(crate) use runnable_sets::RunnableRow;
 mod requests;
 mod resource_documents;
 mod resource_providers;
@@ -519,6 +521,8 @@ pub struct ExtensionService {
     /// Calls between extensions that have not finished, by the number the callee answers with.
     invocations: HashMap<u64, commands::Invocation>,
     next_invocation: u64,
+    /// What each running extension offers to run: its sets, and the generation that sent them.
+    runnables: HashMap<String, (u64, HashMap<String, Vec<loog_extension_host::RunnableItem>>)>,
     /// Confirmed links waiting for their extension to start, by extension id.
     pending_links: HashMap<String, Vec<links::Waiting>>,
     /// Links handed to an extension that has not answered: the extension and the deadline.

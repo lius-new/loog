@@ -561,6 +561,21 @@ fn run(
                 Err(why) => host::log(0, &format!("call refused: {why}")),
             }
         }
+        "example.tools.offer" => {
+            let item = |id: &str, label: &str| loog::tasks::runnables::Runnable {
+                id: id.into(),
+                label: label.into(),
+                detail: Some("cargo test".into()),
+                group: vec!["tests".into(), "unit".into()],
+                kind: "test".into(),
+            };
+            let result = loog::tasks::runnables::publish(
+                "example.tools.tests",
+                &[item("a", "First"), item("b", "Second")],
+            );
+            host::log(0, &format!("offer {result:?}"));
+        }
+        "example.tools.unoffer" => loog::tasks::runnables::withdraw("example.tools.tests"),
         "example.tools.lease" => match loog::editor::selection::acquire() {
             Some(token) => host::log(0, &format!("lease {token}")),
             None => host::log(0, "lease none"),
@@ -642,6 +657,10 @@ impl Guest for Extension {
                     host::log(0, &format!("cancelled {call}"))
                 }
             }
+        }
+        for event in loog::tasks::runnables::poll() {
+            let loog::tasks::runnables::Event::Run(chosen) = event;
+            host::log(0, &format!("run {} {}", chosen.set, chosen.id));
         }
         for event in loog::input::hooks::poll() {
             host::log(0, &format!("hook {} keys {}", event.hook, event.keys));
