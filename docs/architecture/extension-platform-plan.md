@@ -147,7 +147,7 @@ done in the order listed.
 | --- | --- | --- |
 | P0.1 | Correct `keymap.md` status and the roadmap's EXT-04 text. | The documents agree with the code. |
 | P0.2 | **EXT-05.** Selection and focus events with a generation on the captured selection, and explicit lease release. A new interface or inbound variant that keeps the base ABI unchanged. | **Done (host and app side, 2026-12-21)** as `loog:editor/selection` (`acquire`, `release`, `poll`); a guest test is not written. A test guest receives selection changes in order and a stale generation is rejected. |
-| P0.3 | List which `extension-api` pieces are used, and measure the large-edit commit time EXT-04 asks for. | A short table in the roadmap; measurement recorded with command and inputs. |
+| P0.3 | List which `extension-api` pieces are used, and measure the large-edit commit time EXT-04 asks for. **Done** (2026-12-21, partial measurement): see the EXT-04 row of the roadmap. | A short table in the roadmap; measurement recorded with command and inputs. |
 
 ### Phase 1: contribute with data (D1)
 

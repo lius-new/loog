@@ -155,3 +155,37 @@ fn the_edit_is_a_single_undo_step_and_keeps_the_document_unsaved() {
     app.workspace.document_editor_mut(id).unwrap().undo();
     assert_eq!(text_of(&app, &paths[0]), "hello");
 }
+
+/// EXT-04 measurement of the UI-thread commit of large edits. Ignored by default; run
+/// `cargo test -p loog --bin Loog -- --ignored --nocapture workspace_edits::tests::measure`
+/// (debug build, so the numbers are an upper bound).
+#[test]
+#[ignore]
+fn measure_large_edit_commit_time() {
+    let line = "let value = compute(alpha, beta, gamma); // a line of ordinary code\n";
+    let limits = EditLimits::default();
+    for (label, lines, edits) in [
+        ("1 MiB, 1 edit", 15_000usize, 1usize),
+        ("1 MiB, 1000 edits", 15_000, 1_000),
+        ("4 MiB, 4000 edits", 60_000, 4_000),
+    ] {
+        let text = line.repeat(lines);
+        let (mut app, paths) = app_with(&[("measure.txt", &text)]);
+        let step = text.len() / edits;
+        let list = (0..edits)
+            .map(|n| {
+                let at = n * step;
+                (at..at + 3, "LET")
+            })
+            .collect::<Vec<_>>();
+        let tx = transaction(vec![change(&app, &paths[0], list)]);
+        let start = std::time::Instant::now();
+        let outcome = commit(&mut app, &tx, &limits);
+        let took = start.elapsed();
+        println!(
+            "{label}: {} bytes -> {:?} in {took:?}",
+            text.len(),
+            outcome.is_ok()
+        );
+    }
+}
