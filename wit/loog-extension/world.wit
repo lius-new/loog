@@ -706,6 +706,7 @@ world extension-ui {
     import loog:ui/shared@0.1.0;
     import loog:service/status@0.1.0;
     import loog:service/findings@0.1.0;
+    import loog:context/keys@0.1.0;
 }
 
 /// Independent capability interface; previous worlds retain their shapes.

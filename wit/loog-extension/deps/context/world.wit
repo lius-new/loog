@@ -1,0 +1,23 @@
+package loog:context@0.1.0;
+
+/// Facts an extension states about itself, for `when` conditions.
+///
+/// A key is named without the extension's own id: Loog keeps it as
+/// `<extension-id>.<name>`, so an extension can neither write another extension's key
+/// nor a `host.*` key. Loog evaluates conditions itself, on change; nothing crosses back
+/// to the extension when a condition flips. Setting a key is a side effect and is
+/// refused while the extension is taking part in a save.
+interface keys {
+    variant value {
+        flag(bool),
+        number(f64),
+        text(string),
+    }
+
+    /// Set or replace a key. A name is dot-separated words of ASCII letters, digits, `_`
+    /// and `-`, each word starting with a letter or `_`, at most 64 bytes. Text is at most
+    /// 256 bytes. At most 64 keys are kept.
+    set: func(name: string, value: value) -> result<_, string>;
+    /// Remove a key. A key with no value is undefined and false in a condition.
+    clear: func(name: string) -> result<_, string>;
+}

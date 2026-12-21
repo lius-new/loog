@@ -39,6 +39,32 @@ impl bindings::loog::service::status::Host for HostState {
     }
 }
 
+impl bindings::loog::context::keys::Host for HostState {
+    fn set(
+        &mut self,
+        name: String,
+        value: bindings::loog::context::keys::Value,
+    ) -> Result<(), String> {
+        use bindings::loog::context::keys::Value;
+        self.unrestricted("setting a context key")
+            .map_err(|error| error.message)?;
+        self.context.set(
+            &name,
+            match value {
+                Value::Flag(flag) => crate::when::Value::Bool(flag),
+                Value::Number(number) => crate::when::Value::Number(number),
+                Value::Text(text) => crate::when::Value::Text(text),
+            },
+        )
+    }
+
+    fn clear(&mut self, name: String) -> Result<(), String> {
+        self.unrestricted("setting a context key")
+            .map_err(|error| error.message)?;
+        self.context.clear(&name)
+    }
+}
+
 impl bindings::loog::palette::picker::Host for HostState {
     fn open(&mut self, view: PaletteView) -> Result<u64, String> {
         self.unrestricted("showing the command palette")

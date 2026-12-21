@@ -58,12 +58,15 @@ pub use bindings::loog::palette::picker::{
     View as PaletteView,
 };
 pub use palette::Command as PaletteCommand;
+mod context;
 mod publication_budget;
 mod service;
+pub mod when;
 pub use bindings::loog::service::findings::{
     Encoding as FindingEncoding, Finding, Position as FindingPosition,
 };
 pub use findings::{FileFindings, FindingChanges};
+pub use when::{Value as ContextValue, When};
 mod ui;
 pub use bindings::loog::extension::types::{
     UiDescription, UiEvent, UiEventPayload, UiKind, UiParent,

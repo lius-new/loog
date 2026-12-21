@@ -24,6 +24,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:ui/shared@0.1.0",
     "loog:service/status@0.1.0",
     "loog:service/findings@0.1.0",
+    "loog:context/keys@0.1.0",
     "loog:workspace/session@0.1.0",
     "loog:workspace/tools@0.1.0",
     "loog:palette/picker@0.1.0",
@@ -485,6 +486,14 @@ impl Instance {
     }
     pub fn service_dirty(&self) -> bool {
         self.store.data().service.dirty()
+    }
+    /// The context keys the extension has set, by the name it chose (the application
+    /// qualifies them with the extension id), once after a change.
+    pub fn take_context_keys(&mut self) -> Option<Vec<(String, crate::when::Value)>> {
+        self.store.data_mut().context.take()
+    }
+    pub fn context_dirty(&self) -> bool {
+        self.store.data().context.dirty()
     }
     /// What the extension found in files that are not open, since the last call.
     pub fn take_findings(&mut self) -> Option<FindingChanges> {

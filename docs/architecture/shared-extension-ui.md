@@ -259,6 +259,22 @@ counts as one operation of the round's budget. It is unavailable during save
 participation. The application does not branch on a role, a family or any value an
 extension chose. See [Extension node tree growth](extension-node-tree.md).
 
+## Context keys and `when`
+
+`loog:context/keys@0.1.0` (candidate) lets an extension state facts about itself, such as
+`busy` or `mode`. The extension names a key without its id; the application stores it as
+`<extension-id>.<name>`, so an extension cannot write another extension's key or any
+`host.*` key. A value is a flag, a finite number or text of at most 256 bytes; an
+extension keeps at most 64 keys, and a name is dot-separated words of letters, digits,
+`_` and `-`. A refused value leaves the earlier one. Setting a key is a side effect and is
+unavailable during save participation.
+
+A `when` expression is data (see `crates/extension-host/src/when.rs`): `!`, `&&`, `||`,
+`==`, `!=`, `in`, parentheses, flag, number and text literals, at most 256 bytes, 16 deep
+and 64 operators and operands. The host evaluates it on change and never calls the
+extension. An undefined key is false and equal to nothing. This adds no position and no
+menu: where a condition is consulted is decided by the contribution point that needs it.
+
 ## Plugin-owned vector icons
 
 The existing icon string accepts a registered icon name or
