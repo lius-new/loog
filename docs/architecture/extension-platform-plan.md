@@ -170,16 +170,16 @@ driver is blocked, not designed here.
 | P2.3 | Node tree growth by what D2 and the reference kinds cannot draw: windowed list first, then scroll container, image and the rest of [extension-node-tree.md](extension-node-tree.md), each its own versioned interface. | A test extension draws a 10,000-row list that scrolls within the node budget. |
 | P2.4 | Pixel surface as a node kind (a canvas node) placed with the existing `tree.place`. Record what the extension must do itself (accessibility, selection, theme). **First slice done** (2026-12-21): `loog:ui/canvas`, frames drawn by the guest. A worker process drawing into a node stays open until a driver cannot draw in the guest. | A test extension presents frames and receives pointer input on a canvas placed where `tree.place` already allows. |
 | P2.5 | Contribution points on demand. When a driver is blocked on a place (a panel host, a dialog with focus rules, a menu), add that one point with its own short note, owner rules and `candidate` status. `window.overlays` already centers content and routes clicks; focus trap, Esc, IME and anchoring are added only if a driver needs them. | Each added point is named by the driver that needs it and ships with one focused test. |
-| P2.6 | Task and test provider family: discovery, run, cancel, results, with resource-aware routing and a user-chosen default. Built on the existing task and process interfaces. | D2 runs a real project's tests and shows results in its panel without application code that names it. |
-| P2.7 | Typed command registry: public commands with argument and result types, availability, cancellation. | D2 invokes a host command and another extension's command. |
+| P2.6 | Task and test provider family: discovery, run, cancel, results, with resource-aware routing and a user-chosen default. Built on the existing task and process interfaces. **Design written** (2026-12-21): [extension-tasks.md](extension-tasks.md); not implemented, waits for D2. | D2 runs a real project's tests and shows results in its panel without application code that names it. |
+| P2.7 | Typed command registry: public commands with argument and result types, availability, cancellation. **Design written** (2026-12-21): [extension-commands.md](extension-commands.md); not implemented, waits for D2. | D2 invokes a host command and another extension's command. |
 
 ### Phase 3: input and editing behavior (D3)
 
 | Item | Content | Done when |
 | --- | --- | --- |
-| P3.1 | Design note on code in key layers: input modes as key-engine facts, hook preconditions, ordering, cancellation, conflict rules, undo grouping. Includes a budget for the guest round trip on a keystroke. | Note reviewed, with a measured latency target. |
+| P3.1 | **Written** (2026-12-21): [extension-input-hooks.md](extension-input-hooks.md), with the guest round measured (about 19 µs); the queue crossings are not measured yet. Was: design note on code in key layers: input modes as key-engine facts, hook preconditions, ordering, cancellation, conflict rules, undo grouping. Includes a budget for the guest round trip on a keystroke. | Note reviewed, with a measured latency target. |
 | P3.2 | Implement the smallest hook that lets D3 own one mode. Vim stays built in and stays the default. | D3 provides a mode; disabling it restores the built-in behavior. |
-| P3.3 | Decide whether built-in Vim moves to an extension. | A written decision with the measured cost. Not assumed. |
+| P3.3 | Decide whether built-in Vim moves to an extension. **Decided: no, not now** (see the input-hooks note). | A written decision with the measured cost. Not assumed. |
 
 ### Phase 4: custom documents and presentation (D4)
 
