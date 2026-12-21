@@ -165,11 +165,9 @@ loog:ui/style@0.1.0     set-layout(node, layout), set-text(node, text-style),
                         set-colors(node, colors)           -- T1.1, T1.2
 loog:ui/scroll@0.1.0    create(parent, spec) -> node, scroll-to(node, offset),
                         event scrolled(node, offset)       -- T1.3
-loog:ui/list@0.1.0      create(parent, spec) -> node, set-count(node, n),
-                        set-selection(node, indexes),
-                        event range(node, first, last),
-                        event selected | activated | toggled | context-menu(node, index)
-                                                           -- T1.4
+loog:ui/rows@0.1.0      configure(node, spec), row(node, index), poll() -> events
+                        event range | selected | activated  -- T1.4 (first slice;
+                        toggled and context-menu come with a driver that needs them)
 ```
 
 New nodes join the same instance-owned tree as base nodes, share ids and ownership, and
@@ -255,7 +253,9 @@ indexes, not key codes. Theme roles are the application's, not a plugin's.
    renderer tests cover it. Text wrapping is checked on the painted node's style only:
    the test text environment has no shaper, so wrapped height is not verified. Nothing
    here was checked visually.
-2. T1.4 windowed list with T1.5 semantics (P2.3), then a general T1.3 scroll container.
+2. T1.4 windowed list (P2.3). **Done as a candidate** (2026-12-21): `loog:ui/rows`, fixed row
+   height, an explicit list size, click select and activate, no keyboard yet, no T1.5
+   semantics yet. Then a general T1.3 scroll container.
    Tested against a node placed where `tree.place` already allows; no new frame.
 3. Measurement 1; the diff transport only if it shows a cost.
 

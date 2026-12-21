@@ -78,6 +78,8 @@ pub use bindings::loog::ui::motion::{
     Keyframe as MotionKeyframe, Property as MotionProperty, Smoothing as MotionSmoothing,
     Track as MotionTrack,
 };
+pub use bindings::loog::ui::rows::{Event as RowsEvent, Spec as UiRows};
+mod list_events;
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
 pub use bindings::loog::ui::style::{
     Align as StyleAlign, Color as StyleColor, ColorRole as StyleColorRole, Colors as StyleColors,
@@ -106,6 +108,10 @@ pub struct UiNode {
     pub cursor: Option<UiCursor>,
     /// Layout, text and color beyond the description, from `loog:ui/style`.
     pub style: Option<UiStyle>,
+    /// Set when the node is a windowed list, from `loog:ui/rows`.
+    pub rows: Option<UiRows>,
+    /// Which row of its parent list this node is.
+    pub row: Option<u32>,
 }
 pub use publication_budget::{Budget as PublicationBudget, Credit as PublicationCredit};
 

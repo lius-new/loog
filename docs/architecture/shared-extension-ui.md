@@ -275,6 +275,26 @@ and 64 operators and operands. The host evaluates it on change and never calls t
 extension. An undefined key is false and equal to nothing. This adds no position and no
 menu: where a condition is consulted is decided by the contribution point that needs it.
 
+## Windowed lists
+
+`loog:ui/rows@0.1.0` (candidate) turns an owned node into a list of up to 1,000,000
+rows of one height (8 to 256 px). The extension makes only the row subtrees the host
+says are visible, so a list costs as many nodes as it shows.
+
+- `configure(node, spec)` makes the node a list; `none` restores it. The node needs an
+  explicit `width` and `height` in its description: the list does not measure its parent.
+- `row(node, index)` tags a child of the list as that row. A second child claiming the
+  same index takes it. A child with no tag, or a tag outside `count`, is not drawn.
+- The host owns the scroll offset, the visible range, the wheel, the scrollbar and the
+  highlight of the `selected` row. Nothing crosses to the extension while scrolling.
+- `poll()` returns `range(first, last)` (the visible rows plus one row of overscan,
+  coalesced to the latest), `selected(index)` and `activated(index)`. A click selects a
+  row, and a click on the selected row activates it.
+
+Not yet: keyboard navigation, screen reader roles (T1.5), variable row height, and a
+list that fills its parent. The first is a host change; the last needs a measured size.
+Nothing here was checked visually.
+
 ## Plugin-owned vector icons
 
 The existing icon string accepts a registered icon name or

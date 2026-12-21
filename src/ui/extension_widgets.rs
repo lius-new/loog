@@ -338,6 +338,9 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
                 panel_style,
                 style,
             ),
+            Kind::Block | Kind::Row | Kind::Column if p.list.windowed.is_some() => {
+                list_element(node.clone(), props.sink.clone(), rect, panel_style)
+            }
             _ => container_element(&node, &props.sink, rect, panel_style, style, &external),
         };
         if matches!(p.kind, Kind::Block | Kind::Button) {
@@ -364,6 +367,82 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
     .key(key.as_ref())
 }
 
+#[derive(Clone)]
+struct ListProps {
+    node: Arc<Node>,
+    sink: Sink,
+}
+impl PartialEq for ListProps {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+    }
+}
+
+/// A windowed list: the host owns the scroll offset, the visible range and the selection
+/// highlight; the extension owns the row subtrees it was told are visible. A row that the
+/// extension has not made yet is empty space, and a node that is no row is not drawn.
+fn list_element(node: Arc<Node>, sink: Sink, rect: UiRect, panel_style: VisualStyle) -> Element {
+    let key = format!("{}.rows", node.origin.public_id());
+    component(ListProps { node, sink }, move |cx, props| {
+        let node = props.node.clone();
+        let Some(spec) = node.properties.list.windowed else {
+            return panel(rect, panel_style);
+        };
+        let offset = cx.state(0.0f32);
+        let (reader, writer) = (offset.clone(), offset.clone());
+        let value = lgui::WidgetValue::new(move || reader.get(), move |next| writer.set(next));
+        let heights = Arc::new(lgui::RowHeights::uniform(
+            spec.count as usize,
+            spec.row_height,
+        ));
+        let max = (heights.total() - rect.height()).max(0.0);
+        let visible = heights.visible_range(offset.get().clamp(0.0, max), rect.height(), 1);
+        let (first, last) = (visible.start as u32, visible.end as u32);
+        let (range_sink, origin) = (props.sink.clone(), node.origin.clone());
+        cx.use_effect((first, last), move || {
+            range_sink(origin, Payload::Range(first, last));
+        });
+        let rows: std::collections::BTreeMap<u32, Arc<Node>> = node
+            .children
+            .iter()
+            .filter_map(|child| Some((child.properties.list.row?, child.clone())))
+            .collect();
+        let highlight = tint_of(Some(Tint::Role(Role::Selection)), None);
+        let (sink, owner) = (props.sink.clone(), node.origin.clone());
+        let list = lgui::virtual_list(rect, heights, value, move |index, row_rect| {
+            let index = index as u32;
+            let mut cell = group(row_rect);
+            if spec.selected == Some(index)
+                && let Some(color) = highlight
+            {
+                cell = panel(row_rect, VisualStyle::filled(color));
+            }
+            // Without a layout a child keeps its own origin; the row lays it out at the
+            // row's corner.
+            cell = cell.layout(LayoutSpec::Flex(FlexLayout::default()));
+            if let Some(child) = rows.get(&index) {
+                cell = cell.child(render(child.clone(), sink.clone()));
+            }
+            let (click_sink, origin) = (sink.clone(), owner.clone());
+            let selected = spec.selected == Some(index);
+            cell.on_event(UiEventKind::Click, move |cx, _| {
+                cx.stop_propagation();
+                // The first click selects; a click on the selected row activates it.
+                click_sink(
+                    origin.clone(),
+                    if selected {
+                        Payload::Activated(index)
+                    } else {
+                        Payload::Selected(index)
+                    },
+                );
+            })
+            .key(format!("row.{index}"))
+        });
+        panel(rect, panel_style).child(list)
+    })
+    .key(key)
+}
 /// A button sized by its content: a filled hover highlight with an icon or a label.
 fn compact_button_element(
     rect: UiRect,

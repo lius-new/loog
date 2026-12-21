@@ -2,8 +2,8 @@ use super::*;
 use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Smoothing, Track};
 use crate::features::extensions::ui::{
-    Alignment, Attachment, Family, FlatNode, Kind, Origin, Payload, Properties, Relation, Role,
-    Spread, Style, TextSize, Tint, Weight,
+    Alignment, Attachment, Family, FlatNode, Kind, Listing, Origin, Payload, Properties, Relation,
+    Role, Spread, Style, TextSize, Tint, Weight, Windowed,
 };
 use loog_extension_host::{
     UiCursor, UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
@@ -209,6 +209,21 @@ impl ExtensionService {
         {
             return vec![];
         }
+        let rows = match payload {
+            Payload::Range(first, last) => Some(RowsInput::Range { first, last }),
+            Payload::Selected(index) => Some(RowsInput::Selected { index }),
+            Payload::Activated(index) => Some(RowsInput::Activated { index }),
+            _ => None,
+        };
+        if let Some(event) = rows {
+            // Rows are read by polling, and the host coalesces ranges; no queue here.
+            return vec![Effect::Submit(Job::Rows {
+                id: origin.owner.to_string(),
+                generation: origin.generation,
+                node: origin.node,
+                event,
+            })];
+        }
         let payload = match payload {
             Payload::Click => UiEventPayload::Click,
             Payload::Input(text) if text.len() <= 4096 => UiEventPayload::Input(text),
@@ -221,6 +236,7 @@ impl ExtensionService {
             }
             Payload::Visibility(visible) => UiEventPayload::Visibility(visible),
             Payload::Focus(focused) => UiEventPayload::Focus(focused),
+            Payload::Range(..) | Payload::Selected(_) | Payload::Activated(_) => return vec![],
         };
         let entry = self
             .ui_events
@@ -328,6 +344,14 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
             label: p.label,
             cursor: node.cursor.map(cursor_of),
             style: node.style.as_ref().map(style_of).unwrap_or_default(),
+            list: Listing {
+                windowed: node.rows.map(|rows| Windowed {
+                    count: rows.count,
+                    row_height: rows.row_height,
+                    selected: rows.selected,
+                }),
+                row: node.row,
+            },
         },
         motion: motion_of(&node.motion),
     }

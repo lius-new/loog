@@ -5,6 +5,7 @@ use std::sync::Mutex;
 mod containers_icons;
 mod input_relative;
 mod labels;
+mod list;
 mod motion;
 mod overlay;
 mod style;
@@ -60,6 +61,7 @@ fn node(kind: Kind) -> Arc<Node> {
             label: Some("Extension status".into()),
             cursor: None,
             style: Default::default(),
+            list: Default::default(),
         },
         motion: Default::default(),
         children: vec![],

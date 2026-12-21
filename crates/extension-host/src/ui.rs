@@ -1,5 +1,8 @@
 use super::*;
 
+/// Most rows one windowed list may stand for.
+const MAX_ROWS: u32 = 1_000_000;
+
 /// What an extension asked the host to do with one node's look while it is composited.
 /// `revision` changes with every request, so a consumer can tell something is new.
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -246,6 +249,8 @@ impl Tree {
                 shared: None,
                 cursor: None,
                 style: None,
+                rows: None,
+                row: None,
             },
         );
         self.sequence.push(node);
@@ -349,6 +354,104 @@ impl Tree {
         };
         if !same(&target.style, &style) {
             target.style = style;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Turn an owned node into a windowed list, or with `None` back into a plain node.
+    /// The list is not measured from its parent, so it needs an explicit size; a plain
+    /// container with children cannot silently become one that draws nothing.
+    pub fn set_rows(&mut self, node: u64, rows: Option<UiRows>) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        if let Some(rows) = &rows {
+            if rows.count > MAX_ROWS || !(8.0..=256.0).contains(&rows.row_height) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "a list has at most 1,000,000 rows of 8 to 256 pixels",
+                ));
+            }
+            if rows.selected.is_some_and(|index| index >= rows.count) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "the selected row is outside the list",
+                ));
+            }
+            let sized = |size: Option<f32>| size.is_some_and(|size| size > 0.0);
+            if !sized(target.description.width) || !sized(target.description.height) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "a list needs an explicit width and height",
+                ));
+            }
+        }
+        let same = target
+            .rows
+            .as_ref()
+            .map(|r| (r.count, r.row_height.to_bits(), r.selected))
+            == rows
+                .as_ref()
+                .map(|r| (r.count, r.row_height.to_bits(), r.selected));
+        if !same {
+            target.rows = rows;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Say which row of its parent list `node` is. A second node claiming the same row of
+    /// the same list takes it over, so the extension never has to untag the old one first.
+    pub fn set_row(&mut self, node: u64, index: Option<u32>) -> Result<(), HostError> {
+        self.budget()?;
+        let parent = match self.nodes.get(&node) {
+            None => {
+                return Err(host_error(
+                    ErrorKind::ExpiredHandle,
+                    "UI node does not belong to this instance",
+                ));
+            }
+            Some(UiNode {
+                parent: UiParent::Node(parent),
+                ..
+            }) => *parent,
+            Some(_) => {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "only a child of a list can be a row",
+                ));
+            }
+        };
+        if let Some(index) = index {
+            let count = self
+                .nodes
+                .get(&parent)
+                .and_then(|list| list.rows.as_ref())
+                .map(|rows| rows.count);
+            if count.is_none_or(|count| index >= count) {
+                return Err(host_error(
+                    ErrorKind::InvalidEdit,
+                    "the row is outside its parent list, or the parent is not a list",
+                ));
+            }
+            let taken: Vec<u64> = self
+                .nodes
+                .values()
+                .filter(|other| {
+                    other.node != node
+                        && other.row == Some(index)
+                        && matches!(other.parent, UiParent::Node(p) if p == parent)
+                })
+                .map(|other| other.node)
+                .collect();
+            for other in taken {
+                if let Some(other) = self.nodes.get_mut(&other) {
+                    other.row = None;
+                }
+            }
+        }
+        let target = self.nodes.get_mut(&node).expect("checked above");
+        if target.row != index {
+            target.row = index;
             self.dirty = true;
         }
         Ok(())
@@ -780,6 +883,73 @@ mod tests {
                 background: None,
             },
         }
+    }
+    fn rows(count: u32) -> UiRows {
+        UiRows {
+            count,
+            row_height: 24.0,
+            selected: None,
+        }
+    }
+    #[test]
+    fn a_list_needs_a_size_and_valid_rows_and_a_row_claims_its_index_from_a_sibling() {
+        let mut tree = Tree::default();
+        let mut sized = props("list");
+        sized.width = Some(200.0);
+        sized.height = Some(240.0);
+        let list = tree
+            .create(UiParent::Mount("ui.detached".into()), sized)
+            .unwrap();
+        let unsized_node = tree
+            .create(UiParent::Mount("ui.detached".into()), props("plain"))
+            .unwrap();
+        assert!(tree.set_rows(unsized_node, Some(rows(10))).is_err());
+        for bad in [
+            UiRows {
+                row_height: 7.0,
+                ..rows(10)
+            },
+            UiRows {
+                row_height: 257.0,
+                ..rows(10)
+            },
+            UiRows {
+                row_height: f32::NAN,
+                ..rows(10)
+            },
+            rows(MAX_ROWS + 1),
+            UiRows {
+                selected: Some(10),
+                ..rows(10)
+            },
+        ] {
+            assert!(tree.set_rows(list, Some(bad)).is_err());
+        }
+        tree.set_rows(list, Some(rows(1_000_000))).unwrap();
+
+        let first = tree.create(UiParent::Node(list), props("a")).unwrap();
+        let second = tree.create(UiParent::Node(list), props("b")).unwrap();
+        tree.set_row(first, Some(7)).unwrap();
+        tree.set_row(second, Some(7)).unwrap();
+        let taken = tree.take().unwrap();
+        let row_of = |id: u64| taken.iter().find(|n| n.node == id).unwrap().row;
+        assert_eq!(row_of(second), Some(7));
+        assert_eq!(row_of(first), None, "the earlier claimant lost the row");
+
+        assert!(tree.set_row(second, Some(1_000_000)).is_err());
+        assert!(tree.set_row(list, Some(0)).is_err(), "a root is no row");
+        let loose = tree
+            .create(UiParent::Node(unsized_node), props("c"))
+            .unwrap();
+        assert!(
+            tree.set_row(loose, Some(0)).is_err(),
+            "its parent is no list"
+        );
+
+        tree.set_rows(list, Some(rows(1_000_000))).unwrap();
+        tree.take();
+        tree.set_rows(list, Some(rows(1_000_000))).unwrap();
+        assert!(tree.take().is_none(), "the same list is no change");
     }
     #[test]
     fn owned_node_style_is_replaced_whole_validated_and_cleared() {

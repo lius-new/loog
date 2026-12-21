@@ -234,6 +234,24 @@ impl bindings::loog::ui::style::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::rows::Host for HostState {
+    fn configure(&mut self, node: u64, spec: Option<UiRows>) -> Result<(), String> {
+        self.unrestricted("making a windowed list")
+            .map_err(|error| error.message)?;
+        self.ui.set_rows(node, spec).map_err(|error| error.message)
+    }
+
+    fn row(&mut self, node: u64, index: Option<u32>) -> Result<(), String> {
+        self.unrestricted("making a windowed list")
+            .map_err(|error| error.message)?;
+        self.ui.set_row(node, index).map_err(|error| error.message)
+    }
+
+    fn poll(&mut self) -> Vec<RowsEvent> {
+        self.row_events.poll()
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")

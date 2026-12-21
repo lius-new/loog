@@ -114,6 +114,42 @@ interface style {
 /// The host has no named effects: an extension says which properties change, through
 /// which values, over how long, and the host interpolates while the node is composited.
 /// Nothing here changes layout, and nothing crosses to the extension while it runs.
+interface rows {
+    record spec {
+        /// How many rows the list stands for, 0 to 1,000,000. Only the rows the extension
+        /// creates are nodes; the rest cost nothing.
+        count: u32,
+        /// The height of every row, 8 to 256.
+        row-height: f32,
+        /// The selected row, if any. The host draws the selection; keyboard and pointer
+        /// selection arrive as `selected`.
+        selected: option<u32>,
+    }
+
+    variant event {
+        /// The rows from `first` up to but not including `last` are visible, plus a
+        /// little overscan. Coalesced: only the latest range of a list is kept.
+        range(range-event),
+        /// The person selected row `index`.
+        selected(index-event),
+        /// The person activated row `index` (Enter or double click).
+        activated(index-event),
+    }
+    record range-event { node: u64, first: u32, last: u32 }
+    record index-event { node: u64, index: u32 }
+
+    /// Turn an owned node into a windowed list, or with `none` back into a plain node.
+    /// The node needs an explicit `width` and `height` in its description: the list does
+    /// not measure its parent. Its children are the rows; tag each with `row`. Children
+    /// that are not tagged, or whose index is out of range, are not drawn.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+    /// Say which row of its parent list a node is, or `none` to untag it. Replaces any
+    /// earlier row for that index of the same list.
+    row: func(node: u64, index: option<u32>) -> result<_, string>;
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}
+
 interface motion {
     /// What is moved. Rotation is in degrees, translations in logical pixels, scales
     /// are factors, opacity is 0 to 1. Turning and scaling are about the node's center.

@@ -99,6 +99,13 @@ pub enum Job {
     WorkspaceWakeAfter {
         milliseconds: u64,
     },
+    /// What the person did with a windowed list the extension made.
+    Rows {
+        id: String,
+        generation: u64,
+        node: u64,
+        event: RowsInput,
+    },
     WorkspaceFiles {
         id: String,
         generation: u64,
@@ -507,6 +514,21 @@ struct Slot {
     requests: HashMap<u64, (u64, std::time::Instant)>,
     logs: loog_extension_host::PublicationBudget,
 }
+/// What the person did with a row of a windowed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowsInput {
+    /// Rows `first..last` are visible.
+    Range {
+        first: u32,
+        last: u32,
+    },
+    Selected {
+        index: u32,
+    },
+    Activated {
+        index: u32,
+    },
+}
 pub type UiMailbox = Arc<Mutex<Option<Vec<loog_extension_host::UiNode>>>>;
 pub type UiEvents = Arc<Mutex<Vec<loog_extension_host::UiEvent>>>;
 
@@ -683,6 +705,27 @@ impl Worker {
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
                 if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Rows {
+                id,
+                generation,
+                node,
+                event,
+            } => {
+                let delivered = self.slot(&id, generation).map(|slot| match event {
+                    RowsInput::Range { first, last } => {
+                        slot.instance.deliver_rows_range(node, first, last)
+                    }
+                    RowsInput::Selected { index } => {
+                        slot.instance.deliver_rows_selected(node, index)
+                    }
+                    RowsInput::Activated { index } => {
+                        slot.instance.deliver_rows_activated(node, index)
+                    }
+                });
+                if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
@@ -1338,7 +1381,8 @@ fn round_events(
         || slot.instance.has_palette_events()
         || slot.instance.has_link_events()
         || slot.instance.has_notification_events()
-        || slot.instance.has_recent_events();
+        || slot.instance.has_recent_events()
+        || slot.instance.has_rows_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);

@@ -58,6 +58,7 @@ fn an_extension_entry_with_a_mark_and_a_name_sits_clear_of_the_language() {
                 label: None,
                 cursor: None,
                 style: Default::default(),
+                list: Default::default(),
             },
             motion: Default::default(),
             children: vec![],
@@ -202,6 +203,7 @@ fn preview_statusbar_right_mount_lays_out_and_dispatches_native_clicks() {
             label: None,
             cursor: None,
             style: Default::default(),
+            list: Default::default(),
         },
         motion: Default::default(),
         children: Vec::new(),
@@ -291,6 +293,7 @@ fn native_file_controls_keep_their_click_targets() {
                         label: Some(owner.into()),
                         cursor: None,
                         style: Default::default(),
+                        list: Default::default(),
                     },
                     motion: Default::default(),
                     children: vec![],
@@ -476,6 +479,7 @@ fn an_extension_block_is_as_wide_as_its_text() {
             label: None,
             cursor: None,
             style: Default::default(),
+            list: Default::default(),
         };
         edit(&mut properties);
         Arc::new(Node {
@@ -672,6 +676,7 @@ fn a_turning_icon_in_the_bar_is_drawn_whole_in_every_frame() {
             label: None,
             cursor: None,
             style: Default::default(),
+            list: Default::default(),
         };
         edit(&mut properties);
         Arc::new(Node {

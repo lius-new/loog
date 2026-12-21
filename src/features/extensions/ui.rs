@@ -111,6 +111,20 @@ pub struct Style {
     pub foreground: Option<Tint>,
     pub background: Option<Tint>,
 }
+/// A windowed list: `count` rows of one height, of which the extension makes only the
+/// nodes it is told are visible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Windowed {
+    pub count: u32,
+    pub row_height: f32,
+    pub selected: Option<u32>,
+}
+/// What `loog:ui/rows` set on a node: it is a list, or it is one row of a parent list.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Listing {
+    pub windowed: Option<Windowed>,
+    pub row: Option<u32>,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Properties {
     pub id: Arc<str>,
@@ -127,6 +141,7 @@ pub struct Properties {
     pub label: Option<String>,
     pub cursor: Option<CursorStyle>,
     pub style: Style,
+    pub list: Listing,
 }
 
 #[cfg(test)]
@@ -152,6 +167,7 @@ mod tests {
                 label: None,
                 cursor: None,
                 style: Style::default(),
+                list: Listing::default(),
             },
             motion: Default::default(),
         }
@@ -302,6 +318,12 @@ pub enum Payload {
     Selection(Range<usize>),
     Visibility(bool),
     Focus(bool),
+    /// Rows `first..last` of a list are visible.
+    Range(u32, u32),
+    /// The person selected a row of a list.
+    Selected(u32),
+    /// The person activated a row of a list.
+    Activated(u32),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {

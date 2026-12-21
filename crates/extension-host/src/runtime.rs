@@ -20,6 +20,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:ui/tree@0.1.0",
     "loog:ui/cursor@0.1.0",
     "loog:ui/style@0.1.0",
+    "loog:ui/rows@0.1.0",
     "loog:ui/motion@0.1.0",
     "loog:ui/shared@0.1.0",
     "loog:service/status@0.1.0",
@@ -486,6 +487,21 @@ impl Instance {
     }
     pub fn service_dirty(&self) -> bool {
         self.store.data().service.dirty()
+    }
+    /// The rows `first..last` of the list `node` are now visible.
+    pub fn deliver_rows_range(&mut self, node: u64, first: u32, last: u32) {
+        self.store.data_mut().row_events.range(node, first, last);
+    }
+    /// The person selected a row of the list `node`.
+    pub fn deliver_rows_selected(&mut self, node: u64, index: u32) {
+        self.store.data_mut().row_events.selected(node, index);
+    }
+    /// The person activated a row of the list `node`.
+    pub fn deliver_rows_activated(&mut self, node: u64, index: u32) {
+        self.store.data_mut().row_events.activated(node, index);
+    }
+    pub fn has_rows_events(&self) -> bool {
+        self.store.data().row_events.has_events()
     }
     /// The context keys the extension has set, by the name it chose (the application
     /// qualifies them with the extension id), once after a change.
