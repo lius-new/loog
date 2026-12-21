@@ -286,6 +286,20 @@ impl bindings::loog::ui::canvas::Host for HostState {
     }
 }
 
+impl bindings::loog::editor::selection::Host for HostState {
+    fn acquire(&mut self) -> Option<u64> {
+        self.selections.acquire()
+    }
+
+    fn release(&mut self, token: u64) {
+        self.selections.release(token);
+    }
+
+    fn poll(&mut self) -> Vec<SelectionEvent> {
+        self.selections.poll()
+    }
+}
+
 impl bindings::loog::ui::motion::Host for HostState {
     fn animate(&mut self, node: u64, animation: MotionAnimation) -> Result<(), String> {
         self.unrestricted("animating UI nodes")

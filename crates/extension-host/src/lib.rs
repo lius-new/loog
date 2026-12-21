@@ -81,6 +81,8 @@ pub use bindings::loog::ui::motion::{
 pub use bindings::loog::ui::rows::{Event as RowsEvent, Spec as UiRows};
 pub use bindings::loog::ui::scroll::Spec as UiScroll;
 mod canvas_events;
+mod selection;
+pub use bindings::loog::editor::selection::Event as SelectionEvent;
 pub use bindings::loog::ui::canvas::{
     Button as CanvasButton, Event as CanvasEvent, Phase as CanvasPhase,
 };

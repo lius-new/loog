@@ -143,6 +143,8 @@ pub struct Package {
     pub(super) feeds: HashMap<u64, Feed>,
     pub(super) document_views: HashMap<u64, documents::ViewStamp>,
     pub(super) documents_initialized: bool,
+    /// The selection last reported to the extension: the focused document and its carets.
+    pub(super) last_selection: Option<(u64, Vec<(u64, u64, bool)>)>,
     pub(super) provider_configurations: HashMap<String, loog_extension_host::ProviderConfiguration>,
     pub(super) provider_revision: u64,
     pub(super) pending_saved: HashMap<FileId, crate::domain::document::SaveSnapshot>,

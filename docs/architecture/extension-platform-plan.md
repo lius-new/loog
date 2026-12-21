@@ -39,7 +39,7 @@ nothing, not that a full audit proved absence.
 | Node tree | (`loog:ui/style` now adds layout, text roles and theme color roles.) `ui-kind` has seven kinds (`block`, `text`, `icon`, `button`, `row`, `column`, `text-input`); a description carries colors, size, padding and gap (`wit/loog-extension/world.wit`). No scroll, image, list, flexible layout or custom paint, although `lgui` has them. Budgets per instance: 256 nodes, depth 16, 64 operations per round; each change sends the whole node set. Public targets: `statusbar.*` and `window.overlays`. It can draw a status item or a simple dialog, not a sidebar. See [extension-node-tree.md](extension-node-tree.md). |
 | Pixel surface | Preview protocol 2 lets a process draw BGRA frames in an editor tab and publish native status nodes. It is the only unbounded content primitive today, and it cannot leave the editor tab. |
 | Custom documents | `previews` only: a read-only out-of-process renderer. No editable document model, dirty, save or undo contract. |
-| Editor input | Commands get one captured snapshot and selection. `inbound` has document open, change, resync, close and save, but **no selection or focus event** (EXT-05). Vim is built in (`app/editor_vim.rs`). |
+| Editor input | Commands get one captured snapshot and selection. `inbound` has document open, change, resync, close and save, but a `loog:editor/selection` interface for selection and focus (EXT-05). Vim is built in (`app/editor_vim.rs`). |
 | Editor presentation | `highlights`, `inlay-hints` and `code-lens` exist. A search of `wit/` for `gutter` and `decoration` found nothing. |
 | Search, Git, terminal | Built in (`features/search`, `features/git`, `features/terminal`); no extension hook found. |
 | Command registry | Extensions declare commands and `extension.run` bindings. No typed registry of host commands that an extension, or another extension, can invoke. |
@@ -146,7 +146,7 @@ done in the order listed.
 | Item | Content | Done when |
 | --- | --- | --- |
 | P0.1 | Correct `keymap.md` status and the roadmap's EXT-04 text. | The documents agree with the code. |
-| P0.2 | **EXT-05.** Selection and focus events with a generation on the captured selection, and explicit lease release. A new interface or inbound variant that keeps the base ABI unchanged. | A test guest receives selection changes in order and a stale generation is rejected. |
+| P0.2 | **EXT-05.** Selection and focus events with a generation on the captured selection, and explicit lease release. A new interface or inbound variant that keeps the base ABI unchanged. | **Done (host and app side, 2026-12-21)** as `loog:editor/selection` (`acquire`, `release`, `poll`); a guest test is not written. A test guest receives selection changes in order and a stale generation is rejected. |
 | P0.3 | List which `extension-api` pieces are used, and measure the large-edit commit time EXT-04 asks for. | A short table in the roadmap; measurement recorded with command and inputs. |
 
 ### Phase 1: contribute with data (D1)

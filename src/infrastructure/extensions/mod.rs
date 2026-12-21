@@ -99,6 +99,14 @@ pub enum Job {
     WorkspaceWakeAfter {
         milliseconds: u64,
     },
+    /// Where the caret is in the focused text document, for an extension that reads documents.
+    Selection {
+        id: String,
+        generation: u64,
+        document: Option<u64>,
+        /// `(start, end, reversed)` in bytes.
+        carets: Vec<(u64, u64, bool)>,
+    },
     /// What the person did over a canvas the extension made.
     Canvas {
         id: String,
@@ -726,6 +734,19 @@ impl Worker {
                 // A refused delivery (a full queue, a key that is no longer live) is the
                 // person's click arriving late; the extension is not at fault.
                 if let Some(Ok(())) = result {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Selection {
+                id,
+                generation,
+                document,
+                carets,
+            } => {
+                let delivered = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_selection(document, carets));
+                if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
@@ -1439,7 +1460,8 @@ fn round_events(
         || slot.instance.has_notification_events()
         || slot.instance.has_recent_events()
         || slot.instance.has_rows_events()
-        || slot.instance.has_canvas_events();
+        || slot.instance.has_canvas_events()
+        || slot.instance.has_selection_events();
     let mut events = Vec::new();
     workspace_events(slot, id, generation, &mut events);
     output_events(slot, id, generation, &mut events);

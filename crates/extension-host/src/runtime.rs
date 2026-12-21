@@ -35,6 +35,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:deeplink/links@0.1.0",
     "loog:notify/notifications@0.1.0",
     "loog:recent/entries@0.1.0",
+    "loog:editor/selection@0.1.0",
 ];
 
 /// Length of one epoch tick.
@@ -527,6 +528,13 @@ impl Instance {
             .data_mut()
             .canvas_events
             .wheel(crate::bindings::loog::ui::canvas::WheelEvent { node, x, y });
+    }
+    /// The focused text document and its selections `(start, end, reversed)` as they are now.
+    pub fn deliver_selection(&mut self, document: Option<u64>, carets: Vec<(u64, u64, bool)>) {
+        self.store.data_mut().selections.observe(document, carets);
+    }
+    pub fn has_selection_events(&self) -> bool {
+        self.store.data().selections.has_events()
     }
     pub fn has_canvas_events(&self) -> bool {
         self.store.data().canvas_events.has_events()

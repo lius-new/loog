@@ -1,0 +1,49 @@
+package loog:editor@0.1.0;
+
+/// Where the caret and the selections are in the focused text document.
+///
+/// The extension needs the manifest capability `documents.read`. Loog tells it when the
+/// selection or the focused document changes; nothing is sent while nothing changes. Each
+/// distinct selection has a `generation`, a number that only grows. An edit that must apply
+/// to the selection a command saw carries a lease on that generation as its
+/// `selection-precondition`, and the host refuses it with `stale-snapshot` once the selection
+/// has moved on. An extension that never takes a lease is not affected.
+interface selection {
+    record range {
+        /// Byte offsets into the document's text, `start` not after `end`.
+        start: u64,
+        end: u64,
+    }
+
+    record caret {
+        range: range,
+        /// True when the caret is at the start of the range.
+        reversed: bool,
+    }
+
+    record state {
+        /// The document's id, as in `document-ref`.
+        document: u64,
+        generation: u64,
+        /// In document order. A caret is an empty range.
+        selections: list<caret>,
+    }
+
+    variant event {
+        /// The selection of the focused document changed.
+        changed(state),
+        /// The focused text document changed; none when no text document has focus. A
+        /// `changed` for the new document follows. The document may be announced here before
+        /// the document feed has delivered it.
+        focused(option<u64>),
+    }
+
+    /// Lease the generation of the current selection and get it as a token for
+    /// `selection-precondition`. None when no text document has focus. At most 8 leases are
+    /// held; a ninth drops the oldest.
+    acquire: func() -> option<u64>;
+    /// Give a lease back.
+    release: func(token: u64);
+    /// Called from guest dispatch. The executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}

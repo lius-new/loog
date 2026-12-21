@@ -227,6 +227,7 @@ impl host::Host for HostState {
                 "too many pending operations",
             ));
         }
+        self.selections.check(request.selection_precondition)?;
         let operation = self.next_operation;
         self.next_operation += 1;
         self.outstanding += 1;

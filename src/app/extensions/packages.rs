@@ -114,6 +114,7 @@ impl ExtensionService {
                 feeds: HashMap::new(),
                 document_views: HashMap::new(),
                 documents_initialized: false,
+                last_selection: None,
                 provider_configurations: HashMap::new(),
                 provider_revision: 0,
                 pending_saved: HashMap::new(),

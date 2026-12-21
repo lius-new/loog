@@ -36,6 +36,7 @@ impl ExtensionService {
         }
         let document_events = self.observe_documents(app);
         effects.extend(self.sync_document_views(app));
+        effects.extend(self.sync_selection(app));
         effects.extend(document_events);
         effects
     }

@@ -118,3 +118,39 @@ fn a_package_for_a_language_is_woken_by_its_documents() {
     );
     f.wait_for_log("opened 1");
 }
+
+#[test]
+fn a_document_reading_extension_is_told_where_the_caret_is_once_and_again_only_when_it_moves() {
+    let mut f = fixture("selection-sync", "hello world", 2..5);
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    let told = |f: &mut Fixture| -> Vec<(Option<u64>, Vec<(u64, u64, bool)>)> {
+        f.service
+            .observe(&f.app)
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Submit(Job::Selection {
+                    document, carets, ..
+                }) => Some((document, carets)),
+                _ => None,
+            })
+            .collect()
+    };
+    // Pumping the fixture already told it once; what it was told is the caret it had.
+    assert_eq!(
+        f.service.packages["example.tools"]
+            .last_selection
+            .as_ref()
+            .map(|(_, carets)| carets.clone()),
+        Some(vec![(2, 5, false)])
+    );
+    assert!(told(&mut f).is_empty(), "nothing moved");
+    f.app
+        .workspace
+        .active_editor_mut()
+        .unwrap()
+        .set_selection(loog_editor_core::text::Selection::caret(7));
+    let moved = told(&mut f);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].1, [(7, 7, false)]);
+}

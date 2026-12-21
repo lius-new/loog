@@ -314,3 +314,45 @@ impl ExtensionService {
         effects
     }
 }
+
+impl ExtensionService {
+    /// Tell the extensions that read documents where the caret is. Only a change is sent, and
+    /// a package is told "none" once when no text document has focus.
+    pub(super) fn sync_selection(&mut self, app: &AppState) -> Vec<Effect> {
+        let current = app.workspace.active_document().and_then(|file| {
+            let editor = app.workspace.active_editor()?;
+            let id = *self.seen.get(&file)?;
+            let carets = editor
+                .selections()
+                .into_iter()
+                .map(|s| {
+                    let reversed = s.anchor.is_some_and(|anchor| s.cursor < anchor);
+                    let (start, end) = s.range().map_or((s.cursor, s.cursor), |r| (r.start, r.end));
+                    (start as u64, end as u64, reversed)
+                })
+                .collect::<Vec<_>>();
+            Some((id, carets))
+        });
+        let mut effects = vec![];
+        for (owner, package) in self
+            .packages
+            .iter_mut()
+            .filter(|(_, p)| p.lifecycle.state() == State::Active && allowed(&self.grants, p))
+        {
+            if package.last_selection == current {
+                continue;
+            }
+            package.last_selection = current.clone();
+            effects.push(Effect::Submit(Job::Selection {
+                id: owner.clone(),
+                generation: package.lifecycle.generation(),
+                document: current.as_ref().map(|(document, _)| *document),
+                carets: current
+                    .as_ref()
+                    .map(|(_, carets)| carets.clone())
+                    .unwrap_or_default(),
+            }));
+        }
+        effects
+    }
+}
