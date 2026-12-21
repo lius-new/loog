@@ -957,3 +957,92 @@ fn a_guest_withdraws_its_notification_by_key() {
         NotificationRequest::Withdraw { key },
     ] if key == "sync"));
 }
+
+fn logs_of(instance: &loog_extension_host::Instance) -> Vec<String> {
+    instance
+        .state()
+        .logs
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect()
+}
+
+#[test]
+fn a_guest_reads_selection_events_in_order_and_a_stale_lease_refuses_its_edit() {
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    // Nothing is focused, so there is nothing to lease.
+    instance
+        .dispatch(&[command("example.tools.lease", None, vec![])])
+        .unwrap();
+    instance.deliver_selection(Some(7), vec![(0, 0, false)]);
+    assert!(instance.has_selection_events());
+    instance.deliver_selection(Some(7), vec![(2, 5, true)]);
+    instance.deliver_selection(Some(9), vec![(1, 1, false)]);
+    instance
+        .dispatch(&[command("example.tools.lease", None, vec![])])
+        .unwrap();
+    assert!(!instance.has_selection_events());
+    let logs = logs_of(&instance);
+    let relevant: Vec<&str> = logs
+        .iter()
+        .map(String::as_str)
+        .filter(|line| {
+            line.starts_with("focus") || line.starts_with("selection") || line.starts_with("lease")
+        })
+        .collect();
+    // The unread changes of one round merge, so the guest sees focus moves in order and
+    // only the latest selection.
+    assert_eq!(
+        relevant,
+        [
+            "lease none",
+            "focus Some(7)",
+            "focus Some(9)",
+            "selection 9 gen 3 n 1 first Some((1, 1))",
+            "lease 3",
+        ],
+        "{logs:?}"
+    );
+    // The lease holds while the selection stays, and fails once it moves.
+    instance
+        .dispatch(&[command("example.tools.leased-edit:3", None, vec![])])
+        .unwrap();
+    instance.deliver_selection(Some(9), vec![(4, 4, false)]);
+    instance
+        .dispatch(&[command("example.tools.leased-edit:3", None, vec![])])
+        .unwrap();
+    let logs = logs_of(&instance);
+    assert!(
+        logs.contains(&"leased edit accepted".to_owned()),
+        "{logs:?}"
+    );
+    assert!(
+        logs.iter().any(|l| l.starts_with("leased edit refused")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn a_guest_reads_the_keys_a_rule_sent_to_its_hook_in_order() {
+    let (runtime, component) = runtime();
+    let mut instance = runtime.instantiate(&component, Limits::default()).unwrap();
+    instance.deliver_hook("example.tools.mode".into(), "h".into());
+    instance.deliver_hook("example.tools.mode".into(), "ctrl+k d".into());
+    assert!(instance.has_hook_events());
+    instance.dispatch(&[]).unwrap();
+    assert!(!instance.has_hook_events());
+    let logs = logs_of(&instance);
+    let hooks: Vec<&str> = logs
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("hook"))
+        .collect();
+    assert_eq!(
+        hooks,
+        [
+            "hook example.tools.mode keys h",
+            "hook example.tools.mode keys ctrl+k d"
+        ]
+    );
+}

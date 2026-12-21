@@ -74,7 +74,7 @@ Not built: the guest round-trip budget (2 ms) and the three-strikes switch-off, 
 no waiting a slow extension cannot stall a key; its edits only arrive late. Undo grouping of a
 hook's edits with the typing burst, and conflict reporting for two hooks on one key, are open.
 Tests: queue, action id, manifest rules, scope matching, running-extension and grant checks,
-and mode ownership. No guest test (it needs a rebuilt test guest) and no check in the real
+and mode ownership. A guest test reads the keys in order. No check in the real
 application.
 
 ## P3.3: should built-in Vim move to an extension?

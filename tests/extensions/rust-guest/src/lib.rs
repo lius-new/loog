@@ -553,6 +553,24 @@ fn run(
             let result = loog::notify::notifications::raise("sync", &notification);
             host::log(0, &format!("raised {result:?}"));
         }
+        "example.tools.lease" => match loog::editor::selection::acquire() {
+            Some(token) => host::log(0, &format!("lease {token}")),
+            None => host::log(0, "lease none"),
+        },
+        other if other.starts_with("example.tools.leased-edit:") => {
+            let token: u64 = other["example.tools.leased-edit:".len()..].parse().unwrap();
+            let request = ApplyEditRequest {
+                title: "Leased".into(),
+                call,
+                sequence: 1,
+                selection_precondition: Some(token),
+                documents: Vec::new(),
+            };
+            match host::apply_edit(&request) {
+                Ok(_) => host::log(0, "leased edit accepted"),
+                Err(error) => host::log(0, &format!("leased edit refused: {}", error.message)),
+            }
+        }
         "example.tools.recent" => {
             let entry = loog::recent::entries::Entry {
                 label: "Box".into(),
@@ -581,6 +599,28 @@ fn run(
 
 impl Guest for Extension {
     fn dispatch(batch: Vec<Inbound>) -> Result<RoundStatus, HostError> {
+        for event in loog::editor::selection::poll() {
+            match event {
+                loog::editor::selection::Event::Focused(document) => {
+                    host::log(0, &format!("focus {document:?}"))
+                }
+                loog::editor::selection::Event::Changed(state) => {
+                    let first = state.selections.first().map(|c| (c.range.start, c.range.end));
+                    host::log(
+                        0,
+                        &format!(
+                            "selection {} gen {} n {} first {first:?}",
+                            state.document,
+                            state.generation,
+                            state.selections.len()
+                        ),
+                    )
+                }
+            }
+        }
+        for event in loog::input::hooks::poll() {
+            host::log(0, &format!("hook {} keys {}", event.hook, event.keys));
+        }
         for event in loog::recent::entries::poll() {
             match event {
                 loog::recent::entries::Event::Activated(key) => {
