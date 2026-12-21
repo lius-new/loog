@@ -297,6 +297,23 @@ fn read_scope(value: Option<&Value>, vocabulary: &Vocabulary) -> Result<ScopeSpe
     ))
 }
 
+/// Read a key file a package contributes. Its layer is named by the manifest, so the file
+/// declares none, like the user's. `Err` means the file as a whole is unusable.
+pub fn load_contributed(
+    source: &str,
+    id: &str,
+    title: &str,
+    vocabulary: &Vocabulary,
+) -> Result<Loaded, String> {
+    let mut loaded = load(source, Origin::User, vocabulary)?;
+    loaded.layer.info = LayerInfo {
+        id: format!("ext:{id}"),
+        title: title.to_owned(),
+        switch: None,
+    };
+    Ok(loaded)
+}
+
 fn builtin(source: &str, name: &str) -> Layer {
     let loaded = load(source, Origin::Bundled, &VOCABULARY)
         .unwrap_or_else(|error| panic!("{name} does not load: {error}"));
@@ -482,5 +499,25 @@ mod tests {
             loaded.layer.entries[2].keys,
             Keystroke::parse_sequence("mod+y").unwrap()
         );
+    }
+
+    #[test]
+    fn a_contributed_file_is_named_by_its_manifest_declares_no_layer_and_reports_bad_entries() {
+        let source = r#"{ "rules": [ { "scope": "editor", "bind": {
+            "alt+up": "editor.move_line_up", "alt+down": "no.such.action" } } ] }"#;
+        let loaded = load_contributed(source, "acme.scheme", "Acme keys", &VOCABULARY).unwrap();
+        assert_eq!(loaded.layer.info.id, "ext:acme.scheme");
+        assert_eq!(loaded.layer.info.title, "Acme keys");
+        assert_eq!(loaded.layer.info.switch, None);
+        assert_eq!(
+            loaded.layer.entries.len(),
+            1,
+            "the unknown action is left out"
+        );
+        assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
+
+        let header = r#"{ "layer": { "id": "x", "title": "x" }, "rules": [] }"#;
+        assert!(load_contributed(header, "acme.scheme", "t", &VOCABULARY).is_err());
+        assert!(load_contributed("[]", "acme.scheme", "t", &VOCABULARY).is_err());
     }
 }

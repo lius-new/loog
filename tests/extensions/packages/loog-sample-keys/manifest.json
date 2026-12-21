@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "loog.sample-keys",
+  "version": "0.1.0",
+  "name": "Sample Key Bindings",
+  "publisher": "Loog",
+  "description": "A tiny key binding layer used to test contributed keymaps.",
+  "categories": ["Editing"],
+  "keywords": ["keymap", "keys"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "contributes": {
+    "keymaps": [
+      { "id": "loog.sample-keys.scheme", "title": "Sample keys", "path": "keymaps/scheme.json" },
+      { "id": "loog.sample-keys.broken", "title": "Broken keys", "path": "keymaps/broken.json" }
+    ]
+  }
+}

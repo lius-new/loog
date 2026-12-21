@@ -11,13 +11,13 @@ pub struct Accepted {
     pub highlight: Vec<String>,
     pub snippets: Vec<String>,
     pub locales: Vec<String>,
+    pub keymaps: Vec<String>,
     /// `(resource id, why it was rejected)`
     pub rejected: Vec<(String, String)>,
 }
 
-/// Check a data resource: inside the package after resolving links, readable,
-/// and valid JSON. Contents are checked again by the subsystem that loads them.
-pub(super) fn read_resource(dir: &Path, path: &str) -> Result<String, String> {
+/// Read a text resource: inside the package after resolving links, readable and not too large.
+pub(super) fn read_text(dir: &Path, path: &str) -> Result<String, String> {
     let base = dir.canonicalize().map_err(|e| e.to_string())?;
     let file = dir
         .join(path)
@@ -29,7 +29,13 @@ pub(super) fn read_resource(dir: &Path, path: &str) -> Result<String, String> {
     if std::fs::metadata(&file).map_err(|e| e.to_string())?.len() > MAX_RESOURCE_BYTES {
         return Err("the file is too large".to_owned());
     }
-    let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    std::fs::read_to_string(&file).map_err(|e| e.to_string())
+}
+
+/// Check a data resource: as `read_text`, and valid JSON. Contents are checked again by the
+/// subsystem that loads them.
+pub(super) fn read_resource(dir: &Path, path: &str) -> Result<String, String> {
+    let text = read_text(dir, path)?;
     serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("invalid JSON: {e}"))?;
     Ok(text)
 }
@@ -132,6 +138,8 @@ pub struct Package {
     pub(super) snippets: Vec<PackageSnippets>,
     /// The accepted display languages.
     pub(super) locales: Vec<crate::features::localization::Locale>,
+    /// The accepted key binding layers.
+    pub(super) keymaps: Vec<crate::features::keys::rules::Layer>,
     pub(super) feeds: HashMap<u64, Feed>,
     pub(super) document_views: HashMap<u64, documents::ViewStamp>,
     pub(super) documents_initialized: bool,
@@ -213,4 +221,35 @@ impl Package {
             Vec::new()
         })
     }
+}
+
+/// The key binding layers a package contributes. One that cannot be read as a whole is
+/// rejected with its reason; problems in single entries are reported and the rest loads.
+pub(super) fn accept_keymaps(
+    dir: &Path,
+    manifest: &Manifest,
+    accepted: &mut Accepted,
+) -> Vec<crate::features::keys::rules::Layer> {
+    let mut layers = Vec::new();
+    for keymap in &manifest.contributes.keymaps {
+        let loaded = read_text(dir, &keymap.path).and_then(|text| {
+            crate::features::keys::load::load_contributed(
+                &text,
+                &keymap.id,
+                &keymap.title,
+                &crate::features::keys::focus_path::VOCABULARY,
+            )
+        });
+        match loaded {
+            Ok(loaded) => {
+                accepted.keymaps.push(keymap.id.clone());
+                for problem in loaded.problems {
+                    accepted.rejected.push((keymap.id.clone(), problem));
+                }
+                layers.push(loaded.layer);
+            }
+            Err(reason) => accepted.rejected.push((keymap.id.clone(), reason)),
+        }
+    }
+    layers
 }

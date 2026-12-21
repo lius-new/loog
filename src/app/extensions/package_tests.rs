@@ -543,3 +543,50 @@ fn a_display_language_package_offers_its_catalog_and_rejects_a_broken_one() {
     assert_eq!(localization::tr("Settings"), "Settings");
     localization::select(None);
 }
+
+#[test]
+fn a_package_contributes_a_key_layer_between_loog_and_vim_and_losing_the_package_removes_it() {
+    use crate::features::keys::{active, rules::Keymap};
+    let ids = |keymap: &Keymap| -> Vec<String> {
+        keymap.layers().iter().map(|l| l.info.id.clone()).collect()
+    };
+    let package = samples().join("loog-sample-keys");
+    let mut service = service("sample-keys");
+    let id = service.load_package(&package).unwrap();
+    let loaded = service.package(&id).unwrap();
+    assert_eq!(loaded.resources.keymaps, ["loog.sample-keys.scheme"]);
+    // The unknown action is reported for its layer; the file with a header is rejected whole.
+    let rejected: Vec<&str> = loaded
+        .resources
+        .rejected
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(
+        rejected,
+        ["loog.sample-keys.scheme", "loog.sample-keys.broken"]
+    );
+
+    let layers = service.keymap_layers();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].info.id, "ext:loog.sample-keys.scheme");
+    assert_eq!(layers[0].info.title, "Sample keys");
+    assert_eq!(
+        layers[0].entries.len(),
+        1,
+        "only the entry with a known action loads"
+    );
+
+    let mut parts = vec![crate::features::keys::load::base_layer()];
+    parts.extend(layers);
+    parts.push(crate::features::keys::load::vim_layer());
+    assert_eq!(
+        ids(&Keymap::new(parts)),
+        ["loog", "ext:loog.sample-keys.scheme", "vim"]
+    );
+    // Installing is what the window sees; removing the package empties the contribution.
+    active::set_contributed(service.keymap_layers());
+    assert!(ids(&active::current()).contains(&"ext:loog.sample-keys.scheme".to_owned()));
+    active::set_contributed(Vec::new());
+    assert!(!ids(&active::current()).contains(&"ext:loog.sample-keys.scheme".to_owned()));
+}

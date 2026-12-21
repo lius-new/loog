@@ -153,8 +153,8 @@ done in the order listed.
 
 | Item | Content | Done when |
 | --- | --- | --- |
-| P1.1 | Design note: `contributes.keymaps`, where a contributed layer sits between base and user layers, how the Keymap page shows its origin, how disabling removes it. | Note reviewed. Resolves the `keymap.md` open questions on schemes first. |
-| P1.2 | Implement the manifest field and the layer load. Data only, no code. Reject unknown action ids with the reason shown. | A package with a layer changes resolution; removing the package restores the previous result. |
+| P1.1 | Design note: `contributes.keymaps`, where a contributed layer sits, how the Keymap page shows its origin, how disabling removes it. **Written** (2026-12-21) as "Package layers" in [keymap.md](keymap.md). | Note reviewed. Scheme modes stay open. |
+| P1.2 | Implement the manifest field and the layer load. Data only, no code. Reject unknown action ids with the reason shown. **Done** (2026-12-21): `contributes.keymaps`, layers between `loog` and `vim`. | A package with a layer changes resolution; removing the package restores the previous result. |
 
 ### Phase 2: workbench and a second provider family (D2)
 

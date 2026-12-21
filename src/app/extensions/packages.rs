@@ -64,6 +64,7 @@ impl ExtensionService {
                 .retain(|_, call| call.extension != old.manifest.id);
         }
         let (mut resources, themes, snippets, locales) = accept_resources(dir, &manifest);
+        let keymaps = accept_keymaps(dir, &manifest, &mut resources);
         let icon = manifest.icon.as_deref().and_then(|path| {
             match crate::infrastructure::extensions::icon::prepare(dir, path) {
                 Ok(image) => Some(std::sync::Arc::new(image)),
@@ -106,6 +107,7 @@ impl ExtensionService {
                 themes,
                 snippets,
                 locales,
+                keymaps,
                 dir: dir.to_path_buf(),
                 identity,
                 lifecycle,

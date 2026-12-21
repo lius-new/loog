@@ -160,6 +160,9 @@ pub struct Contributes {
     pub themes: Vec<ResourceDecl>,
     #[serde(default)]
     pub snippets: Vec<ResourceDecl>,
+    /// Key binding layers: JSONC files in the format of the user's `keymap.json`.
+    #[serde(default)]
+    pub keymaps: Vec<KeymapDecl>,
     /// Display languages: a catalog of replacements for the application's own text.
     #[serde(default)]
     pub locales: Vec<LocaleDecl>,
@@ -336,6 +339,19 @@ pub struct ProviderDecl {
 pub struct ResourceDecl {
     pub id: String,
     pub path: String,
+}
+
+/// A layer of key bindings the package contributes. It sits above Loog's own bindings and
+/// below the Vim layer and the user's file; it declares no layer header, and its id and
+/// title come from here.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeymapDecl {
+    /// Resource id, namespaced like every other resource.
+    pub id: String,
+    pub path: String,
+    /// 1 to 64 characters; what the Keymap page calls the layer.
+    pub title: String,
 }
 
 /// A display language: the file holds a JSON object of English text to its replacement.
@@ -764,6 +780,18 @@ impl Manifest {
             self.namespaced(&resource.id)?;
             unique(&resource.id)?;
             check_package_path(&resource.path)?;
+        }
+        for keymap in &c.keymaps {
+            self.namespaced(&keymap.id)?;
+            unique(&keymap.id)?;
+            check_package_path(&keymap.path)?;
+            let title = keymap.title.chars().count();
+            if !(1..=64).contains(&title) || keymap.title.chars().any(char::is_control) {
+                return Err(ManifestError::BadMetadata(format!(
+                    "contributes.keymaps: {} needs a one-line title of 1 to 64 characters",
+                    keymap.id
+                )));
+            }
         }
         for locale in &c.locales {
             self.namespaced(&locale.id)?;

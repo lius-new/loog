@@ -40,6 +40,18 @@ impl ExtensionService {
             .collect()
     }
 
+    /// The key binding layers of loaded packages that were not stopped, in package id order,
+    /// each package's layers in manifest order. Like themes they are data, so they need no
+    /// grant and no trusted folder.
+    pub(crate) fn keymap_layers(&self) -> Vec<crate::features::keys::rules::Layer> {
+        let mut packages: Vec<&Package> = self.contributing_packages().collect();
+        packages.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        packages
+            .into_iter()
+            .flat_map(|package| package.keymaps.iter().cloned())
+            .collect()
+    }
+
     /// Whether an execution-capable extension supplies providers for `name`.
     pub fn serves_language(&self, name: &str) -> bool {
         self.packages.values().any(|package| {

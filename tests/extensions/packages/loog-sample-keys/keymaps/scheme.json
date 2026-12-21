@@ -1,0 +1,12 @@
+// Moves lines with Alt+Shift+arrows, and names one action that does not exist.
+{
+  "rules": [
+    {
+      "scope": "editor",
+      "bind": {
+        "alt+shift+up": "editor.move_line_up",
+        "alt+shift+down": "no.such.action"
+      }
+    }
+  ]
+}

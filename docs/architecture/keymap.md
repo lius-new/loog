@@ -345,6 +345,29 @@ The engine is pure: it holds no clock and no window. The application supplies th
 and the path, and owns the timer. A generation counter on the pending sequence tells a
 late timer that it is stale.
 
+## Package layers
+
+A package contributes key bindings with `contributes.keymaps`: a list of
+`{ "id", "title", "path" }`. The file is JSONC in the format of the user's `keymap.json`
+and declares no `layer` header; its layer is `ext:<id>` and its title is the manifest's
+`title` (1 to 64 characters), which is what the Keymap page shows as the origin.
+
+- **Position.** Above Loog's own bindings and below the Vim layer: `loog`, then package
+  layers, then `vim`, then the Vim mappings and `keymap.json`. Vim and the user still win,
+  and a package can add or take back Loog's keys but cannot take a key from the user.
+- **Order.** Packages by id, each package's layers in manifest order. Where two package
+  layers bind the same key in the same place, the later one wins, as for any two layers.
+- **Always on.** A package layer has no switch. Disabling or removing the package removes
+  its layers; the previous resolution returns with no other step.
+- **Errors.** As for the user file: a bad entry (unknown action, bad key) is reported with
+  the rule and left out, and the rest loads; a file that does not parse, or declares a layer,
+  is rejected whole. Both show under the package's rejected resources.
+- **Data only.** No code runs. Code that reacts to keys is a separate design (plan P3).
+
+Not decided: schemes with replace and compatible modes (see
+[Future: keymap schemes](#future-keymap-schemes)), and a switch a package could name so
+that a layer follows a setting.
+
 ## Files
 
 | File | Layer | Notes |
