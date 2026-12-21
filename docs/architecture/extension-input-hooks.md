@@ -9,7 +9,15 @@ and 21 µs at the 95th percentile; the first round after instantiation took 0.35
 `cargo test -p loog-extension-host --test measure -- --ignored --nocapture` on a debug host
 build (the guest is an optimized wasm module), Windows x64, 2026-12-21. This is the guest
 alone. The path a keystroke would take also crosses the job queue to the extension worker
-and back to the UI thread; that part is **not measured** and decides the target below.
+and back to the UI thread, which is measured next.
+
+The queue crossing was measured the same day with `cargo test -p loog --bin Loog --
+--ignored --nocapture measure_queue_round_trip` (debug build, Windows x64, 200 runs, an idle
+machine): from submitting a command on the UI side to the first event back at the UI side,
+p50 **0.21 ms**, p95 **0.35 ms**, max 0.53 ms, with the command's own guest work included. It
+excludes the application's event loop waking for the event (the test reads the channel
+directly) and a loaded machine, so the real figure is higher by the wake latency; it is two
+orders of magnitude under the 8 ms target, which leaves room for both.
 
 ## Target
 
@@ -42,7 +50,7 @@ times in a row is switched off for the session and the user is told.
 
 A hook rule action and one `loog:input/hooks` interface with `poll`, `answer(call, handled |
 pass | edits)`. A driver (D3) owns one mode. Vim stays built in and the default. Not started:
-it needs the unmeasured queue-crossing latency first.
+the queue-crossing latency is now measured (above) and leaves room, so it may start when D3 exists.
 
 ## P3.3: should built-in Vim move to an extension?
 

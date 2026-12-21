@@ -154,3 +154,46 @@ fn a_document_reading_extension_is_told_where_the_caret_is_once_and_again_only_w
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].1, [(7, 7, false)]);
 }
+
+/// Queue latency of one UI -> extension worker -> UI exchange (P3.1): from submitting a
+/// command to the first event coming back to the UI thread. The guest's work for the command
+/// (a small upper-casing) is included and was about 20 µs when measured alone. Ignored by
+/// default; run `cargo test -p loog --bin Loog -- --ignored --nocapture measure_queue_round_trip`
+/// (debug build: an upper bound).
+#[test]
+#[ignore]
+fn measure_queue_round_trip() {
+    let mut f = fixture("queue-latency", "hello world", 0..0);
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    while let Ok(event) = f.events.try_recv() {
+        let effects = f.service.handle_event(&mut f.app, event);
+        f.apply(effects);
+    }
+    let mut samples = Vec::new();
+    for _ in 0..200 {
+        let start = std::time::Instant::now();
+        let effects = f.service.run_command(&f.app, "example.tools.uppercase");
+        f.apply(effects);
+        let event = f.recv();
+        samples.push(start.elapsed());
+        let effects = f.service.handle_event(&mut f.app, event);
+        f.apply(effects);
+        // Let the rest of this command's events arrive so they do not count for the next.
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        while let Ok(event) = f.events.try_recv() {
+            let effects = f.service.handle_event(&mut f.app, event);
+            f.apply(effects);
+        }
+    }
+    samples.sort();
+    let at = |p: f64| samples[((samples.len() - 1) as f64 * p).round() as usize];
+    println!(
+        "queue round trip over {} runs: p50 {:?} p95 {:?} max {:?}",
+        samples.len(),
+        at(0.5),
+        at(0.95),
+        samples.last().unwrap()
+    );
+}

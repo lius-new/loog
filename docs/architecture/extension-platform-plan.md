@@ -177,7 +177,7 @@ driver is blocked, not designed here.
 
 | Item | Content | Done when |
 | --- | --- | --- |
-| P3.1 | **Written** (2026-12-21): [extension-input-hooks.md](extension-input-hooks.md), with the guest round measured (about 19 µs); the queue crossings are not measured yet. Was: design note on code in key layers: input modes as key-engine facts, hook preconditions, ordering, cancellation, conflict rules, undo grouping. Includes a budget for the guest round trip on a keystroke. | Note reviewed, with a measured latency target. |
+| P3.1 | **Written** (2026-12-21): [extension-input-hooks.md](extension-input-hooks.md), with the guest round measured (about 19 µs); the queue crossing is measured too (p95 0.35 ms). Was: design note on code in key layers: input modes as key-engine facts, hook preconditions, ordering, cancellation, conflict rules, undo grouping. Includes a budget for the guest round trip on a keystroke. | Note reviewed, with a measured latency target. |
 | P3.2 | Implement the smallest hook that lets D3 own one mode. Vim stays built in and stays the default. | D3 provides a mode; disabling it restores the built-in behavior. |
 | P3.3 | Decide whether built-in Vim moves to an extension. **Decided: no, not now** (see the input-hooks note). | A written decision with the measured cost. Not assumed. |
 
