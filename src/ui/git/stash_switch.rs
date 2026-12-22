@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use crate::features::localization::{tr, tr_with};
 use crate::ui::components::button::{self, Kind};
-use lgui::core::{EventPolicy, SemanticRole, Semantics, UiElement, UiId};
-use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, text};
+use crate::ui::components::dialog;
+use lgui::core::UiId;
+use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, text};
 
 use crate::features::git::actions::Checkout;
 use crate::features::git::actions::StashMode;
@@ -79,34 +80,12 @@ pub fn render(
     dialog_id: UiId,
 ) -> Element {
     let target = request.checkout.target().to_owned();
-    let center_x = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - CARD_H) * 0.36;
-    let card = UiRect::new(
-        center_x - CARD_W / 2.0,
-        top,
-        center_x + CARD_W / 2.0,
-        top + CARD_H,
-    );
+    let card = dialog::card_rect(viewport, CARD_W, CARD_H);
 
     // The overlay owns keyboard focus while open (see `app.rs`); its
     // choices arrive as `dialog::` actions and every other key stops here.
-    let overlay_style = VisualStyle::filled(theme::c().bg).alpha(214);
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name(tr("Switch with local changes?")))
-    .on_key_down(move |cx, _event| {
-        cx.prevent_default();
-        cx.stop_propagation();
-    })
-    .child(theme::bordered(
-        card,
-        theme::c().sidebar,
-        theme::c().border,
-        8.0,
-        1.0,
-    ));
+    // The choices arrive as `dialog::` actions.
+    let mut root = dialog::frame(viewport, dialog_id, tr("Switch with local changes?"), card);
 
     let line =
         |top: f32, bottom: f32| UiRect::new(card.left + 22.0, top, card.right - 22.0, bottom);

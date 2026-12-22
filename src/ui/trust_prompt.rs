@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use lgui::core::{EventPolicy, SemanticRole, Semantics, UiElement, UiFocusHandle, UiId};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
+use lgui::core::{UiFocusHandle, UiId};
+use lgui::prelude::{Element, TextAlign, UiRect, text};
 
 use crate::ui::components::button::{self, Kind};
+use crate::ui::components::dialog;
 use crate::ui::theme;
 
 const CARD_W: f32 = 540.0;
@@ -22,34 +23,11 @@ pub fn render(
     dialog_id: UiId,
     editor_focus: UiFocusHandle,
 ) -> Element {
-    let center_x = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - CARD_H) * 0.36;
-    let card = UiRect::new(
-        center_x - CARD_W / 2.0,
-        top,
-        center_x + CARD_W / 2.0,
-        top + CARD_H,
-    );
+    let card = dialog::card_rect(viewport, CARD_W, CARD_H);
 
     // The overlay owns keyboard focus while it is open, so Enter and Esc arrive as
     // `dialog::` actions (see `perform`) and every other key stops here.
-    let overlay_style = VisualStyle::filled(theme::c().bg).alpha(214);
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name(TITLE))
-    .on_key_down(move |cx, _event| {
-        cx.prevent_default();
-        cx.stop_propagation();
-    })
-    .child(theme::bordered(
-        card,
-        theme::c().sidebar,
-        theme::c().border,
-        8.0,
-        1.0,
-    ));
+    let mut root = dialog::frame(viewport, dialog_id, TITLE, card);
 
     root = card_text(root, card, folder);
 

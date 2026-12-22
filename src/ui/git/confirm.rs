@@ -5,9 +5,8 @@
 use std::path::PathBuf;
 
 use crate::features::localization::tr;
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiFocusHandle, UiId,
-};
+use crate::ui::components::dialog;
+use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiFocusHandle, UiId};
 use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::actions::Checkout;
@@ -193,18 +192,6 @@ pub(crate) fn centered(mut style: TextStyle) -> TextStyle {
     style
 }
 
-fn card_rect(viewport: UiRect, card_h: f32) -> UiRect {
-    let card_w = CARD_W.min((viewport.width() - 32.0).max(0.0));
-    let center_x = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - card_h) * 0.36;
-    UiRect::new(
-        center_x - card_w / 2.0,
-        top,
-        center_x + card_w / 2.0,
-        top + card_h,
-    )
-}
-
 pub fn render(
     viewport: UiRect,
     confirm: &GitConfirm,
@@ -225,27 +212,12 @@ pub fn render(
     } else {
         CARD_H
     };
-    let card = card_rect(viewport, card_h);
+    let card = dialog::card_rect(viewport, CARD_W, card_h);
 
     // The overlay owns keyboard focus while open (see `app.rs`); Enter and
     // Esc arrive as `dialog::` actions and every other key stops here.
-    let overlay_style = VisualStyle::filled(theme::c().bg).alpha(214);
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name(confirm.title.clone()))
-    .on_key_down(move |cx, _event| {
-        cx.prevent_default();
-        cx.stop_propagation();
-    })
-    .child(theme::bordered(
-        card,
-        theme::c().sidebar,
-        theme::c().border,
-        8.0,
-        1.0,
-    ));
+    // Enter and Esc arrive as `dialog::` actions.
+    let mut root = dialog::frame(viewport, dialog_id, confirm.title.clone(), card);
 
     let line =
         |top: f32, bottom: f32| UiRect::new(card.left + 22.0, top, card.right - 22.0, bottom);

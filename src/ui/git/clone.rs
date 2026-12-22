@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use crate::features::localization::tr;
-use lgui::core::{CursorIcon, EventPolicy, UiFocusHandle, UiId};
+use crate::ui::components::dialog;
+use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::ui::components::button::{self, Kind};
@@ -24,9 +25,7 @@ pub fn render(
     input_id: UiId,
 ) -> Element {
     let snapshot = state.get();
-    let cx = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - CARD_H) * 0.34;
-    let card = UiRect::new(cx - CARD_W / 2.0, top, cx + CARD_W / 2.0, top + CARD_H);
+    let card = dialog::card_rect(viewport, CARD_W, CARD_H);
     let input_rect = UiRect::new(
         card.left + 20.0,
         card.top + 65.0,
@@ -36,6 +35,7 @@ pub fn render(
 
     let mut root = panel(viewport, VisualStyle::filled(theme::c().bg).alpha(214))
         .event_policy(EventPolicy::INTERACTIVE)
+        .semantics(Semantics::new(SemanticRole::Dialog).name(tr("Clone Repository")))
         .child(theme::bordered(
             card,
             theme::c().sidebar,

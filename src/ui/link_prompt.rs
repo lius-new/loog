@@ -9,11 +9,12 @@
 
 use std::sync::Arc;
 
-use lgui::core::{EventPolicy, LogicalKey, NamedKey, SemanticRole, Semantics, UiElement, UiId};
+use lgui::core::{LogicalKey, NamedKey, UiId};
 use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, text};
 
 use crate::features::localization::{tr, tr_with};
 use crate::ui::components::button::{self, Kind};
+use crate::ui::components::dialog;
 use crate::ui::theme;
 
 const CARD_W: f32 = 560.0;
@@ -75,15 +76,7 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
     let listed = view.params.len().min(rows);
     let hidden = view.params.len() - listed;
     let card_h = 196.0 + listed.max(1) as f32 * 20.0 + if hidden > 0 { 20.0 } else { 0.0 };
-    let card_w = CARD_W.min((viewport.width() - 32.0).max(0.0));
-    let center_x = viewport.left + viewport.width() / 2.0;
-    let top = viewport.top + (viewport.height() - card_h).max(0.0) * 0.36;
-    let card = UiRect::new(
-        center_x - card_w / 2.0,
-        top,
-        center_x + card_w / 2.0,
-        top + card_h,
-    );
+    let card = dialog::card_rect(viewport, CARD_W, card_h);
 
     let title = tr_with(
         "Let a link use {name}?",
@@ -93,38 +86,24 @@ pub fn render(viewport: UiRect, view: &View, handlers: Handlers, dialog_id: UiId
     let allow_focused = view.allow_focused;
     let (key_allow, key_cancel) = (handlers.allow.clone(), handlers.cancel.clone());
     let key_move = handlers.move_focus.clone();
-    let overlay_style = VisualStyle::filled(theme::c().bg).alpha(214);
-    let mut root = Element::new(move |cx| {
-        UiElement::panel(dialog_id.clone(), viewport, overlay_style).children(cx.children)
-    })
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Dialog).name(title.clone()))
-    .on_key_down(move |cx, event| {
-        // Every key stops here, and none does anything until the guard has passed.
-        if ready && let LogicalKey::Named(named) = event.key {
-            match named {
-                NamedKey::Escape => key_cancel(),
-                NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight => key_move(),
-                NamedKey::Enter => {
-                    if allow_focused {
-                        key_allow()
-                    } else {
-                        key_cancel()
+    // Every key stops here, and none does anything until the guard has passed.
+    let mut root =
+        dialog::frame_handling(viewport, dialog_id, title.clone(), card, move |_, event| {
+            if ready && let LogicalKey::Named(named) = event.key {
+                match named {
+                    NamedKey::Escape => key_cancel(),
+                    NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight => key_move(),
+                    NamedKey::Enter => {
+                        if allow_focused {
+                            key_allow()
+                        } else {
+                            key_cancel()
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        cx.prevent_default();
-        cx.stop_propagation();
-    })
-    .child(theme::bordered(
-        card,
-        theme::c().sidebar,
-        theme::c().border,
-        8.0,
-        1.0,
-    ));
+        });
 
     root = card_text(root, card, view, listed, hidden, value_limit);
 
