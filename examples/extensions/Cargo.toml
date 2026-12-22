@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["componentize", "modal-keys", "ui-gallery", "command-hub", "task-list"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+debug = "line-tables-only"

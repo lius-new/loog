@@ -1128,7 +1128,13 @@ fn a_guest_offers_items_to_run_and_is_told_which_one_was_chosen() {
         .dispatch(&[command("example.tools.offer", None, vec![])])
         .unwrap();
     let changes = instance.take_runnable_changes();
-    let [RunnableChange { set, items: Some(items) }] = &changes[..] else {
+    let [
+        RunnableChange {
+            set,
+            items: Some(items),
+        },
+    ] = &changes[..]
+    else {
         panic!("{changes:?}")
     };
     assert_eq!(set, "example.tools.tests");

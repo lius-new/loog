@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "example.ui-gallery",
+  "version": "0.1.0",
+  "name": "Example: UI Gallery",
+  "publisher": "Loog Examples",
+  "description": "A panel with a windowed list, a scroll area and a canvas.",
+  "categories": ["Other"],
+  "keywords": ["example"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "api": "loog:extension@0.1.0",
+  "component": "extension.wasm",
+  "activation": [{ "kind": "command", "id": "example.ui-gallery.open" }],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      { "id": "example.ui-gallery.open", "title": "UI Gallery: Open", "context": "window" }
+    ]
+  }
+}

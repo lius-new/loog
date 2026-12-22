@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "example.keys-scheme",
+  "version": "0.1.0",
+  "name": "Example: Key Scheme",
+  "publisher": "Loog Examples",
+  "description": "A layer of key bindings contributed as data, with no code.",
+  "categories": ["Editing"],
+  "keywords": ["example", "keys"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "contributes": {
+    "keymaps": [
+      { "id": "example.keys-scheme.layer", "title": "Example Key Scheme", "path": "keymaps/scheme.json" }
+    ]
+  }
+}

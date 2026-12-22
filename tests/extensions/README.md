@@ -303,3 +303,10 @@ folder that stays until you remove it and is reported when the folder is opened
 again). A file with unsaved changes is never touched, and `.git` and the
 recovery entries cannot be changed. Open documents follow renames and close
 with deletes.
+
+## Examples to copy
+
+`examples/extensions` holds one complete extension per scenario of the platform: a data-only
+key layer, a modal input mode, a UI panel with a windowed list, scroll area and canvas, typed
+commands that call each other, and a list of things to run. `cargo test -p loog-extension-host
+--test examples` builds and drives each one. See its README.

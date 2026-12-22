@@ -1,0 +1,22 @@
+// The keys of the two modes. A rule applies while the extension has announced the mode
+// through the context key `input.mode`: the engine reads it as the scope `input_mode`.
+// `extension.key` consumes the key and sends it to the hook; the extension answers by acting.
+{
+  "rules": [
+    {
+      "scope": "input_mode",
+      "when": "input_mode.owner == 'example.modal-keys' && input_mode.name == 'normal'",
+      "bind": {
+        "x": { "do": "extension.key", "with": "example.modal-keys.delete" },
+        "i": { "do": "extension.key", "with": "example.modal-keys.insert" }
+      }
+    },
+    {
+      "scope": "input_mode",
+      "when": "input_mode.owner == 'example.modal-keys' && input_mode.name == 'insert'",
+      "bind": {
+        "escape": { "do": "extension.key", "with": "example.modal-keys.normal" }
+      }
+    }
+  ]
+}

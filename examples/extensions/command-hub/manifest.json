@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "example.command-hub",
+  "version": "0.1.0",
+  "name": "Example: Command Hub",
+  "publisher": "Loog Examples",
+  "description": "Typed public commands, calls between commands and application commands.",
+  "categories": ["Productivity"],
+  "keywords": ["example"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "api": "loog:extension@0.1.0",
+  "component": "extension.wasm",
+  "activation": [{ "kind": "event", "name": "application.start" }, { "kind": "command", "id": "example.command-hub.demo" }, { "kind": "command", "id": "example.command-hub.ready" }],
+  "capabilities": ["commands.call", "events"],
+  "contributes": {
+    "commands": [
+      { "id": "example.command-hub.demo", "title": "Command Hub: Run the Demo Calls", "context": "window" },
+      { "id": "example.command-hub.ready", "title": "Command Hub: Toggle Ready", "context": "window" },
+      {
+        "id": "example.command-hub.sum",
+        "title": "Command Hub: Sum",
+        "context": "window",
+        "public": true,
+        "args": { "type": "object", "required": ["numbers"], "properties": { "numbers": { "type": "array", "items": { "type": "number" } } } },
+        "result": { "type": "object", "properties": { "total": { "type": "number" } } }
+      },
+      {
+        "id": "example.command-hub.guarded",
+        "title": "Command Hub: Guarded",
+        "context": "window",
+        "public": true,
+        "when": "ready"
+      }
+    ]
+  }
+}
