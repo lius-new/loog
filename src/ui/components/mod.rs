@@ -19,3 +19,21 @@ pub(crate) mod item;
 pub(crate) mod menu;
 pub mod state_access;
 pub(crate) mod toggle;
+// Components no view uses yet keep `dead_code` quiet where they are declared;
+// the gallery test renders every one of them.
+#[allow(dead_code)]
+pub(crate) mod data;
+#[allow(dead_code)]
+pub(crate) mod feedback;
+#[allow(dead_code)]
+pub(crate) mod form;
+#[cfg(test)]
+mod gallery_tests;
+#[allow(dead_code)]
+pub(crate) mod keys;
+#[allow(dead_code)]
+pub(crate) mod kit;
+#[allow(dead_code)]
+pub(crate) mod navigation;
+#[allow(dead_code)]
+pub(crate) mod overlay;

@@ -83,6 +83,9 @@ pub(crate) fn measure(s: &str, size: f32, weight: i32) -> f32 {
 /// `measure` without remembering the answer: for text measured once, such as every name in a
 /// large tree, where remembering thousands of strings would cost more than it saves.
 pub(crate) fn measure_once(s: &str, size: f32, weight: i32) -> f32 {
+    if s.is_empty() {
+        return 0.0;
+    }
     let style = (size.to_bits(), weight, true);
     let cached = MEASURE_CACHE.with(|cache| {
         cache
@@ -125,6 +128,10 @@ pub(crate) fn with_trailing_spaces(s: &str, measure: impl Fn(&str) -> f32) -> f3
 }
 
 fn measure_in(s: &str, size: f32, weight: i32, mono: bool) -> f32 {
+    // The text system gives no usable width for a line without text.
+    if s.is_empty() {
+        return 0.0;
+    }
     let style = (size.to_bits(), weight, mono);
     let cached = MEASURE_CACHE.with(|cache| {
         cache
