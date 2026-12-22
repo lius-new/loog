@@ -4,25 +4,59 @@
   "version": "0.1.0",
   "name": "Example: Task List",
   "publisher": "Loog Examples",
-  "description": "Offers Git commands in the command palette and runs the one you pick.",
-  "categories": ["Productivity"],
-  "keywords": ["example"],
+  "description": "Offers Git commands in the command palette and shows the output in a panel.",
+  "categories": [
+    "Productivity"
+  ],
+  "keywords": [
+    "example"
+  ],
   "license": "MIT",
   "repository": "https://github.com/lius-new/loog",
   "icon": "icon.svg",
   "readme": "README.md",
   "changelog": "CHANGELOG.md",
-  "engines": { "loog": ">=0.1.8 <0.3" },
+  "engines": {
+    "loog": ">=0.1.8 <0.3"
+  },
   "api": "loog:extension@0.1.0",
   "component": "extension.wasm",
-  "activation": [{ "kind": "event", "name": "application.start" }, { "kind": "command", "id": "example.task-list.refresh" }],
-  "capabilities": ["tasks", "events"],
+  "activation": [
+    {
+      "kind": "event",
+      "name": "application.start"
+    },
+    {
+      "kind": "command",
+      "id": "example.task-list.refresh"
+    },
+    {
+      "kind": "command",
+      "id": "example.task-list.open"
+    }
+  ],
+  "capabilities": [
+    "tasks",
+    "events",
+    "notify"
+  ],
   "contributes": {
     "commands": [
-      { "id": "example.task-list.refresh", "title": "Task List: Offer the Items Again", "context": "window" }
+      {
+        "id": "example.task-list.open",
+        "title": "Task List: Open Output",
+        "context": "window"
+      },
+      {
+        "id": "example.task-list.refresh",
+        "title": "Task List: Offer the Items Again",
+        "context": "window"
+      }
     ],
     "runnables": [
-      { "id": "example.task-list.tools" }
+      {
+        "id": "example.task-list.tools"
+      }
     ]
   }
 }

@@ -2,7 +2,8 @@
 //! examples cannot drift from the contracts they teach.
 use loog_extension_host::{
     CanvasPhase, CommandContext, CommandDelivery, CommandRequest, ContextValue, DocumentRef,
-    DocumentView, Inbound, Limits, Runtime, UiParent,
+    DocumentView, Inbound, Limits, NotificationRequest, OutputChannel, Runtime, TaskExit,
+    TaskOutput, UiEvent, UiEventPayload, UiNode, UiParent,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -73,6 +74,25 @@ fn logs(instance: &loog_extension_host::Instance) -> Vec<String> {
         .collect()
 }
 
+fn event(node: u64, id: &str, payload: UiEventPayload) -> Inbound {
+    Inbound::UiEvent(UiEvent {
+        node,
+        id: id.into(),
+        payload,
+    })
+}
+
+fn find<'a>(nodes: &'a [UiNode], id: &str) -> &'a UiNode {
+    nodes
+        .iter()
+        .find(|node| node.description.id == id)
+        .unwrap_or_else(|| panic!("no node {id}"))
+}
+
+fn text_of(nodes: &[UiNode], id: &str) -> String {
+    find(nodes, id).description.text.clone().unwrap_or_default()
+}
+
 fn document(id: u64, text: &str) -> DocumentView {
     DocumentView {
         reference: DocumentRef {
@@ -88,9 +108,9 @@ fn document(id: u64, text: &str) -> DocumentView {
 }
 
 #[test]
-fn modal_keys_owns_input_and_edits_from_a_leased_selection() {
+fn modal_keys_owns_input_shows_the_mode_and_edits_from_a_leased_selection() {
     let mut instance = instantiate("example_modal_keys");
-    instance.put_documents(vec![document(1, "éa")], &[]);
+    instance.put_documents(vec![document(1, "éa one\r\n   two\n")], &[]);
     instance
         .dispatch(&[command("example.modal-keys.toggle")])
         .unwrap();
@@ -101,49 +121,49 @@ fn modal_keys_owns_input_and_edits_from_a_leased_selection() {
             ContextValue::Text("normal".into())
         )])
     );
-
-    // The caret is before "é" (two bytes): `x` deletes the whole character.
-    instance.deliver_selection(Some(1), vec![(0, 0, false)]);
-    instance.dispatch(&[]).unwrap();
-    instance.deliver_hook("example.modal-keys.delete".into(), "x".into());
-    instance.dispatch(&[]).unwrap();
-    let edits = instance.take_accepted();
-    let [edit] = &edits[..] else {
-        panic!("{edits:?}")
-    };
+    let nodes = instance.take_ui_snapshot().unwrap();
+    assert_eq!(text_of(&nodes, "mode"), "-- NORMAL --");
     assert!(
-        edit.selection_precondition.is_some(),
-        "the edit carries a lease"
+        find(&nodes, "mode").placement.is_some(),
+        "in the status bar"
     );
-    let change = &edit.documents[0].edits[0];
-    assert_eq!((change.range.start, change.range.end), (0, 2));
-    assert_eq!(change.text, "");
 
-    // `i` enters insert mode, `Escape` returns.
+    // What each hook makes of the text, with the caret at byte `at`.
+    let mut edit = |at: u64, hook: &str| {
+        instance.deliver_selection(Some(1), vec![(at, at, false)]);
+        instance.dispatch(&[]).unwrap();
+        instance.deliver_hook(format!("example.modal-keys.{hook}"), "x".into());
+        instance.dispatch(&[]).unwrap();
+        instance.take_accepted().into_iter().next().map(|edit| {
+            assert!(edit.selection_precondition.is_some(), "carries a lease");
+            let change = &edit.documents[0].edits[0];
+            (change.range.start, change.range.end, change.text.clone())
+        })
+    };
+    // "é" is two bytes: the whole character goes.
+    assert_eq!(edit(0, "delete"), Some((0, 2, String::new())));
+    // Up to the line ending, which stays.
+    assert_eq!(edit(2, "delete-to-end"), Some((2, 7, String::new())));
+    // The line ending and the next line's indentation become one space.
+    assert_eq!(edit(0, "join"), Some((7, 12, " ".into())));
+    assert_eq!(edit(2, "toggle-case"), Some((2, 3, "A".into())));
+    // Swallowed keys, and a character with no case, change nothing.
+    assert_eq!(edit(2, "ignore"), None);
+    assert_eq!(edit(3, "toggle-case"), None);
+
     instance.deliver_hook("example.modal-keys.insert".into(), "i".into());
     instance.dispatch(&[]).unwrap();
     assert_eq!(
-        instance.take_context_keys(),
-        Some(vec![(
-            "input.mode".to_owned(),
-            ContextValue::Text("insert".into())
-        )])
-    );
-    instance.deliver_hook("example.modal-keys.normal".into(), "escape".into());
-    instance.dispatch(&[]).unwrap();
-    assert_eq!(
-        instance.take_context_keys(),
-        Some(vec![(
-            "input.mode".to_owned(),
-            ContextValue::Text("normal".into())
-        )])
+        text_of(&instance.take_ui_snapshot().unwrap(), "mode"),
+        "-- INSERT --"
     );
 
-    // Toggling again gives the keys back.
+    // Toggling again gives the keys back and takes the label away.
     instance
         .dispatch(&[command("example.modal-keys.toggle")])
         .unwrap();
     assert_eq!(instance.take_context_keys(), Some(vec![]));
+    assert!(instance.take_ui_snapshot().unwrap().is_empty());
 }
 
 #[test]
@@ -192,22 +212,35 @@ fn ui_gallery_builds_its_panel_and_answers_the_list_and_the_canvas() {
     assert_eq!(rows.len(), 8);
     assert!(rows.iter().all(|row| (4000..4008).contains(row)));
 
-    // Selecting a row and pressing the canvas redraw and report.
-    instance.deliver_rows_selected(list_node, 4002);
-    instance.deliver_canvas_pointer(canvas_node, 100.0, 50.0, CanvasPhase::Down, None);
+    // Typing filters the list: the numbers containing "999".
+    let filter = find(&nodes, "filter").node;
+    let input = UiEventPayload::Input("999".into());
+    instance
+        .dispatch(&[event(filter, "filter", input)])
+        .unwrap();
+    let nodes = instance.take_ui_snapshot().unwrap();
+    assert_eq!(find(&nodes, "list").rows.as_ref().unwrap().count, 19);
+    assert_eq!(text_of(&nodes, "status"), "19 of 10000 rows");
+
+    // Dragging over the canvas draws and reports.
+    instance.deliver_canvas_pointer(canvas_node, 10.0, 10.0, CanvasPhase::Down, None);
+    instance.dispatch(&[]).unwrap();
+    instance.deliver_canvas_pointer(canvas_node, 100.0, 50.0, CanvasPhase::Move, None);
     instance.dispatch(&[]).unwrap();
     let nodes = instance.take_ui_snapshot().unwrap();
     let canvas = nodes.iter().find(|n| n.node == canvas_node).unwrap();
     assert_eq!(
         canvas.canvas.as_ref().unwrap().revision,
-        2,
-        "the canvas was redrawn"
+        3,
+        "drawn twice more"
     );
-    let status = nodes.iter().find(|n| n.description.id == "status").unwrap();
-    assert_eq!(
-        status.description.text.as_deref(),
-        Some("Canvas pressed at 100, 50")
-    );
+    assert_eq!(text_of(&nodes, "status"), "Drawing at 100, 50");
+
+    let close = find(&nodes, "close").node;
+    instance
+        .dispatch(&[event(close, "close", UiEventPayload::Click)])
+        .unwrap();
+    assert!(instance.take_ui_snapshot().unwrap().is_empty());
 }
 
 #[test]
@@ -242,7 +275,30 @@ fn command_hub_answers_calls_and_makes_its_own() {
         }]
     ));
 
-    // The demo makes five calls, in order, and logs how each ended.
+    // A panel button makes one call, and its result is listed.
+    instance
+        .dispatch(&[command("example.command-hub.panel")])
+        .unwrap();
+    let nodes = instance.take_ui_snapshot().unwrap();
+    let button = find(&nodes, "call-0").node;
+    instance
+        .dispatch(&[event(button, "call-0", UiEventPayload::Click)])
+        .unwrap();
+    let requests = instance.take_command_requests();
+    let [CommandRequest::Call { call, .. }] = &requests[..] else {
+        panic!("{requests:?}")
+    };
+    instance.deliver_command(CommandDelivery::Completed {
+        call: *call,
+        outcome: Ok(r#"{"total":6.5}"#.into()),
+    });
+    instance.dispatch(&[]).unwrap();
+    assert_eq!(
+        text_of(&instance.take_ui_snapshot().unwrap(), "line-0"),
+        r#"example.command-hub.sum returned {"total":6.5}"#
+    );
+
+    // The demo makes every call, in order.
     instance
         .dispatch(&[command("example.command-hub.demo")])
         .unwrap();
@@ -264,26 +320,7 @@ fn command_hub_answers_calls_and_makes_its_own() {
             "host.workspace.revoke_workspace_trust",
         ]
     );
-    instance.deliver_command(CommandDelivery::Completed {
-        call: 1,
-        outcome: Ok(r#"{"total":6.5}"#.into()),
-    });
-    instance.deliver_command(CommandDelivery::Completed {
-        call: 5,
-        outcome: Err(
-            "host.workspace.revoke_workspace_trust is not a public application command".into(),
-        ),
-    });
-    instance.dispatch(&[]).unwrap();
-    let logs = logs(&instance);
-    assert!(
-        logs.iter().any(|l| l == r#"call 1 returned {"total":6.5}"#),
-        "{logs:?}"
-    );
-    assert!(
-        logs.iter().any(|l| l.starts_with("call 5 failed")),
-        "{logs:?}"
-    );
+    assert!(logs(&instance).iter().any(|l| l.contains("call 2:")));
 
     // `Toggle Ready` sets the key the guarded command's `when` reads.
     instance
@@ -312,9 +349,9 @@ fn task_list_offers_its_items_and_starts_the_chosen_one() {
     let items = change.items.as_ref().unwrap();
     assert_eq!(
         items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-        ["version", "status", "branches"]
+        ["version", "status", "log", "diff", "branches"]
     );
-    assert_eq!(items[2].group, ["Git", "Branches"]);
+    assert_eq!(items[4].group, ["Git", "Branches"]);
 
     instance.deliver_runnable_choice("example.task-list.tools".into(), "version".into());
     instance.dispatch(&[]).unwrap();
@@ -324,4 +361,43 @@ fn task_list_offers_its_items_and_starts_the_chosen_one() {
     };
     assert_eq!(task.request.program, "git");
     assert_eq!(task.request.args, ["--version"]);
+
+    // Choosing opens the panel, which lists the output as it arrives.
+    let nodes = instance.take_ui_snapshot().expect("the panel");
+    let list = find(&nodes, "output").node;
+    instance
+        .dispatch(&[Inbound::TaskOutput(TaskOutput {
+            task: task.task,
+            channel: OutputChannel::Stdout,
+            text: "git version 2\nsecond line\n".into(),
+            truncated: false,
+        })])
+        .unwrap();
+    instance.deliver_rows_range(list, 0, 16);
+    instance.dispatch(&[]).unwrap();
+    let nodes = instance.take_ui_snapshot().unwrap();
+    assert_eq!(find(&nodes, "output").rows.as_ref().unwrap().count, 2);
+    assert_eq!(text_of(&nodes, "line-1"), "second line");
+
+    // Cancel asks for the task to stop; its end is notified.
+    let cancel = find(&nodes, "cancel").node;
+    instance
+        .dispatch(&[event(cancel, "cancel", UiEventPayload::Click)])
+        .unwrap();
+    assert_eq!(instance.take_cancelled_tasks(), [task.task]);
+    instance
+        .dispatch(&[Inbound::TaskExited(TaskExit {
+            task: task.task,
+            code: None,
+            cancelled: true,
+            timed_out: false,
+            output_truncated: false,
+            error: None,
+        })])
+        .unwrap();
+    let requests = instance.take_notification_requests();
+    let [NotificationRequest::Raise { notification, .. }] = &requests[..] else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(notification.title, "git version was cancelled");
 }

@@ -7,7 +7,11 @@
       "scope": "editor",
       "bind": {
         "alt+shift+up": "editor.move_line_up",
-        "alt+shift+down": "editor.move_line_down"
+        "alt+shift+down": "editor.move_line_down",
+        // A sequence: two strokes, one action.
+        "mod+k d": "editor.delete_line",
+        "alt+left": "editor.move_to_previous_word_start",
+        "alt+right": "editor.move_to_next_word_end"
       }
     },
     {
@@ -15,6 +19,11 @@
       "scope": "editor",
       "when": "editor.extension == 'md'",
       "bind": { "alt+m": "workspace.toggle_drawer" }
+    },
+    {
+      "scope": "editor",
+      "when": "editor.extension == 'rs'",
+      "bind": { "alt+o": "workspace.toggle_output" }
     }
   ]
 }

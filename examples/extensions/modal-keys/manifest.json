@@ -5,29 +5,72 @@
   "name": "Example: Modal Keys",
   "publisher": "Loog Examples",
   "description": "A tiny normal and insert mode that shows how an extension owns input.",
-  "categories": ["Editing"],
-  "keywords": ["example", "modal", "keys"],
+  "categories": [
+    "Editing"
+  ],
+  "keywords": [
+    "example",
+    "modal",
+    "keys"
+  ],
   "license": "MIT",
   "repository": "https://github.com/lius-new/loog",
   "icon": "icon.svg",
   "readme": "README.md",
   "changelog": "CHANGELOG.md",
-  "engines": { "loog": ">=0.1.8 <0.3" },
+  "engines": {
+    "loog": ">=0.1.8 <0.3"
+  },
   "api": "loog:extension@0.1.0",
   "component": "extension.wasm",
-  "activation": [{ "kind": "command", "id": "example.modal-keys.toggle" }],
-  "capabilities": ["documents.read", "workspace.edit", "input"],
+  "activation": [
+    {
+      "kind": "command",
+      "id": "example.modal-keys.toggle"
+    }
+  ],
+  "capabilities": [
+    "documents.read",
+    "workspace.edit",
+    "input"
+  ],
   "contributes": {
     "commands": [
-      { "id": "example.modal-keys.toggle", "title": "Modal Keys: Toggle Mode", "context": "window" }
+      {
+        "id": "example.modal-keys.toggle",
+        "title": "Modal Keys: Toggle Mode",
+        "context": "window"
+      }
     ],
     "hooks": [
-      { "id": "example.modal-keys.delete" },
-      { "id": "example.modal-keys.insert" },
-      { "id": "example.modal-keys.normal" }
+      {
+        "id": "example.modal-keys.delete"
+      },
+      {
+        "id": "example.modal-keys.delete-to-end"
+      },
+      {
+        "id": "example.modal-keys.join"
+      },
+      {
+        "id": "example.modal-keys.toggle-case"
+      },
+      {
+        "id": "example.modal-keys.insert"
+      },
+      {
+        "id": "example.modal-keys.normal"
+      },
+      {
+        "id": "example.modal-keys.ignore"
+      }
     ],
     "keymaps": [
-      { "id": "example.modal-keys.layer", "title": "Modal Keys", "path": "keymaps/modal.json" }
+      {
+        "id": "example.modal-keys.layer",
+        "title": "Modal Keys",
+        "path": "keymaps/modal.json"
+      }
     ]
   }
 }
