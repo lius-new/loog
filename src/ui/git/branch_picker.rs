@@ -6,6 +6,7 @@
 //! opening it is fast and never prompts for credentials.
 use crate::features::git::actions::{BranchListing, Checkout};
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lgui::core::{
     CursorIcon, EventPolicy, IconStyle, PointerButton, SemanticRole, Semantics, UiElement,
-    UiEventContext, UiEventKind, UiEventPayload, UiFocusHandle, UiId, WheelUnit, clip, precompiled,
+    UiEventKind, UiEventPayload, UiFocusHandle, UiId, WheelUnit, clip, precompiled,
 };
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
 
@@ -536,29 +537,16 @@ fn title_bar(
 
 fn fetch_button(fetch_rect: UiRect, enabled: bool, state: &Binding) -> Element {
     let fetch_state = state.clone();
-    panel(fetch_rect, VisualStyle::default().radius(4.0))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(tr("Fetch from remotes")))
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::NotAllowed
-        })
-        .on_click(move || {
-            if enabled {
-                fetch_state.dispatch(Command::FetchBranches);
-            }
-        })
-        .child(icon(
-            "branch-picker.fetch",
-            "refresh",
-            theme::icon_rect(fetch_rect),
-            if enabled {
-                theme::c().text_muted
-            } else {
-                theme::c().text_ghost
-            },
-        ))
+    button::icon(
+        "branch-picker.fetch",
+        fetch_rect,
+        "refresh",
+        tr("Fetch from remotes"),
+    )
+    .enabled(enabled)
+    .on_click(move |_| {
+        fetch_state.dispatch(Command::FetchBranches);
+    })
 }
 
 /// The filter box with its icon and input.
@@ -1372,43 +1360,27 @@ fn worktree_buttons(
         let button_key = format!("branch-picker.worktree-{index}-{slot}");
         let hovered = super::hover::is(hover.as_deref(), &button_key);
         let tracked = state.clone();
-        let control = Element::new(move |cx| {
-            let style = if hovered {
-                VisualStyle::filled(theme::c().surface).radius(3.0)
-            } else {
-                VisualStyle::default()
-            };
-            UiElement::panel(cx.id, action_rect, style).children(cx.children)
-        })
-        .key(button_key.clone())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(label))
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |cx: &mut UiEventContext| {
-            cx.stop_propagation();
-            action_state.update(|app| app.ui.branch_picker = None);
-            match action {
-                WorktreeAction::Open => {
-                    action_state.dispatch(Command::OpenWorktree { path: path.clone() });
+        let control = button::icon(button_key.clone(), action_rect, key, label)
+            .hovered(hovered)
+            .on_click(move |cx| {
+                cx.stop_propagation();
+                action_state.update(|app| app.ui.branch_picker = None);
+                match action {
+                    WorktreeAction::Open => {
+                        action_state.dispatch(Command::OpenWorktree { path: path.clone() });
+                    }
+                    WorktreeAction::Add => {
+                        action_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
+                    }
+                    WorktreeAction::Delete => {
+                        action_state.dispatch(Command::RequestRemoveWorktree {
+                            repository: source.clone(),
+                            path: path.clone(),
+                            force: false,
+                        });
+                    }
                 }
-                WorktreeAction::Add => {
-                    action_state.dispatch(Command::AddWorktreeFolder { path: path.clone() });
-                }
-                WorktreeAction::Delete => {
-                    action_state.dispatch(Command::RequestRemoveWorktree {
-                        repository: source.clone(),
-                        path: path.clone(),
-                        force: false,
-                    });
-                }
-            }
-        })
-        .child(icon(
-            UiId::owned(format!("branch-picker.worktree-action-{index}-{slot}")),
-            key,
-            theme::icon_rect(action_rect),
-            theme::c().text_muted,
-        ));
+            });
         out.push(super::hover::track(control, &tracked, button_key));
     }
     out

@@ -491,32 +491,26 @@ fn copy_button(
         icon.push(square(mx - 2.0, my - 6.0, theme::c().surface));
         icon.push(square(mx - 5.0, my - 3.0, theme::c().surface));
     }
-    Element::new(move |cx| {
-        let flags = cx.context.interaction_flags(&cx.id);
-        let fill = if flags.pressed || flags.hovered {
-            theme::c().active_line
-        } else {
-            theme::c().surface
-        };
-        UiElement::panel(cx.id.clone(), button, VisualStyle::filled(fill).radius(6.0))
-            .semantics(Semantics::new(SemanticRole::Button).name("Copy code"))
-            .children(cx.children)
-    })
+    crate::ui::components::button::face(
+        button,
+        "Copy code",
+        VisualStyle::filled(theme::c().surface).radius(6.0),
+        VisualStyle::filled(theme::c().active_line).radius(6.0),
+        icon,
+        move |cx| {
+            let frame = copy.get();
+            copy.send(ReaderEvent::CopyNode {
+                key: frame.key,
+                node,
+            });
+            cx.stop_propagation();
+        },
+    )
     .event_policy(EventPolicy {
         focus: false,
         ..EventPolicy::INTERACTIVE
     })
-    .cursor(CursorIcon::Pointer)
-    .children(icon)
     .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
-    .on_click(move |cx: &mut lgui::core::UiEventContext| {
-        let frame = copy.get();
-        copy.send(ReaderEvent::CopyNode {
-            key: frame.key,
-            node,
-        });
-        cx.stop_propagation();
-    })
 }
 
 /// One table cell: its stripe, header fill and the borders it draws.

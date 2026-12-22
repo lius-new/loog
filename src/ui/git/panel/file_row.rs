@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::features::localization::tr;
+use crate::ui::components::button;
 use crate::ui::git::hover;
 
 /// Buttons on a section header, left to right.
@@ -126,42 +127,28 @@ pub(crate) fn row_buttons(
     for button in buttons {
         let slot = UiRect::new(left, rect.top + 1.0, left + BUTTON_W, rect.bottom - 1.0);
         let on_click = button.on_click;
-        let icon_key = button.key.clone();
         let hovered = hover::is(hover.as_deref(), &button.key);
         let tracked = state.clone();
         let hover_key = button.key.clone();
-        let control = Element::new(move |cx| {
-            let style = if hovered {
-                VisualStyle::filled(theme::c().active_line).radius(3.0)
-            } else {
-                VisualStyle::default()
-            };
-            UiElement::panel(cx.id, slot, style).children(cx.children)
-        })
-        .key(button.key)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(button.name))
-        .cursor(CursorIcon::Pointer)
-        .on_pointer_down_with_button(move |cx, _pointer, button| {
-            if button == PointerButton::Left {
-                cx.stop_propagation();
-            }
-        })
-        .on_click(move |cx: &mut UiEventContext| {
-            on_click();
-            cx.stop_propagation();
-        })
-        .child(crate::ui::drawer::drawer_icon(
-            lgui::core::UiId::owned(format!("{icon_key}-icon")),
-            button.icon,
-            UiRect::new(
+        let control = button::icon(button.key, slot, button.icon, button.name)
+            .slot(UiRect::new(
                 slot.left + 3.0,
                 slot.top + (slot.height() - 14.0) / 2.0,
                 slot.left + 17.0,
                 slot.top + (slot.height() + 14.0) / 2.0,
-            ),
-            theme::c().text_muted,
-        ));
+            ))
+            .fill(theme::c().active_line, 255)
+            .hovered(hovered)
+            .on_click(move |cx| {
+                on_click();
+                cx.stop_propagation();
+            })
+            // A press on the button must not start a drag or selection of its row.
+            .on_pointer_down_with_button(move |cx, _pointer, button| {
+                if button == PointerButton::Left {
+                    cx.stop_propagation();
+                }
+            });
         row = row.child(hover::track(control, &tracked, hover_key));
         left += BUTTON_W;
     }

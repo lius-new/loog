@@ -574,12 +574,8 @@ fn back_button(row: UiRect, state: Binding) -> Element {
         row.bottom - 4.0,
     );
     let color = theme::c().accent;
-    panel(button, VisualStyle::default())
-        .key("settings-back")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || state.run(Command::OpenArea(None)))
-        .child(icon(
+    let content = [
+        icon(
             UiId::owned("settings-back-icon"),
             "arrow-left",
             theme::icon_rect(UiRect::new(
@@ -589,12 +585,23 @@ fn back_button(row: UiRect, state: Binding) -> Element {
                 button.bottom,
             )),
             color,
-        ))
-        .child(text(
+        ),
+        text(
             UiRect::new(button.left + 24.0, button.top, button.right, button.bottom),
             label,
             theme::sans(color, theme::UI_SIZE),
-        ))
+        )
+        .into(),
+    ];
+    crate::ui::components::button::face(
+        button,
+        label,
+        VisualStyle::default(),
+        VisualStyle::default(),
+        content,
+        move |_| state.run(Command::OpenArea(None)),
+    )
+    .key("settings-back")
 }
 
 /// Areas as a grid: the name, and below it what the area holds, so the whole inventory can be

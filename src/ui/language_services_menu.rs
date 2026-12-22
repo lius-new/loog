@@ -6,12 +6,13 @@
 //! `Command`; it knows nothing about services or the registry.
 use std::sync::Arc;
 
-use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics};
+use lgui::core::EventPolicy;
 use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
 
 use crate::features::language_services_menu::State;
 use crate::features::localization::{tr, tr_with};
-use crate::ui::highlight_menu::{centered, divider, header, mark};
+use crate::ui::components::button;
+use crate::ui::highlight_menu::{divider, header, mark};
 use crate::ui::tabs::measure;
 use crate::ui::theme;
 
@@ -125,25 +126,15 @@ fn button(
     name: String,
     on_click: Option<Box<dyn Fn() + Send + Sync>>,
 ) -> Element {
-    let palette = theme::c();
-    let color = if on_click.is_some() {
-        palette.text_soft
-    } else {
-        palette.text_faint
-    };
-    let mut element = theme::bordered(rect, palette.sidebar, palette.border, 4.0, 1.0);
-    if let Some(on_click) = on_click {
-        element = element
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(name))
-            .on_click(on_click);
-    }
-    element.child(text(
-        rect,
-        label.to_owned(),
-        centered(color, theme::SMALL + 1.0, 400),
-    ))
+    let control = button::text(rect, label.to_owned(), button::Kind::Secondary)
+        .size(theme::SMALL + 1.0)
+        .name(name)
+        .enabled(on_click.is_some());
+    control.on_click(move |_| {
+        if let Some(on_click) = &on_click {
+            on_click();
+        }
+    })
 }
 
 fn row_frame(card: UiRect, y: f32) -> (UiRect, f32, UiRect) {
@@ -387,31 +378,12 @@ fn menu_footer(mut surface: Element, card: UiRect, y: f32, state: &Binding) -> E
             tr("Esc Close"),
             theme::mono(palette.text_dim, theme::SMALL),
         ))
-        .child(
-            panel(
-                UiRect::new(
-                    foot.right - PAD_X - link_w,
-                    foot.top + 1.0,
-                    foot.right - PAD_X + 4.0,
-                    foot.bottom,
-                ),
-                VisualStyle::default(),
-            )
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(link))
-            .on_click(move || more_state.run(Command::OpenExtensions))
-            .child(text(
-                UiRect::new(
-                    foot.right - PAD_X - link_w,
-                    foot.top + 1.0,
-                    foot.right - PAD_X,
-                    foot.bottom,
-                ),
-                link,
-                theme::mono(palette.accent, theme::SMALL),
-            )),
-        );
+        .child(crate::ui::highlight_menu::footer_link(
+            foot,
+            link_w,
+            link,
+            move || more_state.run(Command::OpenExtensions),
+        ));
     surface
 }
 

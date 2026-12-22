@@ -6,6 +6,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
 
+use crate::ui::components::button;
 use crate::ui::extensions_binding::{Binding, Entry};
 use crate::ui::tabs::{icon, measure_sans};
 use crate::ui::theme;
@@ -295,59 +296,31 @@ pub(super) fn button(
     kind: Kind,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let c = theme::c();
-    let (fill, hover, border, ink) = match kind {
-        Kind::Primary => (c.accent, c.accent_hover, c.accent, c.on_accent),
-        Kind::Plain => (c.surface, c.active_line, c.border, c.text),
-    };
     let size = if rect.height() < 26.0 {
         theme::SMALL + 1.0
     } else {
         theme::UI_SIZE
     };
-    let style = if kind == Kind::Primary {
-        theme::sans_semibold(ink, size)
-    } else {
-        theme::sans(ink, size)
+    let kind = match kind {
+        Kind::Primary => button::Kind::Primary,
+        Kind::Plain => button::Kind::Secondary,
     };
-    let label_w = measure_sans(label, size, 500);
-    let icon_w = if icon_key.is_some() { 20.0 } else { 0.0 };
-    let start = rect.left + (rect.width() - label_w - icon_w) / 2.0;
-    let mut button = pad(
-        key,
-        rect,
-        Look {
-            fill: Some(fill),
-            hover,
-            border: Some(border),
-            radius: 5.0,
-        },
-        &ids.hover,
-    )
-    .semantics(Semantics::new(SemanticRole::Button).name(label.to_owned()));
+    let mut control = button::text(rect, label.to_owned(), kind)
+        .key(key.clone())
+        .size(size);
     if let Some(icon_key) = icon_key {
-        let middle = (rect.top + rect.bottom) / 2.0;
-        button = button.child(icon(
-            ids.next(),
-            icon_key,
-            UiRect::new(start, middle - 7.0, start + 14.0, middle + 7.0),
-            ink,
-        ));
+        control = control.icon(icon_key, None);
     }
-    button = button.child(line(
-        UiRect::new(
-            start + icon_w,
-            rect.top,
-            start + icon_w + label_w + 24.0,
-            rect.bottom,
-        ),
-        label.to_owned(),
-        style,
-    ));
-    button.on_click(move |cx: &mut UiEventContext| {
-        on_click();
-        cx.stop_propagation();
-    })
+    let state = ids.hover.state.clone();
+    control
+        .on_click(move |cx| {
+            on_click();
+            cx.stop_propagation();
+        })
+        .on_event(UiEventKind::PointerMove, move |cx, _| {
+            Hover::set(&state, Some(key.clone()));
+            cx.stop_propagation();
+        })
 }
 
 /// Small text that acts on click.

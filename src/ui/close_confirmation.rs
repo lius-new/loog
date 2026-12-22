@@ -1,13 +1,13 @@
 //! Modal confirmation shown before closing dirty editor tabs.
 
 use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiEventContext, UiFocusHandle,
-    UiId,
+    EventPolicy, SemanticRole, Semantics, UiElement, UiEventContext, UiFocusHandle, UiId,
 };
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::tr;
 use crate::ui::chrome::{CloseBinding, CloseCommand, CloseOutcome};
+use crate::ui::components::button::{self, Kind};
 use crate::ui::theme;
 
 const CARD_W: f32 = 520.0;
@@ -138,55 +138,35 @@ fn choice_buttons(
     let discard_state = state.clone();
     let discard_focus = editor_focus.clone();
     root = root.child(
-        theme::bordered(discard_rect, theme::c().sidebar, theme::c().error, 4.0, 1.0)
-            .event_policy(buttons)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move |cx: &mut UiEventContext| {
+        button::text(discard_rect, tr("Don't Save"), Kind::SecondaryDestructive)
+            .on_click(move |cx| {
                 let outcome = discard_state.run(CloseCommand::Discard);
                 finish(cx, &discard_focus, outcome);
             })
-            .child(text(
-                discard_rect,
-                tr("Don't Save"),
-                centered(theme::sans(theme::c().error_text, theme::UI_SIZE)),
-            )),
+            .event_policy(buttons),
     );
 
     let cancel_state = state.clone();
     let cancel_focus = editor_focus.clone();
     root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(buttons)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move |cx: &mut UiEventContext| {
+        button::text(cancel_rect, tr("Cancel"), Kind::Secondary)
+            .on_click(move |cx| {
                 let outcome = cancel_state.run(CloseCommand::Cancel);
                 finish(cx, &cancel_focus, outcome);
             })
-            .child(text(
-                cancel_rect,
-                tr("Cancel"),
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
+            .event_policy(buttons),
     );
 
     let save_state = state.clone();
     let save_focus = editor_focus.clone();
+    let label = if busy { tr("Saving…") } else { tr("Save") };
     root.child(
-        panel(
-            save_rect,
-            VisualStyle::filled(theme::c().accent).radius(4.0),
-        )
-        .event_policy(buttons)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |cx: &mut UiEventContext| {
-            let outcome = save_state.run(CloseCommand::Save);
-            finish(cx, &save_focus, outcome);
-        })
-        .child(text(
-            save_rect,
-            if busy { tr("Saving…") } else { tr("Save") },
-            centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        )),
+        button::text(save_rect, label, Kind::Primary)
+            .on_click(move |cx| {
+                let outcome = save_state.run(CloseCommand::Save);
+                finish(cx, &save_focus, outcome);
+            })
+            .event_policy(buttons),
     )
 }
 

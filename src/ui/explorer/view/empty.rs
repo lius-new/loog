@@ -1,6 +1,7 @@
 //! The empty explorer: open-folder and clone entry points.
 use super::*;
 use crate::features::localization::tr;
+use crate::ui::components::button::{self, Kind};
 
 /// The primary "Open Folder" button of the empty state.
 pub(super) fn open_folder_button(rect: UiRect, commands: &Commands) -> Element {
@@ -11,31 +12,12 @@ pub(super) fn open_folder_button(rect: UiRect, commands: &Commands) -> Element {
         rect.top + 198.0,
     );
     let open = commands.clone();
-    theme::bordered(btn_rect, theme::c().surface, theme::c().border, 4.0, 1.0)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || open.dispatch(Command::ChooseFolder))
-        .child(drawer_icon(
-            "sidebar.empty.open-folder",
+    button::text(btn_rect, tr("Open Folder"), Kind::Secondary)
+        .icon(
             crate::ui::file_icons::FOLDER_OPEN_ICON,
-            UiRect::new(
-                btn_rect.left + 12.0,
-                btn_rect.top + 10.0,
-                btn_rect.left + 26.0,
-                btn_rect.top + 24.0,
-            ),
-            theme::c().accent,
-        ))
-        .child(text(
-            UiRect::new(
-                btn_rect.left + 34.0,
-                btn_rect.top,
-                btn_rect.right - 12.0,
-                btn_rect.bottom,
-            ),
-            tr("Open Folder"),
-            theme::sans_semibold(theme::c().text, theme::UI_SIZE),
-        ))
+            Some(theme::c().accent),
+        )
+        .on_click(move |_| open.dispatch(Command::ChooseFolder))
 }
 
 /// The quiet "Clone Repository..." row under it.
@@ -47,11 +29,8 @@ pub(super) fn clone_button(rect: UiRect, commands: &Commands) -> Element {
         rect.top + 232.0,
     );
     let clone = commands.clone();
-    panel(clone_rect, VisualStyle::default().radius(4.0))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || clone.dispatch(Command::CloneRepository))
-        .child(drawer_icon(
+    let content = [
+        drawer_icon(
             "sidebar.empty.clone",
             "git-branch",
             UiRect::new(
@@ -61,8 +40,9 @@ pub(super) fn clone_button(rect: UiRect, commands: &Commands) -> Element {
                 clone_rect.top + 22.0,
             ),
             theme::c().text_faint,
-        ))
-        .child(text(
+        )
+        .into(),
+        text(
             UiRect::new(
                 clone_rect.left + 34.0,
                 clone_rect.top,
@@ -71,8 +51,9 @@ pub(super) fn clone_button(rect: UiRect, commands: &Commands) -> Element {
             ),
             tr("Clone Repository..."),
             theme::sans(theme::c().text_muted, theme::UI_SIZE),
-        ))
-        .child(text(
+        )
+        .into(),
+        text(
             UiRect::new(
                 clone_rect.right - 86.0,
                 clone_rect.top,
@@ -81,7 +62,17 @@ pub(super) fn clone_button(rect: UiRect, commands: &Commands) -> Element {
             ),
             "Ctrl+Shift+G",
             theme::mono_right(theme::c().text_faint, 9.0),
-        ))
+        )
+        .into(),
+    ];
+    button::face(
+        clone_rect,
+        tr("Clone Repository..."),
+        VisualStyle::default().radius(4.0),
+        VisualStyle::filled(theme::c().active_line).radius(4.0),
+        content,
+        move |_| clone.dispatch(Command::CloneRepository),
+    )
 }
 
 /// Empty state from the Explorer mockup, without its recent-workspace and

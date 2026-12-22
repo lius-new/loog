@@ -3,8 +3,8 @@
 //! these, so a change to the look is made once.
 use crate::features::localization::tr;
 use crate::ui::theme;
-use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, UiEventContext};
+use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
 
 /// Corner radius of a card over the code.
 pub(crate) const RADIUS: f32 = 8.0;
@@ -163,23 +163,14 @@ impl Footer {
             self.bar.bottom - 3.0,
         );
         self.x = r.right + 4.0;
-        let mut button = panel(r, VisualStyle::default().radius(5.0))
-            .event_policy(EventPolicy {
-                focus: false,
-                ..EventPolicy::INTERACTIVE
-            })
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(label.to_owned()))
-            .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
-            .on_click(move |cx: &mut UiEventContext| {
-                cx.stop_propagation();
-                on_click(cx);
-            })
-            .child(text(
+        let mut content: Vec<Element> = vec![
+            text(
                 UiRect::new(r.left + 8.0, r.top, r.right, r.bottom),
                 label.to_owned(),
                 theme::sans(theme::c().text_muted, theme::SMALL),
-            ));
+            )
+            .into(),
+        ];
         if let Some(key) = key {
             let h = 16.0;
             let top = r.top + (r.height() - h) / 2.0;
@@ -187,7 +178,7 @@ impl Footer {
             let cap = UiRect::new(left, top, r.right - 6.0, top + h);
             let mut style = theme::sans(theme::c().text_faint, theme::SMALL);
             style.align = TextAlign::Center;
-            button = button.child(
+            content.push(
                 theme::bordered(cap, theme::c().bg, theme::c().border, 4.0, 1.0).child(text(
                     cap,
                     key.to_owned(),
@@ -195,6 +186,22 @@ impl Footer {
                 )),
             );
         }
+        let button = crate::ui::components::button::face(
+            r,
+            label,
+            VisualStyle::default().radius(5.0),
+            VisualStyle::default().radius(5.0),
+            content,
+            move |cx| {
+                cx.stop_propagation();
+                on_click(cx);
+            },
+        )
+        .event_policy(EventPolicy {
+            focus: false,
+            ..EventPolicy::INTERACTIVE
+        })
+        .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation());
         self.push(button);
         self
     }

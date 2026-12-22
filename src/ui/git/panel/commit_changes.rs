@@ -8,22 +8,19 @@ pub(super) const COMMIT_CHANGES: u8 = 9;
 /// The button that flips the changes list between a flat list and folders.
 pub(super) fn group_toggle(toggle: UiRect, grouped: bool, state: &Binding) -> Element {
     let state = state.clone();
-    panel(toggle, VisualStyle::default().radius(4.0))
-        .key("git-group-by-folder")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .semantics(Semantics::new(SemanticRole::Button).name(if grouped {
-            crate::features::localization::tr("View as List")
-        } else {
-            crate::features::localization::tr("Group by Folder")
-        }))
-        .on_click(move || state.update(|app| app.ui.tree_view = !app.ui.tree_view))
-        .child(crate::ui::drawer::drawer_icon(
-            "git-group-icon",
-            if grouped { "list-flat" } else { "list-tree" },
-            theme::icon_rect(toggle),
-            theme::c().text_muted,
-        ))
+    let (icon, name) = if grouped {
+        (
+            "list-flat",
+            crate::features::localization::tr("View as List"),
+        )
+    } else {
+        (
+            "list-tree",
+            crate::features::localization::tr("Group by Folder"),
+        )
+    };
+    crate::ui::components::button::icon("git-group-by-folder", toggle, icon, name)
+        .on_click(move |_| state.update(|app| app.ui.tree_view = !app.ui.tree_view))
 }
 
 /// What the commit's file list draws, in viewport or content coordinates as

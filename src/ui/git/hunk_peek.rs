@@ -2,14 +2,13 @@
 //! removed and added, with stage, unstage, discard and change navigation.
 
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use lgui::core::{
-    CursorIcon, EventPolicy, IconStyle, SemanticRole, Semantics, UiElement, UiId, clip, precompiled,
-};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, clip};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use super::commands::{Binding, Command};
 use crate::domain::pane_layout::PaneId;
@@ -208,24 +207,15 @@ impl HeaderButtons {
             self.top + BUTTON_H,
         );
         self.right = rect.left - 2.0;
-        panel(rect, VisualStyle::default().radius(3.0))
-            .key(format!("hunk-peek-{}-{name}", pane.get()))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(name))
-            .child(precompiled(
-                UiElement::icon(
-                    UiId::owned(format!("hunk-peek-{}-{name}-icon", pane.get())),
-                    theme::icon_rect(UiRect::new(
-                        rect.left + 3.0,
-                        rect.top + 3.0,
-                        rect.right - 3.0,
-                        rect.bottom - 3.0,
-                    )),
-                    icon,
-                )
-                .icon_style(IconStyle::new(theme::c().text_dim)),
+        button::icon(format!("hunk-peek-{}-{name}", pane.get()), rect, icon, name)
+            .slot(UiRect::new(
+                rect.left + 3.0,
+                rect.top + 3.0,
+                rect.right - 3.0,
+                rect.bottom - 3.0,
             ))
+            .color(theme::c().text_dim)
+            .on_click(|_| {})
     }
 
     /// Close, then next and previous change.
@@ -290,38 +280,30 @@ impl HeaderButtons {
                 self.top + BUTTON_H,
             );
             self.right = rect.left - 4.0;
-            let mut style = theme::mono(theme::c().text, theme::SMALL);
-            style.align = TextAlign::Center;
             let action_state = state.clone();
             let hunk = hunk.clone();
             buttons.push(
-                panel(
-                    rect,
-                    VisualStyle::filled(theme::c().active_line).radius(3.0),
-                )
-                .key(format!("hunk-peek-{}-{label}", self.pane.get()))
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name(label))
-                .child(text(rect, label, style))
-                .on_click(move || {
-                    action_state.dispatch(Command::ClosePeek);
-                    if action == BlockAction::Discard {
-                        action_state.dispatch(Command::RequestDiscardBlock {
-                            root: hunk.root.clone(),
-                            path: hunk.relative.clone(),
-                            block: hunk.block,
-                        });
-                    } else {
-                        action_state.dispatch(Command::ApplyBlock {
-                            root: hunk.root.clone(),
-                            path: hunk.relative.clone(),
-                            target: hunk.target,
-                            block: hunk.block,
-                            action,
-                        });
-                    }
-                }),
+                button::text(rect, label, button::Kind::Compact)
+                    .key(format!("hunk-peek-{}-{label}", self.pane.get()))
+                    .mono()
+                    .on_click(move |_| {
+                        action_state.dispatch(Command::ClosePeek);
+                        if action == BlockAction::Discard {
+                            action_state.dispatch(Command::RequestDiscardBlock {
+                                root: hunk.root.clone(),
+                                path: hunk.relative.clone(),
+                                block: hunk.block,
+                            });
+                        } else {
+                            action_state.dispatch(Command::ApplyBlock {
+                                root: hunk.root.clone(),
+                                path: hunk.relative.clone(),
+                                target: hunk.target,
+                                block: hunk.block,
+                                action,
+                            });
+                        }
+                    }),
             );
         }
         buttons

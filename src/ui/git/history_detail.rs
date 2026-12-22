@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use lgui::core::{
     CursorIcon, EventPolicy, PointerButton, SemanticRole, Semantics, UiElement, UiFocusHandle,
     UiId, clip,
@@ -367,32 +368,18 @@ fn summary_panel(
             theme::mono(theme::c().accent, theme::SMALL + 1.0),
         ))
         .child(hover::track(
-            Element::new(move |cx| {
-                let hovered = copy_hovered;
-                UiElement::panel(
-                    cx.id,
-                    copy_rect,
-                    if hovered {
-                        VisualStyle::filled(theme::c().surface).radius(3.0)
-                    } else {
-                        VisualStyle::default().radius(3.0)
-                    },
-                )
-                .children(cx.children)
-            })
-            .key("git-history-detail-copy")
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(tr("Copy commit hash")))
-            .cursor(CursorIcon::Pointer)
+            button::icon(
+                "git-history-detail-copy",
+                copy_rect,
+                "copy",
+                tr("Copy commit hash"),
+            )
+            .color(theme::c().text_faint)
+            .hovered(copy_hovered)
+            .on_click(|_| {})
             .on_click_event(move |cx| {
                 let _ = cx.application().clipboard().write_text(&copy_oid);
-            })
-            .child(crate::ui::drawer::drawer_icon(
-                "git-history-detail-copy-icon",
-                "copy",
-                theme::icon_rect(copy_rect),
-                theme::c().text_faint,
-            )),
+            }),
             state,
             "git-history-detail-copy".into(),
         ));
@@ -920,29 +907,9 @@ fn icon_button(
     let key = format!("git-history-detail-{icon}");
     let hovered = hover::is(hover, &key);
     let tracked = state.clone();
-    let control = Element::new(move |cx| {
-        UiElement::panel(
-            cx.id,
-            rect,
-            if hovered {
-                VisualStyle::filled(theme::c().surface).radius(3.0)
-            } else {
-                VisualStyle::default().radius(3.0)
-            },
-        )
-        .children(cx.children)
-    })
-    .key(key.clone())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name(name))
-    .cursor(CursorIcon::Pointer)
-    .on_click(on_click)
-    .child(crate::ui::drawer::drawer_icon(
-        UiId::owned(format!("git-history-detail-{icon}-icon")),
-        icon,
-        theme::icon_rect(rect),
-        theme::c().text_muted,
-    ));
+    let control = button::icon(key.clone(), rect, icon, name)
+        .hovered(hovered)
+        .on_click(move |_| on_click());
     hover::track(control, &tracked, key)
 }
 

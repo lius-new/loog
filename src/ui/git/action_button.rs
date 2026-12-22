@@ -1,9 +1,8 @@
 //! Compact text actions shared by Git section headers and branch rows.
+use crate::ui::components::button::{self, Kind};
 use crate::ui::theme;
-use lgui::core::{
-    CursorIcon, EventPolicy, PointerButton, SemanticRole, Semantics, UiElement, UiEventContext,
-};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
+use lgui::core::PointerButton;
+use lgui::prelude::{Element, UiRect};
 
 pub(crate) fn width(label: &str) -> f32 {
     crate::ui::tabs::measure(label, theme::SMALL, 400) + 16.0
@@ -16,34 +15,17 @@ pub(crate) fn render(
     name: String,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut style = theme::sans(theme::c().text_soft, theme::SMALL);
-    style.align = TextAlign::Center;
-    Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
-        UiElement::panel(
-            cx.id,
-            rect,
-            VisualStyle::filled(if hovered {
-                theme::c().surface
-            } else {
-                theme::c().active_line
-            })
-            .radius(3.0),
-        )
-        .children(cx.children)
-    })
-    .key(key)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name(name))
-    .cursor(CursorIcon::Pointer)
-    .on_pointer_down_with_button(|cx, _, button| {
-        if button == PointerButton::Left {
+    button::text(rect, label, Kind::Compact)
+        .key(key)
+        .name(name)
+        .on_click(move |cx| {
             cx.stop_propagation();
-        }
-    })
-    .on_click(move |cx: &mut UiEventContext| {
-        cx.stop_propagation();
-        on_click();
-    })
-    .child(text(rect, label, style))
+            on_click();
+        })
+        // A press on the button must not start a drag or selection of its row.
+        .on_pointer_down_with_button(|cx, _, button| {
+            if button == PointerButton::Left {
+                cx.stop_propagation();
+            }
+        })
 }

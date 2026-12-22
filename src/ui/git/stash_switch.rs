@@ -4,8 +4,9 @@
 use std::path::PathBuf;
 
 use crate::features::localization::{tr, tr_with};
-use lgui::core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiId};
-use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, text};
+use crate::ui::components::button::{self, Kind};
+use lgui::core::{EventPolicy, SemanticRole, Semantics, UiElement, UiId};
+use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, text};
 
 use crate::features::git::actions::Checkout;
 use crate::features::git::actions::StashMode;
@@ -148,31 +149,13 @@ fn dialog_buttons(card: UiRect, state: &Binding) -> [Element; 3] {
     let keep_rect = button(card.right - 140.0, card.right - 22.0);
     let plain = |rect: UiRect, label: &'static str, mode: Option<StashMode>| {
         let state = state.clone();
-        theme::bordered(rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || resolve(&state, mode))
-            .child(text(
-                rect,
-                label,
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            ))
+        button::text(rect, label, Kind::Secondary).on_click(move |_| resolve(&state, mode))
     };
     let keep_state = state.clone();
     [
         plain(cancel_rect, tr("Cancel"), None),
         plain(carry_rect, tr("Bring Changes"), Some(StashMode::Carry)),
-        panel(
-            keep_rect,
-            VisualStyle::filled(theme::c().accent).radius(4.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || resolve(&keep_state, Some(StashMode::Keep)))
-        .child(text(
-            keep_rect,
-            tr("Stash and Switch"),
-            centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        )),
+        button::text(keep_rect, tr("Stash and Switch"), Kind::Primary)
+            .on_click(move |_| resolve(&keep_state, Some(StashMode::Keep))),
     ]
 }

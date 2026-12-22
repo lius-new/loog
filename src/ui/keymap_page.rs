@@ -15,9 +15,9 @@ use crate::features::keys::chord::Keystroke;
 use crate::features::keys::edit::{self, Row};
 use crate::features::keys::rules::Keymap;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
+use crate::ui::components::button;
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::components::scrollbar;
-use crate::ui::drawer::drawer_icon;
 use crate::ui::keymap_binding::{Binding, Command, Editing};
 use crate::ui::tabs::{TEXT_MARGIN, measure};
 use crate::ui::theme;
@@ -411,6 +411,7 @@ fn toolbar(
     let toggle = state.clone();
     field = field.child(icon_button(
         "keymap-record-keys".to_owned(),
+        "Record keys",
         "menu-keyboard",
         record,
         ui.recording,
@@ -422,34 +423,19 @@ fn toolbar(
 /// A small icon button: dim, brighter under the pointer, accent while `active`.
 /// It never fills its background.
 fn icon_button(
-    name: String,
+    id: String,
+    label: &str,
     icon: &'static str,
     rect: UiRect,
     active: bool,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let icon_id = UiId::owned(format!("{name}-icon"));
-    Element::new(move |cx| {
-        let c = theme::c();
-        let color = if active {
-            c.accent
-        } else if cx.context.interaction_flags(&cx.id).hovered {
-            c.text
-        } else {
-            c.text_dim
-        };
-        let icon = cx.compile(drawer_icon(
-            icon_id.clone(),
-            icon,
-            theme::icon_rect(rect),
-            color,
-        ));
-        UiElement::panel(cx.id, rect, VisualStyle::default()).children([icon])
-    })
-    .key(name)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .on_click(click)
+    button::icon(id, rect, icon, label)
+        .color(theme::c().text_dim)
+        .brighten(theme::c().text)
+        .active(active)
+        .fill(theme::c().surface, 0)
+        .on_click(move |_| click())
 }
 
 /// What the table needs besides its rows.
@@ -586,6 +572,7 @@ fn table(area: UiRect, data: Table<'_>) -> Element {
             let state = state.clone();
             element = element.child(icon_button(
                 format!("keymap-{name}-{index}"),
+                name,
                 icon,
                 UiRect::new(left, top + 3.0, left + TOOL_W, top + ROW_H - 3.0),
                 false,

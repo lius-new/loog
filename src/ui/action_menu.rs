@@ -7,7 +7,7 @@ use lgui::core::{
     AnimProperty, AnimationBinding, CursorIcon, EventPolicy, IconStyle, LogicalKey, NamedKey,
     SemanticRole, Semantics, UiElement, UiId, WheelUnit,
 };
-use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel};
+use lgui::prelude::{Color, Element, UiRect, VisualStyle};
 
 use crate::ui::theme;
 
@@ -116,24 +116,17 @@ fn remove_button(
         middle + REMOVE / 2.0,
     );
     let key = format!("chrome.action-menu.remove.{index}");
-    panel(rect, VisualStyle::default().radius(4.0))
-        .key(key.clone())
-        .event_policy(EventPolicy {
-            focus: false,
-            ..EventPolicy::INTERACTIVE
-        })
-        .cursor(CursorIcon::Pointer)
-        .semantics(
-            Semantics::new(SemanticRole::Button)
-                .name(format!("Remove {label} from the recent list")),
-        )
-        .on_click(move || send(Event::Remove(index)))
-        .child(crate::ui::tabs::icon(
-            UiId::owned(format!("{key}.icon")),
-            "close",
-            theme::icon_rect(rect),
-            theme::c().text_muted,
-        ))
+    crate::ui::components::button::icon(
+        key,
+        rect,
+        "close",
+        format!("Remove {label} from the recent list"),
+    )
+    .on_click(move |_| send(Event::Remove(index)))
+    .event_policy(EventPolicy {
+        focus: false,
+        ..EventPolicy::INTERACTIVE
+    })
 }
 
 fn height(items: &[Item]) -> f32 {
@@ -808,6 +801,7 @@ mod overlay_tests {
     use lgui::core::{
         InputEvent, Point, PointerData, UiEventKind, UiEventPayload, UiScale, WheelDelta,
     };
+    use lgui::prelude::panel;
     use lgui::session::UiSession;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

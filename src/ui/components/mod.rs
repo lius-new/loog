@@ -1,5 +1,6 @@
 //! Reusable, state-driven UI primitives.
 
+pub(crate) mod button;
 pub mod divider;
 pub mod input;
 pub mod loading_indicator;

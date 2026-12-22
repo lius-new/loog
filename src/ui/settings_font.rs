@@ -9,13 +9,14 @@
 
 use lgui::core::{
     AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, PointerButton, TextStyle,
-    UiElement, UiEventContext, UiId, WheelUnit,
+    UiElement, UiId, WheelUnit,
 };
 use lgui::prelude::{
     Element, ShadowStyle, TextAlign, UiRect, VisualStyle, component, group, panel, text,
 };
 
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
@@ -548,27 +549,19 @@ pub(super) fn glyph_button(
     enabled: bool,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let color = if enabled {
-        theme::c().text_muted
-    } else {
-        theme::c().text_ghost
+    let name = match icon_key {
+        "arrow-up" => "Move up",
+        "arrow-down" => "Move down",
+        "close" => "Remove",
+        other => other,
     };
-    let mut button = panel(rect, VisualStyle::default().radius(4.0)).key(key);
-    if enabled {
-        button = button
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move |cx: &mut UiEventContext| {
-                click();
-                cx.stop_propagation();
-            });
-    }
-    button.child(icon(
-        UiId::owned(format!("{key}-icon")),
-        icon_key,
-        theme::icon_rect(rect),
-        color,
-    ))
+    button::icon(key, rect, icon_key, name)
+        .enabled(enabled)
+        .flat()
+        .on_click(move |cx| {
+            click();
+            cx.stop_propagation();
+        })
 }
 
 /// A rounded status tag: `color` text, optionally led by an icon, on a faint

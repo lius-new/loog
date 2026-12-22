@@ -3,6 +3,7 @@
 use crate::features::localization::{tr, tr_with};
 use crate::features::terminal::ShellKind;
 use crate::features::terminal::profiles::format_arguments;
+use crate::ui::components::button::{self, Kind};
 use crate::ui::components::divider;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
@@ -12,7 +13,7 @@ use crate::ui::terminal::settings_binding::{Binding, Command, Frame};
 use crate::ui::terminal::state::{ProfileEditor, TerminalUiState};
 use crate::ui::theme;
 use lgui::core::{CursorIcon, EventPolicy};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, component, group, panel, text};
+use lgui::prelude::{Element, UiRect, VisualStyle, component, group, panel, text};
 
 /// Label and description, matching the other settings rows.
 const HEADER: f32 = 58.0;
@@ -331,29 +332,17 @@ fn button(
     primary: bool,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut label_style = theme::sans(
-        if primary {
-            theme::c().on_accent
-        } else {
-            theme::c().text
-        },
-        theme::UI_SIZE,
-    );
-    label_style.align = TextAlign::Center;
-    let frame = if primary {
-        panel(rect, VisualStyle::filled(theme::c().accent).radius(4.0))
+    let kind = if primary {
+        Kind::Primary
     } else {
-        theme::bordered(rect, theme::c().surface, theme::c().border, 4.0, 1.0)
+        Kind::Secondary
     };
-    frame
+    button::text(rect, label, kind)
         .key(key)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |cx: &mut lgui::core::UiEventContext| {
+        .on_click(move |cx| {
             click();
             cx.stop_propagation();
         })
-        .child(text(rect, label, label_style))
 }
 
 type Read = fn(&TerminalUiState) -> &InputState;

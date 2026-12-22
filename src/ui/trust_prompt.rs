@@ -2,12 +2,10 @@
 
 use std::sync::Arc;
 
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiEventContext, UiFocusHandle,
-    UiId,
-};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, SemanticRole, Semantics, UiElement, UiFocusHandle, UiId};
+use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
 
+use crate::ui::components::button::{self, Kind};
 use crate::ui::theme;
 
 const CARD_W: f32 = 540.0;
@@ -117,42 +115,17 @@ fn choice_buttons(
     let decline = answer.clone();
     let decline_focus = editor_focus.clone();
     root = root.child(
-        theme::bordered(
-            decline_rect,
-            theme::c().sidebar,
-            theme::c().border,
-            4.0,
-            1.0,
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |_cx: &mut UiEventContext| {
+        button::text(decline_rect, "Don't Trust", Kind::Secondary).on_click(move |_| {
             decline(false);
             decline_focus.focus();
-        })
-        .child(text(
-            decline_rect,
-            "Don't Trust",
-            centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-        )),
+        }),
     );
 
     root.child(
-        panel(
-            trust_rect,
-            VisualStyle::filled(theme::c().accent).radius(4.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |_cx: &mut UiEventContext| {
+        button::text(trust_rect, "Trust", Kind::Primary).on_click(move |_| {
             answer(true);
             editor_focus.focus();
-        })
-        .child(text(
-            trust_rect,
-            "Trust",
-            centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        )),
+        }),
     )
 }
 

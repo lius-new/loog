@@ -118,16 +118,14 @@ fn pressable(
     child: lgui::prelude::Text,
 ) -> Element {
     let send = send.clone();
-    panel(rect, VisualStyle::default())
-        .semantics(
-            Semantics::new(SemanticRole::Button)
-                .name(name.to_owned())
-                .action(SemanticAction::Click),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |_: &mut UiEventContext| send(command.clone()))
-        .child(child)
+    crate::ui::components::button::face(
+        rect,
+        name,
+        VisualStyle::default(),
+        VisualStyle::default(),
+        [child.into()],
+        move |_| send(command.clone()),
+    )
 }
 
 /// A text link: pressing it sends `command`.

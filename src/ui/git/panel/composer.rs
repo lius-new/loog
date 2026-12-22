@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::features::localization::tr;
+use crate::ui::components::button::{self, Kind};
 
 pub(crate) fn commit_input(
     rect: UiRect,
@@ -60,28 +61,12 @@ pub(crate) fn commit_options_button(rect: UiRect, state: Binding, enabled: bool)
         .is_some_and(|menu| menu.target == GitMenuTarget::Submit);
     // Amend and sign-off stay visible while the menu is closed.
     let click_state = state.clone();
-    panel(
-        rect,
-        if open {
-            VisualStyle::filled(theme::c().active_line)
-        } else {
-            VisualStyle::filled(theme::c().accent).alpha(if enabled { 255 } else { DISABLED_ALPHA })
-        },
-    )
-    .key("git-commit-options")
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name("Commit options"))
-    .cursor(CursorIcon::Pointer)
-    .on_click(move || {
-        click_state.update(|app| {
-            app.ui.menu = Some(GitMenu {
-                pos: (rect.left, rect.top),
-                target: GitMenuTarget::Submit,
-                hover: None,
-            });
-        });
-    })
-    .child(crate::ui::drawer::drawer_icon(
+    let style = if open {
+        VisualStyle::filled(theme::c().active_line)
+    } else {
+        VisualStyle::filled(theme::c().accent).alpha(if enabled { 255 } else { DISABLED_ALPHA })
+    };
+    let chevron = crate::ui::drawer::drawer_icon(
         "git-commit-options-icon",
         "chevron-down",
         theme::icon_rect(rect),
@@ -90,7 +75,17 @@ pub(crate) fn commit_options_button(rect: UiRect, state: Binding, enabled: bool)
         } else {
             theme::c().text_soft
         },
-    ))
+    );
+    button::face(rect, "Commit options", style, style, [chevron], move |_| {
+        click_state.update(|app| {
+            app.ui.menu = Some(GitMenu {
+                pos: (rect.left, rect.top),
+                target: GitMenuTarget::Submit,
+                hover: None,
+            });
+        });
+    })
+    .key("git-commit-options")
 }
 
 pub(crate) fn commit_button(rect: UiRect, state: Binding, store: Snapshot) -> Element {
@@ -98,10 +93,9 @@ pub(crate) fn commit_button(rect: UiRect, state: Binding, store: Snapshot) -> El
     let reason = crate::ui::git::drawer::commit_reason(&app, &store.get());
     let amend = app.ui.commit_amend;
     let click_state = state.clone();
-    let hovered = crate::ui::git::hover::is(app.ui.control_hover.as_deref(), "git-commit-button");
     primary_button(
         rect,
-        (&state, hovered),
+        &state,
         PrimaryButton {
             key: "git-commit-button",
             label: if amend { tr("Amend") } else { tr("Commit") },
@@ -127,14 +121,10 @@ pub(crate) fn operation_button(
     continues: bool,
     reason: Option<&'static str>,
 ) -> Element {
-    let hovered = crate::ui::git::hover::is(
-        state.get().ui.control_hover.as_deref(),
-        "git-operation-button",
-    );
     let tracked = state.clone();
     primary_button(
         rect,
-        (&tracked, hovered),
+        &tracked,
         PrimaryButton {
             key: "git-operation-button",
             label,
@@ -161,7 +151,7 @@ pub(crate) struct PrimaryButton {
 
 pub(super) fn primary_button(
     rect: UiRect,
-    (state, hovered): (&Binding, bool),
+    state: &Binding,
     button: PrimaryButton,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
@@ -171,58 +161,17 @@ pub(super) fn primary_button(
         name,
         reason,
     } = button;
-    let enabled = reason.is_none();
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.disabled = !enabled;
+    let mut control = button::text(rect, label, Kind::Primary)
+        .key(key)
+        .name(name)
+        .enabled(reason.is_none())
+        .size(12.0)
+        .square();
     if let Some(reason) = reason {
-        semantics = semantics.description(reason);
+        control = control.description(reason);
     }
-    let hover_key = key.to_owned();
-    let tracked = state.clone();
-    let button = Element::new(move |cx| {
-        let fill = if enabled {
-            if hovered {
-                theme::c().accent_hover
-            } else {
-                theme::c().accent
-            }
-        } else {
-            theme::c().accent
-        };
-        UiElement::panel(
-            cx.id,
-            rect,
-            VisualStyle::filled(fill).alpha(if enabled { 255 } else { DISABLED_ALPHA }),
-        )
-        .children(cx.children)
-    })
-    .key(key)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(semantics)
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::NotAllowed
-    })
-    .on_click(move || {
-        if enabled {
-            on_click();
-        }
-    })
-    .child(text(
-        rect,
-        label,
-        theme::sans_semibold(
-            if enabled {
-                theme::c().on_accent
-            } else {
-                theme::c().text_soft
-            },
-            12.0,
-        )
-        .centered(),
-    ));
-    crate::ui::git::hover::track(button, &tracked, hover_key)
+    // Hovering it also dismisses whatever hover card is open.
+    crate::ui::git::hover::track(control.on_click(move |_| on_click()), state, key.to_owned())
 }
 
 /// Change-section indices in `RepositoryPresentation::sections`, plus stable

@@ -387,25 +387,22 @@ fn row_action(mut row: Element, rect: UiRect, item: &Item, state: &Binding) -> (
             middle + ACTION / 2.0,
         );
         let act = state.clone();
-        row = row.child(
-            panel(mark, VisualStyle::default())
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(
-                    Semantics::new(SemanticRole::Button)
-                        .name(item.action.clone().unwrap_or_default()),
-                )
-                .on_event(UiEventKind::Click, move |cx, _payload| {
-                    act.run(Command::Action(index));
-                    cx.stop_propagation();
-                })
-                .child(crate::ui::tabs::icon(
-                    UiId::owned(format!("palette.action.{index}")),
-                    ACTION_ICON,
-                    mark,
-                    palette.accent,
-                )),
-        );
+        row = row.child(crate::ui::components::button::face(
+            mark,
+            item.action.clone().unwrap_or_default(),
+            VisualStyle::default(),
+            VisualStyle::default(),
+            [crate::ui::tabs::icon(
+                UiId::owned(format!("palette.action.{index}")),
+                ACTION_ICON,
+                mark,
+                palette.accent,
+            )],
+            move |cx| {
+                act.run(Command::Action(index));
+                cx.stop_propagation();
+            },
+        ));
         right -= ACTION + 8.0;
     }
     (row, right)

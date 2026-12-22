@@ -1,6 +1,7 @@
 //! The diff toolbar: link, collapse, layout switch and labels.
 use super::*;
 use crate::features::localization::tr;
+use crate::ui::components::button;
 
 /// The linked-changes checkbox of the side-by-side toolbar.
 pub(super) fn link_toggle(
@@ -59,25 +60,17 @@ pub(super) fn collapse_toggle(
     } else {
         (tr("Collapse All Files"), "search-collapse")
     };
-    panel(collapse_rect, VisualStyle::default().radius(3.0))
-        .key("diff-collapse-all")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .semantics(Semantics::new(SemanticRole::Button).name(label))
-        .on_click(move || {
+    button::icon("diff-collapse-all", collapse_rect, icon, label)
+        .slot(UiRect::new(
+            collapse_rect.left + 5.0,
+            collapse_rect.top + 4.0,
+            collapse_rect.right - 5.0,
+            collapse_rect.bottom - 4.0,
+        ))
+        .color(theme::c().text_dim)
+        .on_click(move |_| {
             collapse_state.run(Command::ToggleAll(pane));
         })
-        .child(crate::ui::drawer::drawer_icon(
-            "diff-collapse-all-icon",
-            icon,
-            UiRect::new(
-                collapse_rect.left + 5.0,
-                collapse_rect.top + 4.0,
-                collapse_rect.right - 5.0,
-                collapse_rect.bottom - 4.0,
-            ),
-            theme::c().text_dim,
-        ))
 }
 
 /// What the toolbar says besides its buttons.

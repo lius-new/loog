@@ -10,6 +10,7 @@ use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::{CommitSummary, RepositorySnapshot};
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::history_detail::Subject;
 use crate::ui::git::hover;
@@ -1101,83 +1102,38 @@ fn tab_scroll_button(
     scroll: f32,
     state: Binding,
 ) -> Element {
-    panel(rect, VisualStyle::default().radius(3.0))
-        .key(if forward {
-            "git-panel-tabs-next"
-        } else {
-            "git-panel-tabs-previous"
-        })
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics({
-            let mut semantics = Semantics::new(SemanticRole::Button).name(if forward {
-                tr("Next Git tabs")
-            } else {
-                tr("Previous Git tabs")
-            });
-            semantics.state.disabled = !enabled;
-            semantics
-        })
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        })
-        .on_click(move || {
-            if enabled {
-                state.update(|app| app.ui.panel_tab_scroll = Some(scroll));
-            }
-        })
-        .child(crate::ui::drawer::drawer_icon(
-            if forward {
-                "git-panel-tabs-next-icon"
-            } else {
-                "git-panel-tabs-previous-icon"
-            },
-            if forward {
-                "chevron-right"
-            } else {
-                "chevron-left"
-            },
-            theme::icon_rect(rect),
-            if enabled {
-                theme::c().text_muted
-            } else {
-                theme::c().text_ghost
-            },
-        ))
+    let (key, icon, name) = if forward {
+        ("git-panel-tabs-next", "chevron-right", tr("Next Git tabs"))
+    } else {
+        (
+            "git-panel-tabs-previous",
+            "chevron-left",
+            tr("Previous Git tabs"),
+        )
+    };
+    button::icon(key, rect, icon, name)
+        .enabled(enabled)
+        .on_click(move |_| state.update(|app| app.ui.panel_tab_scroll = Some(scroll)))
 }
 
 fn collapse_button(rect: UiRect, state: Binding, expanded: bool) -> Element {
-    let icon = theme::icon_rect(UiRect::new(
-        rect.left,
-        rect.top + 2.0,
-        rect.right,
-        rect.bottom - 2.0,
-    ));
-    panel(rect, VisualStyle::default().radius(3.0))
-        .key("git-panel-collapse")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics({
-            let mut semantics = Semantics::new(SemanticRole::Button).name(if expanded {
-                tr("Collapse Git panel")
-            } else {
-                tr("Expand Git panel")
-            });
-            semantics.state.expanded = Some(expanded);
-            semantics
-        })
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || state.update(|app| app.ui.set_panel(!app.ui.panel_open)))
-        .child(crate::ui::drawer::drawer_icon(
-            "git-panel-collapse-icon",
-            if expanded {
-                "chevron-down"
-            } else {
-                "chevron-up"
-            },
-            icon,
-            theme::c().text_faint,
+    let (icon, name) = if expanded {
+        ("chevron-down", tr("Collapse Git panel"))
+    } else {
+        ("chevron-up", tr("Expand Git panel"))
+    };
+    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
+    semantics.state.expanded = Some(expanded);
+    button::icon("git-panel-collapse", rect, icon, name)
+        .slot(UiRect::new(
+            rect.left,
+            rect.top + 2.0,
+            rect.right,
+            rect.bottom - 2.0,
         ))
+        .color(theme::c().text_faint)
+        .on_click(move |_| state.update(|app| app.ui.set_panel(!app.ui.panel_open)))
+        .semantics(semantics)
 }
 
 fn resize_handle(rect: UiRect, state: Binding) -> Element {

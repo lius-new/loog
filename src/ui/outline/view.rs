@@ -227,16 +227,13 @@ fn section_row(rect: UiRect, frame: &Frame<'_>, commands: &Commands) -> Element 
         let slot = UiRect::new(right - 24.0, rect.top + 3.0, right, rect.bottom - 3.0);
         right -= 26.0;
         let commands = commands.clone();
+        let mut semantics = Semantics::new(SemanticRole::Button).name(label);
+        semantics.state.selected = active;
         row = row.child(
-            lgui::icon_button(slot, icon.to_owned(), label)
-                .key(format!("outline-tool-{index}"))
-                .semantics({
-                    let mut semantics = Semantics::new(SemanticRole::Button).name(label);
-                    semantics.state.selected = active;
-                    semantics
-                })
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || commands.dispatch(command.clone())),
+            crate::ui::components::button::icon(format!("outline-tool-{index}"), slot, icon, label)
+                .active(active)
+                .on_click(move |_| commands.dispatch(command.clone()))
+                .semantics(semantics),
         );
     }
     row

@@ -9,12 +9,11 @@
 
 use std::sync::Arc;
 
-use lgui::core::{
-    CursorIcon, EventPolicy, LogicalKey, NamedKey, SemanticRole, Semantics, UiElement, UiId,
-};
-use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, LogicalKey, NamedKey, SemanticRole, Semantics, UiElement, UiId};
+use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, text};
 
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button::{self, Kind};
 use crate::ui::theme;
 
 const CARD_W: f32 = 560.0;
@@ -229,26 +228,27 @@ fn details_row(
             card.left + 150.0,
             button_top + 30.0,
         );
-        root = root.child(
-            panel(rect, VisualStyle::default())
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name(tr("Show all parameters")))
-                .on_click(move || {
-                    if ready {
-                        toggle()
-                    }
-                })
-                .child(text(
-                    rect,
-                    if view.expanded {
-                        tr("Show less")
-                    } else {
-                        tr("Show all")
-                    },
-                    theme::sans(theme::c().accent, theme::UI_SIZE),
-                )),
+        let label = text(
+            rect,
+            if view.expanded {
+                tr("Show less")
+            } else {
+                tr("Show all")
+            },
+            theme::sans(theme::c().accent, theme::UI_SIZE),
         );
+        root = root.child(button::face(
+            rect,
+            tr("Show all parameters"),
+            VisualStyle::default(),
+            VisualStyle::default(),
+            [label.into()],
+            move |_| {
+                if ready {
+                    toggle()
+                }
+            },
+        ));
     }
     if view.waiting > 0 {
         root = root.child(text(
@@ -290,57 +290,21 @@ fn action_buttons(
         button_top + 30.0,
     );
     let cancel = handlers.cancel.clone();
-    let cancel_border = if allow_focused {
-        theme::c().border
-    } else {
-        theme::c().accent
-    };
     root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, cancel_border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(tr("Cancel")))
-            .cursor(CursorIcon::Pointer)
-            .on_click(move || {
+        button::text(cancel_rect, tr("Cancel"), Kind::Secondary)
+            .focused(!allow_focused)
+            .on_click(move |_| {
                 if ready {
                     cancel()
                 }
-            })
-            .child(text(
-                cancel_rect,
-                tr("Cancel"),
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
+            }),
     );
     let allow = handlers.allow.clone();
-    let (fill, label) = if ready {
-        (theme::c().accent, theme::c().on_accent)
-    } else {
-        (theme::c().surface, theme::c().text_ghost)
-    };
-    let ring = if allow_focused {
-        theme::c().text_bright
-    } else {
-        fill
-    };
     root.child(
-        theme::bordered(allow_rect, fill, ring, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .semantics(Semantics::new(SemanticRole::Button).name(tr("Allow")))
-            .cursor(if ready {
-                CursorIcon::Pointer
-            } else {
-                CursorIcon::NotAllowed
-            })
-            .on_click(move || {
-                if ready {
-                    allow()
-                }
-            })
-            .child(text(
-                allow_rect,
-                tr("Allow"),
-                centered(theme::sans_semibold(label, theme::UI_SIZE)),
-            )),
+        button::text(allow_rect, tr("Allow"), Kind::Primary)
+            .enabled(ready)
+            .focused(allow_focused)
+            .on_click(move |_| allow()),
     )
 }
 

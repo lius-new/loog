@@ -8,6 +8,7 @@ use lgui::core::{
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::tr;
+use crate::ui::components::button;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::commands::{self as search_actions, Command, Commands, FILE_ROW_H, MATCH_ROW_H};
@@ -133,22 +134,22 @@ fn icon_button(
     active: bool,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.selected = active;
-    control_panel(rect, active)
-        .key(format!("search-button-{name}"))
-        .semantics(semantics)
-        .on_click(click)
-        .child(drawer_icon(
-            UiId::owned(format!("search-icon-{name}")),
-            icon,
-            theme::icon_rect(rect),
-            if active {
-                theme::c().accent
-            } else {
-                theme::c().text_soft
-            },
-        ))
+    let control = button::icon(format!("search-button-{name}"), rect, icon, name)
+        .color(theme::c().text_soft)
+        .flat()
+        .active(active);
+    if active {
+        control.fill(theme::c().accent, 28)
+    } else {
+        control
+    }
+    .on_click(move |_| click())
+    // Clicking an option keeps the focus in the query, so typing continues.
+    .event_policy(EventPolicy {
+        hover: true,
+        press: true,
+        focus: false,
+    })
 }
 
 fn filter_count(app: &SearchPanelState) -> usize {
@@ -256,37 +257,42 @@ fn query_row(mut root: Element, f: &Frame<'_>, top: f32) -> Element {
     let toggle = state.clone();
     let replace_focus = inputs.focus[3].clone();
     root = root.child(
-        control_panel(UiRect::new(left, top, left + 16.0, top + INPUT_H), false)
-            .key("search-replace-toggle")
-            .semantics({
-                let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Toggle replace"));
-                semantics.state.expanded = Some(search.replace_open);
-                semantics
-            })
-            .on_click(move || {
-                let opening = !toggle.get().replace_open;
-                toggle.update(|app| {
-                    app.ui.replace_open = opening;
-                    if !opening {
-                        app.ui.replace.focused = false;
-                        app.ui.replace.preedit.clear();
-                        app.ui.replace.preedit_cursor = None;
-                    }
-                });
-                if opening {
-                    replace_focus.focus();
+        button::icon(
+            "search-replace-toggle",
+            UiRect::new(left, top, left + 16.0, top + INPUT_H),
+            if search.replace_open {
+                "chevron-down"
+            } else {
+                "chevron-right"
+            },
+            tr("Toggle replace"),
+        )
+        .slot(UiRect::new(left + 2.0, top + 6.0, left + 14.0, top + 18.0))
+        .flat()
+        .on_click(move |_| {
+            let opening = !toggle.get().replace_open;
+            toggle.update(|app| {
+                app.ui.replace_open = opening;
+                if !opening {
+                    app.ui.replace.focused = false;
+                    app.ui.replace.preedit.clear();
+                    app.ui.replace.preedit_cursor = None;
                 }
-            })
-            .child(drawer_icon(
-                "search-replace-chevron",
-                if search.replace_open {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
-                UiRect::new(left + 2.0, top + 6.0, left + 14.0, top + 18.0),
-                theme::c().text_muted,
-            )),
+            });
+            if opening {
+                replace_focus.focus();
+            }
+        })
+        .semantics({
+            let mut semantics = Semantics::new(SemanticRole::Button).name(tr("Toggle replace"));
+            semantics.state.expanded = Some(search.replace_open);
+            semantics
+        })
+        .event_policy(EventPolicy {
+            hover: true,
+            press: true,
+            focus: false,
+        }),
     );
     let query = UiRect::new(left + 18.0, top, right, top + INPUT_H);
     let options = query_option_rects(query);

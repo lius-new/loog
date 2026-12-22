@@ -5,7 +5,7 @@ use crate::ui::{
     fonts, theme,
 };
 use lgui::{
-    core::{CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext, UiFocusHandle, clip},
+    core::{EventPolicy, UiFocusHandle, clip},
     prelude::{Element, UiRect, VisualStyle, panel, text},
 };
 pub(crate) struct View {
@@ -50,36 +50,38 @@ pub(crate) fn render(
         let button = UiRect::new(left, r.top + 4.0, left + 24.0, r.top + 4.0 + row);
         let send = binding.clone();
         let focus = editor_focus.clone();
+        let content: Element = if open {
+            text(button, label, theme::sans(theme::c().accent, theme::SMALL)).into()
+        } else {
+            crate::ui::tabs::close_glyph(
+                lgui::core::UiId::new("language-definition-peek.close"),
+                button,
+                theme::c().accent,
+            )
+        };
+        let revision = view.revision;
         body = body.child(
-            panel(button, VisualStyle::default())
-                .event_policy(policy)
-                .cursor(CursorIcon::Pointer)
-                .semantics(Semantics::new(SemanticRole::Button).name(if open {
+            crate::ui::components::button::face(
+                button,
+                if open {
                     tr("Open preview target")
                 } else {
                     tr("Close preview")
-                }))
-                .on_click({
-                    let revision = view.revision;
-                    move |cx: &mut UiEventContext| {
-                        cx.stop_propagation();
-                        focus.focus();
-                        send.send(if open {
-                            Event::PeekOpen { revision }
-                        } else {
-                            Event::PeekClose { revision }
-                        });
-                    }
-                })
-                .child(if open {
-                    text(button, label, theme::sans(theme::c().accent, theme::SMALL)).into()
-                } else {
-                    crate::ui::tabs::close_glyph(
-                        lgui::core::UiId::new("language-definition-peek.close"),
-                        button,
-                        theme::c().accent,
-                    )
-                }),
+                },
+                VisualStyle::default(),
+                VisualStyle::default(),
+                [content],
+                move |cx| {
+                    cx.stop_propagation();
+                    focus.focus();
+                    send.send(if open {
+                        Event::PeekOpen { revision }
+                    } else {
+                        Event::PeekClose { revision }
+                    });
+                },
+            )
+            .event_policy(policy),
         );
     }
     let code = UiRect::new(

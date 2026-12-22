@@ -13,6 +13,7 @@ use lgui::prelude::{Element, TextAlign, TextStyle, UiRect, VisualStyle, panel, t
 use crate::features::git::actions::Checkout;
 use crate::features::git::diff_document::ChangeBlock;
 use crate::features::git::{DiffTarget, RepositoryState};
+use crate::ui::components::button::{self, Kind};
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::theme;
 
@@ -312,45 +313,16 @@ fn dialog_buttons(
     );
 
     let cancel_state = state.clone();
-    let cancel = theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(tr("Cancel")))
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || resolve(&cancel_state, false))
-        .child(text(
-            cancel_rect,
-            tr("Cancel"),
-            centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-        ));
-    let (fill, label) = if confirm.destructive {
-        (theme::c().error, theme::c().on_accent)
+    let cancel = button::text(cancel_rect, tr("Cancel"), Kind::Secondary)
+        .on_click(move |_| resolve(&cancel_state, false));
+    let kind = if confirm.destructive {
+        Kind::Destructive
     } else {
-        (theme::c().accent, theme::c().on_accent)
+        Kind::Primary
     };
-    let fill = if enabled { fill } else { theme::c().surface };
-    let label = if enabled {
-        label
-    } else {
-        theme::c().text_ghost
-    };
-    let accept = panel(confirm_rect, VisualStyle::filled(fill).radius(4.0))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(confirm.confirm_label))
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::NotAllowed
-        })
-        .on_click(move || {
-            if enabled {
-                resolve(&state, true);
-            }
-        })
-        .child(text(
-            confirm_rect,
-            confirm.confirm_label,
-            centered(theme::sans_semibold(label, theme::UI_SIZE)),
-        ));
+    let accept = button::text(confirm_rect, confirm.confirm_label, kind)
+        .enabled(enabled)
+        .on_click(move |_| resolve(&state, true));
     [cancel, accept]
 }
 
@@ -503,17 +475,9 @@ fn worktree_close_button(card: UiRect, state: &Binding) -> Element {
         card.top + 38.0,
     );
     let close_state = state.clone();
-    panel(close, VisualStyle::default().radius(4.0))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::Button).name(tr("Close")))
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || resolve(&close_state, false))
-        .child(crate::ui::drawer::drawer_icon(
-            "worktree-dialog.close",
-            "close",
-            theme::icon_rect(close),
-            theme::c().text_dim,
-        ))
+    button::icon("worktree-dialog.close", close, "close", tr("Close"))
+        .color(theme::c().text_dim)
+        .on_click(move |_| resolve(&close_state, false))
 }
 
 pub(crate) fn worktree_form(
@@ -578,20 +542,11 @@ pub(crate) fn worktree_form(
                 )),
         )
         .child(
-            theme::bordered(browse, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-                .event_policy(EventPolicy::INTERACTIVE)
-                .semantics(
-                    Semantics::new(SemanticRole::Button).name(tr("Choose worktree location")),
-                )
-                .cursor(CursorIcon::Pointer)
-                .on_click(move || {
+            button::text(browse, tr("Browse…"), Kind::Secondary)
+                .name(tr("Choose worktree location"))
+                .on_click(move |_| {
                     state.dispatch(Command::ChooseWorktreeLocation);
-                })
-                .child(text(
-                    browse,
-                    tr("Browse…"),
-                    centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-                )),
+                }),
         )
         .child(text(
             UiRect::new(left, card.top + 178.0, right, card.top + 198.0),

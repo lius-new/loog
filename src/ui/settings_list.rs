@@ -229,20 +229,15 @@ fn list_key(list: List) -> &'static str {
 fn add_encoding_button(rect: UiRect, state: &Binding) -> Element {
     let c = theme::c();
     let click = state.clone();
-    theme::bordered(rect, c.surface, c.border, 4.0, 1.0)
-        .key("settings-add-encoding")
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |cx: &mut UiEventContext| {
-            click.run(Command::ToggleSelect(list_key(List::Encodings)));
-            cx.stop_propagation();
-        })
-        .child(text(
+    let content = [
+        theme::bordered(rect, c.surface, c.border, 4.0, 1.0),
+        text(
             UiRect::new(rect.left + 10.0, rect.top, rect.right, rect.bottom),
             tr("Add encoding"),
             theme::sans(c.accent, theme::UI_SIZE),
-        ))
-        .child(crate::ui::tabs::icon(
+        )
+        .into(),
+        crate::ui::tabs::icon(
             lgui::core::UiId::owned("settings-add-encoding-chevron"),
             "chevron-down",
             theme::icon_rect(UiRect::new(
@@ -252,7 +247,20 @@ fn add_encoding_button(rect: UiRect, state: &Binding) -> Element {
                 rect.bottom,
             )),
             c.text_dim,
-        ))
+        ),
+    ];
+    crate::ui::components::button::face(
+        rect,
+        tr("Add encoding"),
+        VisualStyle::default(),
+        VisualStyle::default(),
+        content,
+        move |cx| {
+            click.run(Command::ToggleSelect(list_key(List::Encodings)));
+            cx.stop_propagation();
+        },
+    )
+    .key("settings-add-encoding")
 }
 
 /// Pattern and language fields with an Add button, and why the last rule was refused.

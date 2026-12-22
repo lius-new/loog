@@ -7,6 +7,7 @@ use lgui::core::{
 };
 use lgui::prelude::{Color, Element, UiRect, VisualStyle};
 
+use crate::ui::components::button;
 use crate::ui::theme;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -501,32 +502,14 @@ pub(super) fn button_styled(
         active,
         color,
     } = glyph;
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.selected = active;
     // An explicit node id, so a neighbour such as a highlighted menu row can ask
     // whether this button is hovered.
-    let scoped_id = scoped(id);
-    let node_id = UiId::owned(scoped_id.clone());
-    Element::new(move |cx| {
-        let flags = cx.context.interaction_flags(&node_id);
-        let style = if active || flags.hovered || flags.pressed {
-            VisualStyle::filled(fill.0).alpha(fill.1).radius(3.0)
-        } else {
-            VisualStyle::default()
-        };
-        UiElement::panel(node_id.clone(), rect, style).children(cx.children)
-    })
-    .key(scoped_id)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .semantics(semantics)
-    .on_click(click)
-    .child(super::view::icon(
-        id,
-        icon,
-        theme::icon_rect(slot),
-        if active { theme::c().accent } else { color },
-    ))
+    button::icon(scoped(id), rect, icon, name)
+        .slot(slot)
+        .color(color)
+        .fill(fill.0, fill.1)
+        .active(active)
+        .on_click(move |_| click())
 }
 
 pub(crate) fn rule(header: UiRect, center: f32) -> Element {

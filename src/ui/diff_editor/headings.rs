@@ -1,6 +1,7 @@
 //! Per-file headings, their stats and block buttons, and the file body.
 use super::*;
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 
 /// Stage, unstage or discard buttons at the right of each change block's
 /// first row. `starts` lists those rows in block order.
@@ -34,14 +35,12 @@ pub(super) fn block_buttons(
             let root = document.repository_root.clone();
             let path = document.path.clone();
             let target = document.target;
-            let mut style = theme::mono(theme::c().text_soft, theme::SMALL);
-            style.align = TextAlign::Center;
             layer = layer.child(
-                theme::bordered(button, theme::c().surface, theme::c().border, 3.0, 1.0)
+                button::text(button, label, button::Kind::Secondary)
                     .key(format!("diff-block-{row}-{label}"))
-                    .event_policy(EventPolicy::INTERACTIVE)
-                    .cursor(CursorIcon::Pointer)
-                    .on_click(move |cx: &mut lgui::core::UiEventContext| {
+                    .mono()
+                    .size(theme::SMALL)
+                    .on_click(move |cx| {
                         if action == BlockAction::Discard {
                             click_commands.dispatch(GitCommand::RequestDiscardBlock {
                                 root: root.clone(),
@@ -58,8 +57,7 @@ pub(super) fn block_buttons(
                             });
                         }
                         cx.stop_propagation();
-                    })
-                    .child(text(button, label, style)),
+                    }),
             );
         }
         if chooses {

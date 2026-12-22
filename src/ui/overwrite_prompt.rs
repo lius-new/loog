@@ -2,12 +2,10 @@
 
 use std::sync::Arc;
 
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiElement, UiEventContext, UiFocusHandle,
-    UiId,
-};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, SemanticRole, Semantics, UiElement, UiFocusHandle, UiId};
+use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, text};
 
+use crate::ui::components::button::{self, Kind};
 use crate::ui::theme;
 
 const CARD_W: f32 = 540.0;
@@ -113,38 +111,19 @@ fn choice_buttons(
     let cancel = answer.clone();
     let cancel_focus = editor_focus.clone();
     root = root.child(
-        theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .on_click(move |_cx: &mut UiEventContext| {
-                cancel(false);
-                cancel_focus.focus();
-            })
-            .child(text(
-                cancel_rect,
-                "Cancel",
-                centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-            )),
+        button::text(cancel_rect, "Cancel", Kind::Secondary).on_click(move |_| {
+            cancel(false);
+            cancel_focus.focus();
+        }),
     );
 
     let overwrite = answer.clone();
     let overwrite_focus = editor_focus.clone();
     root.child(
-        panel(
-            overwrite_rect,
-            VisualStyle::filled(theme::c().error).radius(4.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |_cx: &mut UiEventContext| {
+        button::text(overwrite_rect, "Overwrite", Kind::Destructive).on_click(move |_| {
             overwrite(true);
             overwrite_focus.focus();
-        })
-        .child(text(
-            overwrite_rect,
-            "Overwrite",
-            centered(theme::sans_semibold(theme::c().on_accent, theme::UI_SIZE)),
-        )),
+        }),
     )
 }
 

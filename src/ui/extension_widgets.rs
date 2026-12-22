@@ -576,15 +576,22 @@ fn compact_button_element(
     p: &crate::features::extensions::ui::Properties,
     external: &str,
 ) -> Element {
-    let mut button = Element::new(move |cx| {
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
-        let style = if hovered {
-            VisualStyle::filled(theme::c().active_line).radius(4.0)
-        } else {
-            panel_style
-        };
-        UiElement::button(cx.id, rect, style).children(cx.children)
-    });
+    // An icon button shows its icon instead of the text.
+    let label = if p.icon.is_some() {
+        String::new()
+    } else {
+        external.to_owned()
+    };
+    let mut button = lgui::widgets::button(
+        rect,
+        label,
+        lgui::widgets::ButtonStyle {
+            panel: panel_style,
+            text: style.centered(),
+            hover_outset: (0.0, 0.0),
+        },
+    )
+    .hover_panel(VisualStyle::filled(theme::c().active_line).radius(4.0));
     if let Some(icon) = p.icon.clone() {
         let size = 12.0_f32.min(rect.width()).min(height);
         let left = (rect.width() - size) / 2.0;
@@ -594,10 +601,8 @@ fn compact_button_element(
         button = button.child(Element::new(move |cx| {
             UiElement::icon(cx.id, icon_rect, icon.clone()).icon_style(IconStyle::new(tint))
         }));
-    } else if !external.is_empty() {
-        button = button.child(text(rect, external.to_owned(), style.centered()));
     }
-    button
+    Element::from(button)
 }
 
 /// A text input whose text and selection are reported to the extension.

@@ -2,6 +2,7 @@
 use super::commands::{Command, Commands, EditInput};
 use super::state::ExplorerPanelState;
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button::{self, Kind};
 use crate::ui::components::input::{self, AccessInputOptions, InputBinding, InputStyle};
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::theme;
@@ -16,36 +17,19 @@ pub fn visible(panel: &ExplorerPanelState) -> bool {
 /// A Cancel or Delete button in the dialog's bottom-right corner.
 fn dialog_button(
     card: UiRect,
-    (label, offset, action, destructive): (&'static str, f32, Command, bool),
+    (label, offset, action, kind): (&'static str, f32, Command, Kind),
     commands: Commands,
 ) -> Element {
-    let button = UiRect::new(
+    let rect = UiRect::new(
         card.right - offset,
         card.bottom - 46.0,
         card.right - offset + 82.0,
         card.bottom - 16.0,
     );
-    let color = if destructive {
-        theme::c().error_text
-    } else {
-        theme::c().text
-    };
-    theme::bordered(button, theme::c().sidebar, color, 4.0, 1.0)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_click(move |cx: &mut lgui::core::UiEventContext| {
-            commands.dispatch(action.clone());
-            cx.stop_propagation();
-        })
-        .child(text(
-            UiRect::new(
-                button.left + 16.0,
-                button.top + 6.0,
-                button.right,
-                button.bottom,
-            ),
-            label,
-            theme::sans(color, theme::UI_SIZE),
-        ))
+    button::text(rect, label, kind).on_click(move |cx| {
+        commands.dispatch(action.clone());
+        cx.stop_propagation();
+    })
 }
 
 pub fn render(
@@ -129,13 +113,18 @@ pub fn render(
             theme::sans(theme::c().error_text, theme::SMALL),
         ));
     }
-    for (label, offset, action, destructive) in [
-        ("Cancel", 198.0, Command::CancelEdit, false),
-        ("Delete", 104.0, Command::SubmitEdit, true),
+    for (label, offset, action, kind) in [
+        ("Cancel", 198.0, Command::CancelEdit, Kind::Secondary),
+        (
+            "Delete",
+            104.0,
+            Command::SubmitEdit,
+            Kind::SecondaryDestructive,
+        ),
     ] {
         overlay = overlay.child(dialog_button(
             card,
-            (label, offset, action, destructive),
+            (label, offset, action, kind),
             commands.clone(),
         ));
     }

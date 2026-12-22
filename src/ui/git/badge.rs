@@ -4,10 +4,7 @@
 
 use std::sync::Arc;
 
-use lgui::core::{
-    AnimProperty, AnimationBinding, CursorIcon, EventPolicy, IconStyle, SemanticRole, Semantics,
-    UiElement, UiId, group,
-};
+use lgui::core::{IconStyle, UiElement, UiId, group};
 use lgui::prelude::{Color, Element, TextStyle, UiRect, VisualStyle};
 
 use crate::features::git::actions::SyncPlan;
@@ -82,23 +79,15 @@ fn control(
     parts: Vec<(f32, Part)>,
     on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.disabled = !enabled;
-    let element = Element::new(move |cx| {
-        // The hover fades in with the element's own animation, as the title bar buttons do.
-        let hover = if enabled {
-            cx.animation_value(AnimProperty::Hover).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+    let draw = move |id: UiId, motion: crate::ui::components::button::Motion| {
         let fill = VisualStyle {
             fill: Some(theme::c().active_line),
-            fill_alpha: ((if open { 1.0 } else { hover }) * 255.0_f32).round() as u8,
+            fill_alpha: ((if open { 1.0 } else { motion.hover }) * 255.0_f32).round() as u8,
             ..VisualStyle::default()
         }
         .radius(4.0);
         let middle = (rect.top + rect.bottom) / 2.0;
-        let mut node = UiElement::panel(cx.id, rect, fill);
+        let mut node = UiElement::panel(id, rect, fill);
         let mut x = rect.left;
         for (gap, part) in &parts {
             x += gap;
@@ -139,20 +128,8 @@ fn control(
             }
         }
         node
-    })
-    .key(key)
-    .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
-    .semantics(semantics)
-    .event_policy(if enabled {
-        EventPolicy::INTERACTIVE
-    } else {
-        EventPolicy::NONE
-    })
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::NotAllowed
-    });
+    };
+    let element = crate::ui::components::button::fading(key, name, enabled, draw);
     if enabled {
         element.on_click(on_click)
     } else {

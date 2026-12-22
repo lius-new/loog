@@ -6,8 +6,8 @@
 
 use crate::features::localization::{tr, tr_with};
 use lgui::core::{
-    AnimProperty, AnimationBinding, Color, CursorIcon, EventPolicy, IconStyle, PhysicalRect,
-    SemanticRole, Semantics, UiElement, UiEventContext, UiId, UiScale,
+    Color, CursorIcon, EventPolicy, IconStyle, PhysicalRect, SemanticRole, Semantics, UiElement,
+    UiEventContext, UiId, UiScale, precompiled,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
@@ -43,11 +43,15 @@ fn caption_button(
     rect: UiRect,
     icon: CaptionIcon,
     close: bool,
+    name: &'static str,
     on_click: impl Fn(&mut UiEventContext) + Send + Sync + 'static,
 ) -> Element {
-    Element::new(move |cx| {
-        let hover = cx.animation_value(AnimProperty::Hover).clamp(0.0, 1.0);
-        let pressed = cx.animation_value(AnimProperty::Pressed).clamp(0.0, 1.0);
+    crate::ui::components::button::fading(key, name, true, move |id, motion| {
+        let crate::ui::components::button::Motion {
+            hover,
+            pressed,
+            scale,
+        } = motion;
         let c = theme::c();
         let (fill, fill_alpha, icon_color) = if close {
             (
@@ -59,7 +63,7 @@ fn caption_button(
             (c.active_line, hover * (1.0 - 0.4 * pressed), icon.color)
         };
         let icon_rect = match icon.glyph {
-            Glyph::Window => window_icon_rect(rect, cx.context.scale()),
+            Glyph::Window => window_icon_rect(rect, scale),
             Glyph::Ui => theme::icon_rect(rect),
         };
         let style = VisualStyle {
@@ -68,15 +72,11 @@ fn caption_button(
             ..VisualStyle::default()
         };
         let icon_alpha = (255.0 * (1.0 - 0.3 * pressed)).round() as u8;
-        UiElement::panel(cx.id, rect, style).child(
+        UiElement::panel(id, rect, style).child(
             UiElement::icon(UiId::new(icon.id), icon_rect, icon.key)
                 .icon_style(IconStyle::new(icon_color).alpha(icon_alpha)),
         )
     })
-    .key(key)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
-    .animation(AnimationBinding::new(AnimProperty::Pressed, 0.0, 1.0))
     .on_click(on_click)
 }
 
@@ -111,77 +111,70 @@ fn update_button(right: f32, bar: UiRect, indicator: Indicator, state: TitleBind
     let stage = indicator.stage;
     let actionable = !matches!(stage, Stage::Downloading(_));
     let label = indicator.text;
-    let element = Element::new(move |cx| {
-        let c = theme::c();
-        let hovered = actionable && cx.context.interaction_flags(&cx.id).hovered;
-        let (icon_key, icon_color, text_color) = match stage {
-            Stage::Available => ("update-available", c.accent, c.accent),
-            Stage::Downloading(_) => ("update-available", c.text_muted, c.text_dim),
-            Stage::Ready => ("update-restart", c.accent, c.accent),
-        };
-        let fill = if hovered {
-            VisualStyle::filled(c.active_line).radius(4.0)
-        } else {
-            VisualStyle::default().radius(4.0)
-        };
-        let icon_left = rect.left + BADGE_PAD;
-        let icon_top = rect.top + (BADGE_H - BADGE_ICON) / 2.0;
-        let text_left = icon_left + BADGE_ICON + ICON_GAP;
-        let mut badge = UiElement::panel(cx.id, rect, fill)
-            .child(
-                UiElement::icon(
-                    UiId::new("titlebar.update.icon"),
-                    UiRect::new(
-                        icon_left,
-                        icon_top,
-                        icon_left + BADGE_ICON,
-                        icon_top + BADGE_ICON,
-                    ),
-                    icon_key,
-                )
-                .icon_style(IconStyle::new(icon_color)),
+    let c = theme::c();
+    let (icon_key, icon_color, text_color) = match stage {
+        Stage::Available => ("update-available", c.accent, c.accent),
+        Stage::Downloading(_) => ("update-available", c.text_muted, c.text_dim),
+        Stage::Ready => ("update-restart", c.accent, c.accent),
+    };
+    let icon_left = rect.left + BADGE_PAD;
+    let icon_top = rect.top + (BADGE_H - BADGE_ICON) / 2.0;
+    let text_left = icon_left + BADGE_ICON + ICON_GAP;
+    let mut content: Vec<Element> = vec![
+        precompiled(
+            UiElement::icon(
+                UiId::new("titlebar.update.icon"),
+                UiRect::new(
+                    icon_left,
+                    icon_top,
+                    icon_left + BADGE_ICON,
+                    icon_top + BADGE_ICON,
+                ),
+                icon_key,
             )
-            .child(UiElement::text(
-                UiId::new("titlebar.update.label"),
-                UiRect::new(text_left, rect.top, rect.right - BADGE_PAD, rect.bottom),
-                label.clone(),
-                style(text_color),
-            ));
-        if let Stage::Downloading(percent) = stage {
-            let track = UiRect::new(
-                rect.left + BADGE_PAD,
-                rect.bottom - 3.0,
-                rect.right - BADGE_PAD,
-                rect.bottom - 1.0,
-            );
-            let done = track.left + track.width() * f32::from(percent) / 100.0;
-            badge = badge
-                .child(UiElement::panel(
-                    UiId::new("titlebar.update.track"),
-                    track,
-                    VisualStyle::filled(c.border).radius(1.0),
-                ))
-                .child(UiElement::panel(
-                    UiId::new("titlebar.update.progress"),
-                    UiRect::new(track.left, track.top, done, track.bottom),
-                    VisualStyle::filled(c.accent).radius(1.0),
-                ));
-        }
-        badge
-    })
-    .key("titlebar.update.button")
-    .semantics(Semantics::new(SemanticRole::Button).name(indicator.label));
-    if !actionable {
-        return element;
+            .icon_style(IconStyle::new(icon_color)),
+        ),
+        precompiled(UiElement::text(
+            UiId::new("titlebar.update.label"),
+            UiRect::new(text_left, rect.top, rect.right - BADGE_PAD, rect.bottom),
+            label.clone(),
+            style(text_color),
+        )),
+    ];
+    if let Stage::Downloading(percent) = stage {
+        let track = UiRect::new(
+            rect.left + BADGE_PAD,
+            rect.bottom - 3.0,
+            rect.right - BADGE_PAD,
+            rect.bottom - 1.0,
+        );
+        let done = track.left + track.width() * f32::from(percent) / 100.0;
+        content.push(panel(track, VisualStyle::filled(c.border).radius(1.0)));
+        content.push(panel(
+            UiRect::new(track.left, track.top, done, track.bottom),
+            VisualStyle::filled(c.accent).radius(1.0),
+        ));
     }
-    element
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |ctx: &mut UiEventContext| {
+    let resting = VisualStyle::default().radius(4.0);
+    if !actionable {
+        return panel(rect, resting)
+            .children(content)
+            .key("titlebar.update.button")
+            .semantics(Semantics::new(SemanticRole::Button).name(label));
+    }
+    crate::ui::components::button::face(
+        rect,
+        label,
+        resting,
+        VisualStyle::filled(c.active_line).radius(4.0),
+        content,
+        move |cx| {
             if state.activate_update() {
-                let _ = ctx.window().request_close();
+                let _ = cx.window().request_close();
             }
-        })
+        },
+    )
+    .key("titlebar.update.button")
 }
 
 /// The width of a badge-style title bar control with `text` beside its icon.
@@ -211,44 +204,40 @@ fn restricted_button(
     let width = badge_width(&text);
     let top = bar.top + (bar.height() - BADGE_H) / 2.0;
     let rect = UiRect::new(right - width, top, right, top + BADGE_H);
-    let label = text.clone();
-    Element::new(move |cx| {
-        let c = theme::c();
-        let hovered = cx.context.interaction_flags(&cx.id).hovered;
-        let fill = if hovered {
-            VisualStyle::filled(c.active_line).radius(4.0)
-        } else {
-            VisualStyle::default().radius(4.0)
-        };
-        let icon_left = rect.left + BADGE_PAD;
-        let icon_top = rect.top + (BADGE_H - BADGE_ICON) / 2.0;
-        let text_left = icon_left + BADGE_ICON + ICON_GAP;
-        UiElement::panel(cx.id, rect, fill)
-            .child(
-                UiElement::icon(
-                    UiId::new("titlebar.restricted.icon"),
-                    UiRect::new(
-                        icon_left,
-                        icon_top,
-                        icon_left + BADGE_ICON,
-                        icon_top + BADGE_ICON,
-                    ),
-                    "workspace-untrusted",
-                )
-                .icon_style(IconStyle::new(c.warning)),
+    let c = theme::c();
+    let icon_left = rect.left + BADGE_PAD;
+    let icon_top = rect.top + (BADGE_H - BADGE_ICON) / 2.0;
+    let text_left = icon_left + BADGE_ICON + ICON_GAP;
+    let content = [
+        precompiled(
+            UiElement::icon(
+                UiId::new("titlebar.restricted.icon"),
+                UiRect::new(
+                    icon_left,
+                    icon_top,
+                    icon_left + BADGE_ICON,
+                    icon_top + BADGE_ICON,
+                ),
+                "workspace-untrusted",
             )
-            .child(UiElement::text(
-                UiId::new("titlebar.restricted.label"),
-                UiRect::new(text_left, rect.top, rect.right - BADGE_PAD, rect.bottom),
-                label.clone(),
-                theme::mono(c.warning, theme::SMALL),
-            ))
-    })
+            .icon_style(IconStyle::new(c.warning)),
+        ),
+        precompiled(UiElement::text(
+            UiId::new("titlebar.restricted.label"),
+            UiRect::new(text_left, rect.top, rect.right - BADGE_PAD, rect.bottom),
+            text,
+            theme::mono(c.warning, theme::SMALL),
+        )),
+    ];
+    crate::ui::components::button::face(
+        rect,
+        restricted.label,
+        VisualStyle::default().radius(4.0),
+        VisualStyle::filled(c.active_line).radius(4.0),
+        content,
+        move |_| state.review_trust(),
+    )
     .key("titlebar.restricted.button")
-    .semantics(Semantics::new(SemanticRole::Button).name(restricted.label))
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .on_click(move |_: &mut UiEventContext| state.review_trust())
 }
 
 /// The popover is aligned with the single layout control, which sits against the window
@@ -317,10 +306,9 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
     } else {
         tr("Projects").to_owned()
     };
-    let element = Element::new(move |cx| {
+    let draw = move |id: UiId, motion: crate::ui::components::button::Motion| {
         let c = theme::c();
-        let hover = cx.animation_value(AnimProperty::Hover).clamp(0.0, 1.0);
-        let lit = if open { 1.0 } else { hover };
+        let lit = if open { 1.0 } else { motion.hover };
         // A project: accent fill and a light accent name. No project: a faint neutral fill and a
         // muted name that brightens when hovered.
         let (fill_color, strength, label_color) = if has_name {
@@ -341,7 +329,7 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
         let middle = (rect.top + rect.bottom) / 2.0;
         let text_left = rect.left + lead + 7.0;
         let chevron_left = rect.right - 8.0 - 12.0;
-        let mut button = UiElement::panel(cx.id, rect, fill);
+        let mut button = UiElement::panel(id, rect, fill);
         button = project_lead(button, rect, middle, has_name, &initial);
         button
             .child(UiElement::text(
@@ -363,13 +351,10 @@ fn project_button(bar: UiRect, project: Project, state: TitleBinding) -> (Elemen
                 )
                 .icon_style(IconStyle::new(label_color)),
             )
-    })
-    .key("titlebar.project.button")
-    .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
-    .semantics(Semantics::new(SemanticRole::Button).name(accessible))
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .on_click(move |_: &mut UiEventContext| state.open_project());
+    };
+    let element =
+        crate::ui::components::button::fading("titlebar.project.button", accessible, true, draw)
+            .on_click(move |_: &mut UiEventContext| state.open_project());
     (element, rect.right)
 }
 
@@ -559,33 +544,34 @@ fn path_elements(
                 &[("name", &label)],
             ),
         };
+        let draw = move |id: UiId, motion: crate::ui::components::button::Motion| {
+            let c = theme::c();
+            let hover = motion.hover;
+            let fill = VisualStyle {
+                fill: Some(c.active_line),
+                fill_alpha: (hover * 255.0_f32).round() as u8,
+                ..VisualStyle::default()
+            }
+            .radius(3.0);
+            let color = if hover > 0.5 {
+                c.text_muted
+            } else {
+                c.text_dim
+            };
+            UiElement::panel(id, rect, fill).child(UiElement::text(
+                UiId::owned(format!("titlebar.path.{index}")),
+                UiRect::new(rect.left + SEGMENT_PAD, rect.top, rect.right, rect.bottom),
+                label.clone(),
+                theme::mono(color, theme::UI_SIZE),
+            ))
+        };
         elements.push(
-            Element::new(move |cx| {
-                let c = theme::c();
-                let hover = cx.animation_value(AnimProperty::Hover).clamp(0.0, 1.0);
-                let fill = VisualStyle {
-                    fill: Some(c.active_line),
-                    fill_alpha: (hover * 255.0_f32).round() as u8,
-                    ..VisualStyle::default()
-                }
-                .radius(3.0);
-                let color = if hover > 0.5 {
-                    c.text_muted
-                } else {
-                    c.text_dim
-                };
-                UiElement::panel(cx.id, rect, fill).child(UiElement::text(
-                    UiId::owned(format!("titlebar.path.{index}")),
-                    UiRect::new(rect.left + SEGMENT_PAD, rect.top, rect.right, rect.bottom),
-                    label.clone(),
-                    theme::mono(color, theme::UI_SIZE),
-                ))
-            })
-            .key(format!("titlebar.path.{index}"))
-            .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
-            .semantics(Semantics::new(SemanticRole::Button).name(name))
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
+            crate::ui::components::button::fading(
+                format!("titlebar.path.{index}"),
+                name,
+                true,
+                draw,
+            )
             // Each button acts on its own press. A click would follow the right button's press
             // too, and open the list in place of the menu that press had just opened.
             .on_pointer_down_with_button(move |cx, _, button| {
@@ -677,9 +663,9 @@ fn layout_button(
                 glyph: Glyph::Ui,
             },
             false,
+            tr("Layout view"),
             move |_: &mut UiEventContext| toggle_state.open_layout(),
         )
-        .semantics(Semantics::new(SemanticRole::Button).name(tr("Layout view")))
         .event_policy(EventPolicy {
             hover: true,
             press: true,
@@ -708,6 +694,7 @@ fn window_controls(mut bar: Element, rect: UiRect, maximized: bool) -> Element {
         min_r,
         window_icon("titlebar.minimize", "window-minimize"),
         false,
+        tr("Minimize"),
         |ctx: &mut UiEventContext| {
             let _ = ctx.window().minimize();
         },
@@ -726,6 +713,11 @@ fn window_controls(mut bar: Element, rect: UiRect, maximized: bool) -> Element {
             max_r,
             window_icon("titlebar.maximize", max_key),
             false,
+            if maximized {
+                tr("Restore")
+            } else {
+                tr("Maximize")
+            },
             |ctx: &mut UiEventContext| {
                 let _ = ctx.window().toggle_maximize();
             },
@@ -738,6 +730,7 @@ fn window_controls(mut bar: Element, rect: UiRect, maximized: bool) -> Element {
         close_r,
         window_icon("titlebar.close", "window-close"),
         true,
+        tr("Close"),
         |ctx: &mut UiEventContext| {
             let _ = ctx.window().request_close();
         },

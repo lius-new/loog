@@ -1,6 +1,7 @@
 //! Image canvas, compact status controls and menus; no disk or application access.
 use crate::domain::media::{Background, Image, Position};
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use crate::ui::theme;
 use lgui::core::{
     CursorIcon, EventPolicy, ImageFit, PathStyle, Point, PointerButton, SemanticRole, Semantics,
@@ -257,43 +258,33 @@ fn control(
     send: Send,
     command: Command,
 ) -> Element {
-    let mut element = Element::new(move |cx| {
-        let hover = cx.context.interaction_flags(&cx.id).hovered;
-        UiElement::panel(
-            cx.id,
-            rect,
-            if hover {
-                VisualStyle::filled(theme::c().surface)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .children(cx.children)
-    })
-    .key(key)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .semantics(Semantics::new(SemanticRole::Button).name(label.to_owned()))
-    .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
-    .on_click(move |cx: &mut UiEventContext| {
-        cx.stop_propagation();
-        send(command);
-    });
-    if let Some(icon) = icon {
+    let content: Element = if let Some(icon) = icon {
         let left = (rect.left + rect.right - 14.0) / 2.0;
         let top = (rect.top + rect.bottom - 14.0) / 2.0;
-        element = element.child(crate::ui::tabs::icon(
+        crate::ui::tabs::icon(
             UiId::owned(format!("{key}.icon")),
             icon,
             UiRect::new(left, top, left + 14.0, top + 14.0),
             theme::c().text_muted,
-        ));
+        )
     } else {
         let mut style = theme::mono(theme::c().text_muted, theme::SMALL);
         style.align = TextAlign::Center;
-        element = element.child(text(rect, label.to_owned(), style));
-    }
-    element
+        text(rect, label.to_owned(), style).into()
+    };
+    button::face(
+        rect,
+        label,
+        VisualStyle::default(),
+        VisualStyle::filled(theme::c().surface),
+        [content],
+        move |cx| {
+            cx.stop_propagation();
+            send(command);
+        },
+    )
+    .key(key)
+    .on_pointer_down_with_button(|cx, _, _| cx.stop_propagation())
 }
 pub fn status_anchors(rect: UiRect, frame: &Frame) -> (UiRect, UiRect) {
     let format = frame.format;

@@ -6,6 +6,7 @@ use crate::features::localization::tr;
 use lgui::core::{CursorIcon, EventPolicy, UiFocusHandle, UiId};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
+use crate::ui::components::button::{self, Kind};
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
@@ -108,29 +109,21 @@ fn dismiss(state: &Binding) {
 
 fn close_button(card: UiRect, state: &Binding) -> Element {
     let close_state = state.clone();
-    panel(
-        UiRect::new(
-            card.right - 38.0,
-            card.top + 8.0,
-            card.right - 8.0,
-            card.top + 38.0,
-        ),
-        VisualStyle::default().radius(4.0),
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .on_click(move || dismiss(&close_state))
-    .child(crate::ui::drawer::drawer_icon(
-        "clone-dialog.close",
-        "close",
-        theme::icon_rect(UiRect::new(
+    let rect = UiRect::new(
+        card.right - 38.0,
+        card.top + 8.0,
+        card.right - 8.0,
+        card.top + 38.0,
+    );
+    button::icon("clone-dialog.close", rect, "close", tr("Close"))
+        .slot(UiRect::new(
             card.right - 29.0,
             card.top + 17.0,
             card.right - 17.0,
             card.top + 29.0,
-        )),
-        theme::c().text_dim,
-    ))
+        ))
+        .color(theme::c().text_dim)
+        .on_click(move |_| dismiss(&close_state))
 }
 
 /// The URL field: the shared single-line input inside a one-pixel frame.
@@ -203,15 +196,8 @@ fn cancel_button(card: UiRect, state: &Binding) -> Element {
         card.bottom - 13.0,
     );
     let cancel_state = state.clone();
-    theme::bordered(cancel_rect, theme::c().sidebar, theme::c().border, 4.0, 1.0)
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .on_click(move || dismiss(&cancel_state))
-        .child(text(
-            cancel_rect,
-            tr("Cancel"),
-            centered(theme::sans(theme::c().text_soft, theme::UI_SIZE)),
-        ))
+    button::text(cancel_rect, tr("Cancel"), Kind::Secondary)
+        .on_click(move |_| dismiss(&cancel_state))
 }
 
 fn clone_button(
@@ -226,31 +212,11 @@ fn clone_button(
         card.bottom - 13.0,
     );
     let can_clone = !snapshot.ui.clone_input.text().trim().is_empty();
-    panel(
-        clone_rect,
-        VisualStyle::filled(if can_clone {
-            theme::c().accent
-        } else {
-            theme::c().text_ghost
-        })
-        .radius(4.0),
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(if can_clone {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::NotAllowed
-    })
-    .on_click(move || {
-        if can_clone {
+    button::text(clone_rect, tr("Clone"), Kind::Primary)
+        .enabled(can_clone)
+        .on_click(move |_| {
             state.dispatch(Command::CloneRepository);
-        }
-    })
-    .child(text(
-        clone_rect,
-        tr("Clone"),
-        centered(theme::sans_semibold(theme::c().text_bright, theme::UI_SIZE)),
-    ))
+        })
 }
 
 pub(crate) fn centered(mut style: lgui::prelude::TextStyle) -> lgui::prelude::TextStyle {

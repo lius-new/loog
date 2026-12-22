@@ -6,7 +6,7 @@ use lgui::core::{
     Color, CursorIcon, EventPolicy, IconStyle, SemanticRole, Semantics, UiElement, UiFocusHandle,
     UiId, WheelUnit, clip, precompiled,
 };
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::domain::pane_layout::PaneId;
 use crate::features::git::DiffTarget;

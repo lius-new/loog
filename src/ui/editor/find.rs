@@ -5,12 +5,11 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-use lgui::core::{
-    CursorIcon, EventPolicy, LogicalKey, SemanticRole, Semantics, UiFocusHandle, UiId,
-};
-use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, component, panel, text};
+use lgui::core::{EventPolicy, LogicalKey, SemanticRole, Semantics, UiFocusHandle};
+use lgui::prelude::{Color, Element, ShadowStyle, UiRect, component, text};
 
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 
 use crate::domain::identity::FileId;
 use crate::ui::components::input::{
@@ -18,7 +17,6 @@ use crate::ui::components::input::{
 };
 use crate::ui::components::state_access::StateAccess;
 use crate::ui::components::text::SingleLineText;
-use crate::ui::drawer::drawer_icon;
 use crate::ui::theme;
 
 const MAX_W: f32 = 340.0;
@@ -189,40 +187,23 @@ fn tool(
     (active, enabled): (bool, bool),
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let colour = if !enabled {
-        theme::c().text_faint
-    } else if active {
-        theme::c().accent
+    let control = button::icon(format!("editor-find-{name}"), rect, icon, name)
+        .color(theme::c().text_soft)
+        .flat()
+        .active(active)
+        .enabled(enabled);
+    if active {
+        control.fill(theme::c().accent, 28)
     } else {
-        theme::c().text_soft
-    };
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.selected = active;
-    let style = if active {
-        VisualStyle::filled(theme::c().accent).alpha(28).radius(4.0)
-    } else {
-        VisualStyle::default()
-    };
-    let mut button = panel(rect, style)
-        .key(format!("editor-find-{name}"))
-        .semantics(semantics)
-        .child(drawer_icon(
-            UiId::owned(format!("editor-find-icon-{name}")),
-            icon,
-            theme::icon_rect(rect),
-            colour,
-        ));
-    if enabled {
-        button = button
-            .event_policy(EventPolicy {
-                hover: true,
-                press: true,
-                focus: false,
-            })
-            .cursor(CursorIcon::Pointer)
-            .on_click(click);
+        control
     }
-    button
+    .on_click(move |_| click())
+    // The keys stay in the field being searched.
+    .event_policy(EventPolicy {
+        hover: true,
+        press: true,
+        focus: false,
+    })
 }
 
 fn field(

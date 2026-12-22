@@ -5,9 +5,7 @@
 //! `Command`; it knows nothing about languages or the registry.
 use std::sync::Arc;
 
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventKind, UiFocusHandle, UiId,
-};
+use lgui::core::{EventPolicy, SemanticRole, Semantics, UiEventKind, UiFocusHandle, UiId};
 use lgui::prelude::{Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::{tr, tr_with};
@@ -338,30 +336,22 @@ fn offer_rows(card: UiRect, mut y: f32, rows: &[Row], state: &Binding) -> Elemen
                 theme::mono_right(palette.text_faint, theme::SMALL + 1.0),
             ));
         }
-        let mut action = theme::bordered(button, palette.sidebar, palette.border, 4.0, 1.0);
-        if row.installing {
-            action = action.child(text(
-                button,
-                tr("Installing…"),
-                centered(palette.text_dim, theme::SMALL + 1.0, 400),
-            ));
+        let install = state.clone();
+        let extension = row.extension.clone();
+        let label = if row.installing {
+            tr("Installing…")
         } else {
-            let install = state.clone();
-            let extension = row.extension.clone();
-            action = action
-                .event_policy(EventPolicy::INTERACTIVE)
-                .cursor(CursorIcon::Pointer)
-                .semantics(
-                    Semantics::new(SemanticRole::Button)
-                        .name(tr_with("Install {name}", &[("name", &row.name)])),
-                )
-                .on_click(move || install.run(Command::Install(extension.clone())))
-                .child(text(
-                    button,
-                    tr("Install"),
-                    centered(palette.text_soft, theme::SMALL + 1.0, 400),
-                ));
-        }
+            tr("Install")
+        };
+        let action = crate::ui::components::button::text(
+            button,
+            label,
+            crate::ui::components::button::Kind::Secondary,
+        )
+        .size(theme::SMALL + 1.0)
+        .name(tr_with("Install {name}", &[("name", &row.name)]))
+        .enabled(!row.installing)
+        .on_click(move |_| install.run(Command::Install(extension.clone())));
         layer = layer.child(element.child(action));
         y += ROW_H;
     }
@@ -524,13 +514,14 @@ fn more_header(
         y + MORE_HEADER_H,
     );
     let toggle_state = state.clone();
-    surface = surface.child(
-        panel(toggle, VisualStyle::default())
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name("Show more languages"))
-            .on_click(move || toggle_state.run(Command::ToggleMore)),
-    );
+    surface = surface.child(crate::ui::components::button::face(
+        toggle,
+        "Show more languages",
+        VisualStyle::default(),
+        VisualStyle::default(),
+        [],
+        move |_| toggle_state.run(Command::ToggleMore),
+    ));
     surface = surface.child(icon(
         UiId::new("languages.chevron"),
         if shown(frame) {
@@ -643,32 +634,43 @@ fn menu_footer(
                 .unwrap_or_else(|| tr("Esc Close").to_owned()),
             theme::mono(palette.text_dim, theme::SMALL),
         ))
-        .child(
-            panel(
-                UiRect::new(
-                    foot.right - PAD_X - link_w,
-                    foot.top + 1.0,
-                    foot.right - PAD_X + 4.0,
-                    foot.bottom,
-                ),
-                VisualStyle::default(),
-            )
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(link))
-            .on_click(move || more_state.run(Command::OpenExtensions))
-            .child(text(
-                UiRect::new(
-                    foot.right - PAD_X - link_w,
-                    foot.top + 1.0,
-                    foot.right - PAD_X,
-                    foot.bottom,
-                ),
-                link,
-                theme::mono(palette.accent, theme::SMALL),
-            )),
-        );
+        .child(footer_link(foot, link_w, link, move || {
+            more_state.run(Command::OpenExtensions)
+        }));
     surface
+}
+
+/// The link at the right of a menu's footer.
+pub(crate) fn footer_link(
+    foot: UiRect,
+    width: f32,
+    label: &'static str,
+    open: impl Fn() + Send + Sync + 'static,
+) -> Element {
+    let label_rect = UiRect::new(
+        foot.right - PAD_X - width,
+        foot.top + 1.0,
+        foot.right - PAD_X,
+        foot.bottom,
+    );
+    crate::ui::components::button::face(
+        UiRect::new(
+            label_rect.left,
+            label_rect.top,
+            label_rect.right + 4.0,
+            label_rect.bottom,
+        ),
+        label,
+        VisualStyle::default(),
+        VisualStyle::default(),
+        [text(
+            label_rect,
+            label,
+            theme::mono(theme::c().accent, theme::SMALL),
+        )
+        .into()],
+        move |_| open(),
+    )
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Inline and split line rendering with gutters and block checks.
 use super::*;
+use crate::ui::components::button::{self, Kind};
 
 pub(super) fn take_button_rect(right: &mut f32, top: f32, width: f32) -> UiRect {
     let rect = UiRect::new(*right - width, top, *right, top + BUTTON_H);
@@ -8,26 +9,11 @@ pub(super) fn take_button_rect(right: &mut f32, top: f32, width: f32) -> UiRect 
 }
 
 pub(super) fn toolbar_button(rect: UiRect, label: &'static str, active: bool) -> Element {
-    let mut style = theme::mono(
-        if active {
-            theme::c().text
-        } else {
-            theme::c().text_dim
-        },
-        theme::SMALL,
-    );
-    style.align = TextAlign::Center;
-    panel(
-        rect,
-        if active {
-            VisualStyle::filled(theme::c().active_line).radius(3.0)
-        } else {
-            VisualStyle::default().radius(3.0)
-        },
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .child(text(rect, label, style))
+    button::text(rect, label, Kind::Quiet)
+        .active(active)
+        .mono()
+        // The caller says what a click does.
+        .on_click(|_| {})
 }
 
 pub(crate) fn render_inline(

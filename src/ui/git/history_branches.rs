@@ -11,6 +11,7 @@ use lgui::prelude::{Color, Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::git::{BranchInfo, RepositorySnapshot, StashInfo, TagInfo};
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::button;
 use crate::ui::git::commands::{Binding, Command, Snapshot};
 use crate::ui::git::hover;
 use crate::ui::git::menu::{GitMenu, GitMenuTarget};
@@ -719,25 +720,19 @@ fn worktree_button(
         inner.right - 2.0,
         inner.bottom - 2.0,
     );
-    panel(icon_rect, VisualStyle::default().radius(3.0))
-        .key(format!("git-history-worktree-{}", branch.name))
-        .event_policy(EventPolicy::INTERACTIVE)
-        .animation(HOVER_FRAME)
-        .semantics(
-            Semantics::new(SemanticRole::Button)
-                .name(tr_with("Worktree of {name}", &[("name", &branch.name)])),
-        )
-        .cursor(CursorIcon::Pointer)
-        .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
-            let at = cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
-            open_menu(at.x, at.y)
-        })
-        .child(crate::ui::drawer::drawer_icon(
-            UiId::owned(format!("git-history-worktree-icon-{}", branch.name)),
-            "folder",
-            theme::icon_rect(icon_rect),
-            theme::c().text_faint,
-        ))
+    button::icon(
+        format!("git-history-worktree-{}", branch.name),
+        icon_rect,
+        "folder",
+        tr_with("Worktree of {name}", &[("name", &branch.name)]),
+    )
+    .color(theme::c().text_faint)
+    .on_click(|_| {})
+    .animation(HOVER_FRAME)
+    .on_click(move |cx: &mut lgui::prelude::UiEventContext| {
+        let at = cx.window_point(lgui::core::Point::new(icon_rect.left, icon_rect.bottom));
+        open_menu(at.x, at.y)
+    })
 }
 
 fn branch_row(
@@ -986,64 +981,32 @@ fn heading_row(
     let (state, store) = (state.clone(), store.clone());
     let root = repository.worktree_root.clone();
     let target = tag_target.map(str::to_owned);
-    let mut semantics = Semantics::new(SemanticRole::Button).name(name);
-    semantics.state.disabled = !enabled;
     let create_key = format!("git-history-create-{title}");
     let hovered = enabled && hover::is(hover, &create_key);
     let tracked = state.clone();
-    let create_button = Element::new(move |cx| {
-        UiElement::panel(
-            cx.id,
-            button,
-            if hovered {
-                VisualStyle::filled(theme::c().surface).radius(3.0)
-            } else {
-                VisualStyle::default().radius(3.0)
-            },
-        )
-        .children(cx.children)
-    })
-    .key(create_key.clone())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .animation(HOVER_FRAME)
-    .semantics(semantics)
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::Default
-    })
-    .on_click(move || {
-        if !enabled {
-            return;
-        }
-        match create {
-            Create::Branch => {
-                crate::ui::git::branch_picker::open(&state, &store, rect.left);
-            }
-            Create::Tag => {
-                if let Some(target) = &target {
-                    state.dispatch(Command::RequestCreateTag {
-                        root: root.clone(),
-                        branch: None,
-                        target: target.clone(),
-                    });
+    let create_button =
+        crate::ui::components::button::icon(create_key.clone(), button, "plus", name)
+            .fill(theme::c().surface, 255)
+            .enabled(enabled)
+            .hovered(hovered)
+            .on_click(move |_| match create {
+                Create::Branch => {
+                    crate::ui::git::branch_picker::open(&state, &store, rect.left);
                 }
-            }
-            Create::Stash => {
-                state.dispatch(Command::StashAll);
-            }
-        }
-    })
-    .child(crate::ui::drawer::drawer_icon(
-        UiId::owned(format!("git-history-create-icon-{title}")),
-        "plus",
-        theme::icon_rect(button),
-        if enabled {
-            theme::c().text_muted
-        } else {
-            theme::c().text_ghost
-        },
-    ));
+                Create::Tag => {
+                    if let Some(target) = &target {
+                        state.dispatch(Command::RequestCreateTag {
+                            root: root.clone(),
+                            branch: None,
+                            target: target.clone(),
+                        });
+                    }
+                }
+                Create::Stash => {
+                    state.dispatch(Command::StashAll);
+                }
+            })
+            .animation(HOVER_FRAME);
     heading.child(hover::track(create_button, &tracked, create_key))
 }
 

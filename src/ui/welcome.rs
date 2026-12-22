@@ -6,13 +6,14 @@
 
 use lgui::core::{
     Color, CursorIcon, EventPolicy, IconStyle, OverlayStyle, RadialGradientLayer, SemanticRole,
-    Semantics, Signal, TextAlign, TextStyle, UiElement, UiEventContext, UiEventKind, UiFocusHandle,
-    UiId, UiNode, clip, precompiled,
+    Semantics, Signal, TextAlign, TextStyle, UiElement, UiEventKind, UiFocusHandle, UiId, UiNode,
+    clip, precompiled,
 };
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::{tr, tr_with};
 use crate::ui::chrome::{HomeBinding, HomeCommand, HomeShortcuts, RecentRow};
+use crate::ui::components::button;
 use crate::ui::tabs::measure;
 use crate::ui::theme;
 
@@ -620,21 +621,23 @@ fn recent_row(rect: UiRect, entry: &RecentRow, hover: Hover, state: HomeBinding)
         ));
     }
     row.child(
-        panel(forget_rect, VisualStyle::default().radius(4.0))
-            .key(forget_key)
-            .event_policy(EventPolicy::INTERACTIVE)
-            .cursor(CursorIcon::Pointer)
-            .semantics(Semantics::new(SemanticRole::Button).name(tr_with(
+        button::face(
+            forget_rect,
+            tr_with(
                 "Remove {name} from the recent list",
                 &[("name", &name_label)],
-            )))
-            // The press must not reach the row, which would open the entry.
-            .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation())
-            .on_click(move |cx: &mut UiEventContext| {
+            ),
+            VisualStyle::default().radius(4.0),
+            VisualStyle::default().radius(4.0),
+            [forget_icon],
+            move |cx| {
                 forget_state.run(HomeCommand::ForgetRecent(forget_id.clone()));
                 cx.stop_propagation();
-            })
-            .child(forget_icon),
+            },
+        )
+        .key(forget_key)
+        // The press must not reach the row, which would open the entry.
+        .on_pointer_down_with_button(|cx, _pointer, _button| cx.stop_propagation()),
     )
 }
 
