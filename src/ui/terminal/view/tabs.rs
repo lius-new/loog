@@ -1,6 +1,7 @@
 //! The session tab strip: tabs, drag slots, scrolling and tooltips.
 use super::*;
 use crate::ui::components::display;
+use crate::ui::components::item;
 
 pub(super) struct TabStrip {
     pub(super) contents: Element,
@@ -399,7 +400,8 @@ pub(super) fn build_tab(
         block_rect,
         (lifted, active, editing),
         &state,
-    );
+    )
+    .semantics(item::semantics(item::Kind::Tab, tab.label(), active));
     let (motion, link) = tab_slide(ctx, tabs, index, tab, tab_rect, block_rect);
     if renaming == Some(tab_id) {
         return motion

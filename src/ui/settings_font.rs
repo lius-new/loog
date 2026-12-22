@@ -277,6 +277,7 @@ fn header_controls(
                         row.top + 12.0 + SWITCH_H,
                     ),
                     follow,
+                    follow_label(),
                 )),
         );
         right = area.left - 16.0;

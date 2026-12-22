@@ -258,13 +258,14 @@ impl TextButton {
         if let Some(key) = self.key {
             element = element.key(key);
         }
-        if needs_name || self.name.is_some() || self.description.is_some() {
+        if needs_name || self.active || self.name.is_some() || self.description.is_some() {
             let mut semantics = Semantics::new(SemanticRole::Button)
                 .name(self.name.unwrap_or_else(|| self.label.into_owned()));
             if let Some(description) = self.description {
                 semantics = semantics.description(description);
             }
             semantics.state.disabled = !enabled;
+            semantics.state.selected = self.active;
             element = element.semantics(semantics);
         }
         pointer(element, enabled)

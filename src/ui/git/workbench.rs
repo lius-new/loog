@@ -1071,7 +1071,7 @@ fn tab_button(
     .key(key.clone())
     .event_policy(EventPolicy::INTERACTIVE)
     .semantics({
-        let mut semantics = Semantics::new(SemanticRole::Button).name(match tab {
+        let mut semantics = Semantics::new(SemanticRole::Tab).name(match tab {
             HISTORY => tr("History"),
             STASHES => tr("Stashes"),
             WORKTREES => tr("Worktrees"),

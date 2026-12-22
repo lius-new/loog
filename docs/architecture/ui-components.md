@@ -34,16 +34,16 @@ done by that standard yet.
 | --- | --- | --- | --- | --- |
 | Button | `button` | `components/button` | yes | ✅ No Enter/Space activation |
 | Checkbox | `checkbox` | `components/toggle` | no | ✅ No Space activation |
-| Switch | `switch` (unused) | `components/toggle` | no | 🟡 Paint only; no semantics |
-| Toggle | — | `button` `Quiet`, active icon buttons | partly | 🟡 No pressed semantics on all |
-| Toggle Group | — | search options, scope and category switches | no | 🔁 |
+| Switch | `switch` (unused) | `components/toggle` | no | 🟡 paint and semantics; the settings row takes the click |
+| Toggle | — | `button` `Quiet`, active icon buttons | partly | ✅ an active one reports itself selected |
+| Toggle Group | — | search options, scope and category switches | no | 🟡 rows of toggle buttons; no group node or arrow keys |
 | Button Group | — | commit button and its options | no | 🔁 |
 | Radio Group | — | — | no | ⬜ |
 | Input | `text_input` | `components/input`, `search_field` | yes | 🟡 Some views wrap their own field |
 | Textarea | `multiline_input` (unused) | `components/multiline` | no | 🟡 |
 | Input Group | — | search field with options | no | 🔁 |
 | Label, Field | — | settings rows, filter headings | no | 🔁 |
-| Select | `select` (unused) | settings draws its own lists | no | 🔁 |
+| Select | `select` (unused) | settings draws its own lists | no | 🟡 the closed control is announced as a combo box; the list is still settings' own |
 | Native Select | — | — | — | not planned |
 | Combobox | — | branch, encoding and language pickers | no | 🔁 |
 | Slider | `slider` (unused) | — | no | 🟡 No look, no user yet |
@@ -68,8 +68,8 @@ done by that standard yet.
 | --- | --- | --- | --- | --- |
 | Item (list row) | `virtual_list` | `components::item` (fill and semantics) | rows | 🟡 explorer, outline and Git rows share it; no arrow-key focus in lgui, and explorer rows answer press and release, so a screen reader cannot open them |
 | Table, Data Table | — | — | no | ⬜ |
-| Accordion, Collapsible | — | section headers | no | 🔁 |
-| Tabs | `tabs` (unused) | editor, terminal, detail and panel tabs | no | 🔁 |
+| Accordion, Collapsible | — | `drawer::section_bar`, folder rows | no | 🟡 open state is announced; not one component |
+| Tabs | `tabs` (unused) | editor, terminal, detail and panel tabs | no | 🟡 all are announced as tabs; drawing stays per strip because their drag behaviour differs |
 | Breadcrumb | — | title bar path | no | 🔁 |
 | Badge | `badge` | `components::display::chip` | no | 🟡 root badges use it; highlight and title bar tags still draw their own |
 | Kbd | — | `components::display::key_cap` | no | 🟡 the palette uses it; keymap and welcome show shortcuts as text |

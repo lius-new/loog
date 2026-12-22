@@ -176,7 +176,7 @@ impl CheckBox {
 }
 
 /// An on/off track with its knob, filling `rect`.
-pub(crate) fn switch(rect: UiRect, on: bool) -> Element {
+pub(crate) fn switch(rect: UiRect, on: bool, name: impl Into<String>) -> Element {
     let c = theme::c();
     let (track, knob) = if on {
         (c.accent, c.on_accent)
@@ -190,10 +190,14 @@ pub(crate) fn switch(rect: UiRect, on: bool) -> Element {
     } else {
         rect.left + inset
     };
-    panel(rect, VisualStyle::filled(track).radius(rect.height() / 2.0)).child(panel(
-        UiRect::new(left, rect.top + inset, left + side, rect.top + inset + side),
-        VisualStyle::filled(knob).radius(side / 2.0),
-    ))
+    let mut semantics = Semantics::new(SemanticRole::Switch).name(name.into());
+    semantics.state.checked = Some(on);
+    panel(rect, VisualStyle::filled(track).radius(rect.height() / 2.0))
+        .semantics(semantics)
+        .child(panel(
+            UiRect::new(left, rect.top + inset, left + side, rect.top + inset + side),
+            VisualStyle::filled(knob).radius(side / 2.0),
+        ))
 }
 
 #[cfg(test)]

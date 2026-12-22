@@ -7,6 +7,7 @@
 use lgui::core::{
     CursorIcon, EventPolicy, LogicalKey, NamedKey, UiElement, UiEventContext, UiId, WheelUnit, clip,
 };
+use lgui::core::{SemanticRole, Semantics};
 use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, component, group, panel, text};
 
 use crate::features::localization::tr;
@@ -810,6 +811,7 @@ fn setting_row(
                         center(SWITCH_H) + SWITCH_H,
                     ),
                     on,
+                    tr(def.label),
                 ));
         }
         (
@@ -900,6 +902,11 @@ fn select(
     let label = ellipsize(label, rect.width() - 30.0, theme::UI_SIZE, 400);
     theme::bordered(rect, c.surface, c.border, 4.0, 1.0)
         .key(format!("settings-select-{key}"))
+        .semantics({
+            let mut semantics = Semantics::new(SemanticRole::ComboBox).name(key);
+            semantics.value = Some(label.clone());
+            semantics
+        })
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
         .on_click(move |cx: &mut UiEventContext| {

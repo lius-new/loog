@@ -1,6 +1,7 @@
 //! Scrollable editor tabs with language badges and close buttons.
 
 use crate::ui::components::display;
+use crate::ui::components::item;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -813,7 +814,9 @@ impl Strip<'_, '_> {
         };
         // Pressing a tab sends focus to its content. Releasing the pointer
         // must leave keyboard focus there.
+        let selected = Some(id) == self.active;
         let mut tab_el = tab_panel(tab_id(pane, id), pill, style)
+            .semantics(item::semantics(item::Kind::Tab, m.name.clone(), selected))
             .event_policy(EventPolicy {
                 focus: false,
                 ..EventPolicy::INTERACTIVE
