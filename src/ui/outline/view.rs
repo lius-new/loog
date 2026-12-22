@@ -6,6 +6,7 @@
 //! The view reads one [`Frame`] and reports everything the person does as a
 //! [`Command`]; it never touches application state.
 use crate::features::localization::tr;
+use crate::ui::components::item;
 use std::sync::Arc;
 
 use lgui::core::{
@@ -437,7 +438,11 @@ fn row_element(
         .key(format!("outline-{layer}-row-{index}"))
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
-        .semantics(Semantics::new(SemanticRole::Button).name(node.name.clone()))
+        .semantics(item::semantics(
+            item::Kind::Tree { expanded: None },
+            node.name.clone(),
+            current,
+        ))
         .on_pointer_move(move |_cx, _pointer| hover.dispatch(Command::Hover(Some(index))))
         .on_pointer_down_with_button(move |cx, _pointer, button| {
             if button == PointerButton::Left {

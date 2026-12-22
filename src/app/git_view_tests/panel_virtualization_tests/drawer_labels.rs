@@ -412,10 +412,14 @@ fn commit_changes_hover_follows_rows_in_list_and_tree_after_scrolling() {
                 .iter()
                 .filter(|node| {
                     node.style.fill == Some(theme::c().surface)
-                        && node
-                            .semantics
-                            .as_ref()
-                            .is_some_and(|s| s.role == SemanticRole::Button)
+                        && node.semantics.as_ref().is_some_and(|s| {
+                            matches!(
+                                s.role,
+                                SemanticRole::Button
+                                    | SemanticRole::ListItem
+                                    | SemanticRole::TreeItem
+                            )
+                        })
                 })
                 .filter_map(|node| node.semantics.as_ref().and_then(|s| s.name.as_deref()))
                 .collect::<Vec<_>>();

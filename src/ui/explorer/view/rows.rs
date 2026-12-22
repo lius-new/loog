@@ -1,5 +1,6 @@
 //! One directory or file row: hover, fill, guides, label and badges.
 use super::*;
+use crate::ui::components::item;
 
 /// Hover tracking shared by directory and file rows.
 pub(super) fn track_hover(
@@ -128,9 +129,14 @@ pub(super) fn dir_row(
         indent + TREE_LABEL_OFFSET,
         sticky,
     );
+    let tree_item = item::Kind::Tree {
+        expanded: Some(is_expanded),
+    };
+    let selected = entry.selected(tree.panel, tree.frame);
     let mut row =
         Element::new(move |cx| UiElement::panel(row_id, row_rect, style).children(cx.children))
-            .event_policy(EventPolicy::INTERACTIVE);
+            .event_policy(EventPolicy::INTERACTIVE)
+            .semantics(item::semantics(tree_item, name.to_string(), selected));
     if sticky {
         let pinned_key = key.to_string();
         row = row.bind(tree.frame.hover, move |hovered, node| {
@@ -223,6 +229,11 @@ pub(super) fn file_row(tree: &TreeContext<'_>, entry: &Entry, indent: f32, y: f3
         fixed,
     )
     .event_policy(EventPolicy::INTERACTIVE)
+    .semantics(item::semantics(
+        item::Kind::Tree { expanded: None },
+        name.to_string(),
+        entry.selected(tree.panel, tree.frame),
+    ))
     .on_pointer_move(track_hover(tree.frame.hover, key))
     .on_pointer_down_with_button(move |cx, pointer, button| {
         if let Some(command) = pressed.press((pointer.point.x, pointer.point.y), button) {

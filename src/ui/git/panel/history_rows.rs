@@ -1,6 +1,7 @@
 //! Rows of the history list: commits, their files and the date columns.
 
 use super::*;
+use crate::ui::components::item;
 
 /// Width of the history list's author and time columns.
 pub(crate) const AUTHOR_W: f32 = 96.0;
@@ -279,6 +280,11 @@ pub(super) fn history_file_row(
         .child(graph.element)
         .event_policy(EventPolicy::INTERACTIVE)
         .cursor(CursorIcon::Pointer)
+        .semantics(item::semantics(
+            item::Kind::List,
+            path.display().to_string(),
+            false,
+        ))
         .on_click(move || {
             open_state.dispatch(Command::OpenCommitChanges {
                 root: root.clone(),

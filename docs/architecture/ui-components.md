@@ -66,7 +66,7 @@ done by that standard yet.
 
 | Component | lgui | Loog | Ext. | State and gap |
 | --- | --- | --- | --- | --- |
-| Item (list row) | `virtual_list` | every list draws its rows | rows | 🔁 No arrow keys or list semantics |
+| Item (list row) | `virtual_list` | `components::item` (fill and semantics) | rows | 🟡 explorer, outline and Git rows share it; no arrow-key focus in lgui, and explorer rows answer press and release, so a screen reader cannot open them |
 | Table, Data Table | — | — | no | ⬜ |
 | Accordion, Collapsible | — | section headers | no | 🔁 |
 | Tabs | `tabs` (unused) | editor, terminal, detail and panel tabs | no | 🔁 |

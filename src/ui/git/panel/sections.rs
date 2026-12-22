@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::features::localization::{tr, tr_with};
+use crate::ui::components::item;
 
 /// A collapsible section title with right-hand buttons.
 pub(crate) fn section_header(
@@ -261,6 +262,11 @@ pub(crate) fn stash_row(
         },
     )
     .key(format!("git-stash-{}", stash.oid))
+    .semantics(item::semantics(
+        item::Kind::List,
+        stash.message.to_string(),
+        false,
+    ))
     .child(crate::ui::drawer::drawer_icon(
         "git-stash-row-icon",
         "git-stash",

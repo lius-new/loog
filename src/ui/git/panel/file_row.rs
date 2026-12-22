@@ -3,6 +3,7 @@
 use super::*;
 use crate::features::localization::tr;
 use crate::ui::components::button;
+use crate::ui::components::item;
 use crate::ui::git::hover;
 
 /// Buttons on a section header, left to right.
@@ -379,19 +380,15 @@ pub(crate) fn file_row(
         state: state.clone(),
     };
     let pressed = press.clone();
+    let name = path.display().to_string();
     let mut row = Element::new(move |cx| {
-        let style = if active || selected {
-            VisualStyle::filled(theme::c().active_line)
-        } else if hovered {
-            VisualStyle::filled(theme::c().surface)
-        } else {
-            VisualStyle::default()
-        };
+        let style = item::fill(active || selected, hovered);
         UiElement::panel(cx.id, rect, style).children(cx.children)
     })
     .key(row_key.clone())
     .event_policy(EventPolicy::INTERACTIVE)
     .cursor(CursorIcon::Pointer)
+    .semantics(item::semantics(item::Kind::List, name, active || selected))
     .on_pointer_down_with_button(move |cx, pointer, button| pressed.pressed(cx, pointer, button))
     .child(crate::ui::drawer::drawer_icon(
         UiId::owned(format!("{row_key}-file-icon")),

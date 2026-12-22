@@ -1,6 +1,7 @@
 //! A folder row of a grouped change section.
 
 use super::*;
+use crate::ui::components::item;
 
 /// A folder of a grouped section, with the section's actions for its files.
 /// A folder row of a change list: what it shows and which buttons it offers.
@@ -56,7 +57,13 @@ pub(crate) fn folder_row(
     })
     .key(format!("git-{key}-{filter}"))
     .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(Semantics::new(SemanticRole::Button).name(format!("{label} folder")))
+    .semantics(item::semantics(
+        item::Kind::Tree {
+            expanded: Some(expanded),
+        },
+        format!("{label} folder"),
+        false,
+    ))
     .cursor(CursorIcon::Pointer)
     .on_click(move || {
         let toggle_key = toggle_key.clone();
