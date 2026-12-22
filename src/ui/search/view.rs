@@ -735,42 +735,15 @@ fn checkbox(
     checked: bool,
     click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let mut semantics = Semantics::new(SemanticRole::CheckBox).name(label);
-    semantics.state.checked = Some(checked);
-    let square = UiRect::new(rect.left, rect.top + 5.0, rect.left + 12.0, rect.top + 17.0);
-    let mut row = control_panel(rect, false)
-        .key(label)
-        .semantics(semantics)
-        .on_click(click)
-        .child(theme::bordered(
-            square,
-            if checked {
-                theme::c().accent
-            } else {
-                theme::c().surface
-            },
-            if checked {
-                theme::c().accent
-            } else {
-                theme::c().border
-            },
-            2.0,
-            1.0,
-        ))
-        .child(text(
-            UiRect::new(rect.left + 20.0, rect.top, rect.right, rect.bottom),
-            label,
-            theme::sans(theme::c().text_soft, TEXT_SIZE),
-        ));
-    if checked {
-        row = row.child(drawer_icon(
-            UiId::owned(format!("search-check-{label}")),
-            "check",
-            square,
-            theme::c().on_accent,
-        ));
-    }
-    row
+    crate::ui::components::toggle::checkbox(label, rect, label, checked)
+        .label(label, TEXT_SIZE)
+        .on_toggle(move |_| click())
+        // The keys stay in the query.
+        .event_policy(EventPolicy {
+            hover: true,
+            press: true,
+            focus: false,
+        })
 }
 
 fn search_input(

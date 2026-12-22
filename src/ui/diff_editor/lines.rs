@@ -159,37 +159,7 @@ pub(crate) fn block_check(
     taken: bool,
     action: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let c = theme::c();
-    let mut semantics =
-        Semantics::new(SemanticRole::CheckBox).name("Include this change in the commit");
-    semantics.state.checked = Some(taken);
-    let mut button = theme::bordered(
-        rect,
-        if taken { c.accent } else { c.bg },
-        c.border,
-        3.0,
-        1.0,
-    )
-    .key(key)
-    .event_policy(EventPolicy::INTERACTIVE)
-    .semantics(semantics)
-    .cursor(CursorIcon::Pointer)
-    .on_click(move |cx: &mut lgui::core::UiEventContext| {
-        action();
-        cx.stop_propagation();
-    });
-    if taken {
-        let icon_rect = UiRect::new(
-            rect.left + 3.0,
-            rect.top + 3.0,
-            rect.right - 3.0,
-            rect.bottom - 3.0,
-        );
-        // Different file sections and panes can reuse the same local block key.
-        // Keep the tick's ID scoped to its checkbox instead of sharing a raw ID.
-        button = button.child(Element::new(move |cx| {
-            UiElement::icon(cx.id, icon_rect, "check").icon_style(IconStyle::new(c.on_accent))
-        }));
-    }
-    button
+    crate::ui::components::toggle::checkbox(key, rect, "Include this change in the commit", taken)
+        .framed()
+        .on_toggle(move |_| action())
 }

@@ -14,3 +14,4 @@ pub(crate) mod tab_tooltip;
 pub mod text;
 
 pub mod state_access;
+pub(crate) mod toggle;

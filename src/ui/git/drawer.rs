@@ -3,15 +3,13 @@ use crate::features::git::GitStoreSnapshot;
 use crate::features::git::commit_selection::CheckState;
 use crate::features::git::operation::{operation_text, primary_reason, title};
 use crate::features::localization::tr;
+use crate::ui::components::toggle;
 use crate::ui::git::{
     commands::{Binding, Snapshot},
     panel as git_panel,
 };
 use crate::ui::theme;
-use lgui::core::{
-    CursorIcon, EventPolicy, Point, PointerButton, SemanticRole, Semantics, UiFocusHandle, UiId,
-    UiPath, UiPathCommand, clip, clip_path,
-};
+use lgui::core::{Point, UiFocusHandle, UiId, UiPath, UiPathCommand, clip, clip_path};
 use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 const COMMIT_IDLE_FIELD_H: f32 = 36.0;
@@ -58,66 +56,15 @@ pub fn check_box_sized(
     size: f32,
     action: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-    let checked = state != CheckState::Unchecked;
-    let size = size.min(rect.height().max(0.0)).min(rect.width().max(0.0));
-    let top = rect.top + (rect.height() - size) / 2.0;
-    let square = UiRect::new(
-        rect.left + (rect.width() - size) / 2.0,
-        top,
-        rect.left + (rect.width() + size) / 2.0,
-        top + size,
-    );
-    let mut semantics = Semantics::new(SemanticRole::CheckBox).name(label);
-    semantics.state.checked = Some(state == CheckState::Checked);
-    semantics.state.disabled = !enabled;
-    let mut root = panel(rect, VisualStyle::default())
-        .key(key.clone())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(semantics)
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::NotAllowed
-        })
-        .on_pointer_down_with_button(|cx, _, button| {
-            if button == PointerButton::Left {
-                cx.stop_propagation();
-            }
-        })
-        .on_click(move |cx: &mut lgui::core::UiEventContext| {
-            if enabled {
-                action();
-            }
-            cx.stop_propagation();
-        })
-        .child(theme::bordered(
-            square,
-            if checked {
-                theme::c().accent
-            } else {
-                theme::c().bg
-            },
-            if checked {
-                theme::c().accent
-            } else {
-                theme::c().text_ghost
-            },
-            2.0,
-            1.0,
-        ));
-    if checked {
-        root = root.child(crate::ui::drawer::drawer_icon(
-            UiId::owned(format!("{key}-check")),
-            if state == CheckState::Partial {
-                "minus"
-            } else {
-                "check"
-            },
-            square,
-            theme::c().on_accent,
-        ));
-    }
-    root
+    let state = match state {
+        CheckState::Checked => toggle::Check::On,
+        CheckState::Partial => toggle::Check::Partial,
+        CheckState::Unchecked => toggle::Check::Off,
+    };
+    toggle::checkbox(key, rect, label, state)
+        .size(size)
+        .enabled(enabled)
+        .on_toggle(move |_| action())
 }
 
 pub fn commit_reason(

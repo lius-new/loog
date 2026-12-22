@@ -16,6 +16,7 @@ use crate::features::update::About;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
+use crate::ui::components::toggle::switch;
 use crate::ui::components::{divider, scrollbar};
 use crate::ui::fonts::FontSettings;
 use crate::ui::popover;
@@ -46,7 +47,6 @@ const RECENT_SHOWN: usize = 5;
 const RESULTS_SHOWN: usize = 20;
 pub(super) const SWITCH_W: f32 = 30.0;
 pub(super) const SWITCH_H: f32 = 16.0;
-const KNOB: f32 = 12.0;
 const SCROLL_STEP: f32 = 24.0;
 const STEP_BUTTON_W: f32 = 26.0;
 const STEP_VALUE_W: f32 = 64.0;
@@ -1186,32 +1186,4 @@ fn stepper(
         element = element.child(control);
     }
     element
-}
-
-pub(super) fn switch(rect: UiRect, on: bool) -> Element {
-    let track = if on {
-        theme::c().accent
-    } else {
-        theme::c().text_ghost
-    };
-    let inset = (SWITCH_H - KNOB) / 2.0;
-    let knob_left = if on {
-        rect.right - inset - KNOB
-    } else {
-        rect.left + inset
-    };
-    panel(rect, VisualStyle::filled(track).radius(SWITCH_H / 2.0)).child(panel(
-        UiRect::new(
-            knob_left,
-            rect.top + inset,
-            knob_left + KNOB,
-            rect.top + inset + KNOB,
-        ),
-        VisualStyle::filled(if on {
-            theme::c().on_accent
-        } else {
-            theme::c().text_muted
-        })
-        .radius(KNOB / 2.0),
-    ))
 }

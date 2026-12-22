@@ -20,11 +20,12 @@ use crate::ui::components::button;
 use crate::ui::components::input::{
     self, AccessInputOptions, InputBinding, InputState, InputStyle,
 };
+use crate::ui::components::toggle::switch;
 use crate::ui::components::{divider, scrollbar};
 use crate::ui::font_catalog;
 use crate::ui::fonts::{self, parse_stack};
 use crate::ui::highlight_menu::mix;
-use crate::ui::settings::{FontTarget, SWITCH_H, SWITCH_W, switch};
+use crate::ui::settings::{FontTarget, SWITCH_H, SWITCH_W};
 use crate::ui::settings_binding::{Binding, Command, Frame, SettingsUiState};
 use crate::ui::tabs::{TEXT_MARGIN, ellipsize, icon, measure, measure_sans};
 use crate::ui::theme;
