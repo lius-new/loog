@@ -3,6 +3,7 @@
 //!
 //! The view draws a `Frame` the app prepares and reports what the user did as a
 //! `Command`; it knows nothing about languages or the registry.
+use crate::ui::components::display;
 use std::sync::Arc;
 
 use lgui::core::{EventPolicy, SemanticRole, Semantics, UiEventKind, UiFocusHandle, UiId};
@@ -262,10 +263,9 @@ fn badge_flow(
 ) -> Element {
     let mut layer = lgui::prelude::group(card);
     if badges.is_empty() {
-        return layer.child(text(
+        return layer.child(display::empty(
             UiRect::new(card.left + PAD_X, y, card.right - PAD_X, y + NOTE_H),
-            empty.to_owned(),
-            theme::mono(theme::c().text_dim, theme::SMALL + 1.0),
+            empty,
         ));
     }
     let (places, _) = flow(badges, available);

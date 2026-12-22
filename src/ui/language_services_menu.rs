@@ -4,6 +4,7 @@
 //!
 //! The view draws a `Frame` the app prepares and reports what the user did as a
 //! `Command`; it knows nothing about services or the registry.
+use crate::ui::components::display;
 use std::sync::Arc;
 
 use lgui::core::EventPolicy;
@@ -326,10 +327,9 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
     ));
     y += HEADER_H;
     if frame.installed.is_empty() {
-        surface = surface.child(text(
+        surface = surface.child(display::empty(
             UiRect::new(card.left + PAD_X, y, card.right - PAD_X, y + NOTE_H),
             tr("No language service is installed."),
-            theme::mono(palette.text_dim, theme::SMALL + 1.0),
         ));
         y += NOTE_H;
     } else {

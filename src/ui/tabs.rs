@@ -1,5 +1,6 @@
 //! Scrollable editor tabs with language badges and close buttons.
 
+use crate::ui::components::display;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -559,25 +560,16 @@ fn tooltip(
     let item_left = rect.left + item.left - layout.scroll_x;
     let left = item_left.clamp(viewport.left + 8.0, viewport.right - width - 8.0);
     let tooltip_rect = UiRect::new(left, rect.bottom + 4.0, left + width, rect.bottom + 28.0);
-    Some(
-        theme::bordered(
-            tooltip_rect,
-            theme::c().surface,
-            theme::c().border,
-            4.0,
-            1.0,
-        )
-        .child(text(
-            UiRect::new(
-                tooltip_rect.left + 9.0,
-                tooltip_rect.top + 4.0,
-                tooltip_rect.right - 9.0,
-                tooltip_rect.bottom - 3.0,
-            ),
-            path,
-            theme::mono(theme::c().text_soft, theme::SMALL),
-        )),
-    )
+    Some(display::tooltip(tooltip_rect).child(text(
+        UiRect::new(
+            tooltip_rect.left + 9.0,
+            tooltip_rect.top + 4.0,
+            tooltip_rect.right - 9.0,
+            tooltip_rect.bottom - 3.0,
+        ),
+        path,
+        theme::mono(theme::c().text_soft, theme::SMALL),
+    )))
 }
 
 fn active_tab_style() -> VisualStyle {

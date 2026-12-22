@@ -2,6 +2,7 @@
 //! tags as tabs over one scrolling list. Source Control keeps the changes and
 //! the commit form; this panel holds what is browsed rather than edited.
 
+use crate::ui::components::display;
 use lgui::core::{
     CursorIcon, EventPolicy, PhysicalRect, PointerButton, SemanticRole, Semantics, UiElement,
     UiEventKind, UiEventPayload, UiFocusHandle, WheelUnit, clip,
@@ -976,12 +977,10 @@ fn columns_header(rect: UiRect) -> Element {
 }
 
 fn empty_row(top: f32, rect: UiRect, message: &str) -> Element {
-    text(
+    display::empty(
         UiRect::new(rect.left + 14.0, top, rect.right - 12.0, top + ROW_H),
-        message.to_owned(),
-        theme::mono(theme::c().text_ghost, theme::SMALL),
+        message,
     )
-    .into()
 }
 
 // Paint after the body so fractional child clips cannot wash out the border.

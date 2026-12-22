@@ -1,5 +1,6 @@
 //! One directory or file row: hover, fill, guides, label and badges.
 use super::*;
+use crate::ui::components::display;
 use crate::ui::components::item;
 
 /// Hover tracking shared by directory and file rows.
@@ -332,20 +333,7 @@ pub(super) fn badge_chip(left: f32, y: f32, right: f32, badge: &str) -> Element 
         y + ROW_H - 3.0,
     );
     let colors = theme::c();
-    clip(chip, 0.0, 0.0).child(
-        panel(
-            UiRect::new(left, chip.top, left + width, chip.bottom),
-            VisualStyle::filled(crate::ui::highlight_menu::mix(
-                colors.surface,
-                colors.accent,
-                0.22,
-            ))
-            .radius(3.0),
-        )
-        .child(text(
-            UiRect::new(left, chip.top, left + width, chip.bottom),
-            label,
-            crate::ui::highlight_menu::centered(colors.accent, theme::SMALL, 400),
-        )),
-    )
+    let full = UiRect::new(left, chip.top, left + width, chip.bottom);
+    let fill = crate::ui::highlight_menu::mix(colors.surface, colors.accent, 0.22);
+    clip(chip, 0.0, 0.0).child(display::chip(full, label, colors.accent, fill))
 }

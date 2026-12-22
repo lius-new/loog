@@ -3,6 +3,7 @@
 //!
 //! The view draws a `Frame` the app prepares and reports what the user did as
 //! a `Command`; it knows nothing about how commands are found or run.
+use crate::ui::components::display;
 use std::sync::Arc;
 
 use lgui::core::{
@@ -200,12 +201,7 @@ fn key_cap(card: Element, label: &str, right: f32, middle: f32) -> (Element, f32
         right,
         middle + CHIP_H / 2.0,
     );
-    let cap = theme::bordered(rect, theme::c().surface, theme::c().border, 4.0, 1.0).child(text(
-        rect,
-        label.to_owned(),
-        centered(theme::c().text_muted, theme::SMALL, 400),
-    ));
-    (card.child(cap), rect.left)
+    (card.child(display::key_cap(rect, label)), rect.left)
 }
 
 fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
@@ -362,13 +358,12 @@ fn row_glyph(mut row: Element, rect: UiRect, item: &Item) -> (Element, UiRect) {
             .next()
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_default();
-        row = row.child(
-            panel(
-                glyph,
-                VisualStyle::filled(mix(palette.surface, tint, 0.16)).radius(4.0),
-            )
-            .child(text(glyph, initial, centered(tint, theme::SMALL, 700))),
-        );
+        row = row.child(display::avatar(
+            glyph,
+            initial,
+            tint,
+            mix(palette.surface, tint, 0.16),
+        ));
     }
     (row, glyph)
 }
@@ -699,10 +694,9 @@ fn list_section(
         } else {
             tr_with("No commands match \"{query}\"", &[("query", query)])
         };
-        surface = surface.child(text(
+        surface = surface.child(display::empty(
             UiRect::new(list.left + PAD_X, list.top, list.right - PAD_X, list.bottom),
             message,
-            theme::mono(palette.text_dim, theme::UI_SIZE),
         ));
     } else {
         let mut rows = clip(list, 0.0, 0.0);

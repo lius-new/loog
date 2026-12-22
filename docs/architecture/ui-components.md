@@ -54,11 +54,11 @@ done by that standard yet.
 | Component | lgui | Loog | Ext. | State and gap |
 | --- | --- | --- | --- | --- |
 | Dialog, Alert Dialog | — | `components::dialog` | no | 🟡 scrim, card, title and key trapping are shared by seven dialogs; the buttons have no Tab order, so Enter and Esc stay keymap actions |
-| Popover | overlay primitive | `ui/popover.rs` | no | 🟡 |
+| Popover | overlay primitive | `ui/popover.rs` | no | ✅ one card with placement, outside press and Escape |
 | Dropdown Menu, Context Menu | — | `components::menu` (surface and rows), `action_menu` (anchored lists and cascades) | no | 🟡 all menus share rows or `action_menu`; the two looks differ, and only `action_menu` and terminal popups take arrow keys or Escape on their own |
 | Command | — | `ui/palette.rs` | commands only | 🟡 One surface, not a component |
-| Tooltip | — | `components/tab_tooltip`, explorer and terminal tips | no | 🔁 |
-| Hover Card | — | editor and Git hover cards | no | 🔁 |
+| Tooltip | — | `components::display::tooltip`, `components/tab_tooltip` (delay) | no | 🟡 editor and terminal tab tips share it; the explorer path tip paints its own for its render phase; no tooltip role in lgui |
+| Hover Card | — | editor and Git hover cards | no | 🔁 their content and placement rules differ; not extracted |
 | Toast | — | `ui/toast.rs`, notifications | notify | ✅ |
 | Sheet, Drawer | — | — | no | ⬜ |
 
@@ -71,10 +71,10 @@ done by that standard yet.
 | Accordion, Collapsible | — | section headers | no | 🔁 |
 | Tabs | `tabs` (unused) | editor, terminal, detail and panel tabs | no | 🔁 |
 | Breadcrumb | — | title bar path | no | 🔁 |
-| Badge | `badge` | Git, explorer and extension chips | no | 🔁 |
-| Kbd | — | palette, floating toolbar, welcome, keymap | no | 🔁 |
-| Avatar | — | project, recent and extension tiles | no | 🔁 |
-| Card | — | bordered panels | colours only | 🔁 |
+| Badge | `badge` | `components::display::chip` | no | 🟡 root badges use it; highlight and title bar tags still draw their own |
+| Kbd | — | `components::display::key_cap` | no | 🟡 the palette uses it; keymap and welcome show shortcuts as text |
+| Avatar | — | `components::display::avatar` | no | 🟡 palette tiles use it; title bar, menu and welcome tiles are bound to hover or a canvas node |
+| Card | — | `theme::bordered` | colours only | 🔁 no shared padding or title |
 | Code Block | — | Markdown reader | no | 🔁 |
 | Chart | — | — | canvas | ⬜ |
 | Typography | `text` | theme text styles | style roles | ✅ |
@@ -87,8 +87,8 @@ done by that standard yet.
 | Spinner | — | `components/loading_indicator` | no | ✅ |
 | Progress | `progress_ring` | `components/progress_ring` | no | 🟡 Ring only, no bar |
 | Skeleton | — | — | no | ⬜ |
-| Empty | — | explorer, search, extensions, diff | no | 🔁 |
-| Alert | — | banners and notes per view | no | 🔁 |
+| Empty | — | `components::display::empty` | no | 🟡 one-line empty states in menus, palette and Git use it; full-page ones keep their own layout |
+| Alert | — | banners and notes per view | no | 🔁 no two alike yet |
 
 ## Layout
 

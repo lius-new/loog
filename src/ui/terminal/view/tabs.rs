@@ -1,5 +1,6 @@
 //! The session tab strip: tabs, drag slots, scrolling and tooltips.
 use super::*;
+use crate::ui::components::display;
 
 pub(super) struct TabStrip {
     pub(super) contents: Element,
@@ -911,7 +912,7 @@ pub(super) fn tab_tooltip(id: UiId, strip: UiRect, tab_rect: UiRect, tab: &Termi
             theme::mono(color, theme::SMALL),
         )
     };
-    let body = theme::bordered(card, theme::c().surface, theme::c().border, 4.0, 1.0)
+    let body = display::tooltip(card)
         .child(line(card.top + 5.0, title, theme::c().text))
         .child(line(card.top + 23.0, detail, theme::c().text_muted));
     Element::new(move |cx| UiElement::group(id.clone(), card).children(cx.children))
