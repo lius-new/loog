@@ -249,3 +249,33 @@ interface motion {
     set: func(node: u64, property: property, value: f32) -> result<_, string>;
     smooth: func(node: u64, smoothing: smoothing) -> result<_, string>;
 }
+
+/// Draws an owned node as one of the application's controls, so that it looks,
+/// answers the keyboard and is announced like the application's own.
+///
+/// A separate interface, so the original `ui-description` keeps its ABI. The
+/// node's `label`, else its `text`, names the control; a button, a badge and a
+/// key cap show the `text`. A control's children are not shown. The extension
+/// holds the state: on a click it sets the control again with the new value.
+interface controls {
+    enum button-role { primary, destructive, secondary, compact, quiet }
+    enum check-state { off, on, partial }
+
+    variant role {
+        button(button-role),
+        checkbox(check-state),
+        %switch(bool),
+        radio(bool),
+        badge,
+        key-cap,
+        /// Done so far, from 0 to 1.
+        progress(f32),
+        spinner,
+        separator,
+    }
+
+    record control { role: role, enabled: bool }
+
+    /// Set the control of an owned node; none makes it a plain node again.
+    set: func(node: u64, value: option<control>) -> result<_, string>;
+}

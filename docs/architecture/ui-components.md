@@ -33,12 +33,12 @@ done by that standard yet.
 | Component | lgui | Loog | Ext. | State and gap |
 | --- | --- | --- | --- | --- |
 | Button | `button` | `components/button` | yes | ✅ No Enter/Space activation |
-| Checkbox | `checkbox` | `components/toggle` | no | ✅ No Space activation |
-| Switch | `switch` (unused) | `components/toggle` | no | 🟡 paint and semantics; the settings row takes the click |
+| Checkbox | `checkbox` | `components/toggle` | yes | ✅ No Space activation |
+| Switch | `switch` (unused) | `components/toggle` | yes | 🟡 paint and semantics; the settings row takes the click |
 | Toggle | — | `button` `Quiet`, active icon buttons | partly | ✅ an active one reports itself selected |
 | Toggle Group | — | search options, scope and category switches | no | 🟡 rows of toggle buttons; no group node or arrow keys |
 | Button Group | — | commit button and its options | no | 🔁 |
-| Radio Group | — | — | no | ⬜ |
+| Radio Group | — | — | single choice | 🟡 `components/toggle::radio`, for extensions; no group node or arrow keys |
 | Input | `text_input` | `components/input`, `search_field` | yes | 🟡 Some views wrap their own field |
 | Textarea | `multiline_input` (unused) | `components/multiline` | no | 🟡 |
 | Input Group | — | search field with options | no | 🔁 |
@@ -71,8 +71,8 @@ done by that standard yet.
 | Accordion, Collapsible | — | `drawer::section_bar`, folder rows | no | 🟡 open state is announced; not one component |
 | Tabs | `tabs` (unused) | editor, terminal, detail and panel tabs | no | 🟡 all are announced as tabs; drawing stays per strip because their drag behaviour differs |
 | Breadcrumb | — | title bar path | no | 🔁 |
-| Badge | `badge` | `components::display::chip` | no | 🟡 root badges use it; highlight and title bar tags still draw their own |
-| Kbd | — | `components::display::key_cap` | no | 🟡 the palette uses it; keymap and welcome show shortcuts as text |
+| Badge | `badge` | `components::display::chip` | yes | 🟡 root badges use it; highlight and title bar tags still draw their own |
+| Kbd | — | `components::display::key_cap` | yes | 🟡 the palette uses it; keymap and welcome show shortcuts as text |
 | Avatar | — | `components::display::avatar` | no | 🟡 palette tiles use it; title bar, menu and welcome tiles are bound to hover or a canvas node |
 | Card | — | `theme::bordered` | colours only | 🔁 no shared padding or title |
 | Code Block | — | Markdown reader | no | 🔁 |
@@ -84,8 +84,8 @@ done by that standard yet.
 
 | Component | lgui | Loog | Ext. | State and gap |
 | --- | --- | --- | --- | --- |
-| Spinner | — | `components/loading_indicator` | no | ✅ |
-| Progress | `progress_ring` | `components/progress_ring` | no | 🟡 Ring only, no bar |
+| Spinner | — | `components/loading_indicator` | yes | ✅ |
+| Progress | `progress_ring` | `components/progress_ring` | yes | 🟡 ring for the application, bar for extensions |
 | Skeleton | — | — | no | ⬜ |
 | Empty | — | `components::display::empty` | no | 🟡 one-line empty states in menus, palette and Git use it; full-page ones keep their own layout |
 | Alert | — | banners and notes per view | no | 🔁 no two alike yet |
@@ -94,7 +94,7 @@ done by that standard yet.
 
 | Component | lgui | Loog | Ext. | State and gap |
 | --- | --- | --- | --- | --- |
-| Separator | `divider` | `components/divider` | no | ✅ |
+| Separator | `divider` | `components/divider` | yes | ✅ |
 | Scroll Area | `scroll_view`, `scrollbar` | `components/scrollbar`; several view scrollbars | yes | 🟡 |
 | Resizable | `split`, `resize_handle` | `components/resize_handle`, pane sashes | no | 🟡 |
 | Sidebar, Navigation Menu, Menubar, Pagination | — | application shell | — | not planned |
@@ -113,3 +113,10 @@ Left out: Bubble, Message, Message Scroller, Questionnaire, Marker, Trace and th
    checking against the app first.
 6. **Extension roles.** Add each finished component to WIT as a role, starting
    with Checkbox.
+
+## Extension roles
+
+`loog:ui/controls` draws an owned node as a button, checkbox, switch, radio,
+badge, key cap, progress bar, spinner or separator, with the application's
+components. Tables, charts, sheets and drawers have no role: nothing in the
+application defines how they look or behave yet.

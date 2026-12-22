@@ -200,6 +200,30 @@ pub(crate) fn switch(rect: UiRect, on: bool, name: impl Into<String>) -> Element
         ))
 }
 
+/// One choice of a set, filling `rect`: a ring with a dot when chosen. The
+/// caller adds the click.
+pub(crate) fn radio(rect: UiRect, on: bool, name: impl Into<String>) -> Element {
+    let c = theme::c();
+    let side = BOX.min(rect.width()).min(rect.height());
+    let left = rect.left + (rect.width() - side) / 2.0;
+    let top = rect.top + (rect.height() - side) / 2.0;
+    let ring = UiRect::new(left, top, left + side, top + side);
+    let edge = if on { c.accent } else { c.text_ghost };
+    let mut semantics = Semantics::new(SemanticRole::RadioButton).name(name.into());
+    semantics.state.checked = Some(on);
+    let mut element = panel(rect, VisualStyle::default())
+        .semantics(semantics)
+        .child(theme::bordered(ring, c.bg, edge, side / 2.0, 1.0));
+    if on {
+        let dot = UiRect::new(left + 3.0, top + 3.0, left + side - 3.0, top + side - 3.0);
+        element = element.child(panel(
+            dot,
+            VisualStyle::filled(c.accent).radius(dot.width() / 2.0),
+        ));
+    }
+    element
+}
+
 #[cfg(test)]
 #[path = "toggle_tests.rs"]
 mod tests;

@@ -3,6 +3,7 @@ use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Track};
 use crate::features::extensions::ui::Properties;
 use std::sync::Mutex;
 mod containers_icons;
+mod controls;
 mod input_relative;
 mod labels;
 mod list;
@@ -61,6 +62,7 @@ fn node(kind: Kind) -> Arc<Node> {
             label: Some("Extension status".into()),
             cursor: None,
             style: Default::default(),
+            control: None,
             list: Default::default(),
         },
         motion: Default::default(),

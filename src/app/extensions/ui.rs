@@ -2,8 +2,9 @@ use super::*;
 use crate::domain::extension_ui::CursorStyle;
 use crate::features::extensions::motion::{Animation, Ease, Motion, Prop, Smoothing, Track};
 use crate::features::extensions::ui::{
-    Alignment, Attachment, Family, FlatNode, Kind, Listing, Origin, Payload, Properties, Relation,
-    Role, Spread, Style, Surface, TextSize, Tint, Weight, Windowed,
+    Alignment, Attachment, ButtonRole, CheckState, Control, ControlRole, Family, FlatNode, Kind,
+    Listing, Origin, Payload, Properties, Relation, Role, Spread, Style, Surface, TextSize, Tint,
+    Weight, Windowed,
 };
 use loog_extension_host::{
     UiCursor, UiEvent, UiEventPayload, UiKind, UiNode, UiParent, UiRelation, UiTarget,
@@ -26,6 +27,35 @@ fn cursor_of(style: UiCursor) -> CursorStyle {
         UiCursor::ResizeColumn => CursorStyle::ResizeColumn,
         UiCursor::ResizeRow => CursorStyle::ResizeRow,
         UiCursor::ScrollAll => CursorStyle::ScrollAll,
+    }
+}
+
+fn control_of(asked: loog_extension_host::UiControl) -> Control {
+    use loog_extension_host::{ControlButton, ControlCheck, ControlRole as Asked};
+    let role = match asked.role {
+        Asked::Button(button) => ControlRole::Button(match button {
+            ControlButton::Primary => ButtonRole::Primary,
+            ControlButton::Destructive => ButtonRole::Destructive,
+            ControlButton::Secondary => ButtonRole::Secondary,
+            ControlButton::Compact => ButtonRole::Compact,
+            ControlButton::Quiet => ButtonRole::Quiet,
+        }),
+        Asked::Checkbox(state) => ControlRole::Checkbox(match state {
+            ControlCheck::Off => CheckState::Off,
+            ControlCheck::On => CheckState::On,
+            ControlCheck::Partial => CheckState::Partial,
+        }),
+        Asked::Switch(on) => ControlRole::Switch(on),
+        Asked::Radio(on) => ControlRole::Radio(on),
+        Asked::Badge => ControlRole::Badge,
+        Asked::KeyCap => ControlRole::KeyCap,
+        Asked::Progress(done) => ControlRole::Progress(done),
+        Asked::Spinner => ControlRole::Spinner,
+        Asked::Separator => ControlRole::Separator,
+    };
+    Control {
+        role,
+        enabled: asked.enabled,
     }
 }
 
@@ -371,6 +401,7 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
             label: p.label,
             cursor: node.cursor.map(cursor_of),
             style: node.style.as_ref().map(style_of).unwrap_or_default(),
+            control: node.control.map(control_of),
             list: Listing {
                 windowed: node.rows.map(|rows| Windowed {
                     count: rows.count,

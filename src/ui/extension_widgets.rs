@@ -8,6 +8,8 @@ use crate::features::extensions::ui::{
     Role, Spread, Surface, TextSize, Tint, Weight,
 };
 use crate::ui::theme;
+
+mod controls;
 use lgui::core::*;
 use lgui::prelude::panel;
 use lgui::services::ServicesContextExt;
@@ -294,7 +296,19 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
         let auto_text =
             p.kind == Kind::Text && p.width.is_none() && !external.is_empty() && !wrap_text;
         let compact_button = p.kind == Kind::Button && node.children.is_empty() && p.padding == 0.0;
-        let width = node_width(p, &external, compact_button, spec);
+        let width = match p.control {
+            Some(control) => Some(
+                p.width
+                    .unwrap_or_else(|| controls::size(control.role, &external).0),
+            ),
+            None => node_width(p, &external, compact_button, spec),
+        };
+        let height = match p.control {
+            Some(control) => p
+                .height
+                .unwrap_or_else(|| controls::size(control.role, &external).1),
+            None => height,
+        };
         let rect = UiRect::new(0.0, 0.0, width.unwrap_or(0.0), height);
         let color = tint_of(p.style.foreground, p.foreground).unwrap_or(theme::c().text);
         // Named families: without them the box is measured in one font and painted in
@@ -305,6 +319,7 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
             .map(VisualStyle::filled)
             .unwrap_or_default();
         let mut element = match p.kind {
+            _ if p.control.is_some() => controls::element(&node, &props.sink, rect),
             Kind::Text if auto_text => {
                 let paint_width = width.unwrap() + crate::ui::tabs::TEXT_MARGIN;
                 group(rect).child(
@@ -353,7 +368,7 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
             }
             _ => container_element(&node, &props.sink, rect, panel_style, style, &external),
         };
-        if matches!(p.kind, Kind::Block | Kind::Button) {
+        if p.control.is_none() && matches!(p.kind, Kind::Block | Kind::Button) {
             let sink = props.sink.clone();
             let origin = node.origin.clone();
             element = element.on_event(UiEventKind::Click, move |cx, _| {
@@ -369,7 +384,7 @@ pub fn render(node: Arc<Node>, sink: Sink) -> Element {
         if let Some(style) = p.cursor {
             element = element.cursor(native_cursor(style));
         }
-        if p.kind != Kind::TextInput {
+        if p.control.is_none() && p.kind != Kind::TextInput {
             element = element.semantics(node_semantics(p));
         }
         place_node(element, &node, rect, width, height)

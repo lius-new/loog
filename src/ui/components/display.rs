@@ -51,3 +51,28 @@ pub(crate) fn empty(rect: UiRect, message: impl Into<String>) -> Element {
     )
     .into()
 }
+
+/// A bar showing how much is done, from 0 to 1.
+pub(crate) fn progress(rect: UiRect, done: f32, name: impl Into<String>) -> Element {
+    let done = done.clamp(0.0, 1.0);
+    let radius = rect.height() / 2.0;
+    let mut semantics = Semantics::new(SemanticRole::ProgressIndicator).name(name.into());
+    semantics.numeric_value = Some(f64::from(done));
+    semantics.numeric_min = Some(0.0);
+    semantics.numeric_max = Some(1.0);
+    let filled = UiRect::new(
+        rect.left,
+        rect.top,
+        rect.left + rect.width() * done,
+        rect.bottom,
+    );
+    panel(
+        rect,
+        VisualStyle::filled(theme::c().active_line).radius(radius),
+    )
+    .semantics(semantics)
+    .child(panel(
+        filled,
+        VisualStyle::filled(theme::c().accent).radius(radius),
+    ))
+}

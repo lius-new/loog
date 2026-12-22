@@ -26,6 +26,7 @@ use loog::extension::types::{
     HostError, Inbound, RoundStatus, UiDescription, UiEventPayload, UiKind, UiParent,
 };
 use loog::ui::canvas::{self, Event as CanvasEvent, Phase};
+use loog::ui::controls::{self, ButtonRole, CheckState, Control, Role};
 use loog::ui::rows::{self, Event as RowsEvent};
 use loog::ui::style::{self, Color, ColorRole, Colors, Justify, Layout, Style, TextStyle, Weight};
 use loog::ui::tree::{self, Placement, Relation, Target};
@@ -49,6 +50,9 @@ struct Gallery {
     close: Option<u64>,
     clear: Option<u64>,
     filter: Option<u64>,
+    /// The checkbox and the progress bar it fills.
+    check: Option<(u64, u64)>,
+    checked: bool,
     /// The row nodes that exist, by row index.
     row_nodes: BTreeMap<u32, u64>,
     /// What the list shows: the numbers that contain the typed text.
@@ -164,12 +168,42 @@ fn button(parent: u64, id: &str, label: &str, width: f32) -> u64 {
     node
 }
 
+/// Draw `node` as one of the application's own controls.
+fn control(node: u64, role: Role) {
+    controls::set(
+        node,
+        Some(Control {
+            role,
+            enabled: true,
+        }),
+    )
+    .ok();
+}
+
+/// The checkbox and what it stands for: the extension holds the state.
+fn show_checked() {
+    let (nodes, checked) = GALLERY.with(|g| {
+        let g = g.borrow();
+        (g.check, g.checked)
+    });
+    let Some((check, progress)) = nodes else {
+        return;
+    };
+    let state = if checked {
+        CheckState::On
+    } else {
+        CheckState::Off
+    };
+    control(check, Role::Checkbox(state));
+    control(progress, Role::Progress(if checked { 1.0 } else { 0.25 }));
+}
+
 /// Everything the panel is made of.
 fn open() {
     if GALLERY.with(|g| g.borrow().root.is_some()) {
         return;
     }
-    let mut root_description = describe("gallery", UiKind::Column, None, WIDTH + 24.0, 540.0);
+    let mut root_description = describe("gallery", UiKind::Column, None, WIDTH + 24.0, 572.0);
     root_description.padding = 12.0;
     root_description.gap = 8.0;
     let root = create(UiParent::Mount("ui.detached".into()), root_description);
@@ -212,6 +246,25 @@ fn open() {
         ),
     );
     paint(status, None, Some(ColorRole::MutedForeground), None);
+
+    // The application's controls: a checkbox, a progress bar and a badge.
+    let row = create(
+        UiParent::Node(root),
+        describe("controls", UiKind::Row, None, WIDTH, 24.0),
+    );
+    spread(row);
+    let mut named = describe("check", UiKind::Block, None, 22.0, 22.0);
+    named.label = Some("Done".into());
+    let check = create(UiParent::Node(row), named);
+    let progress = create(
+        UiParent::Node(row),
+        describe("progress", UiKind::Block, None, 160.0, 4.0),
+    );
+    let badge = create(
+        UiParent::Node(row),
+        describe("badge", UiKind::Block, Some("example"), 64.0, 18.0),
+    );
+    control(badge, Role::Badge);
 
     // A scroll area: twelve lines of content, 64 pixels of view.
     let scroll = create(
@@ -258,6 +311,7 @@ fn open() {
     )
     .ok();
     let clear = button(root, "clear", "Clear drawing", 120.0);
+    control(clear, Role::Button(ButtonRole::Secondary));
 
     GALLERY.with(|g| {
         let mut g = g.borrow_mut();
@@ -268,7 +322,9 @@ fn open() {
         g.close = Some(close);
         g.clear = Some(clear);
         g.filter = Some(filter);
+        g.check = Some((check, progress));
     });
+    show_checked();
     filter_rows("");
     draw();
 }
@@ -440,6 +496,14 @@ impl Guest for Extension {
                         });
                         if Some(event.node) == close_button {
                             close();
+                        } else if GALLERY
+                            .with(|g| g.borrow().check.is_some_and(|(n, _)| n == event.node))
+                        {
+                            GALLERY.with(|g| {
+                                let mut g = g.borrow_mut();
+                                g.checked = !g.checked;
+                            });
+                            show_checked();
                         } else if Some(event.node) == clear {
                             GALLERY.with(|g| g.borrow_mut().points.clear());
                             draw();

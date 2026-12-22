@@ -92,6 +92,10 @@ pub use bindings::loog::ui::canvas::{
 pub use commands::{CommandDelivery, CommandRequest};
 pub use runnables::{RunnableChange, RunnableItem};
 mod list_events;
+pub use bindings::loog::ui::controls::{
+    ButtonRole as ControlButton, CheckState as ControlCheck, Control as UiControl,
+    Role as ControlRole,
+};
 pub use bindings::loog::ui::shared::Contribution as UiContribution;
 pub use bindings::loog::ui::style::{
     Align as StyleAlign, Color as StyleColor, ColorRole as StyleColorRole, Colors as StyleColors,
@@ -120,6 +124,8 @@ pub struct UiNode {
     pub cursor: Option<UiCursor>,
     /// Layout, text and color beyond the description, from `loog:ui/style`.
     pub style: Option<UiStyle>,
+    /// The application control the node is drawn as, from `loog:ui/controls`.
+    pub control: Option<UiControl>,
     /// Set when the node is a windowed list, from `loog:ui/rows`.
     pub rows: Option<UiRows>,
     /// Which row of its parent list this node is.

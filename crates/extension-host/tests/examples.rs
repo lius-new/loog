@@ -175,6 +175,18 @@ fn ui_gallery_builds_its_panel_and_answers_the_list_and_the_canvas() {
     let nodes = instance.take_ui_snapshot().expect("the panel is published");
     let by_id = |id: &str| nodes.iter().find(|node| node.description.id == id).unwrap();
 
+    // Drawn as the application's own controls, with the extension holding the state.
+    let role = |nodes: &[_], id: &str| {
+        serde_json::to_value(&find(nodes, id).control).unwrap()["role"].clone()
+    };
+    assert_eq!(role(&nodes, "check")["Checkbox"], "Off");
+    let check = by_id("check").node;
+    instance
+        .dispatch(&[event(check, "check", UiEventPayload::Click)])
+        .unwrap();
+    let toggled = instance.take_ui_snapshot().unwrap();
+    assert_eq!(role(&toggled, "check")["Checkbox"], "On");
+
     // Placed against a public target, styled by theme role.
     assert!(by_id("gallery").placement.is_some());
     assert!(by_id("gallery").style.is_some());

@@ -111,6 +111,39 @@ pub struct Style {
     pub foreground: Option<Tint>,
     pub background: Option<Tint>,
 }
+/// An application control a node is drawn as, from `loog:ui/controls`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Control {
+    pub role: ControlRole,
+    pub enabled: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ControlRole {
+    Button(ButtonRole),
+    Checkbox(CheckState),
+    Switch(bool),
+    Radio(bool),
+    Badge,
+    KeyCap,
+    /// Done so far, from 0 to 1.
+    Progress(f32),
+    Spinner,
+    Separator,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonRole {
+    Primary,
+    Destructive,
+    Secondary,
+    Compact,
+    Quiet,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckState {
+    Off,
+    On,
+    Partial,
+}
 /// A windowed list: `count` rows of one height, of which the extension makes only the
 /// nodes it is told are visible.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,6 +197,7 @@ pub struct Properties {
     pub label: Option<String>,
     pub cursor: Option<CursorStyle>,
     pub style: Style,
+    pub control: Option<Control>,
     pub list: Listing,
 }
 
@@ -188,6 +222,7 @@ mod tests {
                 gap: 0.0,
                 visible,
                 label: None,
+                control: None,
                 cursor: None,
                 style: Style::default(),
                 list: Listing::default(),

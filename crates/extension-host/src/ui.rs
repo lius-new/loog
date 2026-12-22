@@ -255,6 +255,7 @@ impl Tree {
                 shared: None,
                 cursor: None,
                 style: None,
+                control: None,
                 rows: None,
                 row: None,
                 scroll: None,
@@ -332,6 +333,31 @@ impl Tree {
         let target = self.owned_node_mut(node)?;
         if target.cursor != cursor {
             target.cursor = cursor;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Draw an owned node as an application control, or with `None` as itself.
+    pub fn set_control(&mut self, node: u64, control: Option<UiControl>) -> Result<(), HostError> {
+        let target = self.owned_node_mut(node)?;
+        if let Some(UiControl {
+            role: ControlRole::Progress(done),
+            ..
+        }) = &control
+            && !(done.is_finite() && (0.0..=1.0).contains(done))
+        {
+            return Err(host_error(
+                ErrorKind::InvalidEdit,
+                "progress must be between 0 and 1",
+            ));
+        }
+        // The generated record has no equality; its serialized form is the value.
+        let same = |a: &Option<UiControl>, b: &Option<UiControl>| {
+            serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+        };
+        if !same(&target.control, &control) {
+            target.control = control;
             self.dirty = true;
         }
         Ok(())

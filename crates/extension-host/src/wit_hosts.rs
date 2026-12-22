@@ -234,6 +234,16 @@ impl bindings::loog::ui::style::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::controls::Host for HostState {
+    fn set(&mut self, node: u64, value: Option<UiControl>) -> Result<(), String> {
+        self.unrestricted("making a control")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_control(node, value)
+            .map_err(|error| error.message)
+    }
+}
+
 impl bindings::loog::ui::rows::Host for HostState {
     fn configure(&mut self, node: u64, spec: Option<UiRows>) -> Result<(), String> {
         self.unrestricted("making a windowed list")

@@ -889,6 +889,7 @@ pub(super) fn status_layer(rect: UiRect, app: &AppState, state: AppContext) -> O
         label: None,
         cursor: None,
         style: Default::default(),
+        control: None,
         list: Default::default(),
     };
     let root = Arc::new(Node {
