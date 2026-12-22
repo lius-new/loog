@@ -14,5 +14,6 @@ pub(crate) mod tab_tooltip;
 pub mod text;
 
 pub(crate) mod dialog;
+pub(crate) mod menu;
 pub mod state_access;
 pub(crate) mod toggle;

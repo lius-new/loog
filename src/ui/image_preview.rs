@@ -2,13 +2,14 @@
 use crate::domain::media::{Background, Image, Position};
 use crate::features::localization::{tr, tr_with};
 use crate::ui::components::button;
+use crate::ui::components::menu as list;
 use crate::ui::theme;
 use lgui::core::{
     CursorIcon, EventPolicy, ImageFit, PathStyle, Point, PointerButton, SemanticRole, Semantics,
     UiElement, UiEventContext, UiEventKind, UiEventPayload, UiId, UiImageSource, UiPath,
     UiPathCommand, clip, path,
 };
-use lgui::prelude::{Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Color, Element, TextAlign, UiRect, VisualStyle, panel, text};
 use std::sync::Arc;
 
 pub const FOCUS_ID: &str = "image.preview.menu";
@@ -439,13 +440,7 @@ pub fn menu(
         bottom,
     );
     let mut overlay = menu_backdrop(viewport, card, &send);
-    let mut contents = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        );
+    let mut contents = list::surface(card);
     contents = menu_rows(
         contents,
         card,
@@ -509,7 +504,7 @@ fn menu_rows(
                 top - 2.0,
             )));
         }
-        let row = UiRect::new(card.left + 4.0, top, card.right - 4.0, top + 22.0);
+        let row = UiRect::new(card.left, top, card.right, top + 22.0);
         let checked = match command {
             Command::Zoom(scale) => position.scale == scale,
             Command::Background(background) => position.background == background,
@@ -517,42 +512,17 @@ fn menu_rows(
         };
         let run = send.clone();
         let hover = send.clone();
-        let mut item = panel(
-            row,
-            if hovered == Some(i) || (hovered.is_none() && selected == i) {
-                VisualStyle::filled(theme::c().selection)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .cursor(CursorIcon::Pointer)
-        .semantics(Semantics::new(SemanticRole::MenuItem).name(label))
-        .on_event(UiEventKind::PointerMove, move |_, _| {
-            hover(Command::Hover(Some(i)))
-        })
-        .on_click(move |cx: &mut UiEventContext| {
-            cx.stop_propagation();
-            run(Command::Choose(i));
-        })
-        .child(text(
-            UiRect::new(row.left + 25.0, row.top, row.right - 6.0, row.bottom),
-            label,
-            theme::sans(theme::c().text_soft, theme::UI_SIZE),
-        ));
-        if checked {
-            item = item.child(crate::ui::tabs::icon(
-                UiId::new("image.menu.check"),
-                "check",
-                UiRect::new(
-                    row.left + 5.0,
-                    row.top + 5.0,
-                    row.left + 17.0,
-                    row.bottom - 5.0,
-                ),
-                theme::c().text_soft,
-            ));
-        }
+        let item = list::row(row, label)
+            .highlighted(hovered == Some(i) || (hovered.is_none() && selected == i))
+            .checked(Some(checked))
+            .build()
+            .on_event(UiEventKind::PointerMove, move |_, _| {
+                hover(Command::Hover(Some(i)))
+            })
+            .on_click(move |cx: &mut UiEventContext| {
+                cx.stop_propagation();
+                run(Command::Choose(i));
+            });
         contents = contents.child(item);
     }
     contents

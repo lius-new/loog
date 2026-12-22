@@ -1,8 +1,8 @@
 //! Context menu shares the same commands and clipboard path as keyboard editing.
-use crate::ui::theme;
+use crate::ui::components::menu as list;
+use lgui::core::EventPolicy;
 use lgui::core::UiFocusHandle;
-use lgui::core::{CursorIcon, EventPolicy};
-use lgui::prelude::{Element, TextAlign, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel};
 use lgui::services::ServicesContextExt;
 use loog_editor_core::commands::Command;
 use std::sync::Arc;
@@ -63,8 +63,7 @@ pub fn render(
             }
             cx.stop_propagation();
         });
-    let mut menu =
-        theme::bordered(card, theme::c().surface, theme::c().border, 5.0, 1.0).event_policy(policy);
+    let mut menu = list::surface(card).event_policy(policy);
     menu = menu_rows(menu, card, items, hovered, &commands, &focus, policy);
     overlay.child(menu)
 }
@@ -91,57 +90,30 @@ fn menu_rows(
     ) in items.into_iter().enumerate()
     {
         let r = UiRect::new(
-            x + 4.0,
+            x,
             y + 4.0 + i as f32 * 28.0,
-            x + width - 4.0,
+            x + width,
             y + 4.0 + (i + 1) as f32 * 28.0,
         );
-        let color = if enabled {
-            theme::c().text_soft
-        } else {
-            theme::c().text_dim
-        };
         let st = commands.clone();
         let hover = commands.clone();
         let target = focus.clone();
-        let row = panel(
-            r,
-            if enabled && hovered == Some(i) {
-                VisualStyle::filled(theme::c().active_line)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .event_policy(policy)
-        .cursor(if enabled {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        })
-        .on_pointer_move(move |_, _| {
-            hover(Event::Hover(i));
-        })
-        .on_click(move |cx: &mut lgui::core::UiEventContext| {
-            if enabled {
-                st(Event::Execute(command, cx.application().clipboard()));
-                target.focus();
-            }
-            cx.stop_propagation();
-        })
-        .child(text(
-            UiRect::new(r.left + 8.0, r.top, r.right - 110.0, r.bottom),
-            label,
-            theme::sans(color, theme::UI_SIZE),
-        ))
-        .child(text(
-            UiRect::new(r.right - 110.0, r.top, r.right - 8.0, r.bottom),
-            shortcut,
-            {
-                let mut style = theme::mono(color, theme::SMALL);
-                style.align = TextAlign::Right;
-                style
-            },
-        ));
+        let row = list::row(r, label)
+            .hint(shortcut)
+            .enabled(enabled)
+            .highlighted(hovered == Some(i))
+            .build()
+            .event_policy(policy)
+            .on_pointer_move(move |_, _| {
+                hover(Event::Hover(i));
+            })
+            .on_click(move |cx: &mut lgui::core::UiEventContext| {
+                if enabled {
+                    st(Event::Execute(command, cx.application().clipboard()));
+                    target.focus();
+                }
+                cx.stop_propagation();
+            });
         menu = menu.child(row);
     }
     menu

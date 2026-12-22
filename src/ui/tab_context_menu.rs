@@ -1,11 +1,11 @@
 //! Context menu for editor tabs.
 
-use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
-use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, UiEventKind};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel};
 
 use crate::features::localization::tr_dynamic;
 use crate::ui::chrome::menu_binding::{Binding, Frame};
-use crate::ui::theme;
+use crate::ui::components::menu as list;
 
 const MENU_W: f32 = 224.0;
 const MENU_PAD: f32 = 4.0;
@@ -126,13 +126,7 @@ pub fn render(viewport: UiRect, state: Binding) -> Element {
         });
 
     let clear_hover = state.clone();
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
+    let mut surface = list::surface(card)
         .event_policy(EventPolicy::INTERACTIVE)
         .on_event_capture(UiEventKind::PointerMove, move |_cx, _payload| {
             clear_hover.hover(pane, target, None);
@@ -176,57 +170,27 @@ fn menu_item(
     let (pane, target) = (menu.pane, menu.target);
     let enabled = menu.enabled.contains(action);
     let hovered = enabled && menu.hovered == Some(item_index);
-    let row = UiRect::new(card.left + 1.0, row_top, card.right - 1.0, row_top + ITEM_H);
+    let row = UiRect::new(card.left, row_top, card.right, row_top + ITEM_H);
     let hover_state = state.clone();
     let click_state = state.clone();
     let index = item_index;
     let action = *action;
-    let mut item = panel(
-        row,
-        if hovered {
-            VisualStyle::filled(theme::c().selection)
-        } else {
-            VisualStyle::default()
-        },
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::Default
-    })
-    .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-        hover_state.hover(pane, target, enabled.then_some(index));
-    })
-    .on_click(move |cx: &mut lgui::core::UiEventContext| {
-        if enabled {
-            click_state.execute(pane, target, action, cx);
-        }
-    });
     let label = match (action, &menu.source_title) {
         (Action::ToggleSource, Some(title)) => title.clone(),
         _ => tr_dynamic(label),
     };
-    item = item.child(text(
-        UiRect::new(
-            row.left + ITEM_PAD_X,
-            row.top,
-            row.right - ITEM_PAD_X,
-            row.bottom,
-        ),
-        label,
-        theme::mono(
-            if hovered {
-                theme::c().text_bright
-            } else if enabled {
-                theme::c().text_soft
-            } else {
-                theme::c().text_dim
-            },
-            theme::UI_SIZE,
-        ),
-    ));
-    item
+    list::row(row, label)
+        .enabled(enabled)
+        .highlighted(hovered)
+        .build()
+        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+            hover_state.hover(pane, target, enabled.then_some(index));
+        })
+        .on_click(move |cx: &mut lgui::core::UiEventContext| {
+            if enabled {
+                click_state.execute(pane, target, action, cx);
+            }
+        })
 }
 
 #[cfg(test)]

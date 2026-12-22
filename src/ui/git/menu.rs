@@ -3,12 +3,11 @@
 
 use std::path::PathBuf;
 
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventContext, UiEventKind, UiFocusHandle,
-};
-use lgui::prelude::{Color, Element, ShadowStyle, UiRect, VisualStyle, panel, text};
+use lgui::core::{EventPolicy, UiEventContext, UiEventKind, UiFocusHandle};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
 
 use crate::features::localization::{tr, tr_dynamic, tr_with};
+use crate::ui::components::menu as list;
 use lgui::services::ServicesContextExt;
 
 use crate::features::git::actions::{Checkout, StashMode};
@@ -23,7 +22,6 @@ pub(crate) const MENU_W: f32 = 220.0;
 pub(crate) const PAD: f32 = 4.0;
 pub(crate) const ITEM_H: f32 = 22.0;
 pub(crate) const SEP_H: f32 = 5.0;
-pub(crate) const CHECK_W: f32 = 22.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum GitMenuTarget {
@@ -666,7 +664,6 @@ struct MenuItem {
     checked: Option<bool>,
     action: MenuAction,
     hovered: bool,
-    label_left: f32,
 }
 
 impl MenuItem {
@@ -684,7 +681,6 @@ impl MenuItem {
             checked,
             action,
             hovered,
-            label_left,
         } = self;
         let hover_state = state.clone();
         let click_state = state.clone();
@@ -692,68 +688,32 @@ impl MenuItem {
         let click_focus = editor_focus.clone();
         let target = menu.target.clone();
         let pos = menu.pos;
-        let mut row = panel(
-            rect,
-            if hovered {
-                VisualStyle::filled(theme::c().selection)
-            } else {
-                VisualStyle::default()
-            },
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .semantics(Semantics::new(SemanticRole::MenuItem).name(label.clone()))
-        .cursor(CursorIcon::Pointer)
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            hover_state.try_update(move |app| {
-                let Some(menu) = app.ui.menu.as_mut() else {
-                    return false;
-                };
-                let changed = menu.hover != Some(idx);
-                menu.hover = Some(idx);
-                changed
-            });
-        })
-        .on_click(move |cx: &mut UiEventContext| {
-            click_state.update(|app| app.ui.menu = None);
-            perform(
-                action,
-                &target,
-                cx,
-                &click_state,
-                &click_store,
-                &click_focus,
-                pos,
-            );
-        });
-        let color = if hovered {
-            theme::c().text_bright
-        } else {
-            theme::c().text_soft
-        };
-        if checked == Some(true) {
-            row = row.child(crate::ui::drawer::drawer_icon(
-                "git-menu.check",
-                "check",
-                UiRect::new(
-                    rect.left + 10.0,
-                    rect.top + 4.0,
-                    rect.left + 24.0,
-                    rect.top + 18.0,
-                ),
-                color,
-            ));
-        }
-        row = row.child(text(
-            UiRect::new(
-                rect.left + label_left,
-                rect.top,
-                rect.right - 10.0,
-                rect.bottom,
-            ),
-            label,
-            theme::mono(color, theme::UI_SIZE),
-        ));
-        row
+        list::row(rect, label)
+            .highlighted(hovered)
+            .checked(checked)
+            .build()
+            .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
+                hover_state.try_update(move |app| {
+                    let Some(menu) = app.ui.menu.as_mut() else {
+                        return false;
+                    };
+                    let changed = menu.hover != Some(idx);
+                    menu.hover = Some(idx);
+                    changed
+                });
+            })
+            .on_click(move |cx: &mut UiEventContext| {
+                click_state.update(|app| app.ui.menu = None);
+                perform(
+                    action,
+                    &target,
+                    cx,
+                    &click_state,
+                    &click_store,
+                    &click_focus,
+                    pos,
+                );
+            })
     }
 }
 
@@ -775,7 +735,11 @@ pub fn render(
             }
         )
     });
-    let label_left = 10.0 + if checkable { CHECK_W } else { 0.0 };
+    let label_left = if checkable {
+        list::CHECKED_LABEL_X
+    } else {
+        list::LABEL_X
+    };
     let card = menu_card(viewport, menu.pos, &entries, label_left);
 
     let close_state = state.clone();
@@ -787,13 +751,7 @@ pub fn render(
             }
         });
     let clear_state = state.clone();
-    let mut surface = theme::bordered(card, theme::c().surface, theme::c().border, 6.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(theme::c().shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
+    let mut surface = list::surface(card)
         .event_policy(EventPolicy::INTERACTIVE)
         .on_event_capture(UiEventKind::PointerMove, move |_cx, _payload| {
             clear_state.try_update(|app| {
@@ -831,14 +789,13 @@ pub fn render(
             y += SEP_H;
             continue;
         };
-        let rect = UiRect::new(card.left + 1.0, y, card.right - 1.0, y + ITEM_H);
+        let rect = UiRect::new(card.left, y, card.right, y + ITEM_H);
         let item = MenuItem {
             index,
             label,
-            checked,
+            checked: checked.or(checkable.then_some(false)),
             action,
             hovered: menu.hover == Some(index),
-            label_left,
         };
         let row = item.render(rect, menu, &state, &store, &editor_focus);
         surface = surface.child(row);

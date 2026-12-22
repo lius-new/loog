@@ -55,7 +55,7 @@ done by that standard yet.
 | --- | --- | --- | --- | --- |
 | Dialog, Alert Dialog | — | `components::dialog` | no | 🟡 scrim, card, title and key trapping are shared by seven dialogs; the buttons have no Tab order, so Enter and Esc stay keymap actions |
 | Popover | overlay primitive | `ui/popover.rs` | no | 🟡 |
-| Dropdown Menu, Context Menu | — | `action_menu` plus separate Git, editor, terminal, image and tab menus | no | 🔁 |
+| Dropdown Menu, Context Menu | — | `components::menu` (surface and rows), `action_menu` (anchored lists and cascades) | no | 🟡 all menus share rows or `action_menu`; the two looks differ, and only `action_menu` and terminal popups take arrow keys or Escape on their own |
 | Command | — | `ui/palette.rs` | commands only | 🟡 One surface, not a component |
 | Tooltip | — | `components/tab_tooltip`, explorer and terminal tips | no | 🔁 |
 | Hover Card | — | editor and Git hover cards | no | 🔁 |

@@ -287,7 +287,7 @@ fn row_element(
     })
     .key(format!("chrome.action-menu.row.{scope}"))
     .animation(AnimationBinding::new(AnimProperty::Hover, 0.0, 1.0))
-    .semantics(Semantics::new(SemanticRole::Button).name(name));
+    .semantics(Semantics::new(SemanticRole::MenuItem).name(name));
     if !enabled {
         return element;
     }

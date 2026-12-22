@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::features::localization::{tr, tr_dynamic};
+use crate::ui::components::menu as list;
 
 use lgui::core::{
     CursorIcon, EventPolicy, LogicalKey, NamedKey, SemanticRole, Semantics, UiElement, UiEventKind,
     UiId,
 };
-use lgui::prelude::{Color, Element, RenderCx, ShadowStyle, UiRect, VisualStyle, panel, text};
+use lgui::prelude::{Element, RenderCx, UiRect, VisualStyle, panel, text};
 
 use super::bindings as commands;
 use super::bindings::{Binding, Command, FrameRequest, Sessions, View as TerminalTabs};
@@ -82,14 +83,9 @@ pub(super) fn clear_hover_on_move(element: Element, state: &Binding) -> Element 
     })
 }
 
-/// The card every terminal popup sits on: same radius, border and shadow.
+/// The card every terminal popup sits on.
 pub(super) fn card(rect: UiRect) -> Element {
-    theme::bordered(rect, theme::c().surface, theme::c().border, 6.0, 1.0).shadow(
-        ShadowStyle::new(Color::BLACK)
-            .alpha(theme::c().shadow_alpha)
-            .offset(0.0, 2.0)
-            .blur(3.0),
-    )
+    list::surface(rect)
 }
 
 /// What a popup row says and how it behaves; the look comes from [`menu_row`].
@@ -158,29 +154,14 @@ pub(super) fn menu_row(
         current,
     } = spec;
     let hovered = enabled && hover == Some(key.as_str());
-    let highlight = row_highlight(row);
-    let node_id = UiId::owned(key.clone());
     // The key keeps the English label; only what is drawn is translated.
-    let label = tr_dynamic(label);
-    let shown = match mark {
-        Some(true) => format!("✓ {label}"),
-        Some(false) => format!("  {label}"),
-        None => label.clone(),
-    };
-    let element = Element::new(move |cx| {
-        UiElement::panel(node_id.clone(), highlight, row_style(hovered, current))
-            .hit_rect(row)
-            .children(cx.children)
-    })
-    .key(key.clone())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::Default
-    })
-    .semantics(Semantics::new(SemanticRole::Button).name(label))
-    .child(text(row_label_rect(row), shown, row_text(enabled)));
+    let element = list::row(row, tr_dynamic(label))
+        .key(key.clone())
+        .enabled(enabled)
+        .highlighted(hovered)
+        .current(current)
+        .checked(mark)
+        .build();
     track_row(element, state, key, enabled)
 }
 

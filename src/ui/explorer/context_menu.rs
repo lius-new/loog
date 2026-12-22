@@ -7,8 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use crate::features::localization::{tr, tr_dynamic};
-use lgui::core::{CursorIcon, EventPolicy, UiEventKind};
-use lgui::prelude::{Element, UiRect, VisualStyle, panel, text};
+use crate::ui::components::menu as list;
+use lgui::core::{EventPolicy, UiEventKind};
+use lgui::prelude::{Element, UiRect, VisualStyle, panel};
 use lgui::text::measure_width;
 use unicode_width::UnicodeWidthStr;
 
@@ -261,22 +262,6 @@ fn anchored_card(rect: UiRect, pos: (f32, f32), (menu_w, menu_h): (f32, f32)) ->
     UiRect::new(x, y, x + menu_w, y + menu_h)
 }
 
-/// A row's shortcut, right-aligned and dimmed.
-fn shortcut_text(item_rect: UiRect, sc: &'static str) -> impl Into<lgui::prelude::Element> {
-    let sc_w = measure(sc);
-    let sc_rect = UiRect::new(
-        item_rect.right - ITEM_PAD_X - sc_w - TEXT_MARGIN,
-        item_rect.top,
-        item_rect.right - ITEM_PAD_X,
-        item_rect.bottom,
-    );
-    text(
-        sc_rect,
-        sc,
-        theme::mono_right(theme::c().text_dim, theme::UI_SIZE),
-    )
-}
-
 /// One selectable row: label, optional shortcut, hover and click.
 fn menu_item(
     env: &MenuEnv<'_>,
@@ -307,91 +292,51 @@ fn menu_item(
     let click_commands = commands.clone();
     let action_target = target.clone();
     let resource_action_target = resource_target.clone();
-    let mut item = panel(
-        item_rect,
-        if hovered {
-            VisualStyle::filled(theme::c().selection)
-        } else {
-            VisualStyle::default()
-        },
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(if enabled {
-        CursorIcon::Pointer
-    } else {
-        CursorIcon::Default
-    })
-    .on_event(UiEventKind::PointerMove, move |_cx, _p| {
-        st_hover.try_update(move |panel| {
-            let changed = if enabled {
-                panel.ui.menu_hover != Some(idx)
-            } else {
-                panel.ui.menu_hover.is_some()
-            };
-            panel.ui.menu_hover = enabled.then_some(idx);
-            changed
-        });
-    })
-    .on_click(move || {
-        if !enabled {
-            return;
-        }
-        st_click.update(|panel| panel.ui.dismiss_menu());
-        click_commands.dispatch(super::source::menu_action(
-            action,
-            resource_action_target.as_ref(),
-            action_target.as_ref(),
-        ));
-    });
-
-    // Label (left-aligned).
-    let label_rect = UiRect::new(
-        item_rect.left + ITEM_PAD_X,
-        item_rect.top,
-        item_rect.right - ITEM_PAD_X,
-        item_rect.bottom,
-    );
-    let label_color = if hovered {
-        theme::c().text_bright
-    } else if !enabled {
-        theme::c().text_dim
-    } else {
-        theme::c().text_soft
-    };
-    item = item.child(text(
-        label_rect,
-        label,
-        theme::mono(label_color, theme::UI_SIZE),
-    ));
-
-    if let Some(sc) = shortcut {
-        item = item.child(shortcut_text(item_rect, sc));
+    let mut row = list::row(item_rect, label)
+        .enabled(enabled)
+        .highlighted(hovered);
+    if let Some(shortcut) = shortcut {
+        row = row.hint(shortcut);
     }
-
-    item
+    row.build()
+        .on_event(UiEventKind::PointerMove, move |_cx, _p| {
+            st_hover.try_update(move |panel| {
+                let changed = if enabled {
+                    panel.ui.menu_hover != Some(idx)
+                } else {
+                    panel.ui.menu_hover.is_some()
+                };
+                panel.ui.menu_hover = enabled.then_some(idx);
+                changed
+            });
+        })
+        .on_click(move || {
+            if !enabled {
+                return;
+            }
+            st_click.update(|panel| panel.ui.dismiss_menu());
+            click_commands.dispatch(super::source::menu_action(
+                action,
+                resource_action_target.as_ref(),
+                action_target.as_ref(),
+            ));
+        })
 }
 
 /// The bordered, shadowed card; moving over its padding clears the row highlight.
 fn menu_surface(card: UiRect, state: &StateAccess<ExplorerPanelState>) -> Element {
     let st_clear = state.clone();
-    theme::bordered(
-        card,
-        theme::c().surface,
-        theme::c().border,
-        6.0,
-        MENU_BORDER,
-    )
-    .shadow(theme::compact_menu_shadow())
-    .event_policy(EventPolicy::INTERACTIVE)
-    .on_event_capture(UiEventKind::PointerMove, move |_cx, _p| {
-        st_clear.try_update(|panel| {
-            let changed = panel.ui.menu_hover.is_some();
-            if changed {
-                panel.ui.menu_hover = None;
-            }
-            changed
-        });
-    })
+    list::surface(card)
+        .event_policy(EventPolicy::INTERACTIVE)
+        .on_event_capture(UiEventKind::PointerMove, move |_cx, _p| {
+            st_clear.try_update(|panel| {
+                let changed = panel.ui.menu_hover.is_some();
+                if changed {
+                    panel.ui.menu_hover = None;
+                }
+                changed
+            });
+        })
 }
 
 /// The entries that fit what was clicked, before unsupported ones are dropped.
