@@ -5,7 +5,7 @@
 //! gets a matching result without listing every class.
 use super::theme::Palette;
 use crate::features::highlighting::HighlightId;
-use lgui::prelude::Color;
+use loog_render::Color;
 
 /// A color built from a palette.
 enum Source {
@@ -87,11 +87,11 @@ impl Palette {
 
 fn mix(from: Color, toward: Color, part: f32) -> Color {
     let channel = |shift: u32| {
-        let a = ((from.0 >> shift) & 0xff) as f32;
-        let b = ((toward.0 >> shift) & 0xff) as f32;
+        let a = ((from.hex() >> shift) & 0xff) as f32;
+        let b = ((toward.hex() >> shift) & 0xff) as f32;
         ((a + (b - a) * part).round() as u32).min(255) << shift
     };
-    Color(channel(16) | channel(8) | channel(0))
+    Color::rgb(channel(16) | channel(8) | channel(0))
 }
 
 #[cfg(test)]
@@ -101,9 +101,9 @@ mod tests {
 
     #[test]
     fn blends_move_between_the_two_colors() {
-        assert_eq!(mix(Color(0x000000), Color(0xffffff), 0.0), Color(0x000000));
-        assert_eq!(mix(Color(0x000000), Color(0xffffff), 1.0), Color(0xffffff));
-        assert_eq!(mix(Color(0x102030), Color(0x304050), 0.5), Color(0x203040));
+        assert_eq!(mix(Color::rgb(0x000000), Color::rgb(0xffffff), 0.0), Color::rgb(0x000000));
+        assert_eq!(mix(Color::rgb(0x000000), Color::rgb(0xffffff), 1.0), Color::rgb(0xffffff));
+        assert_eq!(mix(Color::rgb(0x102030), Color::rgb(0x304050), 0.5), Color::rgb(0x203040));
     }
 
     #[test]
@@ -134,7 +134,7 @@ mod tests {
             classes: &SET,
             modifiers: &[],
         };
-        assert_eq!(palette.syntax_color(HighlightId::OPERATOR), Color(0x123456));
+        assert_eq!(palette.syntax_color(HighlightId::OPERATOR), Color::rgb(0x123456));
     }
 
     #[test]
@@ -157,7 +157,7 @@ mod tests {
         // Regexes blend string and type, which are both red here.
         assert_eq!(
             palette.syntax_color(HighlightId::STRING_REGEX),
-            Color(0xff0000)
+            Color::rgb(0xff0000)
         );
     }
 }

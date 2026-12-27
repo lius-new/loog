@@ -1,0 +1,813 @@
+//! The window: what is open, and how input reaches it.
+
+mod commands;
+mod config;
+mod draw;
+mod extension_palette;
+mod extensions_page;
+mod files;
+mod git_panel;
+mod keymap_page;
+mod layout;
+mod settings_page;
+mod language;
+mod panels;
+mod pointer;
+mod preview;
+mod refactor;
+mod replace_all;
+mod surfaces;
+mod terminal;
+mod widgets;
+#[cfg(test)]
+mod tests;
+
+use super::code::{Code, View};
+use super::explorer::Explorer;
+use super::find::Find;
+use super::search::Search;
+use super::kit::Hits;
+use super::palette::Palette;
+use super::theme::{self, *};
+use crate::app::documents;
+use crate::app::workspace::{OpenMode, Workspace};
+use crate::domain::identity::{FileId, PaneId, ViewId};
+use crate::domain::pane_layout::{PaneNode, Sash};
+use crate::features::keys::actions::Action;
+use crate::features::keys::session::Session;
+use crate::features::settings::font::FontSettings;
+use crate::features::syntax::{Source, Window};
+use crate::infrastructure::syntax_worker::Worker;
+use loog_editor_core::normal;
+use loog_render::{
+    desktop::Request, App, Button, Canvas, Color, Event, FrameInfo, Rect, Wake, Waker,
+};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// The dialogs whose answer comes back later.
+const OPEN_FILES: u32 = 1;
+const OPEN_FOLDER: u32 = 2;
+const SAVE_AS: u32 = 3;
+const IMPORT_EXTENSION: u32 = 4;
+const EXTENSION_FILE: u32 = 5;
+
+/// Where the keys go when nothing is open over the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Focus {
+    #[default]
+    Text,
+    Tree,
+    Find,
+    Replace,
+    Query,
+    SearchReplace,
+    Results,
+    Terminal,
+    /// The message of the next commit.
+    Commit,
+    Diff,
+    /// A text input of a view an extension shows.
+    Widget,
+}
+
+/// What the sidebar shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Side {
+    #[default]
+    Files,
+    Search,
+    Git,
+    Extensions,
+}
+
+/// What to exchange with the remote.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Sync {
+    Fetch,
+    Pull,
+    Push,
+}
+
+/// Something a click or a key asks for.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum Command {
+    Do(Action),
+    NewFile,
+    OpenFiles,
+    OpenFolder,
+    SaveAs,
+    Quit,
+    CloseTab(PaneId, ViewId),
+    CloseOthers(PaneId, ViewId),
+    /// Close without asking.
+    Discard(PaneId, ViewId),
+    SaveAndClose(PaneId, ViewId),
+    Overwrite(FileId),
+    Setting(&'static str, settings_page::Change),
+    QuitUnsaved,
+    SaveAllAndQuit,
+    Dismiss,
+    DiscardChange(usize),
+    /// Ask for a name.
+    Name(files::Naming),
+    Trust(PathBuf, bool),
+    ReplaceEverywhere,
+    /// Take a file or folder to copy, or with `true` to move.
+    Clip(PathBuf, bool),
+    PasteInto(PathBuf),
+    RefreshTree,
+    Delete(PathBuf),
+    ConfirmDelete(PathBuf),
+    Reveal(PathBuf),
+}
+
+/// What is under a point of the last frame.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Hit {
+    Menu,
+    Minimize,
+    Maximize,
+    CloseWindow,
+    Tab(PaneId, ViewId),
+    TabClose(PaneId, ViewId),
+    TabStrip(PaneId),
+    Code(PaneId),
+    Scrollbar(PaneId),
+    Sash(usize),
+    SidebarSash,
+    Tree(usize),
+    TreeArea,
+    OpenFolder,
+    Welcome(usize),
+    SideTab(Side),
+    Extensions(PaneId, extensions_page::ExtensionHit),
+    Branch,
+    Preview(PaneId),
+    SearchArea,
+    SearchField,
+    SearchReplaceField,
+    SearchReplaceAll,
+    SearchOption(usize),
+    SearchRow(usize),
+    FindField,
+    ReplaceField,
+    ReplaceToggle,
+    FindOption(usize),
+    FindPrevious,
+    FindNext,
+    FindClose,
+    ReplaceOne,
+    ReplaceAll,
+    TerminalGrid,
+    TerminalSash,
+    TerminalTab(u64),
+    TerminalClose(u64),
+    TerminalNew,
+    TerminalHide,
+    GitArea,
+    CommitField,
+    Commit,
+    Sync(Sync),
+    Change(usize),
+    Choose(usize),
+    DiscardEntry(usize),
+    Diff,
+    DiffClose,
+    /// A surface that takes clicks so that they do not fall through.
+    Panel,
+    PaletteRow(usize),
+    /// The preview of a pane.
+    Surface(PaneId),
+    SurfaceStatus(usize),
+    /// A part of a view an extension shows.
+    Widget(usize),
+    /// The mark at the end of a row an extension gave an action.
+    PaletteAction(usize),
+    Palette,
+    MenuRow(usize),
+    DialogButton(usize),
+    Gutter(PaneId),
+    /// A header pinned over a pane, and its line.
+    Pinned(PaneId, usize),
+    Settings(PaneId, settings_page::SettingsHit),
+    Keymap(PaneId, keymap_page::KeymapHit),
+    /// Outside what is open over the window.
+    Backdrop,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Drag {
+    Text(PaneId),
+    /// Holding the thumb this far below its top.
+    Thumb(PaneId, f32),
+    Sash(usize),
+    Sidebar,
+    Tab(PaneId, ViewId),
+    /// Selecting text in a terminal.
+    Terminal,
+    TerminalSash,
+}
+
+pub(crate) struct Popup {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) rows: Vec<(String, Command)>,
+    pub(crate) selected: Option<usize>,
+}
+
+pub(crate) struct Dialog {
+    pub(crate) title: String,
+    pub(crate) message: String,
+    pub(crate) buttons: Vec<(&'static str, Command)>,
+    pub(crate) selected: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Pages {
+    pub(crate) settings: settings_page::SettingsPage,
+    pub(crate) keymap: keymap_page::KeymapPage,
+    pub(crate) extensions: extensions_page::ExtensionsPage,
+}
+
+pub(crate) struct Shell {
+    pub(crate) workspace: Workspace,
+    pub(crate) explorer: Explorer,
+    pub(crate) code: Code,
+    highlighter: Option<Worker>,
+    session: Session,
+    /// When a key sequence that waits for more is resolved as it stands.
+    pending_keys: Option<(Instant, u64)>,
+    pub(crate) hits: Hits<Hit>,
+    pub(crate) hover: Option<Hit>,
+    pub(crate) pointer: (f32, f32),
+    pub(crate) drag: Option<Drag>,
+    pub(crate) window: (f32, f32),
+    pub(crate) sidebar: bool,
+    pub(crate) sidebar_width: f32,
+    pub(crate) focus: Focus,
+    pub(crate) side: Side,
+    pub(crate) find: Option<Find>,
+    pub(crate) search: Search,
+    pub(crate) terminals: terminal::Terminals,
+    pub(crate) git: super::git::Git,
+    waker: Option<Waker>,
+    pub(crate) language: language::Language,
+    pub(crate) preview: preview::Preview,
+    pub(crate) settings: crate::features::settings::rules::Settings,
+    pub(crate) pages: Pages,
+    layouts: layout::Layouts,
+    /// Where changes made on the pages are written; nothing is written without.
+    pub(crate) settings_file: Option<PathBuf>,
+    pub(crate) keymap_file: Option<PathBuf>,
+    /// The text of a terminal, measured apart from that of the editor.
+    pub(crate) terminal_code: Code,
+    /// What each open document was last set up with.
+    configured: std::collections::HashMap<FileId, crate::features::settings::editing::EditorSettings>,
+    /// Folders whose trust has been asked about since the window opened.
+    asked: Vec<PathBuf>,
+    offered: refactor::Offered,
+    clipped: Option<(PathBuf, bool)>,
+    pub(crate) palette: Option<Palette>,
+    /// The extension session the palette was last showing.
+    open_session: Option<(String, u64, u64)>,
+    /// The input mode an extension announced, which key rules can ask for.
+    input_mode: Option<(String, String)>,
+    widgets: widgets::Widgets,
+    surfaces: surfaces::Surfaces,
+    /// Text a preview asked to have put on the clipboard.
+    copied: Option<String>,
+    /// The keys that matched the key rule being run, in key file notation.
+    typed_keys: String,
+    /// Files the save participants are working on, and what follows the save.
+    saving: std::collections::HashMap<FileId, commands::Saving>,
+    /// Files extensions want chosen, one dialog at a time.
+    file_picks: std::collections::VecDeque<crate::app::palette::FilePick>,
+    picking: Option<crate::app::palette::FilePick>,
+    pub(crate) popup: Option<Popup>,
+    pub(crate) dialog: Option<Dialog>,
+    pub(crate) prompt: Option<files::Prompt>,
+    /// Text an input method is composing, and the caret in it, in characters.
+    pub(crate) composing: (String, usize),
+    /// Bring the caret of the active pane into view at the next frame.
+    pub(crate) follow: bool,
+    pub(crate) message: Option<String>,
+    pub(crate) requests: Vec<Request>,
+    /// Where each pane's text was drawn last.
+    pub(crate) views: Vec<(PaneId, Rect)>,
+    pub(crate) sashes: Vec<Sash>,
+    pub(crate) pane_area: Rect,
+    /// The document a dialog is choosing a name for.
+    naming: Option<(FileId, Option<(PaneId, ViewId)>)>,
+    quitting: bool,
+}
+
+impl Shell {
+    pub(crate) fn new(font: &FontSettings) -> Result<Shell, String> {
+        Ok(Shell {
+            workspace: Workspace::new(),
+            explorer: Explorer::default(),
+            code: Code::new(font)?,
+            terminal_code: Code::new(font)?,
+            pages: Pages::default(),
+            layouts: Default::default(),
+            settings_file: None,
+            keymap_file: None,
+            configured: Default::default(),
+            highlighter: None,
+            session: Session::default(),
+            pending_keys: None,
+            hits: Hits::default(),
+            hover: None,
+            pointer: (0.0, 0.0),
+            drag: None,
+            window: (1100.0, 720.0),
+            sidebar: true,
+            sidebar_width: SIDEBAR_W,
+            focus: Focus::Text,
+            side: Side::Files,
+            find: None,
+            search: Search::default(),
+            terminals: terminal::Terminals::default(),
+            git: Default::default(),
+            waker: None,
+            language: Default::default(),
+            preview: Default::default(),
+            settings: Default::default(),
+            asked: Vec::new(),
+            offered: Vec::new(),
+            clipped: None,
+            palette: None,
+            open_session: None,
+            input_mode: None,
+            widgets: Default::default(),
+            surfaces: Default::default(),
+            copied: None,
+            typed_keys: String::new(),
+            saving: Default::default(),
+            file_picks: Default::default(),
+            picking: None,
+            popup: None,
+            dialog: None,
+            prompt: None,
+            composing: (String::new(), 0),
+            follow: false,
+            message: None,
+            requests: Vec::new(),
+            views: Vec::new(),
+            sashes: Vec::new(),
+            pane_area: Rect::new(0.0, 0.0, 0.0, 0.0),
+            naming: None,
+            quitting: false,
+        })
+    }
+
+    /// Opens what was named on the command line or dropped on the window.
+    pub(crate) fn open_path(&mut self, path: PathBuf, mode: OpenMode) {
+        if path.is_dir() {
+            self.explorer.open(path.clone());
+            self.git.watch(path, self.waker.clone());
+            self.sidebar = true;
+            return;
+        }
+        // A file an extension previews is not read: the extension reads it.
+        let preview = self
+            .language
+            .services
+            .as_ref()
+            .filter(|_| self.workspace.file_id_for_path(&path).is_none())
+            .and_then(|services| services.preview_renderer(&path, None))
+            .and_then(Result::ok)
+            .and_then(|(owner, _)| surfaces::prepared(&path, owner).ok());
+        let id = match preview {
+            Some(prepared) => self.workspace.open_prepared_text(prepared, mode),
+            None => documents::open(&mut self.workspace, path, mode),
+        };
+        self.surfaces.focused = None;
+        // A picture is not text, and is shown all the same.
+        self.message = self
+            .workspace
+            .open_error(id)
+            .filter(|_| !self.workspace.active_path().is_some_and(crate::domain::media::is_raster))
+            .map(str::to_owned);
+        self.focus = Focus::Text;
+        self.follow = true;
+    }
+
+    /// The page the keys go to, if the active pane shows one.
+    pub(crate) fn page_focus(&self) -> Option<crate::app::workspace::AppPage> {
+        (self.focus == Focus::Text && !self.covered())
+            .then(|| self.workspace.core.pane_page(self.workspace.active_pane()))
+            .flatten()
+    }
+
+    pub(crate) fn pane_area_of(&self, pane: PaneId) -> Option<Rect> {
+        self.views.iter().find(|(id, _)| *id == pane).map(|(_, r)| *r)
+    }
+
+    pub(crate) fn view_of(&self, pane: PaneId) -> Option<View> {
+        let area = self.pane_area_of(pane)?;
+        Some(View { area, scroll: self.workspace.scroll(pane) })
+    }
+
+    pub(crate) fn scroll_pane(&mut self, pane: PaneId, x: f32, y: f32) -> bool {
+        let Some(area) = self.pane_area_of(pane) else { return false };
+        let Some(map) = self.display_map(pane) else { return false };
+        let most = (self.code.content_height(&map, area) - area.h).max(0.0);
+        let x = if map.wrapped() { 0.0 } else { x.max(0.0) };
+        let next = (x, y.clamp(0.0, most));
+        let changed = next != self.workspace.scroll(pane);
+        self.workspace.set_scroll(pane, next.0, next.1);
+        changed
+    }
+
+    fn follow_caret(&mut self) {
+        let pane = self.workspace.active_pane();
+        let Some(view) = self.view_of(pane) else { return };
+        self.reveal_caret(pane);
+        let Some(map) = self.display_map(pane) else { return };
+        let Some(editor) = self.workspace.editor(pane) else { return };
+        let caret = editor.selection_state();
+        let caret = (caret.cursor, caret.wrap_affinity);
+        let (x, y) = self.code.follow(editor.buffer(), &map, caret, view);
+        self.workspace.set_scroll(pane, x, y);
+        // The caret stays clear of the headers pinned over the text.
+        for _ in 0..2 {
+            let pins = self.pinned(pane);
+            let line_height = self.code.line_height;
+            let cover = pins.iter().map(|pin| pin.top + line_height).fold(0.0, f32::max);
+            let Some(editor) = self.workspace.editor(pane) else { return };
+            let top = map.caret_row(editor.buffer(), caret.0, caret.1) as f32 * line_height;
+            let y = self.workspace.scroll(pane).1;
+            if top - y >= cover {
+                break;
+            }
+            self.workspace.set_scroll(pane, x, (top - cover).max(0.0));
+        }
+    }
+
+    /// The highlight spans of the lines in view and of the pinned headers.
+    pub(crate) fn spans(
+        &mut self,
+        pane: PaneId,
+        map: &loog_editor_core::text::DisplayMap,
+        pins: &[super::code::Pin],
+    ) -> Vec<crate::features::syntax::TokenSpan> {
+        let Some(worker) = &self.highlighter else { return Vec::new() };
+        let Some(view) = self.view_of(pane) else { return Vec::new() };
+        let Some(id) = self.workspace.pane_document(pane) else { return Vec::new() };
+        let Some(document) = self.workspace.core.documents.get(&id) else { return Vec::new() };
+        let buffer = &document.buffer;
+        if !document.is_text() || buffer.is_file_backed() {
+            return Vec::new();
+        }
+        let mut lines: Vec<usize> = pins
+            .iter()
+            .map(|pin| pin.line)
+            .chain(self.code.visible(map, view).map(|row| map.source_line(row)))
+            .collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let windows = lines
+            .into_iter()
+            .map(|line| {
+                let range = buffer.line_range(line);
+                Window { line: range.clone(), range }
+            })
+            .collect();
+        worker
+            .query(pane, document.stamp(id), Source::new(buffer), document.meta.lang.clone(), windows)
+            .into_iter()
+            .flat_map(|tokens| tokens.spans.to_vec())
+            .collect()
+    }
+
+    /// Changes the text of the active pane.
+    pub(crate) fn edit<R>(
+        &mut self,
+        apply: impl FnOnce(&mut loog_editor_core::text::EditorMut<'_>) -> R,
+    ) -> Option<R> {
+        // What is being read is not typed into.
+        if self.reading() {
+            return None;
+        }
+        let pane = self.workspace.active_pane();
+        let mut editor = self.workspace.editor_mut(pane)?;
+        let result = apply(&mut editor);
+        self.workspace.promote_active_preview();
+        self.follow = true;
+        self.message = None;
+        Some(result)
+    }
+
+    fn type_text(&mut self, typed: &str) {
+        let language = self
+            .workspace
+            .active_meta()
+            .map(|meta| meta.lang.name().to_owned())
+            .unwrap_or_default();
+        self.edit(|editor| normal::type_text(editor, typed, &language));
+        if let Some(last) = typed.chars().last() {
+            self.typed_for_completion(last);
+        }
+    }
+
+    /// Whether something is open over the window and takes its input.
+    pub(crate) fn covered(&self) -> bool {
+        self.palette.is_some()
+            || self.popup.is_some()
+            || self.dialog.is_some()
+            || self.prompt.is_some()
+    }
+
+    fn wheel(&mut self, x: f32, y: f32, across: f32, down: f32) -> bool {
+        if let Some(palette) = &mut self.palette {
+            let by = down.signum() as isize * 3;
+            let last = palette.shown.len().saturating_sub(1) as isize;
+            palette.top = (palette.top as isize + by).clamp(0, last) as usize;
+            return true;
+        }
+        if self.covered() {
+            return false;
+        }
+        match self.hits.at(x, y) {
+            Some(Hit::Surface(pane)) => self.surface_wheel(pane, across, down),
+            Some(Hit::Widget(spot)) => self.wheel_widget(spot, down),
+            Some(Hit::Settings(..)) => {
+                // The drawing keeps both within their pages.
+                let scroll = &mut self.pages.settings.scroll;
+                let next = (*scroll + down * ROW_H * 3.0).max(0.0);
+                std::mem::replace(scroll, next) != next
+            }
+            Some(Hit::Keymap(..)) => {
+                let scroll = &mut self.pages.keymap.scroll;
+                let next = (*scroll + down * ROW_H * 3.0).max(0.0);
+                std::mem::replace(scroll, next) != next
+            }
+            Some(Hit::TerminalGrid) => self.terminal_wheel(x, y, down),
+            Some(Hit::Preview(pane)) => self.preview_wheel(pane, down),
+            Some(Hit::Diff) => self.diff_wheel(down),
+            Some(Hit::GitArea | Hit::Change(_) | Hit::Choose(_) | Hit::DiscardEntry(_)) => {
+                let next = (self.git.scroll + down * ROW_H * 3.0).max(0.0);
+                std::mem::replace(&mut self.git.scroll, next) != next
+            }
+            Some(Hit::SearchRow(_) | Hit::SearchArea) => {
+                let height = self.window.1 - TITLE_H - STATUS_H - 96.0;
+                let most = (self.search.rows.len() as f32 * ROW_H - height).max(0.0);
+                let next = (self.search.scroll + down * ROW_H * 3.0).clamp(0.0, most);
+                std::mem::replace(&mut self.search.scroll, next) != next
+            }
+            Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
+            Some(Hit::Tree(_) | Hit::TreeArea) => {
+                let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;
+                let most = (self.explorer.rows.len() as f32 * ROW_H - height).max(0.0);
+                let next = (self.explorer.scroll + down * ROW_H * 3.0).clamp(0.0, most);
+                std::mem::replace(&mut self.explorer.scroll, next) != next
+            }
+            Some(Hit::Code(pane) | Hit::Scrollbar(pane) | Hit::Gutter(pane) | Hit::Pinned(pane, _)) => {
+                let (sx, sy) = self.workspace.scroll(pane);
+                self.scroll_pane(
+                    pane,
+                    sx + across * self.code.column * 6.0,
+                    sy + down * self.code.line_height * 3.0,
+                )
+            }
+            _ => false,
+        }
+    }
+}
+
+impl App for Shell {
+    fn start(&mut self, waker: Waker) {
+        self.waker = Some(waker.clone());
+        self.reload_keymap();
+        self.highlighter = Some(Worker::new(move |_| waker.wake()));
+        let waker_of_services = self.waker.clone().expect("set above");
+        self.language.services =
+            Some(super::services::Services::start(&self.settings, waker_of_services));
+        // A folder named on the command line was opened before there was a waker.
+        if let Some(root) = self.explorer.root().map(Path::to_path_buf) {
+            self.git.watch(root, self.waker.clone());
+        }
+    }
+
+    fn background(&self) -> Color {
+        c().bg
+    }
+
+    fn caption(&self, x: f32, y: f32) -> bool {
+        y < TITLE_H && !self.covered() && self.hits.at(x, y).is_none()
+    }
+
+    fn compose(&mut self, text: &str, caret: usize) -> bool {
+        if let Some(field) = self.field() {
+            field.composing = text.to_owned();
+            return true;
+        }
+        if self.composing.0 == text && self.composing.1 == caret {
+            return false;
+        }
+        self.composing = (text.to_owned(), caret);
+        self.follow = true;
+        true
+    }
+
+    fn copy(&mut self, cut: bool) -> Option<String> {
+        // What a preview has selected comes back with its next reply.
+        if self.surface_copy() {
+            return None;
+        }
+        if let Some(field) = self.field() {
+            let text = field.edit.selected().to_owned();
+            if cut && !text.is_empty() {
+                field.edit.delete_selection();
+                self.field_changed();
+            }
+            return (!text.is_empty()).then_some(text);
+        }
+        if !self.covered() && self.focus == Focus::Terminal {
+            // With nothing selected the chord goes to the shell.
+            return if cut { None } else { self.terminal_selection() };
+        }
+        if self.covered() || self.focus != Focus::Text {
+            return None;
+        }
+        let editor = self.workspace.active_editor()?;
+        let text = editor.selected_texts()?;
+        if cut {
+            self.edit(|editor| editor.cut_selections());
+        }
+        Some(text.replace("\r\n", "\n"))
+    }
+
+    fn paste(&mut self, text: &str) -> bool {
+        if self.surface_paste(text) {
+            return true;
+        }
+        if let Some(field) = self.field() {
+            field.edit.insert(&text.replace('\n', " "));
+            self.field_changed();
+            return true;
+        }
+        if !self.covered() && self.focus == Focus::Terminal {
+            return self.terminal_paste(text);
+        }
+        if self.covered() || self.focus != Focus::Text {
+            return false;
+        }
+        self.edit(|editor| normal::paste(editor, text)).is_some()
+    }
+
+    fn paths(&mut self, tag: u32, paths: Vec<PathBuf>) -> bool {
+        match tag {
+            OPEN_FILES | OPEN_FOLDER => {
+                for path in paths {
+                    self.open_path(path, OpenMode::Permanent);
+                }
+            }
+            SAVE_AS => self.name_chosen(paths.into_iter().next()),
+            IMPORT_EXTENSION => {
+                if let (Some(services), Some(path)) = (&self.language.services, paths.first()) {
+                    services.import_extension(path);
+                    self.serve();
+                    self.refresh_extensions();
+                }
+            }
+            EXTENSION_FILE => self.file_picked(paths.into_iter().next()),
+            _ => return false,
+        }
+        true
+    }
+
+    fn dropped_paths(&mut self, _x: f32, _y: f32, paths: &[PathBuf]) -> bool {
+        for path in paths {
+            self.open_path(path.clone(), OpenMode::Permanent);
+        }
+        true
+    }
+
+    fn close(&mut self) -> bool {
+        if self.quitting || !self.workspace.core.documents.values().any(|d| d.is_dirty()) {
+            self.terminals.shutdown();
+            return true;
+        }
+        self.palette = None;
+        self.popup = None;
+        self.dialog = Some(Dialog {
+            title: "有文件还没有保存".into(),
+            message: "退出前要保存吗？".into(),
+            buttons: vec![
+                ("全部保存", Command::SaveAllAndQuit),
+                ("不保存", Command::QuitUnsaved),
+                ("取消", Command::Dismiss),
+            ],
+            selected: 0,
+        });
+        false
+    }
+
+    fn event(&mut self, event: Event) -> bool {
+        let changed = self.handle(event);
+        let served = self.serve();
+        self.configure_documents();
+        served || changed
+    }
+
+    fn draw(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
+        for request in self.requests.drain(..) {
+            canvas.request(request);
+        }
+        self.window = (info.width, info.height);
+        theme::set(self.shown_theme());
+        self.code.resize(canvas.scale());
+        self.terminal_code.resize(canvas.scale());
+        self.configure_documents();
+        self.layout();
+        if std::mem::take(&mut self.follow) {
+            self.follow_caret();
+        }
+        self.read_widgets();
+        self.paint(canvas, info);
+        if let Some(text) = self.copied.take() {
+            canvas.set_clipboard(&text);
+        }
+        self.tell_widgets();
+        // Whatever changed the palette has drawn it since.
+        self.tell_palette();
+    }
+
+    fn wake(&self) -> Wake {
+        let keys = self.pending_keys.map(|(at, _)| at.saturating_duration_since(Instant::now()));
+        match keys.into_iter().chain(self.language.due()).min() {
+            Some(after) => Wake::After(after),
+            None => Wake::Idle,
+        }
+    }
+}
+
+impl Shell {
+    fn handle(&mut self, event: Event) -> bool {
+        match event {
+            Event::Text(c) => self.typed(c),
+            Event::Key { key, mods } => self.key(key, mods),
+            Event::PointerDown { x, y, button, mods, clicks } => {
+                self.close_completion();
+                self.language.info = None;
+                let changed = self.pressed(x, y, button, mods.shift, clicks);
+                if button == Button::Primary && mods.ctrl {
+                    if let Some(Hit::Code(_)) = self.hits.at(x, y) {
+                        self.go_to_definition();
+                    }
+                }
+                changed
+            }
+            Event::PointerMove { x, y } => {
+                let moved = self.moved(x, y);
+                let over = match self.hits.at(x, y) {
+                    Some(Hit::Code(pane)) if self.drag.is_none() && !self.covered() => {
+                        self.offset_under(pane, x, y).map(|offset| (pane, offset))
+                    }
+                    _ => None,
+                };
+                // The box itself is a panel: resting on it keeps it.
+                let kept = self.hits.at(x, y) == Some(Hit::Panel);
+                (!kept && self.rest(over)) || moved
+            }
+            Event::PointerUp { x, y, button: Button::Primary } => self.released(x, y),
+            Event::PointerUp { .. } => false,
+            Event::PointerLeave => self.hover.take().is_some(),
+            Event::Wheel { x, y, delta } => self.wheel(x, y, 0.0, delta),
+            Event::Sideways { x, y, delta } => self.wheel(x, y, delta, 0.0),
+            Event::Zoom { delta, .. } => {
+                self.code.zoom(delta.signum());
+                true
+            }
+            // Highlighting or a search has something new.
+            Event::Woken => {
+                self.search.take();
+                if let Some(message) = self.git.take() {
+                    self.message = Some(message);
+                }
+                // The repository is looked at every so often; so are the open files
+                // and the folders that are unfolded.
+                self.explorer.refresh();
+                self.workspace.reconcile_disk();
+                true
+            }
+            Event::Tick => {
+                let answered = self.poll_language();
+                self.expire_keys() || answered
+            }
+        }
+    }
+}
+
+/// The name of a path's last part, or all of it.
+pub(crate) fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+fn leaves(node: &PaneNode) -> Vec<PaneId> {
+    node.leaves()
+}

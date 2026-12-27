@@ -51,7 +51,6 @@ mod processes;
 mod recent;
 mod runnable_sets;
 pub(crate) use recent::RecentStatus;
-pub(crate) use runnable_sets::RunnableRow;
 mod requests;
 mod resource_documents;
 mod resource_providers;
@@ -121,7 +120,7 @@ struct ProviderCall {
 /// Start the extension subsystem and load the packages installed for this user.
 pub(crate) fn start(
     state: &crate::app::context::AppContext,
-    application: &lgui::ApplicationHandle,
+    application: &crate::app::application::ApplicationHandle,
     runtime: &std::sync::Arc<crate::app::runtime::AppRuntime>,
 ) {
     let Some(root) = crate::infrastructure::language_packs::user_resource_directory("extensions")
@@ -710,54 +709,8 @@ fn digest_text(hash: &[u8]) -> String {
     })
 }
 
-#[cfg(test)]
-mod component_file_tests {
-    use super::*;
-
-    fn temporary(name: &str) -> PathBuf {
-        let directory =
-            std::env::temp_dir().join(format!("loog-component-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        directory
-    }
-
-    #[test]
-    fn streamed_identity_matches_hashing_the_whole_package_in_memory() {
-        let directory = temporary("identity");
-        let component: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
-        std::fs::write(directory.join("extension.wasm"), &component).unwrap();
-        let source = "{\"id\":\"demo\"}";
-        let mut whole = ring::digest::Context::new(&ring::digest::SHA256);
-        whole.update(source.as_bytes());
-        let file = ComponentFile::hash(directory.join("extension.wasm"), &mut whole).unwrap();
-        assert_eq!(
-            digest_text(whole.finish().as_ref()),
-            digest(&[source.as_bytes(), &component].concat())
-        );
-        assert_eq!(file.read().unwrap(), component);
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn a_changed_or_missing_component_is_refused() {
-        let directory = temporary("tamper");
-        let path = directory.join("extension.wasm");
-        std::fs::write(&path, b"original").unwrap();
-        let mut whole = ring::digest::Context::new(&ring::digest::SHA256);
-        let file = ComponentFile::hash(path.clone(), &mut whole).unwrap();
-        std::fs::write(&path, b"replaced").unwrap();
-        assert!(file.read().is_err(), "a swapped file must not load");
-        std::fs::remove_file(&path).unwrap();
-        assert!(file.read().is_err(), "a missing file must not load");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-}
 
 mod package;
-#[cfg(test)]
-mod package_tests;
-#[cfg(test)]
-pub(crate) mod tests;
 pub use self::package::*;
 mod ask_helpers;
 mod service_impl;

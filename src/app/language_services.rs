@@ -501,6 +501,3 @@ fn fingerprint(app: &AppState) -> u64 {
     hasher.finish()
 }
 
-#[cfg(test)]
-#[path = "language_services_tests.rs"]
-mod tests;

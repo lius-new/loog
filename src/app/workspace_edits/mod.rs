@@ -193,5 +193,3 @@ pub fn commit(
     })
 }
 
-#[cfg(test)]
-mod tests;

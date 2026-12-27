@@ -1,746 +1,214 @@
-//! Command palette: a card centered near the top of the window with a search
-//! field over a short list of commands.
-//!
-//! The view draws a `Frame` the app prepares and reports what the user did as
-//! a `Command`; it knows nothing about how commands are found or run.
-use crate::ui::components::display;
-use std::sync::Arc;
+//! A list to choose from by typing: commands, or the files of the folder.
 
-use lgui::core::{
-    CursorIcon, EventPolicy, SemanticRole, Semantics, UiEventKind, UiEventPayload, UiFocusHandle,
-    UiId, clip,
-};
-use lgui::prelude::{Color, Element, ShadowStyle, TextAlign, UiRect, VisualStyle, panel, text};
+use super::kit::Field;
+use loog_extension_host::{PaletteChoice, PaletteMode};
+use crate::features::keys::actions::Action;
+use std::path::{Path, PathBuf};
 
-use crate::features::localization::{tr, tr_with};
-
-use crate::ui::components::input::{
-    self, AccessInputOptions, InputBinding, InputState, InputStyle,
-};
-use crate::ui::components::state_access::StateAccess;
-use crate::ui::tabs::measure;
-use crate::ui::theme;
-
-const CARD_W: f32 = 620.0;
-const SIDE_MARGIN: f32 = 12.0;
-const QUERY_H: f32 = 40.0;
-const ROW_H: f32 = 26.0;
-const HEADER_H: f32 = 22.0;
-const LIST_PAD: f32 = 4.0;
-const EMPTY_H: f32 = 64.0;
-const FOOT_H: f32 = 28.0;
-const PAD_X: f32 = 14.0;
-const GLYPH: f32 = 16.0;
-const CHIP_H: f32 = 18.0;
-/// How far each level of a tree is indented.
-const INDENT: f32 = 14.0;
-/// The size of a tree row's arrow.
-const ARROW: f32 = 12.0;
-/// The size of the mark that opens a row.
-const ACTION: f32 = 16.0;
-const ACTION_ICON: &str = "folder-opened";
-
-/// One command in the list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
-    /// Position among the matches, which is what `Command` refers to.
-    pub index: usize,
-    pub title: String,
-    pub category: String,
-    pub description: String,
-    /// The key binding's keys, e.g. `Ctrl`, `Shift`, `P`.
-    pub keys: Vec<String>,
-    /// Characters of `title` the query matched.
-    pub positions: Vec<usize>,
-    pub selected: bool,
-    pub extension: bool,
-    /// A word at the row's end that stands in for the category and the keys.
-    pub trailing: Option<String>,
-    /// How far a tree row is indented.
-    pub depth: u8,
-    /// A tree row's arrow: some, and turned down when true.
-    pub expanded: Option<bool>,
-    /// A tree row's folder or file mark, in place of the category mark.
-    pub icon: Option<crate::features::palette::RowIcon>,
-    /// The hint of the mark shown at the row's end while the pointer is over it.
-    pub action: Option<String>,
-    pub dim: bool,
-    /// Whether the pointer is over the row.
-    pub hovered: bool,
-}
-
-/// What the field's end shows about the work behind the list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Activity {
-    #[default]
-    Idle,
-    Busy,
-    Failed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Row {
-    Header(String),
-    Item(Item),
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Frame {
-    /// The visible part of the list.
-    pub rows: Vec<Row>,
-    /// `3 / 22`, or `0` when nothing matches.
-    pub position: String,
-    /// The query that matched nothing.
-    pub empty: Option<String>,
-    /// What the empty field asks for: commands, themes.
-    pub placeholder: String,
-    /// Short labels before the field, the steps already taken.
-    pub tags: Vec<String>,
-    pub activity: Activity,
-    /// Whether the field holds no text, so the placeholder shows.
-    pub input_empty: bool,
-}
-
-pub enum Command {
-    Close,
-    /// Pointer over the match at this position.
-    Hover(usize),
-    /// The pointer is over none of the rows.
-    Unhover,
-    /// Choose the match at this position.
-    Run(usize),
-    /// The mark at the end of the match at this position was clicked.
-    Action(usize),
-    /// Wheel step: `true` moves down.
-    Scroll(bool),
-}
+/// Folders that are never worth listing.
+const SKIPPED: [&str; 4] = [".git", "target", "node_modules", ".next"];
+const MOST_FILES: usize = 20_000;
 
 #[derive(Clone)]
-pub struct Binding {
-    input: StateAccess<InputState>,
-    read: Arc<dyn Fn() -> Frame + Send + Sync>,
-    execute: Arc<dyn Fn(Command) + Send + Sync>,
+pub(crate) enum Choice {
+    Run(Action),
+    Open(PathBuf),
+    /// A place in the active file.
+    Offset(usize),
+    /// A place in another file, as a server or a diagnostic names it.
+    Location(PathBuf, crate::features::language_service::reply::Span),
+    Path(PathBuf, std::ops::Range<usize>),
+    /// One of the code actions on offer.
+    Action(usize),
+    /// A font for the setting named.
+    Family(&'static str, String),
+    Branch { name: String, remote: bool },
+    /// A command of an extension.
+    Extension(String),
+    Theme(crate::features::settings::theme_id::ThemeId),
+    /// A row an extension added to the command list.
+    Row(Does),
+    /// A choice of the session an extension opened.
+    Picked(String),
 }
 
-impl Binding {
-    pub fn new(
-        input: StateAccess<InputState>,
-        read: impl Fn() -> Frame + Send + Sync + 'static,
-        execute: impl Fn(Command) + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            input,
-            read: Arc::new(read),
-            execute: Arc::new(execute),
+/// What a row an extension added stands for.
+#[derive(Clone)]
+pub(crate) enum Does {
+    Published { owner: String, generation: u64, id: String },
+    /// Kept for an extension that is not running.
+    Retained { owner: String, id: String },
+    Runnable { owner: String, generation: u64, set: String, id: String },
+}
+
+pub(crate) struct ExtensionRow {
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    pub(crate) does: Does,
+}
+
+/// A list an extension opened and answers for.
+pub(crate) struct Session {
+    pub(crate) owner: String,
+    pub(crate) generation: u64,
+    pub(crate) id: u64,
+    pub(crate) mode: PaletteMode,
+    /// Short labels before the field, such as the steps taken.
+    pub(crate) tags: Vec<String>,
+    /// What the session is doing, when it is not idle.
+    pub(crate) note: Option<String>,
+    /// What the extension was last told is typed.
+    pub(crate) reported: String,
+    /// A browsing list has no row chosen until the person moves to one.
+    pub(crate) inactive: bool,
+    /// What the extension said of each row, in the order of the items.
+    pub(crate) choices: Vec<PaletteChoice>,
+}
+
+impl Session {
+    pub(crate) fn identity(&self) -> (String, u64, u64) {
+        (self.owner.clone(), self.generation, self.id)
+    }
+
+    /// Whether what is typed narrows the list, rather than being the answer.
+    pub(crate) fn filters(&self) -> bool {
+        self.mode == PaletteMode::Choose
+    }
+}
+
+pub(crate) struct Item {
+    pub(crate) title: String,
+    /// Shown faintly after the title, and matched too.
+    pub(crate) detail: String,
+    pub(crate) shortcut: String,
+    pub(crate) choice: Choice,
+}
+
+pub(crate) struct Palette {
+    pub(crate) field: Field,
+    pub(crate) items: Vec<Item>,
+    /// The items that match, best first.
+    pub(crate) shown: Vec<usize>,
+    pub(crate) selected: usize,
+    /// The first row in view.
+    pub(crate) top: usize,
+    pub(crate) placeholder: String,
+    pub(crate) session: Option<Session>,
+}
+
+impl Palette {
+    pub(crate) fn new(items: Vec<Item>, placeholder: &'static str) -> Palette {
+        let shown = (0..items.len()).collect();
+        Palette {
+            field: Field::default(),
+            items,
+            shown,
+            selected: 0,
+            top: 0,
+            placeholder: placeholder.to_owned(),
+            session: None,
         }
     }
 
-    pub fn frame(&self) -> Frame {
-        (self.read)()
-    }
-
-    pub fn run(&self, command: Command) {
-        (self.execute)(command);
-    }
-}
-
-/// `a` with `amount` (0..=1) of `b` mixed in.
-pub(crate) fn mix(a: Color, b: Color, amount: f32) -> Color {
-    let channel = |shift: u32| {
-        let from = ((a.0 >> shift) & 0xff) as f32;
-        let to = ((b.0 >> shift) & 0xff) as f32;
-        (from + (to - from) * amount).round() as u32
-    };
-    Color((channel(16) << 16) | (channel(8) << 8) | channel(0))
-}
-
-/// A color for a category, the same every time.
-fn category_color(category: &str) -> Color {
-    let palette = theme::c();
-    let choices = [
-        palette.accent,
-        Color(palette.ansi[4]),
-        Color(palette.ansi[5]),
-        Color(palette.ansi[3]),
-        Color(palette.ansi[2]),
-        Color(palette.ansi[6]),
-    ];
-    let sum: usize = category.bytes().map(usize::from).sum();
-    choices[sum % choices.len()]
-}
-
-/// Width of `prefix` in the interface font. Measured against a trailing
-/// letter, because shaping drops trailing spaces and measures "" unreliably.
-fn advance(prefix: &str) -> f32 {
-    if prefix.is_empty() {
-        return 0.0;
-    }
-    measure(&format!("{prefix}x"), theme::UI_SIZE, 400) - measure("x", theme::UI_SIZE, 400)
-}
-
-fn row_height(row: &Row) -> f32 {
-    match row {
-        Row::Header(_) => HEADER_H,
-        Row::Item(_) => ROW_H,
-    }
-}
-
-fn centered(color: Color, size: f32, weight: i32) -> lgui::prelude::TextStyle {
-    let mut style = theme::mono(color, size);
-    style.weight = weight;
-    style.align = TextAlign::Center;
-    style
-}
-
-/// A key as a small bordered cap, ending at `right`. Returns its left edge.
-fn key_cap(card: Element, label: &str, right: f32, middle: f32) -> (Element, f32) {
-    let width = (measure(label, theme::SMALL, 400) + 10.0).max(CHIP_H);
-    let rect = UiRect::new(
-        right - width,
-        middle - CHIP_H / 2.0,
-        right,
-        middle + CHIP_H / 2.0,
-    );
-    (card.child(display::key_cap(rect, label)), rect.left)
-}
-
-fn item_row(rect: UiRect, item: &Item, state: &Binding) -> Element {
-    let palette = theme::c();
-    let hover = state.clone();
-    let run = state.clone();
-    let index = item.index;
-    let mut row = panel(
-        rect,
-        if item.selected {
-            VisualStyle::filled(palette.selection)
-        } else {
-            VisualStyle::default()
-        },
-    )
-    .event_policy(EventPolicy::INTERACTIVE)
-    .cursor(CursorIcon::Pointer)
-    .semantics(Semantics::new(SemanticRole::MenuItem).name(item.title.clone()))
-    .on_event(UiEventKind::PointerMove, move |cx, _payload| {
-        hover.run(Command::Hover(index));
-        // The backdrop clears the hover when the pointer is over no row.
-        cx.stop_propagation();
-    })
-    .on_click(move || run.run(Command::Run(index)));
-    if item.selected {
-        row = row.child(panel(
-            UiRect::new(
-                rect.left,
-                rect.top + 3.0,
-                rect.left + 2.0,
-                rect.bottom - 3.0,
-            ),
-            VisualStyle::filled(palette.accent).radius(1.0),
-        ));
-    }
-
-    let tree_row = item.icon.is_some();
-    let (row, glyph) = row_glyph(row, rect, item);
-
-    // The mark that opens the row, only under the pointer; it takes the row's end.
-    let middle = (rect.top + rect.bottom) / 2.0;
-    let (mut row, mut right) = row_action(row, rect, item, state);
-
-    // Keys, or the category when the command has none.
-    if item.keys.is_empty() && !(tree_row && item.trailing.is_none()) {
-        let label = match &item.trailing {
-            Some(word) => word.as_str(),
-            None if item.extension => tr("Extension"),
-            None => item.category.as_str(),
-        };
-        let width = measure(label, theme::SMALL, 400) + 4.0;
-        let color = if item.extension {
-            palette.accent
-        } else {
-            palette.text_faint
-        };
-        row = row.child(text(
-            UiRect::new(right - width, rect.top, right, rect.bottom),
-            label.to_owned(),
-            theme::mono_right(color, theme::SMALL),
-        ));
-        right -= width + 10.0;
-    } else if !item.keys.is_empty() {
-        for key in item.keys.iter().rev() {
-            let (next, left) = key_cap(row, key, right, middle);
-            row = next;
-            right = left - 3.0;
+    /// Call after the text of the field changed.
+    pub(crate) fn filter(&mut self) {
+        // What is typed into a list that does not filter is the answer itself.
+        if self.session.as_ref().is_some_and(|session| !session.filters()) {
+            return;
         }
-        right -= 7.0;
+        let query = self.field.text().to_lowercase();
+        let mut scored: Vec<(usize, usize)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let title = score(&item.title.to_lowercase(), &query);
+                let detail = score(&item.detail.to_lowercase(), &query).map(|s| s + 1000);
+                title.into_iter().chain(detail).min().map(|s| (s, index))
+            })
+            .collect();
+        scored.sort_unstable();
+        self.shown = scored.into_iter().map(|(_, index)| index).collect();
+        self.selected = 0;
+        self.top = 0;
     }
 
-    // The title, with the characters the query matched drawn apart.
-    let left = glyph.right + 10.0;
-    row = title_runs(row, rect, item, left, right);
-
-    // What it does, in what room is left.
-    let note_left = left + measure(&item.title, theme::UI_SIZE, 400) + 12.0;
-    if note_left + 24.0 < right {
-        row = row.child(text(
-            UiRect::new(note_left, rect.top, right, rect.bottom),
-            item.description.clone(),
-            theme::mono(palette.text_faint, theme::SMALL + 1.0),
-        ));
-    }
-    row
-}
-
-/// A tree row is indented, has an arrow when it can open, and wears the mark of a folder or a file; every other row wears its category mark.
-fn row_glyph(mut row: Element, rect: UiRect, item: &Item) -> (Element, UiRect) {
-    let palette = theme::c();
-    let index = item.index;
-    // A tree row is indented, has an arrow when it can open, and wears the mark of a
-    // folder or a file; every other row wears its category mark.
-    let tree_row = item.icon.is_some();
-    let indent = f32::from(item.depth) * INDENT;
-    let mut glyph_left = rect.left + PAD_X + indent;
-    if tree_row {
-        if let Some(open) = item.expanded {
-            let arrow = UiRect::new(
-                glyph_left,
-                rect.top + (ROW_H - ARROW) / 2.0,
-                glyph_left + ARROW,
-                rect.top + (ROW_H + ARROW) / 2.0,
-            );
-            row = row.child(crate::ui::tabs::icon(
-                UiId::owned(format!("palette.arrow.{index}")),
-                if open {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
-                arrow,
-                palette.text_dim,
-            ));
+    pub(crate) fn step(&mut self, by: isize) {
+        // The first move in a browsing list only chooses the row already marked.
+        if let Some(session) = self.session.as_mut().filter(|session| session.inactive) {
+            session.inactive = false;
+            return;
         }
-        glyph_left += ARROW + 6.0;
-    }
-    let glyph = UiRect::new(
-        glyph_left,
-        rect.top + (ROW_H - GLYPH) / 2.0,
-        glyph_left + GLYPH,
-        rect.top + (ROW_H + GLYPH) / 2.0,
-    );
-    if let Some(kind) = item.icon {
-        use crate::features::palette::RowIcon;
-        let key = match kind {
-            RowIcon::Folder if item.expanded == Some(true) => {
-                crate::ui::file_icons::FOLDER_OPEN_ICON
-            }
-            RowIcon::Folder => crate::ui::file_icons::FOLDER_ICON,
-            RowIcon::File => crate::ui::file_icons::icon_for_file(&item.title),
-        };
-        let color = if item.dim {
-            palette.text_faint
-        } else {
-            palette.text_muted
-        };
-        row = row.child(crate::ui::tabs::icon(
-            UiId::owned(format!("palette.icon.{index}")),
-            key,
-            glyph,
-            color,
-        ));
-    } else {
-        // Everything an extension supplies wears the extension mark, whatever group it is in.
-        let mark = if item.extension {
-            tr("Extension")
-        } else {
-            item.category.as_str()
-        };
-        let tint = category_color(mark);
-        let initial = mark
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_default();
-        row = row.child(display::avatar(
-            glyph,
-            initial,
-            tint,
-            mix(palette.surface, tint, 0.16),
-        ));
-    }
-    (row, glyph)
-}
-
-/// The mark that opens the row, only under the pointer; it takes the row's end.
-fn row_action(mut row: Element, rect: UiRect, item: &Item, state: &Binding) -> (Element, f32) {
-    let palette = theme::c();
-    let index = item.index;
-    let middle = (rect.top + rect.bottom) / 2.0;
-    let mut right = rect.right - PAD_X;
-    if item.hovered && item.action.is_some() {
-        let mark = UiRect::new(
-            right - ACTION,
-            middle - ACTION / 2.0,
-            right,
-            middle + ACTION / 2.0,
-        );
-        let act = state.clone();
-        row = row.child(crate::ui::components::button::face(
-            mark,
-            item.action.clone().unwrap_or_default(),
-            VisualStyle::default(),
-            VisualStyle::default(),
-            [crate::ui::tabs::icon(
-                UiId::owned(format!("palette.action.{index}")),
-                ACTION_ICON,
-                mark,
-                palette.accent,
-            )],
-            move |cx| {
-                act.run(Command::Action(index));
-                cx.stop_propagation();
-            },
-        ));
-        right -= ACTION + 8.0;
-    }
-    (row, right)
-}
-
-/// The title, with the characters the query matched drawn apart.
-fn title_runs(mut row: Element, rect: UiRect, item: &Item, left: f32, right: f32) -> Element {
-    let palette = theme::c();
-    let base = if item.dim {
-        palette.text_faint
-    } else if item.selected {
-        palette.text_bright
-    } else {
-        palette.text_soft
-    };
-    let chars: Vec<char> = item.title.chars().collect();
-    let mut start = 0;
-    while start < chars.len() {
-        let matched = item.positions.contains(&start);
-        let mut end = start;
-        while end < chars.len() && item.positions.contains(&end) == matched {
-            end += 1;
+        if !self.shown.is_empty() {
+            let count = self.shown.len() as isize;
+            self.selected = (self.selected as isize + by).rem_euclid(count) as usize;
         }
-        let before: String = chars[..start].iter().collect();
-        let run: String = chars[start..end].iter().collect();
-        let x = left + advance(&before);
-        let style = if matched {
-            theme::mono_bold(palette.accent, theme::UI_SIZE)
-        } else {
-            theme::mono(base, theme::UI_SIZE)
-        };
-        // Each run is left-aligned from `x`; the box runs on to the keys so
-        // that a width estimate slightly short of the real glyphs never hides it.
-        row = row.child(text(
-            UiRect::new(x, rect.top, right.max(x + 1.0), rect.bottom),
-            run,
-            style,
-        ));
-        start = end;
     }
-    row
-}
 
-pub fn render(
-    viewport: UiRect,
-    state: Binding,
-    input_focus: UiFocusHandle,
-    input_id: UiId,
-) -> Element {
-    let palette = theme::c();
-    let frame = state.frame();
-    let list_h = if frame.rows.is_empty() {
-        EMPTY_H
-    } else {
-        LIST_PAD * 2.0 + frame.rows.iter().map(row_height).sum::<f32>()
-    };
-    let card_h = QUERY_H + 1.0 + list_h + FOOT_H;
-    let card_w = CARD_W.min((viewport.width() - SIDE_MARGIN * 2.0).max(0.0));
-    let left = viewport.left + (viewport.width() - card_w) / 2.0;
-    let top = (viewport.top + viewport.height() * 0.13).max(viewport.top + 36.0);
-    let top = top.min((viewport.bottom - card_h - SIDE_MARGIN).max(viewport.top));
-    let card = UiRect::new(left, top, left + card_w, top + card_h);
-
-    // Invisible backdrop: a press outside the card closes the palette.
-    let overlay = backdrop(viewport, card, &state);
-
-    let mut surface = card_surface(card, &state);
-
-    // Search field: a prompt, the text, and where the selection stands.
-    let query = UiRect::new(
-        card.left + 1.0,
-        card.top + 1.0,
-        card.right - 1.0,
-        card.top + QUERY_H,
-    );
-    let (next, count_w) = query_prompt(surface, query, &frame);
-    surface = next;
-    let (next, field_left) = query_tags(surface, query, &frame);
-    surface = next;
-    let (next, field_right) = query_activity(surface, query, &frame, count_w);
-    surface = next;
-    let field = UiRect::new(
-        field_left,
-        query.top + 2.0,
-        field_right.max(field_left),
-        query.bottom - 2.0,
-    );
-    if frame.input_empty {
-        surface = surface.child(text(
-            UiRect::new(field.left + 4.0, field.top, field.right, field.bottom),
-            frame.placeholder.clone(),
-            theme::mono(palette.text_faint, theme::UI_SIZE + 1.0),
-        ));
+    pub(crate) fn choice(&self, row: usize) -> Option<Choice> {
+        self.shown.get(row).map(|&index| self.items[index].choice.clone())
     }
-    surface = surface.child(input::render_access(
-        field,
-        input_id,
-        input_focus,
-        InputBinding::new_access(state.input.clone(), |input| input, |input| input),
-        AccessInputOptions {
-            label: tr("Command"),
-            placeholder: "",
-            style: InputStyle {
-                text: theme::mono(palette.text_bright, theme::UI_SIZE + 1.0),
-                placeholder: theme::mono(palette.text_faint, theme::UI_SIZE + 1.0),
-                caret: palette.accent,
-                // The row highlight is too close to the card's own color to read as a selection.
-                selection: mix(palette.surface, palette.accent, 0.45),
-            },
-            on_submit: None,
-            on_cancel: None,
-            on_blur: None,
-        },
-    ));
-    surface = surface.child(crate::ui::components::divider::top(UiRect::new(
-        card.left + 1.0,
-        query.bottom,
-        card.right - 1.0,
-        query.bottom + 1.0,
-    )));
-
-    surface = list_section(surface, card, query, list_h, &frame, &state);
-
-    surface = footer(card, surface);
-    overlay.child(surface)
 }
 
-/// Invisible backdrop: a press outside the card closes the palette.
-fn backdrop(viewport: UiRect, card: UiRect, state: &Binding) -> Element {
-    let close = state.clone();
-    let leave = state.clone();
-
-    panel(viewport, VisualStyle::default())
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_pointer_down_with_button(move |_cx, pointer, _button| {
-            if !card.contains(pointer.point) {
-                close.run(Command::Close);
-            }
-        })
-        // A row stops its own pointer moves; any that reach here are over no row.
-        .on_event(UiEventKind::PointerMove, move |_cx, _payload| {
-            leave.run(Command::Unhover);
-        })
-}
-
-/// The card itself; the wheel scrolls the list.
-fn card_surface(card: UiRect, state: &Binding) -> Element {
-    let palette = theme::c();
-    let wheel = state.clone();
-
-    theme::bordered(card, palette.surface, palette.border, 8.0, 1.0)
-        .shadow(
-            ShadowStyle::new(Color::BLACK)
-                .alpha(palette.shadow_alpha)
-                .offset(0.0, 2.0)
-                .blur(3.0),
-        )
-        .event_policy(EventPolicy::INTERACTIVE)
-        .on_event(UiEventKind::Wheel, move |cx, payload| {
-            if let UiEventPayload::Wheel { delta } = payload {
-                wheel.run(Command::Scroll(delta.y < 0.0));
-                cx.stop_propagation();
-            }
-        })
-}
-
-/// The prompt mark and the position count at the ends of the field.
-fn query_prompt(mut surface: Element, query: UiRect, frame: &Frame) -> (Element, f32) {
-    let palette = theme::c();
-    surface = surface.child(crate::ui::tabs::icon(
-        UiId::new("palette.prompt"),
-        "command",
-        theme::icon_rect(UiRect::new(
-            query.left + PAD_X,
-            query.top,
-            query.left + PAD_X + theme::ICON_SIZE,
-            query.bottom,
-        )),
-        palette.accent,
-    ));
-    // An empty text measures unreliably, so a session without a count draws none. The mark of
-    // work in progress or of a failure takes the count's place at the end of the field.
-    let show_count = !frame.position.is_empty() && frame.activity == Activity::Idle;
-    let count_w = if show_count {
-        measure(&frame.position, theme::SMALL, 400) + 4.0
-    } else {
-        0.0
-    };
-    if show_count {
-        surface = surface.child(text(
-            UiRect::new(
-                query.right - PAD_X - count_w,
-                query.top,
-                query.right - PAD_X,
-                query.bottom,
-            ),
-            frame.position.clone(),
-            theme::mono_right(palette.text_dim, theme::SMALL),
-        ));
+/// How well `query` matches, lower being better: the letters in order, counting
+/// what lies between them.
+fn score(text: &str, query: &str) -> Option<usize> {
+    if query.is_empty() {
+        return Some(0);
     }
-    (surface, count_w)
-}
-
-/// Steps already taken, drawn as small tags before the text.
-fn query_tags(mut surface: Element, query: UiRect, frame: &Frame) -> (Element, f32) {
-    let palette = theme::c();
-    // Steps already taken, drawn as small tags before the text.
-    let mut field_left = query.left + PAD_X + theme::ICON_SIZE + 8.0;
-    for tag in &frame.tags {
-        let width = measure(tag, theme::SMALL, 400) + 14.0;
-        let rect = UiRect::new(
-            field_left,
-            query.top + (QUERY_H - CHIP_H) / 2.0,
-            field_left + width,
-            query.top + (QUERY_H + CHIP_H) / 2.0,
-        );
-        surface = surface.child(
-            panel(
-                rect,
-                VisualStyle::filled(mix(palette.surface, palette.accent, 0.18)).radius(4.0),
-            )
-            .child(text(
-                rect,
-                tag.clone(),
-                centered(
-                    mix(palette.text_bright, palette.accent, 0.4),
-                    theme::SMALL,
-                    400,
-                ),
-            )),
-        );
-        field_left = rect.right + 6.0;
+    if let Some(at) = text.find(query) {
+        return Some(at);
     }
-    (surface, field_left)
-}
-
-/// The work behind the list: a turning mark while it runs, a cross when it failed.
-fn query_activity(
-    mut surface: Element,
-    query: UiRect,
-    frame: &Frame,
-    count_w: f32,
-) -> (Element, f32) {
-    let palette = theme::c();
-    // The work behind the list: a turning mark while it runs, a cross when it failed.
-    let mut field_right = query.right - PAD_X - count_w - 8.0;
-    if frame.activity != Activity::Idle {
-        let mark = UiRect::new(
-            query.right - PAD_X - GLYPH,
-            query.top + (QUERY_H - GLYPH) / 2.0,
-            query.right - PAD_X,
-            query.top + (QUERY_H + GLYPH) / 2.0,
-        );
-        surface = surface.child(if frame.activity == Activity::Busy {
-            crate::ui::components::loading_indicator::render(
-                mark,
-                palette.accent,
-                "palette-busy".into(),
-            )
-        } else {
-            // The same mark the status bar uses for a service that failed.
-            crate::ui::tabs::icon(
-                UiId::new("palette.failed"),
-                crate::ui::statusbar::ERROR_ICON,
-                mark,
-                palette.error,
-            )
-        });
-        field_right = mark.left - 8.0;
+    let mut rest = text.char_indices();
+    let mut gaps = 0;
+    let mut previous = None;
+    for wanted in query.chars().filter(|c| !c.is_whitespace()) {
+        let (at, _) = rest.find(|&(_, c)| c == wanted)?;
+        gaps += previous.map_or(at, |p| at - p - 1);
+        previous = Some(at);
     }
-    (surface, field_right)
+    Some(100 + gaps)
 }
 
-/// The result list, or the message for no results.
-fn list_section(
-    mut surface: Element,
-    card: UiRect,
-    query: UiRect,
-    list_h: f32,
-    frame: &Frame,
-    state: &Binding,
-) -> Element {
-    let palette = theme::c();
-    // The list.
-    let list = UiRect::new(
-        card.left + 1.0,
-        query.bottom + 1.0,
-        card.right - 1.0,
-        query.bottom + 1.0 + list_h,
-    );
-    if let Some(query) = &frame.empty {
-        let message = if query.is_empty() {
-            tr("No commands").to_owned()
-        } else {
-            tr_with("No commands match \"{query}\"", &[("query", query)])
-        };
-        surface = surface.child(display::empty(
-            UiRect::new(list.left + PAD_X, list.top, list.right - PAD_X, list.bottom),
-            message,
-        ));
-    } else {
-        let mut rows = clip(list, 0.0, 0.0);
-        let mut y = list.top + LIST_PAD;
-        for row in &frame.rows {
-            let height = row_height(row);
-            let rect = UiRect::new(list.left, y, list.right, y + height);
-            match row {
-                Row::Header(label) => {
-                    rows = rows.child(text(
-                        UiRect::new(
-                            rect.left + PAD_X,
-                            rect.top + 4.0,
-                            rect.right - PAD_X,
-                            rect.bottom,
-                        ),
-                        label.to_uppercase(),
-                        theme::mono_bold(palette.text_faint, theme::SMALL).tracking(0.8),
-                    ));
+/// Every file below `root`, named relative to it.
+pub(crate) fn files(root: &Path) -> Vec<Item> {
+    let mut items = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if !SKIPPED.contains(&name.as_str()) {
+                    folders.push(path);
                 }
-                Row::Item(item) => rows = rows.child(item_row(rect, item, state)),
+                continue;
             }
-            y += height;
+            if items.len() >= MOST_FILES {
+                return items;
+            }
+            let detail = path
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::parent)
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            items.push(Item { title: name, detail, shortcut: String::new(), choice: Choice::Open(path) });
         }
-        surface = surface.child(rows);
     }
-    surface
+    items.sort_by(|a, b| (&a.detail, &a.title).cmp(&(&b.detail, &b.title)));
+    items
 }
 
-/// Footer hints.
-fn footer(card: UiRect, mut surface: Element) -> Element {
-    let palette = theme::c();
-    // Footer hints.
-    let foot = UiRect::new(
-        card.left + 1.0,
-        card.bottom - FOOT_H,
-        card.right - 1.0,
-        card.bottom - 1.0,
-    );
-    surface = surface.child(crate::ui::components::divider::top(foot));
-    surface = surface.child(text(
-        UiRect::new(foot.left + PAD_X, foot.top, foot.right - PAD_X, foot.bottom),
-        "↑ ↓ Select    Tab Complete    Enter Run    Esc Close",
-        theme::mono(palette.text_dim, theme::SMALL),
-    ));
-    surface
+#[cfg(test)]
+mod tests {
+    use super::score;
+
+    #[test]
+    fn closer_matches_rank_first() {
+        assert!(score("save all", "save") < score("select all", "sal"));
+        assert_eq!(score("abc", "d"), None);
+        assert!(score("split right", "spr").is_some());
+    }
 }

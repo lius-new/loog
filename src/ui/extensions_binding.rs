@@ -1,64 +1,12 @@
-//! Extensions page: what it shows (an immutable frame of plain values), the
-//! view state it keeps, and the semantic commands it sends back.
-//!
-//! The page only presents. Everything that would act on an extension arrives
-//! as a command the app layer decides what to do with.
-use crate::domain::media::Thumbnail;
-use crate::ui::components::{input::InputState, state_access::StateAccess};
+//! What the Extensions page shows, as plain values, and what it asks for.
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DetailTab {
     #[default]
     Details,
     Contributions,
     Changelog,
-}
-
-#[derive(Clone, Default)]
-pub struct ExtensionsUiState {
-    /// User-selected fraction of the extension page reserved for the list.
-    pub split_ratio: Option<f32>,
-    pub search: InputState,
-    pub selected: Option<String>,
-    pub tab: DetailTab,
-    /// The extension whose installation is waiting for the user to accept what it asks for.
-    pub confirming: Option<String>,
-    /// The scroll of the list and of the detail body.
-    pub list: ScrollState,
-    pub detail: ScrollState,
-    /// Key of the pad under the pointer.
-    pub hover: Option<String>,
-}
-
-/// How far one scrolling area is scrolled, and the thumb drag in progress. The
-/// offset belongs to `owner` (what the area shows); showing something else starts at
-/// the top.
-#[derive(Clone, Debug, Default)]
-pub struct ScrollState {
-    pub owner: String,
-    pub offset: f32,
-    pub dragging: bool,
-    pub drag_offset: f32,
-}
-
-impl ScrollState {
-    pub fn at(&self, owner: &str) -> f32 {
-        if self.owner == owner {
-            self.offset
-        } else {
-            0.0
-        }
-    }
-}
-
-impl ExtensionsUiState {
-    /// Clear the search so `id` is in the list, and select it.
-    pub fn show_installed(&mut self, id: String) {
-        self.search.clear();
-        self.selected = Some(id);
-        self.tab = DetailTab::Details;
-    }
 }
 
 /// A block of an extension's readme.
@@ -272,71 +220,3 @@ pub enum Action {
     Rollback,
 }
 
-type IconThumbnail = dyn Fn(&IconImage, u32) -> Option<Thumbnail> + Send + Sync;
-
-type DocumentationReader =
-    dyn Fn(&Entry, DetailTab) -> Option<crate::ui::markdown::card::Document> + Send + Sync;
-
-#[derive(Clone)]
-pub struct Binding {
-    pub ui: StateAccess<ExtensionsUiState>,
-    read: Arc<dyn Fn() -> Frame + Send + Sync>,
-    run: Arc<dyn Fn(Command) + Send + Sync>,
-    documentation: Arc<DocumentationReader>,
-    icon_thumbnail: Arc<IconThumbnail>,
-}
-
-impl Binding {
-    pub fn new(
-        ui: StateAccess<ExtensionsUiState>,
-        read: impl Fn() -> Frame + Send + Sync + 'static,
-        run: impl Fn(Command) + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            ui,
-            read: Arc::new(read),
-            run: Arc::new(run),
-            icon_thumbnail: Arc::new(|_, _| None),
-            documentation: Arc::new(|entry, tab| {
-                entry
-                    .documentation(tab)
-                    .map(|document| document.content.clone().into())
-            }),
-        }
-    }
-    pub(crate) fn with_icon_thumbnail(
-        mut self,
-        bind: impl Fn(&IconImage, u32) -> Option<Thumbnail> + Send + Sync + 'static,
-    ) -> Self {
-        self.icon_thumbnail = Arc::new(bind);
-        self
-    }
-
-    pub(crate) fn icon_thumbnail(&self, image: &IconImage, edge: u32) -> Option<Thumbnail> {
-        (self.icon_thumbnail)(image, edge)
-    }
-
-    pub fn with_documentation(
-        mut self,
-        bind: impl Fn(&Entry, DetailTab) -> Option<crate::ui::markdown::card::Document>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        self.documentation = Arc::new(bind);
-        self
-    }
-    pub fn documentation(
-        &self,
-        entry: &Entry,
-        tab: DetailTab,
-    ) -> Option<crate::ui::markdown::card::Document> {
-        (self.documentation)(entry, tab)
-    }
-    pub fn frame(&self) -> Frame {
-        (self.read)()
-    }
-    pub fn run(&self, command: Command) {
-        (self.run)(command);
-    }
-}

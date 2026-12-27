@@ -83,11 +83,8 @@ pub(super) fn accept_resources(
         {
             Ok(parsed) => {
                 accepted.themes.push(resource.id.clone());
-                let name = if parsed.name.is_empty() {
-                    resource.id.clone()
-                } else {
-                    parsed.name
-                };
+                let name =
+                    if parsed.name.is_empty() { resource.id.clone() } else { parsed.name };
                 themes.push((resource.id.clone(), name, parsed.palette));
             }
             Err(reason) => accepted.rejected.push((resource.id.clone(), reason)),

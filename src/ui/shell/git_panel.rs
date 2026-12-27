@@ -1,0 +1,342 @@
+//! Source Control in the sidebar, and the diff shown over the panes.
+
+use super::super::kit::text_top;
+use super::*;
+use crate::ui::palette::{Choice, Item};
+use crate::features::git::diff_document::DiffRowKind;
+use crate::features::git::{ChangeGroup, ChangeKind, HeadState};
+use loog_render::{Key, Modifiers};
+
+/// Height of the message field, the button and the line under them.
+const TOP: f32 = 92.0;
+const ADDED: Color = Color::rgba(0x4ade80, 30);
+const REMOVED: Color = Color::rgba(0xf43f5e, 34);
+
+impl Shell {
+    pub(super) fn open_source_control(&mut self) {
+        self.sidebar = true;
+        self.side = Side::Git;
+        self.focus = Focus::Commit;
+        self.git.refresh();
+    }
+
+    /// The branch, as the status bar names it.
+    pub(super) fn open_branches(&mut self) {
+        let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
+        let listed = crate::infrastructure::git::service()
+            .and_then(|service| service.backend().branches(&root));
+        match listed {
+            Ok(branches) => {
+                let items = branches
+                    .into_iter()
+                    .filter(|branch| !branch.current)
+                    .map(|branch| Item {
+                        detail: if branch.remote { "远程".into() } else { String::new() },
+                        shortcut: String::new(),
+                        choice: Choice::Branch { name: branch.name.clone(), remote: branch.remote },
+                        title: branch.name,
+                    })
+                    .collect();
+                self.palette = Some(Palette::new(items, "切换到分支"));
+            }
+            Err(error) => self.message = Some(error.user_message()),
+        }
+    }
+
+    pub(super) fn switch_branch(&mut self, name: String, remote: bool) {
+        let done = format!("已切换到 {name}");
+        self.git.run(self.waker.clone(), done, move |backend, root| {
+            if remote {
+                backend.switch_tracking(root, &name)
+            } else {
+                backend.switch(root, &name)
+            }
+        });
+    }
+
+    pub(super) fn branch(&self) -> Option<String> {
+        let repository = self.git.repository()?;
+        let mut name = match &repository.head {
+            HeadState::Branch(name) | HeadState::Unborn(name) => name.clone(),
+            HeadState::Detached(oid) => oid.chars().take(8).collect(),
+        };
+        if repository.behind > 0 {
+            name.push_str(&format!(" ↓{}", repository.behind));
+        }
+        if repository.ahead > 0 {
+            name.push_str(&format!(" ↑{}", repository.ahead));
+        }
+        Some(name)
+    }
+
+    pub(super) fn commit(&mut self) {
+        self.git.commit(self.waker.clone());
+    }
+
+    pub(super) fn git_sync(&mut self, what: Sync) {
+        let waker = self.waker.clone();
+        match what {
+            Sync::Fetch => self.git.run(waker, "已获取".into(), |git, root| git.fetch(root, None, true)),
+            Sync::Pull => self.git.run(waker, "已拉取".into(), |git, root| git.pull(root, false)),
+            Sync::Push => self.git.run(waker, "已推送".into(), |git, root| git.push(root, None, false)),
+        };
+    }
+
+    /// Asks before throwing a file's changes away.
+    pub(super) fn ask_discard(&mut self, entry: usize) {
+        let Some(change) = self.git.entries.get(entry) else { return };
+        let name = change.request.path.display().to_string();
+        self.dialog = Some(Dialog {
+            title: format!("丢弃 {name} 的修改？"),
+            message: "丢弃后无法找回。".into(),
+            buttons: vec![("取消", Command::Dismiss), ("丢弃", Command::DiscardChange(entry))],
+            selected: 0,
+        });
+    }
+
+    pub(super) fn discard_change(&mut self, entry: usize) {
+        let Some(change) = self.git.entries.get(entry) else { return };
+        let (path, untracked) = (change.request.path.clone(), change.group == ChangeGroup::Untracked);
+        let done = format!("已丢弃 {}", path.display());
+        self.git.run(self.waker.clone(), done, move |git, root| {
+            let paths = [path];
+            if untracked {
+                git.clean_untracked(root, &paths)
+            } else {
+                git.restore_worktree(root, &paths)
+            }
+        });
+    }
+
+    pub(super) fn toggle_chosen(&mut self, entry: usize) {
+        let Some(change) = self.git.entries.get(entry) else { return };
+        let path = change.request.path.clone();
+        if !self.git.skipped.remove(&path) {
+            self.git.skipped.insert(path);
+        }
+    }
+
+    pub(super) fn show_diff(&mut self, entry: usize) {
+        self.git.show(entry, self.waker.clone());
+    }
+
+    pub(super) fn commit_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        match key {
+            Key::Enter if mods.ctrl => self.commit(),
+            Key::Escape => {
+                self.git.diff = None;
+                self.focus = Focus::Text;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn diff_key(&mut self, key: Key) -> bool {
+        let page = (self.pane_area.h / self.code.line_height).floor().max(2.0) - 1.0;
+        let Some(diff) = &mut self.git.diff else { return false };
+        let lines = match key {
+            Key::Up => -1.0,
+            Key::Down => 1.0,
+            Key::PageUp => -page,
+            Key::PageDown => page,
+            Key::Home => f32::MIN,
+            Key::End => f32::MAX,
+            Key::Escape => {
+                self.git.diff = None;
+                self.focus = Focus::Text;
+                return true;
+            }
+            _ => return false,
+        };
+        diff.scroll = (diff.scroll + lines * self.code.line_height).max(0.0);
+        true
+    }
+
+    pub(super) fn diff_wheel(&mut self, down: f32) -> bool {
+        let Some(diff) = &mut self.git.diff else { return false };
+        diff.scroll = (diff.scroll + down * self.code.line_height * 3.0).max(0.0);
+        true
+    }
+
+    /// The panel below the sidebar's header.
+    pub(super) fn draw_git(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
+        self.hits.push(area, Hit::GitArea);
+        let width = area.w;
+        if self.git.repository().is_none() {
+            let note = match (&self.git.error, self.explorer.root(), &self.git.snapshot) {
+                (Some(error), _, _) => error.as_str(),
+                (None, None, _) => "先打开一个文件夹",
+                (None, Some(_), None) => "正在读取仓库…",
+                (None, Some(_), Some(_)) => "这个文件夹不是 Git 仓库",
+            };
+            canvas.text_fit(12.0, area.y + 6.0, width - 24.0, 12.0, c().text_dim, note);
+            return;
+        }
+        let field = Rect::new(8.0, area.y + 4.0, width - 16.0, 28.0);
+        let focused = self.focus == Focus::Commit;
+        panels::draw_field(canvas, &self.git.message, field, "提交说明（Ctrl+Enter 提交）", focused);
+        self.hits.push(field, Hit::CommitField);
+
+        let mut x = 8.0;
+        for (hit, label) in [
+            (Hit::Commit, "提交"),
+            (Hit::Sync(Sync::Fetch), "获取"),
+            (Hit::Sync(Sync::Pull), "拉取"),
+            (Hit::Sync(Sync::Push), "推送"),
+        ] {
+            let wide = canvas.text_width(12.0, label) + 20.0;
+            let button = Rect::new(x, area.y + 38.0, wide, 24.0);
+            let primary = hit == Hit::Commit;
+            let back = match (primary, self.hover == Some(hit)) {
+                (true, _) => c().accent,
+                (false, true) => c().active_tab,
+                (false, false) => c().surface,
+            };
+            canvas.round(button, 4.0, back);
+            let color = if primary { c().on_accent } else { c().text_soft };
+            canvas.text(x + 10.0, text_top(button, 12.0), 12.0, color, label);
+            self.hits.push(button, hit);
+            x += wide + 6.0;
+        }
+        let line = Rect::new(8.0, area.y + 68.0, width - 16.0, 18.0);
+        let (note, color) = match &self.git.error {
+            Some(error) => (error.clone(), c().error),
+            None if self.git.busy => ("正在执行…".into(), c().text_dim),
+            None => (format!("{} 处更改", self.git.entries.len()), c().text_dim),
+        };
+        canvas.text_fit(line.x, text_top(line, 12.0), line.w, 12.0, color, &note);
+
+        let list = Rect::new(0.0, area.y + TOP, width, (area.h - TOP).max(0.0));
+        let most = (self.git.entries.len() as f32 * ROW_H - list.h).max(0.0);
+        self.git.scroll = self.git.scroll.clamp(0.0, most);
+        let first = (self.git.scroll / ROW_H).floor() as usize;
+        let last = (((self.git.scroll + list.h) / ROW_H).ceil() as usize).min(self.git.entries.len());
+        for index in first..last {
+            let r = Rect::new(0.0, list.y + index as f32 * ROW_H - self.git.scroll, width, ROW_H);
+            let Some(entry) = self.git.entries.get(index) else { break };
+            let path = &entry.request.path;
+            let name = file_name(path);
+            let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+            let chosen = !self.git.skipped.contains(path);
+            let conflicted = entry.group == ChangeGroup::Conflicts;
+            let state = self.git.repository().and_then(|r| r.files.get(path));
+            let kind = state.map_or(ChangeKind::Unmodified, |f| {
+                if f.worktree == ChangeKind::Unmodified { f.index } else { f.worktree }
+            });
+            let (letter, color) = match (conflicted, kind) {
+                (true, _) => ("!", c().error),
+                (_, ChangeKind::Added | ChangeKind::Untracked) => ("A", Color::rgb(0x4ade80)),
+                (_, ChangeKind::Deleted) => ("D", c().error),
+                (_, ChangeKind::Renamed | ChangeKind::Copied) => ("R", c().accent),
+                _ => ("M", c().warning),
+            };
+            let row_hit = |hit: Option<Hit>| {
+                matches!(hit, Some(Hit::Change(i) | Hit::Choose(i) | Hit::DiscardEntry(i)) if i == index)
+            };
+            let hovered = row_hit(self.hover);
+            let selected = self.git.selected == Some(index);
+            canvas.clip(list, |canvas| {
+                if selected {
+                    canvas.fill(r, c().selection);
+                } else if hovered {
+                    canvas.fill(r, c().active_line);
+                }
+                let check = Rect::new(10.0, r.y + 5.0, 12.0, 12.0);
+                if !conflicted {
+                    canvas.outline(check, 2.0, 1.0, if chosen { c().accent } else { c().bg }, c().border);
+                    if chosen {
+                        canvas.text(check.x + 2.0, check.y - 2.0, 11.0, c().on_accent, "✓");
+                    }
+                }
+                let y = text_top(r, UI_SIZE);
+                let room = width - 80.0;
+                canvas.text_fit(30.0, y, room, UI_SIZE, c().text, &name);
+                let taken = canvas.text_width(UI_SIZE, &name) + 8.0;
+                if room > taken {
+                    canvas.text_fit(30.0 + taken, y, room - taken, 12.0, c().text_faint, &folder);
+                }
+                if hovered && !conflicted {
+                    canvas.text(width - 42.0, y, UI_SIZE, c().text_muted, "↶");
+                }
+                canvas.text(width - 20.0, y, UI_SIZE, color, letter);
+            });
+            let upper = r.y.max(list.y);
+            let height = (r.y + r.h).min(list.y + list.h) - upper;
+            self.hits.push(Rect::new(0.0, upper, width, height), Hit::Change(index));
+            if !conflicted {
+                self.hits.push(Rect::new(6.0, upper, 20.0, height), Hit::Choose(index));
+                self.hits.push(Rect::new(width - 48.0, upper, 22.0, height), Hit::DiscardEntry(index));
+            }
+        }
+    }
+
+    pub(super) fn draw_diff(&mut self, canvas: &mut Canvas<'_>) {
+        let area = self.pane_area;
+        let line_height = self.code.line_height;
+        let column = self.code.column;
+        let font_size = self.code.font_size;
+        let Some(diff) = &mut self.git.diff else { return };
+        canvas.fill(area, c().bg);
+        self.hits.push(area, Hit::Diff);
+        let header = Rect::new(area.x, area.y, area.w, TABS_H);
+        canvas.fill(header, c().sidebar);
+        let title = diff.request.path.display().to_string();
+        canvas.text_fit(header.x + 12.0, text_top(header, UI_SIZE), header.w - 56.0, UI_SIZE, c().text, &title);
+        let close = Rect::new(header.x + header.w - 30.0, header.y + 3.0, 22.0, 22.0);
+        canvas.text(close.x + 6.0, text_top(close, 14.0), 14.0, c().text_muted, "×");
+        self.hits.push(close, Hit::DiffClose);
+
+        let body = Rect::new(area.x, area.y + TABS_H, area.w, (area.h - TABS_H).max(0.0));
+        let note = |canvas: &mut Canvas<'_>, text: &str| {
+            canvas.text(body.x + 12.0, body.y + 8.0, UI_SIZE, c().text_dim, text);
+        };
+        let document = match &diff.document {
+            None => return note(canvas, "正在读取差异…"),
+            Some(Err(error)) => return note(canvas, error),
+            Some(Ok(document)) if document.binary => return note(canvas, "二进制文件"),
+            Some(Ok(document)) if document.rows.len() == 0 => return note(canvas, "没有可显示的差异"),
+            Some(Ok(document)) => document,
+        };
+        let count = document.rows.len();
+        let most = (count as f32 * line_height - body.h).max(0.0);
+        diff.scroll = diff.scroll.min(most);
+        let first = (diff.scroll / line_height).floor() as usize;
+        let last = (((diff.scroll + body.h) / line_height).ceil() as usize).min(count);
+        let number = column * 6.0;
+        let scroll = diff.scroll;
+        let code = &mut self.code;
+        canvas.clip(body, |canvas| {
+            for index in first..last {
+                let Some(row) = document.rows.get(index) else { break };
+                let top = body.y + index as f32 * line_height - scroll;
+                let whole = Rect::new(body.x, top, body.w, line_height);
+                let (back, sign) = match row.kind {
+                    DiffRowKind::Addition => (Some(ADDED), "+"),
+                    DiffRowKind::Deletion => (Some(REMOVED), "-"),
+                    DiffRowKind::Hunk => (Some(c().surface), ""),
+                    DiffRowKind::Context => (None, ""),
+                };
+                if let Some(back) = back {
+                    canvas.fill(whole, back);
+                }
+                let baseline = top + line_height * 0.5 + font_size * 0.36;
+                for (place, line_number) in [row.old_line, row.new_line].into_iter().enumerate() {
+                    if let Some(value) = line_number {
+                        let text = code.shape(&value.to_string());
+                        let left = body.x + number * place as f32 + column;
+                        canvas.line_colored(left, baseline, &text, |_| c().text_faint);
+                    }
+                }
+                let left = body.x + number * 2.0 + column;
+                if !sign.is_empty() {
+                    let mark = code.shape(sign);
+                    canvas.line_colored(left, baseline, &mark, |_| c().text_dim);
+                }
+                let color = if row.kind == DiffRowKind::Hunk { c().text_dim } else { c().text };
+                let text = code.shape(&row.text);
+                canvas.line_colored(left + column * 2.0, baseline, &text, |_| color);
+            }
+        });
+    }
+}

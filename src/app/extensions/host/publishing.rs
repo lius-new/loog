@@ -117,7 +117,7 @@ impl ExtensionHost {
         self.submit(effects);
     }
 
-    pub(in crate::app::extensions) fn start_language_resources(&self, app: &mut AppState) {
+    pub(crate) fn start_language_resources(&self, app: &mut AppState) {
         self.inner.language_sources.get_or_init(Mutex::default);
         self.inner.resources_seen.store(u64::MAX, Ordering::Relaxed);
         self.publish_resources(app);
@@ -171,9 +171,7 @@ impl ExtensionHost {
                 sources,
             )
         };
-        self.publish_themes(themes);
-        // A package may have changed the colors of the theme in use.
-        crate::app::theme_cache::remember(app.preferences.values().theme);
+        self.publish_themes(app, themes);
         // The chosen language (`ui_language`) is kept by the localization module, so a
         // package that loads after the setting was read is picked up here.
         crate::features::localization::set_available(locales);
@@ -181,7 +179,6 @@ impl ExtensionHost {
         // sequence means nothing under the new keymap.
         crate::features::keys::active::set_contributed(keymaps);
         app.keymap.clear();
-        crate::app::display_language::offer_new(app, &self.inner.context);
         if let Some(sources) = language_sources {
             self.publish_language_resources(app, sources);
         }
@@ -196,7 +193,6 @@ impl ExtensionHost {
                 Registry::install(registry);
                 language_packs::resources().replace(packages);
                 if app.refresh_language_rules() {
-                    crate::app::editing::configure_all(app);
                 }
                 if !errors.is_empty() {
                     app.report_failure(
@@ -221,21 +217,17 @@ impl ExtensionHost {
         }
     }
 
-    /// Make the packages' themes available for choosing. A theme that settings
-    /// named before its package loaded is chosen now, from the next turn of the
-    /// application (this runs inside an update).
-    fn publish_themes(&self, themes: Vec<super::super::PackageTheme>) {
+    fn publish_themes(&self, app: &mut AppState, themes: Vec<super::super::PackageTheme>) {
         crate::ui::theme::set_package_themes(themes);
-        if let Some(wanted) = crate::features::settings::theme_id::ThemeId::take_wanted() {
-            let context = self.inner.context.clone();
-            self.inner.application.post(move || {
-                context.update(|app| {
-                    if app.preferences.values().theme == Default::default() {
-                        app.preferences.values_mut().theme = wanted;
-                    }
-                });
-            });
+        // Settings are read before packages load, so a package theme they name is
+        // picked up here.
+        if let Some(wanted) = crate::features::settings::theme_id::ThemeId::take_wanted()
+            && app.preferences.values().theme == Default::default()
+        {
+            app.preferences.values_mut().theme = wanted;
         }
+        // A package may have changed the colours of the theme in use.
+        crate::app::theme_cache::remember(app.preferences.values().theme);
     }
 
     /// Whether an extension declares a language server for the language `name`.

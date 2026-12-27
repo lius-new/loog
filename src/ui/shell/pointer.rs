@@ -1,0 +1,427 @@
+//! Clicking and dragging.
+
+use super::super::kit;
+use super::*;
+use loog_editor_core::text::{Assoc, Selection};
+use loog_extension_host::PaletteTrigger;
+use crate::features::extensions::ui::PointerPhase;
+
+impl Shell {
+    pub(super) fn pressed(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
+        self.pointer = (x, y);
+        let Some(hit) = self.hits.at(x, y) else { return false };
+        if let Hit::Widget(spot) = hit {
+            self.press_widget(spot, x, y, button);
+            return true;
+        }
+        self.focus_widget(None);
+        self.surfaces.focused = None;
+        match hit {
+            Hit::Surface(pane) => {
+                self.focus = Focus::Text;
+                self.surface_pointer(pane, x, y, button);
+                return true;
+            }
+            Hit::SurfaceStatus(index) => {
+                self.surface_status_click(index);
+                return true;
+            }
+            _ => {}
+        }
+        if self.focus == Focus::Widget {
+            self.focus = Focus::Text;
+        }
+        match (button, hit) {
+            (Button::Primary, _) => self.primary(hit, x, y, extend, clicks),
+            (Button::Middle, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
+                self.run(Command::CloseTab(pane, view));
+                true
+            }
+            (Button::Secondary, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
+                self.popup = Some(Popup {
+                    x,
+                    y,
+                    selected: None,
+                    rows: vec![
+                        ("关闭".into(), Command::CloseTab(pane, view)),
+                        ("关闭其他".into(), Command::CloseOthers(pane, view)),
+                        ("向右拆分".into(), Command::Do(Action::SplitRight)),
+                        ("向下拆分".into(), Command::Do(Action::SplitDown)),
+                    ],
+                });
+                self.workspace.core.activate(pane, view);
+                true
+            }
+            (Button::Secondary, Hit::Tree(row)) => {
+                self.focus = Focus::Tree;
+                self.tree_menu(x, y, Some(row));
+                true
+            }
+            (Button::Secondary, Hit::TreeArea) => {
+                self.tree_menu(x, y, None);
+                true
+            }
+            (Button::Secondary, Hit::Preview(pane)) => {
+                self.workspace.core.activate_pane(pane);
+                self.popup = Some(Popup {
+                    x,
+                    y,
+                    selected: None,
+                    rows: vec![("返回源文件".into(), Command::Do(Action::ToggleMarkdown))],
+                });
+                true
+            }
+            (Button::Secondary, Hit::Code(pane)) => {
+                self.workspace.core.activate_pane(pane);
+                self.focus = Focus::Text;
+                self.popup = Some(Popup {
+                    x,
+                    y,
+                    selected: None,
+                    rows: vec![
+                        ("撤销".into(), Command::Do(Action::Undo)),
+                        ("重做".into(), Command::Do(Action::Redo)),
+                        ("全选".into(), Command::Do(Action::SelectAll)),
+                        ("切换注释".into(), Command::Do(Action::ToggleComment)),
+                        ("转到定义".into(), Command::Do(Action::GoToDefinition)),
+                        ("查找引用".into(), Command::Do(Action::FindAllReferences)),
+                        ("重命名符号".into(), Command::Do(Action::Rename)),
+                        ("代码操作".into(), Command::Do(Action::ToggleCodeActions)),
+                        ("格式化".into(), Command::Do(Action::Format)),
+                        ("Markdown 预览".into(), Command::Do(Action::ToggleMarkdown)),
+                        ("保存".into(), Command::Do(Action::Save)),
+                    ],
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn primary(&mut self, hit: Hit, x: f32, y: f32, extend: bool, clicks: u8) -> bool {
+        match hit {
+            Hit::Menu => {
+                self.popup = Some(Popup {
+                    x: 4.0,
+                    y: TITLE_H,
+                    selected: None,
+                    rows: vec![
+                        ("新建文件".into(), Command::NewFile),
+                        ("打开文件…".into(), Command::OpenFiles),
+                        ("打开文件夹…".into(), Command::OpenFolder),
+                        ("保存".into(), Command::Do(Action::Save)),
+                        ("另存为…".into(), Command::SaveAs),
+                        ("命令面板".into(), Command::Do(Action::OpenCommandPalette)),
+                        ("设置".into(), Command::Do(Action::OpenSettings)),
+                        ("快捷键".into(), Command::Do(Action::OpenKeymap)),
+                        ("退出".into(), Command::Quit),
+                    ],
+                });
+            }
+            Hit::Minimize => self.requests.push(Request::Minimize),
+            Hit::Maximize => self.requests.push(Request::ToggleMaximize),
+            Hit::CloseWindow => self.requests.push(Request::Close),
+            Hit::Tab(pane, view) => {
+                self.workspace.core.activate(pane, view);
+                if clicks == 2 {
+                    self.workspace.core.promote_preview(pane, view);
+                }
+                self.focus = Focus::Text;
+                self.follow = true;
+                self.drag = Some(Drag::Tab(pane, view));
+            }
+            Hit::TabClose(pane, view) => self.run(Command::CloseTab(pane, view)),
+            Hit::TabStrip(pane) => {
+                self.workspace.core.activate_pane(pane);
+                if clicks == 2 {
+                    self.run(Command::NewFile);
+                }
+            }
+            Hit::Code(pane) => self.press_text(pane, x, y, extend, clicks),
+            Hit::Gutter(pane) => self.press_gutter(pane, x, y, extend, clicks),
+            Hit::Pinned(pane, line) => self.go_to_pinned(pane, line),
+            Hit::Settings(pane, hit) => {
+                self.workspace.core.activate_pane(pane);
+                self.focus = Focus::Text;
+                self.settings_click(hit);
+            }
+            Hit::Keymap(pane, hit) => {
+                self.workspace.core.activate_pane(pane);
+                self.focus = Focus::Text;
+                self.keymap_click(hit, clicks);
+            }
+            Hit::Preview(pane) => {
+                self.workspace.core.activate_pane(pane);
+                self.focus = Focus::Text;
+            }
+            Hit::Scrollbar(pane) => {
+                let Some(area) = self.pane_area_of(pane) else { return false };
+                let Some(map) = self.display_map(pane) else { return false };
+                let content = self.code.content_height(&map, area);
+                let Some(thumb) = kit::thumb(area, content, self.workspace.scroll(pane).1) else {
+                    return false;
+                };
+                let held = if y >= thumb.y && y < thumb.y + thumb.h { y - thumb.y } else { thumb.h * 0.5 };
+                self.drag = Some(Drag::Thumb(pane, held));
+                self.moved(x, y);
+            }
+            Hit::Sash(index) => self.drag = Some(Drag::Sash(index)),
+            Hit::SidebarSash => self.drag = Some(Drag::Sidebar),
+            Hit::TerminalSash => self.drag = Some(Drag::TerminalSash),
+            Hit::TerminalGrid => self.terminal_press(x, y, extend),
+            Hit::TerminalTab(id) => {
+                self.terminals.model.select(id);
+                self.focus = Focus::Terminal;
+            }
+            Hit::TerminalClose(id) => self.close_terminal(id),
+            Hit::TerminalNew => self.new_terminal(),
+            Hit::TerminalHide => self.close_terminal_panel(),
+            Hit::CommitField => self.focus = Focus::Commit,
+            Hit::Commit => self.commit(),
+            Hit::Sync(what) => self.git_sync(what),
+            Hit::Change(entry) => {
+                self.show_diff(entry);
+                self.focus = Focus::Diff;
+            }
+            Hit::Choose(entry) => self.toggle_chosen(entry),
+            Hit::DiscardEntry(entry) => self.ask_discard(entry),
+            Hit::Diff => self.focus = Focus::Diff,
+            Hit::DiffClose => {
+                self.git.diff = None;
+                self.focus = Focus::Text;
+            }
+            Hit::GitArea => return false,
+            Hit::Tree(index) => {
+                let Some(row) = self.explorer.rows.get(index) else { return false };
+                let (path, is_dir) = (row.path.clone(), row.is_dir);
+                self.focus = Focus::Tree;
+                self.explorer.selected = Some(path.clone());
+                if is_dir {
+                    self.explorer.toggle(&path);
+                } else {
+                    let mode = if clicks >= 2 { OpenMode::Permanent } else { OpenMode::Preview };
+                    self.open_path(path, mode);
+                    // A single click leaves the keys with the list.
+                    self.focus = if clicks < 2 { Focus::Tree } else { Focus::Text };
+                }
+            }
+            Hit::TreeArea => self.focus = Focus::Tree,
+            // Extensions are a page of their own; the sidebar stays as it is.
+            Hit::SideTab(Side::Extensions) => self.open_extensions(),
+            Hit::SideTab(side) => {
+                self.side = side;
+                self.focus = match side {
+                    Side::Files => Focus::Tree,
+                    Side::Search => Focus::Query,
+                    Side::Git => Focus::Commit,
+                    Side::Extensions => Focus::Text,
+                };
+            }
+            Hit::Branch => self.open_branches(),
+            Hit::Extensions(pane, hit) => {
+                self.workspace.core.activate_pane(pane);
+                self.focus = Focus::Text;
+                self.extensions_click(hit);
+            }
+            Hit::SearchField => self.focus = Focus::Query,
+            Hit::SearchReplaceField => self.focus = Focus::SearchReplace,
+            Hit::SearchReplaceAll => self.ask_replace_everywhere(),
+            Hit::SearchArea | Hit::Panel => return false,
+            Hit::SearchOption(index) => self.toggle_option(index, true),
+            Hit::SearchRow(row) => {
+                let mode = if clicks >= 2 { OpenMode::Permanent } else { OpenMode::Preview };
+                self.open_result(row, mode);
+                self.focus = if clicks < 2 { Focus::Results } else { Focus::Text };
+            }
+            Hit::FindField => self.focus = Focus::Find,
+            Hit::ReplaceField => self.focus = Focus::Replace,
+            Hit::ReplaceToggle => {
+                if let Some(find) = &mut self.find {
+                    find.replacing = !find.replacing;
+                }
+                self.focus = Focus::Find;
+            }
+            Hit::FindOption(index) => self.toggle_option(index, false),
+            Hit::FindPrevious => self.find_step(false),
+            Hit::FindNext => self.find_step(true),
+            Hit::FindClose => self.close_find(),
+            Hit::ReplaceOne => self.replace_one(),
+            Hit::ReplaceAll => self.replace_all(),
+            Hit::OpenFolder => self.run(Command::OpenFolder),
+            Hit::Welcome(index) => {
+                if let Some((_, command)) = draw::welcome().get(index) {
+                    self.run(command.clone());
+                }
+            }
+            Hit::PaletteRow(row) if self.palette.as_ref().is_some_and(|p| p.session.is_some()) => {
+                self.answer_session(Some(row), PaletteTrigger::Click);
+            }
+            Hit::PaletteAction(row) => self.answer_session(Some(row), PaletteTrigger::Action),
+            Hit::PaletteRow(row) => {
+                let choice = self.palette.as_ref().and_then(|p| p.choice(row));
+                self.choose(choice);
+            }
+            Hit::Palette => return false,
+            // Taken before this match.
+            Hit::Widget(_) | Hit::Surface(_) | Hit::SurfaceStatus(_) => {}
+            Hit::MenuRow(index) => {
+                let command = self.popup.take().and_then(|p| p.rows.get(index).map(|r| r.1.clone()));
+                if let Some(command) = command {
+                    self.run(command);
+                }
+            }
+            Hit::DialogButton(index) => {
+                let command = self.dialog.as_ref().and_then(|d| d.buttons.get(index).map(|b| b.1.clone()));
+                if let Some(command) = command {
+                    self.run(command);
+                }
+            }
+            // A dialog stays until it is answered.
+            Hit::Backdrop => {
+                self.prompt = None;
+                self.popup = None;
+                self.palette = None;
+            }
+        }
+        true
+    }
+
+    pub(super) fn offset_under(&mut self, pane: PaneId, x: f32, y: f32) -> Option<usize> {
+        let view = self.view_of(pane)?;
+        let map = self.display_map(pane)?;
+        let editor = self.workspace.editor(pane)?;
+        Some(self.code.offset_at(editor.buffer(), &map, view, x, y))
+    }
+
+    /// Which side of a wrap the caret is on when put at `offset` under `y`.
+    fn affinity_under(&mut self, pane: PaneId, y: f32, offset: usize) -> Option<Assoc> {
+        let view = self.view_of(pane)?;
+        let map = self.display_map(pane)?;
+        let editor = self.workspace.editor(pane)?;
+        Some(map.affinity_at(editor.buffer(), self.code.row_at(&map, view, y), offset))
+    }
+
+    /// A click left of the text: it opens or closes the block of its row.
+    fn press_gutter(&mut self, pane: PaneId, x: f32, y: f32, extend: bool, clicks: u8) {
+        self.workspace.core.activate_pane(pane);
+        let line = self.view_of(pane).zip(self.display_map(pane)).map(|(view, map)| {
+            map.source_line(self.code.row_at(&map, view, y))
+        });
+        let blocks = self.blocks(pane);
+        match line {
+            Some(line) if blocks.iter().any(|block| block.0 == line) => self.toggle_fold(pane, line),
+            _ => self.press_text(pane, x, y, extend, clicks),
+        }
+    }
+
+    fn press_text(&mut self, pane: PaneId, x: f32, y: f32, extend: bool, clicks: u8) {
+        self.workspace.core.activate_pane(pane);
+        self.focus = Focus::Text;
+        let Some(offset) = self.offset_under(pane, x, y) else { return };
+        let affinity = self.affinity_under(pane, y, offset);
+        let Some(mut editor) = self.workspace.editor_mut(pane) else { return };
+        let selection = match clicks {
+            1 if extend => {
+                let state = editor.selection_state();
+                Selection::spanning(state.anchor.unwrap_or(state.cursor), offset)
+            }
+            1 => {
+                let mut caret = Selection::caret(offset);
+                caret.wrap_affinity = affinity.unwrap_or(caret.wrap_affinity);
+                caret
+            }
+            2 => {
+                let word = editor.word_range(offset);
+                Selection::spanning(word.start, word.end)
+            }
+            _ => {
+                let line = editor.line_range_with_break(editor.line_of(offset));
+                Selection::spanning(line.start, line.end)
+            }
+        };
+        editor.set_selection(selection);
+        self.drag = (clicks == 1).then_some(Drag::Text(pane));
+    }
+
+    pub(super) fn moved(&mut self, x: f32, y: f32) -> bool {
+        self.pointer = (x, y);
+        if self.drag_widget(x, y, PointerPhase::Move) || self.surface_moved(x, y, false) {
+            return true;
+        }
+        let hover = self.hits.at(x, y);
+        let changed = std::mem::replace(&mut self.hover, hover) != hover;
+        let dragged = match self.drag {
+            Some(Drag::Text(pane)) => {
+                let Some(offset) = self.offset_under(pane, x, y) else { return changed };
+                let Some(mut editor) = self.workspace.editor_mut(pane) else { return changed };
+                let state = editor.selection_state();
+                if state.cursor == offset {
+                    false
+                } else {
+                    let anchor = state.anchor.unwrap_or(state.cursor);
+                    editor.set_selection(Selection::spanning(anchor, offset));
+                    self.follow = true;
+                    true
+                }
+            }
+            Some(Drag::Thumb(pane, held)) => {
+                let Some(area) = self.pane_area_of(pane) else { return changed };
+                let Some(map) = self.display_map(pane) else { return changed };
+                let content = self.code.content_height(&map, area);
+                let sx = self.workspace.scroll(pane).0;
+                self.scroll_pane(pane, sx, kit::thumb_offset(area, content, y, held))
+            }
+            Some(Drag::Sash(index)) => {
+                let Some(sash) = self.sashes.get(index).cloned() else { return changed };
+                let position = match sash.axis {
+                    crate::domain::pane_layout::Axis::Horizontal => x,
+                    crate::domain::pane_layout::Axis::Vertical => y,
+                };
+                let min = crate::domain::pane_layout::MinSize { width: 160.0, height: 100.0 };
+                self.workspace.core.layout_mut().resize(&sash, position, min)
+            }
+            Some(Drag::Terminal) => {
+                self.terminal_drag(x, y);
+                true
+            }
+            Some(Drag::TerminalSash) => {
+                let height = self.window.1 - STATUS_H - y;
+                std::mem::replace(&mut self.terminals.height, height) != height
+            }
+            Some(Drag::Sidebar) => {
+                let width = x.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+                std::mem::replace(&mut self.sidebar_width, width) != width
+            }
+            Some(Drag::Tab(..)) | None => false,
+        };
+        changed || dragged
+    }
+
+    pub(super) fn released(&mut self, x: f32, y: f32) -> bool {
+        if self.drag_widget(x, y, PointerPhase::Up) || self.surface_moved(x, y, true) {
+            return true;
+        }
+        let Some(Drag::Tab(from, view)) = self.drag.take() else { return true };
+        match self.hits.at(x, y) {
+            Some(Hit::Tab(to, target) | Hit::TabClose(to, target)) if target != view => {
+                let index = self
+                    .workspace
+                    .pane(to)
+                    .and_then(|p| p.items().iter().position(|v| *v == target));
+                if let Some(index) = index {
+                    if to == from {
+                        self.workspace.move_tab(from, view, index);
+                    } else {
+                        self.workspace.move_item(from, view, to, index);
+                    }
+                }
+            }
+            Some(Hit::TabStrip(to) | Hit::Code(to)) if to != from => {
+                let end = self.workspace.pane(to).map_or(0, |p| p.items().len());
+                self.workspace.move_item(from, view, to, end);
+            }
+            _ => return false,
+        }
+        true
+    }
+}

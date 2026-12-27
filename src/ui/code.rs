@@ -1,0 +1,499 @@
+//! The text of one editor pane: measuring it, drawing it and finding what is
+//! under the pointer.
+
+use super::theme::*;
+use crate::features::settings::font::{parse_stack, FontSettings};
+use crate::features::syntax::TokenSpan;
+use loog_editor_core::text::{Assoc, DisplayMap, Editor, Selection, TextBuffer};
+use loog_render::{platform::win32::TextShaper, Canvas, Color, Line, Rect};
+use std::{collections::HashMap, ops::Range, rc::Rc};
+
+const PADDING: f32 = 8.0;
+/// Room the scrollbar takes from a wrapped row.
+const SCROLLBAR: f32 = 12.0;
+/// Shaped lines kept before the cache starts over.
+const CACHED_LINES: usize = 1024;
+const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
+
+pub(crate) struct Code {
+    shaper: TextShaper,
+    shaped: HashMap<String, Rc<Line>>,
+    /// Text size in physical pixels, that `shaped` holds.
+    px: u16,
+    pub(crate) scale: f32,
+    default_size: f32,
+    pub(crate) font_size: f32,
+    spacing: f32,
+    pub(crate) line_height: f32,
+    /// Width of a digit, in logical pixels.
+    pub(crate) column: f32,
+    /// The columns between indent guides; `None` draws none.
+    pub(crate) indent: Option<usize>,
+    pub(crate) tab: usize,
+    pub(crate) brackets: bool,
+    /// Marks blanks.
+    pub(crate) whitespace: bool,
+}
+
+/// Where a pane's text is shown.
+#[derive(Clone, Copy)]
+pub(crate) struct View {
+    pub(crate) area: Rect,
+    pub(crate) scroll: (f32, f32),
+}
+
+/// A header kept at the top while its block scrolls by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pin {
+    pub(crate) line: usize,
+    /// The row that shows the header.
+    pub(crate) row: usize,
+    /// Below the top of the text.
+    pub(crate) top: f32,
+}
+
+/// What the gutter says about folding.
+pub(crate) struct Folds<'a> {
+    /// The lines that start a block, in order.
+    pub(crate) headers: &'a [usize],
+    /// The pointer is over the gutter, which shows what can be closed.
+    pub(crate) pointed: bool,
+}
+
+/// What an input method is composing, and the caret in it, in characters.
+pub(crate) struct Composing<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) caret: usize,
+}
+
+impl Code {
+    pub(crate) fn new(font: &FontSettings) -> Result<Code, String> {
+        let stack = parse_stack(&font.family);
+        let families: Vec<&str> = stack.iter().map(String::as_str).chain(DEFAULT_FAMILIES).collect();
+        let size = f32::from(font.size);
+        let mut code = Code {
+            shaper: TextShaper::new(&families, 4)?,
+            shaped: HashMap::new(),
+            px: 0,
+            scale: 1.0,
+            default_size: size,
+            font_size: size,
+            spacing: f32::from(font.line_height) / 100.0,
+            line_height: 0.0,
+            column: size * 0.6,
+            indent: Some(4),
+            tab: 4,
+            brackets: true,
+            whitespace: false,
+        };
+        code.set_size(size);
+        Ok(code)
+    }
+
+    fn set_size(&mut self, size: f32) {
+        self.font_size = size.clamp(8.0, 40.0);
+        self.line_height = (self.font_size * self.spacing).round();
+        self.column = self.font_size * 0.6;
+        self.px = 0;
+    }
+
+    /// Makes the text `steps` points larger; 0 goes back to the settings' size.
+    pub(crate) fn zoom(&mut self, steps: f32) {
+        let size = if steps == 0.0 { self.default_size } else { self.font_size + steps };
+        self.set_size(size);
+    }
+
+    pub(crate) fn resize(&mut self, scale: f32) {
+        let px = (self.font_size * scale).round().max(1.0) as u16;
+        if px != self.px || scale != self.scale {
+            self.shaped.clear();
+            self.px = px;
+            self.scale = scale;
+            self.column = self.shaper.column(px) / scale;
+        }
+    }
+
+    pub(crate) fn shape(&mut self, text: &str) -> Rc<Line> {
+        if let Some(line) = self.shaped.get(text) {
+            return line.clone();
+        }
+        if self.shaped.len() >= CACHED_LINES {
+            self.shaped.clear();
+        }
+        let line = Rc::new(self.shaper.shape(text, self.px.max(1)));
+        self.shaped.insert(text.to_owned(), line.clone());
+        line
+    }
+
+    /// The shaped text of a displayed row.
+    fn row(&mut self, buffer: &TextBuffer, range: &Range<usize>) -> Rc<Line> {
+        let text = buffer.slice(range.clone()).into_owned();
+        self.shape(&text)
+    }
+
+    /// The cells a wrapped row of a pane this wide holds.
+    pub(crate) fn columns(&self, buffer: &TextBuffer, width: f32) -> usize {
+        let room = width - self.gutter(buffer) - PADDING * 2.0 - SCROLLBAR;
+        (room / self.column).floor().max(4.0) as usize
+    }
+
+    /// How many cells a wide character is drawn with.
+    pub(crate) fn wide_cells(&mut self) -> f32 {
+        let wide = self.shape("中").width / self.scale;
+        wide / self.column
+    }
+
+    pub(crate) fn gutter(&self, buffer: &TextBuffer) -> f32 {
+        let digits = buffer.line_count().to_string().len().max(2);
+        self.column * (digits + 2) as f32
+    }
+
+    /// The height of everything, with room to scroll the last line to the top.
+    pub(crate) fn content_height(&self, map: &DisplayMap, view: Rect) -> f32 {
+        (map.len() - 1) as f32 * self.line_height + view.h
+    }
+
+    pub(crate) fn page(&self, view: Rect) -> usize {
+        (view.h / self.line_height).floor().max(2.0) as usize - 1
+    }
+
+    /// The rows that can be seen.
+    pub(crate) fn visible(&self, map: &DisplayMap, view: View) -> Range<usize> {
+        let count = map.len();
+        let first = ((view.scroll.1 / self.line_height).floor() as usize).min(count - 1);
+        let last = ((view.scroll.1 + view.area.h) / self.line_height).ceil() as usize;
+        first..last.clamp(first + 1, count)
+    }
+
+    /// The byte offset shown at a point of the window.
+    /// The row under a point of the window.
+    pub(crate) fn row_at(&self, map: &DisplayMap, view: View, y: f32) -> usize {
+        let row = ((y - view.area.y + view.scroll.1) / self.line_height).floor().max(0.0) as usize;
+        row.min(map.len() - 1)
+    }
+
+    /// The byte offset shown at a point of the window.
+    pub(crate) fn offset_at(
+        &mut self,
+        buffer: &TextBuffer,
+        map: &DisplayMap,
+        view: View,
+        x: f32,
+        y: f32,
+    ) -> usize {
+        let row = map.row(buffer, self.row_at(map, view, y));
+        let left = view.area.x + self.gutter(buffer) + PADDING;
+        let along = (x - left + view.scroll.0) * self.scale;
+        let line = self.row(buffer, &row.range);
+        row.range.start + line.offset_at(along)
+    }
+
+    /// The left and top of the character at `offset`.
+    pub(crate) fn point_of(
+        &mut self,
+        buffer: &TextBuffer,
+        map: &DisplayMap,
+        view: View,
+        offset: usize,
+    ) -> (f32, f32) {
+        let offset = offset.min(buffer.len());
+        let at = map.row_of(buffer, offset);
+        let row = map.row(buffer, at);
+        let line = self.row(buffer, &row.range);
+        let along = line.x_of(offset.clamp(row.range.start, row.range.end) - row.range.start) / self.scale;
+        (
+            view.area.x + self.gutter(buffer) + PADDING - view.scroll.0 + along,
+            view.area.y + at as f32 * self.line_height - view.scroll.1,
+        )
+    }
+
+    /// The scroll position that shows the caret.
+    pub(crate) fn follow(
+        &mut self,
+        buffer: &TextBuffer,
+        map: &DisplayMap,
+        caret: (usize, Assoc),
+        view: View,
+    ) -> (f32, f32) {
+        let (mut x, mut y) = view.scroll;
+        let at = map.caret_row(buffer, caret.0, caret.1);
+        let row = map.row(buffer, at);
+        let top = at as f32 * self.line_height;
+        if top < y {
+            y = top;
+        } else if top + self.line_height > y + view.area.h {
+            y = top + self.line_height - view.area.h;
+        }
+        if map.wrapped() {
+            return (0.0, y.max(0.0));
+        }
+        let column = caret.0.clamp(row.range.start, row.range.end) - row.range.start;
+        let along = self.row(buffer, &row.range).x_of(column) / self.scale;
+        let room = (view.area.w - self.gutter(buffer) - PADDING - self.column * 3.0).max(self.column);
+        if along < x {
+            x = (along - self.column * 4.0).max(0.0);
+        } else if along > x + room {
+            x = along - room;
+        }
+        (x, y.max(0.0))
+    }
+
+    /// Draws the headers that stay at the top, over the text.
+    pub(crate) fn draw_pinned(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        buffer: &TextBuffer,
+        map: &DisplayMap,
+        view: View,
+        spans: &[TokenSpan],
+        pins: &[Pin],
+    ) {
+        let area = view.area;
+        let gutter = self.gutter(buffer);
+        let origin = area.x + gutter + PADDING - view.scroll.0;
+        // The inner headers slide out from under the outer ones.
+        for pin in pins.iter().rev() {
+            let top = area.y + pin.top;
+            let baseline = top + self.line_height * 0.5 + self.font_size * 0.36;
+            canvas.fill(Rect::new(area.x, top, area.w, self.line_height), c().bg);
+            let number = self.shape(&(pin.line + 1).to_string());
+            let number_left = area.x + gutter - self.column - number.width / self.scale;
+            canvas.line_glyphs(number_left, baseline, &number, c().text_faint);
+            let row = map.row(buffer, pin.row);
+            let line = self.row(buffer, &row.range);
+            let colors = runs(&line, spans, &row.range, 0, 0);
+            let text = Rect::new(area.x + gutter, top, area.w - gutter, self.line_height);
+            canvas.clip(text, |canvas| {
+                canvas.line_colored(origin, baseline, &line, |x| color_at(&colors, x));
+            });
+        }
+        if let Some(bottom) = pins.iter().map(|pin| pin.top + self.line_height).reduce(f32::max) {
+            canvas.fill(Rect::new(area.x, area.y + bottom - 1.0, area.w, 1.0), c().border);
+        }
+    }
+
+    /// Draws the text and returns where the caret of the primary selection is.
+    pub(crate) fn draw(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        editor: &Editor<'_>,
+        map: &DisplayMap,
+        view: View,
+        spans: &[TokenSpan],
+        focused: bool,
+        marks: &[Range<usize>],
+        underlines: &[(Range<usize>, Color)],
+        composing: Option<Composing<'_>>,
+        folds: Folds<'_>,
+    ) {
+        let buffer = editor.buffer();
+        let area = view.area;
+        let selections = editor.selections();
+        let primary = selections[0];
+        let cursor_line = buffer.line_of(primary.cursor);
+        let cursor_at = map.caret_row(buffer, primary.cursor, primary.wrap_affinity);
+        let gutter = self.gutter(buffer);
+        let origin = area.x + gutter + PADDING - view.scroll.0;
+        let text_area = Rect::new(area.x + gutter, area.y, area.w - gutter, area.h);
+
+        let brackets = (focused && self.brackets).then(|| buffer.matching_brackets(primary.cursor)).flatten();
+        for at_row in self.visible(map, view) {
+            let top = area.y + at_row as f32 * self.line_height - view.scroll.1;
+            let baseline = top + self.line_height * 0.5 + self.font_size * 0.36;
+            let shown = map.row(buffer, at_row);
+            let row = shown.line;
+            let current = row == cursor_line;
+            if current && focused && primary.range().is_none() {
+                canvas.fill(Rect::new(area.x, top, area.w, self.line_height), c().active_line);
+            }
+            let range = shown.range.clone();
+            let text = buffer.slice(range.clone()).into_owned();
+            // The next row goes on with the same line.
+            let goes_on = at_row + 1 < map.len() && {
+                let next = map.row(buffer, at_row + 1);
+                next.continuation && next.line == row
+            };
+            let column = primary.cursor.saturating_sub(range.start).min(text.len());
+            // What is being composed is shown in the line, at the caret.
+            let composed = composing.as_ref().filter(|c| at_row == cursor_at && !c.text.is_empty());
+            let line = match composed {
+                Some(composed) => {
+                    let mut shown = text.clone();
+                    shown.insert_str(column, composed.text);
+                    self.shape(&shown)
+                }
+                None => self.shape(&text),
+            };
+
+            let folded = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok() && !goes_on;
+            if !shown.continuation {
+                let number = self.shape(&(row + 1).to_string());
+                let number_left = area.x + gutter - self.column - number.width / self.scale;
+                let number_color = if current { c().text } else { c().text_faint };
+                canvas.line_glyphs(number_left, baseline, &number, number_color);
+                let closed = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok();
+                let open = folds.pointed && folds.headers.binary_search(&row).is_ok();
+                if closed || open {
+                    // In the empty column between the number and the text.
+                    let (x, y) = (area.x + gutter - self.column * 0.5, top + self.line_height * 0.5);
+                    if closed {
+                        canvas.line(x - 1.5, y - 3.5, x + 2.0, y, 1.0, c().text_muted);
+                        canvas.line(x + 2.0, y, x - 1.5, y + 3.5, 1.0, c().text_muted);
+                    } else {
+                        canvas.line(x - 3.5, y - 1.5, x, y + 2.0, 1.0, c().text_dim);
+                        canvas.line(x, y + 2.0, x + 3.5, y - 1.5, 1.0, c().text_dim);
+                    }
+                }
+            }
+
+            let extra = composed.map_or(0, |c| c.text.len());
+            let colors = runs(&line, spans, &range, column, extra);
+            let scale = self.scale;
+            let (indent, tab, whitespace) = (self.indent, self.tab, self.whitespace);
+            canvas.clip(text_area, |canvas| {
+                if composed.is_none() {
+                    let indent = indent.filter(|_| !shown.continuation);
+                    for level in indent.into_iter().flat_map(|every| guides(&text, every, tab)) {
+                        let x = origin + line.x_of(level) / scale;
+                        canvas.fill(Rect::new(x, top, 1.0, self.line_height), c().border);
+                    }
+                    for at in brackets.iter().flat_map(|&(open, close)| [open, close]) {
+                        if at >= range.start && at < range.end {
+                            let from = line.x_of(at - range.start) / scale;
+                            let to = line.x_of(at + 1 - range.start) / scale;
+                            let r = Rect::new(origin + from, top + 1.0, to - from, self.line_height - 2.0);
+                            canvas.outline(r, 2.0, 1.0, c().active_tab, c().text_faint);
+                        }
+                    }
+                    let first = marks.partition_point(|mark| mark.end <= range.start);
+                    for mark in marks[first..].iter().take_while(|mark| mark.start < range.end) {
+                        let from = line.x_of(mark.start.saturating_sub(range.start)) / scale;
+                        let to = line.x_of(mark.end.min(range.end) - range.start) / scale;
+                        canvas.fill(Rect::new(origin + from, top, to - from, self.line_height), c().highlight());
+                    }
+                    for selected in selections.iter().filter_map(|s| s.range()) {
+                        if selected.start <= range.end && selected.end > range.start {
+                            let from = line.x_of(selected.start.saturating_sub(range.start)) / scale;
+                            let mut to = line.x_of(selected.end.min(range.end) - range.start) / scale;
+                            // The line break is selected too.
+                            if selected.end > range.end && !goes_on {
+                                to += self.column * 0.5;
+                            }
+                            canvas.fill(Rect::new(origin + from, top, to - from, self.line_height), c().selection);
+                        }
+                    }
+                }
+                canvas.line_colored(origin, baseline, &line, |x| color_at(&colors, x));
+                if folded {
+                    let x = origin + line.width / scale + 6.0;
+                    let chip = Rect::new(x, top + 2.0, 20.0, self.line_height - 4.0);
+                    canvas.outline(chip, 3.0, 1.0, c().surface, c().border);
+                    let middle = chip.y + chip.h * 0.5;
+                    for dot in [-5.0, 0.0, 5.0] {
+                        canvas.circle(x + 10.0 + dot, middle, 1.2, c().text_muted);
+                    }
+                }
+                if whitespace && composed.is_none() {
+                    let middle = top + self.line_height * 0.5;
+                    for (at, blank) in text.match_indices([' ', '\t']) {
+                        let from = origin + line.x_of(at) / scale;
+                        let to = origin + line.x_of(at + 1) / scale;
+                        if blank == " " {
+                            canvas.fill(Rect::new((from + to) * 0.5 - 0.75, middle - 0.75, 1.5, 1.5), c().text_faint);
+                        } else {
+                            canvas.fill(Rect::new(from + 1.0, middle, (to - from - 3.0).max(2.0), 1.0), c().text_faint);
+                        }
+                    }
+                }
+                if composed.is_none() {
+                    for (found, color) in underlines {
+                        if found.start > range.end || found.end < range.start {
+                            continue;
+                        }
+                        let from = line.x_of(found.start.max(range.start) - range.start) / scale;
+                        let to = line.x_of(found.end.min(range.end) - range.start) / scale;
+                        // An empty range still shows where it is.
+                        let width = (to - from).max(self.column * 0.5);
+                        canvas.fill(Rect::new(origin + from, baseline + 3.0, width, 1.5), *color);
+                    }
+                }
+                if !focused {
+                    return;
+                }
+                // Where one row ends and the next begins, the caret is on one of them.
+                let holds = |selection: &Selection| {
+                    let cursor = selection.cursor;
+                    cursor >= range.start
+                        && cursor <= range.end
+                        && map.caret_row(buffer, cursor, selection.wrap_affinity) == at_row
+                };
+                if let Some(composed) = composed {
+                    let typed: usize =
+                        composed.text.chars().take(composed.caret).map(char::len_utf8).sum();
+                    let from = line.x_of(column) / scale;
+                    let to = line.x_of(column + composed.text.len()) / scale;
+                    canvas.fill(Rect::new(origin + from, baseline + 3.0, to - from, 1.0), c().text);
+                    let x = origin + line.x_of(column + typed) / scale;
+                    let caret = Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0);
+                    canvas.fill(caret, c().text_bright);
+                    canvas.text_input(caret);
+                    return;
+                }
+                for (index, selection) in selections.iter().enumerate() {
+                    let cursor = selection.cursor;
+                    if !holds(selection) {
+                        continue;
+                    }
+                    let x = origin + line.x_of(cursor - range.start) / scale;
+                    let caret = Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0);
+                    canvas.fill(caret, c().text_bright);
+                    if index == 0 {
+                        canvas.text_input(caret);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// Where the indentation of a line passes a level: the byte offsets of every
+/// `every`th column of its leading blanks, after the first.
+fn guides(text: &str, every: usize, tab: usize) -> impl Iterator<Item = usize> + '_ {
+    let mut column = 0;
+    text.bytes()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .enumerate()
+        .filter_map(move |(at, b)| {
+            let passed = column > 0 && column % every == 0;
+            column += if b == b'\t' { tab - column % tab } else { 1 };
+            passed.then_some(at)
+        })
+}
+
+/// The coloured stretches of a line, in the shaped line's pixels, sorted.
+/// `extra` bytes were inserted at `at` and are plain.
+fn runs(line: &Line, spans: &[TokenSpan], range: &Range<usize>, at: usize, extra: usize) -> Vec<(f32, f32, Color)> {
+    let first = spans.partition_point(|span| span.range.end <= range.start);
+    let shown = |offset: usize, end: bool| {
+        let column = offset.clamp(range.start, range.end) - range.start;
+        let past = if end { column > at } else { column >= at };
+        line.x_of(if past { column + extra } else { column })
+    };
+    let mut out: Vec<_> = spans[first..]
+        .iter()
+        .take_while(|span| span.range.start < range.end)
+        .filter(|span| span.class.is_some())
+        .map(|span| {
+            let (a, b) = (shown(span.range.start, false), shown(span.range.end, true));
+            (a.min(b), a.max(b), syntax(span.class))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+fn color_at(runs: &[(f32, f32, Color)], x: f32) -> Color {
+    let after = runs.partition_point(|run| run.0 <= x);
+    // The innermost of the runs holding `x` started last.
+    runs[..after].iter().rev().take(8).find(|run| x < run.1).map_or(c().text, |run| run.2)
+}

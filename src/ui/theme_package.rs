@@ -8,7 +8,7 @@
 //! rejects the theme, not a color that silently stays as it was.
 use super::theme::{Palette, THEMES};
 use crate::features::highlighting::{HighlightId, HighlightStyle, StyleTable};
-use lgui::prelude::Color;
+use loog_render::Color;
 use serde_json::{Map, Value};
 
 /// A theme as the package wrote it, resolved against its base.
@@ -138,7 +138,7 @@ pub fn to_source(name: &str, palette: &Palette) -> String {
     let mut colors = Map::new();
     for name in COLOR_NAMES {
         if let Some(color) = slot(&mut copy, name) {
-            colors.insert((*name).to_owned(), hex(color.0));
+            colors.insert((*name).to_owned(), hex(color.hex()));
         }
     }
     let backgrounds: Map<String, Value> = palette
@@ -237,7 +237,7 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
         for (key, value) in object(colors, "\"colors\"")? {
             let target =
                 slot(&mut palette, key).ok_or_else(|| format!("unknown color \"{key}\""))?;
-            *target = Color(color(value, key)?);
+            *target = Color::rgb(color(value, key)?);
         }
     }
     apply_ansi(&mut palette, root)?;
@@ -322,13 +322,13 @@ mod tests {
         .unwrap();
         let base = THEMES.iter().find(|t| t.id == "aura-dark").unwrap();
         assert_eq!(theme.name, "Night");
-        assert_eq!(theme.palette.bg.0, 0x101418);
-        assert_eq!(theme.palette.git.added.0, 0x00ff00);
+        assert_eq!(theme.palette.bg.hex(), 0x101418);
+        assert_eq!(theme.palette.git.added.hex(), 0x00ff00);
         assert_eq!(
-            theme.palette.text.0, base.palette.text.0,
+            theme.palette.text.hex(), base.palette.text.hex(),
             "the rest is the base's"
         );
-        assert_eq!(theme.palette.syntax_color(HighlightId::KEYWORD).0, 0xff0000);
+        assert_eq!(theme.palette.syntax_color(HighlightId::KEYWORD).hex(), 0xff0000);
         let comment = theme
             .palette
             .syntax
@@ -336,8 +336,8 @@ mod tests {
         assert_eq!((comment.fg, comment.italic), (Some(0x888888), Some(true)));
         // A class the file does not mention keeps the base's style.
         assert_eq!(
-            theme.palette.syntax_color(HighlightId::STRING).0,
-            base.palette.syntax_color(HighlightId::STRING).0
+            theme.palette.syntax_color(HighlightId::STRING).hex(),
+            base.palette.syntax_color(HighlightId::STRING).hex()
         );
     }
 
@@ -351,13 +351,13 @@ mod tests {
         );
         assert_eq!(
             inherited.palette.syntax_color(HighlightId::NUMBER),
-            Color(0x123456)
+            Color::rgb(0x123456)
         );
 
         let explicit = parse(r##"{ "syntax": { "constant": "#654321" } }"##).unwrap();
         assert_eq!(
             explicit.palette.syntax_color(HighlightId::CONSTANT),
-            Color(0x654321)
+            Color::rgb(0x654321)
         );
     }
 
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn an_empty_theme_is_the_default_one() {
         let theme = parse("{}").unwrap();
-        assert_eq!(theme.palette.bg.0, THEMES[0].palette.bg.0);
+        assert_eq!(theme.palette.bg.hex(), THEMES[0].palette.bg.hex());
         assert!(theme.name.is_empty());
     }
 

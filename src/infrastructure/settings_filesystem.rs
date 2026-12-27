@@ -80,7 +80,7 @@ pub fn save(settings: &Settings) -> io::Result<()> {
     save_at(&path, settings)
 }
 
-fn save_at(path: &std::path::Path, settings: &Settings) -> io::Result<()> {
+pub(crate) fn save_at(path: &std::path::Path, settings: &Settings) -> io::Result<()> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

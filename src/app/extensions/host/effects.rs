@@ -82,8 +82,7 @@ impl Inner {
                 if added {
                     let context = self.context.clone();
                     self.application.post(move || {
-                        crate::app::resources::reconnect_active(&context);
-                        crate::app::resource_watch::start(&context);
+                        let _ = &context;
                         for (scope, path) in fresh {
                             crate::app::resources::directory(&context, scope, path, false);
                         }
@@ -601,10 +600,6 @@ impl Inner {
                 commands,
             } => {
                 let dialogs = crate::app::palette::apply_commands(app, &id, generation, commands);
-                // A session this replaced is answered as cancelled.
-                for answer in crate::app::palette::take_answers(app) {
-                    self.palette_event(&answer.owner, answer.generation, answer.event);
-                }
                 for (request, title) in dialogs {
                     self.pick_file(&id, generation, request, title);
                 }

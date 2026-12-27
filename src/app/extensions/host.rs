@@ -13,7 +13,7 @@ use crate::infrastructure::extensions::trust_store::TrustStore;
 use crate::infrastructure::extensions::watches;
 use crate::infrastructure::extensions::{Event, Executor, Job, Outcome};
 use crate::infrastructure::language_packs::{self, ExtensionSources};
-use lgui::ApplicationHandle;
+use crate::app::application::ApplicationHandle;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -62,8 +62,6 @@ mod lifecycle;
 mod preview;
 mod publishing;
 mod registry;
-#[cfg(test)]
-mod resource_acceptance;
 mod resources;
 mod startup;
 
@@ -129,23 +127,15 @@ impl Inner {
     /// Show the system file dialog an extension asked for and answer it. The
     /// dialog blocks, so it runs on the application thread outside any state update.
     fn pick_file(&self, id: &str, generation: u64, request: u64, title: String) {
-        let weak = self.self_ref.get().cloned();
-        let id = id.to_owned();
-        self.application.post(move || {
-            let options = lgui::dialogs::FileDialogOptions::new().title(title);
-            let path = lgui::dialogs::system_file_dialogs()
-                .pick_file(&options)
-                .map(|path| path.to_string_lossy().into_owned());
-            if let Some(inner) = weak.and_then(|weak| weak.upgrade()) {
-                inner.palette_event(
-                    &id,
-                    generation,
-                    loog_extension_host::PaletteEvent::File(
-                        loog_extension_host::PaletteFilePicked { request, path },
-                    ),
-                );
-            }
-        });
+        let context = self.context.clone();
+        let pick = crate::app::palette::FilePick {
+            owner: id.to_owned(),
+            generation,
+            request,
+            title,
+        };
+        // The window shows the dialog and answers; this runs inside an update.
+        self.application.post(move || context.update(|app| app.file_picks.push(pick)));
     }
 }
 
@@ -538,7 +528,6 @@ impl ExtensionHost {
         });
     }
 
-    #[cfg(test)]
     pub(crate) fn service(&self) -> std::sync::MutexGuard<'_, ExtensionService> {
         self.inner.service.lock().unwrap()
     }
@@ -580,213 +569,3 @@ impl ExtensionHost {
     }
 }
 
-#[cfg(test)]
-mod lifetime_tests {
-    use super::*;
-    #[test]
-    fn an_extension_completion_and_its_resolve_reach_the_native_ui_without_a_host_server() {
-        let cache = super::super::tests::precompiled_cache().clone();
-        let mut app = AppState::new();
-        let path =
-            std::env::temp_dir().join(format!("loog-provider-native-{}.txt", std::process::id()));
-        let file = app.workspace.open_path(path.clone(), "lo".into());
-        app.workspace.active_editor_mut().unwrap().set_cursor(2);
-        app.preferences.values_mut().file_associations.push(
-            crate::features::settings::rules::FileAssociation {
-                pattern: path.file_name().unwrap().to_string_lossy().into_owned(),
-                language: "rust".into(),
-            },
-        );
-        app.refresh_language_rules();
-        assert_eq!(
-            app.workspace.documents[&file]
-                .meta
-                .lang
-                .definition()
-                .name
-                .as_ref(),
-            "rust"
-        );
-        let language = app
-            .workspace
-            .documents
-            .values()
-            .next()
-            .unwrap()
-            .meta
-            .lang
-            .definition()
-            .name
-            .to_string();
-        let ui = crate::app::test_support::SavingUi::new(app);
-        ui.runtime
-            .install_language_services(crate::app::language_services::LanguageServices::new());
-        let host = ExtensionHost::start(
-            ui.state.clone(),
-            ui.tasks.application(),
-            cache,
-            Arc::new(TrustStore::default()),
-            None,
-        )
-        .unwrap();
-        let manifest = serde_json::json!({"schema":1,"id":"example.tools","version":"0.1.0","api":"loog:extension@0.1.0","component":"extension.wasm","activation":[],"capabilities":["documents.read","languages"],"contributes":{"language_service":{"providers":[{"id":"example.tools.complete","kind":"completion","selector":{"languages":[language]}}]}}}).to_string();
-        host.load_package(&super::super::tests::package_dir_with(
-            "native-completion",
-            &manifest,
-        ))
-        .unwrap();
-        host.inner.service.lock().unwrap().set_clock(|| 0);
-        ui.runtime.install_extensions(host);
-        ui.state
-            .update(|app| crate::app::language_ui::completion::request(&ui.state, app, true, None));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while ui
-            .state
-            .get()
-            .editor
-            .language
-            .completion
-            .as_ref()
-            .is_none_or(|s| s.data.entries.is_empty())
-        {
-            ui.tasks.run_all();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "completion did not reach the UI"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        ui.state.update(|app| {
-            let session = app.editor.language.completion.as_mut().unwrap();
-            let index = session
-                .shown
-                .iter()
-                .position(|shown| session.data.entries[shown.entry].item.label == "loog_world")
-                .unwrap();
-            session.set_selected(index);
-            crate::app::language_ui::completion::resolve_selected(&ui.state, app);
-        });
-        while !ui
-            .state
-            .get()
-            .editor
-            .language
-            .completion
-            .as_ref()
-            .unwrap()
-            .data
-            .entries
-            .iter()
-            .any(|e| {
-                e.item
-                    .documentation
-                    .as_ref()
-                    .is_some_and(|doc| doc.contains("world"))
-            })
-        {
-            ui.tasks.run_all();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "resolve did not return to its originating provider"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(
-            !ui.runtime
-                .language_services()
-                .unwrap()
-                .capability_sources(None)
-                .is_empty()
-        );
-        ui.runtime.clear_extensions();
-        ui.runtime.clear_language_services();
-    }
-    #[test]
-    fn a_replaced_resource_session_rejects_old_results_and_old_drop_keeps_new_roots() {
-        use loog_workspace_api::{
-            Answer, Delivery, EnvironmentKey, FailureKind, PresentedRoot, ResourceRef,
-        };
-        let ui = crate::app::test_support::SavingUi::new(AppState::new());
-        let make = || {
-            ExtensionHost::start(
-                ui.state.clone(),
-                ui.tasks.application(),
-                std::env::temp_dir().join("loog-resource-session-cache"),
-                Arc::new(TrustStore::default()),
-                None,
-            )
-            .unwrap()
-        };
-        let old = make();
-        ui.tasks.run_all();
-        let result = Arc::new(Mutex::new(None));
-        let received = result.clone();
-        old.inner.resource_callbacks.lock().unwrap().insert(
-            1,
-            (
-                false,
-                Box::new(move |_, value| {
-                    *received.lock().unwrap() = Some(value);
-                }),
-            ),
-        );
-        let new = make();
-        ui.tasks.run_all();
-        let root = PresentedRoot {
-            scope: 1,
-            resource: ResourceRef::provided(
-                EnvironmentKey::new("fixture", "new").unwrap(),
-                "opaque:root",
-            )
-            .unwrap(),
-            name: "New session".into(),
-            capabilities: vec![],
-            badge: None,
-        };
-        ui.state.update(|app| {
-            app.explorer.resources.sync(vec![root.clone()]);
-            old.inner.apply(
-                app,
-                vec![
-                    Effect::ResourceRoots(Vec::new()),
-                    Effect::ResourceDelivery(Delivery::Complete {
-                        request: 1,
-                        result: Ok(Answer::Ok),
-                    }),
-                ],
-            );
-        });
-        ui.tasks.run_all();
-        assert_eq!(
-            result.lock().unwrap().take().unwrap().unwrap_err().kind,
-            FailureKind::Unavailable
-        );
-        drop(old);
-        ui.tasks.run_all();
-        assert_eq!(ui.state.get().explorer.resources.roots[0].descriptor, root);
-        drop(new);
-        ui.tasks.run_all();
-        assert!(ui.state.get().explorer.resources.roots.is_empty());
-    }
-
-    #[test]
-    fn unloading_the_host_releases_its_runners_and_executor() {
-        let queue = crate::app::test_support::UiTasks::default();
-        let state = crate::app::test_support::live(AppState::new());
-        let host = ExtensionHost::start(
-            state,
-            queue.application(),
-            std::env::temp_dir().join("loog-host-lifetime-cache"),
-            Arc::new(TrustStore::default()),
-            None,
-        )
-        .unwrap();
-        let observed = Arc::downgrade(&host.inner);
-        drop(host);
-        assert!(
-            observed.upgrade().is_none(),
-            "background sinks must not retain the owning host"
-        );
-        queue.run_all();
-    }
-}

@@ -1,0 +1,164 @@
+//! The user's settings and key file, read at the start and again after they
+//! are saved here.
+
+use super::*;
+use crate::features::keys::active;
+use crate::features::settings::editing::{EditorOverrides, EditorSettings, Ending};
+use loog_editor_core::text::LineEnding;
+use crate::infrastructure::keymap_filesystem::{self, UserKeymap};
+use crate::infrastructure::settings_filesystem;
+
+impl Shell {
+    /// Takes over the settings that have something to act on.
+    pub(crate) fn apply_settings(&mut self, settings: &settings_filesystem::Settings) {
+        match Code::new(&settings.editor_font) {
+            Ok(code) => self.code = code,
+            Err(error) => self.message = Some(error),
+        }
+        match Code::new(&settings.terminal_font) {
+            Ok(code) => self.terminal_code = code,
+            Err(error) => self.message = Some(error),
+        }
+        theme::set(settings.theme);
+        self.code.whitespace = settings.editor.show_whitespace;
+        self.code.brackets = settings.editor.match_brackets;
+        self.settings = settings.clone();
+        self.language.apply(&settings.language_features);
+        if let Some(services) = &mut self.language.services {
+            services.apply_settings(settings);
+        }
+        crate::features::localization::select(settings.ui_language.as_deref());
+        self.configured.clear();
+        self.configure_documents();
+        self.terminals.shell = settings.default_shell;
+        self.terminals.set_profiles(settings.terminal_profiles.clone());
+    }
+
+    pub(super) fn reload_keymap(&mut self) {
+        let loaded = self.keymap_file.as_deref().map(keymap_filesystem::load_at);
+        match loaded.unwrap_or(UserKeymap::Missing) {
+            UserKeymap::Missing => active::install(Vec::new()),
+            UserKeymap::Loaded(loaded) => {
+                if let Some(problem) = loaded.problems.first() {
+                    self.message = Some(format!("keymap.json：{problem}"));
+                }
+                active::install(vec![loaded.layer]);
+            }
+            // The last file that could be read stays in use.
+            UserKeymap::Invalid(error) => {
+                self.message = Some(format!("keymap.json 没有生效：{error}"));
+            }
+        }
+        // A sequence typed under the old keymap means nothing under the new one.
+        self.session = Session::default();
+        self.pending_keys = None;
+    }
+
+    /// Sets up the editing of documents that were opened since the last call:
+    /// the settings, then what the language, the file itself and its
+    /// EditorConfig say, the later winning.
+    pub(super) fn configure_documents(&mut self) {
+        let new: Vec<FileId> = self
+            .workspace
+            .core
+            .documents
+            .keys()
+            .filter(|id| !self.configured.contains_key(id))
+            .copied()
+            .collect();
+        for id in new {
+            let Some(document) = self.workspace.core.documents.get_mut(&id) else { continue };
+            let settings = effective(&self.settings, document);
+            let mut options = settings.core();
+            options.language = document.meta.lang.shared_name();
+            document.buffer.configure(options);
+            if document.buffer.needs_default_line_ending() {
+                document.buffer.initialize_line_ending(settings.new_file_line_ending.core());
+            }
+            self.configured.insert(id, settings);
+        }
+    }
+
+    /// What `pane`'s document is set up with.
+    pub(super) fn editor_settings(&self, pane: PaneId) -> EditorSettings {
+        self.workspace
+            .pane_document(pane)
+            .and_then(|id| self.configured.get(&id))
+            .copied()
+            .unwrap_or(self.settings.editor)
+    }
+
+    fn tell_saved(&self, id: FileId, path: &Path) {
+        let (Some(services), Some(document)) =
+            (&self.language.services, self.workspace.core.documents.get(&id))
+        else {
+            return;
+        };
+        services.saved(crate::domain::document::SaveSnapshot {
+            stamp: document.stamp(id),
+            path: path.to_path_buf(),
+            text: document.buffer.text_snapshot(),
+            disk_observation: document.disk_observation,
+            format: document.format(),
+        });
+    }
+
+    /// Call after a file was written: a configuration file takes effect at once.
+    pub(super) fn saved_file(&mut self, id: FileId) {
+        let Some(path) = self
+            .workspace
+            .core
+            .documents
+            .get(&id)
+            .and_then(|d| d.meta.local_path().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        self.tell_saved(id, &path);
+        if self.keymap_file.as_ref() == Some(&path) {
+            self.reload_keymap();
+        } else if self.settings_file.as_ref() == Some(&path) {
+            let settings = settings_filesystem::load();
+            self.apply_settings(&settings);
+        }
+    }
+}
+
+fn effective(
+    all: &settings_filesystem::Settings,
+    document: &crate::domain::workspace::OpenDocument,
+) -> EditorSettings {
+    let mut settings = all.editor;
+    EditorOverrides {
+        soft_wrap: document.meta.lang.definition().editor.soft_wrap,
+        ..Default::default()
+    }
+    .apply(&mut settings);
+    if let Some(overrides) = all.editor_languages.get(document.meta.lang.name()) {
+        overrides.apply(&mut settings);
+    }
+    if let Some(found) = document.buffer.detected_indent() {
+        EditorOverrides {
+            use_tabs: Some(found.use_tabs),
+            indent_size: found.indent_size,
+            ..Default::default()
+        }
+        .apply(&mut settings);
+    }
+    let file = document.buffer.file_options();
+    EditorOverrides {
+        indent_size: file.indent_size,
+        tab_width: file.tab_width,
+        use_tabs: file.use_tabs,
+        new_file_line_ending: file.line_ending.map(|ending| match ending {
+            LineEnding::Lf => Ending::Lf,
+            LineEnding::Crlf => Ending::Crlf,
+        }),
+        ..Default::default()
+    }
+    .apply(&mut settings);
+    if file.indent_size_from_tab {
+        settings.indent_size = settings.tab_width;
+    }
+    settings
+}

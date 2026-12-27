@@ -1,0 +1,11 @@
+[package]
+name = "loog-render"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Damage-tracked D3D11 renderer and window host for Loog"
+repository = "https://github.com/lius-new/loog"
+
+[dependencies]
+# Only what caret placement needs; drawing has no third-party code.
+unicode-segmentation = "1.13"

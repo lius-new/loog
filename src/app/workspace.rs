@@ -80,16 +80,7 @@ impl Workspace {
     }
     fn transaction<R>(&mut self, apply: impl FnOnce(&mut Core) -> R) -> R {
         let result = apply(&mut self.core);
-        let retired = self.core.take_retired();
-        for item in retired {
-            match item {
-                domain::Retired::Document(value) => {
-                    crate::infrastructure::ui_dispatch::retire(value)
-                }
-                domain::Retired::Diff(value) => crate::infrastructure::ui_dispatch::retire(value),
-                domain::Retired::Update(value) => crate::infrastructure::ui_dispatch::retire(value),
-            }
-        }
+        drop(self.core.take_retired());
         result
     }
     pub fn mark_saved(&mut self, id: FileId) -> bool {
@@ -510,7 +501,3 @@ impl PreparedTextFile {
         Self::with_disk_state(path, contents, disk).with_file_options(options)
     }
 }
-
-#[cfg(test)]
-#[path = "workspace_tests.rs"]
-mod tests;

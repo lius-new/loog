@@ -20,10 +20,11 @@ pub fn user_path() -> Option<PathBuf> {
 }
 
 pub fn load_user() -> UserKeymap {
-    let Some(path) = user_path() else {
-        return UserKeymap::Missing;
-    };
-    match fs::read_to_string(&path) {
+    user_path().map_or(UserKeymap::Missing, |path| load_at(&path))
+}
+
+pub fn load_at(path: &std::path::Path) -> UserKeymap {
+    match fs::read_to_string(path) {
         Ok(content) => match load(&content, Origin::User, &VOCABULARY) {
             Ok(loaded) => UserKeymap::Loaded(loaded),
             Err(error) => UserKeymap::Invalid(error),
@@ -39,7 +40,14 @@ pub fn load_user() -> UserKeymap {
 pub fn edit_user(change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let path = user_path()
         .ok_or_else(|| "could not determine the user configuration directory".to_owned())?;
-    let existing = match fs::read_to_string(&path) {
+    edit_at(&path, change)
+}
+
+pub fn edit_at(
+    path: &std::path::Path,
+    change: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(), String> {
+    let existing = match fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.to_string()),
@@ -52,7 +60,7 @@ pub fn edit_user(change: impl FnOnce(&str) -> Result<String, String>) -> Result<
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    fs::write(&path, edited).map_err(|error| error.to_string())
+    fs::write(path, edited).map_err(|error| error.to_string())
 }
 
 /// Create the user keymap from the template if it does not exist yet.

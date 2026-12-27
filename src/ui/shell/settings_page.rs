@@ -1,0 +1,658 @@
+//! The Settings page: a search box, what was changed lately and an index of the
+//! areas; each area lists its settings directly.
+
+use super::super::kit::{text_top, Field};
+use super::super::palette::{Choice, Item as PaletteItem, Palette};
+use super::*;
+use crate::features::settings::font::{join_stack, parse_stack};
+use crate::features::settings::registry::{self, Area, Custom, Def, Kind, List, Value};
+use crate::features::settings::search::{self, Query, Searchable, Suggestion};
+use crate::features::settings::theme_id::ThemeId;
+use crate::features::terminal::ShellKind;
+use crate::infrastructure::settings_filesystem;
+use crate::features::localization::tr;
+
+const PAGE_WIDTH: f32 = 880.0;
+const SEARCH_H: f32 = 30.0;
+const ROW: f32 = 52.0;
+const RECENT_SHOWN: usize = 5;
+const RECENT_KEPT: usize = 20;
+const RECENT_FILE: &str = "recent_settings.json";
+const SCALES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
+
+/// The settings something in the window acts on. The page says so of the rest
+/// rather than offering a control that seems to work.
+const EFFECTIVE: [&str; 25] = [
+    "default_shell",
+    "editor.fold_by_indent",
+    "editor.soft_wrap",
+    "editor.sticky_scroll",
+    "editor.sticky_scroll_max_lines",
+    "editor.auto_pairs",
+    "editor.indent_guides",
+    "editor.indent_size",
+    "editor.match_brackets",
+    "editor.new_file_line_ending",
+    "editor.show_whitespace",
+    "editor.tab_width",
+    "editor.use_tabs",
+    "editor_font.family",
+    "editor_font.line_height",
+    "editor_font.size",
+    "terminal_font.family",
+    "terminal_font.line_height",
+    "terminal_font.size",
+    "markdown.font_size",
+    "markdown.line_height",
+    "markdown.max_width",
+    "language_features.completion.auto",
+    "language_features.hover_delay_ms",
+    "language_features.max_document_bytes",
+];
+
+/// What a control of the page asks for.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum Change {
+    Set(Value),
+    Reset,
+    Scale(Option<u16>),
+    Shell(ShellKind),
+    /// The family text is drawn in first; the others stay as fallbacks.
+    Family(String),
+    AddEncoding(String),
+    Remove(usize),
+    Shift(usize, bool),
+}
+
+/// A place of the page that can be clicked. Settings are named by their place
+/// in the registry.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum SettingsHit {
+    Blank,
+    Search,
+    Back,
+    Area(Area),
+    Suggestion(usize),
+    Toggle(usize),
+    Step(usize, bool),
+    Choose(usize),
+    Reset(usize),
+    ListAdd(usize),
+    ListRemove(usize, usize),
+    ListShift(usize, usize, bool),
+}
+
+#[derive(Default)]
+pub(crate) struct SettingsPage {
+    pub(crate) search: Field,
+    pub(crate) area: Option<Area>,
+    pub(crate) scroll: f32,
+    /// Keys of the settings changed here, the latest first.
+    recent: Vec<String>,
+}
+
+enum Item {
+    Heading(&'static str),
+    Back,
+    Group(&'static str),
+    Row(usize, bool),
+    Entry(usize, usize, registry::Entry),
+    Add(usize),
+    Message(&'static str),
+    Suggestion(usize, Suggestion),
+    Areas(Area),
+}
+
+impl Item {
+    fn height(&self) -> f32 {
+        match self {
+            Item::Row(..) => ROW,
+            Item::Areas(_) => 36.0,
+            Item::Heading(_) => 40.0,
+            _ => 28.0,
+        }
+    }
+}
+
+impl SettingsPage {
+    pub(crate) fn load_recent(&mut self, settings_file: &Path) {
+        let text = std::fs::read_to_string(settings_file.with_file_name(RECENT_FILE));
+        self.recent = text.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    }
+
+    fn remember(&mut self, key: &str, settings_file: Option<&Path>) {
+        self.recent.retain(|k| k != key);
+        self.recent.insert(0, key.to_owned());
+        self.recent.truncate(RECENT_KEPT);
+        if let (Some(path), Ok(text)) = (settings_file, serde_json::to_string(&self.recent)) {
+            // Losing this list loses nothing the user wrote.
+            let _ = std::fs::write(path.with_file_name(RECENT_FILE), text);
+        }
+    }
+
+    fn items(&self, settings: &settings_filesystem::Settings) -> Vec<Item> {
+        let text = self.search.text();
+        let query = Query::parse(text);
+        let mut items: Vec<Item> = search::suggestions(text)
+            .into_iter()
+            .enumerate()
+            .map(|(index, s)| Item::Suggestion(index, s))
+            .collect();
+        let defs = registry::defs();
+        if !query.is_empty() {
+            let recent: Vec<&str> = self.recent.iter().map(String::as_str).collect();
+            let found = search::find(&query, settings, &recent, searchable);
+            if found.is_empty() {
+                items.push(Item::Message("没有匹配的设置"));
+            }
+            for def in found {
+                if let Some(index) = defs.iter().position(|d| d.key == def.key) {
+                    push_row(&mut items, settings, index, true);
+                }
+            }
+            return items;
+        }
+        if !items.is_empty() {
+            return items;
+        }
+        let Some(area) = self.area else {
+            items.push(Item::Heading("最近改过"));
+            let recent: Vec<usize> = self
+                .recent
+                .iter()
+                .filter_map(|key| defs.iter().position(|d| d.key == key))
+                .filter(|&i| defs[i].is_changed(settings))
+                .take(RECENT_SHOWN)
+                .collect();
+            if recent.is_empty() {
+                items.push(Item::Message("改过的设置会出现在这里"));
+            }
+            for index in recent {
+                push_row(&mut items, settings, index, true);
+            }
+            items.push(Item::Heading("全部设置"));
+            items.extend(Area::ALL.into_iter().map(Item::Areas));
+            return items;
+        };
+        items.push(Item::Back);
+        items.push(Item::Heading(area.name()));
+        let mut last = "";
+        for (index, def) in defs.iter().enumerate().filter(|(_, d)| d.area == area) {
+            if def.group != last && !def.group.is_empty() {
+                items.push(Item::Group(def.group));
+            }
+            last = def.group;
+            push_row(&mut items, settings, index, false);
+        }
+        items
+    }
+}
+
+/// A setting and, for a list, its entries under it.
+fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, index: usize, crumb: bool) {
+    items.push(Item::Row(index, crumb));
+    if let Kind::List(list) = registry::defs()[index].kind {
+        for (at, entry) in list.entries(settings).into_iter().enumerate() {
+            items.push(Item::Entry(index, at, entry));
+        }
+        items.push(Item::Add(index));
+    }
+}
+
+fn searchable(def: &'static Def) -> Searchable {
+    Searchable {
+        label: tr(def.label).to_owned(),
+        desc: tr(def.desc).to_owned(),
+        group: tr(def.group).to_owned(),
+        area: tr(def.area.name()).to_owned(),
+    }
+}
+
+fn first_family(stack: &str) -> String {
+    parse_stack(stack).into_iter().next().unwrap_or_else(|| "默认".to_owned())
+}
+
+fn shown_number(value: i64, unit: &str, ratio: bool) -> String {
+    if ratio {
+        format!("{:.2}", value as f64 / 100.0).trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else if unit.is_empty() {
+        value.to_string()
+    } else {
+        format!("{value} {unit}")
+    }
+}
+
+impl Shell {
+    /// The text of the control that opens a list of options.
+    fn chosen_label(&self, def: &Def) -> String {
+        match def.kind {
+            Kind::Choice(options) => match def.get(&self.settings) {
+                Value::Text(id) => options
+                    .iter()
+                    .find(|(option, _)| *option == id)
+                    .map_or(id, |(_, label)| tr(label).to_owned()),
+                _ => String::new(),
+            },
+            Kind::Custom(Custom::UiScale) => {
+                self.settings.ui_scale.map_or_else(|| "自动".to_owned(), |v| format!("{v}%"))
+            }
+            Kind::Custom(Custom::EditorFontFamily) => first_family(&self.settings.editor_font.family),
+            Kind::Custom(Custom::TerminalFontFamily) => {
+                first_family(&self.settings.terminal_font.family)
+            }
+            Kind::Custom(Custom::DefaultShell) => self
+                .shell_options()
+                .into_iter()
+                .find(|(kind, _)| *kind == self.settings.default_shell)
+                .map_or_else(String::new, |(_, label)| label),
+            _ => String::new(),
+        }
+    }
+
+    fn shell_options(&self) -> Vec<(ShellKind, String)> {
+        crate::infrastructure::terminal::profiles::options(&self.settings.terminal_profiles)
+            .into_iter()
+            .map(|option| (option.kind, option.name.to_string()))
+            .collect()
+    }
+
+    pub(super) fn draw_settings(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) {
+        let page = move |hit| Hit::Settings(pane, hit);
+        self.hits.push(area, page(SettingsHit::Blank));
+        let width = PAGE_WIDTH.min(area.w - 48.0).max(200.0);
+        let left = area.x + (area.w - width) * 0.5;
+        let search = Rect::new(left, area.y + 16.0, width, SEARCH_H);
+        self.pages.settings.search.draw(canvas, search, "搜索设置（@changed、@recent、#区域）");
+        self.hits.push(search, page(SettingsHit::Search));
+
+        let list = Rect::new(area.x, search.y + SEARCH_H + 8.0, area.w, (area.h - SEARCH_H - 24.0).max(0.0));
+        let items = self.pages.settings.items(&self.settings);
+        let most = (items.iter().map(Item::height).sum::<f32>() + 24.0 - list.h).max(0.0);
+        self.pages.settings.scroll = self.pages.settings.scroll.clamp(0.0, most);
+        let mut targets = Vec::new();
+        let mut top = list.y - self.pages.settings.scroll;
+        canvas.clip(list, |canvas| {
+            for item in &items {
+                let row = Rect::new(left, top, width, item.height());
+                top += row.h;
+                if row.y + row.h >= list.y && row.y <= list.y + list.h {
+                    self.draw_setting_item(canvas, item, row, &mut targets);
+                }
+            }
+        });
+        for (rect, hit) in targets {
+            let top = rect.y.max(list.y);
+            let bottom = (rect.y + rect.h).min(list.y + list.h);
+            if bottom > top {
+                self.hits.push(Rect::new(rect.x, top, rect.w, bottom - top), page(hit));
+            }
+        }
+    }
+
+    fn draw_setting_item(
+        &self,
+        canvas: &mut Canvas<'_>,
+        item: &Item,
+        row: Rect,
+        targets: &mut Vec<(Rect, SettingsHit)>,
+    ) {
+        let hover = |hit| matches!(self.hover, Some(Hit::Settings(_, found)) if found == hit);
+        match item {
+            Item::Heading(title) => {
+                canvas.text(row.x, row.y + 16.0, UI_SIZE, c().text_bright, tr(title));
+                canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
+            }
+            Item::Group(title) => {
+                canvas.text(row.x, row.y + 10.0, 12.0, c().text_dim, tr(title));
+            }
+            Item::Message(text) => {
+                canvas.text(row.x, row.y + 6.0, 12.0, c().text_dim, text);
+            }
+            Item::Back => {
+                let hit = SettingsHit::Back;
+                let color = if hover(hit) { c().text_bright } else { c().accent };
+                canvas.text(row.x, row.y + 6.0, 12.0, color, "‹ 设置");
+                targets.push((Rect::new(row.x, row.y, 56.0, row.h), hit));
+            }
+            Item::Suggestion(index, suggestion) => {
+                let hit = SettingsHit::Suggestion(*index);
+                if hover(hit) {
+                    canvas.fill(row, c().active_line);
+                }
+                canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, &suggestion.filter);
+                if *index == 0 {
+                    canvas.text(row.x + row.w - 32.0, text_top(row, 11.0), 11.0, c().text_faint, "Tab");
+                }
+                targets.push((row, hit));
+            }
+            Item::Areas(area) => {
+                let hit = SettingsHit::Area(*area);
+                if hover(hit) {
+                    canvas.fill(row, c().active_line);
+                }
+                canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, tr(area.name()));
+                let mut names: Vec<&str> = Vec::new();
+                for def in registry::defs().iter().filter(|d| d.area == *area) {
+                    if !names.contains(&tr(def.label)) {
+                        names.push(tr(def.label));
+                    }
+                }
+                let x = row.x + 200.0;
+                let names = names.join(", ");
+                canvas.text_fit(x, text_top(row, 12.0), row.x + row.w - x - 8.0, 12.0, c().text_faint, &names);
+                targets.push((row, hit));
+            }
+            Item::Row(index, crumb) => self.draw_setting(canvas, *index, *crumb, row, targets),
+            Item::Entry(index, at, entry) => {
+                canvas.text_fit(row.x + 16.0, text_top(row, UI_SIZE), row.w * 0.5, UI_SIZE, c().text_soft, &entry.main);
+                canvas.text(row.x + 16.0 + row.w * 0.5, text_top(row, 12.0), 12.0, c().text_dim, &entry.detail);
+                let buttons = [
+                    ("上移", SettingsHit::ListShift(*index, *at, true)),
+                    ("下移", SettingsHit::ListShift(*index, *at, false)),
+                    ("移除", SettingsHit::ListRemove(*index, *at)),
+                ];
+                for (n, (label, hit)) in buttons.into_iter().enumerate() {
+                    let button = Rect::new(row.x + row.w - 132.0 + n as f32 * 44.0, row.y + 2.0, 42.0, 24.0);
+                    if hover(hit) {
+                        canvas.round(button, 4.0, c().active_tab);
+                    }
+                    canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().text_muted, label);
+                    targets.push((button, hit));
+                }
+            }
+            Item::Add(index) => {
+                let hit = SettingsHit::ListAdd(*index);
+                let button = Rect::new(row.x + 8.0, row.y + 2.0, 64.0, 24.0);
+                if hover(hit) {
+                    canvas.round(button, 4.0, c().active_tab);
+                }
+                canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().accent, "添加…");
+                targets.push((button, hit));
+            }
+        }
+    }
+
+    fn draw_setting(
+        &self,
+        canvas: &mut Canvas<'_>,
+        index: usize,
+        crumb: bool,
+        row: Rect,
+        targets: &mut Vec<(Rect, SettingsHit)>,
+    ) {
+        let def = &registry::defs()[index];
+        let hover = |hit| matches!(self.hover, Some(Hit::Settings(_, found)) if found == hit);
+        let control_width = match def.kind {
+            Kind::Switch => 36.0,
+            Kind::Number { .. } => 132.0,
+            Kind::List(_) => 0.0,
+            _ => 220.0_f32.min(row.w * 0.4),
+        };
+        let control = Rect::new(row.x + row.w - control_width, row.y + 12.0, control_width, 28.0);
+        let text_width = (control.x - row.x - 72.0).max(40.0);
+        canvas.text(row.x, row.y + 8.0, UI_SIZE, c().text, tr(def.label));
+        let after = row.x + canvas.text_width(UI_SIZE, tr(def.label)) + 8.0;
+        let mut note = String::new();
+        if crumb {
+            note = tr(def.area.name()).to_owned();
+        }
+        if !EFFECTIVE.contains(&def.key) {
+            let gap = if note.is_empty() { "" } else { " · " };
+            note = format!("{note}{gap}尚未生效");
+        }
+        let room = (row.x + text_width - after).max(0.0);
+        canvas.text_fit(after, row.y + 9.0, room, 11.0, c().text_faint, &note);
+        canvas.text_fit(row.x, row.y + 29.0, text_width, 12.0, c().text_dim, tr(def.desc));
+        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
+
+        if def.is_changed(&self.settings) {
+            let hit = SettingsHit::Reset(index);
+            let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
+            let color = if hover(hit) { c().text_bright } else { c().accent };
+            canvas.text(reset.x + 6.0, text_top(reset, 12.0), 12.0, color, "恢复");
+            targets.push((reset, hit));
+        }
+
+        match (def.kind, def.get(&self.settings)) {
+            (Kind::Switch, Value::Bool(on)) => {
+                let track = Rect::new(control.x, control.y + 5.0, 34.0, 18.0);
+                canvas.round(track, 9.0, if on { c().accent } else { c().border });
+                let x = if on { track.x + 25.0 } else { track.x + 9.0 };
+                canvas.circle(x, track.y + 9.0, 7.0, if on { c().on_accent } else { c().text_muted });
+                targets.push((row, SettingsHit::Toggle(index)));
+                // Reset lies over the row and stays clickable.
+                if def.is_changed(&self.settings) {
+                    let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
+                    targets.push((reset, SettingsHit::Reset(index)));
+                }
+            }
+            (Kind::Number { unit, ratio, .. }, Value::Int(value)) => {
+                canvas.outline(control, 4.0, 1.0, c().bg, c().border);
+                for (up, x, sign) in [(false, control.x, "−"), (true, control.x + control.w - 28.0, "+")] {
+                    let hit = SettingsHit::Step(index, up);
+                    let button = Rect::new(x, control.y, 28.0, control.h);
+                    if hover(hit) {
+                        canvas.round(button, 4.0, c().active_tab);
+                    }
+                    canvas.text(button.x + 10.0, text_top(button, UI_SIZE), UI_SIZE, c().text_muted, sign);
+                    targets.push((button, hit));
+                }
+                let shown = shown_number(value, unit, ratio);
+                let wide = canvas.text_width(12.0, &shown);
+                canvas.text(control.x + (control.w - wide) * 0.5, text_top(control, 12.0), 12.0, c().text, &shown);
+            }
+            (Kind::List(_), _) => {}
+            _ => {
+                let hit = SettingsHit::Choose(index);
+                let fill = if hover(hit) { c().active_tab } else { c().bg };
+                canvas.outline(control, 4.0, 1.0, fill, c().border);
+                let label = self.chosen_label(def);
+                canvas.text_fit(control.x + 8.0, text_top(control, 12.0), control.w - 28.0, 12.0, c().text, &label);
+                let (x, y) = (control.x + control.w - 14.0, control.y + control.h * 0.5);
+                canvas.line(x - 3.5, y - 2.0, x, y + 1.5, 1.0, c().text_dim);
+                canvas.line(x, y + 1.5, x + 3.5, y - 2.0, 1.0, c().text_dim);
+                targets.push((control, hit));
+            }
+        }
+    }
+
+    pub(super) fn settings_click(&mut self, hit: SettingsHit) {
+        let defs = registry::defs();
+        match hit {
+            SettingsHit::Blank | SettingsHit::Search => {}
+            SettingsHit::Back => {
+                self.pages.settings.area = None;
+                self.pages.settings.scroll = 0.0;
+            }
+            SettingsHit::Area(area) => {
+                self.pages.settings.area = Some(area);
+                self.pages.settings.scroll = 0.0;
+            }
+            SettingsHit::Suggestion(index) => self.accept_suggestion(index),
+            SettingsHit::Toggle(index) => {
+                if let Value::Bool(on) = defs[index].get(&self.settings) {
+                    self.change_setting(defs[index].key, Change::Set(Value::Bool(!on)));
+                }
+            }
+            SettingsHit::Step(index, up) => {
+                let def = &defs[index];
+                if let (Kind::Number { min, step, .. }, Value::Int(value)) =
+                    (def.kind, def.get(&self.settings))
+                {
+                    let next = registry::stepped(value, min, step, up);
+                    self.change_setting(def.key, Change::Set(Value::Int(next)));
+                }
+            }
+            SettingsHit::Reset(index) => self.change_setting(defs[index].key, Change::Reset),
+            SettingsHit::Choose(index) => self.choose_setting(index),
+            SettingsHit::ListAdd(index) => match defs[index].kind {
+                Kind::List(List::Encodings) => {
+                    let rows = List::available_encodings(&self.settings)
+                        .into_iter()
+                        .map(|(id, label)| {
+                            let change = Change::AddEncoding(id.to_owned());
+                            (label.to_owned(), Command::Setting(defs[index].key, change))
+                        })
+                        .collect();
+                    self.open_options(Hit::Settings(self.workspace.active_pane(), hit), rows);
+                }
+                Kind::List(List::Associations) => self.prompt_name(files::Naming::Association),
+                _ => {}
+            },
+            SettingsHit::ListRemove(index, at) => {
+                self.change_setting(defs[index].key, Change::Remove(at));
+            }
+            SettingsHit::ListShift(index, at, up) => {
+                self.change_setting(defs[index].key, Change::Shift(at, up));
+            }
+        }
+    }
+
+    fn open_options(&mut self, under: Hit, rows: Vec<(String, Command)>) {
+        let Some(rect) = self.hits.rect_of(&under) else { return };
+        self.popup = Some(Popup { x: rect.x, y: rect.y + rect.h + 2.0, rows, selected: None });
+    }
+
+    fn choose_setting(&mut self, index: usize) {
+        let def = &registry::defs()[index];
+        let row = |label: String, change| (label, Command::Setting(def.key, change));
+        let rows: Vec<(String, Command)> = match def.kind {
+            Kind::Choice(options) => options
+                .iter()
+                .map(|(id, label)| {
+                    row(tr(label).to_owned(), Change::Set(Value::Text((*id).to_owned())))
+                })
+                .collect(),
+            Kind::Custom(Custom::UiScale) => std::iter::once(row("自动".into(), Change::Scale(None)))
+                .chain(SCALES.map(|v| row(format!("{v}%"), Change::Scale(Some(v)))))
+                .collect(),
+            Kind::Custom(Custom::DefaultShell) => self
+                .shell_options()
+                .into_iter()
+                .map(|(kind, label)| row(label, Change::Shell(kind)))
+                .collect(),
+            // Too many for a menu.
+            Kind::Custom(Custom::EditorFontFamily | Custom::TerminalFontFamily) => {
+                let items = crate::infrastructure::svg_options::font_families()
+                    .into_iter()
+                    .map(|family| PaletteItem {
+                        title: family.clone(),
+                        detail: String::new(),
+                        shortcut: String::new(),
+                        choice: Choice::Family(def.key, family),
+                    })
+                    .collect();
+                self.palette = Some(Palette::new(items, "选择字体"));
+                return;
+            }
+            _ => return,
+        };
+        self.open_options(Hit::Settings(self.workspace.active_pane(), SettingsHit::Choose(index)), rows);
+    }
+
+    pub(super) fn accept_suggestion(&mut self, index: usize) {
+        let text = self.pages.settings.search.text().to_owned();
+        let Some(suggestion) = search::suggestions(&text).into_iter().nth(index) else { return };
+        self.pages.settings.search.set(&search::accept(&text, &suggestion.filter));
+        self.pages.settings.scroll = 0.0;
+    }
+
+    /// Writes one change to `settings.json` and takes it over.
+    pub(crate) fn change_setting(&mut self, key: &str, change: Change) {
+        let Some(def) = registry::find(key) else { return };
+        let mut next = self.settings.clone();
+        match (change, def.kind) {
+            (Change::Set(value), _) => def.set(&mut next, value),
+            (Change::Reset, _) => def.reset(&mut next),
+            (Change::Scale(scale), _) => next.ui_scale = scale,
+            (Change::Shell(kind), _) => next.default_shell = kind,
+            (Change::Family(name), Kind::Custom(custom)) => {
+                let font = if custom == Custom::TerminalFontFamily {
+                    &mut next.terminal_font
+                } else {
+                    &mut next.editor_font
+                };
+                let mut stack = parse_stack(&font.family);
+                stack.retain(|known| *known != name);
+                stack.insert(0, name);
+                font.family = join_stack(&stack);
+            }
+            (Change::AddEncoding(id), _) => List::add_encoding(&mut next, &id),
+            (Change::Remove(at), Kind::List(list)) => list.remove(&mut next, at),
+            (Change::Shift(at, up), Kind::List(list)) => list.shift(&mut next, at, up),
+            _ => return,
+        }
+        self.save_settings(def.key, next);
+    }
+
+    /// "pattern language", as typed for a new file association.
+    pub(super) fn add_association(&mut self, typed: &str) -> bool {
+        let Some((pattern, language)) = typed.rsplit_once(char::is_whitespace) else {
+            self.message = Some("写成“模式 语言”，例如 *.conf ini".into());
+            return false;
+        };
+        let mut next = self.settings.clone();
+        match List::add_association(&mut next, pattern, language) {
+            Ok(()) => {
+                self.save_settings("file_associations", next);
+                true
+            }
+            Err(error) => {
+                self.message = Some(error);
+                false
+            }
+        }
+    }
+
+    /// The themes that can be chosen now, the one in use selected. The one
+    /// under the selection is shown while the list is open.
+    pub(super) fn open_themes(&mut self) {
+        let current = self.settings.theme;
+        let items = ThemeId::all()
+            .map(|id| {
+                let theme = id.theme();
+                PaletteItem {
+                    title: theme.name.to_owned(),
+                    detail: if id == current { "当前主题".into() } else { theme.id.to_owned() },
+                    shortcut: String::new(),
+                    choice: Choice::Theme(id),
+                }
+            })
+            .collect();
+        let mut list = Palette::new(items, "选择主题");
+        let at = ThemeId::all().position(|id| id == current).unwrap_or(0);
+        list.step(at as isize);
+        self.palette = Some(list);
+    }
+
+    pub(super) fn choose_theme(&mut self, id: ThemeId) {
+        let mut next = self.settings.clone();
+        next.theme = id;
+        self.save_settings("theme", next);
+    }
+
+    /// The theme to draw with: the one being looked at in the list, or the
+    /// chosen one.
+    pub(super) fn shown_theme(&self) -> ThemeId {
+        let previewed = self.palette.as_ref().and_then(|list| match list.choice(list.selected) {
+            Some(Choice::Theme(id)) => Some(id),
+            _ => None,
+        });
+        previewed.unwrap_or(self.settings.theme)
+    }
+
+    fn save_settings(&mut self, key: &str, next: settings_filesystem::Settings) {
+        if next == self.settings {
+            return;
+        }
+        if let Some(path) = &self.settings_file {
+            // The file in force stays as it is when it cannot be written.
+            if let Err(error) = settings_filesystem::save_at(path, &next) {
+                self.message = Some(format!("设置没有保存：{error}"));
+                return;
+            }
+        }
+        self.pages.settings.remember(key, self.settings_file.as_deref());
+        self.apply_settings(&next);
+    }
+}

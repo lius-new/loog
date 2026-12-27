@@ -1,0 +1,339 @@
+//! Changes a language server or an extension asks for, and the lists of places
+//! it can lead to: formatting, renaming, code actions, references and problems.
+
+use super::language::Question;
+use super::*;
+use crate::app::language_ui::edit::{Reply, Request as EditRequest};
+use crate::app::workspace_edits::{DocumentChange, TextTransaction};
+use crate::features::language_service::position::LineIndex;
+use crate::features::language_service::reply::{self, Change, WorkspaceEdit};
+use crate::features::language_service::uri;
+use crate::features::providers::{Feature, RequestSpec};
+use crate::ui::palette::{Choice, Item};
+
+/// What a question is for.
+pub(crate) enum Want {
+    Format,
+    Rename,
+    Actions,
+    /// A chosen action whose changes the server had not spelled out.
+    Resolve,
+    References,
+}
+
+/// The code actions offered in the palette, and who offered each.
+pub(crate) type Offered = Vec<(u64, reply::CodeAction)>;
+
+impl Shell {
+    pub(super) fn format_document(&mut self) {
+        let Some(pane) = self.text_pane() else { return };
+        let options = serde_json::json!({ "options": { "tabSize": 4, "insertSpaces": true } });
+        self.want(Want::Format, pane, 0, |spec| spec.extra(options));
+    }
+
+    pub(super) fn ask_new_name(&mut self) {
+        let Some(editor) = self.workspace.active_editor() else { return };
+        let word = editor.word_range(editor.cursor());
+        let Some(word) = editor.buffer().text().get(word) else { return };
+        let word = word.to_owned();
+        self.prompt_name(files::Naming::Symbol(word));
+    }
+
+    pub(super) fn rename_symbol(&mut self, name: String) {
+        let Some(pane) = self.text_pane() else { return };
+        let Some(cursor) = self.workspace.editor(pane).map(|e| e.cursor()) else { return };
+        let extra = serde_json::json!({ "newName": name });
+        self.want(Want::Rename, pane, cursor, |spec| spec.extra(extra));
+    }
+
+    pub(super) fn ask_code_actions(&mut self) {
+        let Some(pane) = self.text_pane() else { return };
+        let Some(editor) = self.workspace.editor(pane) else { return };
+        let range = editor.selection().unwrap_or(editor.cursor()..editor.cursor());
+        let extra = serde_json::json!({ "context": { "triggerKind": 1, "diagnostics": [] } });
+        self.want(Want::Actions, pane, range.start, |spec| spec.range(range.end).extra(extra));
+    }
+
+    pub(super) fn find_references(&mut self) {
+        let Some(pane) = self.text_pane() else { return };
+        let Some(cursor) = self.workspace.editor(pane).map(|e| e.cursor()) else { return };
+        let extra = serde_json::json!({ "context": { "includeDeclaration": true } });
+        self.want(Want::References, pane, cursor, |spec| spec.extra(extra));
+    }
+
+    fn text_pane(&mut self) -> Option<PaneId> {
+        let pane = self.workspace.active_pane();
+        self.workspace.editor(pane).is_some().then_some(pane)
+    }
+
+    fn want(
+        &mut self,
+        want: Want,
+        pane: PaneId,
+        offset: usize,
+        tune: impl FnOnce(RequestSpec) -> RequestSpec,
+    ) {
+        let feature = match want {
+            Want::Format => Feature::Formatting,
+            Want::Rename => Feature::Rename,
+            Want::Actions => Feature::CodeAction,
+            Want::Resolve => Feature::CodeActionResolve,
+            Want::References => Feature::References,
+        };
+        match self.question_with(feature, pane, offset, tune) {
+            Some(question) => self.language.wanted = Some((want, question)),
+            None => self.message = Some("这个文件没有可用的语言服务".into()),
+        }
+    }
+
+    pub(super) fn poll_wanted(&mut self) -> bool {
+        let Some((_, question)) = &self.language.wanted else { return false };
+        let progress = question.handle.poll();
+        if !progress.finished {
+            return false;
+        }
+        let Some((want, question)) = self.language.wanted.take() else { return false };
+        let Some(text) = self.still(&question) else {
+            self.message = Some("文件在回答之前改过了，请再试一次".into());
+            return true;
+        };
+        match want {
+            Want::Format => self.apply_formatting(&question, &progress.usable(Feature::Formatting)),
+            Want::Rename => {
+                let edit = progress
+                    .usable(Feature::Rename)
+                    .iter()
+                    .filter(|part| !part.value.is_null())
+                    .map(|part| reply::workspace_edit(&part.value, part.encoding))
+                    .next();
+                self.message = Some(match edit {
+                    Some(Ok(edit)) => match self.apply_changes(edit, &[]) {
+                        Ok(files) => format!("已重命名，改动了 {files} 个文件（尚未保存）"),
+                        Err(error) => error,
+                    },
+                    Some(Err(error)) => error,
+                    None => "这里不能重命名".into(),
+                });
+            }
+            Want::Actions => self.offer_actions(&progress.usable(Feature::CodeAction)),
+            Want::Resolve => {
+                let found = progress.usable(Feature::CodeActionResolve).iter().find_map(|part| {
+                    reply::code_actions(&serde_json::Value::Array(vec![part.value.clone()]), part.encoding)
+                        .into_iter()
+                        .next()
+                        .map(|action| (part.instance, action))
+                });
+                match found {
+                    Some((source, action)) if !action.needs_resolve => self.perform(source, action),
+                    _ => self.message = Some("语言服务没有给出这项操作的改动".into()),
+                }
+            }
+            Want::References => {
+                let mut items = Vec::new();
+                for part in progress.usable(Feature::References) {
+                    for location in reply::locations(&part.value, part.encoding) {
+                        let Some(path) = location.resource.local_path().map(Path::to_path_buf)
+                        else {
+                            continue;
+                        };
+                        items.push(Item {
+                            title: format!("{}:{}", file_name(&path), location.span.start.line + 1),
+                            detail: path.display().to_string(),
+                            shortcut: String::new(),
+                            choice: Choice::Location(path, location.span),
+                        });
+                    }
+                }
+                drop(text);
+                if items.is_empty() {
+                    self.message = Some("没有找到引用".into());
+                } else {
+                    self.palette = Some(Palette::new(items, "引用"));
+                }
+            }
+        }
+        true
+    }
+
+    fn apply_formatting(
+        &mut self,
+        question: &Question,
+        parts: &[std::sync::Arc<crate::features::providers::Part>],
+    ) {
+        let Some(part) = parts.iter().find(|part| !part.value.is_null()) else {
+            self.message = Some("没有需要格式化的地方".into());
+            return;
+        };
+        let Some(document) = self.workspace.core.documents.get(&question.file) else { return };
+        let text = document.buffer.text_snapshot();
+        let edits = reply::text_edits(&part.value, part.encoding)
+            .into_iter()
+            .map(|edit| (edit.span.bytes(&text), edit.new_text))
+            .collect::<Vec<_>>();
+        if edits.is_empty() {
+            self.message = Some("没有需要格式化的地方".into());
+            return;
+        }
+        let change = DocumentChange { file: question.file, stamp: document.stamp(question.file), edits };
+        self.message = Some(match self.commit_text("格式化", vec![change]) {
+            Ok(()) => "已格式化".into(),
+            Err(error) => error,
+        });
+    }
+
+    fn offer_actions(&mut self, parts: &[std::sync::Arc<crate::features::providers::Part>]) {
+        self.offered = parts
+            .iter()
+            .flat_map(|part| {
+                reply::code_actions(&part.value, part.encoding)
+                    .into_iter()
+                    .filter(|action| action.disabled.is_none())
+                    .map(|action| (part.instance, action))
+            })
+            .collect();
+        if self.offered.is_empty() {
+            self.message = Some("这里没有可用的代码操作".into());
+            return;
+        }
+        let items = self
+            .offered
+            .iter()
+            .enumerate()
+            .map(|(index, (_, action))| Item {
+                title: action.title.clone(),
+                detail: action.kind.clone().unwrap_or_default(),
+                shortcut: String::new(),
+                choice: Choice::Action(index),
+            })
+            .collect();
+        self.palette = Some(Palette::new(items, "代码操作"));
+    }
+
+    pub(super) fn choose_action(&mut self, index: usize) {
+        let Some((source, action)) = self.offered.get(index).cloned() else { return };
+        if !action.needs_resolve {
+            return self.perform(source, action);
+        }
+        let Some(pane) = self.text_pane() else { return };
+        self.want(Want::Resolve, pane, 0, |spec| spec.extra(action.raw).target(source));
+    }
+
+    fn perform(&mut self, source: u64, action: reply::CodeAction) {
+        if let Some(edit) = action.edit {
+            if let Err(error) = self.apply_changes(edit, &[]) {
+                self.message = Some(error);
+                return;
+            }
+        }
+        if let (Some(_), Some(services)) = (&action.command, &self.language.services) {
+            services.execute_command(source, &action.raw);
+        }
+    }
+
+    /// A change asked for from outside: made here, and the asker told.
+    pub(super) fn apply_request(&mut self, request: EditRequest) {
+        let result = self.apply_changes(request.edit, &request.stamps);
+        if let Err(error) = &result {
+            self.message = Some(format!("{}：{error}", request.title));
+        }
+        if let Some(Reply::Native(reply)) = request.reply {
+            reply(result);
+        }
+    }
+
+    /// Edits the text of the files named, opening those that are not. Either all
+    /// of it is done or none; returns how many files changed.
+    pub(super) fn apply_changes(
+        &mut self,
+        edit: WorkspaceEdit,
+        stamps: &[(loog_workspace_api::ResourceRef, crate::domain::document::DocumentStamp)],
+    ) -> Result<usize, String> {
+        let active = self.workspace.active_pane();
+        let shown = self.workspace.pane(active).and_then(|pane| pane.active());
+        let mut changes = Vec::new();
+        for change in edit.changes {
+            let Change::Edit(document) = change else {
+                return Err("还不支持创建、改名或删除文件的修改".into());
+            };
+            let path = uri::file_path(&document.uri)
+                .ok_or_else(|| format!("无法使用这个文件：{}", document.uri))?;
+            let file = match self.workspace.file_id_for_path(&path) {
+                Some(file) => file,
+                None => documents::open(&mut self.workspace, path.clone(), OpenMode::Permanent),
+            };
+            let found = self
+                .workspace
+                .core
+                .documents
+                .get(&file)
+                .filter(|d| d.is_text() && !d.meta.read_only)
+                .ok_or_else(|| format!("不能修改 {}", path.display()))?;
+            let stamp = found.stamp(file);
+            if stamps.iter().any(|(of, then)| *of == found.meta.resource && *then != stamp) {
+                return Err(format!("{} 在请求之后改过了", file_name(&path)));
+            }
+            let text = found.buffer.text();
+            let index = LineIndex::new(text);
+            let mut edits = Vec::new();
+            for edit in document.edits {
+                let range = edit.span.bytes(text);
+                if index.position(range.start, edit.span.encoding) != edit.span.start
+                    || index.position(range.end, edit.span.encoding) != edit.span.end
+                {
+                    return Err("修改的位置超出了文件".into());
+                }
+                edits.push((range, edit.new_text));
+            }
+            changes.push(DocumentChange { file, stamp, edits });
+        }
+        // Opening files moved the pane to them; go back to what was shown.
+        if let Some(view) = shown {
+            self.workspace.core.activate(active, view);
+        }
+        let files = changes.len();
+        self.commit_text("修改", changes)?;
+        Ok(files)
+    }
+
+    fn commit_text(&mut self, title: &str, documents: Vec<DocumentChange>) -> Result<(), String> {
+        let Some(services) = &self.language.services else { return Ok(()) };
+        let transaction = TextTransaction { title: title.into(), documents };
+        services.commit(&mut self.workspace, &transaction)?;
+        self.follow = true;
+        Ok(())
+    }
+
+    /// The problems of every open file, to go to one of them.
+    pub(super) fn list_problems(&mut self) {
+        let mut files: Vec<_> = self
+            .workspace
+            .core
+            .documents
+            .iter()
+            .filter_map(|(id, d)| Some((*id, d.meta.local_path()?.to_path_buf())))
+            .collect();
+        files.sort_by(|a, b| a.1.cmp(&b.1));
+        let mut items = Vec::new();
+        for (file, path) in files {
+            let found = self.diagnostics(file);
+            if found.is_empty() {
+                continue;
+            }
+            let text = self.workspace.core.documents[&file].buffer.text_snapshot();
+            for problem in found.iter() {
+                let line = text[..problem.range.start.min(text.len())].matches('\n').count() + 1;
+                items.push(Item {
+                    title: problem.message.lines().next().unwrap_or_default().to_owned(),
+                    detail: format!("{}:{line}", file_name(&path)),
+                    shortcut: String::new(),
+                    choice: Choice::Path(path.clone(), problem.range.clone()),
+                });
+            }
+        }
+        if items.is_empty() {
+            self.message = Some("打开的文件里没有问题".into());
+        } else {
+            self.palette = Some(Palette::new(items, "问题"));
+        }
+    }
+}

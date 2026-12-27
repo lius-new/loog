@@ -1,0 +1,954 @@
+//! Keys, and what each thing asked for does.
+
+use super::super::keys;
+use super::super::palette::{self, Choice, Item, Palette};
+use super::*;
+use crate::app::multicursor;
+use crate::domain::pane_layout::Direction;
+use crate::features::keys::actions::{Action as A, ACTIONS};
+use crate::features::keys::active;
+use crate::features::keys::focus_path::{focus_path, switches, ContextFacts};
+use crate::features::keys::rules::Env;
+use crate::features::keys::session::PENDING_TIMEOUT;
+use crate::features::keys::chord::Keystroke;
+use loog_extension_host::PaletteTrigger;
+use loog_editor_core::commands::{self as core, Command as Editing};
+use loog_editor_core::normal::{LineOperation, Movement};
+use loog_render::{Key, Modifiers};
+
+/// A save waiting for the extensions.
+pub(super) struct Saving {
+    overwrite: bool,
+    close: Option<(PaneId, ViewId)>,
+    quit: bool,
+}
+
+impl Shell {
+    /// Where the keys are going, for the rules of key files.
+    fn facts(&self) -> ContextFacts {
+        let dialog = self.dialog.is_some();
+        ContextFacts {
+            surface: "editor",
+            extension: self
+                .workspace
+                .active_path()
+                .and_then(|p| p.extension())
+                .map(|e| e.to_string_lossy().into_owned()),
+            vim_mode: "normal",
+            trust: false,
+            highlight_menu: false,
+            language_services_menu: false,
+            close: dialog,
+            overwrite: false,
+            clone: false,
+            stash: false,
+            confirm: false,
+            branch: false,
+            palette: self.palette.is_some(),
+            commit: self.focus == Focus::Commit,
+            search: matches!(self.focus, Focus::Query | Focus::SearchReplace | Focus::Results),
+            search_results: self.focus == Focus::Results,
+            other_input: false,
+            terminal: self.focus == Focus::Terminal,
+            output_selection: false,
+            // The find bar belongs to the editor: its shortcuts work there too.
+            editor: matches!(self.focus, Focus::Text | Focus::Find | Focus::Replace)
+                && self.workspace.active_editor().is_some(),
+            vim_active: false,
+            menu: self.popup.is_some(),
+            popup: false,
+            snippet: false,
+            snippet_choice: false,
+            signature: false,
+            language_peek: false,
+            input_mode: self.input_mode.clone(),
+        }
+    }
+
+    /// Feeds one keystroke to the key files; whether anything was bound to it.
+    fn stroke(&mut self, stroke: Keystroke) -> bool {
+        let facts = self.facts();
+        let (path, on) = (focus_path(&facts), switches(&facts));
+        let env = Env { path: &path, switches: &on };
+        let keymap = active::current();
+        // An extension hook is handed the pending keys and this one.
+        self.typed_keys = self
+            .session
+            .pending()
+            .iter()
+            .chain([&stroke])
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let step = self.session.feed(&keymap, &env, stroke);
+        let claimed = !step.is_unclaimed() || !step.replays.is_empty();
+        for replay in &step.replays {
+            if let Some(candidate) = replay.candidates.first() {
+                self.run(Command::Do(candidate.action));
+            }
+        }
+        self.pending_keys = (!step.pending.is_empty())
+            .then(|| (Instant::now() + PENDING_TIMEOUT, self.session.generation()));
+        if step.pending.is_empty() {
+            if let Some(candidate) = step.candidates.first() {
+                self.run(Command::Do(candidate.action));
+            }
+        }
+        claimed
+    }
+
+    pub(super) fn expire_keys(&mut self) -> bool {
+        let Some((at, generation)) = self.pending_keys else { return false };
+        if Instant::now() < at {
+            return false;
+        }
+        self.pending_keys = None;
+        let facts = self.facts();
+        let keymap = active::current();
+        let replays = self.session.flush(&keymap, &switches(&facts), Some(generation));
+        for replay in &replays {
+            if let Some(candidate) = replay.candidates.first() {
+                self.run(Command::Do(candidate.action));
+            }
+        }
+        !replays.is_empty()
+    }
+
+    pub(super) fn open_page(&mut self, page: crate::app::workspace::AppPage) {
+        self.workspace.core.open_page(page);
+        self.focus = Focus::Text;
+    }
+
+    pub(super) fn typed(&mut self, c: char) -> bool {
+        if self.recording_keys() {
+            return self.keymap_typed(c);
+        }
+        if !self.session.pending().is_empty() {
+            return keys::typed(c).is_some_and(|stroke| self.stroke(stroke));
+        }
+        if self.surface_typed(c) {
+            return true;
+        }
+        if let Some(field) = self.field() {
+            field.edit.insert(c.encode_utf8(&mut [0; 4]));
+            self.field_changed();
+            return true;
+        }
+        if !self.covered() && self.focus == Focus::Terminal {
+            return self.terminal_write(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        if self.covered() || self.focus != Focus::Text {
+            return false;
+        }
+        self.type_text(c.encode_utf8(&mut [0; 4]));
+        true
+    }
+
+    pub(super) fn key(&mut self, key: Key, mods: Modifiers) -> bool {
+        if self.dialog.is_some() {
+            return self.dialog_key(key, mods);
+        }
+        if self.popup.is_some() {
+            return self.popup_key(key);
+        }
+        if self.prompt.is_some() {
+            return self.prompt_key(key, mods);
+        }
+        match self.page_focus() {
+            Some(crate::app::workspace::AppPage::Keymap) => {
+                let stroke = keys::pressed(key, mods);
+                if self.keymap_key(stroke, Some(key), mods) {
+                    return true;
+                }
+            }
+            Some(crate::app::workspace::AppPage::Settings) if key == Key::Tab && !mods.command() => {
+                self.accept_suggestion(0);
+                return true;
+            }
+            Some(crate::app::workspace::AppPage::Extensions) if !mods.command() => match key {
+                Key::Up => {
+                    self.extensions_step(-1);
+                    return true;
+                }
+                Key::Down => {
+                    self.extensions_step(1);
+                    return true;
+                }
+                Key::Escape => {
+                    self.pages.extensions.search.set("");
+                    return true;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if !self.covered() && self.completion_key(key) {
+            return true;
+        }
+        if key == Key::Escape && self.language.info.take().is_some() {
+            return true;
+        }
+        if self.palette.is_some() && self.palette_key(key, mods) {
+            return true;
+        }
+        if self.surface_key(key, mods) {
+            return true;
+        }
+        if !self.covered() {
+            let taken = match self.focus {
+                Focus::Tree => self.tree_key(key, mods),
+                Focus::Find | Focus::Replace => self.find_key(key, mods),
+                Focus::Query | Focus::SearchReplace | Focus::Results => self.search_key(key),
+                Focus::Commit => self.commit_key(key, mods),
+                Focus::Diff => self.diff_key(key),
+                Focus::Widget if key == Key::Escape => {
+                    self.focus = Focus::Text;
+                    self.focus_widget(None);
+                    true
+                }
+                Focus::Text | Focus::Terminal | Focus::Widget => false,
+            };
+            if taken {
+                return true;
+            }
+            // What a field understands is not a shortcut.
+            if let Some(field) = self.field() {
+                let before = field.text().to_owned();
+                if field.key(key, mods) {
+                    if field.text() != before {
+                        self.field_changed();
+                    }
+                    return true;
+                }
+            }
+        }
+        if keys::pressed(key, mods).is_some_and(|stroke| self.stroke(stroke)) {
+            return true;
+        }
+        !self.covered() && self.focus == Focus::Terminal && self.terminal_key(key, mods)
+    }
+
+    fn dialog_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        let Some(dialog) = &mut self.dialog else { return false };
+        let count = dialog.buttons.len();
+        match key {
+            Key::Left => dialog.selected = (dialog.selected + count - 1) % count,
+            Key::Tab if mods.shift => dialog.selected = (dialog.selected + count - 1) % count,
+            Key::Right | Key::Tab => dialog.selected = (dialog.selected + 1) % count,
+            Key::Enter => {
+                let command = dialog.buttons[dialog.selected].1.clone();
+                self.run(command);
+            }
+            Key::Escape => self.dialog = None,
+            _ => return false,
+        }
+        true
+    }
+
+    fn popup_key(&mut self, key: Key) -> bool {
+        let Some(popup) = &mut self.popup else { return false };
+        let count = popup.rows.len();
+        match key {
+            Key::Down => popup.selected = Some(popup.selected.map_or(0, |s| (s + 1) % count)),
+            Key::Up => {
+                popup.selected = Some(popup.selected.map_or(count - 1, |s| (s + count - 1) % count));
+            }
+            Key::Enter => {
+                if let Some(command) = popup.selected.map(|s| popup.rows[s].1.clone()) {
+                    self.popup = None;
+                    self.run(command);
+                }
+            }
+            Key::Escape => self.popup = None,
+            _ => return false,
+        }
+        true
+    }
+
+    fn palette_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        let Some(palette) = &mut self.palette else { return false };
+        match key {
+            Key::Up => palette.step(-1),
+            Key::Down => palette.step(1),
+            Key::PageUp => palette.step(-10),
+            Key::PageDown => palette.step(10),
+            Key::Enter if palette.session.is_some() => {
+                let inactive = palette.session.as_ref().is_some_and(|session| session.inactive);
+                let row = (!inactive).then_some(palette.selected);
+                self.answer_session(row, PaletteTrigger::Enter);
+                return true;
+            }
+            Key::Tab if palette.session.is_some() => {
+                self.complete_session();
+                return true;
+            }
+            Key::Enter => {
+                let choice = palette.choice(palette.selected);
+                self.choose(choice);
+                return true;
+            }
+            Key::Escape => self.palette = None,
+            _ => {
+                let before = palette.field.text().to_owned();
+                if !palette.field.key(key, mods) {
+                    return false;
+                }
+                if palette.field.text() != before {
+                    palette.filter();
+                }
+                return true;
+            }
+        }
+        if let Some(palette) = &mut self.palette {
+            // Keeps the selected row among the ones shown.
+            let rows = draw::PALETTE_ROWS;
+            palette.top = palette.top.clamp((palette.selected + 1).saturating_sub(rows), palette.selected);
+        }
+        true
+    }
+
+    pub(super) fn choose(&mut self, choice: Option<Choice>) {
+        let Some(choice) = choice else { return };
+        self.palette = None;
+        match choice {
+            Choice::Run(action) => self.run(Command::Do(action)),
+            Choice::Open(path) => self.open_path(path, OpenMode::Permanent),
+            Choice::Offset(offset) => {
+                let pane = self.workspace.active_pane();
+                if let Some(mut editor) = self.workspace.editor_mut(pane) {
+                    let offset = offset.min(editor.buffer().text().len());
+                    editor.set_selection(loog_editor_core::text::Selection::caret(offset));
+                    self.focus = Focus::Text;
+                    self.follow = true;
+                }
+            }
+            Choice::Branch { name, remote } => self.switch_branch(name, remote),
+            Choice::Location(path, span) => self.jump(path, |text| span.bytes(text)),
+            Choice::Path(path, range) => {
+                self.jump(path, |text| range.start.min(text.len())..range.end.min(text.len()))
+            }
+            Choice::Action(index) => self.choose_action(index),
+            Choice::Family(key, family) => {
+                self.change_setting(key, settings_page::Change::Family(family));
+            }
+            Choice::Theme(id) => self.choose_theme(id),
+            Choice::Row(does) => {
+                if let Some(services) = &self.language.services {
+                    services.choose_row(does);
+                }
+                self.serve();
+            }
+            // Only a session offers these, and it answers for itself.
+            Choice::Picked(_) => {}
+            Choice::Extension(command) => {
+                if let Some(services) = &self.language.services {
+                    services.run_command(&command);
+                }
+                self.serve();
+            }
+        }
+    }
+
+    fn tree_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        if mods.command() {
+            return false;
+        }
+        let rows = &self.explorer.rows;
+        if rows.is_empty() {
+            return false;
+        }
+        let at = self
+            .explorer
+            .selected
+            .as_ref()
+            .and_then(|path| rows.iter().position(|row| row.path == *path));
+        let move_to = match key {
+            Key::Down => Some(at.map_or(0, |at| (at + 1).min(rows.len() - 1))),
+            Key::Up => Some(at.map_or(0, |at| at.saturating_sub(1))),
+            Key::Home => Some(0),
+            Key::End => Some(rows.len() - 1),
+            _ => None,
+        };
+        if let Some(to) = move_to {
+            self.explorer.selected = Some(rows[to].path.clone());
+            let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;
+            let top = to as f32 * ROW_H;
+            self.explorer.scroll = self.explorer.scroll.clamp((top + ROW_H - height).max(0.0), top);
+            return true;
+        }
+        let Some(row) = at.map(|at| &rows[at]) else { return false };
+        let (path, is_dir, expanded) = (row.path.clone(), row.is_dir, row.expanded);
+        match key {
+            Key::F(2) => self.prompt_name(files::Naming::Rename(path)),
+            Key::Delete => self.ask_delete(path),
+            Key::Enter if is_dir => self.explorer.toggle(&path),
+            Key::Right if is_dir && !expanded => self.explorer.toggle(&path),
+            Key::Left if is_dir && expanded => self.explorer.toggle(&path),
+            Key::Enter => self.open_path(path, OpenMode::Permanent),
+            Key::Escape => self.focus = Focus::Text,
+            _ => return false,
+        }
+        true
+    }
+
+    fn open_commands(&mut self) {
+        let facts = self.facts();
+        let (path, on) = (focus_path(&facts), switches(&facts));
+        let env = Env { path: &path, switches: &on };
+        let keymap = active::current();
+        let mut items: Vec<Item> = ACTIONS
+            .iter()
+            .filter(|meta| !meta.takes_argument && !meta.name.starts_with("menu."))
+            .filter_map(|meta| {
+                let action = Action::from_name(meta.name).ok()?;
+                let shortcut = keymap
+                    .shortcut_for(action, &env)
+                    .map(Keystroke::sequence_label)
+                    .unwrap_or_default();
+                Some(Item {
+                    title: meta.description.to_owned(),
+                    detail: meta.name.to_owned(),
+                    shortcut,
+                    choice: Choice::Run(action),
+                })
+            })
+            .collect();
+        if let Some(services) = &self.language.services {
+            items.extend(services.commands().into_iter().map(|(command, title)| Item {
+                title,
+                detail: command.clone(),
+                shortcut: String::new(),
+                choice: Choice::Extension(command),
+            }));
+        }
+        if let Some(services) = &self.language.services {
+            let language = self
+                .workspace
+                .active_document()
+                .and_then(|file| self.workspace.documents.get(&file))
+                .map(|document| document.meta.lang.definition().name.to_string());
+            items.extend(services.extension_rows(language.as_deref()).into_iter().map(|row| Item {
+                title: row.title,
+                detail: row.detail,
+                shortcut: String::new(),
+                choice: Choice::Row(row.does),
+            }));
+        }
+        self.palette = Some(Palette::new(items, "输入命令"));
+    }
+
+    fn open_quick(&mut self) {
+        if let Some(root) = self.explorer.root() {
+            self.palette = Some(Palette::new(palette::files(root), "输入文件名"));
+        }
+    }
+
+    fn movement(&mut self, movement: Movement, extend: bool) {
+        if self.move_over_rows(movement, extend) {
+            return;
+        }
+        self.edit(|editor| core::apply(editor, Editing::Move(movement, extend)));
+    }
+
+    fn editing(&mut self, command: Editing) {
+        self.edit(|editor| core::apply(editor, command));
+    }
+
+    fn page(&self) -> usize {
+        self.pane_area_of(self.workspace.active_pane())
+            .map_or(10, |area| self.code.page(area))
+    }
+
+    /// Returns whether the file is written now. It is not while extensions that
+    /// change files before saving are still at work on it.
+    fn save(&mut self, id: FileId, overwrite: bool) -> bool {
+        if self.saving.contains_key(&id) {
+            return false;
+        }
+        if !self.workspace.is_untitled(id) {
+            // The participants read the documents the services hold.
+            self.serve();
+            if self.language.services.as_ref().is_some_and(|s| s.prepare_save(id)) {
+                self.saving.insert(id, Saving { overwrite, close: None, quit: false });
+                self.message = Some("正在保存…".into());
+                self.serve();
+                return false;
+            }
+        }
+        self.write_file(id, overwrite)
+    }
+
+    /// The extensions are done with `id`.
+    pub(super) fn finish_save(&mut self, id: FileId, ok: bool) {
+        let Some(saving) = self.saving.remove(&id) else { return };
+        if !ok || !self.write_file(id, saving.overwrite) {
+            return;
+        }
+        if let Some((pane, view)) = saving.close {
+            self.workspace.close_item(pane, view);
+        }
+        let dirty = self.workspace.core.documents.values().any(|d| d.is_dirty());
+        if saving.quit && self.saving.is_empty() && !dirty {
+            self.quit();
+        }
+    }
+
+    fn write_file(&mut self, id: FileId, overwrite: bool) -> bool {
+        match documents::save(&mut self.workspace, id, overwrite) {
+            documents::Saved::Written => {
+                self.message = Some("已保存".into());
+                self.saved_file(id);
+                self.explorer.refresh();
+                return true;
+            }
+            documents::Saved::ChangedOnDisk => {
+                self.dialog = Some(Dialog {
+                    title: "文件在别处改过了".into(),
+                    message: "覆盖它会丢掉那边的修改。".into(),
+                    buttons: vec![("取消", Command::Dismiss), ("覆盖", Command::Overwrite(id))],
+                    selected: 0,
+                });
+            }
+            documents::Saved::Unnamed => self.ask_name(id, None),
+            documents::Saved::Failed(reason) => self.message = Some(reason),
+        }
+        false
+    }
+
+    fn ask_name(&mut self, id: FileId, then_close: Option<(PaneId, ViewId)>) {
+        self.naming = Some((id, then_close));
+        self.requests.push(Request::PickSave {
+            tag: SAVE_AS,
+            suggested: "untitled.txt".into(),
+            filters: Vec::new(),
+        });
+    }
+
+    pub(super) fn name_chosen(&mut self, path: Option<PathBuf>) {
+        let (Some((id, then_close)), Some(path)) = (self.naming.take(), path) else { return };
+        if self.workspace.is_untitled(id) {
+            if !self.workspace.core.name_untitled(id, path) {
+                self.message = Some("这个文件已经打开了".into());
+                return;
+            }
+        } else {
+            // Another name for a file that has one: write it, then show it.
+            let Some(document) = self.workspace.core.documents.get(&id) else { return };
+            let written = crate::infrastructure::document_filesystem::write_encoded(
+                &path,
+                document.buffer.text(),
+                document.format(),
+            );
+            match written {
+                Ok(()) => self.open_path(path, OpenMode::Permanent),
+                Err(error) => self.message = Some(format!("保存失败：{error}")),
+            }
+            self.explorer.refresh();
+            return;
+        }
+        if self.save(id, true) {
+            if let Some((pane, view)) = then_close {
+                self.workspace.close_item(pane, view);
+            }
+        }
+    }
+
+    /// Closes a tab, asking first when that would lose changes.
+    fn close_tab(&mut self, pane: PaneId, view: ViewId) {
+        let lost = self
+            .workspace
+            .released_by(&[(pane, view)])
+            .into_iter()
+            .any(|id| self.workspace.core.documents.get(&id).is_some_and(|d| d.is_dirty()));
+        if !lost {
+            self.workspace.close_item(pane, view);
+            self.follow = true;
+            return;
+        }
+        let name = self.workspace.tab_labels(pane).remove(&view).unwrap_or_default();
+        self.dialog = Some(Dialog {
+            title: format!("保存对 {name} 的修改吗？"),
+            message: "不保存的话这些修改会丢失。".into(),
+            buttons: vec![
+                ("保存", Command::SaveAndClose(pane, view)),
+                ("不保存", Command::Discard(pane, view)),
+                ("取消", Command::Dismiss),
+            ],
+            selected: 0,
+        });
+    }
+
+    fn save_all(&mut self) -> bool {
+        let dirty: Vec<FileId> = self
+            .workspace
+            .core
+            .documents
+            .iter()
+            .filter(|(_, d)| d.is_dirty())
+            .map(|(id, _)| *id)
+            .collect();
+        // Every file is tried, so that one still saving does not hold back the rest.
+        dirty.into_iter().fold(true, |all, id| self.save(id, false) && all)
+    }
+
+    fn quit(&mut self) {
+        self.quitting = true;
+        self.requests.push(Request::Close);
+    }
+
+    fn open_config(&mut self, path: Option<PathBuf>) {
+        let Some(path) = path else {
+            self.message = Some("找不到用户配置目录".into());
+            return;
+        };
+        if let Some(folder) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(folder) {
+                self.message = Some(format!("打不开配置目录：{error}"));
+                return;
+            }
+        }
+        self.open_path(path, OpenMode::Permanent);
+    }
+
+    pub(crate) fn run(&mut self, command: Command) {
+        if !matches!(command, Command::Dismiss) {
+            self.dialog = None;
+        }
+        match command {
+            Command::Setting(key, change) => {
+                self.popup = None;
+                self.change_setting(key, change);
+            }
+            Command::Do(action) => self.action(action),
+            Command::Trust(root, trusted) => self.trust(root, trusted),
+            Command::ReplaceEverywhere => self.replace_everywhere(),
+            Command::Clip(path, cut) => self.clipped = Some((path, cut)),
+            Command::PasteInto(folder) => self.paste_into(folder),
+            Command::RefreshTree => self.explorer.refresh(),
+            Command::NewFile => {
+                self.workspace.core.open_untitled();
+                self.focus = Focus::Text;
+            }
+            Command::OpenFiles => self.requests.push(Request::PickPaths {
+                tag: OPEN_FILES,
+                folder: false,
+                multiple: true,
+                filters: Vec::new(),
+            }),
+            Command::OpenFolder => self.requests.push(Request::PickPaths {
+                tag: OPEN_FOLDER,
+                folder: true,
+                multiple: false,
+                filters: Vec::new(),
+            }),
+            Command::SaveAs => {
+                if let Some(id) = self.workspace.active_document() {
+                    self.ask_name(id, None);
+                }
+            }
+            Command::Quit => self.requests.push(Request::Close),
+            Command::CloseTab(pane, view) => self.close_tab(pane, view),
+            Command::CloseOthers(pane, keep) => {
+                let others: Vec<ViewId> = self
+                    .workspace
+                    .pane(pane)
+                    .map(|p| p.items().iter().copied().filter(|v| *v != keep).collect())
+                    .unwrap_or_default();
+                for view in others {
+                    if !self.workspace.is_view_dirty(view) {
+                        self.workspace.close_item(pane, view);
+                    }
+                }
+            }
+            Command::Discard(pane, view) => self.workspace.close_item(pane, view),
+            Command::SaveAndClose(pane, view) => {
+                if let Some(id) = self.workspace.view_document(view) {
+                    if self.workspace.is_untitled(id) {
+                        self.ask_name(id, Some((pane, view)));
+                    } else if self.save(id, false) {
+                        self.workspace.close_item(pane, view);
+                    } else if let Some(saving) = self.saving.get_mut(&id) {
+                        saving.close = Some((pane, view));
+                    }
+                }
+            }
+            Command::Overwrite(id) => {
+                self.save(id, true);
+            }
+            Command::QuitUnsaved => self.quit(),
+            Command::SaveAllAndQuit => {
+                if self.save_all() {
+                    self.quit();
+                } else {
+                    for saving in self.saving.values_mut() {
+                        saving.quit = true;
+                    }
+                }
+            }
+            Command::DiscardChange(entry) => {
+                self.dialog = None;
+                self.discard_change(entry);
+            }
+            Command::Name(naming) => self.prompt_name(naming),
+            Command::Delete(path) => self.ask_delete(path),
+            Command::ConfirmDelete(path) => {
+                self.dialog = None;
+                self.delete(&path);
+            }
+            Command::Reveal(path) => {
+                self.popup = None;
+                self.reveal(&path);
+            }
+            Command::Dismiss => self.dialog = None,
+        }
+    }
+
+    fn action(&mut self, action: Action) {
+        let pane = self.workspace.active_pane();
+        match action {
+            A::ToggleDrawer => self.sidebar = !self.sidebar,
+            A::GoToDefinition => self.go_to_definition(),
+            A::ToggleMarkdown => self.toggle_reading(),
+            A::TrustWorkspace => self.trust_current(true),
+            A::OpenOutline | A::ToggleOutline => self.find_symbols(),
+            A::Format => self.format_document(),
+            A::Rename => self.ask_new_name(),
+            A::ToggleCodeActions => self.ask_code_actions(),
+            A::FindAllReferences => self.find_references(),
+            A::ToggleProblems | A::ToggleProblemsPanel => self.list_problems(),
+            A::RevokeWorkspaceTrust => self.trust_current(false),
+            A::ShowHover => self.show_hover(),
+            A::ShowCompletions => self.complete(),
+            A::OpenExplorer => {
+                self.sidebar = true;
+                self.side = Side::Files;
+                self.focus = Focus::Tree;
+            }
+            A::ToggleTerminal => self.toggle_terminal(),
+            // Claimed only when the terminal has the keys.
+            A::TerminalCopyOrInterrupt => {
+                self.terminal_write(&[3]);
+            }
+            A::ToggleSourceControl => self.open_source_control(),
+            A::Find => self.open_find(false),
+            A::FindReplace => self.open_find(true),
+            A::FindNext => self.find_step(true),
+            A::FindPrevious => self.find_step(false),
+            A::OpenSearch => self.open_search(),
+            A::SearchNext => self.search_step(1),
+            A::SearchPrevious => self.search_step(-1),
+            A::SearchOpen => self.open_result(self.search.selected, OpenMode::Permanent),
+            A::SearchCancel => {
+                self.search.stop();
+                self.focus = Focus::Text;
+            }
+            A::SearchRefresh => self.run_search(),
+            A::SearchToggleCase => self.toggle_option(0, true),
+            A::SearchToggleWord => self.toggle_option(1, true),
+            A::SearchToggleRegex => self.toggle_option(2, true),
+            A::OpenCommandPalette => self.open_commands(),
+            A::ToggleProjectSymbols => self.open_quick(),
+            A::CloseOverlay => {
+                self.palette = None;
+                self.popup = None;
+            }
+            A::MenuCancel => {
+                self.palette = None;
+                self.popup = None;
+            }
+            A::IncreaseFontSize => self.code.zoom(1.0),
+            A::DecreaseFontSize => self.code.zoom(-1.0),
+            A::ResetFontSize => self.code.zoom(0.0),
+            A::OpenSettings => self.open_page(crate::app::workspace::AppPage::Settings),
+            A::OpenKeymap => self.open_page(crate::app::workspace::AppPage::Keymap),
+            A::OpenExtensions => self.open_extensions(),
+            A::OpenSettingsFile => {
+                self.open_config(crate::infrastructure::settings_filesystem::ensure_user_file().ok());
+            }
+            A::OpenKeymapFile => {
+                self.open_config(crate::infrastructure::keymap_filesystem::ensure_user_file().ok());
+            }
+            A::ActivatePaneLeft => {
+                self.workspace.core.activate_neighbor(Direction::Left);
+            }
+            A::ActivatePaneRight => {
+                self.workspace.core.activate_neighbor(Direction::Right);
+            }
+            A::ActivatePaneUp => {
+                self.workspace.core.activate_neighbor(Direction::Up);
+            }
+            A::ActivatePaneDown => {
+                self.workspace.core.activate_neighbor(Direction::Down);
+            }
+            A::ActivateNextPane => {
+                self.workspace.core.activate_next_pane(true);
+            }
+            A::ActivatePrevPane => {
+                self.workspace.core.activate_next_pane(false);
+            }
+            A::ActivateNextItem => self.workspace.core.next(),
+            A::ActivatePrevItem => self.workspace.core.prev(),
+            A::ActivateLastItem => {
+                self.workspace.core.activate_last();
+            }
+            A::ActivateItem(index) => {
+                self.workspace.core.activate_at(index);
+            }
+            A::CloseActiveItem => {
+                if let Some(view) = self.workspace.active() {
+                    self.close_tab(pane, view);
+                } else {
+                    self.workspace.close_pane(pane);
+                }
+            }
+            A::SplitRight => {
+                self.workspace.split(pane, Direction::Right);
+            }
+            A::SplitLeft => {
+                self.workspace.split(pane, Direction::Left);
+            }
+            A::SplitUp => {
+                self.workspace.split(pane, Direction::Up);
+            }
+            A::SplitDown => {
+                self.workspace.split(pane, Direction::Down);
+            }
+            A::MoveItemToPaneLeft => {
+                self.workspace.move_active_item(Direction::Left);
+            }
+            A::MoveItemToPaneRight => {
+                self.workspace.move_active_item(Direction::Right);
+            }
+            A::MoveItemToPaneUp => {
+                self.workspace.move_active_item(Direction::Up);
+            }
+            A::MoveItemToPaneDown => {
+                self.workspace.move_active_item(Direction::Down);
+            }
+            A::ClosePane => self.workspace.close_pane(pane),
+            A::Save => {
+                if let Some(id) = self.workspace.active_document() {
+                    self.save(id, false);
+                }
+            }
+            A::SaveWithoutExtensions => match self.workspace.active_document() {
+                Some(id) if self.workspace.is_untitled(id) => self.ask_name(id, None),
+                Some(id) => {
+                    self.write_file(id, false);
+                }
+                None => {}
+            },
+            A::ToggleSource => self.toggle_source(),
+            A::RunExtension(command) => {
+                if let Some(services) = &self.language.services {
+                    services.run_command(&command.id());
+                }
+                self.serve();
+            }
+            A::ExtensionKey(hook) => {
+                if let Some(services) = &self.language.services {
+                    services.run_hook(&hook.id(), &self.typed_keys);
+                }
+                self.serve();
+            }
+            A::RetryExtensions | A::StopExtensions => {
+                if let Some(services) = &self.language.services {
+                    if action == A::RetryExtensions {
+                        services.retry_extensions();
+                    } else {
+                        services.stop_extensions();
+                    }
+                }
+                self.serve();
+            }
+            A::ImportExtension => self.requests.push(Request::PickPaths {
+                tag: IMPORT_EXTENSION,
+                folder: false,
+                multiple: false,
+                filters: Vec::new(),
+            }),
+            A::FindExtensionForFile => {
+                let name = self
+                    .workspace
+                    .active_path()
+                    .and_then(|path| path.file_name())
+                    .map(|name| name.to_string_lossy().into_owned());
+                let Some(name) = name else {
+                    self.message = Some("先打开一个文件".into());
+                    return;
+                };
+                self.open_extensions();
+                if let Some(services) = &self.language.services {
+                    services.find_extension(&name);
+                }
+                self.serve();
+                self.refresh_extensions();
+            }
+            A::Undo => self.editing(Editing::Undo),
+            A::Redo => self.editing(Editing::Redo),
+            A::SelectAll => self.editing(Editing::SelectAll),
+            A::Cancel if self.find.is_some() => self.close_find(),
+            A::Cancel => self.editing(Editing::Escape),
+            A::MoveLeft => self.movement(Movement::Left, false),
+            A::MoveRight => self.movement(Movement::Right, false),
+            A::MoveUp => self.movement(Movement::Up, false),
+            A::MoveDown => self.movement(Movement::Down, false),
+            A::SelectLeft => self.movement(Movement::Left, true),
+            A::SelectRight => self.movement(Movement::Right, true),
+            A::SelectUp => self.movement(Movement::Up, true),
+            A::SelectDown => self.movement(Movement::Down, true),
+            A::MoveToPreviousWordStart => self.movement(Movement::WordLeft, false),
+            A::MoveToNextWordEnd => self.movement(Movement::WordRight, false),
+            A::SelectToPreviousWordStart => self.movement(Movement::WordLeft, true),
+            A::SelectToNextWordEnd => self.movement(Movement::WordRight, true),
+            A::MoveToBeginningOfLine => self.movement(Movement::Home, false),
+            A::MoveToEndOfLine => self.movement(Movement::End, false),
+            A::SelectToBeginningOfLine => self.movement(Movement::Home, true),
+            A::SelectToEndOfLine => self.movement(Movement::End, true),
+            A::MoveToBeginning => self.movement(Movement::Start, false),
+            A::MoveToEnd => self.movement(Movement::Finish, false),
+            A::SelectToBeginning => self.movement(Movement::Start, true),
+            A::SelectToEnd => self.movement(Movement::Finish, true),
+            A::MovePageUp => self.movement(Movement::PageUp(self.page()), false),
+            A::MovePageDown => self.movement(Movement::PageDown(self.page()), false),
+            A::SelectPageUp => self.movement(Movement::PageUp(self.page()), true),
+            A::SelectPageDown => self.movement(Movement::PageDown(self.page()), true),
+            A::Backspace => self.editing(Editing::Delete(false, false)),
+            A::Delete => self.editing(Editing::Delete(true, false)),
+            A::DeleteToPreviousWordStart => self.editing(Editing::Delete(false, true)),
+            A::DeleteToNextWordEnd => self.editing(Editing::Delete(true, true)),
+            A::Newline => self.editing(Editing::Enter),
+            A::Tab => self.editing(Editing::Indent(false)),
+            A::Backtab => self.editing(Editing::Indent(true)),
+            A::MoveLineUp => self.editing(Editing::Line(LineOperation::MoveUp)),
+            A::MoveLineDown => self.editing(Editing::Line(LineOperation::MoveDown)),
+            A::DuplicateLineUp => self.editing(Editing::Line(LineOperation::CopyUp)),
+            A::DuplicateLineDown => self.editing(Editing::Line(LineOperation::CopyDown)),
+            A::DeleteLine => self.editing(Editing::Line(LineOperation::Delete)),
+            A::ToggleComment => {
+                let prefix = self
+                    .workspace
+                    .active_meta()
+                    .and_then(|meta| meta.lang.definition().comments.line.clone());
+                if let Some(prefix) = prefix {
+                    self.edit(|editor| normal::comment(editor, &prefix));
+                }
+            }
+            A::SelectNextOccurrence => {
+                self.edit(|editor| multicursor::select_next(editor));
+            }
+            A::AddCursorAbove => {
+                self.edit(|editor| multicursor::add_caret(editor, false));
+            }
+            A::AddCursorBelow => {
+                self.edit(|editor| multicursor::add_caret(editor, true));
+            }
+            A::ToggleSoftWrap => self.toggle_wrap(),
+            A::SelectTheme => self.open_themes(),
+            fold @ (A::Fold | A::Unfold | A::FoldAll | A::UnfoldAll | A::FoldSelection) => {
+                self.fold_command(fold);
+            }
+            other => self.message = Some(format!("这个版本还不支持：{}", other.name())),
+        }
+    }
+}

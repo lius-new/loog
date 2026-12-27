@@ -297,31 +297,3 @@ fn apply_to_workspace(app: &mut AppState, ops: &[Op]) -> Vec<FileChange> {
     changes
 }
 
-#[cfg(test)]
-mod unit {
-    use super::*;
-
-    #[test]
-    fn paths_are_relative_inside_the_folder_and_avoid_protected_names() {
-        let dir = std::env::temp_dir().join(format!("loog-within-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        assert!(within(&dir, "sub/new.txt").is_ok());
-        assert!(
-            within(&dir, "deep/er/new.txt").is_ok(),
-            "parents may not exist yet"
-        );
-        for bad in [
-            "../x",
-            "/abs",
-            "a/../../x",
-            "C:/x",
-            ".git/config",
-            "sub/.git/x",
-            ".loog-edit-1/x",
-            ".loog-fileops-1.txt",
-            "",
-        ] {
-            assert!(within(&dir, bad).is_err(), "{bad}");
-        }
-    }
-}

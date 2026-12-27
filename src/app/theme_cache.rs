@@ -119,8 +119,8 @@ mod tests {
         *KEPT.lock().unwrap() = None;
         restore();
         let found = ThemeId::parse("test.cache.night").expect("offered before packages load");
-        assert_eq!(found.theme().palette.bg.0, 0x101418);
-        assert_eq!(found.theme().palette.accent.0, 0xff8800);
+        assert_eq!(found.theme().palette.bg.hex(), 0x101418);
+        assert_eq!(found.theme().palette.accent.hex(), 0xff8800);
         assert_eq!(found.theme().palette.ansi_backgrounds[3], Some(0x223344));
         assert_eq!(found.theme().palette.shadow_alpha, 90);
         assert_eq!(found.theme().name, "Night");
@@ -156,7 +156,7 @@ mod tests {
         let (name, palette) = palette_named(&changed);
         theme::set_package_themes(vec![("test.cache.swap".into(), name, palette)]);
         assert_eq!(ThemeId::parse("test.cache.swap"), Some(offered));
-        assert_eq!(offered.theme().palette.bg.0, 0x000011);
+        assert_eq!(offered.theme().palette.bg.hex(), 0x000011);
         theme::set_package_themes(Vec::new());
     }
 

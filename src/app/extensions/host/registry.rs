@@ -259,6 +259,16 @@ impl ExtensionHost {
 
     /// Add to the installed entries what is recorded about their versions: whether
     /// the version is kept, and which earlier one they can go back to.
+    /// Everything the Extensions page lists: what is installed and what the
+    /// registry offers.
+    pub(crate) fn frame(&self) -> Frame {
+        let mut frame =
+            crate::app::extensions_view::installed_frame(&self.inner.service.lock().unwrap());
+        self.add_registry(&mut frame);
+        self.add_management(&mut frame);
+        frame
+    }
+
     pub(super) fn add_management(&self, frame: &mut Frame) {
         use crate::infrastructure::extensions::state;
         let Some(root) = self.root() else {
@@ -782,7 +792,7 @@ impl ExtensionHost {
             }
             app.extensions_ui
                 .show_installed(found.first().cloned().unwrap_or_default());
-            app.extensions_ui.search.set_text(search);
+            app.extensions_ui.search = search.into();
             app.apply(crate::features::keys::actions::Action::OpenExtensions);
         });
         if let Some(id) = first {

@@ -13,6 +13,16 @@ fn system_fonts() -> Arc<fontdb::Database> {
         .clone()
 }
 
+/// The names of the installed font families, in order.
+pub(crate) fn font_families() -> Vec<String> {
+    let fonts = system_fonts();
+    let mut names: Vec<String> =
+        fonts.faces().filter_map(|face| face.families.first().map(|f| f.0.clone())).collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
 pub(crate) fn new() -> usvg::Options<'static> {
     with_fonts(system_fonts)
 }

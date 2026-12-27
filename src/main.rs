@@ -1,13 +1,11 @@
-//! Loog — a modular text editor port of the "Aura Code" mockup.
+//! Loog on its own renderer: a first cut of the editor without lgui.
 //!
 //! Layer map:
-//!   app      — root component, layout & composition
-//!   app/state — legacy reactive model; field ownership is registered
-//!   theme    — design tokens (colors, metrics, text styles)
-//!   domain/  — framework-free types
-//!   editor/  — code surface (syntax, gutter, viewport)
-//!   ui/      — chrome components (titlebar, sidebar, tabs, …)
-//!   features/keymap — raw events → semantic actions (input alias during migration)
+//!   ui/            — what is on screen and how it answers input
+//!   domain/        — framework-free types
+//!   features/      — rules without I/O
+//!   infrastructure/ — files, processes and other adapters
+//!   crates/render  — window host, D3D11 renderer and text shaping
 // Keep debug builds attached to the launching console so `cargo run` can be
 // stopped with Ctrl+C. Test binaries also need a console for native PTY probes.
 // Packaged release builds remain windowed and do not open a console window.
@@ -26,6 +24,7 @@ mod features;
 mod infrastructure;
 #[cfg(all(windows, feature = "pool-alloc"))]
 mod pool_alloc;
+#[cfg(windows)]
 mod ui;
 
 /// Opt-in (--features pool-alloc): serves small allocations from a size-class pool, which keeps
@@ -36,6 +35,13 @@ mod ui;
 #[global_allocator]
 static ALLOCATOR: pool_alloc::PoolAlloc = pool_alloc::PoolAlloc;
 
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    app::run()
+    ui::run(std::env::args_os().nth(1).map(Into::into))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("Loog's renderer is only implemented for Windows.");
 }

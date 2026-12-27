@@ -9,7 +9,7 @@ repository = "https://github.com/lius-new/loog"
 readme = "README.md"
 
 [workspace]
-members = ["crates/editor-core", "crates/extension-api", "crates/extension-host", "crates/workspace-api", "crates/workspace-tests", "crates/markdown-tests", "crates/text-core"]
+members = ["crates/editor-core", "crates/extension-api", "crates/extension-host", "crates/workspace-api", "crates/workspace-tests", "crates/markdown-tests", "crates/text-core", "crates/render"]
 default-members = [".", "crates/editor-core"]
 exclude = ["vendor/vt100", "vendor/tree-sitter"]
 resolver = "3"
@@ -30,7 +30,10 @@ loog-editor-core = { path = "crates/editor-core" }
 loog-workspace-api = { path = "crates/workspace-api" }
 loog-extension-api = { path = "crates/extension-api" }
 loog-extension-host = { path = "crates/extension-host" }
-skia-safe = { version = "=0.99.0", default-features = false, features = ["binary-cache", "textlayout", "embed-icudtl"] }
+loog-render = { path = "crates/render" }
+# Only image decoding and the Markdown layout still use Skia. These are the features a
+# prebuilt Skia is published for; a smaller set would be compiled from source.
+skia-safe = { version = "=0.99.0", default-features = false, features = ["binary-cache", "textlayout", "embed-icudtl", "gl", "jpeg", "pdf", "svg", "d3d", "vulkan"] }
 pulldown-cmark = { version = "=0.13.5", default-features = false }
 base64 = "0.22"
 icondata = "0.7"
@@ -57,12 +60,6 @@ fancy-regex = "0.19.2"
 
 [dev-dependencies]
 loog-editor-core = { path = "crates/editor-core", features = ["diagnostics"] }
-
-[dependencies.lgui]
-git = "https://github.com/lius-new/lgui.git"
-rev = "e543445f6b724f34cb2ad93da831dd79ec17c48f"
-default-features = false
-features = ["renderer-skia-software", "widgets", "dialogs", "clipboard", "incoming-url"]
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4"
@@ -106,26 +103,9 @@ FileDescription = "Loog"
 InternalName = "Loog"
 OriginalFilename = "Loog.exe"
 
-# Unoptimized layout and painting take ~35 ms per frame, which is longer than a
-# key-repeat interval; typing into the terminal then queues and lags.
-[profile.dev.package.lgui]
+# Shaping and painting run on every keystroke.
+[profile.dev.package.loog-render]
 opt-level = 2
-[profile.dev.package.lgui-assets]
-opt-level = 2
-[profile.dev.package.lgui-core]
-opt-level = 2
-[profile.dev.package.lgui-platform-winit]
-opt-level = 2
-[profile.dev.package.lgui-render-api]
-opt-level = 2
-[profile.dev.package.lgui-render-skia]
-opt-level = 2
-[profile.dev.package.lgui-services]
-opt-level = 2
-[profile.dev.package.lgui-widgets]
-opt-level = 2
-
-# The live editor also builds view elements and scans fallback syntax in this crate.
 [profile.dev.package.loog]
 opt-level = 2
 
@@ -166,8 +146,6 @@ lto = "thin"
 codegen-units = 1
 
 [features]
-# Opt-in native frame diagnostics and the self-driving editor benchmark.
-editor-bench = ["lgui/diagnostics"]
 # Serves small allocations from a size-class pool instead of the system heap (Windows only).
 pool-alloc = []
 # On by default on Windows; build with --no-default-features to use the system heap.

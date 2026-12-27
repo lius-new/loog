@@ -1,0 +1,1131 @@
+use super::*;
+use loog_render::platform::win32::{GpuPreference, Offscreen};
+use loog_editor_core::text::Selection;
+use loog_render::{Key, Modifiers};
+
+const WIDTH: u32 = 1100;
+const HEIGHT: u32 = 640;
+
+fn shell() -> Shell {
+    Shell::new(&FontSettings::EDITOR).unwrap()
+}
+
+#[track_caller]
+fn frame(view: &mut Offscreen, shell: &mut Shell) {
+    view.frame(shell, 0.0).unwrap();
+    assert_eq!(view.verify().unwrap(), 0, "a partial redraw differs from a full one");
+}
+
+/// Writes the frame as a bitmap when `LOOG_UI_SHOT` names a folder.
+fn shot(view: &Offscreen, name: &str) {
+    let Some(folder) = std::env::var_os("LOOG_UI_SHOT") else { return };
+    let pixels = view.pixels().unwrap();
+    let mut bitmap = Vec::from(*b"BM");
+    bitmap.extend((54 + pixels.len() as u32).to_le_bytes());
+    bitmap.extend([0; 4]);
+    for value in [54u32, 40, WIDTH, (-(HEIGHT as i32)) as u32] {
+        bitmap.extend(value.to_le_bytes());
+    }
+    bitmap.extend([1, 0, 32, 0]);
+    bitmap.extend([0; 24]);
+    bitmap.extend(pixels);
+    std::fs::write(Path::new(&folder).join(format!("{name}.bmp")), bitmap).unwrap();
+}
+
+fn chord(shell: &mut Shell, key: Key, ctrl: bool, shift: bool) {
+    shell.event(Event::Key { key, mods: Modifiers { ctrl, shift, ..Modifiers::default() } });
+}
+
+fn click(shell: &mut Shell, target: Hit) {
+    let r = shell.hits.rect_of(&target).unwrap_or_else(|| panic!("{target:?} is not shown"));
+    let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+}
+
+/// A folder with a few files, removed again when dropped.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let root = std::env::temp_dir().join(format!("loog-shell-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/main.rs"),
+            "//! 示例 😀\nfn main() {\n    let answer = 42;\n    println!(\"{answer}\");\n}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("notes.txt"), "one\ntwo\n").unwrap();
+        Folder(root)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_folder_is_browsed_edited_split_and_saved() {
+    let folder = Folder::new("browse");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shot(&view, "welcome");
+
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.explorer.rows.len(), 2);
+    click(&mut shell, Hit::Tree(0));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Tree(1));
+    frame(&mut view, &mut shell);
+    assert!(shell.workspace.active_path().unwrap().ends_with("main.rs"));
+
+    // Typing keeps the preview tab, and save writes it out.
+    let pane = shell.workspace.active_pane();
+    click(&mut shell, Hit::Code(pane));
+    for c in "// x\n".chars() {
+        if c == '\n' {
+            chord(&mut shell, Key::Enter, false, false);
+        } else {
+            shell.event(Event::Text(c));
+        }
+    }
+    frame(&mut view, &mut shell);
+    let tab = shell.workspace.active().unwrap();
+    assert!(shell.workspace.is_view_dirty(tab));
+    chord(&mut shell, Key::Char('S'), true, false);
+    assert!(!shell.workspace.is_view_dirty(tab), "{:?}", shell.message);
+
+    chord(&mut shell, Key::Char('\\'), true, false);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.pane_count(), 2, "{:?}", shell.message);
+    shot(&view, "split");
+}
+
+#[test]
+fn the_palette_runs_a_command() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('P'), true, true);
+    assert!(shell.palette.is_some());
+    for c in "toggle_drawer".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "palette");
+    chord(&mut shell, Key::Enter, false, false);
+    assert!(shell.palette.is_none() && !shell.sidebar);
+    frame(&mut view, &mut shell);
+}
+
+#[test]
+fn closing_changed_text_asks_first() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Welcome(2));
+    shell.event(Event::Text('a'));
+    frame(&mut view, &mut shell);
+    assert!(!shell.close());
+    frame(&mut view, &mut shell);
+    shot(&view, "dialog");
+    click(&mut shell, Hit::DialogButton(2));
+    assert!(shell.dialog.is_none());
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let tab = shell.workspace.active().unwrap();
+    click(&mut shell, Hit::TabClose(pane, tab));
+    assert!(shell.dialog.is_some());
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::DialogButton(1));
+    assert!(shell.workspace.active().is_none());
+}
+
+#[test]
+fn code_is_coloured_once_the_highlighter_has_read_it() {
+    // Grammars come with installed extensions: name a folder of them to run this.
+    let Some(extensions) = std::env::var_os("LOOG_TEST_EXTENSIONS") else { return };
+    let packs = crate::infrastructure::language_packs::extension_packs(Path::new(&extensions));
+    let packages = crate::infrastructure::language_packs::Packages::from_directories(packs);
+    let folder = Folder::new("colour");
+    let registry = std::sync::Arc::new(packages.registry().unwrap());
+    let mut shell = shell();
+    shell.workspace.core.set_language_rules(registry, Default::default());
+    shell.highlighter = Some(Worker::with_resources(std::sync::Arc::new(packages), |_| {}));
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("src/main.rs"), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        frame(&mut view, &mut shell);
+        let map = shell.display_map(pane).unwrap();
+        if shell.spans(pane, &map, &[]).iter().any(|span| span.class.is_some()) {
+            break;
+        }
+        assert!(Instant::now() < limit, "no highlighting arrived");
+        std::thread::yield_now();
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "colour");
+}
+
+#[test]
+fn find_replaces_and_search_opens_what_it_finds() {
+    let folder = Folder::new("find");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+
+    chord(&mut shell, Key::Char('F'), true, false);
+    assert_eq!(shell.focus, Focus::Find);
+    shell.event(Event::Text('o'));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.find.as_ref().unwrap().matches.len(), 2);
+    click(&mut shell, Hit::ReplaceToggle);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::ReplaceField);
+    shell.event(Event::Text('0'));
+    frame(&mut view, &mut shell);
+    shot(&view, "find");
+    click(&mut shell, Hit::ReplaceAll);
+    assert_eq!(shell.workspace.active_editor().unwrap().text(), "0ne\ntw0\n");
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.find.is_none() && shell.focus == Focus::Text);
+    chord(&mut shell, Key::Char('Z'), true, false);
+    assert_eq!(shell.workspace.active_editor().unwrap().text(), "one\ntwo\n", "one undo");
+
+    chord(&mut shell, Key::Char('F'), true, true);
+    assert_eq!(shell.focus, Focus::Query);
+    for c in "answer".chars() {
+        shell.event(Event::Text(c));
+    }
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while !shell.search.results.complete {
+        shell.event(Event::Woken);
+        assert!(Instant::now() < limit, "the search did not finish");
+        std::thread::yield_now();
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "search");
+    assert_eq!(shell.search.results.matches, 2, "{:?}", shell.search.problem);
+    click(&mut shell, Hit::SearchRow(1));
+    frame(&mut view, &mut shell);
+    assert!(shell.workspace.active_path().unwrap().ends_with("main.rs"));
+    let editor = shell.workspace.active_editor().unwrap();
+    assert_eq!(editor.selected_text(), Some("answer"));
+}
+
+#[test]
+fn a_terminal_runs_what_is_typed_into_it() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.terminals.shell = crate::features::terminal::ShellKind::Cmd;
+    chord(&mut shell, Key::Char('`'), true, false);
+    assert!(shell.terminals.open && shell.focus == Focus::Terminal);
+    frame(&mut view, &mut shell);
+    for c in "echo loog-%OS%".chars() {
+        shell.event(Event::Text(c));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        frame(&mut view, &mut shell);
+        let terminal = shell.terminals.active().unwrap();
+        terminal.press_selection(0, 0, 0, false);
+        terminal.extend_selection(20, 60);
+        let text = terminal.selected_text().unwrap_or_default();
+        terminal.clear_selection();
+        if text.contains("loog-Windows_NT") {
+            break;
+        }
+        assert!(Instant::now() < limit, "no answer from the shell: {text:?}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    shot(&view, "terminal");
+    click(&mut shell, Hit::TerminalNew);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.terminals.model.tabs().len(), 2);
+    for _ in 0..2 {
+        let id = shell.terminals.model.active_id().unwrap();
+        click(&mut shell, Hit::TerminalClose(id));
+        frame(&mut view, &mut shell);
+    }
+    assert!(!shell.terminals.open && shell.focus == Focus::Text);
+}
+
+#[test]
+fn a_change_is_read_as_a_diff_and_committed() {
+    let folder = Folder::new("git");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder.0)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    std::fs::write(folder.0.join("notes.txt"), "one\nthree\n").unwrap();
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    // `start` is not called here, so there is no waker: look until it arrives.
+    shell.git.watch(folder.0.clone(), None);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('G'), true, true);
+    assert_eq!(shell.focus, Focus::Commit);
+    let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &|s| s.git.entries.len() == 1);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Change(0));
+    wait(&mut shell, &|s| s.git.diff.as_ref().is_some_and(|d| d.document.is_some()));
+    frame(&mut view, &mut shell);
+    shot(&view, "git");
+
+    click(&mut shell, Hit::CommitField);
+    for c in "second".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Commit);
+    wait(&mut shell, &|s| !s.git.busy && s.git.entries.is_empty());
+    assert_eq!(shell.message.as_deref(), Some("已提交 1 个文件"), "{:?}", shell.git.error);
+    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "second");
+
+    git(&["branch", "other"]);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Branch);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Enter, false, false);
+    wait(&mut shell, &|s| !s.git.busy);
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "other", "{:?}", shell.git.error);
+}
+
+#[test]
+fn the_file_list_makes_and_renames_files() {
+    let folder = Folder::new("files");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let type_name = |shell: &mut Shell, name: &str| {
+        for c in name.chars() {
+            shell.event(Event::Text(c));
+        }
+        chord(shell, Key::Enter, false, false);
+    };
+    shell.run(Command::Name(files::Naming::File(folder.0.clone())));
+    frame(&mut view, &mut shell);
+    type_name(&mut shell, "new.txt");
+    assert!(folder.0.join("new.txt").is_file());
+    assert!(shell.workspace.active_path().unwrap().ends_with("new.txt"));
+
+    shell.run(Command::Name(files::Naming::Rename(folder.0.join("new.txt"))));
+    frame(&mut view, &mut shell);
+    type_name(&mut shell, "renamed.txt");
+    assert!(folder.0.join("renamed.txt").is_file() && !folder.0.join("new.txt").exists());
+    assert!(shell.workspace.active_path().unwrap().ends_with("renamed.txt"), "the tab follows");
+
+    shell.run(Command::Name(files::Naming::File(folder.0.clone())));
+    frame(&mut view, &mut shell);
+    type_name(&mut shell, "notes.txt");
+    assert!(shell.prompt.is_some(), "a taken name is refused");
+    chord(&mut shell, Key::Escape, false, false);
+
+    // Only as far as the question: the test leaves the Recycle Bin alone.
+    shell.focus = Focus::Tree;
+    shell.explorer.selected = Some(folder.0.join("renamed.txt"));
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Delete, false, false);
+    assert!(shell.dialog.is_some() && folder.0.join("renamed.txt").is_file());
+}
+
+/// A language server that answers at once with fixed replies.
+struct Fake(PathBuf);
+
+impl crate::app::language_services::ExternalAnswers for Fake {
+    fn expected(&self, _spec: &crate::features::providers::RequestSpec) -> usize {
+        1
+    }
+
+    fn ask(
+        &self,
+        spec: crate::features::providers::RequestSpec,
+        _expected: usize,
+        sink: crate::features::providers::PartSink,
+    ) -> Option<crate::features::providers::Cancellation> {
+        use crate::features::providers::{Feature, Part, PositionEncoding};
+        let value = match spec.feature {
+            Feature::Completion => serde_json::json!([{ "label": "another" }, { "label": "answer" }]),
+            Feature::Hover => serde_json::json!({ "contents": "```rust\nlet answer: i32\n```" }),
+            Feature::Definition => serde_json::json!({
+                "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
+                "range": {
+                    "start": { "line": 2, "character": 8 },
+                    "end": { "line": 2, "character": 14 },
+                },
+            }),
+            Feature::DocumentSymbol => serde_json::json!([{
+                "name": "main",
+                "kind": 12,
+                "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 4, "character": 1 } },
+                "selectionRange": { "start": { "line": 1, "character": 3 }, "end": { "line": 1, "character": 7 } },
+            }]),
+            Feature::Formatting => serde_json::json!([{
+                "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 0 } },
+                "newText": "// formatted\n",
+            }]),
+            Feature::Rename => serde_json::json!({ "changes": {
+                (crate::features::language_service::uri::file_uri(&self.0).unwrap()): [{
+                    "range": { "start": { "line": 1, "character": 3 }, "end": { "line": 1, "character": 7 } },
+                    "newText": spec.extra["newName"],
+                }],
+            }}),
+            Feature::CodeAction => serde_json::json!([{
+                "title": "Add a note",
+                "edit": { "changes": { (crate::features::language_service::uri::file_uri(&self.0).unwrap()): [{
+                    "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+                    "newText": "// noted\n",
+                }]}},
+            }]),
+            _ => serde_json::Value::Null,
+        };
+        sink.deliver(Some(Part {
+            instance: 1,
+            server: "fake".into(),
+            rank: 0,
+            encoding: PositionEncoding::Utf16,
+            value,
+        }));
+        None
+    }
+}
+
+#[test]
+fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
+    use crate::features::language_service::diagnostics::{Diagnostic, Severity};
+    let folder = Folder::new("language");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    let services = crate::ui::services::Services::offline();
+    let language = services.language();
+    language.set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(main, OpenMode::Permanent);
+
+    let file = shell.workspace.pane_document(shell.workspace.active_pane()).unwrap();
+    let document = &shell.workspace.core.documents[&file];
+    let text = document.buffer.text_snapshot();
+    let at = text.find("answer").unwrap();
+    language.publish_external(
+        7,
+        document.meta.resource.clone(),
+        document.stamp(file),
+        text.clone(),
+        std::sync::Arc::from([Diagnostic {
+            range: at..at + 6,
+            severity: Severity::Warning,
+            message: "unused variable: `answer`".into(),
+            source: None,
+            code: None,
+            documentation_url: None,
+        }]),
+    );
+    assert_eq!(shell.problem_counts(), (0, 1));
+    let pane = shell.workspace.active_pane();
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at + 2));
+    frame(&mut view, &mut shell);
+
+    shell.show_hover();
+    shell.event(Event::Tick);
+    frame(&mut view, &mut shell);
+    shot(&view, "hover");
+
+    chord(&mut shell, Key::Escape, false, false);
+    chord(&mut shell, Key::F(12), false, false);
+    shell.event(Event::Tick);
+    assert_eq!(shell.workspace.active_editor().unwrap().selected_text(), Some("answer"));
+
+    let end = text.find("42;").unwrap() + 3;
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(end));
+    chord(&mut shell, Key::Enter, false, false);
+    for typed in "an".chars() {
+        shell.event(Event::Text(typed));
+    }
+    shell.event(Event::Tick);
+    frame(&mut view, &mut shell);
+    shot(&view, "completion");
+    chord(&mut shell, Key::Enter, false, false);
+    let after = shell.workspace.active_editor().unwrap().buffer().text().to_owned();
+    assert!(after.contains("42;\n    another\n") || after.contains("42;\n    answer\n"), "{after}");
+
+    shell.run(Command::Do(Action::OpenOutline));
+    shell.event(Event::Tick);
+    chord(&mut shell, Key::Enter, false, false);
+    let editor = shell.workspace.active_editor().unwrap();
+    assert_eq!(editor.cursor(), editor.buffer().text().find("main").unwrap());
+    frame(&mut view, &mut shell);
+    shot(&view, "brackets");
+
+    let text = |shell: &Shell| {
+        shell.workspace.active_editor().unwrap().buffer().text().to_owned()
+    };
+    shell.run(Command::Do(Action::Format));
+    shell.event(Event::Tick);
+    assert!(text(&shell).contains("// formatted\nfn main"), "{:?}", shell.message);
+
+    shell.run(Command::Do(Action::Undo));
+    shell.run(Command::Do(Action::Rename));
+    assert!(shell.prompt.is_some());
+    for typed in "start".chars() {
+        shell.event(Event::Text(typed));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    shell.event(Event::Tick);
+    assert!(text(&shell).contains("fn start()"), "{:?}", shell.message);
+
+    shell.run(Command::Do(Action::ToggleCodeActions));
+    shell.event(Event::Tick);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Enter, false, false);
+    assert!(text(&shell).starts_with("// noted\n"), "{:?}", shell.message);
+
+    shell.run(Command::Do(Action::ToggleProblems));
+    frame(&mut view, &mut shell);
+    shot(&view, "problems");
+}
+
+/// An entry of the Extensions page, installed or one from the registry.
+fn extension(name: &str, installed: Option<(bool, bool)>) -> crate::ui::extensions_binding::Entry {
+    use crate::ui::extensions_binding as page;
+    page::Entry {
+        id: format!("test.{}", name.to_lowercase()),
+        name: name.into(),
+        publisher: "Loog".into(),
+        version: "1.0.0".into(),
+        tagline: format!("{name} support for the editor"),
+        updated: String::new(),
+        icon: "extension",
+        icon_image: None,
+        tint: 0,
+        categories: vec!["Languages".into()],
+        readme: vec![
+            page::Block::Heading("Features".into()),
+            page::Block::Bullets(vec!["Highlighting".into(), "Completion".into()]),
+        ],
+        readme_document: None,
+        contributions: vec![page::Contribution::Table(page::Table {
+            icon: "command",
+            title: "Commands",
+            total: 1,
+            head: ["Name", "Title", "Key"],
+            mono: [true, false, false],
+            rows: vec![["test.run".into(), "Run | debug".into(), String::new()]],
+            more: 0,
+        })],
+        changelog: Vec::new(),
+        changelog_document: None,
+        installed: installed.map(|(enabled, failed)| page::Installed {
+            enabled,
+            bundled: false,
+            pinned: false,
+            previous: None,
+            location: "C:/extensions".into(),
+            update: None,
+            error: failed.then(|| page::Notice {
+                title: "Could not start".into(),
+                body: "The component is missing".into(),
+            }),
+            warning: None,
+        }),
+    }
+}
+
+#[test]
+fn extensions_are_listed_searched_and_described() {
+    use crate::ui::extensions_binding::{DetailTab, Frame};
+    use extensions_page::ExtensionHit;
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SideTab(Side::Extensions));
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    shell.pages.extensions.frame = Some(Frame {
+        installed: vec![
+            extension("Rust", Some((true, false))),
+            extension("Markdown", Some((false, false))),
+            extension("Broken", Some((true, true))),
+        ],
+        available: vec![extension("Python", None)],
+        ..Frame::default()
+    });
+    frame(&mut view, &mut shell);
+    // What could not start comes first and is selected; the registry is not listed.
+    assert_eq!(shell.pages.extensions.listed, ["test.broken", "test.markdown", "test.rust"]);
+    assert_eq!(shell.pages.extensions.selected.as_deref(), Some("test.broken"));
+    shot(&view, "extensions");
+
+    let row = Hit::Extensions(pane, ExtensionHit::Row(2));
+    click(&mut shell, row);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.pages.extensions.selected.as_deref(), Some("test.rust"));
+    click(&mut shell, Hit::Extensions(pane, ExtensionHit::Tab(DetailTab::Contributions)));
+    frame(&mut view, &mut shell);
+    shot(&view, "extensions-contents");
+
+    // Typing narrows the list and reaches the registry.
+    for c in "python".chars() {
+        shell.typed(c);
+    }
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.pages.extensions.listed, ["test.python"]);
+    assert!(shell.hits.rect_of(&Hit::Extensions(pane, ExtensionHit::Row(0))).is_some());
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.pages.extensions.selected.as_deref(), Some("test.python"));
+    shot(&view, "extensions-search");
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.pages.extensions.listed.len(), 3);
+}
+
+#[test]
+fn markdown_is_read_and_pictures_are_shown() {
+    let folder = Folder::new("preview");
+    let notes = folder.0.join("readme.md");
+    std::fs::write(
+        &notes,
+        "# 预览\n\nSome **strong** text with `code` and a [link](https://example.com).\n\n\
+         - one\n- [x] two\n\n> quoted\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+    )
+    .unwrap();
+    let picture = folder.0.join("dot.png");
+    image::RgbaImage::from_pixel(120, 80, image::Rgba([40, 160, 220, 255]))
+        .save(&picture)
+        .unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(notes.clone(), OpenMode::Permanent);
+    shell.run(Command::Do(Action::ToggleMarkdown));
+    frame(&mut view, &mut shell);
+    shot(&view, "markdown");
+    let pane = shell.workspace.active_pane();
+    assert!(shell.hits.rect_of(&Hit::Preview(pane)).is_some());
+    // Typing does not reach the file while it is being read.
+    shell.event(Event::Text('x'));
+    let file = shell.workspace.pane_document(pane).unwrap();
+    assert!(!shell.workspace.core.documents[&file].is_dirty());
+    shell.run(Command::Do(Action::ToggleMarkdown));
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::Code(pane)).is_some());
+
+    shell.open_path(picture, OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    shot(&view, "picture");
+    assert!(shell.hits.rect_of(&Hit::Preview(pane)).is_some());
+}
+
+#[test]
+fn every_match_in_the_folder_is_replaced_and_files_are_copied_and_moved() {
+    let folder = Folder::new("replace");
+    std::fs::write(folder.0.join("other.txt"), "one more one\r\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    // One of the files with the word is open: it is edited, not written.
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('F'), true, true);
+    for c in "one".chars() {
+        shell.event(Event::Text(c));
+    }
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while !shell.search.results.complete {
+        shell.event(Event::Woken);
+        assert!(Instant::now() < limit, "the search did not finish");
+        std::thread::yield_now();
+    }
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchReplaceField);
+    for c in "1".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "replace");
+    click(&mut shell, Hit::SearchReplaceAll);
+    assert!(shell.dialog.is_some(), "{:?}", shell.message);
+    shell.run(Command::ReplaceEverywhere);
+    assert_eq!(std::fs::read(folder.0.join("other.txt")).unwrap(), b"1 more 1\r\n");
+    assert_eq!(std::fs::read(folder.0.join("notes.txt")).unwrap(), b"one\ntwo\n");
+    assert_eq!(shell.workspace.active_editor().unwrap().buffer().text(), "1\ntwo\n");
+
+    shell.run(Command::Clip(folder.0.join("src"), false));
+    shell.run(Command::PasteInto(folder.0.clone()));
+    assert!(folder.0.join("src 2/main.rs").is_file(), "{:?}", shell.message);
+    shell.run(Command::Clip(folder.0.join("other.txt"), true));
+    shell.run(Command::PasteInto(folder.0.join("src 2")));
+    assert!(folder.0.join("src 2/other.txt").is_file(), "{:?}", shell.message);
+    assert!(!folder.0.join("other.txt").exists());
+}
+
+#[test]
+fn settings_are_changed_on_their_page_and_take_effect() {
+    use settings_page::SettingsHit;
+    let folder = Folder::new("settings");
+    let file = folder.0.join("settings.json");
+    let mut shell = shell();
+    shell.settings_file = Some(file.clone());
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    shell.run(Command::Do(Action::OpenSettings));
+    frame(&mut view, &mut shell);
+    shot(&view, "settings");
+    let pane = shell.workspace.active_pane();
+    let hit = |hit| Hit::Settings(pane, hit);
+    let index = |key| {
+        crate::features::settings::registry::defs().iter().position(|d| d.key == key).unwrap()
+    };
+
+    click(&mut shell, hit(SettingsHit::Area(crate::features::settings::registry::Area::Editor)));
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-editor");
+
+    // What is typed goes into the search, not into a document.
+    for c in "tab width".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    let tab_width = index("editor.tab_width");
+    click(&mut shell, hit(SettingsHit::Step(tab_width, true)));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.settings.editor.tab_width, 5);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"tab_width\": 5"));
+    click(&mut shell, hit(SettingsHit::Reset(tab_width)));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.settings.editor.tab_width, 4);
+
+    shell.pages.settings.search.set("whitespace");
+    frame(&mut view, &mut shell);
+    click(&mut shell, hit(SettingsHit::Toggle(index("editor.show_whitespace"))));
+    frame(&mut view, &mut shell);
+    assert!(shell.code.whitespace);
+    shot(&view, "settings-search");
+
+    // A choice opens a menu, and picking from it is saved.
+    shell.pages.settings.search.set("line ending");
+    frame(&mut view, &mut shell);
+    click(&mut shell, hit(SettingsHit::Choose(index("editor.new_file_line_ending"))));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::MenuRow(1));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.settings.editor.new_file_line_ending.core(), loog_editor_core::text::LineEnding::Crlf);
+
+    shell.pages.settings.search.set("");
+    shell.pages.settings.area = None;
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-recent");
+}
+
+#[test]
+fn keys_are_searched_rebound_and_reset_on_the_keymap_page() {
+    use keymap_page::KeymapHit;
+    let folder = Folder::new("keymap");
+    let file = folder.0.join("keymap.json");
+    let mut shell = shell();
+    shell.keymap_file = Some(file.clone());
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(Action::OpenKeymap));
+    frame(&mut view, &mut shell);
+    shot(&view, "keymap");
+    let pane = shell.workspace.active_pane();
+    let hit = |hit| Hit::Keymap(pane, hit);
+
+    for c in "workspace.open_keymap_file".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    let (lines, shown) = shell.pages.keymap.shown();
+    let line = shown[0];
+    assert_eq!(lines[line].action, "workspace.open_keymap_file");
+
+    // Every key pressed while a line is edited is recorded, then Enter keeps it.
+    click(&mut shell, hit(KeymapHit::Row(line)));
+    frame(&mut view, &mut shell);
+    shell.keymap_click(KeymapHit::Edit(line), 1);
+    let mods = Modifiers { ctrl: true, alt: true, shift: true, ..Modifiers::default() };
+    shell.event(Event::Key { key: Key::F(9), mods });
+    frame(&mut view, &mut shell);
+    shot(&view, "keymap-editing");
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("open_keymap_file"));
+    let (lines, shown) = shell.pages.keymap.shown();
+    assert!(!lines[shown[0]].keys.is_empty() && lines[shown[0]].resettable);
+
+    // Looking a keystroke up finds what it does.
+    click(&mut shell, hit(KeymapHit::Record));
+    shell.pages.keymap.search.set("");
+    shell.event(Event::Key { key: Key::F(9), mods });
+    frame(&mut view, &mut shell);
+    let (lines, shown) = shell.pages.keymap.shown();
+    assert_eq!(shown.len(), 1);
+    let line = shown[0];
+    assert_eq!(lines[line].action, "workspace.open_keymap_file");
+    chord(&mut shell, Key::Escape, false, false);
+
+    shell.keymap_click(KeymapHit::Reset(line), 1);
+    let (lines, _) = shell.pages.keymap.shown();
+    assert!(lines.iter().filter(|l| l.action == "workspace.open_keymap_file").all(|l| !l.resettable));
+}
+
+#[test]
+fn long_lines_wrap_blocks_fold_and_headers_stay() {
+    let folder = Folder::new("layout");
+    let file = folder.0.join("deep.rs");
+    let body: String = (0..60).map(|n| format!("        step({n});\n")).collect();
+    let long = "word ".repeat(60);
+    let text = format!("// {long}\nfn outer() {{\n    if true {{\n{body}    }}\n}}\nfn after() {{}}\n");
+    std::fs::write(&file, &text).unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(file, OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let rows = |shell: &mut Shell| shell.display_map(pane).unwrap().len();
+    let lines = text.lines().count() + 1;
+    assert_eq!(rows(&mut shell), lines);
+
+    // Wrapping gives the long line several rows, and Down stays inside it.
+    shell.run(Command::Do(Action::ToggleSoftWrap));
+    frame(&mut view, &mut shell);
+    assert!(rows(&mut shell) > lines);
+    chord(&mut shell, Key::Down, false, false);
+    frame(&mut view, &mut shell);
+    let editor = shell.workspace.active_editor().unwrap();
+    assert_eq!(editor.line_col().0, 0);
+    assert!(editor.cursor() > 0);
+    shot(&view, "wrapped");
+    shell.run(Command::Do(Action::ToggleSoftWrap));
+    frame(&mut view, &mut shell);
+
+    // Scrolled into the blocks, their headers stay at the top.
+    shell.scroll_pane(pane, 0.0, shell.code.line_height * 20.0);
+    frame(&mut view, &mut shell);
+    let pinned: Vec<usize> = shell.pinned(pane).iter().map(|pin| pin.line).collect();
+    assert_eq!(pinned, [1, 2]);
+    shot(&view, "sticky");
+    click(&mut shell, Hit::Pinned(pane, 2));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.active_editor().unwrap().line_col().0, 2);
+
+    // The gutter closes a block; going into it opens it again.
+    shell.scroll_pane(pane, 0.0, 0.0);
+    frame(&mut view, &mut shell);
+    let gutter = shell.hits.rect_of(&Hit::Gutter(pane)).unwrap();
+    let (x, y) = (gutter.x + gutter.w - 4.0, gutter.y + shell.code.line_height * 1.5);
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+    frame(&mut view, &mut shell);
+    assert!(rows(&mut shell) < 8, "{} rows", rows(&mut shell));
+    shot(&view, "folded");
+    // Down from the header passes over what is hidden.
+    shell.run(Command::Do(Action::MoveDown));
+    frame(&mut view, &mut shell);
+    assert!(shell.workspace.active_editor().unwrap().line_col().0 > 60);
+    // An edit above keeps the fold closed.
+    shell.run(Command::Do(Action::MoveToBeginning));
+    shell.run(Command::Do(Action::Newline));
+    frame(&mut view, &mut shell);
+    assert!(rows(&mut shell) < 9);
+    shell.run(Command::Do(Action::UnfoldAll));
+    frame(&mut view, &mut shell);
+    assert_eq!(rows(&mut shell), lines + 1);
+    shell.run(Command::Do(Action::FoldAll));
+    frame(&mut view, &mut shell);
+    assert!(rows(&mut shell) < 8);
+}
+
+#[test]
+fn a_package_theme_is_previewed_chosen_and_saved() {
+    use crate::features::settings::theme_id::{ThemeId, REGISTRY_TURN};
+    use crate::ui::{theme, theme_package};
+
+    let _turn = REGISTRY_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    // A theme file of the caller's, to look at, or a small one of our own.
+    let source = std::env::var("LOOG_UI_THEME")
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_else(|| {
+            r##"{ "name": "Paper", "colors": { "bg": "#f7f7f8", "sidebar": "#eff0f3" } }"##.to_owned()
+        });
+    let parsed = theme_package::parse(&source).unwrap();
+    theme::set_package_themes(vec![("test.ui.paper".into(), parsed.name, parsed.palette)]);
+    let paper = ThemeId::parse("test.ui.paper").unwrap();
+
+    let folder = Folder::new("theme");
+    let settings = folder.0.join("settings.json");
+    let mut shell = shell();
+    shell.settings_file = Some(settings.clone());
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.join("src/main.rs"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let corner = |view: &Offscreen| view.pixels().unwrap()[..4].to_vec();
+    let dark = corner(&view);
+
+    // Looking at a theme in the list shows it; leaving takes it back. The open
+    // list is drawn without the redraw check: its rounded edge can differ from a
+    // full redraw by one step of one channel.
+    shell.run(Command::Do(Action::SelectTheme));
+    view.frame(&mut shell, 0.0).unwrap();
+    let listed = corner(&view);
+    chord(&mut shell, Key::Down, false, false);
+    view.frame(&mut shell, 0.0).unwrap();
+    assert_ne!(corner(&view), listed);
+    chord(&mut shell, Key::Escape, false, false);
+    view.frame(&mut shell, 0.0).unwrap();
+    assert_eq!(shell.settings.theme, ThemeId::default());
+    assert_eq!(corner(&view), dark);
+
+    shell.run(Command::Do(Action::SelectTheme));
+    view.frame(&mut shell, 0.0).unwrap();
+    chord(&mut shell, Key::Down, false, false);
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.settings.theme, paper);
+    assert_ne!(corner(&view), dark);
+    assert!(std::fs::read_to_string(&settings).unwrap().contains("test.ui.paper"));
+    shot(&view, "themed");
+    view.verify().map(|changed| assert_eq!(changed, 0)).unwrap();
+    theme::set_package_themes(Vec::new());
+}
+
+#[test]
+fn a_list_an_extension_opens_is_shown_and_followed() {
+    use crate::app::palette::{Asked, FilePick};
+    use loog_extension_host::{
+        PaletteActivity, PaletteChoice, PaletteCommand, PaletteMode, PaletteView,
+    };
+
+    fn asked(command: PaletteCommand) -> Vec<Asked> {
+        vec![Asked { owner: "test.rust".into(), generation: 1, command }]
+    }
+    fn view_of(mode: PaletteMode, choices: Vec<PaletteChoice>) -> PaletteView {
+        PaletteView {
+            tags: vec!["Connect".into()],
+            placeholder: "Pick a host".into(),
+            mode,
+            choices,
+            activity: PaletteActivity::Idle,
+            note: Some("Listing hosts".into()),
+            text: None,
+            selected: None,
+        }
+    }
+    fn choice(title: &str, group: &str) -> PaletteChoice {
+        PaletteChoice {
+            id: title.to_lowercase(),
+            title: title.into(),
+            detail: Some("10.0.0.1".into()),
+            group: Some(group.into()),
+            trailing: Some("ssh".into()),
+            depth: 0,
+            expanded: None,
+            icon: None,
+            action: Some("Forget".into()),
+            dim: false,
+        }
+    }
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    let choices = vec![choice("Alpha", "Saved"), choice("Beta", "Recent"), choice("Gamma", "Saved")];
+    let open = PaletteCommand::Open { session: 7, view: view_of(PaletteMode::Choose, choices) };
+    shell.take_palette_requests(asked(open), Vec::new());
+    frame(&mut view, &mut shell);
+    let list = shell.palette.as_ref().unwrap();
+    let titles: Vec<_> = list.items.iter().map(|item| item.title.as_str()).collect();
+    assert_eq!(titles, ["Alpha", "Gamma", "Beta"], "a group stands together");
+    shot(&view, "extension-list");
+
+    // Answering leaves the list up until the extension says what comes next.
+    shell.answer_session(Some(1), loog_extension_host::PaletteTrigger::Click);
+    assert!(shell.palette.is_some());
+
+    let update = PaletteCommand::Update { session: 7, view: view_of(PaletteMode::Secret, Vec::new()) };
+    shell.take_palette_requests(asked(update), Vec::new());
+    for c in "secret".chars() {
+        shell.typed(c);
+    }
+    frame(&mut view, &mut shell);
+    assert!(shell.palette.as_ref().unwrap().field.masked);
+    shot(&view, "extension-secret");
+
+    // A file is asked for with the system dialog.
+    let pick = FilePick { owner: "test.rust".into(), generation: 1, request: 3, title: "Key".into() };
+    shell.take_palette_requests(asked(PaletteCommand::Close { session: 7 }), vec![pick]);
+    assert!(shell.palette.is_none());
+    assert!(matches!(shell.requests.last(), Some(Request::PickPaths { .. })));
+}
+
+#[test]
+fn views_an_extension_shows_are_laid_out_and_answer_the_pointer() {
+    use crate::features::extensions::ui::{
+        Attachment, ButtonRole, CheckState, Control, ControlRole, FlatNode, Kind, Listing, Model,
+        Properties, Relation, Style, Windowed,
+    };
+
+    fn node(id: u64, parent: Option<u64>, kind: Kind, text: &str) -> FlatNode {
+        FlatNode {
+            node: id,
+            parent,
+            attachment: Attachment::Detached,
+            properties: Properties {
+                id: format!("n{id}").into(),
+                kind,
+                text: (!text.is_empty()).then(|| text.to_owned()),
+                icon: None,
+                foreground: None,
+                background: None,
+                width: None,
+                height: None,
+                padding: 0.0,
+                gap: 0.0,
+                visible: true,
+                label: None,
+                cursor: None,
+                style: Style::default(),
+                control: None,
+                list: Listing::default(),
+            },
+            motion: Default::default(),
+        }
+    }
+    fn at(mut node: FlatNode, target: &str) -> FlatNode {
+        node.attachment =
+            Attachment::Relative { target: target.into(), relation: Relation::Append, order: 0 };
+        node
+    }
+    fn control(mut node: FlatNode, role: ControlRole) -> FlatNode {
+        node.properties.control = Some(Control { role, enabled: true });
+        node
+    }
+
+    let mut panel = at(node(2, None, Kind::Column, ""), "window.overlays");
+    panel.properties.width = Some(360.0);
+    panel.properties.padding = 12.0;
+    panel.properties.gap = 8.0;
+    let mut list = node(8, Some(2), Kind::Block, "");
+    list.properties.height = Some(66.0);
+    list.properties.list.windowed = Some(Windowed { count: 20, row_height: 22.0, selected: Some(1) });
+    let row = |id: u64, index: u32, text: &str| {
+        let mut row = node(id, Some(8), Kind::Text, text);
+        row.properties.list.row = Some(index);
+        row
+    };
+    let buttons = node(4, Some(2), Kind::Row, "");
+    let mut run = control(node(5, Some(4), Kind::Button, "Run"), ControlRole::Button(ButtonRole::Primary));
+    run.properties.label = Some("Run".into());
+    let mut field = node(7, Some(2), Kind::TextInput, "");
+    field.properties.label = Some("Filter".into());
+    let nodes = vec![
+        at(node(1, None, Kind::Text, "3 tasks"), "statusbar.right"),
+        panel,
+        node(3, Some(2), Kind::Text, "Tasks"),
+        buttons,
+        run,
+        control(node(6, Some(4), Kind::Block, ""), ControlRole::Switch(true)),
+        control(node(12, Some(4), Kind::Block, ""), ControlRole::Checkbox(CheckState::On)),
+        control(node(13, Some(2), Kind::Block, ""), ControlRole::Progress(0.6)),
+        field,
+        list,
+        row(9, 0, "build"),
+        row(10, 1, "test"),
+        row(11, 2, "lint"),
+    ];
+    let mut model = Model::default();
+    model.begin_session(1);
+    model.replace(1, "test.tasks".into(), 1, nodes);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.widgets.roots = model.roots();
+    frame(&mut view, &mut shell);
+    shot(&view, "extension-views");
+
+    // Every part that answers is found by the pointer.
+    let spots: Vec<_> = (0..40).filter_map(|i| shell.hits.rect_of(&Hit::Widget(i))).collect();
+    assert!(spots.len() > 6, "{} parts", spots.len());
+}
+
+/// Opens a table with the preview extensions of `LOOG_TEST_PREVIEWS` and waits
+/// for their process to draw it.
+#[test]
+fn an_installed_preview_draws_its_file() {
+    let Some(installed) = std::env::var_os("LOOG_TEST_PREVIEWS") else { return };
+    let root = std::env::temp_dir().join(format!("loog-preview-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let table = root.join("table.csv");
+    std::fs::write(&table, "name,size\nalpha,1\nbeta,2\n").unwrap();
+
+    let mut shell = shell();
+    shell.language.services =
+        Some(crate::ui::services::Services::hosting(Path::new(&installed), &root));
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(table.clone(), OpenMode::Permanent);
+    let file = shell.workspace.active_document().unwrap();
+    assert!(shell.workspace.core.documents[&file].preview.is_some(), "no extension claimed it");
+
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        shell.serve();
+        view.frame(&mut shell, 0.0).unwrap();
+        if shell.surfaces.drawn(file) {
+            break;
+        }
+        assert!(std::time::Instant::now() < limit, "no frame: {:?}", shell.surfaces.error(file));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "preview-surface");
+
+    shell.run(Command::Do(crate::features::keys::actions::Action::ToggleSource));
+    let document = &shell.workspace.core.documents[&file];
+    assert!(document.preview.is_none(), "{:?}", shell.message);
+    assert!(document.buffer.text().starts_with("name"));
+    drop(shell);
+    let _ = std::fs::remove_dir_all(root);
+}
