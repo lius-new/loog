@@ -21,7 +21,7 @@ mod window;
 pub use d3d11::GpuPreference;
 pub use offscreen::Offscreen;
 pub use shaper::{TextShaper, MAX_LINE_BYTES};
-pub use window::{run, Config, Material};
+pub use window::{modifiers_held, run, Config, Material};
 
 /// The interface is set in the code face throughout.
 const FONT: &str = "Cascadia Mono";

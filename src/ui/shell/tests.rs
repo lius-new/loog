@@ -295,6 +295,96 @@ fn the_outline_lists_headings_and_follows_the_caret() {
 }
 
 #[test]
+fn tabs_and_files_are_carried_between_panes() {
+    let folder = Folder::new("carry");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        std::fs::write(folder.0.join(name), name).unwrap();
+    }
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        shell.open_path(folder.0.join(name), OpenMode::Permanent);
+    }
+    frame(&mut view, &mut shell);
+    let first = shell.workspace.active_pane();
+    let names = |shell: &Shell, pane: PaneId| {
+        let labels = shell.workspace.tab_labels(pane);
+        let items = shell.workspace.pane(pane).map_or(Vec::new(), |p| p.items().to_vec());
+        items.iter().map(|view| labels[view].clone()).collect::<Vec<_>>()
+    };
+    let views = |shell: &Shell, pane: PaneId| shell.workspace.pane(pane).unwrap().items().to_vec();
+    let centre = |shell: &Shell, hit: Hit| {
+        let r = shell.hits.rect_of(&hit).unwrap();
+        (r.x + r.w * 0.5, r.y + r.h * 0.5)
+    };
+    // Press on something and take it elsewhere; a picture of it on the way.
+    let mut drag = |shell: &mut Shell, view: &mut Offscreen, from: (f32, f32), to: (f32, f32), picture: &str| {
+        shell.event(Event::press(from.0, from.1));
+        shell.event(Event::PointerMove { x: to.0, y: to.1 });
+        frame(view, shell);
+        if !picture.is_empty() {
+            shot(view, picture);
+        }
+        shell.event(Event::release(to.0, to.1));
+        frame(view, shell);
+    };
+
+    // Along its own strip a tab is reordered.
+    let [a, _, c] = views(&shell, first)[..] else { panic!() };
+    let from = centre(&shell, Hit::Tab(first, a));
+    let over = centre(&shell, Hit::Tab(first, c));
+    drag(&mut shell, &mut view, from, (over.0 + 20.0, over.1), "carry-reorder");
+    assert_eq!(names(&shell, first), ["b.txt", "c.txt", "a.txt"]);
+
+    // To the right edge of the pane it splits it off.
+    let area = shell.pane_area_of(first).unwrap();
+    let from = centre(&shell, Hit::Tab(first, a));
+    drag(&mut shell, &mut view, from, (area.x + area.w - 20.0, area.y + area.h * 0.5), "carry-split");
+    assert_eq!(shell.workspace.pane_count(), 2);
+    assert_eq!(names(&shell, first), ["b.txt", "c.txt"]);
+    let second = shell.workspace.active_pane();
+    assert_eq!(names(&shell, second), ["a.txt"]);
+
+    // Among another pane's tabs it goes where it is let go, and with Ctrl it
+    // stays where it was too.
+    let b = views(&shell, first)[0];
+    let from = centre(&shell, Hit::Tab(first, b));
+    let onto = shell.hits.rect_of(&Hit::Tab(second, a)).unwrap();
+    shell.event(Event::PointerDown {
+        x: from.0,
+        y: from.1,
+        button: Button::Primary,
+        mods: Modifiers { ctrl: true, ..Default::default() },
+        clicks: 1,
+    });
+    shell.event(Event::PointerMove { x: onto.x + 4.0, y: onto.y + 8.0 });
+    frame(&mut view, &mut shell);
+    shot(&view, "carry-insert");
+    shell.event(Event::release(onto.x + 4.0, onto.y + 8.0));
+    frame(&mut view, &mut shell);
+    assert_eq!(names(&shell, second), ["b.txt", "a.txt"]);
+    assert_eq!(names(&shell, first), ["b.txt", "c.txt"]);
+
+    // A file of the tree is opened where it is let go.
+    let row = shell.explorer.rows.iter().position(|row| row.name == "d.txt").unwrap();
+    let from = centre(&shell, Hit::Tree(row));
+    let area = shell.pane_area_of(first).unwrap();
+    drag(&mut shell, &mut view, from, (area.x + area.w * 0.5, area.y + area.h * 0.5), "carry-file");
+    assert_eq!(names(&shell, first), ["b.txt", "c.txt", "d.txt"]);
+
+    // Escape leaves what is carried where it was.
+    let d = views(&shell, first)[2];
+    let from = centre(&shell, Hit::Tab(first, d));
+    shell.event(Event::press(from.0, from.1));
+    shell.event(Event::PointerMove { x: area.x + 20.0, y: area.y + area.h * 0.5 });
+    chord(&mut shell, Key::Escape, false, false);
+    shell.event(Event::release(area.x + 20.0, area.y + area.h * 0.5));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.pane_count(), 2);
+}
+
+#[test]
 fn find_replaces_and_search_opens_what_it_finds() {
     let folder = Folder::new("find");
     let mut shell = shell();

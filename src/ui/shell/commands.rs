@@ -157,6 +157,11 @@ impl Shell {
         if self.popup.is_some() {
             return self.menu_key(key);
         }
+        // Escape lets go of what is carried, leaving it where it was.
+        if key == Key::Escape && self.carry.as_ref().is_some_and(|carry| carry.active) {
+            self.drop_carried();
+            return true;
+        }
         // Escape lets a dragged terminal go back where it was.
         if key == Key::Escape && self.terminal_map.take().is_some() {
             self.drag = None;

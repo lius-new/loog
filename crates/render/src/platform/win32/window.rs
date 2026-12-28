@@ -918,6 +918,11 @@ fn raw_key(wparam: usize, lparam: isize, down: bool) -> RawKey {
     }
 }
 
+/// The modifier keys held down now, for what a pointer event does not say.
+pub fn modifiers_held() -> Modifiers {
+    modifiers(0)
+}
+
 fn modifiers(mouse_flags: usize) -> Modifiers {
     // VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN
     let held = |key| unsafe { GetKeyState(key) < 0 };

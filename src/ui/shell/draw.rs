@@ -7,7 +7,7 @@ use loog_ui::kit::disclosure_of;
 use super::controls::inks;
 use loog_ui::thread::tree_rows_guided;
 use super::sticky::guides_pointed;
-use loog_ui::surfaces::{hover_panel, tab_strip};
+use loog_ui::surfaces::{hover_panel, tab_strip_with};
 use crate::ui::code::Code;
 use loog_ui::display::{folding_within, scroll_bar};
 use loog_ui::effects::ScrollFade;
@@ -174,6 +174,7 @@ impl Shell {
         self.draw_sashes(canvas);
         self.draw_free(canvas);
         self.draw_terminal_map(canvas);
+        self.draw_carry(canvas);
         self.draw_language(canvas);
         self.draw_notice_line(canvas);
         self.draw_status(canvas);
@@ -800,7 +801,14 @@ impl Shell {
         if let Some(name) = &coming_name {
             tabs.push(loog_ui::surfaces::Tab { label: name, chosen: true, dirty: false, provisional: coming_preview });
         }
-        let places = tab_strip(canvas, &mut self.controls.ui, loog_ui::core::id("draw-2"), &inks(), strip, focused, &tabs, |canvas, index, x, y, color| {
+        let chosen = items.iter().copied().zip(&tabs).find(|(_, tab)| tab.chosen).map(|(view, _)| view);
+        let mut offset = self.strips.get(&pane).map_or(0.0, |strip| strip.offset);
+        let options = self.strip_options(pane, strip, &items, &mut offset, chosen);
+        let widths = loog_ui::surfaces::tab_widths(canvas, &self.controls.ui, &tabs);
+        // A strip of its own for each pane, so that one's tabs do not move
+        // another's.
+        let name = loog_ui::core::id(&format!("tabs {pane:?}"));
+        let places = tab_strip_with(canvas, &mut self.controls.ui, name, &inks(), strip, focused, &tabs, options, |canvas, index, x, y, color| {
             // Loog's own pages have their own icons; files have their type's.
             if index >= items.len() {
                 if coming_slow {
@@ -831,6 +839,7 @@ impl Shell {
                 None => icons::file(canvas, tabs[index].label, x, y, 15.0, c().text_muted),
             }
         });
+        self.strips.insert(pane, super::carry::Strip { rect: strip, widths, offset, chosen });
         if let Some((x, y, color)) = turning {
             loog_ui::display::turning(canvas, &self.controls.ui, x, y, 5.0, color);
         }

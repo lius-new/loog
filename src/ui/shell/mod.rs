@@ -43,6 +43,7 @@ mod replace_all;
 mod search_panel;
 mod sticky;
 mod outline;
+mod carry;
 mod surfaces;
 mod terminal;
 mod terminal_input;
@@ -354,7 +355,9 @@ pub(crate) enum Drag {
     /// An edge of the history's panes.
     HistorySash(u8),
     /// A change of the list, on its way to a pane once it moves.
-    Change { entry: usize, from: (f32, f32), active: bool },
+    Change(usize),
+    /// A file of the tree, likewise.
+    File,
     SearchSplit,
     OutlineSplit,
     Tab(PaneId, ViewId),
@@ -438,6 +441,10 @@ pub(crate) struct Shell {
     pub(crate) git_width: f32,
     /// Ctrl was held at the last press.
     pub(crate) ctrl_held: bool,
+    /// What is pressed and may be dragged to a pane.
+    pub(super) carry: Option<carry::Carry>,
+    /// Each pane's tab strip as it was last drawn.
+    pub(super) strips: std::collections::HashMap<PaneId, carry::Strip>,
     panels: Panels,
     pub(crate) focus: Focus,
     pub(crate) side: Side,
@@ -559,6 +566,8 @@ impl Shell {
             git_open: false,
             git_width: 300.0,
             ctrl_held: false,
+            carry: None,
+            strips: Default::default(),
             panels: Panels::default(),
             focus: Focus::Text,
             side: Side::Files,
@@ -861,6 +870,9 @@ impl Shell {
             Some(Hit::SearchRow(_) | Hit::SearchArea | Hit::SearchTool(_)) => self.scroll_search(down),
             Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
             Some(Hit::Outline(_)) => self.scroll_outline(down),
+            Some(Hit::TabStrip(pane) | Hit::Tab(pane, _) | Hit::TabClose(pane, _)) => {
+                self.scroll_tabs(pane, (down + across) * 48.0)
+            }
             Some(Hit::Tree(_) | Hit::TreeArea) => {
                 // What the sections under the tree leave of it.
                 let whole = self.window.1 - TITLE_H - STATUS_H;

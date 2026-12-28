@@ -8,7 +8,12 @@ use crate::icons::Icon;
 use crate::kit::*;
 use crate::motion::{channel, MOVE, PANEL};
 use crate::overlay::{place, Side};
-use loog_render::{Canvas, Color, Key, Rect, Role};
+use loog_render::{Canvas, Color, EdgeFade, Key, Rect, Role};
+use crate::effects::ScrollFade;
+use crate::theme::Theme;
+
+/// How fast a tab stands aside for one dragged past it.
+const ASIDE: f32 = 0.12;
 
 // ---- menus: C23, C26, C28 -----------------------------------------------------
 
@@ -1402,6 +1407,33 @@ pub struct TabPlace {
     pub close: Option<Rect>,
 }
 
+/// A tab being dragged along its own strip: it follows the pointer while the
+/// others stand aside for it.
+pub struct Floating {
+    pub index: usize,
+    /// Where its left edge is, in the window.
+    pub left: f32,
+    /// The place it would be put down at.
+    pub to: usize,
+}
+
+/// What a caller may take over of a strip.
+#[derive(Default)]
+pub struct StripOptions<'a> {
+    /// How far the strip is scrolled, kept by the caller and held to the tabs'
+    /// length here; `true` brings the chosen tab into sight. Without it the
+    /// strip slides so that the chosen one shows.
+    pub scroll: Option<(&'a mut f32, bool)>,
+    pub floating: Option<Floating>,
+    /// Where something from elsewhere would be put in: before this tab.
+    pub marker: Option<usize>,
+}
+
+/// How wide each tab of a strip is.
+pub fn tab_widths(c: &mut Canvas<'_>, ui: &Ui, tabs: &[Tab<'_>]) -> Vec<f32> {
+    tabs.iter().map(|tab| (c.text_width(ui.theme.text, tab.label) + PAD + ICON + CLOSE + 8.0).clamp(80.0, 240.0)).collect()
+}
+
 /// A strip of closable tabs that slides so that the chosen one shows.
 #[allow(clippy::too_many_arguments)]
 pub fn tab_strip(
@@ -1412,64 +1444,81 @@ pub fn tab_strip(
     strip: Rect,
     focused: bool,
     tabs: &[Tab<'_>],
+    icon: impl FnMut(&mut Canvas<'_>, usize, f32, f32, Color),
+) -> Vec<TabPlace> {
+    tab_strip_with(c, ui, name, inks, strip, focused, tabs, StripOptions::default(), icon)
+}
+
+/// [`tab_strip`] with its scrolling and what is dragged over it given.
+#[allow(clippy::too_many_arguments)]
+pub fn tab_strip_with(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    name: Id,
+    inks: &Inks,
+    strip: Rect,
+    focused: bool,
+    tabs: &[Tab<'_>],
+    options: StripOptions<'_>,
     mut icon: impl FnMut(&mut Canvas<'_>, usize, f32, f32, Color),
 ) -> Vec<TabPlace> {
     let t = ui.theme;
     c.fill(strip, t.side);
     c.fill(Rect::new(strip.x, strip.y + strip.h - 1.0, strip.w, 1.0), t.border);
-    let widths: Vec<f32> = tabs
-        .iter()
-        .map(|tab| (c.text_width(t.text, tab.label) + PAD + ICON + CLOSE + 8.0).clamp(80.0, 240.0))
-        .collect();
+    let widths = tab_widths(c, ui, tabs);
+    let total: f32 = widths.iter().sum();
     let chosen = tabs.iter().position(|tab| tab.chosen);
-    let end: f32 = widths[..chosen.map_or(widths.len(), |i| i + 1)].iter().sum();
-    let mut x = strip.x - (end - strip.w).max(0.0);
+    let mut fade = EdgeFade::default();
+    let offset = match options.scroll {
+        Some((scroll, reveal)) => {
+            if let Some(at) = chosen.filter(|_| reveal) {
+                let left: f32 = widths[..at].iter().sum();
+                *scroll = scroll.min(left).max(left + widths[at] - strip.w);
+            }
+            *scroll = scroll.clamp(0.0, (total - strip.w).max(0.0));
+            let (start, end) = ScrollFade::BOTH.edges(*scroll, total, strip.w);
+            (fade.left, fade.right) = (start, end);
+            *scroll
+        }
+        None => {
+            let end: f32 = widths[..chosen.map_or(widths.len(), |i| i + 1)].iter().sum();
+            (end - strip.w).max(0.0)
+        }
+    };
+    let floating = options.floating.filter(|one| one.index < tabs.len());
+    let mut x = strip.x - offset;
     let mut places = Vec::new();
     let mut mark = None;
-    for (index, (tab, width)) in tabs.iter().zip(widths).enumerate() {
-        let r = Rect::new(x, strip.y, width, strip.h - 1.0);
+    let mut lifted = None;
+    for (index, (tab, &width)) in tabs.iter().zip(&widths).enumerate() {
+        let rest = x;
         x += width;
+        let one = part(name, index);
+        // The others make way for the one that is dragged past them.
+        let aside = floating.as_ref().map_or(0.0, |moved| {
+            let by = widths[moved.index];
+            let (stands, sign) = if index > moved.index {
+                (index <= moved.to, -1.0)
+            } else {
+                (index >= moved.to && index < moved.index, 1.0)
+            };
+            sign * by * ui.fade(one, 9, stands, ASIDE)
+        });
+        let r = Rect::new(rest + aside, strip.y, width, strip.h - 1.0);
+        if floating.as_ref().is_some_and(|moved| moved.index == index) {
+            lifted = Some((index, width));
+            continue;
+        }
         let (left, right) = (r.x.max(strip.x), (r.x + r.w).min(strip.x + strip.w));
         if right <= left {
             continue;
         }
-        let one = part(name, index);
         let (cx, cy) = (r.x + r.w - CLOSE * 0.5 - 2.0, r.y + r.h * 0.5);
         let body = hot(ui, one, tab.label, Rect::new(left, r.y, right - left, r.h));
         let cross_at = Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0);
         let on_close = hot(ui, part(one, 1), "", cross_at).glow;
         let glow = body.glow.max(on_close);
-        c.clip(strip, |c| {
-            if tab.chosen {
-                c.fill(Rect::new(r.x, r.y, r.w, strip.h), t.background);
-            } else {
-                row_fill(c, ui, r, 0.0, Look { glow, ..body }, None);
-            }
-            c.fill(Rect::new(r.x + r.w - 1.0, r.y, 1.0, r.h), t.border);
-            let color = match (tab.chosen, focused) {
-                (true, true) => inks.strong,
-                (true, false) => inks.soft,
-                _ => inks.dim,
-            };
-            let from = r.x + PAD + ICON;
-            let max = r.w - PAD - ICON - CLOSE;
-            icon(c, index, r.x + PAD + 7.0, r.y + r.h * 0.5, color);
-            c.text_fit(from, line_top(r, t.text), max, t.text, color, tab.label);
-            if tab.provisional {
-                let used = c.text_width(t.text, tab.label).min(max);
-                c.fill(Rect::new(from, r.y + r.h - 6.0, used, 1.0), inks.faint);
-            }
-            if on_close > 0.0 {
-                c.round(cross_at, 3.0, t.border.fade(on_close));
-            }
-            let shown = if tab.chosen && !tab.dirty { 1.0 } else { glow };
-            if shown > 0.0 {
-                cross(c, cx, cy, t.muted_foreground.fade(shown));
-            }
-            if tab.dirty && shown < 1.0 {
-                c.circle(cx, cy, 3.5, inks.soft.fade(1.0 - shown));
-            }
-        });
+        c.clip_fade(strip, fade, |c| draw_tab(c, t, inks, strip, r, tab, focused, body, glow, on_close, |c, x, y, color| icon(c, index, x, y, color)));
         let close = Rect::new(r.x + r.w - CLOSE - 2.0, r.y, CLOSE, r.h);
         let close = (close.x >= strip.x && close.x + close.w <= strip.x + strip.w).then_some(close);
         places.push(TabPlace { index, body: Rect::new(left, r.y, right - left, r.h), close });
@@ -1477,14 +1526,75 @@ pub fn tab_strip(
             mark = Some(r);
         }
     }
-    // The line over the chosen tab travels from one to the next; the accent
-    // while the pane has the keyboard.
-    if let Some(to) = mark {
+    let color = if focused { t.primary } else { t.border };
+    if let Some(((index, width), moved)) = lifted.zip(floating.as_ref()) {
+        let r = Rect::new(moved.left, strip.y, width, strip.h - 1.0);
+        c.clip(strip, |c| {
+            c.fill(r, t.side);
+            draw_tab(c, t, inks, strip, r, &tabs[index], focused, Look::default(), 0.0, 0.0, |c, x, y, color| icon(c, index, x, y, color));
+            c.fill(Rect::new(r.x, r.y, r.w, 2.0), color);
+        });
+    } else if let Some(to) = mark {
+        // The line over the chosen tab travels from one to the next; the accent
+        // while the pane has the keyboard.
         let line = travelling(ui, name, strip, to);
-        let color = if focused { t.primary } else { t.border };
-        c.clip(strip, |c| c.fill(Rect::new(line.x, to.y, line.w, 2.0), color));
+        c.clip_fade(strip, fade, |c| c.fill(Rect::new(line.x, to.y, line.w, 2.0), color));
+    }
+    if let Some(before) = options.marker {
+        let at: f32 = widths.iter().take(before).sum();
+        let x = (strip.x - offset + at - 1.0).clamp(strip.x, strip.x + strip.w - 2.0);
+        c.fill(Rect::new(x, strip.y + 4.0, 2.0, strip.h - 8.0), t.primary);
     }
     places
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_tab(
+    c: &mut Canvas<'_>,
+    t: Theme,
+    inks: &Inks,
+    strip: Rect,
+    r: Rect,
+    tab: &Tab<'_>,
+    focused: bool,
+    body: Look,
+    glow: f32,
+    on_close: f32,
+    mut icon: impl FnMut(&mut Canvas<'_>, f32, f32, Color),
+) {
+    let (cx, cy) = (r.x + r.w - CLOSE * 0.5 - 2.0, r.y + r.h * 0.5);
+    let cross_at = Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0);
+    if tab.chosen {
+        c.fill(Rect::new(r.x, r.y, r.w, strip.h), t.background);
+    } else {
+        if glow > 0.0 {
+            c.fill(r, t.muted.fade(Look { glow, ..body }.glow));
+        }
+    }
+    c.fill(Rect::new(r.x + r.w - 1.0, r.y, 1.0, r.h), t.border);
+    let color = match (tab.chosen, focused) {
+        (true, true) => inks.strong,
+        (true, false) => inks.soft,
+        _ => inks.dim,
+    };
+    let from = r.x + PAD + ICON;
+    let max = r.w - PAD - ICON - CLOSE;
+    icon(c, r.x + PAD + 7.0, r.y + r.h * 0.5, color);
+    c.text_fit(from, line_top(r, t.text), max, t.text, color, tab.label);
+    if tab.provisional {
+        let used = c.text_width(t.text, tab.label).min(max);
+        c.fill(Rect::new(from, r.y + r.h - 6.0, used, 1.0), inks.faint);
+    }
+    if on_close > 0.0 {
+        c.round(cross_at, 3.0, t.border.fade(on_close));
+    }
+    let shown = if tab.chosen && !tab.dirty { 1.0 } else { glow };
+    if shown > 0.0 {
+        cross(c, cx, cy, t.muted_foreground.fade(shown));
+    }
+    if tab.dirty && shown < 1.0 {
+        c.circle(cx, cy, 3.5, inks.soft.fade(1.0 - shown));
+    }
 }
 
 // ---- switcher ----------------------------------------------------------------

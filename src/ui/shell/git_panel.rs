@@ -422,38 +422,6 @@ impl Shell {
         self.open_diff(request, None, None, pane);
     }
 
-    /// A change that was pressed is let go: in place, or over a pane, which
-    /// is split when it is near its edge.
-    pub(super) fn drop_change(&mut self, entry: usize, moved: bool, x: f32, y: f32) {
-        if !moved {
-            return self.show_diff(entry);
-        }
-        let panes: Vec<PaneId> = self.workspace.core.layout().leaves().to_vec();
-        let Some((pane, area)) = panes
-            .into_iter()
-            .filter_map(|pane| Some((pane, self.pane_area_of(pane)?)))
-            .find(|(_, area)| area.contains(x, y))
-        else {
-            return;
-        };
-        let across = (x - area.x) / area.w.max(1.0);
-        let down = (y - area.y) / area.h.max(1.0);
-        let direction = match () {
-            _ if across < 0.25 => Some(Direction::Left),
-            _ if across > 0.75 => Some(Direction::Right),
-            _ if down < 0.25 => Some(Direction::Up),
-            _ if down > 0.75 => Some(Direction::Down),
-            _ => None,
-        };
-        let target = match direction {
-            Some(direction) => self.workspace.split_empty(pane, direction),
-            None => Some(pane),
-        };
-        if let Some(target) = target {
-            self.open_change(entry, Some(target));
-        }
-    }
-
     /// Picks files as a list does, and shows the diff of the one clicked.
     pub(super) fn press_change(&mut self, entry: usize, ctrl: bool, shift: bool) {
         let Some(path) = self.git.entries.get(entry).map(|e| e.request.path.clone()) else { return };
@@ -489,7 +457,8 @@ impl Shell {
         self.git.picked.clear();
         self.git.anchor = Some(path);
         // Let go where it is pressed, it opens; moved, it is taken to a pane.
-        self.drag = Some(Drag::Change { entry, from: self.pointer, active: false });
+        let (x, y) = self.pointer;
+        self.pick_up(Drag::Change(entry), x, y, 1, None);
     }
 
     pub(super) fn act_on_change(&mut self, entry: usize, act: ChangeAct) {

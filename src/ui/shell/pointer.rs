@@ -168,7 +168,7 @@ impl Shell {
                 }
                 self.focus = Focus::Text;
                 self.follow = true;
-                self.drag = Some(Drag::Tab(pane, view));
+                self.pick_up(Drag::Tab(pane, view), x, y, clicks, None);
             }
             Hit::TabClose(pane, view) => self.run(Command::CloseTab(pane, view)),
             Hit::TabStrip(pane) => {
@@ -268,10 +268,8 @@ impl Shell {
                 if is_dir {
                     self.explorer.toggle(&path);
                 } else {
-                    let mode = if clicks >= 2 { OpenMode::Permanent } else { OpenMode::Preview };
-                    self.open_path(path, mode);
-                    // A single click leaves the keys with the list.
-                    self.focus = if clicks < 2 { Focus::Tree } else { Focus::Text };
+                    // Opened when it is let go, unless it is carried off first.
+                    self.pick_up(Drag::File, x, y, clicks, Some(path));
                 }
             }
             Hit::TreeArea => self.focus = Focus::Tree,
@@ -481,11 +479,7 @@ impl Shell {
                 std::mem::replace(&mut self.terminals.height, height) != height || restored
             }
             Some(Drag::DiffText(pane, side)) => self.drag_diff(pane, side, x, y),
-            Some(Drag::Change { entry, from, active }) => {
-                let active = active || (x - from.0).abs() + (y - from.1).abs() > 4.0;
-                self.drag = Some(Drag::Change { entry, from, active });
-                false
-            }
+            Some(Drag::Change(_)) => self.carried(x, y),
             Some(Drag::DiffSash) => self.drag_diff_sash(x),
             Some(Drag::HistorySash(which)) => self.drag_history_sash(which, x, y),
             Some(Drag::GitSash) => {
@@ -512,7 +506,7 @@ impl Shell {
                     unlinked || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..))) && self.git.link
                 }
             },
-            Some(Drag::Tab(..)) => false,
+            Some(Drag::Tab(..) | Drag::File) => self.carried(x, y),
         };
         changed || dragged
     }
@@ -521,10 +515,9 @@ impl Shell {
         if self.drag_widget(x, y, PointerPhase::Up) || self.surface_moved(x, y, true) {
             return true;
         }
-        let (from, view) = match self.drag.take() {
-            Some(Drag::Tab(from, view)) => (from, view),
-            Some(Drag::Change { entry, active, .. }) => {
-                self.drop_change(entry, active, x, y);
+        match self.drag.take() {
+            Some(drag @ (Drag::Tab(..) | Drag::File | Drag::Change(_))) => {
+                self.put_down(drag);
                 return true;
             }
             Some(Drag::TerminalTab { id, .. }) if self.terminal_map.is_some() => {
@@ -540,27 +533,7 @@ impl Shell {
                 }
                 return true;
             }
-            _ => return true,
-        };
-        match self.hits.at(x, y) {
-            Some(Hit::Tab(to, target) | Hit::TabClose(to, target)) if target != view => {
-                let index = self
-                    .workspace
-                    .pane(to)
-                    .and_then(|p| p.items().iter().position(|v| *v == target));
-                if let Some(index) = index {
-                    if to == from {
-                        self.workspace.move_tab(from, view, index);
-                    } else {
-                        self.workspace.move_item(from, view, to, index);
-                    }
-                }
-            }
-            Some(Hit::TabStrip(to) | Hit::Code(to) | Hit::Diff(to) | Hit::DiffColumn(to, _)) if to != from => {
-                let end = self.workspace.pane(to).map_or(0, |p| p.items().len());
-                self.workspace.move_item(from, view, to, end);
-            }
-            _ => return false,
+            _ => {}
         }
         true
     }
