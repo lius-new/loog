@@ -1,8 +1,11 @@
 //! What a pane shows instead of text: a picture, or a Markdown file laid out for
 //! reading.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::*;
+use super::menus::MenuItem;
+use crate::domain::media::{Background, Position};
 use crate::features::markdown::model::{
     ContentFormat, MarkdownDocument, NodeId, NodeKind, ParseLimits, SyntaxOptions,
 };
@@ -20,6 +23,40 @@ const HEADINGS: [f32; 6] = [26.0, 21.0, 17.0, 15.0, 14.0, 13.0];
 
 type Picture = Result<(Image, f32, f32), String>;
 
+/// What the status bar says about a picture.
+pub(super) struct PictureWords {
+    pub(super) format: String,
+    pub(super) size: (u32, u32),
+    pub(super) bytes: u64,
+    pub(super) fitted: bool,
+    pub(super) zoom: f32,
+}
+
+/// Lays what is behind a picture, within `shown`.
+fn lay_backdrop(canvas: &mut Canvas<'_>, r: Rect, shown: Rect, backdrop: Background) {
+    const CELL: f32 = 8.0;
+    let (light, dark) = (Color::rgb(0xffffff), Color::rgb(0x18181b));
+    match backdrop {
+        Background::Light => canvas.fill(r, light),
+        Background::Dark => canvas.fill(r, dark),
+        Background::Checkerboard => {
+            canvas.fill(r, light);
+            // Only the cells that can be seen are drawn.
+            let first = |from: f32, seen: f32| ((seen - from) / CELL).floor().max(0.0) as usize;
+            let last = |from: f32, size: f32, seen: f32| (size.min(seen - from) / CELL).ceil().max(0.0) as usize;
+            for row in first(r.y, shown.y)..last(r.y, r.h, shown.y + shown.h) {
+                for column in first(r.x, shown.x)..last(r.x, r.w, shown.x + shown.w) {
+                    if (row + column) % 2 == 1 {
+                        let (x, y) = (r.x + column as f32 * CELL, r.y + row as f32 * CELL);
+                        let cell = Rect::new(x, y, CELL.min(r.x + r.w - x), CELL.min(r.y + r.h - y));
+                        canvas.fill(cell, Color::rgb(0xd4d4d8));
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Preview {
     /// Markdown files shown as they read.
@@ -29,6 +66,11 @@ pub(crate) struct Preview {
     /// The height of each document as it was last laid out.
     heights: HashMap<FileId, f32>,
     pictures: HashMap<PathBuf, (Option<SystemTime>, Rc<Picture>)>,
+    /// How each picture is looked at: its zoom, where it was moved to, and
+    /// what lies behind it.
+    positions: HashMap<FileId, Position>,
+    /// The zoom each picture was drawn at last.
+    shown: HashMap<FileId, f32>,
 }
 
 fn picture(path: &Path) -> Picture {
@@ -327,7 +369,7 @@ impl Shell {
     pub(super) fn toggle_reading(&mut self) {
         let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else { return };
         if !self.workspace.active_path().is_some_and(is_markdown) {
-            self.message = Some(tr("Only Markdown files can be previewed").into());
+            self.tell(Severity::Info, tr("Only Markdown files can be previewed"));
             return;
         }
         if !self.preview.reading.remove(&file) {
@@ -335,8 +377,60 @@ impl Shell {
         }
     }
 
+    /// The picture in front, if the active pane shows one: the file, what its
+    /// format is called, its size in pixels, its size in bytes and its zoom.
+    pub(super) fn picture_in_front(&self) -> Option<PictureWords> {
+        let file = self.workspace.pane_document(self.workspace.active_pane())?;
+        let path = self.workspace.core.documents.get(&file)?.meta.local_path()?;
+        let (_, found) = self.preview.pictures.get(path)?;
+        let (_, width, height) = found.as_ref().as_ref().ok()?;
+        let extension = path.extension()?.to_string_lossy().to_uppercase();
+        let format = if extension == "JPG" { "JPEG".to_owned() } else { extension };
+        let bytes = std::fs::metadata(path).map(|data| data.len()).unwrap_or(0);
+        Some(PictureWords {
+            format,
+            size: (*width as u32, *height as u32),
+            bytes,
+            fitted: self.preview.positions.get(&file).is_none_or(|at| at.scale.is_none()),
+            zoom: self.preview.shown.get(&file).copied().unwrap_or(1.0),
+        })
+    }
+
+    pub(super) fn zoom_picture(&mut self, file: FileId, scale: Option<f32>) {
+        let at = self.preview.positions.entry(file).or_default();
+        (at.scale, at.x, at.y) = (scale, 0.0, 0.0);
+    }
+
+    pub(super) fn picture_backdrop(&mut self, file: FileId, backdrop: Background) {
+        self.preview.positions.entry(file).or_default().background = backdrop;
+    }
+
+    pub(super) fn zoom_rows(&self) -> Vec<MenuItem> {
+        let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else { return Vec::new() };
+        let now = self.preview.positions.get(&file).and_then(|at| at.scale);
+        std::iter::once((tr("Fit to Window").to_owned(), None))
+            .chain([0.25, 0.5, 1.0, 2.0, 4.0].map(|scale: f32| (format!("{}%", (scale * 100.0) as u32), Some(scale))))
+            .map(|(label, scale)| MenuItem::new(label, Command::Zoom(file, scale)).checked(scale == now))
+            .collect()
+    }
+
+    pub(super) fn backdrop_rows(&self) -> Vec<MenuItem> {
+        let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else { return Vec::new() };
+        let now = self.preview.positions.get(&file).map(|at| at.background).unwrap_or_default();
+        [(tr("Checkerboard"), Background::Checkerboard), (tr("Light"), Background::Light), (tr("Dark"), Background::Dark)]
+            .into_iter()
+            .map(|(label, backdrop)| MenuItem::new(label, Command::Backdrop(file, backdrop)).checked(backdrop == now))
+            .collect()
+    }
+
     pub(super) fn preview_wheel(&mut self, pane: PaneId, down: f32) -> bool {
         let Some(file) = self.workspace.pane_document(pane) else { return false };
+        // A picture larger than its pane moves under the wheel.
+        if self.picture_in_front().is_some() {
+            let at = self.preview.positions.entry(file).or_default();
+            at.y -= down * LINE * 3.0;
+            return true;
+        }
         let Some(area) = self.pane_area_of(pane) else { return false };
         let most = (self.preview.heights.get(&file).copied().unwrap_or(0.0) - area.h).max(0.0);
         let scroll = self.preview.scroll.entry(file).or_default();
@@ -414,17 +508,31 @@ impl Shell {
         };
         match found.as_ref() {
             Ok((image, width, height)) => {
+                let file = self.workspace.pane_document(pane);
+                let mut at = file.and_then(|file| self.preview.positions.get(&file).copied()).unwrap_or_default();
                 // Shown at its own size, or smaller to fit.
                 let scale = canvas.scale();
                 let (width, height) = (width / scale, height / scale);
-                let shrink = ((area.w - 32.0) / width).min((area.h - 56.0) / height).min(1.0);
-                let (w, h) = (width * shrink.max(0.0), height * shrink.max(0.0));
-                let r = Rect::new(area.x + (area.w - w) * 0.5, area.y + (area.h - h - 24.0) * 0.5, w, h);
+                let fit = ((area.w - 32.0) / width).min((area.h - 32.0) / height).min(1.0);
+                let zoom = at.scale.unwrap_or(fit).max(0.0);
+                let (w, h) = (width * zoom, height * zoom);
+                // Moved no further than to see each side, with some room past it.
+                let reach = |size: f32, room: f32| ((size - room) / 2.0 + 24.0).max(0.0);
+                let (across, down) = (reach(w, area.w), reach(h, area.h));
+                at.x = if w > area.w { at.x.clamp(-across, across) } else { 0.0 };
+                at.y = if h > area.h { at.y.clamp(-down, down) } else { 0.0 };
+                if let Some(file) = file {
+                    self.preview.shown.insert(file, zoom);
+                    if let Some(kept) = self.preview.positions.get_mut(&file) {
+                        (kept.x, kept.y) = (at.x, at.y);
+                    }
+                }
+                let r = Rect::new(area.x + (area.w - w) * 0.5 + at.x, area.y + (area.h - h) * 0.5 + at.y, w, h);
                 let style = ImageStyle { fit: Fit::Contain, radius: 0.0, tint: Color::WHITE };
-                canvas.image(r, image, style);
-                let note = format!("{} × {}", (width * scale) as u32, (height * scale) as u32);
-                let wide = canvas.text_width(12.0, &note);
-                canvas.text(area.x + (area.w - wide) * 0.5, r.y + r.h + 8.0, 12.0, c().text_dim, &note);
+                canvas.clip(area, |canvas| {
+                    lay_backdrop(canvas, r, area, at.background);
+                    canvas.image(r, image, style);
+                });
             }
             Err(problem) => {
                 canvas.text(area.x + 24.0, area.y + 24.0, UI_SIZE, c().text_muted, problem);

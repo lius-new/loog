@@ -19,7 +19,9 @@ mod restore;
 mod settings_cards;
 mod settings_page;
 mod start;
+mod status;
 mod highlighting;
+mod language_panel;
 mod language;
 mod menus;
 mod notices;
@@ -116,6 +118,10 @@ pub(crate) enum Sync {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Do(Action),
+    /// The zoom of a picture; none fits it to its pane.
+    Zoom(FileId, Option<f32>),
+    /// What lies behind a picture.
+    Backdrop(FileId, crate::domain::media::Background),
     NewFile,
     OpenFiles,
     OpenFolder,
@@ -281,6 +287,7 @@ pub(crate) enum Hit {
     Path(usize),
     Status(StatusPart),
     Highlighting(HighlightHit),
+    Services(language_panel::ServiceHit),
     DialogButton(usize),
     Gutter(PaneId),
     /// A header pinned over a pane, and its line.
@@ -311,6 +318,9 @@ pub(crate) enum Drag {
 /// A part of the status bar that opens something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StatusPart {
+    Services,
+    Zoom,
+    Backdrop,
     Indent,
     Encoding,
     LineEnding,
@@ -421,6 +431,8 @@ pub(crate) struct Shell {
     picking: Option<crate::app::palette::FilePick>,
     pub(crate) popup: Option<menus::Popup>,
     highlighting: Option<highlighting::Highlighting>,
+    /// Whether the language services panel is open.
+    language_panel: bool,
     /// The indentation chosen for a document, over what its settings say.
     indentation: std::collections::HashMap<FileId, crate::features::settings::editing::EditorOverrides>,
     pub(crate) dialog: Option<Dialog>,
@@ -429,7 +441,6 @@ pub(crate) struct Shell {
     pub(crate) composing: (String, usize),
     /// Bring the caret of the active pane into view at the next frame.
     pub(crate) follow: bool,
-    pub(crate) message: Option<String>,
     pub(crate) notices: notices::Notices,
     pub(crate) requests: Vec<Request>,
     /// Where each pane's text was drawn last.
@@ -508,12 +519,12 @@ impl Shell {
             picking: None,
             popup: None,
             highlighting: None,
+            language_panel: false,
             indentation: Default::default(),
             dialog: None,
             prompt: None,
             composing: (String::new(), 0),
             follow: false,
-            message: None,
             notices: Default::default(),
             requests: Vec::new(),
             views: Vec::new(),
@@ -548,17 +559,11 @@ impl Shell {
             .and_then(|services| services.preview_renderer(&path, None))
             .and_then(Result::ok)
             .and_then(|(owner, _)| surfaces::prepared(&path, owner).ok());
-        let id = match preview {
+        match preview {
             Some(prepared) => self.workspace.open_prepared_text(prepared, mode),
             None => documents::open(&mut self.workspace, path, mode),
         };
         self.surfaces.focused = None;
-        // A picture is not text, and is shown all the same.
-        self.message = self
-            .workspace
-            .open_error(id)
-            .filter(|_| !self.workspace.active_path().is_some_and(crate::domain::media::is_raster))
-            .map(str::to_owned);
         self.focus = Focus::Text;
         self.follow = true;
     }
@@ -695,7 +700,6 @@ impl Shell {
         let result = apply(&mut editor);
         self.workspace.promote_active_preview();
         self.follow = true;
-        self.message = None;
         Some(result)
     }
 
@@ -716,6 +720,7 @@ impl Shell {
         self.palette.is_some()
             || self.popup.is_some()
             || self.highlighting.is_some()
+            || self.language_panel
             || self.dialog.is_some()
             || self.prompt.is_some()
     }
@@ -1065,9 +1070,8 @@ impl Shell {
             Event::Woken => {
                 self.search.take();
                 self.poll_clone();
-                if let Some(message) = self.git.take() {
-                    self.message = Some(message);
-                }
+                // Only failures are told, by `report_git_failure`.
+                self.git.take();
                 self.report_git_failure();
                 self.apply_diffs();
                 // The repository is looked at every so often; so are the open files

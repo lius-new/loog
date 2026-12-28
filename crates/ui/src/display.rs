@@ -85,6 +85,40 @@ pub fn accordion(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, items: &[Fol
     height
 }
 
+/// How tall an [`accordion_item`] is for now, for who lays out around it.
+pub fn item_height(ui: &mut Ui, id: Id, open: bool, head: f32, body: f32) -> f32 {
+    head + (body * opened(ui, part(id, 1), open)).round()
+}
+
+/// One item of an accordion whose title and content the caller draws: the row
+/// that opens it, its arrow, the unfolding and the rule above. `r` is that row;
+/// `title` draws in what of it the arrow leaves, `content` in the `body`
+/// high block below. Who calls keeps which is open and takes the presses.
+/// Returns the height it takes for now.
+#[allow(clippy::too_many_arguments)]
+pub fn accordion_item(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    name: &str,
+    open: bool,
+    body: f32,
+    title: impl FnOnce(&mut Canvas<'_>, &mut Ui, Rect),
+    content: impl FnOnce(&mut Canvas<'_>, &mut Ui, Rect),
+) -> f32 {
+    let t = ui.theme;
+    let look = hot(ui, id, name, r);
+    row_fill(c, ui, r, 0.0, look, None);
+    c.fill(Rect::new(r.x, r.y, r.w, 1.0), t.border);
+    let p = opened(ui, part(id, 1), open);
+    chevron_at(c, Rect::new(r.x + r.w - 26.0, r.y, 16.0, r.h), 14.0, t.muted_foreground, p);
+    title(c, ui, Rect::new(r.x, r.y, r.w - 24.0, r.h));
+    let area = Rect::new(r.x, r.y + r.h, r.w, body);
+    folding(c, ui, part(id, 1), open, area, |c, ui| content(c, ui, area));
+    r.h + (body * p).round()
+}
+
 /// A button that shows or hides what follows. Returns whether it is open.
 pub fn collapsible(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str) -> bool {
     let t = ui.theme;

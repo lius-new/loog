@@ -56,6 +56,13 @@ pub struct ButtonStyle {
     pub loading: bool,
     /// Icon and words from the left edge instead of the middle.
     pub leading: bool,
+    /// The icon after the words instead of before them.
+    pub trailing: bool,
+    /// The size of the words and of the icon, when not those of `size`.
+    pub text: Option<f32>,
+    pub mark: Option<f32>,
+    /// Between the icon and the words.
+    pub gap: Option<f32>,
     /// The icon's colour, when not that of the words.
     pub icon_ink: Option<Color>,
     /// The face's colour at rest, when not the variant's.
@@ -70,11 +77,11 @@ pub struct ButtonStyle {
 
 pub fn button_width(c: &mut Canvas<'_>, label: &str, style: ButtonStyle) -> f32 {
     let h = style.size.height();
-    let extra = if style.loading || style.icon.is_some() { 20.0 } else { 0.0 };
+    let extra = if style.loading || style.icon.is_some() { style.mark.map_or(20.0, |mark| mark + 6.0) } else { 0.0 };
     if label.is_empty() {
         h
     } else {
-        (c.text_width(style.size.text(), label) + extra + h * 0.8).ceil()
+        (c.text_width(style.text.unwrap_or(style.size.text()), label) + extra + h * 0.8).ceil()
     }
 }
 
@@ -96,6 +103,15 @@ pub fn colours(ui: &Ui, variant: Variant, look: Look) -> (Color, Color, Color) {
 
 /// Draws the face of a button that is already a node.
 pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: ButtonStyle, look: Look) {
+    face_with(c, ui, r, label, style, look, None);
+}
+
+/// A mark of the caller's own, drawn about a point in a colour.
+pub type Drawn<'a> = &'a dyn Fn(&mut Canvas<'_>, f32, f32, Color);
+
+/// [`face`] with `drawn` where the icon goes, for icons the library has no
+/// name for. `style.mark` is the room it takes.
+pub fn face_with(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: ButtonStyle, look: Look, drawn: Option<Drawn<'_>>) {
     let (mut fill, ink, border) = colours(ui, style.variant, look);
     let ink = style.ink.unwrap_or(ink);
     let radius = style.radius.unwrap_or(ui.theme.radius);
@@ -108,12 +124,14 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
     c.opacity(fade, |c| {
         // Pressing pushes the face in; the words stay put.
         c.outline(r.inset(look.down), radius, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
-        let size = if style.size == Size::Md { ui.theme.text } else { style.size.text() };
-        let spot = if style.loading || style.icon.is_some() { 14.0 } else { 0.0 };
-        let gap = if spot > 0.0 && !label.is_empty() { 6.0 } else { 0.0 };
+        let size = style.text.unwrap_or(if style.size == Size::Md { ui.theme.text } else { style.size.text() });
+        let marked = style.loading || style.icon.is_some() || drawn.is_some();
+        let spot = if marked { style.mark.unwrap_or(14.0) } else { 0.0 };
+        let gap = if spot > 0.0 && !label.is_empty() { style.gap.unwrap_or(6.0) } else { 0.0 };
         let text = c.text_width(size, label).min(r.w);
         let start = if style.leading { r.x + 12.0 } else { r.x + (r.w - spot - gap - text) * 0.5 };
-        let (ix, tx) = if ui.rtl { (start + text + gap, start) } else { (start, start + spot + gap) };
+        let after = ui.rtl != style.trailing;
+        let (ix, tx) = if after { (start + text + gap, start) } else { (start, start + spot + gap) };
         let mark = Rect::new(ix, r.y, spot, r.h);
         if style.loading {
             let (x, y) = mark.center();
@@ -122,8 +140,11 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
             if !ui.reduced_motion {
                 c.animate();
             }
+        } else if let Some(drawn) = drawn {
+            let (x, y) = mark.center();
+            drawn(c, x, y, style.icon_ink.unwrap_or(ink));
         } else if let Some(which) = style.icon {
-            icon(c, mark, which, 16.0, style.icon_ink.unwrap_or(ink));
+            icon(c, mark, which, style.mark.unwrap_or(16.0), style.icon_ink.unwrap_or(ink));
         }
         let y = r.y + (r.h - size * 1.45) * 0.5;
         c.text(tx, y, size, ink, label);

@@ -400,6 +400,17 @@ pub fn modal(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, panel: Rect, dim: bool, op
     Some(p)
 }
 
+/// [`modal`] for a panel that leaves the rest of the window in use: it comes
+/// and goes the same way, and neither holds the keys nor covers anything.
+pub fn floating_panel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, panel: Rect, open: bool) -> Option<f32> {
+    let p = ui.fade(id, channel::SHOW, open, MOVE);
+    if !open && p <= 0.0 {
+        return None;
+    }
+    c.opacity(p, |c| surface(c, ui, panel.inset((12.0 * (1.0 - p)).round())));
+    Some(p)
+}
+
 #[derive(Clone, Copy)]
 pub struct Alert {
     pub title: &'static str,

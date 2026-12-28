@@ -1,5 +1,6 @@
 //! Making, renaming and removing what the file list shows.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::super::kit::Field;
 use super::*;
@@ -88,7 +89,7 @@ impl Shell {
             return;
         }
         if taken {
-            self.message = Some(tr_with("{name} already exists", &[("name", &name)]));
+            self.tell(Severity::Warning, tr_with("{name} already exists", &[("name", &name)]));
             return;
         }
         let files = ExplorerFilesystem;
@@ -123,7 +124,7 @@ impl Shell {
         let Some((source, cut)) = self.clipped.clone() else { return };
         let target = free_name(&folder, &source);
         if folder.starts_with(&source) {
-            self.message = Some(tr("A folder cannot be moved into itself").into());
+            self.tell(Severity::Warning, tr("A folder cannot be moved into itself"));
             return;
         }
         let done = if cut {
@@ -188,7 +189,7 @@ impl Shell {
             ExplorerTargetKind::File
         };
         if let Err(error) = ExplorerFilesystem.reveal(path, kind) {
-            self.message = Some(error.to_string());
+            self.tell(Severity::Error, error.to_string());
         }
     }
 

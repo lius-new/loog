@@ -232,6 +232,35 @@ impl Services {
         }
     }
 
+    /// The installed language services, with how each stands for `resource`.
+    pub(crate) fn language_services(
+        &self,
+        resource: Option<&loog_workspace_api::ResourceRef>,
+    ) -> Vec<crate::features::language_services_menu::Service> {
+        self.runtime.extensions().map(|host| host.language_services(resource)).unwrap_or_default()
+    }
+
+    pub(crate) fn service_candidates(&self) -> Option<Vec<crate::features::language_services_menu::Candidate>> {
+        self.runtime.extensions()?.service_candidates()
+    }
+
+    pub(crate) fn restart(&self, id: &str) {
+        if let Some(host) = self.runtime.extensions() {
+            host.restart(&self.context, id);
+        }
+    }
+
+    pub(crate) fn turn_on(&self, id: &str) {
+        if let Some(host) = self.runtime.extensions() {
+            host.turn_on(&self.context, id);
+        }
+    }
+
+    /// Whether an extension that is on failed.
+    pub(crate) fn needs_attention(&self) -> bool {
+        self.runtime.extensions().is_some_and(|host| host.needs_attention())
+    }
+
     /// An open folder nobody has decided about yet.
     pub(crate) fn undecided(&self) -> Option<PathBuf> {
         self.runtime.trust().undecided().into_iter().next()

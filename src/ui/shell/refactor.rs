@@ -1,6 +1,7 @@
 //! Changes a language server or an extension asks for, and the lists of places
 //! it can lead to: formatting, renaming, code actions, references and problems.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::language::Question;
 use super::*;
@@ -83,7 +84,7 @@ impl Shell {
         };
         match self.question_with(feature, pane, offset, tune) {
             Some(question) => self.language.wanted = Some((want, question)),
-            None => self.message = Some(tr("No language service for this file").into()),
+            None => self.tell(Severity::Info, tr("No language service for this file")),
         }
     }
 
@@ -95,7 +96,7 @@ impl Shell {
         }
         let Some((want, question)) = self.language.wanted.take() else { return false };
         let Some(text) = self.still(&question) else {
-            self.message = Some(tr("The file changed before the answer arrived; try again").into());
+            self.tell(Severity::Warning, tr("The file changed before the answer arrived; try again"));
             return true;
         };
         match want {
@@ -107,14 +108,15 @@ impl Shell {
                     .filter(|part| !part.value.is_null())
                     .map(|part| reply::workspace_edit(&part.value, part.encoding))
                     .next();
-                self.message = Some(match edit {
-                    Some(Ok(edit)) => match self.apply_changes(edit, &[]) {
-                        Ok(files) => tr_with("Renamed, changing {count} files (not saved yet)", &[("count", &files.to_string())]),
-                        Err(error) => error,
-                    },
-                    Some(Err(error)) => error,
-                    None => tr("This cannot be renamed").into(),
-                });
+                match edit {
+                    Some(Ok(edit)) => {
+                        if let Err(error) = self.apply_changes(edit, &[]) {
+                            self.tell(Severity::Error, error);
+                        }
+                    }
+                    Some(Err(error)) => self.tell(Severity::Error, error),
+                    None => self.tell(Severity::Info, tr("This cannot be renamed")),
+                }
             }
             Want::Actions => self.offer_actions(&progress.usable(Feature::CodeAction)),
             Want::Resolve => {
@@ -126,7 +128,7 @@ impl Shell {
                 });
                 match found {
                     Some((source, action)) if !action.needs_resolve => self.perform(source, action),
-                    _ => self.message = Some(tr("The language service gave no changes for this action").into()),
+                    _ => self.tell(Severity::Info, tr("The language service gave no changes for this action")),
                 }
             }
             Want::References => {
@@ -148,7 +150,7 @@ impl Shell {
                 }
                 drop(text);
                 if items.is_empty() {
-                    self.message = Some(tr("No references found").into());
+                    self.tell(Severity::Info, tr("No references found"));
                 } else {
                     self.palette = Some(Palette::new(items, tr("References")));
                 }
@@ -163,7 +165,7 @@ impl Shell {
         parts: &[std::sync::Arc<crate::features::providers::Part>],
     ) {
         let Some(part) = parts.iter().find(|part| !part.value.is_null()) else {
-            self.message = Some(tr("Nothing to format").into());
+            self.tell(Severity::Info, tr("Nothing to format"));
             return;
         };
         let Some(document) = self.workspace.core.documents.get(&question.file) else { return };
@@ -173,14 +175,13 @@ impl Shell {
             .map(|edit| (edit.span.bytes(&text), edit.new_text))
             .collect::<Vec<_>>();
         if edits.is_empty() {
-            self.message = Some(tr("Nothing to format").into());
+            self.tell(Severity::Info, tr("Nothing to format"));
             return;
         }
         let change = DocumentChange { file: question.file, stamp: document.stamp(question.file), edits };
-        self.message = Some(match self.commit_text(tr("Format"), vec![change]) {
-            Ok(()) => tr("Formatted").into(),
-            Err(error) => error,
-        });
+        if let Err(error) = self.commit_text(tr("Format"), vec![change]) {
+            self.tell(Severity::Error, error);
+        }
     }
 
     fn offer_actions(&mut self, parts: &[std::sync::Arc<crate::features::providers::Part>]) {
@@ -194,7 +195,7 @@ impl Shell {
             })
             .collect();
         if self.offered.is_empty() {
-            self.message = Some(tr("No code actions here").into());
+            self.tell(Severity::Info, tr("No code actions here"));
             return;
         }
         let items = self
@@ -224,7 +225,7 @@ impl Shell {
     fn perform(&mut self, source: u64, action: reply::CodeAction) {
         if let Some(edit) = action.edit {
             if let Err(error) = self.apply_changes(edit, &[]) {
-                self.message = Some(error);
+                self.tell(Severity::Error, error);
                 return;
             }
         }
@@ -237,7 +238,7 @@ impl Shell {
     pub(super) fn apply_request(&mut self, request: EditRequest) {
         let result = self.apply_changes(request.edit, &request.stamps);
         if let Err(error) = &result {
-            self.message = Some(format!("{}: {error}", request.title));
+            self.tell(Severity::Error, format!("{}: {error}", request.title));
         }
         if let Some(Reply::Native(reply)) = request.reply {
             reply(result);
@@ -335,7 +336,7 @@ impl Shell {
             }
         }
         if items.is_empty() {
-            self.message = Some(tr("No problems in the open files").into());
+            self.tell(Severity::Info, tr("No problems in the open files"));
         } else {
             self.palette = Some(Palette::new(items, tr("Problems")));
         }

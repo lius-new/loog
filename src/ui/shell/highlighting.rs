@@ -54,7 +54,7 @@ fn tint(key: &str) -> Color {
 }
 
 /// A language's badge, in its own colour.
-fn tag(key: &str) -> Badge {
+pub(super) fn tag(key: &str) -> Badge {
     Badge { tint: Some(tint(key)), ..Default::default() }
 }
 
@@ -289,8 +289,8 @@ impl Shell {
         let hint = named.unwrap_or_else(|| tr("Esc Close").to_owned());
         canvas.text(left, text_top(foot, 11.0), 11.0, c().text_dim, &hint);
         let link = tr("Open Extensions page");
-        let wide = canvas.text_width(11.0, link);
-        let button = Rect::new(foot.x + foot.w - wide - 4.0, y + 3.0, wide + 8.0, FOOT - 6.0);
+        let wide = loog_ui::forms::button_width(canvas, link, super::controls::link());
+        let button = Rect::new(foot.x + foot.w + 8.0 - wide, y + 3.0, wide, FOOT - 6.0);
         super::controls::styled_face(canvas, &mut this.controls.ui, button, link, super::controls::link());
         this.hits.push(button, Hit::Highlighting(HighlightHit::Extensions));
         });

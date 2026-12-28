@@ -1,6 +1,7 @@
 //! What to start from: the welcome page, the side bar with no folder open, the
 //! recent list and cloning a repository.
 
+use crate::domain::notification_center::Severity;
 use super::*;
 use super::super::icons;
 use super::super::kit::text_top;
@@ -67,7 +68,7 @@ impl Shell {
 
     pub(super) fn open_recent(&mut self, id: &RecentId) {
         if let Some(reason) = self.unavailable(id) {
-            self.message = Some(reason);
+            self.tell(Severity::Warning, reason);
             return;
         }
         match &id.owner {
@@ -76,7 +77,7 @@ impl Shell {
                 if path.is_dir() {
                     self.open_path(path, OpenMode::Permanent);
                 } else {
-                    self.message = Some(tr("This folder cannot be opened").to_owned());
+                    self.tell(Severity::Warning, tr("This folder cannot be opened"));
                 }
             }
             Owner::Extension(owner) => {
@@ -333,12 +334,9 @@ impl Shell {
         let Some(clone) = self.cloning.take() else { return };
         match result {
             Ok(()) => {
-                self.message = Some(tr_with("Cloned {name}", &[("name", &clone.name)]));
                 self.open_path(clone.target, OpenMode::Permanent);
             }
-            Err(error) if error.kind == crate::features::git::error::GitErrorKind::Cancelled => {
-                self.message = Some(tr("Clone cancelled").to_owned());
-            }
+            Err(error) if error.kind == crate::features::git::error::GitErrorKind::Cancelled => {}
             Err(error) => {
                 self.dialog = Some(Dialog {
                     title: tr_with("Could not clone {name}", &[("name", &clone.name)]),
@@ -365,8 +363,8 @@ impl Shell {
         canvas.text(x, y, 12.0, c().text_muted, &text);
         let after = x + canvas.text_width(12.0, &text) + 10.0;
         let label = tr("Cancel");
-        let wide = canvas.text_width(12.0, label);
-        let button = Rect::new(after - 4.0, bar.y, wide + 8.0, bar.h);
+        let wide = loog_ui::forms::button_width(canvas, label, super::controls::link());
+        let button = Rect::new(after - 4.0, bar.y, wide, bar.h);
         super::controls::styled_face(canvas, &mut self.controls.ui, button, label, super::controls::link());
         self.hits.push(button, Hit::CancelClone);
         after + wide + 16.0 - x

@@ -1,6 +1,7 @@
 //! The Settings page: a search box, what was changed lately and an index of the
 //! areas; each area lists its settings directly.
 
+use crate::domain::notification_center::Severity;
 use super::font_stack::{FontAct, FontTarget, Fonts};
 use super::controls::{link, plate, styled_face, theme};
 use super::settings_cards::{list_height, Cards};
@@ -795,7 +796,7 @@ impl Shell {
         if let Some(path) = &self.settings_file {
             // The file in force stays as it is when it cannot be written.
             if let Err(error) = settings_filesystem::save_at(path, &next) {
-                self.message = Some(tr_with("The setting was not saved: {error}", &[("error", &error.to_string())]));
+                self.tell(Severity::Error, tr_with("The setting was not saved: {error}", &[("error", &error.to_string())]));
                 return;
             }
         }

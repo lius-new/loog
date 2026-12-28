@@ -1,5 +1,6 @@
 //! Keys, and what each thing asked for does.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::super::keys;
 use super::super::palette::{self, Choice, Item, Palette};
@@ -39,7 +40,7 @@ impl Shell {
             vim_mode: "normal",
             trust: false,
             highlight_menu: false,
-            language_services_menu: false,
+            language_services_menu: self.language_panel,
             close: dialog,
             overwrite: false,
             clone: false,
@@ -157,6 +158,10 @@ impl Shell {
             return self.menu_key(key);
         }
         if self.notice_key(key) {
+            return true;
+        }
+        if self.language_panel && key == Key::Escape {
+            self.language_panel = false;
             return true;
         }
         if self.highlighting.is_some() {
@@ -478,6 +483,7 @@ impl Shell {
         self.popup = None;
         self.prompt = None;
         self.highlighting = None;
+        self.language_panel = false;
         self.language.info = None;
         self.palette = Some(Palette::commands(items, tr("Search commands"), &self.palette_recent));
     }
@@ -515,7 +521,6 @@ impl Shell {
             self.serve();
             if self.language.services.as_ref().is_some_and(|s| s.prepare_save(id)) {
                 self.saving.insert(id, Saving { overwrite, close: None, quit: false });
-                self.message = Some(tr("Saving…").into());
                 self.serve();
                 return false;
             }
@@ -541,7 +546,6 @@ impl Shell {
     fn write_file(&mut self, id: FileId, overwrite: bool) -> bool {
         match documents::save(&mut self.workspace, id, overwrite) {
             documents::Saved::Written => {
-                self.message = Some(tr("Saved").into());
                 self.saved_file(id);
                 self.explorer.refresh();
                 return true;
@@ -555,7 +559,7 @@ impl Shell {
                 });
             }
             documents::Saved::Unnamed => self.ask_name(id, None),
-            documents::Saved::Failed(reason) => self.message = Some(reason),
+            documents::Saved::Failed(reason) => self.tell(Severity::Error, reason),
         }
         false
     }
@@ -573,7 +577,7 @@ impl Shell {
         let (Some((id, then_close)), Some(path)) = (self.naming.take(), path) else { return };
         if self.workspace.is_untitled(id) {
             if !self.workspace.core.name_untitled(id, path) {
-                self.message = Some(tr("This file is already open").into());
+                self.tell(Severity::Info, tr("This file is already open"));
                 return;
             }
         } else {
@@ -586,7 +590,7 @@ impl Shell {
             );
             match written {
                 Ok(()) => self.open_path(path, OpenMode::Permanent),
-                Err(error) => self.message = Some(tr_with("Could not save: {error}", &[("error", &error.to_string())])),
+                Err(error) => self.tell(Severity::Error, tr_with("Could not save: {error}", &[("error", &error.to_string())])),
             }
             self.explorer.refresh();
             return;
@@ -643,12 +647,12 @@ impl Shell {
 
     fn open_config(&mut self, path: Option<PathBuf>) {
         let Some(path) = path else {
-            self.message = Some(tr("The user settings folder was not found").into());
+            self.tell(Severity::Error, tr("The user settings folder was not found"));
             return;
         };
         if let Some(folder) = path.parent() {
             if let Err(error) = std::fs::create_dir_all(folder) {
-                self.message = Some(tr_with("Could not open the settings folder: {error}", &[("error", &error.to_string())]));
+                self.tell(Severity::Error, tr_with("Could not open the settings folder: {error}", &[("error", &error.to_string())]));
                 return;
             }
         }
@@ -743,7 +747,7 @@ impl Shell {
             }
             Command::ReloadDisk(id) => {
                 if let Err(error) = self.workspace.accept_disk_version(id) {
-                    self.message = Some(error);
+                    self.tell(Severity::Error, error);
                 }
             }
             Command::KeepVersion(id) => {
@@ -757,6 +761,8 @@ impl Shell {
                     self.explorer.scroll = (row as f32 * ROW_H - room * 0.5).max(0.0);
                 }
             }
+            Command::Zoom(file, scale) => self.zoom_picture(file, scale),
+            Command::Backdrop(file, backdrop) => self.picture_backdrop(file, backdrop),
             Command::Discard(pane, view) => self.workspace.close_item(pane, view),
             Command::SaveAndClose(pane, view) => {
                 if let Some(id) = self.workspace.view_document(view) {
@@ -788,7 +794,7 @@ impl Shell {
             Command::Clone(url, target, name) => {
                 self.dialog = None;
                 if let Err(message) = self.start_clone(url, target, name) {
-                    self.message = Some(message);
+                    self.tell(Severity::Error, message);
                 }
             }
             Command::Delete(path) => self.ask_delete(path),
@@ -885,6 +891,7 @@ impl Shell {
             A::OpenKeymap => self.open_page(crate::app::workspace::AppPage::Keymap),
             A::OpenExtensions => self.open_extensions(),
             A::ShowHighlighting => self.open_highlighting(),
+            A::ShowLanguageServices => self.open_language_panel(),
             A::OpenSettingsFile => {
                 self.open_config(crate::infrastructure::settings_filesystem::ensure_user_file().ok());
             }
@@ -998,7 +1005,7 @@ impl Shell {
                     .and_then(|path| path.file_name())
                     .map(|name| name.to_string_lossy().into_owned());
                 let Some(name) = name else {
-                    self.message = Some(tr("Open a file first").into());
+                    self.tell(Severity::Info, tr("Open a file first"));
                     return;
                 };
                 self.open_extensions();
@@ -1078,7 +1085,7 @@ impl Shell {
             | Action::PreviousNotification
             | Action::DismissNotification
             | Action::RunNotification) => self.notice_action(action),
-            other => self.message = Some(tr_with("Not supported yet: {name}", &[("name", &other.name())])),
+            other => self.tell(Severity::Info, tr_with("Not supported yet: {name}", &[("name", &other.name())])),
         }
     }
 }

@@ -35,6 +35,13 @@ impl ExtensionHost {
     /// The installed extensions that answer for languages, for the language services panel
     /// and the status bar. What a running extension reports about `document`
     /// decides how it is doing; the lifecycle tells the rest.
+    pub(crate) fn needs_attention(&self) -> bool {
+        use crate::features::extensions::lifecycle::State;
+        let service = self.inner.service.lock().unwrap();
+        let failed = service.packages().any(|package| package.lifecycle.state() == State::Failed);
+        failed
+    }
+
     pub(crate) fn language_services(
         &self,
         document: Option<&loog_workspace_api::ResourceRef>,

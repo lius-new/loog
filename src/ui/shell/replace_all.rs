@@ -1,5 +1,6 @@
 //! Replacing what a search of the folder found, in every file.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::*;
 use crate::features::search::{replace, FileMatches, Matcher};
@@ -11,7 +12,7 @@ impl Shell {
     pub(super) fn ask_replace_everywhere(&mut self) {
         let results = self.search.results();
         if !results.complete || results.matches == 0 {
-            self.message = Some(tr("Wait for the search to finish").into());
+            self.tell(Severity::Info, tr("Wait for the search to finish"));
             return;
         }
         let mut message = tr_with("{matches} matches in {files} files will be replaced.", &[("files", &results.files.len().to_string()), ("matches", &results.matches.to_string())]);
@@ -32,7 +33,7 @@ impl Shell {
         let matcher = match Matcher::new(&spec) {
             Ok(matcher) => matcher,
             Err(error) => {
-                self.message = Some(error);
+                self.tell(Severity::Error, error);
                 return;
             }
         };
@@ -45,10 +46,9 @@ impl Shell {
                 Err(error) => failed.push(format!("{}: {error}", file.name())),
             }
         }
-        self.message = Some(match failed.first() {
-            None => tr_with("Replaced in {count} files", &[("count", &done.to_string())]),
-            Some(first) => tr_with("Replaced in {done} files, {failed} failed ({first})", &[("done", &done.to_string()), ("failed", &failed.len().to_string()), ("first", first)]),
-        });
+        if let Some(first) = failed.first() {
+            self.tell(Severity::Error, tr_with("Replaced in {done} files, {failed} failed ({first})", &[("done", &done.to_string()), ("failed", &failed.len().to_string()), ("first", first)]));
+        }
         self.search_again();
     }
 
@@ -63,16 +63,15 @@ impl Shell {
         let matcher = match Matcher::new(&self.search.spec()) {
             Ok(matcher) => matcher,
             Err(error) => {
-                self.message = Some(error);
+                self.tell(Severity::Error, error);
                 return;
             }
         };
         let template = self.search.replacement.text().to_owned();
         let Some(file) = results.files.get(file) else { return };
-        self.message = Some(match self.replace_in(&matcher, file, Some(index), &template) {
-            Ok(()) => tr("Replaced 1 match").to_owned(),
-            Err(error) => format!("{}: {error}", file.name()),
-        });
+        if let Err(error) = self.replace_in(&matcher, file, Some(index), &template) {
+            self.tell(Severity::Error, format!("{}: {error}", file.name()));
+        }
         self.search_again();
     }
 

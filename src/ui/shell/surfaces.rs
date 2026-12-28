@@ -1,6 +1,7 @@
 //! Files an extension previews: its process draws the pixels, the window shows
 //! them and passes on what the person does over them.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::tr;
 use super::super::kit::text_top;
 use super::*;
@@ -368,10 +369,15 @@ impl Shell {
             edge -= wide;
             let r = Rect::new(edge, bar.y, wide, bar.h);
             let button = item.kind == StatusKind::Button;
+            // The button's own words, unless they have to be cut short.
+            let fits = button && canvas.text_width(12.0, text) <= r.w - 11.0;
             if button {
-                super::controls::plate(canvas, &mut self.controls.ui, r);
+                let style = loog_ui::forms::ButtonStyle { ink: Some(c().text_muted), ..super::controls::quiet() };
+                super::controls::styled_face(canvas, &mut self.controls.ui, r, if fits { text } else { "" }, style);
             }
-            canvas.text_fit(r.x + 6.0, text_top(r, 12.0), r.w - 11.0, 12.0, c().text_muted, text);
+            if !fits {
+                canvas.text_fit(r.x + 6.0, text_top(r, 12.0), r.w - 11.0, 12.0, c().text_muted, text);
+            }
             if button {
                 self.hits.push(r, Hit::SurfaceStatus(index));
             }
@@ -407,12 +413,12 @@ impl Shell {
         match prepared {
             Ok(prepared) => {
                 if !self.workspace.core.switch_document_form(file, &path, prepared) {
-                    self.message = Some(tr("There are unsaved changes, or this file cannot be opened another way").into());
+                    self.tell(Severity::Warning, tr("There are unsaved changes, or this file cannot be opened another way"));
                 }
                 self.surfaces.open.remove(&file);
                 self.surfaces.focused = None;
             }
-            Err(error) => self.message = Some(error),
+            Err(error) => self.tell(Severity::Error, error),
         }
     }
 }

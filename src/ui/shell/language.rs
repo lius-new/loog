@@ -1,6 +1,7 @@
 //! What language servers say about the text: problems, hover, completion and
 //! definitions.
 
+use crate::domain::notification_center::Severity as Level;
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
@@ -121,13 +122,33 @@ impl Shell {
     }
 
     /// Errors and warnings of the active file.
-    pub(super) fn problem_counts(&self) -> (usize, usize) {
+    /// The language services that are installed, as they stand for the file
+    /// in front.
+    pub(super) fn language_services(&self) -> Vec<crate::features::language_services_menu::Service> {
+        let resource = self
+            .workspace
+            .active_document()
+            .and_then(|id| self.workspace.core.documents.get(&id))
+            .map(|document| document.meta.resource.clone());
+        let services = self.language.services.as_ref();
+        services.map(|services| services.language_services(resource.as_ref())).unwrap_or_default()
+    }
+
+    /// How the services of the language in front are doing; `None` when no
+    /// service answers for it.
+    pub(super) fn language_state(&self) -> Option<crate::features::language_services_menu::State> {
+        let language = self.workspace.active_meta()?.lang.name();
+        crate::features::language_services_menu::summary(&self.language_services(), Some(language))
+    }
+
+    pub(super) fn problem_counts(&self) -> (usize, usize, usize) {
         let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else {
-            return (0, 0);
+            return (0, 0, 0);
         };
         let all = self.diagnostics(file);
         let count = |severity| all.iter().filter(|d| d.severity == severity).count();
-        (count(Severity::Error), count(Severity::Warning))
+        let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
+        (errors, warnings, all.len() - errors - warnings)
     }
 
     /// Brings the services up to date and does what they ask.
@@ -152,8 +173,8 @@ impl Shell {
         if delivered.changed && self.pages.extensions.frame.is_some() {
             self.refresh_extensions();
         }
-        if let Some(message) = delivered.messages.into_iter().last() {
-            self.message = Some(message.text);
+        for message in delivered.messages.into_iter().filter(|message| message.failed) {
+            self.tell(Level::Error, message.text);
         }
         if self.settings.theme == Default::default() {
             self.settings.theme = delivered.theme;
@@ -205,11 +226,11 @@ impl Shell {
 
     pub(super) fn trust(&mut self, root: PathBuf, trusted: bool) {
         let Some(services) = &self.language.services else { return };
-        self.message = Some(match services.decide_trust(&root, trusted) {
-            Ok(()) if trusted => tr_with("Trusted {name}", &[("name", &file_name(&root))]),
-            Ok(()) => tr_with("{name} is not trusted: language servers and tools will not run there", &[("name", &file_name(&root))]),
-            Err(error) => tr_with("Could not remember the choice: {error}", &[("error", &error.to_string())]),
-        });
+        match services.decide_trust(&root, trusted) {
+            Ok(()) if trusted => {}
+            Ok(()) => self.tell(Level::Info, tr_with("{name} is not trusted: language servers and tools will not run there", &[("name", &file_name(&root))])),
+            Err(error) => self.tell(Level::Error, tr_with("Could not remember the choice: {error}", &[("error", &error.to_string())])),
+        }
     }
 
     /// The folder an explicit answer about trust is meant for.
@@ -219,7 +240,7 @@ impl Shell {
         });
         match root {
             Some(root) => self.trust(root, trusted),
-            None => self.message = Some(tr("Open a folder or a file first").into()),
+            None => self.tell(Level::Info, tr("Open a folder or a file first")),
         }
     }
 
@@ -488,7 +509,7 @@ impl Shell {
             .find_map(|part| reply::locations(&part.value, part.encoding).into_iter().next());
         match location.and_then(|l| Some((l.resource.local_path()?.to_path_buf(), l.span))) {
             Some((path, span)) => self.jump(path, |text| span.bytes(text)),
-            None => self.message = Some(tr("No definition found").into()),
+            None => self.tell(Level::Info, tr("No definition found")),
         }
         true
     }
@@ -498,7 +519,7 @@ impl Shell {
         self.language.outlining =
             self.question(Feature::DocumentSymbol, pane, offset, Default::default());
         if self.language.outlining.is_none() {
-            self.message = Some(tr("No language service for this file").into());
+            self.tell(Level::Info, tr("No language service for this file"));
         }
     }
 
@@ -515,7 +536,7 @@ impl Shell {
             add_symbols(&mut items, &reply::symbols(&part.value, part.encoding), &text, 0);
         }
         if items.is_empty() {
-            self.message = Some(tr("No symbols found in this file.").into());
+            self.tell(Level::Info, tr("No symbols found in this file."));
         } else {
             self.palette = Some(Palette::new(items, tr("Go to Symbol")));
         }

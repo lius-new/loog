@@ -249,6 +249,19 @@ pub(super) fn styled_face(
     look
 }
 
+/// [`styled_face`] with a mark of the caller's own beside the words.
+pub(super) fn marked_face(
+    canvas: &mut Canvas<'_>,
+    ui: &mut Ui,
+    r: Rect,
+    label: &str,
+    style: ButtonStyle,
+    mark: loog_ui::forms::Drawn<'_>,
+) {
+    let look = hot(ui, place_id(r, 9), label, r);
+    loog_ui::forms::face_with(canvas, ui, r, label, style, look, Some(mark));
+}
+
 /// A quiet button without words, for content of the caller's own.
 pub(super) fn plate(canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect) -> Look {
     styled_face(canvas, ui, r, "", quiet())

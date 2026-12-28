@@ -1,6 +1,7 @@
 //! The user's settings and key file, read at the start and again after they
 //! are saved here.
 
+use crate::domain::notification_center::Severity;
 use crate::features::localization::tr_with;
 use super::*;
 use crate::features::keys::active;
@@ -14,11 +15,11 @@ impl Shell {
     pub(crate) fn apply_settings(&mut self, settings: &settings_filesystem::Settings) {
         match Code::new(&settings.editor_font) {
             Ok(code) => self.code = code,
-            Err(error) => self.message = Some(error),
+            Err(error) => self.tell(Severity::Error, error),
         }
         match Code::new(&settings.terminal_font) {
             Ok(code) => self.terminal_code = code,
-            Err(error) => self.message = Some(error),
+            Err(error) => self.tell(Severity::Error, error),
         }
         theme::set(settings.theme);
         self.code.whitespace = settings.editor.show_whitespace;
@@ -41,13 +42,13 @@ impl Shell {
             UserKeymap::Missing => active::install(Vec::new()),
             UserKeymap::Loaded(loaded) => {
                 if let Some(problem) = loaded.problems.first() {
-                    self.message = Some(format!("keymap.json: {problem}"));
+                    self.tell(Severity::Warning, format!("keymap.json: {problem}"));
                 }
                 active::install(vec![loaded.layer]);
             }
             // The last file that could be read stays in use.
             UserKeymap::Invalid(error) => {
-                self.message = Some(tr_with("keymap.json was not applied: {error}", &[("error", &error.to_string())]));
+                self.tell(Severity::Error, tr_with("keymap.json was not applied: {error}", &[("error", &error.to_string())]));
             }
         }
         // A sequence typed under the old keymap means nothing under the new one.
@@ -102,7 +103,7 @@ impl Shell {
                 self.workspace.promote_active_preview();
             }
             Ok(false) => {}
-            Err(error) => self.message = Some(error),
+            Err(error) => self.tell(Severity::Error, error),
         }
     }
 

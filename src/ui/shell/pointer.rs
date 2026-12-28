@@ -118,6 +118,7 @@ impl Shell {
             Hit::Path(up) => self.path_menu(up),
             Hit::Status(part) => self.status_menu(part),
             Hit::Highlighting(hit) => self.highlight_hit(hit),
+            Hit::Services(hit) => self.service_hit(hit),
             Hit::Minimize => self.requests.push(Request::Minimize),
             Hit::Maximize => self.requests.push(Request::ToggleMaximize),
             Hit::CloseWindow => self.requests.push(Request::Close),
@@ -301,6 +302,7 @@ impl Shell {
                 self.prompt = None;
                 self.popup = None;
                 self.highlighting = None;
+                self.language_panel = false;
                 self.palette = None;
             }
         }

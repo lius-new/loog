@@ -1,6 +1,7 @@
 //! A tab of changes: one file's diff, or every change of a repository or a
 //! commit under its own heading; in one column or side by side.
 
+use crate::domain::notification_center::Severity;
 use super::super::git::{DiffView, Turning};
 use super::super::icons;
 use super::super::kit::text_top;
@@ -1147,7 +1148,7 @@ impl Shell {
     pub(super) fn ask_discard_block(&mut self, pane: PaneId, section: usize, at: usize) {
         let Some((path, block, _)) = self.block_of(pane, section, at) else { return };
         if self.unsaved(std::iter::once(path.as_path())) {
-            self.message = Some(tr("Save or revert the open editor changes before discarding").into());
+            self.tell(Severity::Warning, tr("Save or revert the open editor changes before discarding"));
             return;
         }
         let lines = block.new_lines.max(block.old_lines);

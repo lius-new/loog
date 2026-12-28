@@ -20,7 +20,6 @@ use loog_ui::surfaces::{heading, modal};
 use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::super::kit::text_top;
 use super::super::code::{Composing, Folds};
-use super::widgets;
 use super::*;
 use crate::domain::geometry;
 use super::super::icons;
@@ -142,6 +141,7 @@ impl Shell {
         // Asked for only while open, so that each opening arrives anew.
         self.draw_popup(canvas);
         self.draw_highlighting(canvas);
+        self.draw_language_panel(canvas);
         if self.palette.is_some() {
             let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("palette"));
             loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_palette(canvas));
@@ -720,121 +720,6 @@ impl Shell {
                 self.hits.push(close, Hit::TabClose(pane, view));
             }
         }
-    }
-
-    fn draw_status(&mut self, canvas: &mut Canvas<'_>) {
-        let r = Rect::new(0.0, self.window.1 - STATUS_H, self.window.0, STATUS_H);
-        canvas.fill(r, c().sidebar);
-        canvas.fill(Rect::new(0.0, r.y, r.w, 1.0), c().border);
-        let size = 12.0;
-        let y = text_top(r, size);
-        let middle = r.y + r.h * 0.5;
-        let gear = Rect::new(4.0, r.y, 26.0, r.h);
-        super::controls::plate(canvas, &mut self.controls.ui, gear);
-        icons::draw(canvas, icondata::VsSettingsGear, gear.x + 13.0, middle, 14.0, c().text_muted);
-        self.hits.push(gear, Hit::Manage);
-        let mut left = 38.0;
-        if let Some(branch) = self.branch() {
-            let wide = canvas.text_width(size, &branch);
-            let area = Rect::new(left - 4.0, r.y, wide + 24.0, r.h);
-            super::controls::plate(canvas, &mut self.controls.ui, area);
-            icons::draw(canvas, icondata::VsSourceControl, left + 6.0, middle, 13.0, c().text_muted);
-            canvas.text(left + 16.0, y, size, c().text_muted, &branch);
-            self.hits.push(area, Hit::Branch);
-            left += wide + 28.0;
-            for (what, icon, count, name) in self.sync_offers() {
-                let count = (count > 0).then(|| count.to_string());
-                let wide = count.as_ref().map_or(20.0, |count| canvas.text_width(size, count) + 24.0);
-                let area = Rect::new(left - 4.0, r.y, wide, r.h);
-                super::controls::plate(canvas, &mut self.controls.ui, area);
-                icons::draw(canvas, icon, left + 6.0, middle, 13.0, c().accent);
-                if let Some(count) = &count {
-                    canvas.text(left + 15.0, y, size, c().accent, count);
-                }
-                let id = loog_ui::kit::place_id(area, 34);
-                loog_ui::surfaces::tooltip(canvas, &mut self.controls.ui, id, area, loog_ui::overlay::Side::Top, name, "");
-                self.hits.push(area, Hit::Sync(what));
-                left += wide + 2.0;
-            }
-            left += 4.0;
-        }
-        let (errors, warnings) = self.problem_counts();
-        let from = left;
-        let wide: f32 = [errors, warnings].iter().map(|n| canvas.text_width(size, &n.to_string()) + 28.0).sum();
-        super::controls::plate(canvas, &mut self.controls.ui, Rect::new(from - 4.0, r.y, wide, r.h));
-        for (icon, count, color) in [
-            (icondata::VsError, errors, c().error),
-            (icondata::VsWarning, warnings, c().warning),
-        ] {
-            let tint = if count > 0 { color } else { c().text_dim };
-            icons::draw(canvas, icon, left + 6.0, middle, 13.0, tint);
-            let text = count.to_string();
-            canvas.text(left + 16.0, y, size, c().text_dim, &text);
-            left += canvas.text_width(size, &text) + 28.0;
-        }
-        self.hits.push(Rect::new(from - 4.0, r.y, left - from, r.h), Hit::Problems);
-        left += 4.0;
-        if let Some(message) = &self.message {
-            canvas.text_fit(left, y, r.w * 0.5, size, c().warning, message);
-            left += canvas.text_width(size, message).min(r.w * 0.5) + 16.0;
-        }
-        left += self.draw_clone_status(canvas, r, left);
-        if !self.session.pending().is_empty() {
-            let keys = crate::features::keys::chord::Keystroke::sequence_label(self.session.pending());
-            canvas.text(left, y, size, c().text_muted, &keys);
-        }
-        let placed = widgets::place(&self.widgets.roots);
-        let bell = self.draw_bell(canvas, r);
-        let after = self.draw_status_widgets(canvas, &placed.after_status, r, r.w - 12.0 - bell);
-        let mut edge = self.draw_surface_status(canvas, r, after);
-        for (text, part) in self.status_parts().into_iter().rev() {
-            let taken = canvas.text_width(size, &text);
-            let area = Rect::new(edge - taken - 8.0, r.y, taken + 16.0, r.h);
-            if let Some(part) = part {
-                super::controls::plate(canvas, &mut self.controls.ui, area);
-                self.hits.push(area, Hit::Status(part));
-            }
-            canvas.text(edge - taken, y, size, c().text_muted, &text);
-            edge -= taken + 16.0;
-        }
-        edge = self.draw_status_widgets(canvas, &placed.before_status, r, edge);
-        self.draw_status_widgets(canvas, &placed.middle, r, edge);
-        self.draw_overlays(canvas, &placed.overlays);
-    }
-
-    /// Where the caret is and what the file is, and what each part opens.
-    fn status_parts(&self) -> Vec<(String, Option<StatusPart>)> {
-        let Some(editor) = self.workspace.active_editor() else { return Vec::new() };
-        let Some(meta) = self.workspace.active_meta() else { return Vec::new() };
-        let (row, column) = editor.line_col();
-        let ending = if editor.line_ending() == "\r\n" { "CRLF" } else { "LF" };
-        let format = self
-            .workspace
-            .active_document()
-            .and_then(|id| self.workspace.core.documents.get(&id))
-            .map(|d| d.format().label())
-            .unwrap_or_default();
-        let settings = self.editor_settings(self.workspace.active_pane());
-        let indent = if settings.use_tabs {
-            tr_with("Tabs: {size}", &[("size", &settings.tab_width.to_string())])
-        } else {
-            tr_with("Spaces: {size}", &[("size", &settings.indent_size.to_string())])
-        };
-        let mut parts = Vec::new();
-        if meta.read_only {
-            parts.push((tr("Read-Only").to_owned(), None));
-        }
-        let count = editor.selections().len();
-        if count > 1 {
-            parts.push((tr_with("{count} cursors", &[("count", &count.to_string())]), None));
-        }
-        let position = [("line", &(row + 1).to_string()), ("column", &(column + 1).to_string())];
-        parts.push((tr_with("Ln {line}, Col {column}", &[(position[0].0, position[0].1), (position[1].0, position[1].1)]), None));
-        parts.push((indent, Some(StatusPart::Indent)));
-        parts.push((format.to_string(), Some(StatusPart::Encoding)));
-        parts.push((ending.to_owned(), Some(StatusPart::LineEnding)));
-        parts.push((meta.lang.display_name().to_string(), Some(StatusPart::Language)));
-        parts
     }
 
     fn draw_palette(&mut self, canvas: &mut Canvas<'_>) {

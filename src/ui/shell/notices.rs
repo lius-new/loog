@@ -3,7 +3,7 @@
 //! and its rules are `domain::notification_center`; see
 //! `docs/architecture/notifications.md`.
 
-use super::controls::{link, plate, quiet, styled_face};
+use super::controls::{link, marked_face, quiet, styled_face};
 use super::{dock::Dock, Command, Hit, Shell, Sync};
 use crate::app::notifications::{Handler, Notice};
 use crate::domain::action::{ActionRef, Role as ActionRole};
@@ -18,6 +18,9 @@ use crate::ui::kit::text_top;
 use crate::ui::theme::{c, STATUS_H, TITLE_H};
 use loog_render::{Canvas, Color, Font, Key, Rect, Role};
 use loog_ui::core::{id, part, Behaviour, Node, Ui};
+use loog_ui::motion::{channel, MOVE};
+use loog_ui::surfaces::floating_panel;
+use loog_ui::display::{accordion_item, item_height};
 use loog_ui::forms::{mark_button, ButtonStyle, Size};
 use std::collections::HashMap;
 
@@ -62,6 +65,11 @@ pub(crate) struct Notices {
     pub(crate) open: bool,
     /// The row open in the history.
     pub(crate) expanded: Option<u64>,
+    /// The panel is on screen, open or on its way out.
+    drawn: bool,
+    /// What the line showed last, with the ones it counted, for it to leave
+    /// with.
+    said: Option<(Notification, Vec<u64>)>,
     /// The notification the line shows, while it still needs an answer.
     shown: Option<u64>,
     /// `Details` of the line is open; the line stays on its notification.
@@ -173,7 +181,8 @@ impl Notices {
     }
 
     pub(crate) fn close(&mut self) {
-        (self.open, self.expanded, self.scroll, self.details_open) = (false, None, 0.0, false);
+        // What was open in it stays until it has gone, so that it leaves as it was.
+        self.open = false;
     }
 
     /// With nothing in the history there is nothing to open.
@@ -237,11 +246,9 @@ fn title_with_count(n: &Notification) -> String {
     }
 }
 
-fn row_height(n: &Notification, expanded: bool) -> f32 {
-    if !expanded {
-        return ROW_H;
-    }
-    let mut height = ROW_H + 30.0;
+/// How tall what a row unfolds is.
+fn body_height(n: &Notification) -> f32 {
+    let mut height = 30.0;
     if !n.summary.is_empty() {
         height += DETAIL_STEP + 2.0;
     }
@@ -295,16 +302,32 @@ fn draw_row(
     now: u64,
 ) {
     let expanded = notices.expanded == Some(n.id);
-    canvas.fill(Rect::new(row.x, row.y, row.w, 1.0), c().border);
     let head = Rect::new(row.x, row.y, row.w, ROW_H);
-    let look = loog_ui::kit::hot_row(ui, part(id("notice"), n.id as usize), &n.title, head);
-    loog_ui::kit::row_fill(canvas, ui, head, 0.0, look, None);
     hits.push((head, NoticeHit::Row(n.id)));
+    let body = body_height(n);
+    let name = part(id("notice"), n.id as usize);
+    let taken = hits.len();
+    accordion_item(canvas, ui, name, head, &n.title, expanded, body, |canvas, _, words| {
+        draw_title(canvas, words, n, now);
+    }, |canvas, ui, area| {
+        draw_body(canvas, ui, notices, hits, area, n);
+    });
+    // What is unfolding or folding takes presses only as far as it shows.
+    if expanded {
+        let bottom = row.y + row.h;
+        let body_hits = hits.split_off(taken);
+        hits.extend(body_hits.into_iter().filter(|(at, _)| at.y < bottom));
+    } else {
+        hits.truncate(taken);
+    }
+}
+
+fn draw_title(canvas: &mut Canvas<'_>, head: Rect, n: &Notification, now: u64) {
     let (icon, tint) = mark(n.severity);
     icons::draw(canvas, icon, head.x + PAD + 7.0, head.y + ROW_H * 0.5, 13.0, tint);
     let age = format!("{} · {}", n.source, age(n.last, now));
     let age_width = canvas.text_width(SMALL, &age).min(head.w * 0.4);
-    let age_left = head.x + head.w - PAD - age_width;
+    let age_left = head.x + head.w - 6.0 - age_width;
     canvas.text_fit(age_left, text_top(head, SMALL), age_width + 2.0, SMALL, c().text_dim, &age);
     let unread = n.state == ReadState::Unread;
     let left = head.x + PAD + 22.0;
@@ -313,12 +336,19 @@ fn draw_row(
     let room = (age_left - GAP - left).max(0.0);
     let title = title_with_count(n);
     canvas.font(font, |canvas| canvas.text_fit(left, text_top(head, TEXT), room, TEXT, ink, &title));
-    if !expanded {
-        return;
-    }
+}
 
-    let right = row.x + row.w - PAD;
-    let mut y = head.y + head.h;
+fn draw_body(
+    canvas: &mut Canvas<'_>,
+    ui: &mut Ui,
+    notices: &Notices,
+    hits: &mut Vec<(Rect, NoticeHit)>,
+    area: Rect,
+    n: &Notification,
+) {
+    let left = area.x + PAD + 22.0;
+    let right = area.x + area.w - PAD;
+    let mut y = area.y;
     if !n.summary.is_empty() {
         let line = n.summary.lines().next().unwrap_or_default();
         canvas.text_fit(left, y + 1.0, right - left, TEXT, c().text_muted, line);
@@ -347,7 +377,7 @@ fn draw_row(
         }
     }
 
-    let bottom = row.y + row.h - 28.0;
+    let bottom = area.y + area.h - 28.0;
     let mut x = left - 7.0;
     for (index, action) in n.actions.iter().enumerate() {
         let wide = words_width(canvas, &action.label);
@@ -376,6 +406,15 @@ impl Shell {
         let (x, y) = self.pointer;
         let held = self.notices.line.is_some_and(|line| line.contains(x, y));
         self.notices.raise(raise, handlers, dismissed, held);
+    }
+
+    /// Tells the person how something they asked for went, when nothing on
+    /// screen shows it.
+    pub(super) fn tell(&mut self, severity: Severity, text: impl Into<String>) {
+        let text = text.into();
+        let title = text.lines().next().unwrap_or_default().to_owned();
+        let raise = Raise::new("app", "Loog", severity, title).details(text);
+        self.raise_notice(raise, Vec::new(), None);
     }
 
     /// Writes a failure to the Output channel `source` and raises a
@@ -519,7 +558,6 @@ impl Shell {
             return 0.0;
         }
         let area = Rect::new(status.x + status.w - BELL_W, status.y, BELL_W, status.h);
-        plate(canvas, &mut self.controls.ui, area);
         let unread = self.notices.center.unread_count();
         let ink = if self.notices.center.has_unread_error() {
             c().error
@@ -528,12 +566,14 @@ impl Shell {
         } else {
             c().text_muted
         };
-        let middle = area.y + area.h * 0.5;
-        icons::draw(canvas, icondata::VsBell, area.x + 11.0, middle, 14.0, ink);
-        if unread > 0 {
-            let label = if unread > 9 { "9+".to_owned() } else { unread.to_string() };
-            canvas.font(Font::BOLD, |canvas| canvas.text_fit(area.x + 17.0, area.y + 2.0, 12.0, 9.0, ink, &label));
-        }
+        let label = (unread > 0).then(|| if unread > 9 { "9+".to_owned() } else { unread.to_string() });
+        let style = ButtonStyle { mark: Some(area.w), icon_ink: Some(ink), ..quiet() };
+        marked_face(canvas, &mut self.controls.ui, area, "", style, &|canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsBell, x - 3.0, y, 14.0, ink);
+            if let Some(label) = &label {
+                canvas.font(Font::BOLD, |canvas| canvas.text_fit(x + 3.0, area.y + 2.0, 12.0, 9.0, ink, label));
+            }
+        });
         let name = tr_with("{count} unread", &[("count", &unread.to_string())]);
         let button = part(id("notification bell"), 0);
         loog_ui::surfaces::tooltip(
@@ -554,10 +594,25 @@ impl Shell {
     /// nothing moves when it comes and goes.
     pub(super) fn draw_notice_line(&mut self, canvas: &mut Canvas<'_>) {
         self.notices.line = None;
-        let Some(n) = self.notices.current().cloned() else { return };
-        let ids: Vec<u64> = self.notices.center.attention().map(|n| n.id).collect();
+        let current = self.notices.current().cloned();
+        let open = current.is_some();
+        if let Some(n) = current {
+            let ids = self.notices.center.attention().map(|n| n.id).collect();
+            self.notices.said = Some((n, ids));
+        }
+        let p = self.controls.ui.fade(id("notification line shown"), channel::SHOW, open, MOVE);
+        if !open && p <= 0.0 {
+            self.notices.said = None;
+        }
+        let Some((n, ids)) = self.notices.said.clone() else { return };
         let bar = Rect::new(0.0, self.window.1 - STATUS_H - LINE_H, self.window.0, LINE_H);
-        self.notices.line = Some(bar);
+        self.notices.line = open.then_some(bar);
+        // While it goes it is only looked at.
+        let taken = self.hits.len();
+        let was = self.controls.ui.look_only(!open);
+        // It rises from behind the status bar, and goes back there.
+        canvas.clip(bar, |canvas| {
+        loog_ui::kit::settle(canvas, p, -LINE_H, |canvas| {
         canvas.fill(bar, c().sidebar);
         canvas.fill(Rect::new(bar.x, bar.y, bar.w, 1.0), c().border);
         let block = Node::new(id("notification line"), Role::Group, &n.title, bar, Behaviour::Block);
@@ -636,18 +691,32 @@ impl Shell {
         for (area, hit) in hits {
             self.hits.push(area, Hit::Notice(hit));
         }
+        });
+        });
+        self.controls.ui.look_only(was);
+        if !open {
+            self.hits.truncate(taken);
+        }
     }
 
     /// The history, above the bell.
     pub(super) fn draw_notices(&mut self, canvas: &mut Canvas<'_>) {
         self.notices.panel = None;
-        if !self.notices.open {
+        let open = self.notices.open;
+        // Shut and gone, there is nothing to lay out.
+        if !open && !self.notices.drawn {
             return;
         }
+        self.notices.drawn = true;
         let now = now_ms();
         let items = self.notices.center.all().to_vec();
         let expanded = self.notices.expanded;
-        let length: f32 = items.iter().map(|n| row_height(n, expanded == Some(n.id))).sum();
+        let ui = &mut self.controls.ui;
+        let heights: Vec<f32> = items
+            .iter()
+            .map(|n| item_height(ui, part(id("notice"), n.id as usize), expanded == Some(n.id), ROW_H, body_height(n)))
+            .collect();
+        let length: f32 = heights.iter().sum();
         let room = (self.window.1 - TITLE_H - STATUS_H - 16.0 - HEADER_H).max(ROW_H);
         let view_height = length.min(room);
         let wide = PANEL_W.min(self.window.0 - 16.0);
@@ -657,18 +726,26 @@ impl Shell {
             wide,
             view_height + HEADER_H + 1.0,
         );
-        self.notices.panel = Some(area);
+        self.notices.panel = open.then_some(area);
         self.notices.scroll = self.notices.scroll.clamp(0.0, (length - view_height).max(0.0));
         let view = Rect::new(area.x + 1.0, area.y + HEADER_H, area.w - 2.0, view_height);
 
-        let p = loog_ui::kit::appearing(&mut self.controls.ui, id("notifications"));
-        loog_ui::kit::surface(canvas, &self.controls.ui, area);
+        let ui = &mut self.controls.ui;
+        let Some(p) = floating_panel(canvas, ui, id("notifications"), area, open) else {
+            let notices = &mut self.notices;
+            (notices.drawn, notices.expanded, notices.scroll, notices.details_open) = (false, None, 0.0, false);
+            return;
+        };
+        // While it goes it is only looked at.
+        let taken = self.hits.len();
+        let was = self.controls.ui.look_only(!open);
+        loog_ui::kit::settle(canvas, p, 6.0, |canvas| {
         let block = Node::new(id("notifications"), Role::Group, tr("Notifications"), area, Behaviour::Block);
         self.controls.ui.add(block);
         self.hits.push(area, Hit::Notice(NoticeHit::Panel));
         let header = Rect::new(area.x, area.y, area.w, HEADER_H);
         canvas.font(Font::BOLD, |canvas| {
-            canvas.text_fit(area.x + PAD, text_top(header, TEXT), area.w - 60.0, TEXT, c().text.fade(p), tr("Notifications"));
+            canvas.text_fit(area.x + PAD, text_top(header, TEXT), area.w - 60.0, TEXT, c().text, tr("Notifications"));
         });
         let close = Rect::new(area.x + area.w - PAD - 18.0, area.y + 6.0, 20.0, 20.0);
         mark_button(canvas, &mut self.controls.ui, id("notifications close"), close, tr("Close notifications"), false, |canvas, x, y, ink| {
@@ -681,8 +758,7 @@ impl Shell {
         let notices = &self.notices;
         ui.clipped(canvas, view, |ui, canvas| {
             let mut y = view.y - notices.scroll;
-            for n in &items {
-                let height = row_height(n, expanded == Some(n.id));
+            for (n, height) in items.iter().zip(heights.iter().copied()) {
                 if y + height > view.y && y < view.y + view.h {
                     let row = Rect::new(view.x, y, view.w, height);
                     draw_row(canvas, ui, notices, &mut hits, row, n, now);
@@ -700,5 +776,10 @@ impl Shell {
         }
         let scroll = self.notices.scroll;
         self.notices.scroll = self.controls.bar(canvas, "bar notifications", view, length, scroll);
+        });
+        self.controls.ui.look_only(was);
+        if !open {
+            self.hits.truncate(taken);
+        }
     }
 }

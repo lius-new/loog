@@ -1,6 +1,7 @@
 //! The Keymap page: every action and its keys in one table, a search that
 //! takes words or keystrokes, and changes written straight to `keymap.json`.
 
+use crate::domain::notification_center::Severity;
 use super::super::icons;
 use loog_ui::forms::mark_button;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
@@ -461,7 +462,7 @@ impl Shell {
         let Some(path) = &self.keymap_file else { return };
         match keymap_filesystem::edit_at(path, change) {
             Ok(()) => self.reload_keymap(),
-            Err(error) => self.message = Some(error),
+            Err(error) => self.tell(Severity::Error, error),
         }
     }
 

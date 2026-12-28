@@ -106,11 +106,11 @@ fn a_folder_is_browsed_edited_split_and_saved() {
     let tab = shell.workspace.active().unwrap();
     assert!(shell.workspace.is_view_dirty(tab));
     chord(&mut shell, Key::Char('S'), true, false);
-    assert!(!shell.workspace.is_view_dirty(tab), "{:?}", shell.message);
+    assert!(!shell.workspace.is_view_dirty(tab));
 
     chord(&mut shell, Key::Char('\\'), true, false);
     frame(&mut view, &mut shell);
-    assert_eq!(shell.workspace.pane_count(), 2, "{:?}", shell.message);
+    assert_eq!(shell.workspace.pane_count(), 2);
     shot(&view, "split");
 }
 
@@ -711,7 +711,7 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
             documentation_url: None,
         }]),
     );
-    assert_eq!(shell.problem_counts(), (0, 1));
+    assert_eq!(shell.problem_counts(), (0, 1, 0));
     let pane = shell.workspace.active_pane();
     shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at + 2));
     frame(&mut view, &mut shell);
@@ -752,7 +752,7 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     };
     shell.run(Command::Do(Action::Format));
     shell.event(Event::Tick);
-    assert!(text(&shell).contains("// formatted\nfn main"), "{:?}", shell.message);
+    assert!(text(&shell).contains("// formatted\nfn main"));
 
     shell.run(Command::Do(Action::Undo));
     shell.run(Command::Do(Action::Rename));
@@ -762,13 +762,13 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     }
     chord(&mut shell, Key::Enter, false, false);
     shell.event(Event::Tick);
-    assert!(text(&shell).contains("fn start()"), "{:?}", shell.message);
+    assert!(text(&shell).contains("fn start()"));
 
     shell.run(Command::Do(Action::ToggleCodeActions));
     shell.event(Event::Tick);
     frame(&mut view, &mut shell);
     chord(&mut shell, Key::Enter, false, false);
-    assert!(text(&shell).starts_with("// noted\n"), "{:?}", shell.message);
+    assert!(text(&shell).starts_with("// noted\n"));
 
     shell.run(Command::Do(Action::ToggleProblems));
     frame(&mut view, &mut shell);
@@ -938,7 +938,7 @@ fn every_match_in_the_folder_is_replaced_and_files_are_copied_and_moved() {
     frame(&mut view, &mut shell);
     shot(&view, "replace");
     click(&mut shell, Hit::SearchReplaceAll);
-    assert!(shell.dialog.is_some(), "{:?}", shell.message);
+    assert!(shell.dialog.is_some());
     shell.run(Command::ReplaceEverywhere);
     assert_eq!(std::fs::read(folder.0.join("other.txt")).unwrap(), b"1 more 1\r\n");
     assert_eq!(std::fs::read(folder.0.join("notes.txt")).unwrap(), b"one\ntwo\n");
@@ -946,10 +946,10 @@ fn every_match_in_the_folder_is_replaced_and_files_are_copied_and_moved() {
 
     shell.run(Command::Clip(folder.0.join("src"), false));
     shell.run(Command::PasteInto(folder.0.clone()));
-    assert!(folder.0.join("src 2/main.rs").is_file(), "{:?}", shell.message);
+    assert!(folder.0.join("src 2/main.rs").is_file());
     shell.run(Command::Clip(folder.0.join("other.txt"), true));
     shell.run(Command::PasteInto(folder.0.join("src 2")));
-    assert!(folder.0.join("src 2/other.txt").is_file(), "{:?}", shell.message);
+    assert!(folder.0.join("src 2/other.txt").is_file());
     assert!(!folder.0.join("other.txt").exists());
 }
 
@@ -1388,7 +1388,7 @@ fn an_installed_preview_draws_its_file() {
 
     shell.run(Command::Do(crate::features::keys::actions::Action::ToggleSource));
     let document = &shell.workspace.core.documents[&file];
-    assert!(document.preview.is_none(), "{:?}", shell.message);
+    assert!(document.preview.is_none());
     assert!(document.buffer.text().starts_with("name"));
     drop(shell);
     let _ = std::fs::remove_dir_all(root);

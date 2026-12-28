@@ -1,5 +1,6 @@
 //! Source Control in the sidebar, and the diff shown over the panes.
 
+use crate::domain::notification_center::Severity;
 use super::super::git::{tree_rows, ChangeRow};
 use super::super::icons;
 use super::super::kit::text_top;
@@ -131,7 +132,7 @@ impl Shell {
                     .collect();
                 self.palette = Some(Palette::new(items, tr("Switch to a branch")));
             }
-            Err(error) => self.message = Some(error.user_message()),
+            Err(error) => self.tell(Severity::Error, error.user_message()),
         }
     }
 

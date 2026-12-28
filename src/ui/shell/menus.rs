@@ -544,6 +544,9 @@ impl Shell {
             StatusPart::Encoding => self.encoding_rows(),
             StatusPart::LineEnding => self.ending_rows(),
             StatusPart::Language => return self.open_highlighting(),
+            StatusPart::Services => return self.open_language_panel(),
+            StatusPart::Zoom => self.zoom_rows(),
+            StatusPart::Backdrop => self.backdrop_rows(),
         };
         let Some(anchor) = self.hits.rect_of(&Hit::Status(part)) else { return };
         if rows.is_empty() {

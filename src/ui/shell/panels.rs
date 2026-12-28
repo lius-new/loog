@@ -185,7 +185,6 @@ impl Shell {
             }
             editor.end_group();
         });
-        self.message = Some(tr_with("Replaced {count} matches", &[("count", &count.to_string())]));
     }
 
     /// Keys of the find bar's fields; whether the key was one of them.
