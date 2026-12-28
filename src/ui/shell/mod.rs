@@ -137,6 +137,11 @@ pub(crate) enum Sync {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Do(Action),
+    /// Takes the caret to a byte of the document in front.
+    GoToOffset(usize),
+    SelectSpan(usize, usize),
+    /// Brings the Outline to the symbol with this key.
+    RevealSymbol(String),
     /// The zoom of a picture; none fits it to its pane.
     Zoom(FileId, Option<f32>),
     /// What lies behind a picture.
@@ -239,6 +244,8 @@ pub(crate) enum Hit {
     SearchOption(usize),
     SearchRow(usize),
     Outline(OutlineHit),
+    /// A symbol around the caret in the title bar, counted from the outermost.
+    Trail(usize),
     FindField,
     ReplaceField,
     ReplaceToggle,

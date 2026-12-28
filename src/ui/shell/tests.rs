@@ -273,6 +273,19 @@ fn the_outline_lists_headings_and_follows_the_caret() {
     frame(&mut view, &mut shell);
     assert!(top(&shell, 2) < top(&shell, 1), "Apple before Zebra");
 
+    // The title bar names the headings around the caret, and lists from the top.
+    click(&mut shell, Hit::Outline(OutlineHit::Row(3)));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.symbol_trail(), [0, 2, 3]);
+    shot(&view, "trail");
+    click(&mut shell, Hit::Trail(2));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.popup.take().unwrap().rows.len(), 1);
+    frame(&mut view, &mut shell);
+    shell.symbol_menu(10.0, 10.0, 1);
+    assert_eq!(shell.popup.take().unwrap().rows.len(), 3);
+    frame(&mut view, &mut shell);
+
     click(&mut shell, Hit::Outline(OutlineHit::Fold(0)));
     frame(&mut view, &mut shell);
     assert_eq!(rows(&shell), 1);

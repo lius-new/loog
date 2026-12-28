@@ -359,6 +359,7 @@ impl Shell {
 
     /// Where the file being edited is, folder by folder.
     fn draw_path(&mut self, canvas: &mut Canvas<'_>, mut x: f32, limit: f32) {
+        self.follow_document();
         let Some(path) = self.path_in_front() else { return };
         let root = self.explorer.root().map(plain_path);
         let shown = root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(&path);
@@ -374,7 +375,7 @@ impl Shell {
             let last = index + 1 == parts.len();
             let icon = if last { 20.0 } else { 0.0 };
             if x + wide + icon > limit {
-                break;
+                return;
             }
             if last {
                 x += icon;
@@ -393,6 +394,23 @@ impl Shell {
                 icons::draw(canvas, icondata::VsChevronRight, x + 9.0, TITLE_H * 0.5, 12.0, c().text_faint);
                 x += 18.0;
             }
+        }
+        // The symbols around the caret follow the file.
+        let tree = self.outline.tree.clone();
+        for (depth, node) in self.symbol_trail().into_iter().enumerate() {
+            let Some(node) = tree.node(node) else { continue };
+            let name = shortened(super::outline::symbol_name(&node.name));
+            let wide = canvas.text_width(UI_SIZE, &name);
+            if x + 18.0 + wide > limit {
+                break;
+            }
+            icons::draw(canvas, icondata::VsChevronRight, x + 9.0, TITLE_H * 0.5, 12.0, c().text_faint);
+            x += 18.0;
+            let area = Rect::new(x - 4.0, 6.0, wide + 8.0, TITLE_H - 12.0);
+            super::controls::plate(canvas, &mut self.controls.ui, area);
+            self.hits.push(area, Hit::Trail(depth));
+            canvas.text(x, y, UI_SIZE, c().text_dim, &name);
+            x += wide;
         }
     }
 
@@ -1040,6 +1058,15 @@ fn category_color(category: &str) -> Color {
 pub(super) fn chevron(canvas: &mut Canvas<'_>, ui: &mut Ui, name: &str, x: f32, y: f32, open: bool) {
     let r = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
     disclosure_of(canvas, ui, loog_ui::core::id(name), r, 14.0, c().text_dim, open);
+}
+
+/// A symbol's name as the title bar shows it: long signatures are cut short.
+fn shortened(name: &str) -> String {
+    const MOST: usize = 32;
+    if name.chars().count() <= MOST {
+        return name.to_owned();
+    }
+    name.chars().take(MOST - 1).chain(['…']).collect()
 }
 
 /// A path without the verbatim prefix of a drive.

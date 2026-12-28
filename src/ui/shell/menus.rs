@@ -1,6 +1,7 @@
 //! The pop-up menus: what each one offers, and drawing them.
 
 use super::*;
+use crate::features::outline::{Kind, Outline};
 use super::super::icons;
 use super::files::Naming;
 use loog_render::Key;
@@ -57,6 +58,9 @@ pub(crate) struct MenuItem {
     disabled: bool,
     /// Choosing or resting on the row lists this folder beside the menu.
     folder: Option<PathBuf>,
+    /// Resting on the row lists what this symbol holds beside the menu.
+    symbol: Option<usize>,
+    kind: Option<Kind>,
     remove: Option<RecentId>,
     /// The compact look of a menu at the pointer.
     tight: bool,
@@ -101,7 +105,7 @@ impl Row for MenuItem {
             hint: &self.hint,
             checked: self.checked,
             disabled: self.disabled,
-            submenu: self.folder.is_some(),
+            submenu: self.folder.is_some() || self.symbol.is_some(),
             tight: self.tight,
         }
     }
@@ -111,7 +115,7 @@ impl Row for MenuItem {
     }
 
     fn takes_press(&self) -> bool {
-        !self.disabled && (self.command.is_some() || self.folder.is_some())
+        !self.disabled && (self.command.is_some() || self.folder.is_some() || self.symbol.is_some())
     }
 
     fn removable(&self) -> bool {
@@ -119,11 +123,14 @@ impl Row for MenuItem {
     }
 
     fn has_lead(&self) -> bool {
-        !matches!(self.glyph, Glyph::None)
+        !matches!(self.glyph, Glyph::None) || self.kind.is_some()
     }
 
     fn lead(&self, canvas: &mut Canvas<'_>, at: Rect, ink: Color) {
         let (x, y) = (at.x + at.w * 0.5, at.y + at.h * 0.5);
+        if let Some(kind) = self.kind {
+            return super::outline::kind_badge(canvas, kind, x, y);
+        }
         match &self.glyph {
             Glyph::None => {}
             Glyph::Icon(icon) => icons::draw(canvas, *icon, x, y, 14.0, ink.fade(0.75)),
@@ -161,6 +168,21 @@ fn tile_color(name: &str) -> Color {
     let theme = c();
     let colors = [theme.accent, theme.warning, theme.error, Color::rgb(theme.ansi[2])];
     colors[name.bytes().map(usize::from).sum::<usize>() % colors.len()]
+}
+
+fn symbol_rows(tree: &Outline, nodes: &[usize]) -> Vec<MenuItem> {
+    nodes
+        .iter()
+        .filter_map(|&index| Some((index, tree.node(index)?)))
+        .map(|(index, node)| {
+            let name = super::outline::symbol_name(&node.name);
+            let name = if name.is_empty() { "…" } else { name };
+            let mut row = MenuItem::new(name, Command::GoToOffset(node.select.start));
+            row.kind = Some(node.kind);
+            row.symbol = (!node.children.is_empty()).then_some(index);
+            row
+        })
+        .collect()
 }
 
 fn folder_rows(folder: &Path, current: Option<&Path>) -> Vec<MenuItem> {
@@ -386,20 +408,47 @@ impl Shell {
         self.popup = Some(list_menu(anchor.x, TITLE_H + 2.0, rows));
     }
 
+    /// The list of the file's top symbols under the trail; what one holds
+    /// opens beside it.
+    pub(super) fn trail_menu(&mut self) {
+        let Some(anchor) = self.hits.rect_of(&Hit::Trail(0)) else { return };
+        let rows = symbol_rows(&self.outline.tree, self.outline.tree.roots());
+        self.popup = Some(list_menu(anchor.x, TITLE_H + 2.0, rows));
+    }
+
+    /// What can be done with a symbol of the trail.
+    pub(super) fn symbol_menu(&mut self, x: f32, y: f32, depth: usize) {
+        let Some(node) = self.symbol_trail().get(depth).and_then(|&node| self.outline.tree.node(node)) else { return };
+        let name = super::outline::symbol_name(&node.name).to_owned();
+        let rows = vec![
+            MenuItem::new(tr("Copy Symbol Name"), Command::CopyText(name)),
+            MenuItem::new(tr("Select Symbol"), Command::SelectSpan(node.full.start, node.full.end)),
+            MenuItem::new(tr("Reveal in Outline"), Command::RevealSymbol(node.key.clone())),
+        ];
+        self.popup = Some(context_menu(x, y, rows));
+    }
+
     /// Opens the folder of a row beside its menu, and closes what was opened
     /// from deeper ones.
     pub(super) fn list_beside(&mut self, depth: usize, index: usize) {
         let window = self.window;
         let current = self.path_in_front();
         let Some(level) = self.popup.as_mut().and_then(|popup| popup.level_mut(depth)) else { return };
-        let Some(folder) = level.rows.get(index).and_then(|row| row.folder.clone()) else {
+        let Some(row) = level.rows.get(index).filter(|row| row.folder.is_some() || row.symbol.is_some()) else {
             level.child = None;
             return;
         };
         if level.child.as_ref().is_some_and(|(open, _)| *open == index) {
             return;
         }
-        let rows = folder_rows(&folder, current.as_deref());
+        let rows = match (&row.folder, row.symbol) {
+            (Some(folder), _) => folder_rows(folder, current.as_deref()),
+            (None, symbol) => {
+                let tree = &self.outline.tree;
+                let held = symbol.and_then(|node| tree.node(node)).map_or(&[][..], |node| &node.children);
+                symbol_rows(tree, held)
+            }
+        };
         if let Some(popup) = &mut self.popup {
             popup.open_beside(depth, index, rows, window);
         }
@@ -411,6 +460,7 @@ impl Shell {
         if row.folder.is_some() {
             return self.list_beside(depth, index);
         }
+        // A symbol is gone to, though it holds others.
         let command = row.command.clone();
         self.popup = None;
         if let Some(command) = command {

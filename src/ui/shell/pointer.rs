@@ -96,6 +96,10 @@ impl Shell {
                 self.close_terminal(id);
                 true
             }
+            (Button::Secondary, Hit::Trail(depth)) => {
+                self.symbol_menu(x, y, depth);
+                true
+            }
             (Button::Secondary, Hit::Tree(row)) => {
                 self.focus = Focus::Tree;
                 self.tree_menu(x, y, Some(row));
@@ -148,6 +152,7 @@ impl Shell {
             Hit::Manage => self.manage_menu(),
             Hit::Notice(hit) => self.notice_hit(hit),
             Hit::Path(up) => self.path_menu(up),
+            Hit::Trail(_) => self.trail_menu(),
             Hit::Outline(hit) => self.press_outline(hit),
             Hit::Status(part) => self.status_menu(part),
             Hit::Highlighting(hit) => self.highlight_hit(hit),

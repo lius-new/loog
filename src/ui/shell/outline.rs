@@ -1,5 +1,6 @@
-//! The Outline section under the file tree: the headings or symbols of the file
-//! in front, the one holding the caret marked.
+//! The structure of the file in front: the Outline section under the file tree,
+//! the one holding the caret marked, and the symbols around the caret after the
+//! file's path in the title bar.
 
 use super::super::icons;
 use super::super::theme::c;
@@ -73,8 +74,8 @@ pub(crate) struct OutlineState {
     retries: u8,
     /// Key of the node holding the caret, as far as it shows.
     current: Option<String>,
-    /// The current one is to be brought into sight.
-    reveal: bool,
+    /// Key of a node to bring into sight once.
+    reveal: Option<String>,
     /// The branch on its way open or shut.
     turning: Option<(String, bool)>,
 }
@@ -94,7 +95,7 @@ impl Default for OutlineState {
             asked: None,
             retries: 0,
             current: None,
-            reveal: false,
+            reveal: None,
             turning: None,
         }
     }
@@ -108,9 +109,6 @@ impl OutlineState {
 
     /// When the window wants to be woken for it.
     pub(super) fn due(&self) -> Option<Duration> {
-        if !self.open {
-            return None;
-        }
         if self.asked.is_some() {
             return Some(POLL);
         }
@@ -138,7 +136,7 @@ impl OutlineState {
             .and_then(|node| self.tree.node(node))
             .map(|node| node.key.clone());
         if key != self.current {
-            self.reveal = key.is_some();
+            self.reveal = key.clone();
             self.current = key;
         }
     }
@@ -221,13 +219,40 @@ impl Shell {
             }
             OutlineHit::Sort => {
                 self.outline.sorted = !self.outline.sorted;
-                self.outline.reveal = self.outline.current.is_some();
+                self.outline.reveal = self.outline.current.clone();
             }
         }
     }
 
+    /// Brings the Outline to the symbol with `key`.
+    pub(super) fn reveal_symbol(&mut self, key: String) {
+        self.open_outline();
+        self.outline.reveal = Some(key);
+    }
+
+    /// The symbols around the caret that have a name, outermost first. Empty
+    /// until the structure of the file in front is known.
+    pub(super) fn symbol_trail(&self) -> Vec<usize> {
+        let pane = self.workspace.active_pane();
+        let file = self.workspace.pane_document(pane);
+        let known = self.outline.status == Status::Ready && self.outline.seen.map(|(file, _)| file) == file;
+        let Some(editor) = self.workspace.editor(pane).filter(|_| known) else { return Vec::new() };
+        let tree = &self.outline.tree;
+        let mut nodes = Vec::new();
+        let mut at = tree.containing(editor.cursor());
+        while let Some(index) = at {
+            let Some(node) = tree.node(index) else { break };
+            if !symbol_name(&node.name).is_empty() {
+                nodes.push(index);
+            }
+            at = node.parent;
+        }
+        nodes.reverse();
+        nodes
+    }
+
     /// Keeps the tree in step with the document in front and the caret.
-    fn follow_document(&mut self) {
+    pub(super) fn follow_document(&mut self) {
         let pane = self.workspace.active_pane();
         let front = self.workspace.pane_document(pane).and_then(|file| {
             let document = self.workspace.core.documents.get(&file)?;
@@ -283,9 +308,6 @@ impl Shell {
 
     /// Takes the servers' answer when it is complete.
     pub(super) fn poll_outline(&mut self) -> bool {
-        if !self.outline.open {
-            return false;
-        }
         if self.outline.wait.is_some_and(|at| at <= Instant::now()) {
             self.read_outline();
             return true;
@@ -403,9 +425,8 @@ impl Shell {
         });
 
         let length = rows.len() as f32 * ROW_H;
-        if std::mem::take(&mut self.outline.reveal) {
-            let current = self.outline.current.as_deref();
-            if let Some(at) = rows.iter().position(|row| key_of(row) == current) {
+        if let Some(sought) = self.outline.reveal.take() {
+            if let Some(at) = rows.iter().position(|row| key_of(row) == Some(sought.as_str())) {
                 // Held ancestors cover one row each above the revealed row.
                 let top = at as f32 * ROW_H;
                 let covered = f32::from(rows[at].depth) * ROW_H;
@@ -505,8 +526,13 @@ impl Shell {
     }
 }
 
+/// A symbol's name is its first line; a long signature has one.
+pub(super) fn symbol_name(name: &str) -> &str {
+    name.lines().next().unwrap_or_default().trim()
+}
+
 /// A symbol's icon, tinted as its kind is in the code; a heading's level.
-fn kind_badge(canvas: &mut Canvas<'_>, kind: Kind, x: f32, y: f32) {
+pub(super) fn kind_badge(canvas: &mut Canvas<'_>, kind: Kind, x: f32, y: f32) {
     if let Kind::Heading(level) = kind {
         let tag = format!("H{level}");
         let wide = canvas.text_width(10.0, &tag);

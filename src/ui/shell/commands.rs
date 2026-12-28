@@ -726,6 +726,15 @@ impl Shell {
             Command::Copy(cut) => self.copied = loog_render::App::copy(self, cut),
             Command::Paste => self.requests.push(Request::Paste),
             Command::CopyText(text) => self.copied = Some(text),
+            Command::GoToOffset(at) => {
+                self.select_range(at..at);
+                self.focus = Focus::Text;
+            }
+            Command::SelectSpan(from, to) => {
+                self.select_range(from..to);
+                self.focus = Focus::Text;
+            }
+            Command::RevealSymbol(key) => self.reveal_symbol(key),
             Command::TerminalAt(folder) => self.new_terminal_in(Some(folder)),
             Command::Terminal(act) => self.run_terminal(act),
             Command::Preview(path) => {
