@@ -733,6 +733,7 @@ impl Shell {
                 ChangeRow::Folder { .. } => None,
             })
             .collect();
+        self.set_change_guides(&rows, &marks, body);
         let mut scroll = self.git.commit.scroll;
         let scrolled = scroll;
         let length = rows.len() as f32 * CHANGE_H;
@@ -749,7 +750,7 @@ impl Shell {
             let name = loog_ui::core::id("commit files");
             let mut ui = std::mem::take(&mut self.controls.ui);
             shown = virtual_list(canvas, &mut ui, name, o, &mut scroll, mark, |canvas, ui, place| {
-                self.draw_commit_row(canvas, ui, &rows[place.index], files, place.at);
+                self.draw_commit_row(canvas, ui, &rows[place.index], files, place.at, place.index);
             });
             self.controls.ui = ui;
         };
@@ -791,12 +792,13 @@ impl Shell {
         row: &ChangeRow,
         files: &[DiffSection],
         r: Rect,
+        index: usize,
     ) {
         let middle = r.y + r.h * 0.5;
         match row {
             ChangeRow::Folder { label, depth, open, path, .. } => {
                 let left = r.x + *depth as f32 * INDENT;
-                self.draw_guides(canvas, r, *depth);
+                self.draw_guides(canvas, r, *depth, index);
                 let arrow = Rect::new(left + 6.0, middle - 8.0, 16.0, 16.0);
                 let name = loog_ui::core::id(&format!("commit folder {}", path.display()));
                 let shutting = self.git.commit.closed.contains(path);
@@ -808,7 +810,7 @@ impl Shell {
                 let name = file_name(&document.path);
                 let indent = *depth as f32 * INDENT;
                 if self.git.tree {
-                    self.draw_guides(canvas, r, *depth);
+                    self.draw_guides(canvas, r, *depth, index);
                 }
                 // Only added lines make a file new, only removed ones deleted.
                 let kind = match (document.additions(), document.deletions()) {
@@ -909,6 +911,7 @@ impl Shell {
                 ChangeRow::Folder { .. } => None,
             })
             .collect();
+        self.set_change_guides(&rows, &marks, body);
         let mut scroll = self.git.scroll;
         let scrolled = self.git.scroll;
         let length = rows.len() as f32 * CHANGE_H;
@@ -929,7 +932,7 @@ impl Shell {
             let name = loog_ui::core::id("git changes");
             let mut ui = std::mem::take(&mut self.controls.ui);
             shown = virtual_list(canvas, &mut ui, name, o, &mut scroll, mark, |canvas, ui, place| {
-                self.draw_change_row(canvas, ui, &rows[place.index], place.at, place.glow);
+                self.draw_change_row(canvas, ui, &rows[place.index], place.at, place.glow, place.index);
             });
             self.controls.ui = ui;
         };
@@ -1009,7 +1012,7 @@ impl Shell {
             let mut ui = std::mem::take(&mut self.controls.ui);
             let look = hot(&mut ui, loog_ui::kit::place_id(at, 31), "", at);
             loog_ui::kit::row_fill(canvas, &ui, at, ui.theme.radius, look, None);
-            self.draw_change_row(canvas, &mut ui, &rows[index], at, look.glow);
+            self.draw_change_row(canvas, &mut ui, &rows[index], at, look.glow, index);
             self.controls.ui = ui;
             self.change_hits(&rows[index], index, at, at);
             self.change_row_tip(canvas, loog_ui::kit::place_id(at, 31), &rows[index], at, at);
@@ -1074,12 +1077,13 @@ impl Shell {
         row: &ChangeRow,
         r: Rect,
         glow: f32,
+        index: usize,
     ) {
         let middle = r.y + r.h * 0.5;
         match row {
             ChangeRow::Folder { label, depth, open, path, .. } => {
                 let left = r.x + *depth as f32 * INDENT;
-                self.draw_guides(canvas, r, *depth);
+                self.draw_guides(canvas, r, *depth, index);
                 let arrow = Rect::new(left + 6.0, middle - 8.0, 16.0, 16.0);
                 let name = loog_ui::core::id(&format!("git folder {}", path.display()));
                 disclosure_of(canvas, ui, name, arrow, 12.0, c().text_faint, *open);
@@ -1098,7 +1102,7 @@ impl Shell {
                 let name = file_name(path);
                 let indent = *depth as f32 * INDENT;
                 if self.git.tree {
-                    self.draw_guides(canvas, r, *depth);
+                    self.draw_guides(canvas, r, *depth, index);
                 }
                 let (kind, letter) = self.kind_of(change);
                 let color = change_color(kind);
@@ -1147,10 +1151,24 @@ impl Shell {
     }
 
     /// One line under each folder a grouped row is inside.
-    fn draw_guides(&self, canvas: &mut Canvas<'_>, r: Rect, depth: usize) {
-        for level in 1..depth {
-            canvas.fill(Rect::new(r.x + 12.0 + level as f32 * INDENT, r.y, 1.0, r.h), c().border);
+    fn draw_guides(&self, canvas: &mut Canvas<'_>, r: Rect, depth: usize, row: usize) {
+        for level in 0..depth {
+            if let Some(color) = self.change_guides.color(row, level) {
+                canvas.fill(Rect::new(r.x + 14.0 + level as f32 * INDENT, r.y, 1.0, r.h), color);
+            }
         }
+    }
+
+    /// The guides of a list of changes, shown as the file tree's are, with
+    /// `marks` telling the row in front.
+    fn set_change_guides(&mut self, rows: &[ChangeRow], marks: &[Option<Mark>], area: Rect) {
+        let depth = |row: usize| match &rows[row] {
+            ChangeRow::Folder { depth, .. } | ChangeRow::File { depth, .. } => *depth,
+        };
+        let current = marks.iter().position(Option::is_some).map(|at| (at, false));
+        let covered = self.covered();
+        let pointed = super::sticky::guides_pointed(&mut self.controls.ui, "change guides", area, covered);
+        self.change_guides = super::sticky::Guides::new(pointed, rows.len(), depth, current, |folder| folder);
     }
 
     fn change_hits(&mut self, row: &ChangeRow, index: usize, at: Rect, seen: Rect) {

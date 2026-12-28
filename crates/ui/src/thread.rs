@@ -576,7 +576,27 @@ pub fn tree_rows<'a>(
     scroll: &mut f32,
     mark: impl Fn(usize) -> Option<Mark>,
     branch: impl Fn(usize) -> Branch<'a>,
+    icon: impl FnMut(&mut Canvas<'_>, &mut Ui, usize, f32, f32),
+) -> Vec<Placed> {
+    let border = ui.theme.border;
+    tree_rows_guided(c, ui, name, area, height, count, scroll, mark, branch, icon, |_, _| Some(border))
+}
+
+/// [`tree_rows`] with its guides chosen by the caller: `guide` gives the colour
+/// of the one at a level beside a row, or `None` to leave it out.
+#[allow(clippy::too_many_arguments)]
+pub fn tree_rows_guided<'a>(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    name: Id,
+    area: Rect,
+    height: f32,
+    count: usize,
+    scroll: &mut f32,
+    mark: impl Fn(usize) -> Option<Mark>,
+    branch: impl Fn(usize) -> Branch<'a>,
     mut icon: impl FnMut(&mut Canvas<'_>, &mut Ui, usize, f32, f32),
+    guide: impl Fn(usize, usize) -> Option<Color>,
 ) -> Vec<Placed> {
     let o = List { area, rows: Heights::Even(count, height), shape: Shape::Edge, scrollbar: false };
     virtual_list(c, ui, name, o, scroll, mark, |c, ui, row| {
@@ -584,7 +604,9 @@ pub fn tree_rows<'a>(
         let (r, one) = (row.at, branch(row.index));
         // One guide under each folder the row is inside.
         for depth in 0..=one.depth {
-            c.fill(Rect::new(r.x + 14.0 + depth as f32 * 12.0, r.y, 1.0, r.h), t.border);
+            if let Some(color) = guide(row.index, depth) {
+                c.fill(Rect::new(r.x + 14.0 + depth as f32 * 12.0, r.y, 1.0, r.h), color);
+            }
         }
         let x = r.x + 18.0 + one.depth as f32 * 12.0;
         icon(c, ui, row.index, x + 8.0, r.y + r.h * 0.5);

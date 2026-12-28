@@ -5,6 +5,7 @@ use loog_ui::kit::disclosure;
 use super::theme::*;
 use crate::features::settings::font::{parse_stack, FontSettings};
 use crate::features::syntax::TokenSpan;
+use super::indent::Spacing;
 use loog_editor_core::text::{Assoc, DisplayMap, Editor, Selection, TextBuffer};
 use loog_render::{platform::win32::TextShaper, Canvas, Color, Line, Rect};
 use std::{collections::HashMap, ops::Range, rc::Rc};
@@ -33,7 +34,7 @@ pub(crate) struct Code {
     pub(crate) line_height: f32,
     /// Width of a digit, in logical pixels.
     pub(crate) column: f32,
-    /// The columns between indent guides; `None` draws none.
+    /// The spaces of one level of indentation; `None` draws no guides.
     pub(crate) indent: Option<usize>,
     pub(crate) tab: usize,
     pub(crate) brackets: bool,
@@ -305,6 +306,9 @@ impl Code {
         let text_area = Rect::new(area.x + gutter, area.y, area.w - gutter, area.h);
 
         let brackets = (focused && self.brackets).then(|| buffer.matching_brackets(primary.cursor)).flatten();
+        let spacing = self.indent.map(|spaces| Spacing { tab: self.tab.max(1), spaces });
+        // The guide of the block the caret is in stands out.
+        let active = spacing.and_then(|spacing| spacing.active(buffer, cursor_line));
         for at_row in self.visible(map, view) {
             let top = area.y + at_row as f32 * self.line_height - view.scroll.1;
             let baseline = top + self.line_height * 0.5 + self.font_size * 0.36;
@@ -356,13 +360,14 @@ impl Code {
             let extra = composed.map_or(0, |c| c.text.len());
             let colors = runs(&line, spans, &range, column, extra);
             let scale = self.scale;
-            let (indent, tab, whitespace) = (self.indent, self.tab, self.whitespace);
+            let guides = spacing.filter(|_| !shown.continuation).map_or_else(Vec::new, |spacing| spacing.columns(buffer, row));
+            let (whitespace, cell) = (self.whitespace, self.column);
             canvas.clip(text_area, |canvas| {
                 if composed.is_none() {
-                    let indent = indent.filter(|_| !shown.continuation);
-                    for level in indent.into_iter().flat_map(|every| guides(&text, every, tab)) {
-                        let x = origin + line.x_of(level) / scale;
-                        canvas.fill(Rect::new(x, top, 1.0, self.line_height), c().border);
+                    for &level in guides.iter() {
+                        let own = active.as_ref().is_some_and(|(column, rows)| *column == level && rows.contains(&row));
+                        let color = if own { c().text_ghost } else { c().border };
+                        canvas.fill(Rect::new(origin + level as f32 * cell, top, 1.0, self.line_height), color);
                     }
                     for at in brackets.iter().flat_map(|&(open, close)| [open, close]) {
                         if at >= range.start && at < range.end {
@@ -461,20 +466,6 @@ impl Code {
             });
         }
     }
-}
-
-/// Where the indentation of a line passes a level: the byte offsets of every
-/// `every`th column of its leading blanks, after the first.
-fn guides(text: &str, every: usize, tab: usize) -> impl Iterator<Item = usize> + '_ {
-    let mut column = 0;
-    text.bytes()
-        .take_while(|b| matches!(b, b' ' | b'\t'))
-        .enumerate()
-        .filter_map(move |(at, b)| {
-            let passed = column > 0 && column % every == 0;
-            column += if b == b'\t' { tab - column % tab } else { 1 };
-            passed.then_some(at)
-        })
 }
 
 /// The coloured stretches of a line, in the shaped line's pixels, sorted.

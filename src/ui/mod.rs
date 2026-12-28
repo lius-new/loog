@@ -2,6 +2,7 @@
 
 mod code;
 mod icons;
+mod indent;
 mod explorer;
 pub(crate) mod extensions_binding;
 mod indent_folds;

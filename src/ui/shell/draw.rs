@@ -5,7 +5,8 @@ use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
 use super::controls::{inks, theme, mark_row};
-use loog_ui::thread::tree_rows;
+use loog_ui::thread::tree_rows_guided;
+use super::sticky::guides_pointed;
 use loog_ui::surfaces::{hover_panel, tab_strip};
 use crate::ui::code::Code;
 use loog_ui::display::{folding_within, scroll_bar};
@@ -456,10 +457,28 @@ impl Shell {
                 icons::file(canvas, &row.name, x, y, 16.0, c().text_muted);
             }
         };
+        // The guide of the row in front: the chosen folder's, else the file's
+        // that is being looked at.
+        let current = selected
+            .as_ref()
+            .and_then(|path| rows.iter().position(|row| row.is_dir && row.path == *path))
+            .or_else(|| active.as_ref().and_then(|path| rows.iter().position(|row| row.path == *path)));
+        // A workspace of several folders has no guide of its own at the left.
+        let several = self.explorer.roots().len() > 1;
+        let covered = self.covered();
+        let pointed = guides_pointed(&mut self.controls.ui, "tree guides", tree, covered);
+        let guides = super::sticky::Guides::new(
+            pointed,
+            rows.len(),
+            |row| rows[row].depth,
+            current.map(|at| (at, rows[at].is_dir && rows[at].expanded)),
+            |folder| folder.map(|depth| depth + 1).or((!several).then_some(0)),
+        );
+        let guide_of = |row: usize, level: usize| if several && level == 0 { None } else { guides.color(row, level) };
         let mut shown = Vec::new();
         let mut tree = |canvas: &mut Canvas<'_>, below: f32| {
             let area = Rect::new(list.x, list.y, list.w, list.h + below);
-            shown = tree_rows(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), area, ROW_H, rows.len(), &mut self.explorer.scroll, mark_of, branch_of, icon_of);
+            shown = tree_rows_guided(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), area, ROW_H, rows.len(), &mut self.explorer.scroll, mark_of, branch_of, icon_of, guide_of);
         };
         canvas.clip_fade(under, fade, |canvas| match turning {
             Some((first, inside, p)) => {
@@ -491,9 +510,9 @@ impl Shell {
             canvas.clip(list, |canvas| {
                 canvas.fill(at, c().sidebar);
                 let ui = &mut self.controls.ui;
-                tree_rows(canvas, ui, name, at, ROW_H, 1, &mut 0.0, |_| mark_of(index), |_| branch_of(index), |canvas, ui, _, x, y| {
+                tree_rows_guided(canvas, ui, name, at, ROW_H, 1, &mut 0.0, |_| mark_of(index), |_| branch_of(index), |canvas, ui, _, x, y| {
                     icon_of(canvas, ui, index, x, y)
-                });
+                }, |_, level| guide_of(index, level));
             });
             // A row under it is not pressed through it.
             seen_rows.retain(|(.., other)| other.y + other.h * 0.5 > seen.y + seen.h || other.y > at.y + at.h - 0.5);
@@ -605,7 +624,7 @@ impl Shell {
         let underlines = self.underlines(pane);
         let composing = Composing { text: &self.composing.0, caret: self.composing.1 };
         let settings = self.editor_settings(pane);
-        self.code.indent = settings.indent_guides.then_some(settings.indent_size.max(1));
+        self.code.indent = settings.indent_guides.then_some(if settings.use_tabs { settings.tab_width } else { settings.indent_size }.max(1));
         self.code.tab = settings.tab_width.max(1);
         let Some(editor) = self.workspace.editor(pane) else { return };
         let code = &mut self.code;

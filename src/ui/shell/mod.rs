@@ -427,6 +427,8 @@ pub(crate) struct Shell {
     pub(crate) sashes: Vec<Sash>,
     /// The rows of the file tree held at its top.
     tree_pinned: Vec<usize>,
+    /// The guides of the list of changes being drawn.
+    change_guides: sticky::Guides,
     pub(crate) pane_area: Rect,
     /// The document a dialog is choosing a name for.
     naming: Option<(FileId, Option<(PaneId, ViewId)>)>,
@@ -500,6 +502,7 @@ impl Shell {
             views: Vec::new(),
             sashes: Vec::new(),
             tree_pinned: Vec::new(),
+            change_guides: Default::default(),
             pane_area: Rect::new(0.0, 0.0, 0.0, 0.0),
             naming: None,
             quitting: false,

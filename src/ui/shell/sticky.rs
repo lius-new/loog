@@ -57,3 +57,50 @@ mod tests {
         assert_eq!(pinned(&rows, 55.0, 10.0), [(5, 0.0)]);
     }
 }
+
+/// How far the guides of a list have come in for the pointer over `area`.
+pub(crate) fn guides_pointed(ui: &mut loog_ui::core::Ui, name: &str, area: loog_render::Rect, covered: bool) -> f32 {
+    let (x, y) = ui.hover_at();
+    let on = !covered && area.contains(x, y);
+    ui.fade(loog_ui::core::id(name), loog_ui::motion::channel::HOVER, on, loog_ui::motion::HOVER)
+}
+
+/// Which guides of a tree show. The one of the row in front is brighter and
+/// always there; the others come while the pointer is over the list.
+#[derive(Default)]
+pub(crate) struct Guides {
+    /// How far the pointer's arrival has brought the others in.
+    pointed: f32,
+    /// The guide of the row in front, and the rows it runs beside.
+    active: Option<(usize, std::ops::Range<usize>)>,
+}
+
+impl Guides {
+    /// For rows of these depths, with `current` the row in front and whether it
+    /// is an open folder, which then has its own guide. `level` gives the guide
+    /// a folder's row has, or the top of the tree for `None`.
+    pub(crate) fn new(
+        pointed: f32,
+        count: usize,
+        depth: impl Fn(usize) -> usize,
+        current: Option<(usize, bool)>,
+        level: impl Fn(Option<usize>) -> Option<usize>,
+    ) -> Self {
+        let active = current.and_then(|(at, open)| {
+            let folder = if open { Some(at) } else { (0..at).rev().find(|&up| depth(up) < depth(at)) };
+            let start = folder.map_or(0, |folder| folder + 1);
+            let end = folder.and_then(|folder| (start..count).find(|&row| depth(row) <= depth(folder))).unwrap_or(count);
+            Some((level(folder.map(&depth))?, start..end))
+        });
+        Self { pointed, active }
+    }
+
+    /// The colour of the guide at `level` beside `row`, if it shows.
+    pub(crate) fn color(&self, row: usize, level: usize) -> Option<loog_render::Color> {
+        if self.active.as_ref().is_some_and(|(own, rows)| *own == level && rows.contains(&row)) {
+            Some(crate::ui::theme::c().text_ghost)
+        } else {
+            (self.pointed > 0.0).then(|| crate::ui::theme::c().border.fade(self.pointed))
+        }
+    }
+}
