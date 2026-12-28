@@ -2,26 +2,36 @@
 //! areas; each area lists its settings directly.
 
 use super::font_stack::{FontAct, FontTarget, Fonts};
-use super::controls::{theme, button_face, mark_row};
-use loog_ui::forms::Variant;
+use super::controls::{link, plate, styled_face, theme};
+use super::settings_cards::{list_height, Cards};
 use super::super::kit::{text_top, Field};
 use super::super::palette::{Choice, Item as PaletteItem, Palette};
 use super::*;
+use loog_render::Font;
 use crate::features::settings::font::join_stack;
 use crate::features::settings::registry::{self, Area, Custom, Def, Kind, List, Value};
-use crate::features::settings::search::{self, Query, Searchable, Suggestion};
+use crate::features::settings::scale;
+use crate::features::settings::search::{self, Hint, Query, Searchable, Suggestion};
 use crate::features::settings::theme_id::ThemeId;
 use crate::features::terminal::ShellKind;
 use crate::infrastructure::settings_filesystem;
 use crate::features::localization::{tr, tr_with};
+use loog_ui::forms::{ButtonStyle, Size, Variant};
 
-const PAGE_WIDTH: f32 = 880.0;
-const SEARCH_H: f32 = 30.0;
-const ROW: f32 = 52.0;
+const PAGE_WIDTH: f32 = 720.0;
+const PAGE_PAD: f32 = 32.0;
+const SEARCH_H: f32 = 28.0;
+const HINT_H: f32 = 22.0;
+const BOTTOM: f32 = 48.0;
+const ROW: f32 = 58.0;
+const CELL: f32 = 58.0;
+const CELL_GAP: f32 = 12.0;
+/// Between the rule of a heading and the fill of the first area under it.
+const INDEX_TOP: f32 = 8.0;
 const RECENT_SHOWN: usize = 5;
+const RESULTS_SHOWN: usize = 20;
 const RECENT_KEPT: usize = 20;
 const RECENT_FILE: &str = "recent_settings.json";
-const SCALES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
 
 /// The settings something in the window acts on. The page says so of the rest
 /// rather than offering a control that seems to work.
@@ -83,6 +93,18 @@ pub(crate) enum SettingsHit {
     ListAdd(usize),
     ListRemove(usize, usize),
     ListShift(usize, usize, bool),
+    /// One of the filters shown under the search box.
+    Filter(usize),
+    ScaleStep(bool),
+    ScaleReset,
+    AssocField(usize),
+    AssocAdd,
+    ShellSelect(ShellKind),
+    ShellEdit(Option<u64>),
+    ShellField(usize),
+    ShellSave,
+    ShellCancel,
+    ShellRemove(u64),
     Font(FontTarget, FontAct),
 }
 
@@ -94,32 +116,45 @@ pub(crate) struct SettingsPage {
     /// Keys of the settings changed here, the latest first.
     recent: Vec<String>,
     pub(super) fonts: Fonts,
+    pub(crate) cards: Cards,
 }
 
 enum Item {
     Heading(&'static str),
     Back,
+    AreaHead(Area),
     Group(&'static str),
     Row(usize, bool),
-    /// A font stack, as tall as it is.
+    /// A font stack, a list or the terminals: each as tall as it is.
     Font(usize, bool, f32),
-    Entry(usize, usize, registry::Entry),
-    Add(usize),
+    List(usize, bool, f32),
+    Shell(bool, f32),
     Message(&'static str),
     Suggestion(usize, Suggestion),
-    Areas(Area),
+    /// The areas, so many side by side.
+    Index(Vec<Area>, usize),
 }
 
 impl Item {
     fn height(&self) -> f32 {
         match self {
             Item::Row(..) => ROW,
-            Item::Font(_, _, tall) => *tall,
-            Item::Areas(_) => 36.0,
-            Item::Heading(_) => 40.0,
-            _ => 28.0,
+            Item::Font(_, _, tall) | Item::List(_, _, tall) | Item::Shell(_, tall) => *tall,
+            Item::Heading(_) => 46.0,
+            Item::Back | Item::Group(_) => 34.0,
+            Item::AreaHead(_) | Item::Message(_) => 40.0,
+            Item::Suggestion(..) => 32.0,
+            Item::Index(areas, columns) => INDEX_TOP + areas.len().div_ceil(*columns) as f32 * (CELL + CELL_GAP),
         }
     }
+}
+
+/// How tall the cards are now.
+struct Tall {
+    custom_fonts: bool,
+    shells: f32,
+    error: bool,
+    columns: usize,
 }
 
 impl SettingsPage {
@@ -138,24 +173,26 @@ impl SettingsPage {
         }
     }
 
-    fn items(&self, settings: &settings_filesystem::Settings) -> Vec<Item> {
+    fn items(&self, settings: &settings_filesystem::Settings, tall: &Tall) -> Vec<Item> {
         let text = self.search.text();
         let query = Query::parse(text);
-        let mut items: Vec<Item> = search::suggestions(text)
-            .into_iter()
-            .enumerate()
-            .map(|(index, s)| Item::Suggestion(index, s))
-            .collect();
+        // Filters the word being typed could become sit above what it finds.
+        let mut items = Vec::new();
+        let suggestions = search::suggestions(text);
+        if !suggestions.is_empty() {
+            items.push(Item::Heading("Filters"));
+            items.extend(suggestions.into_iter().enumerate().map(|(index, s)| Item::Suggestion(index, s)));
+        }
         let defs = registry::defs();
         if !query.is_empty() {
             let recent: Vec<&str> = self.recent.iter().map(String::as_str).collect();
             let found = search::find(&query, settings, &recent, searchable);
             if found.is_empty() {
-                items.push(Item::Message(tr("No matching settings")));
+                items.push(Item::Message("No settings match."));
             }
-            for def in found {
+            for def in found.into_iter().take(RESULTS_SHOWN) {
                 if let Some(index) = defs.iter().position(|d| d.key == def.key) {
-                    push_row(&mut items, settings, self.fonts.custom, index, true);
+                    push_row(&mut items, settings, tall, index, true);
                 }
             }
             return items;
@@ -164,7 +201,7 @@ impl SettingsPage {
             return items;
         }
         let Some(area) = self.area else {
-            items.push(Item::Heading(tr("Recently Changed")));
+            items.push(Item::Heading("Recent"));
             let recent: Vec<usize> = self
                 .recent
                 .iter()
@@ -173,43 +210,64 @@ impl SettingsPage {
                 .take(RECENT_SHOWN)
                 .collect();
             if recent.is_empty() {
-                items.push(Item::Message(tr("Settings you change appear here")));
+                items.push(Item::Message("Settings you change show up here."));
             }
             for index in recent {
-                push_row(&mut items, settings, self.fonts.custom, index, true);
+                push_row(&mut items, settings, tall, index, false);
             }
-            items.push(Item::Heading(tr("All Settings")));
-            items.extend(Area::ALL.into_iter().map(Item::Areas));
+            items.push(Item::Heading("All settings"));
+            items.push(Item::Index(Area::ALL.to_vec(), tall.columns));
             return items;
         };
         items.push(Item::Back);
-        items.push(Item::Heading(area.name()));
+        items.push(Item::AreaHead(area));
         let mut last = "";
         for (index, def) in defs.iter().enumerate().filter(|(_, d)| d.area == area) {
             if def.group != last && !def.group.is_empty() {
                 items.push(Item::Group(def.group));
             }
             last = def.group;
-            push_row(&mut items, settings, self.fonts.custom, index, false);
+            push_row(&mut items, settings, tall, index, false);
         }
+        items.push(Item::Heading("Other settings"));
+        let others = Area::ALL.into_iter().filter(|other| *other != area).collect();
+        items.push(Item::Index(others, tall.columns));
         items
     }
 }
 
-/// A setting and, for a list, its entries under it.
-fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, custom: bool, index: usize, crumb: bool) {
-    if let Some(target) = FontTarget::of(registry::defs()[index].kind) {
-        let tall = super::font_stack::height(settings, custom, target);
-        items.push(Item::Font(index, crumb, tall));
-        return;
+/// A setting as the row or the card it is shown as.
+fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, tall: &Tall, index: usize, crumb: bool) {
+    let def = &registry::defs()[index];
+    if let Some(target) = FontTarget::of(def.kind) {
+        let height = super::font_stack::height(settings, tall.custom_fonts, target);
+        items.push(Item::Font(index, crumb, height));
+    } else if let Kind::List(list) = def.kind {
+        items.push(Item::List(index, crumb, list_height(list, list.entries(settings).len(), tall.error)));
+    } else if matches!(def.kind, Kind::Custom(Custom::DefaultShell)) {
+        items.push(Item::Shell(crumb, tall.shells));
+    } else {
+        items.push(Item::Row(index, crumb));
     }
-    items.push(Item::Row(index, crumb));
-    if let Kind::List(list) = registry::defs()[index].kind {
-        for (at, entry) in list.entries(settings).into_iter().enumerate() {
-            items.push(Item::Entry(index, at, entry));
-        }
-        items.push(Item::Add(index));
+}
+
+/// Where a setting belongs, shown beside it among others.
+fn crumb_of(def: &Def) -> String {
+    if def.group.is_empty() {
+        tr(def.area.name()).to_owned()
+    } else {
+        format!("{} \u{b7} {}", tr(def.area.name()), tr(def.group))
     }
+}
+
+/// The filters the box understands, what each means and what it types.
+fn filters() -> [(&'static str, &'static str, &'static str); 4] {
+    [
+        ("@changed", tr("what you changed"), "@changed "),
+        ("@recent", tr("latest first"), "@recent "),
+        ("@on", tr("switches that are on"), "@on "),
+        ("#", tr("pick an area"), "#"),
+    ]
 }
 
 fn searchable(def: &'static Def) -> Searchable {
@@ -237,48 +295,27 @@ fn select_id(index: usize) -> loog_ui::core::Id {
 }
 
 impl Shell {
-    /// The text of the control that opens a list of options.
-    fn chosen_label(&self, def: &Def) -> String {
-        match def.kind {
-            Kind::Choice(options) => match def.get(&self.settings) {
-                Value::Text(id) => options
-                    .iter()
-                    .find(|(option, _)| *option == id)
-                    .map_or(id, |(_, label)| tr(label).to_owned()),
-                _ => String::new(),
-            },
-            Kind::Custom(Custom::UiScale) => {
-                self.settings.ui_scale.map_or_else(|| tr("Auto").to_owned(), |v| format!("{v}%"))
-            }
-            Kind::Custom(Custom::DefaultShell) => self
-                .shell_options()
-                .into_iter()
-                .find(|(kind, _)| *kind == self.settings.default_shell)
-                .map_or_else(String::new, |(_, label)| label),
-            _ => String::new(),
-        }
-    }
-
-    fn shell_options(&self) -> Vec<(ShellKind, String)> {
-        crate::infrastructure::terminal::profiles::options(&self.settings.terminal_profiles)
-            .into_iter()
-            .map(|option| (option.kind, option.name.to_string()))
-            .collect()
-    }
-
     pub(super) fn draw_settings(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) {
         let page = move |hit| Hit::Settings(pane, hit);
         self.hits.push(area, page(SettingsHit::Blank));
-        let width = PAGE_WIDTH.min(area.w - 48.0).max(200.0);
+        let width = PAGE_WIDTH.min(area.w - PAGE_PAD * 2.0).max(200.0);
         let left = area.x + (area.w - width) * 0.5;
-        let search = Rect::new(left, area.y + 16.0, width, SEARCH_H);
+        let search = Rect::new(left, area.y + 20.0, width, SEARCH_H);
         let typing = self.page_typing(pane);
-        self.pages.settings.search.draw_box(canvas, &mut self.controls.ui, search, tr("Search settings (@changed, @recent, #area)"), typing);
+        self.pages.settings.search.draw_box(canvas, &mut self.controls.ui, search, tr("Search settings"), typing);
         self.hits.push(search, page(SettingsHit::Search));
+        self.draw_filters(canvas, pane, Rect::new(left, search.y + SEARCH_H + 4.0, width, HINT_H));
 
-        let list = Rect::new(area.x, search.y + SEARCH_H + 8.0, area.w, (area.h - SEARCH_H - 24.0).max(0.0));
-        let items = self.pages.settings.items(&self.settings);
-        let most = (items.iter().map(Item::height).sum::<f32>() + 24.0 - list.h).max(0.0);
+        let top_h = 20.0 + SEARCH_H + HINT_H + 10.0;
+        let list = Rect::new(area.x, area.y + top_h, area.w, (area.h - top_h).max(0.0));
+        let tall = Tall {
+            custom_fonts: self.pages.settings.fonts.custom,
+            shells: self.shell_card_height(),
+            error: self.association_error(),
+            columns: if width >= 480.0 { 2 } else { 1 },
+        };
+        let items = self.pages.settings.items(&self.settings, &tall);
+        let most = (items.iter().map(Item::height).sum::<f32>() + BOTTOM - list.h).max(0.0);
         self.pages.settings.scroll = self.pages.settings.scroll.clamp(0.0, most);
         let mut targets = Vec::new();
         let mut top = list.y - self.pages.settings.scroll;
@@ -302,6 +339,26 @@ impl Shell {
         }
     }
 
+    /// "Filters @changed ...": what the box understands, each a press away.
+    fn draw_filters(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, row: Rect) {
+        let y = text_top(row, 12.0);
+        canvas.text(row.x, y, 12.0, c().text_faint, tr("Filters"));
+        let mut left = row.x + canvas.text_width(12.0, tr("Filters")) + 12.0;
+        for (index, (filter, meaning, _)) in filters().into_iter().enumerate() {
+            let named = canvas.text_width(12.0, filter);
+            let wide = named + 6.0 + canvas.text_width(12.0, meaning);
+            if left + wide > row.x + row.w {
+                break;
+            }
+            let cell = Rect::new(left - 4.0, row.y + 1.0, wide + 8.0, row.h - 2.0);
+            plate(canvas, &mut self.controls.ui, cell);
+            canvas.text(left, y, 12.0, c().text_dim, filter);
+            canvas.text(left + named + 6.0, y, 12.0, c().text_faint, meaning);
+            self.hits.push(cell, Hit::Settings(pane, SettingsHit::Filter(index)));
+            left += wide + 14.0;
+        }
+    }
+
     fn draw_setting_item(
         &mut self,
         canvas: &mut Canvas<'_>,
@@ -311,80 +368,101 @@ impl Shell {
     ) {
         match item {
             Item::Heading(title) => {
-                canvas.text(row.x, row.y + 16.0, UI_SIZE, c().text_bright, tr(title));
+                canvas.text(row.x, row.y + row.h - 20.0, 11.0, c().text_dim, &tr(title).to_uppercase());
                 canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
             }
             Item::Group(title) => {
-                canvas.text(row.x, row.y + 10.0, 12.0, c().text_dim, tr(title));
+                canvas.text(row.x, row.y + 16.0, 11.0, c().text_dim, &tr(title).to_uppercase());
+            }
+            Item::AreaHead(area) => {
+                canvas.font(Font::BOLD, |canvas| {
+                    canvas.text(row.x, row.y + 8.0, 18.0, c().text_bright, tr(area.name()));
+                });
             }
             Item::Message(text) => {
-                canvas.text(row.x, row.y + 6.0, 12.0, c().text_dim, text);
+                canvas.text(row.x, row.y + 14.0, UI_SIZE, c().text_dim, tr(text));
             }
             Item::Back => {
-                let hit = SettingsHit::Back;
-                let style = loog_ui::forms::ButtonStyle {
-                    variant: loog_ui::forms::Variant::Outline,
-                    size: loog_ui::forms::Size::Xs,
+                let style = ButtonStyle {
+                    variant: Variant::Outline,
+                    size: Size::Xs,
                     icon: Some(loog_ui::icons::Icon::ChevronLeft),
                     ..Default::default()
                 };
                 let wide = canvas.text_width(12.0, tr("Settings")) + 36.0;
-                let back = Rect::new(row.x, row.y + 2.0, wide, row.h - 4.0);
-                super::controls::styled_face(canvas, &mut self.controls.ui, back, tr("Settings"), style);
-                targets.push((back, hit));
+                let back = Rect::new(row.x, row.y + 4.0, wide, 26.0);
+                styled_face(canvas, &mut self.controls.ui, back, tr("Settings"), style);
+                targets.push((back, SettingsHit::Back));
             }
             Item::Suggestion(index, suggestion) => {
-                let hit = SettingsHit::Suggestion(*index);
-                mark_row(canvas, &mut self.controls.ui, row, None);
-                canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, &suggestion.filter);
-                if *index == 0 {
-                    canvas.text(row.x + row.w - 32.0, text_top(row, 11.0), 11.0, c().text_faint, "Tab");
-                }
-                targets.push((row, hit));
-            }
-            Item::Areas(area) => {
-                let hit = SettingsHit::Area(*area);
-                mark_row(canvas, &mut self.controls.ui, row, None);
-                canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, tr(area.name()));
-                let mut names: Vec<&str> = Vec::new();
-                for def in registry::defs().iter().filter(|d| d.area == *area) {
-                    if !names.contains(&tr(def.label)) {
-                        names.push(tr(def.label));
+                plate(canvas, &mut self.controls.ui, row);
+                let y = text_top(row, UI_SIZE);
+                canvas.text(row.x + 8.0, y, UI_SIZE, c().text, &suggestion.filter);
+                let meaning = match suggestion.hint {
+                    Hint::Status(meaning) => tr(meaning).to_owned(),
+                    Hint::Area(area) => {
+                        let count = registry::defs().iter().filter(|d| d.area == area).count();
+                        format!("{} \u{b7} {count}", tr(area.name()))
                     }
+                };
+                canvas.text(row.x + 158.0, y, UI_SIZE, c().text_dim, &meaning);
+                if *index == 0 {
+                    canvas.text(row.x + row.w - 32.0, text_top(row, 11.0), 11.0, c().text_faint, tr("Tab"));
                 }
-                let x = row.x + 200.0;
-                let names = names.join(", ");
-                canvas.text_fit(x, text_top(row, 12.0), row.x + row.w - x - 8.0, 12.0, c().text_faint, &names);
-                targets.push((row, hit));
+                targets.push((row, SettingsHit::Suggestion(*index)));
             }
+            Item::Index(areas, columns) => self.draw_index(canvas, areas, *columns, row, targets),
             Item::Row(index, crumb) => self.draw_setting(canvas, *index, *crumb, row, targets),
             Item::Font(index, crumb, _) => {
                 let def = &registry::defs()[*index];
                 if let Some(target) = FontTarget::of(def.kind) {
-                    let note = if *crumb { tr(def.area.name()) } else { "" };
-                    self.draw_font_stack(canvas, *index, target, note, row, targets);
+                    let note = if *crumb { crumb_of(def) } else { String::new() };
+                    self.draw_font_stack(canvas, *index, target, &note, row, targets);
                 }
             }
-            Item::Entry(index, at, entry) => {
-                canvas.text_fit(row.x + 16.0, text_top(row, UI_SIZE), row.w * 0.5, UI_SIZE, c().text_soft, &entry.main);
-                canvas.text(row.x + 16.0 + row.w * 0.5, text_top(row, 12.0), 12.0, c().text_dim, &entry.detail);
-                let buttons = [
-                    (tr("Move Up"), SettingsHit::ListShift(*index, *at, true)),
-                    (tr("Move Down"), SettingsHit::ListShift(*index, *at, false)),
-                    (tr("Remove"), SettingsHit::ListRemove(*index, *at)),
-                ];
-                for (n, (label, hit)) in buttons.into_iter().enumerate() {
-                    let button = Rect::new(row.x + row.w - 132.0 + n as f32 * 44.0, row.y + 2.0, 42.0, 24.0);
-                    button_face(canvas, &mut self.controls.ui, button, label, Variant::Ghost);
-                    targets.push((button, hit));
+            Item::List(index, crumb, _) => {
+                let def = &registry::defs()[*index];
+                if let Kind::List(list) = def.kind {
+                    let note = if *crumb { crumb_of(def) } else { String::new() };
+                    self.draw_list_card(canvas, *index, list, &note, row, targets);
                 }
             }
-            Item::Add(index) => {
-                let hit = SettingsHit::ListAdd(*index);
-                let button = Rect::new(row.x + 8.0, row.y + 2.0, 64.0, 24.0);
-                button_face(canvas, &mut self.controls.ui, button, tr("Add…"), Variant::Ghost);
-                targets.push((button, hit));
+            Item::Shell(crumb, _) => {
+                let note = if *crumb { tr(Area::Terminal.name()) } else { "" };
+                self.draw_shell_card(canvas, note, row, targets);
             }
+        }
+    }
+
+    /// The areas as a grid: the name, and under it what the area holds.
+    fn draw_index(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        areas: &[Area],
+        columns: usize,
+        row: Rect,
+        targets: &mut Vec<(Rect, SettingsHit)>,
+    ) {
+        let wide = (row.w - CELL_GAP * (columns as f32 - 1.0)) / columns as f32;
+        for (n, area) in areas.iter().copied().enumerate() {
+            let x = row.x + (n % columns) as f32 * (wide + CELL_GAP);
+            let cell = Rect::new(x, row.y + INDEX_TOP + (n / columns) as f32 * (CELL + CELL_GAP), wide, CELL);
+            plate(canvas, &mut self.controls.ui, Rect::new(cell.x - 8.0, cell.y, cell.w + 8.0, cell.h));
+            canvas.text(cell.x, cell.y + 10.0, UI_SIZE + 1.0, c().accent, tr(area.name()));
+            let mut names: Vec<&str> = Vec::new();
+            for def in registry::defs().iter().filter(|d| d.area == area) {
+                if !names.contains(&tr(def.label)) {
+                    names.push(tr(def.label));
+                }
+            }
+            let more = names.len() > 6;
+            names.truncate(6);
+            let mut list = names.join(", ");
+            if more {
+                list.push_str(", \u{2026}");
+            }
+            canvas.text_fit(cell.x, cell.y + 32.0, cell.w - 8.0, 12.0, c().text_dim, &list);
+            targets.push((cell, SettingsHit::Area(area)));
         }
     }
 
@@ -399,61 +477,68 @@ impl Shell {
         let def = &registry::defs()[index];
         let control_width = match def.kind {
             Kind::Switch => 36.0,
-            Kind::Number { .. } => 132.0,
-            Kind::List(_) => 0.0,
-            _ => 220.0_f32.min(row.w * 0.4),
+            Kind::Number { .. } => 116.0,
+            Kind::Custom(Custom::UiScale) => 178.0,
+            _ => 150.0,
         };
-        let control = Rect::new(row.x + row.w - control_width, row.y + 12.0, control_width, 28.0);
-        let text_width = (control.x - row.x - 72.0).max(40.0);
-        canvas.text(row.x, row.y + 8.0, UI_SIZE, c().text, tr(def.label));
+        let control = Rect::new(row.x + row.w - control_width, row.y + 16.0, control_width, 26.0);
+        let has_reset = !matches!(def.kind, Kind::Custom(_));
+        let reset = Rect::new(control.x - 54.0, control.y, 46.0, control.h);
+        let text_width = ((if has_reset { reset.x } else { control.x }) - 24.0 - row.x).max(40.0);
+        canvas.text(row.x, row.y + 11.0, UI_SIZE, c().text, tr(def.label));
         let after = row.x + canvas.text_width(UI_SIZE, tr(def.label)) + 8.0;
         let mut note = String::new();
         if crumb {
-            note = tr(def.area.name()).to_owned();
+            note = crumb_of(def);
         }
         if !EFFECTIVE.contains(&def.key) {
-            let gap = if note.is_empty() { "" } else { " · " };
+            let gap = if note.is_empty() { "" } else { " \u{b7} " };
             note = format!("{note}{gap}{}", tr("Not in effect yet"));
         }
         let room = (row.x + text_width - after).max(0.0);
-        canvas.text_fit(after, row.y + 9.0, room, 11.0, c().text_faint, &note);
-        canvas.text_fit(row.x, row.y + 29.0, text_width, 12.0, c().text_dim, tr(def.desc));
-        let under = Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0);
-        canvas.round(under, 0.0, c().active_line);
+        canvas.text_fit(after, row.y + 12.0, room, 11.0, c().text_faint, &note);
+        canvas.text_fit(row.x, row.y + 32.0, text_width, 12.0, c().text_dim, tr(def.desc));
+        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
 
         // Under Reset, so that a press on the row is felt by the switch.
         let felt = matches!(def.kind, Kind::Switch).then(|| loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(row, 30), "", row));
-
-        if def.is_changed(&self.settings) {
-            let hit = SettingsHit::Reset(index);
-            let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
-            button_face(canvas, &mut self.controls.ui, reset, tr("Reset"), Variant::Ghost);
-            targets.push((reset, hit));
+        let changed = has_reset && def.is_changed(&self.settings);
+        if changed {
+            styled_face(canvas, &mut self.controls.ui, reset, tr("Reset"), link());
         }
 
         match (def.kind, def.get(&self.settings)) {
             (Kind::Switch, Value::Bool(on)) => {
                 loog_ui::forms::switch_mark(canvas, &mut self.controls.ui, loog_ui::kit::place_id(control, 10), control, on, felt.unwrap_or_default());
+                // The whole row is what is pressed, as in a list of settings.
                 targets.push((row, SettingsHit::Toggle(index)));
-                // Reset lies over the row and stays clickable.
-                if def.is_changed(&self.settings) {
-                    let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
-                    targets.push((reset, SettingsHit::Reset(index)));
-                }
             }
-            (Kind::Number { unit, ratio, .. }, Value::Int(value)) => {
-                loog_ui::forms::input_box(canvas, &theme(), control);
-                for (up, x, sign) in [(false, control.x, "−"), (true, control.x + control.w - 28.0, "+")] {
-                    let hit = SettingsHit::Step(index, up);
-                    let button = Rect::new(x, control.y, 28.0, control.h);
-                    button_face(canvas, &mut self.controls.ui, button, sign, Variant::Ghost);
-                    targets.push((button, hit));
-                }
+            (Kind::Number { min, max, unit, ratio, .. }, Value::Int(value)) => {
                 let shown = shown_number(value, unit, ratio);
-                let wide = canvas.text_width(12.0, &shown);
-                canvas.text(control.x + (control.w - wide) * 0.5, text_top(control, 12.0), 12.0, c().text, &shown);
+                let steps = [false, true].map(|up| {
+                    let can = if up { value < max } else { value > min };
+                    (up, can, SettingsHit::Step(index, up))
+                });
+                self.draw_stepper(canvas, control, &shown, steps, targets);
             }
-            (Kind::List(_), _) => {}
+            (Kind::Custom(Custom::UiScale), _) => {
+                let percent = scale::clamped(self.settings.ui_scale);
+                let shown = percent.map_or_else(|| tr("Auto").to_owned(), |v| format!("{v}%"));
+                let stepper = Rect::new(control.x, control.y, 116.0, control.h);
+                let steps = [false, true].map(|up| {
+                    let can = percent.is_none_or(|v| if up { v < scale::MAX } else { v > scale::MIN });
+                    (up, can, SettingsHit::ScaleStep(up))
+                });
+                self.draw_stepper(canvas, stepper, &shown, steps, targets);
+                let auto = Rect::new(stepper.x + stepper.w + 8.0, control.y, 54.0, control.h);
+                if percent.is_some() {
+                    styled_face(canvas, &mut self.controls.ui, auto, tr("Reset"), link());
+                    targets.push((auto, SettingsHit::ScaleReset));
+                } else {
+                    let x = auto.x + (auto.w - canvas.text_width(12.0, tr("Reset"))) * 0.5;
+                    canvas.text(x, text_top(auto, 12.0), 12.0, c().text_ghost, tr("Reset"));
+                }
+            }
             _ => {
                 let hit = SettingsHit::Choose(index);
                 let entry = loog_ui::forms::Entry::default();
@@ -472,6 +557,36 @@ impl Shell {
                 targets.push((control, hit));
             }
         }
+        // Reset lies over the row and takes its own press.
+        if changed {
+            targets.push((reset, SettingsHit::Reset(index)));
+        }
+    }
+
+    /// A number between the buttons that step it.
+    fn draw_stepper(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        r: Rect,
+        shown: &str,
+        steps: [(bool, bool, SettingsHit); 2],
+        targets: &mut Vec<(Rect, SettingsHit)>,
+    ) {
+        loog_ui::forms::input_box(canvas, &theme(), r);
+        for (up, can, hit) in steps {
+            let x = if up { r.x + r.w - 26.0 } else { r.x };
+            let button = Rect::new(x, r.y, 26.0, r.h);
+            let sign = if up { "+" } else { "\u{2212}" };
+            if can {
+                styled_face(canvas, &mut self.controls.ui, button, sign, super::controls::quiet());
+                targets.push((button, hit));
+            } else {
+                let left = button.x + (button.w - canvas.text_width(UI_SIZE, sign)) * 0.5;
+                canvas.text(left, text_top(button, UI_SIZE), UI_SIZE, c().text_ghost, sign);
+            }
+        }
+        let wide = canvas.text_width(12.0, shown);
+        canvas.text(r.x + (r.w - wide) * 0.5, text_top(r, 12.0), 12.0, c().text, shown);
     }
 
     pub(super) fn settings_click(&mut self, hit: SettingsHit) {
@@ -502,6 +617,25 @@ impl Shell {
                 }
             }
             SettingsHit::Reset(index) => self.change_setting(defs[index].key, Change::Reset),
+            SettingsHit::Filter(index) => {
+                if let Some((_, _, typed)) = filters().into_iter().nth(index) {
+                    self.pages.settings.search.set(typed);
+                    self.pages.settings.scroll = 0.0;
+                }
+            }
+            SettingsHit::ScaleStep(up) => {
+                let next = scale::step(self.settings.ui_scale, up);
+                self.change_setting("ui_scale", Change::Scale(next));
+            }
+            SettingsHit::ScaleReset => self.change_setting("ui_scale", Change::Scale(None)),
+            SettingsHit::AssocField(_)
+            | SettingsHit::AssocAdd
+            | SettingsHit::ShellSelect(_)
+            | SettingsHit::ShellEdit(_)
+            | SettingsHit::ShellField(_)
+            | SettingsHit::ShellSave
+            | SettingsHit::ShellCancel
+            | SettingsHit::ShellRemove(_) => self.card_click(hit),
             // The library has opened the list.
             SettingsHit::Choose(_) => {}
             SettingsHit::Font(target, act) => self.font_act(target, act),
@@ -516,7 +650,6 @@ impl Shell {
                         .collect();
                     self.open_options(Hit::Settings(self.workspace.active_pane(), hit), rows);
                 }
-                Kind::List(List::Associations) => self.prompt_name(files::Naming::Association),
                 _ => {}
             },
             SettingsHit::ListRemove(index, at) => {
@@ -537,32 +670,12 @@ impl Shell {
     /// What a setting chosen from a short list offers: the labels, what each
     /// sets, and which is set now.
     fn choices(&self, def: &Def) -> Option<(Vec<String>, Vec<Change>, Option<usize>)> {
+        let Kind::Choice(options) = def.kind else { return None };
         let now = def.get(&self.settings);
-        Some(match def.kind {
-            Kind::Choice(options) => {
-                let chosen = options.iter().position(|(id, _)| matches!(&now, Value::Text(set) if set == id));
-                let labels = options.iter().map(|(_, label)| tr(label).to_owned()).collect();
-                let changes = options.iter().map(|(id, _)| Change::Set(Value::Text((*id).to_owned()))).collect();
-                (labels, changes, chosen)
-            }
-            Kind::Custom(Custom::UiScale) => {
-                let set = self.settings.ui_scale;
-                let chosen = match set {
-                    None => Some(0),
-                    Some(set) => SCALES.iter().position(|v| *v == set).map(|at| at + 1),
-                };
-                let labels = std::iter::once(tr("Auto").to_owned()).chain(SCALES.map(|v| format!("{v}%"))).collect();
-                let changes = std::iter::once(Change::Scale(None)).chain(SCALES.map(|v| Change::Scale(Some(v)))).collect();
-                (labels, changes, chosen)
-            }
-            Kind::Custom(Custom::DefaultShell) => {
-                let options = self.shell_options();
-                let chosen = options.iter().position(|(kind, _)| *kind == self.settings.default_shell);
-                let (changes, labels) = options.into_iter().map(|(kind, label)| (Change::Shell(kind), label)).unzip();
-                (labels, changes, chosen)
-            }
-            _ => return None,
-        })
+        let chosen = options.iter().position(|(id, _)| matches!(&now, Value::Text(set) if set == id));
+        let labels = options.iter().map(|(_, label)| tr(label).to_owned()).collect();
+        let changes = options.iter().map(|(id, _)| Change::Set(Value::Text((*id).to_owned()))).collect();
+        Some((labels, changes, chosen))
     }
 
     pub(super) fn accept_suggestion(&mut self, index: usize) {
@@ -595,25 +708,6 @@ impl Shell {
             _ => return,
         }
         self.save_settings(def.key, next);
-    }
-
-    /// "pattern language", as typed for a new file association.
-    pub(super) fn add_association(&mut self, typed: &str) -> bool {
-        let Some((pattern, language)) = typed.rsplit_once(char::is_whitespace) else {
-            self.message = Some(tr("Write a pattern and a language, such as *.conf ini").into());
-            return false;
-        };
-        let mut next = self.settings.clone();
-        match List::add_association(&mut next, pattern, language) {
-            Ok(()) => {
-                self.save_settings("file_associations", next);
-                true
-            }
-            Err(error) => {
-                self.message = Some(error);
-                false
-            }
-        }
     }
 
     /// The themes that can be chosen now, the one in use selected. The one
@@ -694,7 +788,7 @@ impl Shell {
         previewed.unwrap_or(self.settings.theme)
     }
 
-    fn save_settings(&mut self, key: &str, next: settings_filesystem::Settings) {
+    pub(super) fn save_settings(&mut self, key: &str, next: settings_filesystem::Settings) {
         if next == self.settings {
             return;
         }

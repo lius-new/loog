@@ -1956,3 +1956,96 @@ fn fonts_are_added_from_a_searched_list_ordered_and_removed() {
     frame(&mut view, &mut shell);
     assert_eq!(stack(&shell), "");
 }
+
+#[test]
+fn terminals_and_file_associations_are_added_on_the_settings_page() {
+    use crate::features::settings::registry::Area;
+    use super::settings_page::SettingsHit;
+    let folder = Folder::new("cards");
+    let mut shell = shell();
+    shell.settings_file = Some(folder.0.join("settings.json"));
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(Action::OpenSettings));
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let hit = |hit| Hit::Settings(pane, hit);
+    let typed = |shell: &mut Shell, text: &str| {
+        for letter in text.chars() {
+            shell.event(Event::Text(letter));
+        }
+    };
+
+    shell.pages.settings.area = Some(Area::Terminal);
+    shell.pages.settings.scroll = 10_000.0;
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-terminal-end");
+    shell.pages.settings.search.set("default shell");
+    shell.pages.settings.scroll = 0.0;
+    frame(&mut view, &mut shell);
+    click(&mut shell, hit(SettingsHit::ShellEdit(None)));
+    frame(&mut view, &mut shell);
+    // Nothing typed: it says why and stays open.
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-shell-form");
+    typed(&mut shell, "Mine");
+    chord(&mut shell, Key::Tab, false, false);
+    typed(&mut shell, "cmd.exe");
+    chord(&mut shell, Key::Enter, false, false);
+    assert_eq!(shell.settings.terminal_profiles.len(), 1);
+    assert!(shell.pages.settings.cards.shell.is_none());
+    let id = shell.settings.terminal_profiles[0].id;
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-shells");
+
+    shell.pages.settings.search.set("file associations");
+    shell.pages.settings.scroll = 0.0;
+    frame(&mut view, &mut shell);
+    click(&mut shell, hit(SettingsHit::AssocField(0)));
+    typed(&mut shell, "*.conf");
+    chord(&mut shell, Key::Tab, false, false);
+    typed(&mut shell, "ini");
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    shot(&view, "settings-associations");
+    assert_eq!(shell.settings.file_associations.len(), 1);
+
+    shell.pages.settings.search.set("default shell");
+    frame(&mut view, &mut shell);
+    click(&mut shell, hit(SettingsHit::ShellRemove(id)));
+    assert!(shell.settings.terminal_profiles.is_empty());
+}
+
+#[test]
+fn a_row_keeps_its_tools_while_the_pointer_is_on_one() {
+    use super::keymap_page::KeymapHit;
+    use super::settings_page::SettingsHit;
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(Action::OpenKeymap));
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let (_, lines) = shell.pages.keymap.shown();
+    let row = shell.hits.rect_of(&Hit::Keymap(pane, KeymapHit::Row(lines[0]))).unwrap();
+    let edit = Hit::Keymap(pane, KeymapHit::Edit(lines[0]));
+    let over = |shell: &mut Shell, view: &mut Offscreen, x: f32, y: f32| {
+        shell.event(Event::PointerMove { x, y });
+        frame(view, shell);
+    };
+    over(&mut shell, &mut view, row.x + 20.0, row.y + row.h * 0.5);
+    let tool = shell.hits.rect_of(&edit).expect("the tools show on the row under the pointer");
+    over(&mut shell, &mut view, tool.x + tool.w * 0.5, tool.y + tool.h * 0.5);
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&edit).is_some(), "the tools stay while one of them is pointed at");
+    shot(&view, "keymap-tool-hover");
+
+    shell.run(Command::Do(Action::OpenSettings));
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let area = crate::features::settings::registry::Area::Appearance;
+    let cell = shell.hits.rect_of(&Hit::Settings(pane, SettingsHit::Area(area))).unwrap();
+    over(&mut shell, &mut view, cell.x + 20.0, cell.y + 20.0);
+    shot(&view, "settings-index-hover");
+}

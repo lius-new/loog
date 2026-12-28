@@ -1010,7 +1010,7 @@ impl Shell {
             let at = Rect::new(body.x, body.y + level as f32 * CHANGE_H, body.w, CHANGE_H);
             canvas.fill(at, c().sidebar);
             let mut ui = std::mem::take(&mut self.controls.ui);
-            let look = hot(&mut ui, loog_ui::kit::place_id(at, 31), "", at);
+            let look = loog_ui::kit::hot_row(&mut ui, loog_ui::kit::place_id(at, 31), "", at);
             loog_ui::kit::row_fill(canvas, &ui, at, ui.theme.radius, look, None);
             self.draw_change_row(canvas, &mut ui, &rows[index], at, look.glow, index);
             self.controls.ui = ui;
@@ -1092,8 +1092,8 @@ impl Shell {
                 if glow > 0.0 {
                     let spot = Rect::new(r.x + r.w - 28.0, r.y + 2.0, BUTTON_W, r.h - 4.0);
                     let name = loog_ui::kit::place_id(spot, 32);
-                    icon_button(canvas, ui, name, spot, tr("Discard All Changes"), false, |canvas, x, y, ink| {
-                        icons::draw(canvas, icondata::VsDiscard, x, y, 13.0, ink.fade(0.75 * glow));
+                    loog_ui::forms::mark_button(canvas, ui, name, spot, tr("Discard All Changes"), false, |canvas, x, y, ink| {
+                        icons::draw(canvas, icondata::VsDiscard, x, y, 13.0, ink.fade(glow));
                     });
                 }
             }
@@ -1130,8 +1130,8 @@ impl Shell {
                         let spot = Rect::new(from + at as f32 * BUTTON_W, r.y + 2.0, BUTTON_W, r.h - 4.0);
                         let name = loog_ui::kit::place_id(spot, 33);
                         let icon = act.icon();
-                        icon_button(canvas, ui, name, spot, act.name(change.group), false, |canvas, x, y, ink| {
-                            icons::draw(canvas, icon, x, y, 13.0, ink.fade(0.75 * glow));
+                        loog_ui::forms::mark_button(canvas, ui, name, spot, act.name(change.group), false, |canvas, x, y, ink| {
+                            icons::draw(canvas, icon, x, y, 13.0, ink.fade(glow));
                         });
                     }
                 } else {

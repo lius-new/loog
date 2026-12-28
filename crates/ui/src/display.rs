@@ -1505,7 +1505,7 @@ pub fn virtual_list(
             let mark = mark(one.index);
             let look = match mark {
                 Some(Mark::Still) => Look::default(),
-                _ => hot(ui, part(name, one.index), "", one.seen),
+                _ => crate::kit::hot_row(ui, part(name, one.index), "", one.seen),
             };
             row_fill(c, ui, one.at, ui.theme.radius, look, mark);
             row(c, ui, Placed { glow: look.glow, ..one });

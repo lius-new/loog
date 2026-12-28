@@ -1,14 +1,13 @@
 //! The Keymap page: every action and its keys in one table, a search that
 //! takes words or keystrokes, and changes written straight to `keymap.json`.
 
-use super::controls::{theme, button_face};
-use loog_ui::display::virtual_list;
-use loog_ui::kit::Mark;
-use loog_ui::forms::Variant;
-use crate::features::localization::{tr, tr_with};
+use super::super::icons;
+use loog_ui::forms::mark_button;
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::super::keys;
 use super::super::kit::{text_top, Field};
 use super::*;
+use loog_render::Font;
 use crate::features::keys::actions::{Action, ACTIONS};
 use crate::features::keys::chord::Keystroke;
 use crate::features::keys::edit::{self, Row};
@@ -18,11 +17,19 @@ use crate::infrastructure::keymap_filesystem;
 use loog_render::{Key, Modifiers};
 use std::sync::Arc;
 
-const PAGE_WIDTH: f32 = 960.0;
-const SEARCH_H: f32 = 30.0;
+const PAGE_WIDTH: f32 = 880.0;
+const PAGE_PAD: f32 = 32.0;
+const TOP: f32 = 36.0;
+const HEADER: f32 = 42.0;
+const TOOLBAR: f32 = 30.0;
+const TOOLBAR_GAP: f32 = 16.0;
 const ROW: f32 = 28.0;
-/// Column starts as fractions of the table width.
-const COLUMNS: [f32; 4] = [0.0, 0.42, 0.63, 0.80];
+/// The line under the row being edited, which says what its keystroke collides with.
+const NOTE: f32 = 24.0;
+const TOOL: f32 = 22.0;
+const INSET: f32 = 8.0;
+/// Column starts and widths as fractions of the table width.
+const COLUMNS: [(f32, f32); 4] = [(0.0, 0.40), (0.40, 0.22), (0.62, 0.28), (0.90, 0.10)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum KeymapHit {
@@ -46,6 +53,10 @@ pub(crate) struct Shortcut {
     pub(crate) edit: Option<Row>,
     /// The user changed something about this action that can be undone.
     pub(crate) resettable: bool,
+    /// The binding is the user's own.
+    user: bool,
+    /// Another action has the same keys in the same context.
+    conflict: bool,
     words: String,
 }
 
@@ -129,6 +140,8 @@ fn shortcuts(keymap: &Keymap) -> Vec<Shortcut> {
                 source: keymap.layer_info(at).title.clone(),
                 keys: row.keys.clone(),
                 resettable: row.is_user(),
+                user: row.is_user(),
+                conflict: false,
                 edit: Some(row),
                 words: String::new(),
             });
@@ -149,11 +162,22 @@ fn shortcuts(keymap: &Keymap) -> Vec<Shortcut> {
                 }),
                 // Built-in keys the user switched off come back.
                 resettable: action.is_some_and(|action| built_in.contains(&action)),
+                user: false,
+                conflict: false,
                 words: String::new(),
             });
         }
     }
+    // A line collides when another action has the same keys in the same place.
+    let mut owners: std::collections::HashMap<(Vec<Keystroke>, String), (String, bool)> = Default::default();
+    for line in lines.iter().filter(|line| !line.keys.is_empty()) {
+        let slot = owners
+            .entry((line.keys.clone(), line.context.clone()))
+            .or_insert_with(|| (line.action.clone(), false));
+        slot.1 |= slot.0 != line.action;
+    }
     for line in &mut lines {
+        line.conflict = !line.keys.is_empty() && owners[&(line.keys.clone(), line.context.clone())].1;
         line.words = format!(
             "{} {} {} {} {}",
             line.description,
@@ -175,10 +199,10 @@ fn label(keys: &[Keystroke]) -> String {
     }
 }
 
-/// What the keystroke being recorded for `row` collides with.
+/// The line under a row being edited: what to do, or what the keys collide with.
 fn note(row: &Row, keys: &[Keystroke], lines: &[Shortcut]) -> String {
     if keys.is_empty() {
-        return tr("Press a shortcut, Enter keeps it, Esc cancels; press again within a second for a sequence").to_owned();
+        return tr("Press the keystroke, then Enter to keep it or Esc to cancel. A second key within a second makes a sequence.").to_owned();
     }
     let place = row.place.to_string();
     let others = |same: bool| {
@@ -189,18 +213,24 @@ fn note(row: &Row, keys: &[Keystroke], lines: &[Shortcut]) -> String {
                     && line.edit.as_ref().is_none_or(|e| e.action != row.action)
                     && (line.context == place) == same
             })
-            .map(|line| line.description)
+            .map(|line| {
+                if same {
+                    line.description.to_owned()
+                } else {
+                    format!("{} ({})", line.description, line.context)
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ")
     };
     let typed = label(keys);
     let (same, elsewhere) = (others(true), others(false));
     if !same.is_empty() {
-        tr_with("{keys} is already used here by {actions}. Enter keeps both, and yours wins", &[("keys", &typed), ("actions", &same)])
+        tr_with("{keys} already runs {actions} here. Enter keeps both; the one you write wins.", &[("keys", &typed), ("actions", &same)])
     } else if !elsewhere.is_empty() {
-        tr_with("{keys} is also used elsewhere by {actions}. The more specific context wins", &[("keys", &typed), ("actions", &elsewhere)])
+        tr_with("{keys} also runs {actions}. The deeper context wins.", &[("keys", &typed), ("actions", &elsewhere)])
     } else {
-        tr("Not used elsewhere, Enter keeps it").to_owned()
+        tr("Not used anywhere else. Enter to keep it.").to_owned()
     }
 }
 
@@ -213,120 +243,181 @@ impl Shell {
     pub(super) fn draw_keymap(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) {
         let page = move |hit| Hit::Keymap(pane, hit);
         self.hits.push(area, page(KeymapHit::Blank));
-        let width = PAGE_WIDTH.min(area.w - 48.0).max(320.0);
+        let width = PAGE_WIDTH.min(area.w - PAGE_PAD * 2.0).max(320.0);
         let left = area.x + (area.w - width) * 0.5;
-        let search = Rect::new(left, area.y + 16.0, width - 96.0, SEARCH_H);
         let typing = self.page_typing(pane);
-        let state = &mut self.pages.keymap;
-        if state.recording {
-            loog_ui::kit::framed(canvas, &theme(), search, 4.0, c().bg);
-            let (text, color) = if state.recorder.is_empty() {
-                (tr("Press a shortcut to find it, Esc leaves").to_owned(), c().text_faint)
-            } else {
-                (state.recorder.label(), c().text_bright)
-            };
-            canvas.text(search.x + 8.0, text_top(search, UI_SIZE), UI_SIZE, color, &text);
-        } else {
-            state.search.draw_box(canvas, &mut self.controls.ui, search, tr("Filter by name, shortcut or context"), typing);
-        }
-        let record = Rect::new(search.x + search.w + 8.0, search.y, 88.0, SEARCH_H);
-        let on = self.pages.keymap.recording;
-        let variant = if on { Variant::Default } else { Variant::Outline };
-        button_face(canvas, &mut self.controls.ui, record, tr("Find by Key"), variant);
-        self.hits.push(search, page(KeymapHit::Search));
-        self.hits.push(record, page(KeymapHit::Record));
-
-        let head = Rect::new(left, search.y + SEARCH_H + 12.0, width, 24.0);
-        for (title, at) in [tr("Action"), tr("Keyboard Shortcuts"), tr("Context"), tr("Source")].into_iter().zip(COLUMNS) {
-            canvas.text(head.x + at * width, text_top(head, 11.0), 11.0, c().text_dim, title);
-        }
-        canvas.fill(Rect::new(left, head.y + head.h - 1.0, width, 1.0), c().border);
-
-        let list = Rect::new(area.x, head.y + head.h, area.w, (area.y + area.h - head.y - head.h).max(0.0));
         let (lines, shown) = self.pages.keymap.shown();
         let editing = self.pages.keymap.editing.as_ref().map(|(row, r)| (row.clone(), r.keys().to_vec()));
         let edited = editing
             .as_ref()
             .and_then(|(row, _)| shown.iter().position(|&i| lines[i].edit.as_ref() == Some(row)));
-        let extra = if edited.is_some() { ROW } else { 0.0 };
-        let most = (shown.len() as f32 * ROW + extra - list.h).max(0.0);
+        // The page scrolls as a whole, its header with the table.
+        let extra = if edited.is_some() { NOTE } else { 0.0 };
+        let total = TOP + HEADER + TOOLBAR + TOOLBAR_GAP + (shown.len() + 2) as f32 * ROW + extra;
+        let most = (total - area.h).max(0.0);
         self.pages.keymap.scroll = self.pages.keymap.scroll.clamp(0.0, most);
         let scroll = self.pages.keymap.scroll;
-        if shown.is_empty() {
-            canvas.text(left, list.y + 8.0, 12.0, c().text_dim, tr("No matching action or shortcut"));
-        }
-        // The row being edited has the note on its new keys under it.
-        let heights: Vec<f32> =
-            (0..shown.len()).map(|position| if edited == Some(position) { ROW * 2.0 } else { ROW }).collect();
-        let o = loog_ui::display::List {
-            area: list,
-            rows: loog_ui::display::Heights::Each(&heights),
-            shape: loog_ui::display::Shape::Edge,
-            scrollbar: true,
-        };
+
         let mut targets = Vec::new();
-        let mut at = scroll;
-        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("keymap_page-0"), o, &mut at, |_| Some(Mark::Still), |canvas, ui, place| {
-            let position = place.index;
-            let index = shown[position];
-            let line = &lines[index];
-            let row = Rect::new(left, place.at.y, width, ROW);
-            let editing_this = edited == Some(position);
-            let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(row, 22), "", row);
-            loog_ui::kit::row_fill(canvas, ui, row, ui.theme.radius, look, editing_this.then_some(Mark::Selected));
-            let y = text_top(row, 12.0);
-            let cell = |n: usize| {
-                let end = COLUMNS.get(n + 1).copied().unwrap_or(1.0);
-                (left + COLUMNS[n] * width, (end - COLUMNS[n]) * width - 8.0)
+        canvas.clip(area, |canvas| {
+            let mut top = area.y + TOP - scroll;
+            canvas.font(Font::BOLD, |canvas| canvas.text(left, top, 18.0, c().text_bright, tr("Keymap")));
+            top += HEADER;
+            self.draw_keymap_search(canvas, Rect::new(left, top, width, TOOLBAR), typing, &mut targets);
+            top += TOOLBAR + TOOLBAR_GAP;
+
+            let cell = |top: f32, column: usize| {
+                let (start, span) = COLUMNS[column];
+                // Stood in from the row, so that no text touches the edge of its fill.
+                Rect::new(left + INSET + (width - INSET * 2.0) * start, top, (width - INSET * 2.0) * span - 8.0, ROW)
             };
-            let (x, w) = cell(0);
-            canvas.text_fit(x + 4.0, y, w - 4.0, 12.0, c().text, line.description);
-            let (x, w) = cell(1);
-            match &editing {
-                Some((_, pressed)) if editing_this => {
-                    let typed = if pressed.is_empty() { "…".into() } else { label(pressed) };
-                    canvas.text_fit(x, y, w, 12.0, c().accent, &typed);
-                }
-                _ => canvas.text_fit(x, y, w, 12.0, c().text_soft, &label(&line.keys)),
+            for (column, title) in [tr("COMMAND"), tr("KEYBINDING"), tr("WHEN"), tr("SOURCE")].into_iter().enumerate() {
+                let r = cell(top, column);
+                canvas.text(r.x, text_top(r, 11.0), 11.0, c().text_dim, title);
             }
-            let (x, w) = cell(2);
-            canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.context);
-            targets.push((row, KeymapHit::Row(index)));
-            let (x, w) = cell(3);
-            let editable = !editing_this && line.edit.is_some();
-            let shown = look.glow;
-            if shown > 0.0 && editable {
-                let mut buttons = vec![(tr("Change"), KeymapHit::Edit(index))];
-                if line.resettable {
-                    buttons.push((tr("Reset"), KeymapHit::Reset(index)));
+            canvas.fill(Rect::new(left, top + ROW - 1.0, width, 1.0), c().border);
+            top += ROW;
+
+            if shown.is_empty() {
+                let message = if self.pages.keymap.recording {
+                    tr("Nothing is bound to these keys.").to_owned()
+                } else {
+                    tr_with("No actions or bindings match \u{201c}{query}\u{201d}.", &[("query", self.pages.keymap.search.text())])
+                };
+                canvas.text_fit(left + INSET, top + 6.0, width - INSET * 2.0, UI_SIZE, c().text_dim, &message);
+            }
+            for (position, &index) in shown.iter().enumerate() {
+                let line = &lines[index];
+                let editing_this = edited == Some(position);
+                let height = if editing_this { ROW + NOTE } else { ROW };
+                let row = Rect::new(left, top, width, height);
+                top += height;
+                if row.y + row.h < area.y || row.y > area.y + area.h {
+                    continue;
                 }
-                if !line.keys.is_empty() {
-                    buttons.push((tr("Unbind"), KeymapHit::Unbind(index)));
+                let ui = &mut self.controls.ui;
+                let look = loog_ui::kit::hot_row(ui, loog_ui::kit::place_id(row, 22), "", row);
+                if editing_this {
+                    canvas.fill(row, c().surface);
+                } else {
+                    loog_ui::kit::row_fill(canvas, ui, row, 0.0, look, None);
                 }
-                for (n, (text, hit)) in buttons.into_iter().enumerate() {
-                    let button = Rect::new(x + n as f32 * 40.0, row.y + 2.0, 38.0, ROW - 4.0);
-                    let style = loog_ui::forms::ButtonStyle { ink: Some(c().text_muted), size: loog_ui::forms::Size::Xs, ..super::controls::quiet() };
-                    canvas.opacity(shown, |canvas| {
-                        super::controls::styled_face(canvas, ui, button, text, style);
+                targets.push((row, KeymapHit::Row(index)));
+
+                // The tools of a row sit at the right end of its first column.
+                let first = cell(row.y, 0);
+                let mut tools = Vec::new();
+                if (editing_this || look.glow > 0.0) && line.edit.is_some() {
+                    let (icon, name) = if line.keys.is_empty() {
+                        (icondata::VsAdd, tr("Add"))
+                    } else {
+                        (icondata::VsEdit, tr("Change"))
+                    };
+                    tools.push((icon, name, KeymapHit::Edit(index)));
+                    if line.resettable {
+                        tools.push((icondata::VsDiscard, tr("Reset"), KeymapHit::Reset(index)));
+                    }
+                    if !line.keys.is_empty() {
+                        tools.push((icondata::VsClose, tr("Unbind"), KeymapHit::Unbind(index)));
+                    }
+                }
+                let from = first.x + first.w - tools.len() as f32 * TOOL;
+                let room = if tools.is_empty() { first.w } else { (from - 4.0 - first.x).max(0.0) };
+                let y = text_top(first, UI_SIZE);
+                canvas.text_fit(first.x, y, room, UI_SIZE, c().text, line.description);
+
+                let keys = cell(row.y, 1);
+                let small = text_top(keys, 11.0);
+                match &editing {
+                    Some((edit, pressed)) if editing_this => {
+                        let boxed = Rect::new(keys.x, keys.y + 3.0, keys.w, ROW - 6.0);
+                        canvas.outline(boxed, 4.0, 1.0, c().bg, c().accent);
+                        let (typed, color) = if pressed.is_empty() {
+                            (tr("Press desired key combination").to_owned(), c().text_faint)
+                        } else {
+                            (label(pressed), c().accent)
+                        };
+                        canvas.text_fit(boxed.x + 6.0, small, boxed.w - 10.0, 11.0, color, &typed);
+                        let under = Rect::new(left + INSET, row.y + ROW, width - INSET * 2.0, NOTE);
+                        let text = note(edit, pressed, &lines);
+                        canvas.text_fit(under.x, text_top(under, 12.0), under.w, 12.0, c().text_dim, &text);
+                    }
+                    _ => {
+                        let color = if line.keys.is_empty() {
+                            c().text_ghost
+                        } else if line.user {
+                            c().accent
+                        } else {
+                            c().text_soft
+                        };
+                        let typed = label(&line.keys);
+                        canvas.font(Font::BOLD, |canvas| canvas.text_fit(keys.x, small, keys.w, 11.0, color, &typed));
+                        if line.conflict {
+                            let at = keys.x + canvas.text_width(11.0, &typed) + 10.0;
+                            canvas.font(Font::BOLD, |canvas| canvas.text(at, small, 11.0, c().warning, "!"));
+                        }
+                        if line.edit.is_some() {
+                            // Pressing the keystroke starts changing it.
+                            targets.push((keys, KeymapHit::Edit(index)));
+                        }
+                    }
+                }
+
+                let when = cell(row.y, 2);
+                let shown_in = if line.context.is_empty() {
+                    line.action.clone()
+                } else {
+                    format!("{} \u{b7} {}", line.context, line.action)
+                };
+                canvas.text_fit(when.x, small, when.w, 11.0, c().text_muted, &shown_in);
+                let source = cell(row.y, 3);
+                let color = if line.user { c().accent } else { c().text_dim };
+                canvas.text_fit(source.x, small, source.w + 8.0, 11.0, color, tr_dynamic(&line.source).as_ref());
+                canvas.fill(Rect::new(left, row.y + row.h - 1.0, width, 1.0), c().active_line);
+
+                for (slot, (icon, name, hit)) in tools.into_iter().enumerate() {
+                    let r = Rect::new(from + slot as f32 * TOOL, row.y + 3.0, TOOL, ROW - 6.0);
+                    let id = loog_ui::kit::place_id(r, 61 + slot as u64);
+                    mark_button(canvas, &mut self.controls.ui, id, r, name, false, |canvas, x, y, ink| {
+                        icons::draw(canvas, icon, x, y, 13.0, ink);
                     });
-                    targets.push((button, hit));
+                    targets.push((r, hit));
                 }
-            } else {
-                canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.source);
-            }
-            if let (true, Some((edit, pressed))) = (editing_this, &editing) {
-                let under = Rect::new(left, row.y + ROW, width, ROW);
-                let text = note(edit, pressed, &lines);
-                canvas.text_fit(left + 4.0, text_top(under, 11.0), width - 8.0, 11.0, c().warning, &text);
             }
         });
+        self.pages.keymap.scroll = self.controls.bar(canvas, "bar keymap", area, total, scroll);
         for (rect, hit) in targets {
-            let top = rect.y.max(list.y);
-            let bottom = (rect.y + rect.h).min(list.y + list.h);
+            let top = rect.y.max(area.y);
+            let bottom = (rect.y + rect.h).min(area.y + area.h);
             if bottom > top {
                 self.hits.push(Rect::new(rect.x, top, rect.w, bottom - top), page(hit));
             }
         }
+    }
+
+    /// The search box across the page, with what makes it record keystrokes
+    /// at its right end.
+    fn draw_keymap_search(&mut self, canvas: &mut Canvas<'_>, search: Rect, typing: bool, targets: &mut Vec<(Rect, KeymapHit)>) {
+        let record = Rect::new(search.x + search.w - 29.0, search.y + 1.0, 28.0, search.h - 2.0);
+        let state = &self.pages.keymap;
+        if state.recording {
+            canvas.outline(search, 4.0, 1.0, c().surface, c().accent);
+            let (text, color) = if state.recorder.is_empty() {
+                (tr("Press desired key combination").to_owned(), c().text_faint)
+            } else {
+                (state.recorder.label(), c().accent)
+            };
+            canvas.text(search.x + 10.0, text_top(search, 11.0), 11.0, color, &text);
+        } else {
+            state.search.draw_box(canvas, &mut self.controls.ui, search, tr("Filter by action, keystroke or context"), typing);
+        }
+        let on = self.pages.keymap.recording;
+        let id = loog_ui::core::id("keymap record keys");
+        mark_button(canvas, &mut self.controls.ui, id, record, tr("Record keys"), on, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsRecordKeys, x, y, 14.0, ink);
+        });
+        targets.push((record, KeymapHit::Record));
+        targets.push((Rect::new(search.x, search.y, search.w - 30.0, search.h), KeymapHit::Search));
     }
 
     pub(super) fn keymap_click(&mut self, hit: KeymapHit, clicks: u8) {

@@ -11,6 +11,12 @@ pub(crate) fn draw(canvas: &mut Canvas<'_>, icon: icondata::Icon, cx: f32, cy: f
     static PARSED: LazyLock<Mutex<HashMap<usize, &'static Svg>>> = LazyLock::new(Default::default);
     let svg = *PARSED.lock().expect("icons").entry(key).or_insert_with(|| {
         let mut source = String::from("<svg");
+        // Some icons give only their size.
+        if icon.view_box.is_none() {
+            if let (Some(width), Some(height)) = (icon.width, icon.height) {
+                source.push_str(&format!(" viewBox=\"0 0 {width} {height}\""));
+            }
+        }
         for (name, value) in [
             ("viewBox", icon.view_box),
             ("stroke-linecap", icon.stroke_linecap),

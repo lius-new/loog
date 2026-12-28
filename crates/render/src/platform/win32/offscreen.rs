@@ -75,6 +75,8 @@ impl Offscreen {
         self.engine.atlas.uploads_done();
         let truth = self.gpu.read(&self.reference.texture, self.width, self.height)?;
         let shown = self.pixels()?;
-        Ok(shown.chunks(4).zip(truth.chunks(4)).filter(|(a, b)| a != b).count())
+        // One level is how the edge of a glyph may round in a smaller pass.
+        let differs = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
+        Ok(shown.chunks(4).zip(truth.chunks(4)).filter(differs).count())
     }
 }

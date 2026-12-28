@@ -12,8 +12,9 @@ pub struct Focus {
     /// The controls of the last frame and the scope each is in.
     order: Vec<(Id, u32)>,
     current: Option<Id>,
-    /// Open scopes, innermost last, with what had focus before each.
-    scopes: Vec<(u32, Option<Id>)>,
+    /// Open scopes, innermost last, with what had focus before each and
+    /// whether it showed.
+    scopes: Vec<(u32, Option<Id>, bool)>,
     /// The ring shows only when the keyboard put focus there.
     visible: bool,
 }
@@ -55,14 +56,14 @@ impl Focus {
     }
 
     pub fn open(&mut self, scope: u32) {
-        self.scopes.push((scope, self.current));
+        self.scopes.push((scope, self.current, self.visible));
         self.current = None;
     }
 
     /// Closes a scope and those opened after it, giving focus back.
     pub fn close(&mut self, scope: u32) {
         if let Some(at) = self.scopes.iter().position(|s| s.0 == scope) {
-            self.current = self.scopes[at].1;
+            (self.current, self.visible) = (self.scopes[at].1, self.scopes[at].2);
             self.scopes.truncate(at);
         }
     }
@@ -110,6 +111,21 @@ mod tests {
     fn frame(focus: &mut Focus, controls: &[(Id, u32)]) {
         focus.begin();
         controls.iter().for_each(|&(id, scope)| focus.add(id, scope));
+    }
+
+    #[test]
+    fn closing_a_scope_gives_focus_back_as_it_looked() {
+        let mut f = Focus::default();
+        f.click(Some(1));
+        f.open(7);
+        f.show(2);
+        f.close(7);
+        assert!(f.has(1) && !f.ring(1), "what was clicked gets no ring from what the popup showed");
+        f.show(1);
+        f.open(7);
+        f.click(Some(2));
+        f.close(7);
+        assert!(f.ring(1));
     }
 
     #[test]

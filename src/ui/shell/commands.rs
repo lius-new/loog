@@ -230,6 +230,7 @@ impl Shell {
                     self.focus_widget(None);
                     true
                 }
+                Focus::Form => self.card_key(key, mods.shift),
                 Focus::Text | Focus::Terminal | Focus::Widget | Focus::Nowhere => false,
             };
             if taken {

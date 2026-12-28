@@ -1038,7 +1038,7 @@ pub(super) fn chevron(canvas: &mut Canvas<'_>, ui: &mut Ui, name: &str, x: f32, 
 }
 
 /// A path without the verbatim prefix of a drive.
-fn plain_path(path: &Path) -> PathBuf {
+pub(super) fn plain_path(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),

@@ -135,6 +135,28 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
     ring(c, ui, r, radius, look.ring);
 }
 
+/// A mark alone that brightens under the pointer and never fills behind it,
+/// for a control that lies on a row or in a field, its name shown as the
+/// pointer rests. `on` draws it in the accent.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_button(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    name: &'static str,
+    on: bool,
+    mark: impl FnOnce(&mut Canvas<'_>, f32, f32, Color),
+) {
+    let look = hot(ui, id, name, r);
+    let t = ui.theme;
+    let ink = if on { t.primary } else { t.muted_foreground.mix(t.foreground, look.glow) };
+    let (x, y) = r.center();
+    mark(c, x, y, ink);
+    ring(c, ui, r, t.radius, look.ring);
+    tooltip(c, ui, id, r, Side::Bottom, name, "");
+}
+
 /// A ghost button that is only a mark, tinted while `on`, its name shown as the
 /// pointer rests. `mark` draws about the point and in the colour given. For who
 /// takes its presses, as with [`face`].

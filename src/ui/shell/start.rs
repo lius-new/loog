@@ -179,7 +179,7 @@ impl Shell {
         let unavailable = self.unavailable(&id);
         let removable = !self.is_open(&id);
         let ui = &mut self.controls.ui;
-        let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 35), &name, r);
+        let look = loog_ui::kit::hot_row(ui, loog_ui::kit::place_id(r, 35), &name, r);
         if unavailable.is_none() {
             loog_ui::kit::row_fill(canvas, ui, r, 8.0, look, None);
         }
@@ -212,8 +212,10 @@ impl Shell {
         let shown = if unavailable.is_some() { 1.0 } else { look.glow };
         if removable && shown > 0.0 {
             let ui = &mut self.controls.ui;
-            super::controls::plate(canvas, ui, forget);
-            icons::draw(canvas, icondata::VsClose, forget.x + 10.0, forget.y + 10.0, 12.0, c().text_muted.fade(shown));
+            let id = loog_ui::kit::place_id(forget, 36);
+            loog_ui::forms::mark_button(canvas, ui, id, forget, tr("Remove from Recent"), false, |canvas, x, y, ink| {
+                icons::draw(canvas, icondata::VsClose, x, y, 12.0, ink.fade(shown));
+            });
             self.hits.push(forget, Hit::RecentForget(index));
         }
     }

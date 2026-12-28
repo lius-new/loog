@@ -16,8 +16,6 @@ pub(crate) enum Naming {
     Rename(PathBuf),
     /// A new name for the symbol now called this.
     Symbol(String),
-    /// A file association, typed as a pattern and a language.
-    Association,
     /// The address of a repository to clone.
     Clone,
 }
@@ -67,12 +65,6 @@ impl Shell {
             return;
         }
         let naming = prompt.naming.clone();
-        if naming == Naming::Association {
-            if self.add_association(&name) {
-                self.prompt = None;
-            }
-            return;
-        }
         if let Naming::Symbol(old) = &naming {
             let unchanged = *old == name;
             self.prompt = None;
@@ -84,7 +76,7 @@ impl Shell {
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Symbol(_) | Naming::Association | Naming::Clone => return,
+            Naming::Symbol(_) | Naming::Clone => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -104,7 +96,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Symbol(_) | Naming::Association | Naming::Clone => return,
+            Naming::Symbol(_) | Naming::Clone => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -216,7 +208,6 @@ impl Shell {
             Naming::Folder(_) => tr("Name of the new folder"),
             Naming::Rename(_) => tr("New name"),
             Naming::Symbol(_) => tr("Rename this symbol to"),
-            Naming::Association => tr("A path pattern and a language, such as *.conf ini"),
             Naming::Clone => tr("Clone Repository..."),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);

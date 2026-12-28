@@ -1,7 +1,7 @@
 //! Drawing shared by the components.
 
 use crate::core::{Behaviour, Id, Look, Node, Ui};
-use crate::motion::{channel, MOVE};
+use crate::motion::{channel, HOVER, MOVE};
 use crate::theme::Theme;
 use crate::icons::{self, Icon};
 use crate::overlay::{place, Side};
@@ -214,6 +214,15 @@ pub fn place_id(r: Rect, salt: u64) -> Id {
 /// Something that answers the pointer, for who handles its clicks itself.
 pub fn hot(ui: &mut Ui, id: Id, name: &str, r: Rect) -> Look {
     ui.add(Node::new(id, Role::Button, name, r, Behaviour::Press))
+}
+
+/// [`hot`] for a row with controls of its own on it: it stays lit while the
+/// pointer is on any of them, which would otherwise take the hover from it.
+pub fn hot_row(ui: &mut Ui, id: Id, name: &str, r: Rect) -> Look {
+    let mut look = hot(ui, id, name, r);
+    let (x, y) = ui.hover_at();
+    look.glow = ui.fade(crate::core::part(id, 1), channel::HOVER, r.contains(x, y), HOVER);
+    look
 }
 
 /// What every row of the library stands on: muted, coming and going with the

@@ -16,6 +16,7 @@ mod history_graph;
 mod keymap_page;
 mod layout;
 mod restore;
+mod settings_cards;
 mod settings_page;
 mod start;
 mod highlighting;
@@ -88,6 +89,8 @@ pub(crate) enum Focus {
     LogFilter,
     /// A text input of a view an extension shows.
     Widget,
+    /// A field of a card of the Settings page.
+    Form,
     /// No field has the keys: a blank place was pressed.
     Nowhere,
 }
