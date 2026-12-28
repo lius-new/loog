@@ -39,17 +39,12 @@ impl Shell {
                 true
             }
             (Button::Secondary, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
-                self.popup = Some(Popup {
-                    x,
-                    y,
-                    selected: None,
-                    rows: vec![
-                        (tr("Close").into(), Command::CloseTab(pane, view)),
-                        (tr("Close Others").into(), Command::CloseOthers(pane, view)),
-                        (tr("Split Right").into(), Command::Do(Action::SplitRight)),
-                        (tr("Split Down").into(), Command::Do(Action::SplitDown)),
-                    ],
-                });
+                self.popup = Some(Popup::new(x, y, vec![
+                        MenuItem::new(tr("Close"), Command::CloseTab(pane, view)),
+                        MenuItem::new(tr("Close Others"), Command::CloseOthers(pane, view)),
+                        MenuItem::new(tr("Split Right"), Command::Do(Action::SplitRight)),
+                        MenuItem::new(tr("Split Down"), Command::Do(Action::SplitDown)),
+                    ]));
                 self.workspace.core.activate(pane, view);
                 true
             }
@@ -64,35 +59,13 @@ impl Shell {
             }
             (Button::Secondary, Hit::Preview(pane)) => {
                 self.workspace.core.activate_pane(pane);
-                self.popup = Some(Popup {
-                    x,
-                    y,
-                    selected: None,
-                    rows: vec![(tr("Back to Source").into(), Command::Do(Action::ToggleMarkdown))],
-                });
+                self.popup = Some(Popup::new(x, y, vec![MenuItem::new(tr("Back to Source"), Command::Do(Action::ToggleMarkdown))]));
                 true
             }
             (Button::Secondary, Hit::Code(pane)) => {
                 self.workspace.core.activate_pane(pane);
                 self.focus = Focus::Text;
-                self.popup = Some(Popup {
-                    x,
-                    y,
-                    selected: None,
-                    rows: vec![
-                        (tr("Undo").into(), Command::Do(Action::Undo)),
-                        (tr("Redo").into(), Command::Do(Action::Redo)),
-                        (tr("Select All").into(), Command::Do(Action::SelectAll)),
-                        (tr("Toggle Comment").into(), Command::Do(Action::ToggleComment)),
-                        (tr("Go To Definition").into(), Command::Do(Action::GoToDefinition)),
-                        (tr("Find References").into(), Command::Do(Action::FindAllReferences)),
-                        (tr("Rename Symbol").into(), Command::Do(Action::Rename)),
-                        (tr("Code actions").into(), Command::Do(Action::ToggleCodeActions)),
-                        (tr("Format").into(), Command::Do(Action::Format)),
-                        (tr("Markdown Preview").into(), Command::Do(Action::ToggleMarkdown)),
-                        (tr("Save").into(), Command::Do(Action::Save)),
-                    ],
-                });
+                self.editor_menu(x, y);
                 true
             }
             _ => false,
@@ -109,39 +82,11 @@ impl Shell {
         match hit {
             Hit::ToggleSidebar => self.sidebar = !self.sidebar,
             Hit::Problems => self.show_dock(dock::Dock::Problems),
-            Hit::Menu | Hit::Manage => {
-                // The menu at the title also offers what was opened before.
-                let recent: Vec<(String, Command)> = if hit == Hit::Menu {
-                    let entries = self.recents.list.entries().iter().take(start::RECENT_SHOWN);
-                    entries.map(|entry| (entry.label.clone(), Command::OpenRecent(entry.id()))).collect()
-                } else {
-                    Vec::new()
-                };
-                let mut popup = Popup {
-                    x: 4.0,
-                    y: TITLE_H,
-                    selected: None,
-                    rows: vec![
-                        (tr("New File").into(), Command::NewFile),
-                        (tr("Open File…").into(), Command::OpenFiles),
-                        (tr("Open Folder…").into(), Command::OpenFolder),
-                        (tr("Save").into(), Command::Do(Action::Save)),
-                        (tr("Save As…").into(), Command::SaveAs),
-                        (tr("Command Palette").into(), Command::Do(Action::OpenCommandPalette)),
-                        (tr("Settings").into(), Command::Do(Action::OpenSettings)),
-                        (tr("Display language").into(), Command::Do(Action::SelectDisplayLanguage)),
-                        (tr("Keyboard Shortcuts").into(), Command::Do(Action::OpenKeymap)),
-                        (tr("Quit").into(), Command::Quit),
-                    ],
-                };
-                let at = popup.rows.len() - 1;
-                popup.rows.splice(at..at, recent);
-                // From the gear the menu opens upwards, clear of the status bar.
-                if hit == Hit::Manage {
-                    popup.y = self.window.1 - STATUS_H - 2.0 - popup.height();
-                }
-                self.popup = Some(popup);
-            }
+            Hit::Menu => self.project_menu(),
+            Hit::Manage => self.manage_menu(),
+            Hit::Path(up) => self.path_menu(up),
+            Hit::Status(part) => self.status_menu(part),
+            Hit::Highlighting(hit) => self.highlight_hit(hit),
             Hit::Minimize => self.requests.push(Request::Minimize),
             Hit::Maximize => self.requests.push(Request::ToggleMaximize),
             Hit::CloseWindow => self.requests.push(Request::Close),
@@ -309,12 +254,9 @@ impl Shell {
             Hit::Palette => return false,
             // Taken before this match.
             Hit::Widget(_) | Hit::Surface(_) | Hit::SurfaceStatus(_) => {}
-            Hit::MenuRow(index) => {
-                let command = self.popup.take().and_then(|p| p.rows.get(index).map(|r| r.1.clone()));
-                if let Some(command) = command {
-                    self.run(command);
-                }
-            }
+            Hit::MenuRow(index) => self.press_menu_row(0, index),
+            Hit::SubRow(depth, index) => self.press_menu_row(depth, index),
+            Hit::MenuForget(index) => self.forget_menu_row(index),
             Hit::DialogButton(index) => {
                 let command = self.dialog.as_ref().and_then(|d| d.buttons.get(index).map(|b| b.1.clone()));
                 if let Some(command) = command {
@@ -325,6 +267,7 @@ impl Shell {
             Hit::Backdrop => {
                 self.prompt = None;
                 self.popup = None;
+                self.highlighting = None;
                 self.palette = None;
             }
         }
@@ -395,6 +338,14 @@ impl Shell {
         }
         let hover = self.hits.at(x, y);
         let changed = std::mem::replace(&mut self.hover, hover) != hover;
+        // Resting on a row of a menu lists its folder, and leaving it closes the list.
+        if changed && self.popup.is_some() {
+            match hover {
+                Some(Hit::MenuRow(index)) => self.list_beside(0, index),
+                Some(Hit::SubRow(depth, index)) => self.list_beside(depth, index),
+                _ => {}
+            }
+        }
         let dragged = match self.drag {
             Some(Drag::Text(pane)) => {
                 let Some(offset) = self.offset_under(pane, x, y) else { return changed };

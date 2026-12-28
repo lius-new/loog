@@ -16,7 +16,9 @@ mod layout;
 mod restore;
 mod settings_page;
 mod start;
+mod highlighting;
 mod language;
+mod menus;
 mod panels;
 mod pointer;
 mod preview;
@@ -25,6 +27,7 @@ mod replace_all;
 mod surfaces;
 mod terminal;
 mod widgets;
+pub(crate) use menus::{MenuItem, Popup};
 #[cfg(test)]
 mod tests;
 
@@ -131,6 +134,17 @@ pub(crate) enum Command {
     OpenRecent(crate::domain::recent::RecentId),
     /// Clone the address into the folder, under the name.
     Clone(String, PathBuf, String),
+    Open(PathBuf),
+    /// Copy the selection, or with `true` cut it.
+    Copy(bool),
+    Paste,
+    CopyText(String),
+    TerminalAt(PathBuf),
+    /// Open a file as its preview.
+    Preview(PathBuf),
+    Indentation(crate::features::settings::editing::EditorOverrides),
+    LineEnding(loog_editor_core::text::LineEnding),
+    Encoding(crate::domain::encoding::TextFormat),
 }
 
 /// What is under a point of the last frame.
@@ -212,6 +226,14 @@ pub(crate) enum Hit {
     PaletteAction(usize),
     Palette,
     MenuRow(usize),
+    /// A row of a list opened beside a menu, and how far in it is.
+    SubRow(usize, usize),
+    /// The button that takes a row of a menu off its list.
+    MenuForget(usize),
+    /// A part of the path in the title bar, counted up from the file.
+    Path(usize),
+    Status(StatusPart),
+    Highlighting(HighlightHit),
     DialogButton(usize),
     Gutter(PaneId),
     /// A header pinned over a pane, and its line.
@@ -235,17 +257,21 @@ pub(crate) enum Drag {
     TerminalSash,
 }
 
-pub(crate) struct Popup {
-    pub(crate) x: f32,
-    pub(crate) y: f32,
-    pub(crate) rows: Vec<(String, Command)>,
-    pub(crate) selected: Option<usize>,
+/// A part of the status bar that opens something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusPart {
+    Indent,
+    Encoding,
+    LineEnding,
+    Language,
 }
 
-impl Popup {
-    pub(crate) fn height(&self) -> f32 {
-        self.rows.len() as f32 * 26.0 + 8.0
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HighlightHit {
+    ToggleMore,
+    Field,
+    Install(usize),
+    Extensions,
 }
 
 pub(crate) struct Dialog {
@@ -336,7 +362,10 @@ pub(crate) struct Shell {
     /// Files extensions want chosen, one dialog at a time.
     file_picks: std::collections::VecDeque<crate::app::palette::FilePick>,
     picking: Option<crate::app::palette::FilePick>,
-    pub(crate) popup: Option<Popup>,
+    pub(crate) popup: Option<menus::Popup>,
+    highlighting: Option<highlighting::Highlighting>,
+    /// The indentation chosen for a document, over what its settings say.
+    indentation: std::collections::HashMap<FileId, crate::features::settings::editing::EditorOverrides>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) prompt: Option<files::Prompt>,
     /// Text an input method is composing, and the caret in it, in characters.
@@ -408,6 +437,8 @@ impl Shell {
             file_picks: Default::default(),
             picking: None,
             popup: None,
+            highlighting: None,
+            indentation: Default::default(),
             dialog: None,
             prompt: None,
             composing: (String::new(), 0),
@@ -579,11 +610,15 @@ impl Shell {
     pub(crate) fn covered(&self) -> bool {
         self.palette.is_some()
             || self.popup.is_some()
+            || self.highlighting.is_some()
             || self.dialog.is_some()
             || self.prompt.is_some()
     }
 
     fn wheel(&mut self, x: f32, y: f32, across: f32, down: f32) -> bool {
+        if self.popup.is_some() {
+            return self.scroll_menu(x, y, down.signum() as isize * 3);
+        }
         if let Some(palette) = &mut self.palette {
             let by = down.signum() as isize * 3;
             let last = palette.shown.len().saturating_sub(1) as isize;

@@ -27,6 +27,9 @@ impl Shell {
         if self.popup.is_some() || self.dialog.is_some() {
             return None;
         }
+        if let Some(panel) = &mut self.highlighting {
+            return Some(&mut panel.field);
+        }
         if let Some(prompt) = &mut self.prompt {
             return Some(&mut prompt.field);
         }

@@ -12,7 +12,7 @@ use loog_ui::surfaces::{docked, Docked};
 use loog_ui::kit::Mark;
 use loog_ui::core::id;
 use loog_ui::forms::Variant;
-use loog_ui::surfaces::{block, menu_row};
+use loog_ui::surfaces::block;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::super::kit::{self, text_top};
 use super::super::code::{Composing, Folds};
@@ -148,6 +148,10 @@ impl Shell {
             let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("popup"));
             loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_popup(canvas));
         }
+        if self.highlighting.is_some() {
+            let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("highlight-panel"));
+            loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_highlighting(canvas));
+        }
         if self.palette.is_some() {
             let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("palette"));
             loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_palette(canvas));
@@ -269,8 +273,14 @@ impl Shell {
                 break;
             }
             if last {
-                icons::file(canvas, part, x + 7.0, TITLE_H * 0.5, 14.0, c().text_muted);
                 x += icon;
+            }
+            let up = parts.len() - 1 - index;
+            let area = Rect::new(x - if last { icon + 4.0 } else { 4.0 }, 6.0, wide + 8.0 + if last { icon } else { 0.0 }, TITLE_H - 12.0);
+            mark_row(canvas, &mut self.controls.ui, area, None);
+            self.hits.push(area, Hit::Path(up));
+            if last {
+                icons::file(canvas, part, x - icon + 7.0, TITLE_H * 0.5, 14.0, c().text_muted);
             }
             let color = if last { c().text_soft } else { c().text_dim };
             canvas.text(x, y, UI_SIZE, color, part);
@@ -669,8 +679,13 @@ impl Shell {
         let placed = widgets::place(&self.widgets.roots);
         let after = self.draw_status_widgets(canvas, &placed.after_status, r, r.w - 12.0);
         let mut edge = self.draw_surface_status(canvas, r, after);
-        if let Some(text) = self.status_text() {
+        for (text, part) in self.status_parts().into_iter().rev() {
             let taken = canvas.text_width(size, &text);
+            let area = Rect::new(edge - taken - 8.0, r.y, taken + 16.0, r.h);
+            if let Some(part) = part {
+                mark_row(canvas, &mut self.controls.ui, area, None);
+                self.hits.push(area, Hit::Status(part));
+            }
             canvas.text(edge - taken, y, size, c().text_muted, &text);
             edge -= taken + 16.0;
         }
@@ -679,10 +694,10 @@ impl Shell {
         self.draw_overlays(canvas, &placed.overlays);
     }
 
-    /// Where the caret is and what the file is.
-    fn status_text(&self) -> Option<String> {
-        let editor = self.workspace.active_editor()?;
-        let meta = self.workspace.active_meta()?;
+    /// Where the caret is and what the file is, and what each part opens.
+    fn status_parts(&self) -> Vec<(String, Option<StatusPart>)> {
+        let Some(editor) = self.workspace.active_editor() else { return Vec::new() };
+        let Some(meta) = self.workspace.active_meta() else { return Vec::new() };
         let (row, column) = editor.line_col();
         let ending = if editor.line_ending() == "\r\n" { "CRLF" } else { "LF" };
         let format = self
@@ -691,36 +706,27 @@ impl Shell {
             .and_then(|id| self.workspace.core.documents.get(&id))
             .map(|d| d.format().label())
             .unwrap_or_default();
-        let mut right = format!(
-            "{}    {format}    {ending}    {}",
-            tr_with("Ln {line}, Col {column}", &[("line", &(row + 1).to_string()), ("column", &(column + 1).to_string())]),
-            meta.lang.display_name()
-        );
+        let settings = self.editor_settings(self.workspace.active_pane());
+        let indent = if settings.use_tabs {
+            tr_with("Tabs: {size}", &[("size", &settings.tab_width.to_string())])
+        } else {
+            tr_with("Spaces: {size}", &[("size", &settings.indent_size.to_string())])
+        };
+        let mut parts = Vec::new();
+        if meta.read_only {
+            parts.push((tr("Read-Only").to_owned(), None));
+        }
         let count = editor.selections().len();
         if count > 1 {
-            right = format!("{}    {right}", tr_with("{count} cursors", &[("count", &count.to_string())]));
+            parts.push((tr_with("{count} cursors", &[("count", &count.to_string())]), None));
         }
-        if meta.read_only {
-            right = format!("{}    {right}", tr("Read-Only"));
-        }
-        Some(right)
-    }
-
-    fn draw_popup(&mut self, canvas: &mut Canvas<'_>) {
-        let Some(popup) = &self.popup else { return };
-        self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
-        let height = popup.height();
-        let x = popup.x.min(self.window.0 - MENU_WIDTH - 4.0).max(0.0);
-        let y = popup.y.min(self.window.1 - height - 4.0).max(0.0);
-        let area = Rect::new(x, y, MENU_WIDTH, height);
-        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
-        block(&mut self.controls.ui, id("popup"));
-        for (index, (label, _)) in popup.rows.iter().enumerate() {
-            let r = Rect::new(x + 4.0, y + 4.0 + index as f32 * 26.0, MENU_WIDTH - 8.0, 26.0);
-            let name = self.controls.name(Hit::MenuRow(index));
-            menu_row(canvas, &mut self.controls.ui, name, r, label, popup.selected == Some(index));
-            self.hits.push(r, Hit::MenuRow(index));
-        }
+        let position = [("line", &(row + 1).to_string()), ("column", &(column + 1).to_string())];
+        parts.push((tr_with("Ln {line}, Col {column}", &[(position[0].0, position[0].1), (position[1].0, position[1].1)]), None));
+        parts.push((indent, Some(StatusPart::Indent)));
+        parts.push((format.to_string(), Some(StatusPart::Encoding)));
+        parts.push((ending.to_owned(), Some(StatusPart::LineEnding)));
+        parts.push((meta.lang.display_name().to_string(), Some(StatusPart::Language)));
+        parts
     }
 
     fn draw_palette(&mut self, canvas: &mut Canvas<'_>) {

@@ -1386,6 +1386,66 @@ fn the_gear_menu_opens_above_the_gear() {
     click(&mut shell, Hit::Manage);
     frame(&mut view, &mut shell);
     let popup = shell.popup.as_ref().unwrap();
-    assert!(popup.y > 0.0 && popup.y + popup.height() <= HEIGHT as f32 - STATUS_H);
+    let area = popup.area((WIDTH as f32, HEIGHT as f32));
+    assert!(area.y > 0.0 && area.y + area.h <= HEIGHT as f32 - STATUS_H);
     shot(&view, "gear-menu");
+}
+
+#[test]
+fn menus_open_from_the_title_the_path_the_status_bar_and_by_right_click() {
+    let folder = Folder::new("menus");
+    let main = folder.0.join("src").join("main.rs");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(main.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    // Each part opens a list, which is drawn and then closed.
+    let mut view2 = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    let mut open = |shell: &mut Shell, name: &str| {
+        for _ in 0..30 {
+            frame(&mut view, shell);
+        }
+        shot(&view, name);
+        chord(shell, Key::Escape, false, false);
+        frame(&mut view, shell);
+        assert!(shell.popup.is_none());
+    };
+    click(&mut shell, Hit::Menu);
+    open(&mut shell, "menu-project");
+    click(&mut shell, Hit::Status(StatusPart::LineEnding));
+    assert_eq!(shell.popup.as_ref().unwrap().rows.len(), 2);
+    frame(&mut view2, &mut shell);
+    click(&mut shell, Hit::MenuRow(1));
+    assert_eq!(shell.workspace.active_editor().unwrap().line_ending(), "\r\n");
+    open(&mut shell, "menu-after-ending");
+    click(&mut shell, Hit::Status(StatusPart::Indent));
+    frame(&mut view2, &mut shell);
+    click(&mut shell, Hit::MenuRow(0));
+    let settings = shell.editor_settings(shell.workspace.active_pane());
+    assert_eq!((settings.use_tabs, settings.indent_size), (false, 2));
+    open(&mut shell, "menu-after-indent");
+    click(&mut shell, Hit::Status(StatusPart::Indent));
+    open(&mut shell, "menu-indent");
+    click(&mut shell, Hit::Status(StatusPart::Encoding));
+    assert!(shell.popup.as_ref().unwrap().rows.len() > 2);
+    open(&mut shell, "menu-encoding");
+    // The path: the folder lists what is in it, and a folder in a list opens beside.
+    click(&mut shell, Hit::Path(1));
+    open(&mut shell, "menu-path");
+    click(&mut shell, Hit::Path(1));
+    chord(&mut shell, Key::Down, false, false);
+    chord(&mut shell, Key::Enter, false, false);
+    assert!(shell.popup.is_none(), "a file of the list opens");
+    shell.tree_menu(60.0, 80.0, Some(0));
+    open(&mut shell, "menu-tree");
+    shell.editor_menu(500.0, 100.0);
+    open(&mut shell, "menu-editor");
+    click(&mut shell, Hit::Status(StatusPart::Language));
+    for _ in 0..30 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "menu-highlighting");
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(!shell.covered());
 }

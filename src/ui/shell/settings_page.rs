@@ -494,7 +494,8 @@ impl Shell {
 
     fn open_options(&mut self, under: Hit, rows: Vec<(String, Command)>) {
         let Some(rect) = self.hits.rect_of(&under) else { return };
-        self.popup = Some(Popup { x: rect.x, y: rect.y + rect.h + 2.0, rows, selected: None });
+        let rows = rows.into_iter().map(|(label, command)| MenuItem::new(label, command)).collect();
+        self.popup = Some(Popup::new(rect.x, rect.y + rect.h + 2.0, rows));
     }
 
     fn choose_setting(&mut self, index: usize) {

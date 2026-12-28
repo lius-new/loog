@@ -1091,6 +1091,9 @@ fn perform(state: &RefCell<State>, request: Request, others: &mut Vec<std::threa
         Request::Close => unsafe {
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
         },
+        Request::Paste => {
+            state.borrow_mut().paste();
+        }
         Request::Title(title) => unsafe {
             SetWindowTextW(hwnd, wide(&title).as_ptr());
         },

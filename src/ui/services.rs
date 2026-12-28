@@ -313,6 +313,10 @@ impl Services {
         }
     }
 
+    pub(crate) fn language_candidates(&self) -> Option<Vec<crate::features::highlight_menu::Candidate>> {
+        self.runtime.extensions()?.language_candidates()
+    }
+
     /// Reads the registry index; `force` fetches it even if it was this run.
     pub(crate) fn refresh_registry(&self, force: bool) {
         if let Some(host) = self.runtime.extensions() {

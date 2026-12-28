@@ -150,7 +150,15 @@ impl Shell {
             return self.dialog_key(key, mods);
         }
         if self.popup.is_some() {
-            return self.popup_key(key);
+            return self.menu_key(key);
+        }
+        if self.highlighting.is_some() {
+            if key == Key::Escape {
+                self.highlighting = None;
+                return true;
+            }
+            let used = self.highlighting.as_mut().is_some_and(|panel| panel.field.key(key, mods));
+            return used;
         }
         if self.prompt.is_some() {
             return self.prompt_key(key, mods);
@@ -253,25 +261,6 @@ impl Shell {
         true
     }
 
-    fn popup_key(&mut self, key: Key) -> bool {
-        let Some(popup) = &mut self.popup else { return false };
-        let count = popup.rows.len();
-        match key {
-            Key::Down => popup.selected = Some(popup.selected.map_or(0, |s| (s + 1) % count)),
-            Key::Up => {
-                popup.selected = Some(popup.selected.map_or(count - 1, |s| (s + count - 1) % count));
-            }
-            Key::Enter => {
-                if let Some(command) = popup.selected.map(|s| popup.rows[s].1.clone()) {
-                    self.popup = None;
-                    self.run(command);
-                }
-            }
-            Key::Escape => self.popup = None,
-            _ => return false,
-        }
-        true
-    }
 
     fn palette_key(&mut self, key: Key, mods: Modifiers) -> bool {
         let Some(palette) = &mut self.palette else { return false };
@@ -642,6 +631,25 @@ impl Shell {
             Command::Clip(path, cut) => self.clipped = Some((path, cut)),
             Command::PasteInto(folder) => self.paste_into(folder),
             Command::RefreshTree => self.explorer.refresh(),
+            Command::Open(path) => self.open_path(path, OpenMode::Permanent),
+            Command::Copy(cut) => self.copied = loog_render::App::copy(self, cut),
+            Command::Paste => self.requests.push(Request::Paste),
+            Command::CopyText(text) => self.copied = Some(text),
+            Command::TerminalAt(folder) => {
+                self.terminals.add(Some(folder));
+                self.terminals.open = true;
+                self.dock.tab = dock::Dock::Terminal;
+                self.focus = Focus::Terminal;
+            }
+            Command::Preview(path) => {
+                self.open_path(path, OpenMode::Permanent);
+                self.run(Command::Do(Action::ToggleMarkdown));
+            }
+            Command::Indentation(chosen) => self.indent_with(chosen),
+            Command::LineEnding(ending) => {
+                self.edit(|editor| drop(editor.set_line_ending(ending)));
+            }
+            Command::Encoding(format) => self.read_as(format),
             Command::NewFile => {
                 self.workspace.core.open_untitled();
                 self.focus = Focus::Text;
@@ -792,6 +800,7 @@ impl Shell {
             A::OpenSettings => self.open_page(crate::app::workspace::AppPage::Settings),
             A::OpenKeymap => self.open_page(crate::app::workspace::AppPage::Keymap),
             A::OpenExtensions => self.open_extensions(),
+            A::ShowHighlighting => self.open_highlighting(),
             A::OpenSettingsFile => {
                 self.open_config(crate::infrastructure::settings_filesystem::ensure_user_file().ok());
             }

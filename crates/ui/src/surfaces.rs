@@ -228,6 +228,68 @@ pub fn menu_row(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, ma
     label(c, ui, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), t.text, t.foreground, text);
 }
 
+/// The height of a row of a menu built at run time, and of the rule between
+/// two groups of rows.
+pub const ENTRY_HEIGHT: f32 = 26.0;
+pub const RULE_HEIGHT: f32 = 9.0;
+
+/// What a row of a menu built at run time shows.
+#[derive(Clone, Copy, Default)]
+pub struct MenuEntry<'a> {
+    pub label: &'a str,
+    /// Quiet text at the right: a shortcut, or what the row is.
+    pub hint: &'a str,
+    /// A row of a group of choices: the chosen one is checked at its start, and
+    /// the others keep the room, so that the labels line up.
+    pub checked: Option<bool>,
+    pub disabled: bool,
+    /// A chevron at the right: the row opens a list beside this one.
+    pub submenu: bool,
+}
+
+/// What a caller draws at the start of a row, in the colour of its ink.
+pub type Lead<'a> = &'a mut dyn FnMut(&mut Canvas<'_>, Rect, Color);
+
+/// A row of a menu built at run time. `marked` holds its fill, for a row the
+/// keys are on or one whose list is open.
+pub fn menu_entry(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, entry: MenuEntry<'_>, marked: bool, lead: Option<Lead<'_>>) {
+    let mut node = Node::new(id, Role::MenuItem, entry.label, r, Behaviour::Press);
+    (node.checked, node.disabled) = (entry.checked, entry.disabled);
+    let look = ui.add(node);
+    let t = ui.theme;
+    if !entry.disabled {
+        row_fill(c, ui, r, t.radius, look, marked.then_some(Mark::Current));
+    }
+    let ink = if entry.disabled { t.muted_foreground.fade(0.55) } else { t.foreground };
+    let mut x = r.x + 10.0;
+    if let Some(checked) = entry.checked {
+        if checked {
+            icon(c, Rect::new(r.x + 6.0, r.y, 16.0, r.h), Icon::Check, 12.0, ink);
+        }
+        x = r.x + 28.0;
+    }
+    if let Some(lead) = lead {
+        lead(c, Rect::new(x - 2.0, r.y, 18.0, r.h), ink);
+        x += 24.0;
+    }
+    let mut end = r.x + r.w - 8.0;
+    if entry.submenu {
+        icon(c, Rect::new(end - 14.0, r.y, 16.0, r.h), Icon::ChevronRight, 14.0, t.muted_foreground);
+        end -= 18.0;
+    }
+    if !entry.hint.is_empty() {
+        let wide = c.text_width(SMALL, entry.hint);
+        c.text(end - wide, line_top(r, SMALL), SMALL, t.muted_foreground, entry.hint);
+        end -= wide + 12.0;
+    }
+    label(c, ui, Rect::new(x, r.y, (end - x).max(0.0), r.h), t.text, ink, entry.label);
+}
+
+/// The rule between two groups of rows, in a room `RULE_HEIGHT` high.
+pub fn menu_rule(c: &mut Canvas<'_>, ui: &Ui, r: Rect) {
+    c.fill(Rect::new(r.x + 2.0, (r.y + r.h * 0.5).round(), r.w - 4.0, 1.0), ui.theme.border);
+}
+
 /// Keeps the pointer off everything drawn before it: what an overlay that the
 /// caller shows and hides itself puts over the window.
 pub fn block(ui: &mut Ui, id: Id) {

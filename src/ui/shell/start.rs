@@ -66,7 +66,7 @@ fn tile_color(name: &str) -> Color {
 
 impl Shell {
     /// Why the recent entry cannot be opened now, if it cannot.
-    fn unavailable(&self, id: &RecentId) -> Option<String> {
+    pub(super) fn unavailable(&self, id: &RecentId) -> Option<String> {
         let Owner::Extension(owner) = &id.owner else { return None };
         let entry = self.recents.list.get(id)?;
         match &self.language.services {
@@ -76,7 +76,7 @@ impl Shell {
     }
 
     /// Whether the entry is the folder that is open, which stays in the list.
-    fn is_open(&self, id: &RecentId) -> bool {
+    pub(super) fn is_open(&self, id: &RecentId) -> bool {
         id.owner == Owner::Application
             && self.explorer.root().is_some_and(|root| {
                 recents::plain(PathBuf::from(&id.key)) == recents::plain(root.to_path_buf())

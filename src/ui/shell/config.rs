@@ -69,7 +69,10 @@ impl Shell {
             .collect();
         for id in new {
             let Some(document) = self.workspace.core.documents.get_mut(&id) else { continue };
-            let settings = effective(&self.settings, document);
+            let mut settings = effective(&self.settings, document);
+            if let Some(chosen) = self.indentation.get(&id) {
+                chosen.apply(&mut settings);
+            }
             let mut options = settings.core();
             options.language = document.meta.lang.shared_name();
             document.buffer.configure(options);
@@ -77,6 +80,29 @@ impl Shell {
                 document.buffer.initialize_line_ending(settings.new_file_line_ending.core());
             }
             self.configured.insert(id, settings);
+        }
+    }
+
+    /// Indents the active document as `chosen` says, until it is closed.
+    pub(super) fn indent_with(&mut self, chosen: EditorOverrides) {
+        let Some(id) = self.workspace.active_document() else { return };
+        let held = self.indentation.entry(id).or_default();
+        held.use_tabs = chosen.use_tabs.or(held.use_tabs);
+        held.indent_size = chosen.indent_size.or(held.indent_size);
+        held.tab_width = chosen.tab_width.or(held.tab_width);
+        self.configured.remove(&id);
+        self.configure_documents();
+    }
+
+    /// Reads the active document's bytes in another encoding.
+    pub(super) fn read_as(&mut self, format: crate::domain::encoding::TextFormat) {
+        let Some(id) = self.workspace.active_document() else { return };
+        match self.workspace.set_encoding(id, format) {
+            Ok(true) => {
+                self.workspace.promote_active_preview();
+            }
+            Ok(false) => {}
+            Err(error) => self.message = Some(error),
         }
     }
 

@@ -31,33 +31,6 @@ pub(crate) struct Prompt {
 }
 
 impl Shell {
-    pub(super) fn tree_menu(&mut self, x: f32, y: f32, row: Option<usize>) {
-        let Some(root) = self.explorer.root().map(Path::to_path_buf) else { return };
-        let row = row.and_then(|row| self.explorer.rows.get(row));
-        let folder = match row {
-            Some(row) if row.is_dir => row.path.clone(),
-            Some(row) => row.path.parent().map_or(root, Path::to_path_buf),
-            None => root,
-        };
-        let mut rows = vec![
-            (tr("New File…").to_owned(), Command::Name(Naming::File(folder.clone()))),
-            (tr("New Folder…").to_owned(), Command::Name(Naming::Folder(folder.clone()))),
-        ];
-        if let Some(row) = row {
-            self.explorer.selected = Some(row.path.clone());
-            rows.push((tr("Rename…").into(), Command::Name(Naming::Rename(row.path.clone()))));
-            rows.push((tr("Move to Recycle Bin").into(), Command::Delete(row.path.clone())));
-            rows.push((tr("Copy").into(), Command::Clip(row.path.clone(), false)));
-            rows.push((tr("Cut").into(), Command::Clip(row.path.clone(), true)));
-            rows.push((tr("Reveal in File Explorer").into(), Command::Reveal(row.path.clone())));
-        }
-        if self.clipped.is_some() {
-            rows.push((tr("Paste").into(), Command::PasteInto(folder)));
-        }
-        rows.push((tr("Refresh").into(), Command::RefreshTree));
-        self.popup = Some(Popup { x, y, rows, selected: None });
-    }
-
     pub(super) fn prompt_name(&mut self, naming: Naming) {
         let mut field = Field::default();
         let current = match &naming {

@@ -66,6 +66,8 @@ pub enum Request {
     /// As the close button does: [`crate::App::close`] is asked first.
     Close,
     Title(String),
+    /// Pastes what is on the clipboard, as Ctrl+V does: [`crate::App::paste`].
+    Paste,
 }
 
 /// Whether an address is one to hand to the system: opening anything else
