@@ -263,6 +263,10 @@ fn find_replaces_and_search_opens_what_it_finds() {
     shell.event(Event::Text('0'));
     frame(&mut view, &mut shell);
     shot(&view, "find");
+    let placed = |hit: Hit| shell.hits.rect_of(&hit).unwrap();
+    // The options stand against the arrows, with no room left between.
+    let (regex, up) = (placed(Hit::FindOption(2)), placed(Hit::FindPrevious));
+    assert!(up.x - regex.x - regex.w < 4.0, "{regex:?} {up:?}");
     click(&mut shell, Hit::ReplaceAll);
     assert_eq!(shell.workspace.active_editor().unwrap().text(), "0ne\ntw0\n");
     chord(&mut shell, Key::Escape, false, false);

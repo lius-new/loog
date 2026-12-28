@@ -3,7 +3,6 @@
 use super::super::icons;
 use loog_ui::display::opened;
 use loog_ui::kit::disclosure_of;
-use super::controls::{theme, pressed_face};
 use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
 use super::super::kit::{text_top, Field};
@@ -11,7 +10,7 @@ use super::*;
 use loog_editor_core::text::{EditKind, Selection};
 use loog_render::{Key, Modifiers};
 
-const FIND_WIDTH: f32 = 420.0;
+const FIND_WIDTH: f32 = 340.0;
 /// The toggles of a search, as their buttons read.
 const OPTIONS: [&str; 3] = ["Aa", "ab", ".*"];
 
@@ -101,7 +100,9 @@ impl Shell {
     }
 
     pub(super) fn close_find(&mut self) {
-        self.find = None;
+        if let Some(find) = self.find.take() {
+            self.find_leaving = Some(find);
+        }
         if matches!(self.focus, Focus::Find | Focus::Replace) {
             self.focus = Focus::Text;
         }
@@ -215,79 +216,134 @@ impl Shell {
         self.select_match_near();
     }
 
+    /// The find bar over the top right of the active pane, in the look of the
+    /// terminal's: a floating surface of bare fields, which comes and goes.
     pub(super) fn draw_find(&mut self, canvas: &mut Canvas<'_>) {
-        let pane = self.workspace.active_pane();
-        let Some(area) = self.pane_area_of(pane) else { return };
+        let open = self.find.is_some();
+        // Asked in every frame, so that it also comes in the first time.
+        let p = opened(&mut self.controls.ui, loog_ui::core::id("find bar"), open);
+        if !open && p <= 0.0 {
+            self.find_leaving = None;
+            return;
+        }
+        let Some(area) = self.pane_area_of(self.workspace.active_pane()) else { return };
+        let taken = self.hits.len();
+        // While it goes, it is only looked at.
+        let was = self.controls.ui.look_only(!open);
+        canvas.clip(area, |canvas| {
+            loog_ui::kit::settle(canvas, p, 8.0, |canvas| self.draw_find_bar(canvas, area));
+        });
+        self.controls.ui.look_only(was);
+        if !open {
+            self.hits.truncate(taken);
+        }
+    }
+
+    fn draw_find_bar(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
+        const ROW: f32 = 30.0;
+        const BUTTON: f32 = 22.0;
+        const GAP: f32 = 2.0;
+        const COUNT: f32 = 76.0;
+        /// Keeps the bar clear of the document's scrollbar.
+        const RIGHT: f32 = 14.0;
+        const TOP: f32 = 8.0;
         let focus = self.focus;
-        let Some(find) = &self.find else { return };
-        let width = FIND_WIDTH.min(area.w - 16.0);
+        let Some(find) = self.find.as_ref().or(self.find_leaving.as_ref()) else { return };
+        let width = FIND_WIDTH.min((area.w - RIGHT * 2.0).max(0.0));
         let unfolded = opened(&mut self.controls.ui, loog_ui::core::id("find-replace"), find.replacing);
-        let height = 36.0 + (32.0 * unfolded).round();
-        let bar = Rect::new(area.x + area.w - width - 12.0, area.y, width, height);
-        loog_ui::kit::framed(canvas, &theme(), bar, 8.0, c().surface);
+        let height = ROW + (ROW * unfolded).round();
+        let bar = Rect::new(area.x + area.w - RIGHT - width, area.y + TOP, width, height);
+        loog_ui::kit::surface(canvas, &self.controls.ui, bar);
         self.hits.push(bar, Hit::Panel);
+        let level = bar.y + (ROW - BUTTON) * 0.5;
 
-        let field = Rect::new(bar.x + 22.0, bar.y + 4.0, (width - 254.0).max(80.0), 28.0);
-        draw_field(canvas, &mut self.controls.ui, &find.query, field, tr("Find"), focus == Focus::Find);
-        self.hits.push(field, Hit::FindField);
-
-        let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
-        super::controls::plate(canvas, &mut self.controls.ui, open);
-        let turned = Rect::new(open.x + 1.0, open.y + 4.0, 16.0, 16.0);
+        let fold = Rect::new(bar.x + 3.0, level, 18.0, BUTTON);
+        let id = loog_ui::core::id("find fold");
+        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, fold, tr("Toggle Replace"), false, |_, _, _, _| {});
+        let turned = Rect::new(fold.x + 1.0, fold.y + 3.0, 16.0, 16.0);
         let name = loog_ui::core::id("find-replace-arrow");
         disclosure_of(canvas, &mut self.controls.ui, name, turned, 14.0, c().text_dim, find.replacing);
-        self.hits.push(open, Hit::ReplaceToggle);
+        self.hits.push(fold, Hit::ReplaceToggle);
 
-        let mut x = field.x + field.w + 4.0;
-        let on = [find.options.case_sensitive, find.options.whole_word, find.options.regex];
-        for (index, label) in OPTIONS.iter().enumerate() {
-            let r = Rect::new(x, field.y + 2.0, 24.0, 24.0);
-            pressed_face(canvas, &mut self.controls.ui, r, tr(label), on[index]);
-            self.hits.push(r, Hit::FindOption(index));
-            x += 26.0;
-        }
         let selected = self.workspace.active_editor().and_then(|e| e.selection()).unwrap_or(0..0);
-        let count = match (&find.problem, find.matches.len()) {
-            (Some(_), _) => tr("Invalid").to_owned(),
-            (None, 0) if find.query.text().is_empty() => String::new(),
-            (None, 0) => tr("No results").to_owned(),
+        let (count, missed) = match (&find.problem, find.matches.len()) {
+            (Some(_), _) => (tr("Invalid").to_owned(), true),
+            (None, 0) if find.query.text().is_empty() => (String::new(), false),
+            (None, 0) => (tr("No results").to_owned(), true),
             (None, total) => match find.position(&selected) {
-                Some(at) => format!("{at}/{total}"),
-                None => tr_with("{count} matches", &[("count", &total.to_string())]),
+                Some(at) => (format!("{at}/{total}"), false),
+                None => (tr_with("{count} matches", &[("count", &total.to_string())]), false),
             },
         };
-        canvas.text_fit(x + 4.0, text_top(field, 12.0), 72.0, 12.0, c().text_muted, &count);
-        x += 80.0;
+        // The buttons from the right edge, the options against them, and the
+        // count, which takes room only when it says something.
+        let buttons = bar.x + bar.w - 4.0 - 3.0 * BUTTON - 2.0 * GAP;
+        let options = buttons - 3.0 * (BUTTON + GAP);
+        let wide = if count.is_empty() { 0.0 } else { canvas.text_width(12.0, &count).min(COUNT) + 8.0 };
+        let from = fold.x + fold.w;
+        let field = Rect::new(from, bar.y + 3.0, (options - wide - from).max(40.0), ROW - 6.0);
+        find.query.draw_bare(canvas, &mut self.controls.ui, field, tr("Find"), focus == Focus::Find);
+        self.hits.push(field, Hit::FindField);
+
+        let on = [find.options.case_sensitive, find.options.whole_word, find.options.regex];
+        let mut x = options;
+        let names = [tr("Match Case"), tr("Match Whole Word"), tr("Use Regular Expression")];
+        for (index, label) in OPTIONS.iter().enumerate() {
+            let r = Rect::new(x, level, BUTTON, BUTTON);
+            let id = loog_ui::core::part(loog_ui::core::id("find option"), index);
+            loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, r, names[index], on[index], move |canvas, cx, cy, ink| {
+                let wide = canvas.text_width(12.0, label);
+                let line = Rect::new(cx - wide * 0.5, cy - BUTTON * 0.5, wide, BUTTON);
+                canvas.text(line.x, text_top(line, 12.0), 12.0, ink.fade(0.85), label);
+            });
+            self.hits.push(r, Hit::FindOption(index));
+            x += BUTTON + GAP;
+        }
+
+        let ink = if missed { c().error } else { c().text_muted };
+        if wide > 0.0 {
+            let line = Rect::new(options - wide, bar.y, wide, ROW);
+            canvas.text_fit(line.x + 2.0, text_top(line, 12.0), wide - 7.0, 12.0, ink, &count);
+        }
+
+        let mut x = buttons;
         for (hit, icon, name) in [
-            (Hit::FindPrevious, icondata::VsArrowUp, tr("Previous Match")),
-            (Hit::FindNext, icondata::VsArrowDown, tr("Next Match")),
+            (Hit::FindPrevious, icondata::VsChevronUp, tr("Previous Match")),
+            (Hit::FindNext, icondata::VsChevronDown, tr("Next Match")),
             (Hit::FindClose, icondata::VsClose, tr("Close")),
         ] {
-            let r = Rect::new(x, field.y + 2.0, 22.0, 24.0);
-            loog_ui::forms::icon_button(canvas, &mut self.controls.ui, loog_ui::kit::place_id(r, 44), r, name, false, |canvas, x, y, ink| {
+            let r = Rect::new(x, level, BUTTON, BUTTON);
+            let id = loog_ui::kit::place_id(r, 44);
+            loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, r, name, false, move |canvas, x, y, ink| {
                 icons::draw(canvas, icon, x, y, 14.0, ink.fade(0.75));
             });
             self.hits.push(r, hit);
-            x += 24.0;
+            x += BUTTON + GAP;
         }
+
         // The replacement shows as far as the bar has grown, and takes presses
         // only while it is open.
         if unfolded > 0.0 {
             let taken = self.hits.len();
             let was = self.controls.ui.look_only(!find.replacing);
             canvas.clip(bar, |canvas| {
-            let row = Rect::new(field.x, field.y + 32.0, field.w, 28.0);
-            draw_field(canvas, &mut self.controls.ui, &find.replacement, row, tr("Replace with"), focus == Focus::Replace);
-            self.hits.push(row, Hit::ReplaceField);
-            let mut x = row.x + row.w + 4.0;
-            for (hit, label) in [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))] {
-                let w = canvas.text_width(12.0, label) + 16.0;
-                let r = Rect::new(x, row.y + 2.0, w, 24.0);
-                let style = loog_ui::forms::ButtonStyle { size: loog_ui::forms::Size::Xs, ..super::controls::quiet() };
-                super::controls::styled_face(canvas, &mut self.controls.ui, r, label, style);
-                self.hits.push(r, hit);
-                x += w + 4.0;
-            }
+                canvas.fill(Rect::new(bar.x + 1.0, bar.y + ROW, bar.w - 2.0, 1.0), c().border);
+                let labels = [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))];
+                let taken: f32 = labels.iter().map(|(_, label)| canvas.text_width(12.0, label) + 16.0 + GAP).sum();
+                let room = (bar.x + bar.w - 4.0 - taken - 4.0 - field.x).max(40.0);
+                let row = Rect::new(field.x, bar.y + ROW + 3.0, room, ROW - 6.0);
+                let focused = focus == Focus::Replace;
+                find.replacement.draw_bare(canvas, &mut self.controls.ui, row, tr("Replace with"), focused);
+                self.hits.push(row, Hit::ReplaceField);
+                let mut x = row.x + row.w + 4.0;
+                for (hit, label) in labels {
+                    let w = canvas.text_width(12.0, label) + 16.0;
+                    let r = Rect::new(x, bar.y + ROW + (ROW - BUTTON) * 0.5, w, BUTTON);
+                    let style = loog_ui::forms::ButtonStyle { size: loog_ui::forms::Size::Xs, ..super::controls::quiet() };
+                    super::controls::styled_face(canvas, &mut self.controls.ui, r, label, style);
+                    self.hits.push(r, hit);
+                    x += w + GAP;
+                }
             });
             self.controls.ui.look_only(was);
             if !find.replacing {
@@ -295,7 +351,6 @@ impl Shell {
             }
         }
     }
-
 }
 
 /// A field, with its caret only when it has the keys.

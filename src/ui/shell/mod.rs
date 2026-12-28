@@ -431,6 +431,8 @@ pub(crate) struct Shell {
     pub(crate) focus: Focus,
     pub(crate) side: Side,
     pub(crate) find: Option<Find>,
+    /// The find bar closed last, while it goes.
+    pub(super) find_leaving: Option<Find>,
     pub(crate) search: Search,
     pub(crate) terminals: terminal::Terminals,
     /// What the panel the terminals are in shows.
@@ -549,6 +551,7 @@ impl Shell {
             focus: Focus::Text,
             side: Side::Files,
             find: None,
+            find_leaving: None,
             search: Search::default(),
             terminals: terminal::Terminals::default(),
             controls: Default::default(),
