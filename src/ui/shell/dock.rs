@@ -67,6 +67,13 @@ struct Problem {
     line: usize,
 }
 
+impl DockState {
+    /// The Output channel to show.
+    pub(super) fn show_channel(&mut self, channel: ChannelId) {
+        (self.channel, self.output_top) = (Some(channel), None);
+    }
+}
+
 impl Shell {
     pub(super) fn show_dock(&mut self, tab: Dock) {
         if tab == Dock::Terminal {

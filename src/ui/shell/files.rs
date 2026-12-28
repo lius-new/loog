@@ -100,7 +100,7 @@ impl Shell {
         };
         self.prompt = None;
         if let Err(error) = done {
-            self.message = Some(error.to_string());
+            self.report_failure("explorer", "Explorer", "Could not change the file", error.to_string(), None);
             return;
         }
         if let Naming::Rename(path) = &naming {
@@ -135,7 +135,7 @@ impl Shell {
             copy_tree(&source, &target)
         };
         if let Err(error) = done {
-            self.message = Some(error.to_string());
+            self.report_failure("explorer", "Explorer", "Could not change the file", error.to_string(), None);
         } else if cut {
             self.clipped = None;
             if target.is_dir() {
@@ -177,7 +177,7 @@ impl Shell {
                 self.workspace.close_paths_under(path);
                 self.explorer.refresh();
             }
-            Err(error) => self.message = Some(error),
+            Err(error) => self.report_failure("explorer", "Explorer", "Could not change the file", error, None),
         }
     }
 

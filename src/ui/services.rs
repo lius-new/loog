@@ -36,6 +36,7 @@ pub(crate) struct Services {
 #[derive(Default)]
 pub(crate) struct Delivered {
     pub(crate) messages: Vec<Message>,
+    pub(crate) notices: Vec<crate::app::notifications::Notice>,
     pub(crate) jumps: Vec<Place>,
     pub(crate) edits: Vec<crate::app::language_ui::edit::Request>,
     pub(crate) actions: Vec<Action>,
@@ -198,6 +199,7 @@ impl Services {
         let mut delivered = Delivered { changed: ran, ..Delivered::default() };
         self.context.lend(|app| {
             delivered.messages = std::mem::take(&mut app.messages);
+            delivered.notices = std::mem::take(&mut app.notices);
             delivered.jumps = std::mem::take(&mut app.jumps);
             delivered.edits = std::mem::take(&mut app.edits);
             delivered.actions = std::mem::take(&mut app.actions);

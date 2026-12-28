@@ -21,6 +21,7 @@ use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;
 use crate::ui::palette::{Choice, Item};
 use loog_render::{Key, Modifiers};
 use loog_ui::effects::ScrollFade;
+use crate::domain::action::ActionRef;
 use loog_ui::display::{fold_progress, folding_within, opened, virtual_list};
 use loog_ui::forms::{icon_button, Variant};
 use loog_ui::icons::Icon;
@@ -205,7 +206,8 @@ impl Shell {
         let publish = self.git.repository().is_some_and(|r| r.upstream.is_none());
         let branch = self.branch();
         let waker = self.waker.clone();
-        match what {
+        self.git.syncing = Some(what);
+        let started = match what {
             Sync::Fetch => self.git.run(waker, tr("Fetched").into(), |git, root| git.fetch(root, None, true)),
             Sync::Pull => self.git.run(waker, tr("Pulled").into(), |git, root| git.pull(root, false)),
             Sync::Push => self.git.run(waker, tr("Pushed").into(), move |git, root| {
@@ -215,6 +217,23 @@ impl Shell {
                 git.push(root, target.map(|(remote, branch)| (remote.name.as_str(), branch)), false)
             }),
         };
+        if !started {
+            self.git.syncing = None;
+        }
+    }
+
+    /// A command that failed stays on as a notification with its whole cause;
+    /// one that reached the remote can be tried again from it.
+    pub(super) fn report_git_failure(&mut self) {
+        let Some(text) = self.git.failure.take() else { return };
+        let (title, again) = match self.git.syncing.take() {
+            Some(Sync::Fetch) => ("Fetch failed", Some("fetch")),
+            Some(Sync::Pull) => ("Pull failed", Some("pull")),
+            Some(Sync::Push) => ("Push failed", Some("push")),
+            None => ("Git command failed", None),
+        };
+        let retry = again.map(|what| ActionRef::new("git::Retry", tr("Retry")).with_args(what.as_bytes().to_vec()));
+        self.report_failure("git", "Git", title, text, retry);
     }
 
     pub(super) fn git_act(&mut self, act: GitAct) {

@@ -33,6 +33,10 @@ impl Shell {
         self.pointer = (x, y);
         // A press on a blank place takes the keys from the field that has them.
         let target = self.hits.at(x, y);
+        // A press beside the history closes it, and goes where it was aimed.
+        if self.notices.open && !matches!(target, Some(Hit::Notice(_))) {
+            self.notices.close();
+        }
         if button == Button::Primary && blank(target) && !self.covered() && self.field().is_some() {
             self.focus_widget(None);
             self.focus = Focus::Nowhere;
@@ -110,6 +114,7 @@ impl Shell {
             Hit::Problems => self.show_dock(dock::Dock::Problems),
             Hit::Menu => self.project_menu(),
             Hit::Manage => self.manage_menu(),
+            Hit::Notice(hit) => self.notice_hit(hit),
             Hit::Path(up) => self.path_menu(up),
             Hit::Status(part) => self.status_menu(part),
             Hit::Highlighting(hit) => self.highlight_hit(hit),

@@ -141,9 +141,11 @@ impl Shell {
             || !delivered.file_picks.is_empty()
             || !delivered.saves_ready.is_empty()
             || !delivered.messages.is_empty()
+            || !delivered.notices.is_empty()
             || !delivered.jumps.is_empty()
             || !delivered.actions.is_empty()
             || !delivered.recent.is_empty();
+        self.take_notices(delivered.notices);
         for asked in delivered.recent {
             self.recents.apply(asked);
         }

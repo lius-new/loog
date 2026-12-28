@@ -66,6 +66,10 @@ pub(crate) struct Git {
     pub(crate) error: Option<String>,
     /// A command is running.
     pub(crate) busy: bool,
+    /// The remote operation the running command is, if it is one.
+    pub(crate) syncing: Option<crate::ui::shell::Sync>,
+    /// What the last command that failed said, until it has been reported.
+    pub(crate) failure: Option<String>,
     /// The running command is a commit: its message goes once it succeeds.
     committing: bool,
     /// Counts the commands that have ended, so that what they changed is read again.
@@ -105,6 +109,8 @@ impl Default for Git {
             scroll: 0.0,
             error: None,
             busy: false,
+            syncing: None,
+            failure: None,
             committing: false,
             finished: 0,
             views: HashMap::new(),
@@ -268,6 +274,7 @@ impl Git {
         let committing = std::mem::take(&mut self.committing);
         match done {
             Ok(message) => {
+                self.syncing = None;
                 if committing {
                     self.message.set("");
                     self.amend = false;
@@ -277,6 +284,7 @@ impl Git {
                 Some(message)
             }
             Err(error) => {
+                self.failure = Some(error.clone());
                 self.error = Some(error);
                 None
             }

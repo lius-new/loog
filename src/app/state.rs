@@ -1,7 +1,7 @@
 //! What extensions and language services read and change. The window owns the
 //! open documents; it lends them here while their work runs.
 
-use super::notifications::Handler;
+use super::notifications::{Handler, Notice};
 use super::workspace::Workspace;
 use crate::domain::identity::FileId;
 use crate::domain::notification_center::Raise;
@@ -68,6 +68,8 @@ pub(crate) struct AppState {
     pub(crate) keymap: crate::features::keys::session::Session,
     /// What has been said and not yet shown.
     pub(crate) messages: Vec<Message>,
+    /// Notifications raised or taken back, for the window's center.
+    pub(crate) notices: Vec<Notice>,
     pub(crate) drawer: Drawer,
     /// What extensions asked of the command palette, for the window to do.
     pub(crate) palette_asked: Vec<super::palette::Asked>,
@@ -99,6 +101,7 @@ impl AppState {
             extension_widgets: Default::default(),
             keymap: Default::default(),
             messages: Vec::new(),
+            notices: Vec::new(),
             drawer: Drawer::default(),
             palette_asked: Default::default(),
             file_picks: Vec::new(),
@@ -130,13 +133,13 @@ impl AppState {
 
     pub(crate) fn report_failure(
         &mut self,
-        _source: &str,
-        _label: &str,
+        source: &str,
+        label: &str,
         title: impl Into<String>,
         detail: impl Into<String>,
     ) {
-        let (title, detail) = (title.into(), detail.into());
-        self.say(format!("{title}: {detail}"), true);
+        let title = title.into();
+        self.notify(super::notifications::reported(source, label, &title, detail.into()));
     }
 
     pub(crate) fn report_extension_failure(
@@ -145,34 +148,35 @@ impl AppState {
         title: impl Into<String>,
         detail: impl Into<String>,
     ) {
-        let (title, detail) = (title.into(), detail.into());
-        self.say(format!("{id}: {title}: {detail}"), true);
+        let text = crate::features::output::extension_error(id, detail.into());
+        let channel = crate::features::output::extension_channel(id);
+        self.notify(super::notifications::failure(id, &channel, title, &text));
     }
 
     pub(crate) fn notify(&mut self, raise: Raise) {
-        let failed = raise.severity == crate::domain::notification_center::Severity::Error;
-        self.say(format!("{}: {}", raise.source, raise.title), failed);
+        self.notify_owned(raise, Vec::new(), None);
     }
 
-    /// The window has no notification center yet: actions cannot be offered.
     pub(crate) fn notify_owned(
         &mut self,
         raise: Raise,
-        _handlers: Vec<(String, Handler)>,
-        _dismissed: Option<Handler>,
+        handlers: Vec<(String, Handler)>,
+        dismissed: Option<Handler>,
     ) {
-        self.notify(raise);
+        self.notices.push(Notice::Raise { raise, handlers, dismissed });
     }
 
-    /// The window has no notification center yet, so the actions are dropped.
-    pub(crate) fn notify_with(&mut self, raise: Raise, _handlers: Vec<(String, Handler)>) {
-        self.notify(raise);
+    pub(crate) fn notify_with(&mut self, raise: Raise, handlers: Vec<(String, Handler)>) {
+        self.notify_owned(raise, handlers, None);
     }
 
-    pub(crate) fn withdraw_notification(&mut self, _owner: &str, _key: &str) {}
+    pub(crate) fn withdraw_notification(&mut self, owner: &str, key: &str) {
+        self.notices.push(Notice::Withdraw { owner: owner.to_owned(), key: key.to_owned() });
+    }
 
     pub(crate) fn withdraw_owner(&mut self, owner: &str) {
         self.published.remove(owner);
+        self.notices.push(Notice::Clear(owner.to_owned()));
     }
 
     pub(crate) fn apply(&mut self, action: Action) {

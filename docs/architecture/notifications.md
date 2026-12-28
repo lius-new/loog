@@ -391,8 +391,9 @@ notes are written per stage; stage 1 alone is `N/A`.
 
 - Domain: [`domain/action.rs`](../../src/domain/action.rs) and
   [`domain/notification_center.rs`](../../src/domain/notification_center.rs).
-- State and rules: [`app/notifications.rs`](../../src/app/notifications.rs), held in
-  `ChromeState` beside the toast slot. Views: [`ui/notifications.rs`](../../src/ui/notifications.rs).
+- State, rules and views: [`ui/shell/notices.rs`](../../src/ui/shell/notices.rs). Extensions
+  and services hand the window what they raise through [`app/notifications.rs`](../../src/app/notifications.rs),
+  which also builds failure reports; the window resolves actions itself.
 - Failure sites report through `AppState::report_failure` and
   `report_extension_failure`, which write Output and then raise, in one place. Git
   operations that can be repeated (fetch, pull, push) add `Retry` as an ephemeral

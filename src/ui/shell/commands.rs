@@ -156,6 +156,9 @@ impl Shell {
         if self.popup.is_some() {
             return self.menu_key(key);
         }
+        if self.notice_key(key) {
+            return true;
+        }
         if self.highlighting.is_some() {
             if key == Key::Escape {
                 self.highlighting = None;
@@ -1070,6 +1073,11 @@ impl Shell {
             fold @ (A::Fold | A::Unfold | A::FoldAll | A::UnfoldAll | A::FoldSelection) => {
                 self.fold_command(fold);
             }
+            action @ (Action::ToggleNotifications
+            | Action::NextNotification
+            | Action::PreviousNotification
+            | Action::DismissNotification
+            | Action::RunNotification) => self.notice_action(action),
             other => self.message = Some(tr_with("Not supported yet: {name}", &[("name", &other.name())])),
         }
     }

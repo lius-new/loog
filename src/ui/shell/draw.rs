@@ -135,7 +135,9 @@ impl Shell {
         }
         self.draw_sashes(canvas);
         self.draw_language(canvas);
+        self.draw_notice_line(canvas);
         self.draw_status(canvas);
+        self.draw_notices(canvas);
         self.controls.floor = if self.covered() { self.controls.ui.nodes().len() } else { 0 };
         // Asked for only while open, so that each opening arrives anew.
         self.draw_popup(canvas);
@@ -782,7 +784,8 @@ impl Shell {
             canvas.text(left, y, size, c().text_muted, &keys);
         }
         let placed = widgets::place(&self.widgets.roots);
-        let after = self.draw_status_widgets(canvas, &placed.after_status, r, r.w - 12.0);
+        let bell = self.draw_bell(canvas, r);
+        let after = self.draw_status_widgets(canvas, &placed.after_status, r, r.w - 12.0 - bell);
         let mut edge = self.draw_surface_status(canvas, r, after);
         for (text, part) in self.status_parts().into_iter().rev() {
             let taken = canvas.text_width(size, &text);

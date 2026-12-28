@@ -22,6 +22,7 @@ mod start;
 mod highlighting;
 mod language;
 mod menus;
+mod notices;
 mod panels;
 mod pointer;
 mod preview;
@@ -187,6 +188,7 @@ pub(crate) enum Hit {
     SidebarSash,
     Tree(usize),
     TreeArea,
+    Notice(notices::NoticeHit),
     /// A row of the recent list, and the button that takes it off.
     Recent(usize),
     RecentForget(usize),
@@ -428,6 +430,7 @@ pub(crate) struct Shell {
     /// Bring the caret of the active pane into view at the next frame.
     pub(crate) follow: bool,
     pub(crate) message: Option<String>,
+    pub(crate) notices: notices::Notices,
     pub(crate) requests: Vec<Request>,
     /// Where each pane's text was drawn last.
     pub(crate) views: Vec<(PaneId, Rect)>,
@@ -511,6 +514,7 @@ impl Shell {
             composing: (String::new(), 0),
             follow: false,
             message: None,
+            notices: Default::default(),
             requests: Vec::new(),
             views: Vec::new(),
             sashes: Vec::new(),
@@ -717,6 +721,10 @@ impl Shell {
     }
 
     fn wheel(&mut self, x: f32, y: f32, across: f32, down: f32) -> bool {
+        if self.notices.covers(x, y) {
+            self.notices.scroll_by(-down * 40.0);
+            return true;
+        }
         if self.popup.is_some() {
             return self.scroll_menu(x, y, down.signum() as isize * 3);
         }
@@ -1060,6 +1068,7 @@ impl Shell {
                 if let Some(message) = self.git.take() {
                     self.message = Some(message);
                 }
+                self.report_git_failure();
                 self.apply_diffs();
                 // The repository is looked at every so often; so are the open files
                 // and the folders that are unfolded.

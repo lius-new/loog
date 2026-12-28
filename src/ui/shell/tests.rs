@@ -2049,3 +2049,46 @@ fn a_row_keeps_its_tools_while_the_pointer_is_on_one() {
     over(&mut shell, &mut view, cell.x + 20.0, cell.y + 20.0);
     shot(&view, "settings-index-hover");
 }
+
+#[test]
+fn a_failure_takes_the_line_and_stays_in_the_history() {
+    use super::notices::NoticeHit;
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    let bell = Hit::Notice(NoticeHit::Bell);
+    assert!(shell.hits.rect_of(&bell).is_none(), "no bell without a history");
+
+    shell.report_failure("git", "Git", "Pull failed", "local changes would be overwritten\nsrc/main.rs".into(), None);
+    shell.report_failure("explorer", "Explorer", "Could not change the file", "access is denied".into(), None);
+    frame(&mut view, &mut shell);
+    let newest = shell.notices.current().unwrap().id;
+    shot(&view, "notice-line");
+
+    click(&mut shell, bell);
+    for _ in 0..20 {
+        frame(&mut view, &mut shell);
+    }
+    click(&mut shell, Hit::Notice(NoticeHit::Row(newest)));
+    for _ in 0..20 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "notice-history");
+    assert_eq!(shell.notices.center.unread_count(), 1);
+
+    click(&mut shell, Hit::Notice(NoticeHit::Run(newest, 0)));
+    frame(&mut view, &mut shell);
+    assert!(shell.terminals.open, "Show in Output opens the panel");
+    shot(&view, "notice-output");
+
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    assert!(!shell.notices.open);
+    click(&mut shell, Hit::Notice(NoticeHit::Dismiss(newest)));
+    frame(&mut view, &mut shell);
+    assert_ne!(shell.notices.current().unwrap().id, newest);
+    let last = shell.notices.current().unwrap().id;
+    click(&mut shell, Hit::Notice(NoticeHit::Dismiss(last)));
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&bell).is_none() && shell.notices.current().is_none());
+}
