@@ -181,7 +181,7 @@ impl Shell {
 
         let card = Rect::new(row.x, row.y + HEADER, row.w, card_height(stack.len(), editable));
         loog_ui::kit::framed(canvas, &theme(), card, 6.0, c().surface);
-        let line = |canvas: &mut Canvas<'_>, y: f32| canvas.fill(Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
+        let line = |canvas: &mut Canvas<'_>, y: f32| loog_ui::display::rule(canvas, Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
         let mut top = card.y + 1.0;
         if stack.is_empty() {
             let r = Rect::new(card.x + 13.0, top, card.w - 26.0, ROW);
@@ -302,7 +302,7 @@ impl Shell {
             };
             canvas.text_fit(row.x, card.y + card.h + 8.0, row.w, 12.0, color, &message);
         }
-        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
+        loog_ui::display::rule(canvas, Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
     }
 
     /// The list of installed fonts that the "Add font" row opens.

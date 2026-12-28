@@ -221,7 +221,7 @@ impl Page<'_, '_> {
                 let runs = self.runs(node, c().text_bright);
                 self.flow(&runs, left, width, HEADINGS[usize::from(level) - 1] * self.body / HEADING_BASE);
                 if level <= 2 {
-                    self.canvas.fill(Rect::new(left, self.y + 2.0, width, 1.0), c().border);
+                    loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 2.0, width, 1.0), c().border);
                     self.y += 6.0;
                 }
                 self.y += 6.0;
@@ -272,12 +272,12 @@ impl Page<'_, '_> {
                         bottom = bottom.max(self.y + 4.0);
                     }
                     self.y = bottom;
-                    self.canvas.fill(Rect::new(left, bottom, width, 1.0), c().border);
+                    loog_ui::display::rule(self.canvas, Rect::new(left, bottom, width, 1.0), c().border);
                 }
                 self.y += 12.0;
             }
             NodeKind::ThematicBreak => {
-                self.canvas.fill(Rect::new(left, self.y + 6.0, width, 1.0), c().border);
+                loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 6.0, width, 1.0), c().border);
                 self.y += 18.0;
             }
             // Raw HTML is shown as it is written.

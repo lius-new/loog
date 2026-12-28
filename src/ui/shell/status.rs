@@ -156,7 +156,7 @@ impl Shell {
     pub(super) fn draw_status(&mut self, canvas: &mut Canvas<'_>) {
         let bar = Rect::new(0.0, self.window.1 - STATUS_H, self.window.0, STATUS_H);
         canvas.fill(bar, c().sidebar);
-        canvas.fill(Rect::new(0.0, bar.y, bar.w, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(0.0, bar.y, bar.w, 1.0), c().border);
         let mut left = self.draw_status_repository(canvas, bar);
         // A picture has no problems to count and no text to speak of.
         let picture = self.picture_in_front();

@@ -327,7 +327,7 @@ impl Shell {
             let taken = self.hits.len();
             let was = self.controls.ui.look_only(!find.replacing);
             canvas.clip(bar, |canvas| {
-                canvas.fill(Rect::new(bar.x + 1.0, bar.y + ROW, bar.w - 2.0, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(bar.x + 1.0, bar.y + ROW, bar.w - 2.0, 1.0), c().border);
                 let labels = [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))];
                 let taken: f32 = labels.iter().map(|(_, label)| canvas.text_width(12.0, label) + 16.0 + GAP).sum();
                 let room = (bar.x + bar.w - 4.0 - taken - 4.0 - field.x).max(40.0);

@@ -614,7 +614,7 @@ impl Shell {
         canvas.clip(bar, |canvas| {
         loog_ui::kit::settle(canvas, p, -LINE_H, |canvas| {
         canvas.fill(bar, c().sidebar);
-        canvas.fill(Rect::new(bar.x, bar.y, bar.w, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(bar.x, bar.y, bar.w, 1.0), c().border);
         let block = Node::new(id("notification line"), Role::Group, &n.title, bar, Behaviour::Block);
         self.controls.ui.add(block);
         self.hits.push(bar, Hit::Notice(NoticeHit::Line));

@@ -1597,6 +1597,56 @@ fn draw_tab(
     }
 }
 
+// ---- a path of crumbs ---------------------------------------------------------
+
+pub struct Crumb<'a> {
+    pub name: &'a str,
+    /// Room before the name for a mark of the caller's.
+    pub lead: f32,
+    pub ink: Color,
+}
+
+/// A [`breadcrumb`] of the caller's own steps, as far as they fit before
+/// `limit`: each lights under the pointer, and `mark` draws in the room before
+/// a name, centred on the point. Returns where each that fits lies, to be
+/// pressed or right-pressed by the caller.
+#[allow(clippy::too_many_arguments)]
+pub fn crumbs(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    at: Rect,
+    size: f32,
+    limit: f32,
+    steps: &[Crumb<'_>],
+    between: Color,
+    mut mark: impl FnMut(&mut Canvas<'_>, usize, f32, f32),
+) -> Vec<Rect> {
+    const BETWEEN: f32 = 18.0;
+    let mut x = at.x;
+    let mut places = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        let wide = c.text_width(size, step.name);
+        let apart = if index == 0 { 0.0 } else { BETWEEN };
+        if x + apart + wide + step.lead > limit {
+            break;
+        }
+        if index > 0 {
+            icon(c, Rect::new(x + 3.0, at.y, 12.0, at.h), Icon::ChevronRight, 12.0, between);
+            x += BETWEEN;
+        }
+        x += step.lead;
+        let area = Rect::new(x - step.lead - 4.0, at.y, wide + 8.0 + step.lead, at.h);
+        let look = hot(ui, place_id(area, 9), step.name, area);
+        let style = ButtonStyle { variant: Variant::Ghost, ..Default::default() };
+        forms::face(c, ui, area, "", style, look);
+        mark(c, index, x - step.lead + 7.0, at.y + at.h * 0.5);
+        c.text(x, line_top(at, size), size, step.ink, step.name);
+        places.push(area);
+        x += wide;
+    }
+    places
+}
+
 // ---- switcher ----------------------------------------------------------------
 
 /// The looks of a row of choices.

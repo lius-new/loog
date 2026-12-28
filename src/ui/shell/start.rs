@@ -151,8 +151,7 @@ impl Shell {
             icons::draw(canvas, icon, r.x + 18.0, r.y + r.h * 0.5, 16.0, c().text_dim);
             let color = c().text_muted.mix(c().text_bright, look.glow);
             canvas.text(r.x + 37.0, text_top(r, 13.0), 13.0, color, label);
-            let taken = canvas.text_width(10.0, &keys);
-            canvas.text(r.x + r.w - 10.0 - taken, text_top(r, 10.0), 10.0, c().text_faint, &keys);
+            loog_ui::display::kbd_caps(canvas, &self.controls.ui, r.x + r.w - 10.0, r.y + r.h * 0.5, &keys);
             self.hits.push(r, Hit::Welcome(index));
         }
         y += start - TITLE + GROUP;
@@ -186,12 +185,8 @@ impl Shell {
         }
         let tint = tile_color(&name);
         let tile = Rect::new(r.x + 10.0, r.y + 8.0, 30.0, 30.0);
-        canvas.round(tile, 8.0, c().bg.mix(tint, 0.18));
-        let initial: String = name.chars().next().map(|first| first.to_uppercase().collect()).unwrap_or_default();
-        canvas.font(Font::BOLD, |canvas| {
-            let x = tile.x + (tile.w - canvas.text_width(13.0, &initial)) * 0.5;
-            canvas.text(x, text_top(tile, 13.0), 13.0, tint, &initial);
-        });
+        let ground = c().bg.mix(tint, 0.18);
+        canvas.font(Font::BOLD, |canvas| loog_ui::display::tile(canvas, tile, 8.0, &name, 13.0, ground, tint));
         let forget = Rect::new(r.x + r.w - 30.0, r.y + 13.0, 20.0, 20.0);
         let from = tile.x + tile.w + 12.0;
         let room = forget.x - 6.0 - from;
@@ -223,26 +218,20 @@ impl Shell {
 
     /// The side bar with no folder open: what it is for, and how to open one.
     pub(super) fn draw_no_folder(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        let center = area.x + area.w * 0.5;
         canvas.clip(area, |canvas| {
-            let tile = Rect::new(center - 24.0, area.y + 28.0, 48.0, 48.0);
-            canvas.outline(tile, 10.0, 1.0, c().surface, c().border);
-            icons::draw(canvas, icondata::VsFolder, center, tile.y + 24.0, 24.0, c().text_dim);
-            let centred = |canvas: &mut Canvas<'_>, top: f32, size: f32, color: Color, words: &str| {
-                let x = center - canvas.text_width(size, words) * 0.5;
-                canvas.text(x.max(area.x + 14.0), top, size, color, words);
+            let head = loog_ui::display::EmptyHead {
+                spot: 48.0,
+                radius: 10.0,
+                fill: c().surface,
+                border: c().border,
+                title: (UI_SIZE, c().text, Font::BOLD),
+                text: (10.0, c().text_dim),
+                rows: (60.0, 83.0, 16.0),
             };
-            canvas.font(Font::BOLD, |canvas| {
-                let line = Rect::new(area.x, area.y + 88.0, area.w, 20.0);
-                centred(canvas, text_top(line, UI_SIZE), UI_SIZE, c().text, tr("No Folder Opened"));
-            });
-            for (top, words) in [
-                (111.0, tr("Open a directory to explore files,")),
-                (127.0, tr("track changes, and start editing.")),
-            ] {
-                let line = Rect::new(area.x, area.y + top, area.w, 17.0);
-                centred(canvas, text_top(line, 10.0), 10.0, c().text_dim, words);
-            }
+            let top = Rect::new(area.x, area.y + 28.0, area.w, 116.0);
+            let mark = |canvas: &mut Canvas<'_>, x, y| icons::draw(canvas, icondata::VsFolder, x, y, 24.0, c().text_dim);
+            let words = [tr("Open a directory to explore files,"), tr("track changes, and start editing.")];
+            loog_ui::display::empty_head(canvas, top, head, mark, tr("No Folder Opened"), &words);
         });
         let button = Rect::new(area.x + 14.0, area.y + 164.0, area.w - 28.0, 34.0);
         if button.y + button.h > area.y + area.h {
@@ -272,10 +261,9 @@ impl Shell {
         let keys = self.shortcut_of(Action::CloneRepository);
         super::controls::plate(canvas, &mut self.controls.ui, row);
         icons::draw(canvas, icondata::VsSourceControl, row.x + 19.0, row.y + 15.0, 14.0, c().text_faint);
-        let taken = canvas.text_width(9.0, &keys);
-        let room = row.w - 46.0 - taken;
+        let taken = loog_ui::display::kbd_caps(canvas, &self.controls.ui, row.x + row.w - 6.0, row.y + row.h * 0.5, &keys);
+        let room = (row.w - 46.0 - taken).max(0.0);
         canvas.text_fit(row.x + 34.0, text_top(row, UI_SIZE), room, UI_SIZE, c().text_muted, tr("Clone Repository..."));
-        canvas.text(row.x + row.w - 12.0 - taken, text_top(row, 9.0), 9.0, c().text_faint, &keys);
         self.hits.push(row, Hit::CloneRow);
     }
 

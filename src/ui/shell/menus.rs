@@ -138,10 +138,7 @@ impl Row for MenuItem {
             Glyph::Tile(name, current) => {
                 let tile = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0);
                 let color = if *current { c().accent } else { tile_color(name) };
-                canvas.round(tile, 4.0, color);
-                let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-                let wide = canvas.text_width(11.0, &initial);
-                canvas.text(tile.x + (18.0 - wide) * 0.5, super::super::kit::text_top(tile, 11.0), 11.0, c().sidebar, &initial);
+                loog_ui::display::tile(canvas, tile, 4.0, name, 11.0, color, c().sidebar);
             }
         }
     }

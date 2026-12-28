@@ -377,7 +377,7 @@ impl Shell {
         match item {
             Item::Heading(title) => {
                 canvas.text(row.x, row.y + row.h - 20.0, 11.0, c().text_dim, &tr(title).to_uppercase());
-                canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
             }
             Item::Group(title) => {
                 canvas.text(row.x, row.y + 16.0, 11.0, c().text_dim, &tr(title).to_uppercase());
@@ -391,7 +391,7 @@ impl Shell {
                 let about = self.updates.model.about(&crate::features::update::Version::current());
                 canvas.text(row.x, row.y + 11.0, UI_SIZE, c().text, tr("Version"));
                 canvas.text_fit(row.x, row.y + 32.0, (row.w - 190.0).max(0.0), 12.0, c().text_dim, &about.detail);
-                canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
                 if let Some(action) = about.action {
                     let style = ButtonStyle { variant: Variant::Outline, size: Size::Xs, ..Default::default() };
                     let wide = canvas.text_width(12.0, &action.label) + 24.0;
@@ -521,7 +521,7 @@ impl Shell {
         let room = (row.x + text_width - after).max(0.0);
         canvas.text_fit(after, row.y + 12.0, room, 11.0, c().text_faint, &note);
         canvas.text_fit(row.x, row.y + 32.0, text_width, 12.0, c().text_dim, tr(def.desc));
-        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
+        loog_ui::display::rule(canvas, Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
 
         // Under Reset, so that a press on the row is felt by the switch.
         let felt = matches!(def.kind, Kind::Switch).then(|| loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(row, 30), "", row));

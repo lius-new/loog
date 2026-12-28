@@ -179,7 +179,7 @@ impl Shell {
             let r = Rect::new(left, y, room, HEADER);
             canvas.text(left, text_top(r, 11.0), 11.0, c().text_faint, text);
         };
-        let rule = |canvas: &mut Canvas<'_>, y: f32| canvas.fill(Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
+        let rule = |canvas: &mut Canvas<'_>, y: f32| loog_ui::display::rule(canvas, Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
         // The name of the badge under the pointer goes to the footer.
         let mut named = None;
         for (title, languages, places, high, none) in [

@@ -104,7 +104,7 @@ impl Shell {
         canvas.fill(panel, c().bg);
         // Under the title bar, the bar's own line is the panel's edge.
         if panel.y > crate::ui::theme::TITLE_H {
-            canvas.fill(Rect::new(panel.x, panel.y, panel.w, 1.0), c().border);
+            loog_ui::display::rule(canvas, Rect::new(panel.x, panel.y, panel.w, 1.0), c().border);
         }
         self.hits.push(Rect::new(panel.x, panel.y - 3.0, panel.w, 6.0), Hit::TerminalSash);
 
@@ -132,7 +132,7 @@ impl Shell {
         self.hits.push(hide, hit);
 
         // What is particular to the tab follows the tabs, after a rule.
-        canvas.fill(Rect::new(x + 6.0, panel.y + 8.0, 1.0, HEADER - 15.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(x + 6.0, panel.y + 8.0, 1.0, HEADER - 15.0), c().border);
         let tools = Rect::new(x + 14.0, panel.y + 1.0, (hide.x - x - 20.0).max(0.0), HEADER - 1.0);
         let body = Rect::new(panel.x, panel.y + HEADER, panel.w, (panel.h - HEADER).max(1.0));
         output::hub().observe(self.dock.tab == Dock::Output);

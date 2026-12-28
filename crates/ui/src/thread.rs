@@ -567,6 +567,16 @@ pub struct Branch<'a> {
     pub detail: &'a str,
 }
 
+/// The lines of a tree's row: one under each of the `levels` it is inside, a
+/// `step` apart, in the colour `guide` gives it.
+pub fn guides(c: &mut Canvas<'_>, row: Rect, levels: usize, step: f32, guide: impl Fn(usize) -> Option<Color>) {
+    for level in 0..levels {
+        if let Some(color) = guide(level) {
+            c.fill(Rect::new(row.x + 14.0 + level as f32 * step, row.y, 1.0, row.h), color);
+        }
+    }
+}
+
 /// A tree given as its rows from the top, unfolded ones already listed. `icon`
 /// draws what stands before a name, centred on the point.
 #[allow(clippy::too_many_arguments)]
@@ -606,12 +616,7 @@ pub fn tree_rows_guided<'a>(
     virtual_list(c, ui, name, o, scroll, mark, |c, ui, row| {
         let t = ui.theme;
         let (r, one) = (row.at, branch(row.index));
-        // One guide under each folder the row is inside.
-        for depth in 0..=one.depth {
-            if let Some(color) = guide(row.index, depth) {
-                c.fill(Rect::new(r.x + 14.0 + depth as f32 * 12.0, r.y, 1.0, r.h), color);
-            }
-        }
+        guides(c, r, one.depth + 1, 12.0, |level| guide(row.index, level));
         let x = r.x + 18.0 + one.depth as f32 * 12.0;
         icon(c, ui, row.index, x + 8.0, r.y + r.h * 0.5);
         if let Some((letter, tint)) = one.letter {

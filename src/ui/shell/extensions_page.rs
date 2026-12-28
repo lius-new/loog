@@ -12,7 +12,7 @@ use super::*;
 use crate::features::markdown::content::Markup;
 use crate::features::markdown::model::{ContentFormat, MarkdownDocument};
 use crate::ui::extensions_binding::{Action, Block, Contribution, DetailTab, Entry, Frame};
-use crate::ui::kit::{text_top, Field};
+use crate::ui::kit::Field;
 use loog_render::{Fit, Image, ImageStyle};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -267,7 +267,7 @@ impl Shell {
         let width = LIST_W.min(area.w * 0.45);
         let list = Rect::new(area.x, area.y, width, area.h);
         canvas.fill(list, c().sidebar);
-        canvas.fill(Rect::new(list.x + list.w, list.y, 1.0, list.h), c().border);
+        loog_ui::display::rule(canvas, Rect::new(list.x + list.w, list.y, 1.0, list.h), c().border);
 
         let search = Rect::new(list.x + 10.0, list.y + 10.0, list.w - 20.0, 30.0);
         let typing = self.page_typing(pane);
@@ -503,12 +503,12 @@ impl Shell {
         choice(canvas, &mut self.controls.ui, &inks(), r, UI_SIZE, loog_ui::surfaces::Switcher::Words, &one, false);
         self.hits.push(r, hit(ExtensionHit::Tab(DetailTab::Details)));
         y += 28.0;
-        canvas.fill(Rect::new(left, y, width, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(left, y, width, 1.0), c().border);
         y += 1.0;
 
         // Who it is stays at the foot.
         let foot = area.y + area.h - 30.0;
-        canvas.fill(Rect::new(left, foot, width, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(left, foot, width, 1.0), c().border);
         let mut about = vec![entry.id.clone(), entry.categories.join(", ")];
         if let Some(installed) = &entry.installed {
             about.push(installed.location.clone());
@@ -551,9 +551,5 @@ fn draw_icon(canvas: &mut Canvas<'_>, icons: &mut HashMap<u64, Image>, entry: &E
         canvas.image(r, image, style);
         return;
     }
-    canvas.round(r, 3.0, c().surface);
-    let initial: String = entry.name.chars().take(1).collect();
-    let size = r.h * 0.55;
-    let wide = canvas.text_width(size, &initial);
-    canvas.text(r.x + (r.w - wide) * 0.5, text_top(r, size), size, c().text_muted, &initial);
+    loog_ui::display::tile(canvas, r, 3.0, &entry.name, r.h * 0.55, c().surface, c().text_muted);
 }

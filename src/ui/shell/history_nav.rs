@@ -133,7 +133,7 @@ pub(crate) fn nav_rows(refs: &[Ref], view: NavView, toggled: &BTreeSet<String>, 
 impl Shell {
     pub(super) fn draw_nav(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
         self.hits.push(area, Hit::History(HistoryHit::NavArea));
-        canvas.fill(Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
+        loog_ui::display::rule(canvas, Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
         let view = self.history.nav_view;
         let rail = [
             (NavView::Branches, icondata::VsSourceControl, tr("Branches")),
@@ -207,11 +207,7 @@ impl Shell {
         let draw = |canvas: &mut Canvas<'_>, ui: &mut loog_ui::core::Ui, at: usize, r: Rect| {
             let row = &rows[at];
             let left = r.x + row.depth() as f32 * INDENT;
-            for level in 0..row.depth() {
-                if let Some(color) = guides.color(at, level) {
-                    canvas.fill(Rect::new(r.x + 14.0 + level as f32 * INDENT, r.y, 1.0, r.h), color);
-                }
-            }
+            loog_ui::thread::guides(canvas, r, row.depth(), INDENT, |level| guides.color(at, level));
             let middle = r.y + r.h * 0.5;
             match row {
                 NavRow::Empty(words) => {

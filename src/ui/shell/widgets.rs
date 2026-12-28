@@ -487,12 +487,11 @@ impl Widgets {
                 canvas.text(r.x + 6.0, text_top(r, 12.0), 12.0, palette.text_soft, label);
             }
             ControlRole::Progress(done) => loog_ui::display::progress_bar(canvas, ui, loog_ui::kit::place_id(r, 19), r, done, 2.0, c().border),
-            // Drawn still: nothing else on screen moves by itself.
             ControlRole::Spinner => {
-                canvas.text(r.x + 1.0, text_top(r, UI_SIZE), UI_SIZE, palette.accent, "◌");
+                loog_ui::display::turning(canvas, ui, r.x + 7.0, r.y + r.h * 0.5, 5.0, palette.accent);
             }
             ControlRole::Separator => {
-                canvas.fill(Rect::new(r.x, r.y + r.h / 2.0, r.w, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(r.x, r.y + r.h / 2.0, r.w, 1.0), c().border);
             }
         }
         if clicks && enabled {

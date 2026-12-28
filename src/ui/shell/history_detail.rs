@@ -50,7 +50,7 @@ pub(super) fn wrap(canvas: &mut Canvas<'_>, text: &str, width: f32) -> Vec<Strin
 impl Shell {
     pub(super) fn draw_detail(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
         self.hits.push(area, Hit::History(HistoryHit::DetailArea));
-        canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
+        loog_ui::display::rule(canvas, Rect::new(area.x, area.y, 1.0, area.h), c().border);
         let inner = (area.w - PAD * 2.0).max(1.0);
         let Some(oid) = self.history.selected.clone() else {
             canvas.text_fit(area.x + PAD, area.y + 12.0, inner, 12.0, c().text_faint, tr("Select a commit or stash to see its changes."));
@@ -174,7 +174,7 @@ impl Shell {
             }
         }
         self.history.summary_scroll = self.controls.bar(canvas, "bar commit summary", summary, tall, scroll);
-        canvas.fill(Rect::new(area.x + PAD, summary.y - 1.0, inner, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(area.x + PAD, summary.y - 1.0, inner, 1.0), c().border);
         self.hits.push(Rect::new(area.x + PAD, summary.y - 4.0, inner, 7.0), Hit::HistorySash(2));
 
         // The files, under how many they are.
@@ -227,11 +227,7 @@ impl Shell {
                 }
                 mark_row(canvas, &mut self.controls.ui, r, None);
                 let level = depth(at);
-                for guide in 0..level {
-                    if let Some(color) = guides.color(at, guide) {
-                        canvas.fill(Rect::new(r.x + 14.0 + guide as f32 * INDENT, r.y, 1.0, r.h), color);
-                    }
-                }
+                loog_ui::thread::guides(canvas, r, level, INDENT, |guide| guides.color(at, guide));
                 let left = r.x + level as f32 * INDENT;
                 let middle = r.y + FILE_H * 0.5;
                 match row {

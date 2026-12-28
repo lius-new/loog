@@ -909,8 +909,13 @@ pub fn input_group(
 
 /// A key cap, used here and by C50.
 pub fn kbd(c: &mut Canvas<'_>, ui: &Ui, r: Rect, text: &str) {
+    kbd_inked(c, ui, r, text, ui.theme.muted_foreground);
+}
+
+/// A [`kbd`] cap with its key in a colour of the caller's.
+pub fn kbd_inked(c: &mut Canvas<'_>, ui: &Ui, r: Rect, text: &str, ink: Color) {
     c.round(r, 4.0, ui.theme.muted);
-    centered(c, r, SMALL, ui.theme.muted_foreground, text);
+    centered(c, r, SMALL, ink, text);
 }
 
 // ---- C10 Input OTP -------------------------------------------------------------

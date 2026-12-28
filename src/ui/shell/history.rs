@@ -472,7 +472,7 @@ impl Shell {
             for (x, label) in [(head.x + 28.0, tr("Message")), (author, tr("Author")), (head.x + head.w - 12.0 - TIME_W, tr("Time"))] {
                 canvas.text(x, text_top(head, 11.0), 11.0, c().text_faint, label);
             }
-            canvas.fill(Rect::new(head.x, head.y + head.h - 1.0, head.w, 1.0), c().border);
+            loog_ui::display::rule(canvas, Rect::new(head.x, head.y + head.h - 1.0, head.w, 1.0), c().border);
             Rect::new(area.x, area.y + head.h, area.w, (area.h - head.h).max(0.0))
         } else {
             area

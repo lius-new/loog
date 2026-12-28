@@ -174,7 +174,7 @@ impl Shell {
         let right = x - 6.0;
         for (tool, name, icon, ink) in buttons {
             if ruled(tool) {
-                canvas.fill(Rect::new((x + (RULE - GAP) * 0.5).floor(), tools.y + 7.0, 1.0, tools.h - 14.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new((x + (RULE - GAP) * 0.5).floor(), tools.y + 7.0, 1.0, tools.h - 14.0), c().border);
                 x += RULE;
             }
             let r = Rect::new(x, tools.y + 3.0, BUTTON, tools.h - 6.0);

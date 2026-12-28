@@ -148,7 +148,7 @@ impl Shell {
             let header = |canvas: &mut Canvas<'_>, y: f32, text: &str| {
                 canvas.text(left, text_top(Rect::new(left, y, room, HEADER), 11.0), 11.0, c().text_faint, text);
             };
-            let rule = |canvas: &mut Canvas<'_>, y: f32| canvas.fill(Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
+            let rule = |canvas: &mut Canvas<'_>, y: f32| loog_ui::display::rule(canvas, Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0), c().border);
 
             header(canvas, y, &tr_with("INSTALLED · {count}", &[("count", &menu.installed.len().to_string())]));
             y += HEADER;

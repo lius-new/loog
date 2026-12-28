@@ -903,6 +903,39 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
 
 // ---- C48 Empty, C49 Item, C50 Kbd ------------------------------------------------------
 
+/// How the top of an [`empty`] state looks, for one whose actions the caller
+/// lays out itself.
+#[derive(Clone, Copy)]
+pub struct EmptyHead {
+    /// The side of the square under the mark, and its corners and colours.
+    pub spot: f32,
+    pub radius: f32,
+    pub fill: Color,
+    pub border: Color,
+    /// The size, colour and face of the title.
+    pub title: (f32, Color, Font),
+    /// The size and colour of the lines under it.
+    pub text: (f32, Color),
+    /// How far below the square's top the title and the first line begin, and
+    /// how far apart the lines are.
+    pub rows: (f32, f32, f32),
+}
+
+/// The mark, the title and the lines of an empty state, centred in `r`.
+/// `mark` draws about the middle of the square.
+pub fn empty_head(c: &mut Canvas<'_>, r: Rect, head: EmptyHead, mark: impl FnOnce(&mut Canvas<'_>, f32, f32), title: &str, lines: &[&str]) {
+    let spot = Rect::new(r.x + r.w * 0.5 - head.spot * 0.5, r.y, head.spot, head.spot);
+    c.outline(spot, head.radius, 1.0, head.fill, head.border);
+    let (x, y) = spot.center();
+    mark(c, x, y);
+    let (size, ink, face) = head.title;
+    let (at, first, step) = head.rows;
+    c.font(face, |c| centered(c, Rect::new(r.x, r.y + at, r.w, step.max(size + 4.0)), size, ink, title));
+    for (i, line) in lines.iter().enumerate() {
+        centered(c, Rect::new(r.x, r.y + first + i as f32 * step, r.w, step), head.text.0, head.text.1, line);
+    }
+}
+
 /// What to show where there is nothing: media, words and what to do about it.
 pub fn empty(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, mark: Icon, title: &str, text: &str, actions: &[&str], filled: bool) -> Option<usize> {
     let t = ui.theme;
@@ -912,11 +945,18 @@ pub fn empty(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, mark: Icon, title
         c.dashed(r, t.radius, 1.0, 5.0, 4.0, 0.0, &loog_render::Paint::Solid(t.border));
     }
     still(ui, id, Role::Group, title, r);
-    let spot = Rect::new(r.x + r.w * 0.5 - 20.0, r.y + 16.0, 40.0, 40.0);
-    c.round(spot, 8.0, if filled { t.background } else { t.muted });
-    icon(c, spot, mark, 20.0, t.foreground);
-    centered(c, Rect::new(r.x, r.y + 64.0, r.w, 22.0), 16.0, t.foreground, title);
-    centered(c, Rect::new(r.x, r.y + 88.0, r.w, 18.0), SMALL, t.muted_foreground, text);
+    let ground = if filled { t.background } else { t.muted };
+    let head = EmptyHead {
+        spot: 40.0,
+        radius: 8.0,
+        fill: ground,
+        border: ground,
+        title: (16.0, t.foreground, Font::default()),
+        text: (SMALL, t.muted_foreground),
+        rows: (64.0, 88.0, 18.0),
+    };
+    let top = Rect::new(r.x, r.y + 16.0, r.w, r.h - 16.0);
+    empty_head(c, top, head, |c, x, y| crate::icons::draw(c, mark, x, y, 20.0, t.foreground), title, &[text]);
     let mut pressed = None;
     let widths: Vec<f32> = actions.iter().map(|a| c.text_width(TEXT, a) + 28.0).collect();
     let mut x = r.x + (r.w - widths.iter().sum::<f32>() - 8.0 * actions.len().saturating_sub(1) as f32) * 0.5;
@@ -1008,6 +1048,35 @@ pub fn kbd_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, keys: 
     }
     still(ui, id, Role::Text, &keys.join("+"), Rect::new(place(x, at - x), y, at - x, 22.0));
     at - x
+}
+
+/// The keys of a shortcut such as `Ctrl+Shift+P`, each on a cap of its own,
+/// ending at `right` and centred on the line `middle`. Returns the width.
+pub fn kbd_caps(c: &mut Canvas<'_>, ui: &Ui, right: f32, middle: f32, shortcut: &str) -> f32 {
+    let mut at = right;
+    for key in shortcut.split(['+', ' ']).filter(|key| !key.is_empty()).rev() {
+        let wide = (c.text_width(SMALL, key) + 10.0).max(18.0);
+        forms::kbd(c, ui, Rect::new(at - wide, middle - 9.0, wide, 18.0), key);
+        at -= wide + 4.0;
+    }
+    (right - at - 4.0).max(0.0)
+}
+
+/// [`kbd_caps`] starting at `x`, the strokes of a chord such as
+/// `Ctrl+K Ctrl+S` set further apart than the keys of one. Returns the width.
+pub fn kbd_caps_from(c: &mut Canvas<'_>, ui: &Ui, x: f32, middle: f32, shortcut: &str, ink: Color) -> f32 {
+    let mut at = x;
+    for (stroke, keys) in shortcut.split(' ').filter(|stroke| !stroke.is_empty()).enumerate() {
+        if stroke > 0 {
+            at += 6.0;
+        }
+        for key in keys.split('+').filter(|key| !key.is_empty()) {
+            let wide = (c.text_width(SMALL, key) + 10.0).max(18.0);
+            forms::kbd_inked(c, ui, Rect::new(at, middle - 9.0, wide, 18.0), key, ink);
+            at += wide + 4.0;
+        }
+    }
+    (at - x - 4.0).max(0.0)
 }
 
 // ---- C51 Progress, C52 Resizable ----------------------------------------------------
@@ -1374,7 +1443,21 @@ pub fn scroll_bar(
 pub fn separator(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect) {
     still(ui, id, Role::Separator, "分隔线", r);
     let line = if r.w >= r.h { Rect::new(r.x, r.y, r.w, 1.0) } else { Rect::new(r.x, r.y, 1.0, r.h) };
-    c.fill(line, ui.theme.border);
+    rule(c, line, ui.theme.border);
+}
+
+/// The line of a [`separator`], for one that is only a part of how something
+/// else looks and is not told of by name.
+pub fn rule(c: &mut Canvas<'_>, line: Rect, color: Color) {
+    c.fill(line, color);
+}
+
+/// The first letter of a name on a square of its own, where there is no
+/// picture of what it names.
+pub fn tile(c: &mut Canvas<'_>, r: Rect, radius: f32, name: &str, size: f32, fill: Color, ink: Color) {
+    c.round(r, radius, fill);
+    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+    centered(c, r, size, ink, &initial);
 }
 
 /// A placeholder that breathes while the real thing loads.

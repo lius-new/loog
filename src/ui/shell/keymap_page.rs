@@ -276,7 +276,7 @@ impl Shell {
                 let r = cell(top, column);
                 canvas.text(r.x, text_top(r, 11.0), 11.0, c().text_dim, title);
             }
-            canvas.fill(Rect::new(left, top + ROW - 1.0, width, 1.0), c().border);
+            loog_ui::display::rule(canvas, Rect::new(left, top + ROW - 1.0, width, 1.0), c().border);
             top += ROW;
 
             if shown.is_empty() {
@@ -332,7 +332,8 @@ impl Shell {
                 match &editing {
                     Some((edit, pressed)) if editing_this => {
                         let boxed = Rect::new(keys.x, keys.y + 3.0, keys.w, ROW - 6.0);
-                        canvas.outline(boxed, 4.0, 1.0, c().bg, c().accent);
+                        let id = loog_ui::kit::place_id(boxed, 45);
+                        loog_ui::forms::field_frame(canvas, &mut self.controls.ui, id, boxed, Default::default(), true);
                         let (typed, color) = if pressed.is_empty() {
                             (tr("Press desired key combination").to_owned(), c().text_faint)
                         } else {
@@ -344,17 +345,25 @@ impl Shell {
                         canvas.text_fit(under.x, text_top(under, 12.0), under.w, 12.0, c().text_dim, &text);
                     }
                     _ => {
-                        let color = if line.keys.is_empty() {
-                            c().text_ghost
-                        } else if line.user {
+                        let color = if line.user {
                             c().accent
                         } else {
                             c().text_soft
                         };
                         let typed = label(&line.keys);
-                        canvas.font(Font::BOLD, |canvas| canvas.text_fit(keys.x, small, keys.w, 11.0, color, &typed));
+                        // Each key on its own cap; a command with none says so in words.
+                        let taken = if line.keys.is_empty() {
+                            canvas.text(keys.x, small, 11.0, c().text_ghost, &typed);
+                            canvas.text_width(11.0, &typed)
+                        } else {
+                            let ui = &self.controls.ui;
+                            let middle = keys.y + keys.h * 0.5;
+                            let mut wide = 0.0;
+                            canvas.clip(keys, |canvas| wide = loog_ui::display::kbd_caps_from(canvas, ui, keys.x, middle, &typed, color));
+                            wide
+                        };
                         if line.conflict {
-                            let at = keys.x + canvas.text_width(11.0, &typed) + 10.0;
+                            let at = keys.x + taken + 10.0;
                             canvas.font(Font::BOLD, |canvas| canvas.text(at, small, 11.0, c().warning, "!"));
                         }
                         if line.edit.is_some() {
@@ -374,7 +383,7 @@ impl Shell {
                 let source = cell(row.y, 3);
                 let color = if line.user { c().accent } else { c().text_dim };
                 canvas.text_fit(source.x, small, source.w + 8.0, 11.0, color, tr_dynamic(&line.source).as_ref());
-                canvas.fill(Rect::new(left, row.y + row.h - 1.0, width, 1.0), c().active_line);
+                loog_ui::display::rule(canvas, Rect::new(left, row.y + row.h - 1.0, width, 1.0), c().active_line);
 
                 for (slot, (icon, name, hit)) in tools.into_iter().enumerate() {
                     let r = Rect::new(from + slot as f32 * TOOL, row.y + 3.0, TOOL, ROW - 6.0);
@@ -402,7 +411,8 @@ impl Shell {
         let record = Rect::new(search.x + search.w - 29.0, search.y + 1.0, 28.0, search.h - 2.0);
         let state = &self.pages.keymap;
         if state.recording {
-            canvas.outline(search, 4.0, 1.0, c().surface, c().accent);
+            let id = loog_ui::kit::place_id(search, 46);
+            loog_ui::forms::field_frame(canvas, &mut self.controls.ui, id, search, Default::default(), true);
             let (text, color) = if state.recorder.is_empty() {
                 (tr("Press desired key combination").to_owned(), c().text_faint)
             } else {

@@ -157,8 +157,9 @@ impl Shell {
         canvas.text(area.x + 25.0, text_top(area, 12.0), 12.0, color, &indicator.text);
         if let Stage::Downloading(percent) = indicator.stage {
             let track = Rect::new(area.x + 6.0, area.y + area.h - 3.0, area.w - 12.0, 2.0);
-            canvas.fill(track, c().border);
-            canvas.fill(Rect::new(track.x, track.y, track.w * f32::from(percent) / 100.0, track.h), c().accent);
+            let id = loog_ui::core::id("update progress");
+            let done = f32::from(percent) / 100.0;
+            loog_ui::display::progress_bar(canvas, &mut self.controls.ui, id, track, done, 1.0, c().border);
         }
         wide + 12.0
     }

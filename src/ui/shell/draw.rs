@@ -293,7 +293,7 @@ impl Shell {
         let width = self.window.0;
         let bar = Rect::new(0.0, 0.0, width, TITLE_H);
         canvas.fill(bar, c().sidebar);
-        canvas.fill(Rect::new(0.0, TITLE_H - 1.0, width, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(0.0, TITLE_H - 1.0, width, 1.0), c().border);
         let middle = TITLE_H * 0.5;
 
         // With a folder open the button carries its initial on a tile; without
@@ -312,12 +312,7 @@ impl Shell {
         super::controls::styled_face(canvas, &mut self.controls.ui, button, "", style);
         if folder.is_some() {
             let tile = Rect::new(button.x + 3.0, middle - 9.0, 18.0, 18.0);
-            canvas.round(tile, 4.0, c().accent);
-            let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-            let taken = canvas.text_width(11.0, &initial);
-            canvas.font(Font::BOLD, |canvas| {
-                canvas.text(tile.x + (18.0 - taken) * 0.5, text_top(tile, 11.0), 11.0, c().sidebar, &initial);
-            });
+            canvas.font(Font::BOLD, |canvas| loog_ui::display::tile(canvas, tile, 4.0, &name, 11.0, c().accent, c().sidebar));
         } else {
             icons::mark(canvas, Rect::new(button.x + 5.0, middle - 8.5, 24.0, 17.0));
         }
@@ -359,7 +354,7 @@ impl Shell {
     }
 
     /// Where the file being edited is, folder by folder.
-    fn draw_path(&mut self, canvas: &mut Canvas<'_>, mut x: f32, limit: f32) {
+    fn draw_path(&mut self, canvas: &mut Canvas<'_>, x: f32, limit: f32) {
         self.follow_document();
         let Some(path) = self.path_in_front() else { return };
         let root = self.explorer.root().map(plain_path);
@@ -370,48 +365,35 @@ impl Shell {
             .map(|part| part.to_string_lossy().into_owned())
             .filter(|part| part != "\\" && part != "/")
             .collect();
-        let y = text_top(Rect::new(0.0, 0.0, limit, TITLE_H), UI_SIZE);
-        for (index, part) in parts.iter().enumerate() {
-            let wide = canvas.text_width(UI_SIZE, part);
-            let last = index + 1 == parts.len();
-            let icon = if last { 20.0 } else { 0.0 };
-            if x + wide + icon > limit {
-                return;
-            }
-            if last {
-                x += icon;
-            }
-            let up = parts.len() - 1 - index;
-            let area = Rect::new(x - if last { icon + 4.0 } else { 4.0 }, 6.0, wide + 8.0 + if last { icon } else { 0.0 }, TITLE_H - 12.0);
-            super::controls::plate(canvas, &mut self.controls.ui, area);
-            self.hits.push(area, Hit::Path(up));
-            if last {
-                icons::file(canvas, part, x - icon + 7.0, TITLE_H * 0.5, 14.0, c().text_muted);
-            }
-            let color = if last { c().text_soft } else { c().text_dim };
-            canvas.text(x, y, UI_SIZE, color, part);
-            x += wide;
-            if !last {
-                icons::draw(canvas, icondata::VsChevronRight, x + 9.0, TITLE_H * 0.5, 12.0, c().text_faint);
-                x += 18.0;
-            }
-        }
         // The symbols around the caret follow the file.
         let tree = self.outline.tree.clone();
-        for (depth, node) in self.symbol_trail().into_iter().enumerate() {
-            let Some(node) = tree.node(node) else { continue };
-            let name = shortened(super::outline::symbol_name(&node.name));
-            let wide = canvas.text_width(UI_SIZE, &name);
-            if x + 18.0 + wide > limit {
-                break;
+        let symbols: Vec<String> = self
+            .symbol_trail()
+            .into_iter()
+            .filter_map(|node| tree.node(node))
+            .map(|node| shortened(super::outline::symbol_name(&node.name)))
+            .collect();
+        let file = parts.len().wrapping_sub(1);
+        let folders = parts.iter().enumerate().map(|(index, part)| loog_ui::surfaces::Crumb {
+            name: part,
+            lead: if index == file { 20.0 } else { 0.0 },
+            ink: if index == file { c().text_soft } else { c().text_dim },
+        });
+        let named = symbols.iter().map(|name| loog_ui::surfaces::Crumb { name, lead: 0.0, ink: c().text_dim });
+        let steps: Vec<_> = folders.chain(named).collect();
+        let at = Rect::new(x, 6.0, (limit - x).max(0.0), TITLE_H - 12.0);
+        let ui = &mut self.controls.ui;
+        let places = loog_ui::surfaces::crumbs(canvas, ui, at, UI_SIZE, limit, &steps, c().text_faint, |canvas, index, x, y| {
+            if index == file {
+                icons::file(canvas, &parts[index], x, y, 14.0, c().text_muted);
             }
-            icons::draw(canvas, icondata::VsChevronRight, x + 9.0, TITLE_H * 0.5, 12.0, c().text_faint);
-            x += 18.0;
-            let area = Rect::new(x - 4.0, 6.0, wide + 8.0, TITLE_H - 12.0);
-            super::controls::plate(canvas, &mut self.controls.ui, area);
-            self.hits.push(area, Hit::Trail(depth));
-            canvas.text(x, y, UI_SIZE, c().text_dim, &name);
-            x += wide;
+        });
+        for (index, place) in places.into_iter().enumerate() {
+            let hit = match index.checked_sub(parts.len()) {
+                Some(depth) => Hit::Trail(depth),
+                None => Hit::Path(parts.len() - 1 - index),
+            };
+            self.hits.push(place, hit);
         }
     }
 
@@ -631,13 +613,13 @@ impl Shell {
     fn draw_git_drawer(&mut self, canvas: &mut Canvas<'_>) {
         let area = self.free.git;
         canvas.fill(area, c().sidebar);
-        canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
+        loog_ui::display::rule(canvas, Rect::new(area.x, area.y, 1.0, area.h), c().border);
         self.draw_git(canvas, area);
         self.hits.push(Rect::new(area.x - 3.0, area.y, 6.0, area.h), Hit::GitSash);
     }
 
     fn draw_sidebar_edge(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        canvas.fill(Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
+        loog_ui::display::rule(canvas, Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
         self.hits.push(Rect::new(area.x + area.w - 3.0, area.y, 6.0, area.h), Hit::SidebarSash);
     }
 

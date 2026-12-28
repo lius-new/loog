@@ -134,7 +134,7 @@ impl Shell {
         let entries = list.entries(&self.settings);
         let count = entries.len();
         let card = Rect::new(row.x, row.y + HEAD, row.w, count.max(1) as f32 * ENTRY + 2.0);
-        canvas.outline(card, 4.0, 1.0, c().surface, c().border);
+        loog_ui::kit::framed(canvas, &super::controls::theme(), card, 4.0, c().surface);
         if entries.is_empty() {
             let line = Rect::new(card.x + 12.0, card.y, card.w, ENTRY);
             canvas.text(line.x, text_top(line, UI_SIZE), UI_SIZE, c().text_dim, tr("Nothing listed."));
@@ -167,7 +167,7 @@ impl Shell {
                 }
             }
             if at + 1 < count {
-                canvas.fill(Rect::new(line.x, line.y + line.h - 1.0, line.w, 1.0), c().active_line);
+                loog_ui::display::rule(canvas, Rect::new(line.x, line.y + line.h - 1.0, line.w, 1.0), c().active_line);
             }
         }
 
@@ -203,7 +203,7 @@ impl Shell {
                 }
             }
         }
-        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
+        loog_ui::display::rule(canvas, Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
     }
 
     pub(super) fn shell_card_height(&self) -> f32 {
@@ -246,12 +246,12 @@ impl Shell {
         let effective = crate::features::terminal::profiles::effective_default(chosen, &shells);
         let editing = self.pages.settings.cards.shell.as_ref().map(|form| form.id);
         let card = Rect::new(row.x, row.y + HEAD, row.w, (row.h - HEAD - SHELL_FOOT).max(0.0));
-        canvas.outline(card, 6.0, 1.0, c().surface, c().border);
+        loog_ui::kit::framed(canvas, &super::controls::theme(), card, 6.0, c().surface);
         let (x, width) = (card.x + 1.0, card.w - 2.0);
         let mut top = card.y + 1.0;
         let rule = |canvas: &mut Canvas<'_>, top: f32, card: Rect| {
             if top > card.y + 1.0 {
-                canvas.fill(Rect::new(card.x + 1.0, top, card.w - 2.0, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(card.x + 1.0, top, card.w - 2.0, 1.0), c().border);
             }
         };
         if shells.is_empty() {

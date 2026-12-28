@@ -9,7 +9,6 @@ use crate::features::explorer::ports::FileOpsPort;
 use crate::features::git::actions::SyncPlan;
 use crate::features::git::commit_selection::{CheckState, CommitChoice};
 use crate::features::git::diff_document::ChangeBlock;
-use crate::domain::pane_layout::Direction;
 use crate::features::git::error::GitErrorKind;
 use crate::features::git::DiffRequest;
 use crate::features::git::diff_document::{short_oid, DiffDocument, DiffSection};
@@ -1170,11 +1169,7 @@ impl Shell {
 
     /// One line under each folder a grouped row is inside.
     fn draw_guides(&self, canvas: &mut Canvas<'_>, r: Rect, depth: usize, row: usize) {
-        for level in 0..depth {
-            if let Some(color) = self.change_guides.color(row, level) {
-                canvas.fill(Rect::new(r.x + 14.0 + level as f32 * INDENT, r.y, 1.0, r.h), color);
-            }
-        }
+        loog_ui::thread::guides(canvas, r, depth, INDENT, |level| self.change_guides.color(row, level));
     }
 
     /// The guides of a list of changes, shown as the file tree's are, with
@@ -1230,7 +1225,7 @@ impl Shell {
     fn draw_composer(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
         self.hits.push(area, Hit::GitArea);
         if let Some(operation) = self.git.operation() {
-            canvas.fill(Rect::new(area.x, area.y, area.w, 1.0), c().border);
+            loog_ui::display::rule(canvas, Rect::new(area.x, area.y, area.w, 1.0), c().border);
             let step = self.git.repository().and_then(|r| r.operation_step);
             let title = crate::features::git::operation::title(operation, step);
             canvas.text_fit(area.x + 12.0, area.y + 13.0, area.w - 24.0, 11.0, c().warning, &title);

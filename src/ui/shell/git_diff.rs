@@ -480,7 +480,7 @@ impl Shell {
         let current = view.at.map_or(0, |at| at + 1);
         let loading = view.loading;
         canvas.fill(bar, c().sidebar);
-        canvas.fill(Rect::new(bar.x, bar.y + bar.h - 1.0, bar.w, 1.0), c().border);
+        loog_ui::display::rule(canvas, Rect::new(bar.x, bar.y + bar.h - 1.0, bar.w, 1.0), c().border);
         let narrow = bar.w < 560.0;
         let top = bar.y + 6.0;
         let mut right = bar.x + bar.w - 8.0;
@@ -869,7 +869,7 @@ impl Shell {
             });
             if !split {
                 for x in [body.x + NUMBER_W, body.x + NUMBER_W * 2.0 + MARKER_W] {
-                    canvas.fill(Rect::new(x - 1.0, body.y, 1.0, body.h), c().border);
+                    loog_ui::display::rule(canvas, Rect::new(x - 1.0, body.y, 1.0, body.h), c().border);
                 }
             }
             self.hits.push(column.area, Hit::DiffColumn(pane, column.side));
@@ -919,7 +919,7 @@ impl Shell {
             }
         });
         for x in [spots[0].numbers.x, left, right, spots[1].numbers.x + spots[1].numbers.w - 1.0] {
-            canvas.fill(Rect::new(x, body.y, 1.0, body.h), c().border);
+            loog_ui::display::rule(canvas, Rect::new(x, body.y, 1.0, body.h), c().border);
         }
         let gutter = Rect::new(spots[0].numbers.x, body.y, spots[1].numbers.x + spots[1].numbers.w - spots[0].numbers.x, body.h);
         self.hits.push(gutter, Hit::DiffChange(pane));
@@ -1013,7 +1013,7 @@ impl Shell {
                 let bar = Rect::new(body.x, top, body.w - 12.0, height);
                 canvas.fill(Rect::new(body.x, top, body.w, height), c().sidebar);
                 mark_band(canvas, &mut self.controls.ui, Rect::new(body.x, top, body.w, height));
-                canvas.fill(Rect::new(body.x, top + height - 1.0, body.w, 1.0), c().border);
+                loog_ui::display::rule(canvas, Rect::new(body.x, top + height - 1.0, body.w, 1.0), c().border);
                 self.hits.push(bar, Hit::DiffHeading(pane, part.index));
                 let middle = top + height * 0.5;
                 // It turns as soon as it is pressed, ahead of the rows, and
