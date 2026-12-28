@@ -103,6 +103,21 @@ pub(crate) enum GitAct {
     StashAll,
     /// Give up the operation in progress.
     Abort,
+    /// A row that only says something.
+    Nothing,
+    CommitChanges(String),
+    Revert(String),
+    SwitchBranch(String, bool),
+    /// Apply a stash, removing it when popped.
+    ApplyStash(String, bool),
+    AskDropStash(String, String),
+    DropStash(String),
+    AskDeleteTag(String),
+    DeleteTag(String),
+    PushTag(String, String),
+    OpenWorktree(PathBuf),
+    AskRemoveWorktree(PathBuf),
+    RemoveWorktree(PathBuf),
 }
 
 impl Shell {
@@ -267,6 +282,19 @@ impl Shell {
             GitAct::ToggleSignoff => self.git.signoff = !self.git.signoff,
             GitAct::CommitAndPush => self.git.commit(waker, true),
             GitAct::Undo => self.git.undo_commit(waker),
+            act @ (GitAct::Nothing
+            | GitAct::CommitChanges(_)
+            | GitAct::Revert(_)
+            | GitAct::SwitchBranch(..)
+            | GitAct::ApplyStash(..)
+            | GitAct::AskDropStash(..)
+            | GitAct::DropStash(_)
+            | GitAct::AskDeleteTag(_)
+            | GitAct::DeleteTag(_)
+            | GitAct::PushTag(..)
+            | GitAct::OpenWorktree(_)
+            | GitAct::AskRemoveWorktree(_)
+            | GitAct::RemoveWorktree(_)) => self.history_act(act),
             GitAct::StashAll => {
                 if self.git.entries.is_empty() {
                     self.git.error = Some(tr("There are no changes to stash").into());

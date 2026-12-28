@@ -13,6 +13,11 @@ pub(crate) mod controls;
 mod disk;
 mod dock;
 mod history;
+mod history_actions;
+mod history_cards;
+mod history_detail;
+mod history_nav;
+mod updates;
 mod history_graph;
 mod keymap_page;
 mod layout;
@@ -24,6 +29,7 @@ mod status;
 mod syntax_window;
 mod highlighting;
 mod language_panel;
+mod links;
 mod language;
 mod loading;
 mod menus;
@@ -163,6 +169,8 @@ pub(crate) enum Command {
     ConfirmDelete(PathBuf),
     Reveal(PathBuf),
     OpenRecent(crate::domain::recent::RecentId),
+    /// Hand a link to its extension: its id, route and parameters.
+    AllowLink(String, String, Vec<(String, String)>),
     /// Clone the address into the folder, under the name.
     Clone(String, PathBuf, String),
     Open(PathBuf),
@@ -182,6 +190,8 @@ pub(crate) enum Command {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Hit {
     Menu,
+    /// The title bar's update button.
+    Update,
     /// The gear at the left of the status bar.
     Manage,
     Problems,
@@ -263,6 +273,7 @@ pub(crate) enum Hit {
     DiffStep(PaneId, bool),
     DiffColumn(PaneId, crate::features::git::diff_selection::DiffSide),
     DiffSash,
+    HistorySash(u8),
     /// A row of the list of a commit's files.
     CommitFile(usize),
     CommitFolder(usize),
@@ -309,6 +320,8 @@ pub(crate) enum Drag {
     GitSash,
     DiffText(PaneId, crate::features::git::diff_selection::DiffSide),
     DiffSash,
+    /// An edge of the history's panes.
+    HistorySash(u8),
     /// A change of the list, on its way to a pane once it moves.
     Change { entry: usize, from: (f32, f32), active: bool },
     SearchSplit,
@@ -425,6 +438,10 @@ pub(crate) struct Shell {
     surfaces: surfaces::Surfaces,
     /// Text a preview asked to have put on the clipboard.
     copied: Option<String>,
+    updates: updates::Updates,
+    pub(crate) links: links::Links,
+    /// What the launch asked for that needs the window to be ready.
+    pub(crate) launch: crate::features::deeplink::Batch,
     /// The keys that matched the key rule being run, in key file notation.
     typed_keys: String,
     /// Files the save participants are working on, and what follows the save.
@@ -507,6 +524,9 @@ impl Shell {
             history: Default::default(),
             git: Default::default(),
             waker: None,
+            updates: Default::default(),
+            links: Default::default(),
+            launch: Default::default(),
             language: Default::default(),
             preview: Default::default(),
             settings: Default::default(),
@@ -811,6 +831,7 @@ impl App for Shell {
         let woken = waker.clone();
         self.loading.start(move || woken.wake());
         self.reload_keymap();
+        self.start_updates();
         let output_waker = waker.clone();
         crate::features::output::hub().on_change(move || output_waker.wake());
         self.highlighter = Some(Worker::new(move |_| waker.wake()));
@@ -820,6 +841,16 @@ impl App for Shell {
         // A folder named on the command line was opened before there was a waker.
         if let Some(root) = self.explorer.root().map(Path::to_path_buf) {
             self.git.watch(root, self.waker.clone());
+        }
+        let woken = self.waker.clone().expect("set above");
+        crate::infrastructure::single_instance::set_notifier(Some(std::sync::Arc::new(move || woken.wake())));
+        // `--trust` answers for the folders it names.
+        for path in crate::infrastructure::launch::trusted_paths() {
+            self.trust(path, true);
+        }
+        let launch = std::mem::take(&mut self.launch);
+        if !launch.is_empty() {
+            self.apply_links(launch);
         }
     }
 
@@ -998,6 +1029,7 @@ impl App for Shell {
         if let Some(waker) = &self.waker {
             self.disk.follow(self.explorer.roots(), waker);
         }
+        self.ask_about_link();
         self.paint(canvas, info);
         self.controls.end(canvas);
         if let Some(text) = self.copied.take() {
@@ -1077,10 +1109,14 @@ impl Shell {
                 self.apply_diffs();
                 self.apply_disk();
                 self.apply_loads();
+                self.take_updates();
+                self.take_links();
                 true
             }
             // What changed while the window was away may not have been seen.
             Event::Focused => {
+                // Later launches find this window once the one that had them is gone.
+                crate::infrastructure::single_instance::claim_if_free();
                 if let Some(waker) = &self.waker {
                     self.disk.rescan(waker);
                 }

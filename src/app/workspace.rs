@@ -505,6 +505,15 @@ impl Workspace {
         self.core.diff_record(id).map(|record| record.content.clone())
     }
 
+    /// Replaces what a diff tab shows with a document prepared elsewhere.
+    pub fn set_prepared_diff_tab(&mut self, id: ViewId, diff: Arc<DiffDocument>) {
+        if let Some(record) = self.core.diffs.values_mut().find(|record| record.view == id) {
+            record.meta.name = diff.title();
+            record.meta.resource = diff.resource();
+            record.content = diff;
+        }
+    }
+
     /// The tab that already shows this: the changes or the commit of a
     /// repository, or one file's diff.
     pub fn diff_tab_like(&self, diff: &DiffDocument) -> Option<ViewId> {

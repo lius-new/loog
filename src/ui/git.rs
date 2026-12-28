@@ -9,9 +9,10 @@ use crate::features::git::diff_selection::DiffSelection;
 use crate::features::git::operation::{operation_text, OperationText};
 use crate::features::git::{
     PollTarget,
-    ChangeEntry, ChangeGroup, DiffContent, DiffRequest, GitResult, GitStoreSnapshot, HeadState,
+    ChangeEntry, ChangeGroup, DiffRequest, GitResult, GitStoreSnapshot, HeadState,
     RepositorySnapshot,
 };
+use super::diff_loading::{self, DiffLoad, ReadDiff};
 use crate::infrastructure::git::{self, CliGitBackend, PollControl, PollingHandle};
 use loog_render::Waker;
 use crate::domain::identity::ViewId;
@@ -86,6 +87,8 @@ pub(crate) struct Git {
     pub(crate) ratio: f32,
     /// The sides of a split diff light up together under the pointer.
     pub(crate) link: bool,
+    /// Counts the reads of diffs.
+    pub(crate) reads: u64,
 }
 
 impl Default for Git {
@@ -121,6 +124,7 @@ impl Default for Git {
             split: true,
             ratio: 0.5,
             link: true,
+            reads: 0,
         }
     }
 }
@@ -187,6 +191,8 @@ pub(crate) struct DiffView {
     pub(crate) loading: bool,
     /// The file to bring into view once it has been read.
     pub(crate) reveal: Option<PathBuf>,
+    /// The read whose answer the tab is waiting for.
+    pub(crate) sequence: u64,
 }
 
 #[derive(Default)]
@@ -215,8 +221,6 @@ pub(crate) struct Turning {
     pub(crate) scroll: f32,
 }
 
-/// A diff read for a tab: what was asked, of which commit, and the answer.
-pub(crate) type ReadDiff = (DiffRequest, Option<String>, Result<Box<DiffDocument>, String>);
 
 impl Git {
     /// Watches the repositories under `root`.
@@ -301,8 +305,9 @@ impl Git {
     }
 
     /// What the last look at the repository read for an open diff.
-    pub(crate) fn polled(&self, request: &DiffRequest) -> Option<&DiffContent> {
-        self.snapshot.as_ref()?.diffs.get(request)?.as_ref().ok()
+    pub(crate) fn polled(&self, request: &DiffRequest) -> Option<&Arc<DiffDocument>> {
+        // The poller prepares these on its own thread.
+        self.snapshot.as_ref()?.presentation.diffs.get(request)
     }
 
     /// The diffs to keep reading with every look at the repository.
@@ -311,26 +316,30 @@ impl Git {
         self.control.set_target(PollTarget { active_path, diffs, pinned_repository: None });
     }
 
-    /// Reads a diff off the UI thread. A commit is read whole.
-    pub(crate) fn read(&self, request: DiffRequest, revision: Option<String>, waker: Option<Waker>) {
+    /// Reads a diff off the UI thread, the file asked for first.
+    pub(crate) fn read(&self, load: DiffLoad, waker: Option<Waker>) {
         let snapshot = self.snapshot.clone().unwrap_or_default();
         let inbox = self.inbox.clone();
         std::thread::spawn(move || {
-            let document = git::service()
-                .and_then(|service| match &revision {
-                    Some(oid) => service.commit_changes(&request.repository_root, oid).map(|content| {
-                        DiffDocument::commit_changes(request.repository_root.clone(), oid.clone(), content)
-                    }),
-                    None => service
-                        .refresh_diff(&request, &snapshot)
-                        .map(|content| DiffDocument::from_content(request.clone(), content)),
-                })
-                .map(Box::new)
-                .map_err(|error| error.user_message());
-            inbox.lock().unwrap().diffs.push((request, revision, document));
-            if let Some(waker) = waker {
-                waker.wake();
-            }
+            diff_loading::read(load, snapshot, |read| {
+                inbox.lock().unwrap().diffs.push(read);
+                if let Some(waker) = &waker {
+                    waker.wake();
+                }
+            });
+        });
+    }
+
+    /// Reads the file that was picked ahead of the others still coming.
+    pub(crate) fn read_next(&self, load: DiffLoad, waker: Option<Waker>) {
+        let inbox = self.inbox.clone();
+        std::thread::spawn(move || {
+            diff_loading::read_next(load, |read| {
+                inbox.lock().unwrap().diffs.push(read);
+                if let Some(waker) = &waker {
+                    waker.wake();
+                }
+            });
         });
     }
 

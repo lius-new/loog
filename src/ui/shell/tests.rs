@@ -2130,3 +2130,21 @@ fn a_very_long_line_is_reached_past_what_one_shaping_holds() {
     assert!(x > 0.0 && x < area.w, "{x}");
     assert_eq!(shell.code.offset_at(&buffer, &map, view, x + 0.5, y + 1.0), 50_040);
 }
+
+#[test]
+fn a_link_opens_its_file_at_the_place_it_names_and_shows_a_page() {
+    use crate::features::deeplink::{parse_url, Batch, Origin, Request as Link};
+    let folder = Folder::new("links");
+    let main = folder.0.join("src").join("main.rs");
+    let mut shell = shell();
+    let url = format!("{}&line=3&column=9", links::path_link(&main));
+    let batch = |requests| Batch { origin: Some(Origin::Url), requests, errors: Vec::new() };
+    shell.apply_links(batch(vec![parse_url(&url).unwrap()]));
+    assert_eq!(shell.workspace.active_path(), Some(main.as_path()));
+    assert_eq!(shell.workspace.active_editor().unwrap().line_col(), (2, 8));
+    shell.apply_links(batch(vec![parse_url("loog://page/settings").unwrap()]));
+    assert_eq!(shell.page_focus(), Some(crate::app::workspace::AppPage::Settings));
+    // An address that is not allowed never reaches the dialog.
+    shell.apply_links(batch(vec![Link::Clone { url: "file:///etc".into() }]));
+    assert!(shell.prompt.is_none());
+}

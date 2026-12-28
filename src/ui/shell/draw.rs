@@ -166,6 +166,9 @@ impl Shell {
             (Hit::GitSash, Drag::GitSash, false, 3.5),
             (Hit::TerminalSash, Drag::TerminalSash, true, 3.5),
             (Hit::SearchTool(SearchTool::Split), Drag::SearchSplit, true, 3.5),
+            (Hit::HistorySash(0), Drag::HistorySash(0), false, 3.5),
+            (Hit::HistorySash(1), Drag::HistorySash(1), false, 3.5),
+            (Hit::HistorySash(2), Drag::HistorySash(2), true, 3.5),
         ];
         for (hit, drag, stacked, line) in edges {
             let Some(grip) = self.hits.rect_of(&hit) else { continue };
@@ -184,6 +187,7 @@ impl Shell {
             Some(Drag::Sidebar) => Some(Hit::SidebarSash),
             Some(Drag::GitSash) => Some(Hit::GitSash),
             Some(Drag::DiffSash) => Some(Hit::DiffSash),
+            Some(Drag::HistorySash(which)) => Some(Hit::HistorySash(which)),
             Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
             Some(Drag::TerminalSash) => Some(Hit::TerminalSash),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
@@ -197,7 +201,8 @@ impl Shell {
         match target {
             Some(Hit::Code(_)) => canvas.cursor(Cursor::Text),
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
-            Some(Hit::SearchTool(SearchTool::Split) | Hit::TerminalSash) => canvas.cursor(Cursor::ResizeVertical),
+            Some(Hit::SearchTool(SearchTool::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
+            Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::GitSash | Hit::DiffSash) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::Sash(index)) => match self.sashes.get(index).map(|s| s.axis) {
                 Some(crate::domain::pane_layout::Axis::Horizontal) => {
@@ -248,7 +253,8 @@ impl Shell {
         canvas.font(Font::BOLD, |canvas| canvas.text(at, text_top(bar, UI_SIZE), UI_SIZE, c().text_bright, &name));
         icons::draw(canvas, icondata::VsChevronDown, button.x + button.w - 14.0, middle, 12.0, c().text_muted);
         self.hits.push(button, Hit::Menu);
-        self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0);
+        let update = self.draw_update_button(canvas, width - WINDOW_BUTTON * 4.0);
+        self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0 - update);
 
         let toggle = Rect::new(width - WINDOW_BUTTON * 4.0, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
         let square = loog_ui::forms::ButtonStyle { radius: Some(0.0), ..super::controls::quiet() };
@@ -916,10 +922,24 @@ impl Shell {
         }
         let Some(dialog) = self.dialog_leaving.clone() else { return };
         let width = 420.0_f32.min(self.window.0 - 32.0);
-        let area = Rect::new((self.window.0 - width) * 0.5, (self.window.1 - 140.0) * 0.4, width, 140.0);
+        // A link's question also lists what it would hand over.
+        let lines = dialog
+            .buttons
+            .iter()
+            .find_map(|(_, command)| match command {
+                Command::AllowLink(_, _, params) => Some(super::links::param_lines(params)),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let tall = 140.0 + lines.len() as f32 * 18.0;
+        let area = Rect::new((self.window.0 - width) * 0.5, (self.window.1 - tall) * 0.4, width, tall);
         let there = self.draw_modal(canvas, "dialog", area, true, open, |shell, canvas| {
             shell.hits.push(area, Hit::Palette);
             heading(canvas, &shell.controls.ui, area.inset(20.0), &dialog.title, &dialog.message);
+            for (at, line) in lines.iter().enumerate() {
+                let y = area.y + 76.0 + at as f32 * 18.0;
+                canvas.text_fit(area.x + 20.0, y, width - 40.0, 12.0, c().text_muted, line);
+            }
             let mut right = area.x + width - 16.0;
             for (index, (label, _)) in dialog.buttons.iter().enumerate().rev() {
                 let w = canvas.text_width(UI_SIZE, label) + 28.0;

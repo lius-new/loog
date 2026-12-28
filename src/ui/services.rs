@@ -244,6 +244,18 @@ impl Services {
         self.runtime.extensions()?.service_candidates()
     }
 
+    /// What a link to an extension's route may say, or why it cannot reach it;
+    /// `None` while extensions are being loaded.
+    pub(crate) fn link_target(&self, id: &str, route: &str) -> Option<Result<crate::app::extensions::LinkTarget, String>> {
+        self.runtime.extensions().map(|host| host.link_target(id, route))
+    }
+
+    pub(crate) fn deliver_link(&self, id: &str, route: &str, params: Vec<(String, String)>) {
+        if let Some(host) = self.runtime.extensions() {
+            host.deliver_link(&self.context, id, route, params);
+        }
+    }
+
     pub(crate) fn restart(&self, id: &str) {
         if let Some(host) = self.runtime.extensions() {
             host.restart(&self.context, id);

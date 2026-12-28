@@ -83,6 +83,16 @@ impl Shell {
                 self.change_menu(x, y, entry);
                 true
             }
+            (Button::Secondary, Hit::History(super::history::HistoryHit::Commit(index))) => {
+                if let Some(oid) = self.history.oid_at(index) {
+                    self.log_commit_menu(x, y, oid);
+                }
+                true
+            }
+            (Button::Secondary, Hit::History(super::history::HistoryHit::Ref(index))) => {
+                self.ref_menu(x, y, index);
+                true
+            }
             (Button::Secondary, Hit::TreeArea) => {
                 self.tree_menu(x, y, None);
                 true
@@ -122,6 +132,7 @@ impl Shell {
             Hit::Minimize => self.requests.push(Request::Minimize),
             Hit::Maximize => self.requests.push(Request::ToggleMaximize),
             Hit::CloseWindow => self.requests.push(Request::Close),
+            Hit::Update => self.activate_update(),
             Hit::Tab(pane, view) => {
                 self.workspace.core.activate(pane, view);
                 if clicks == 2 {
@@ -198,6 +209,7 @@ impl Shell {
             Hit::DiffStep(pane, down) => self.step_change(pane, down),
             Hit::DiffColumn(pane, side) => self.press_diff(pane, side, x, y, extend, clicks),
             Hit::DiffSash => self.drag = Some(Drag::DiffSash),
+            Hit::HistorySash(which) => self.drag = Some(Drag::HistorySash(which)),
             Hit::DiffChange(pane) => self.press_change_block(pane),
             Hit::DiffDiscard(pane, section, at) => self.ask_discard_block(pane, section, at),
             Hit::DiffTick(pane, section, at) => self.tick_block(pane, section, at),
@@ -425,6 +437,7 @@ impl Shell {
                 false
             }
             Some(Drag::DiffSash) => self.drag_diff_sash(x),
+            Some(Drag::HistorySash(which)) => self.drag_history_sash(which, x, y),
             Some(Drag::GitSash) => {
                 self.git_width = (self.window.0 - x).clamp(220.0, (self.window.0 * 0.6).max(220.0));
                 true

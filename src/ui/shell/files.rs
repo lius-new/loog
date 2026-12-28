@@ -19,6 +19,10 @@ pub(crate) enum Naming {
     Symbol(String),
     /// The address of a repository to clone.
     Clone,
+    /// A branch made from the current commit.
+    Branch,
+    /// A tag on this commit, or on the current one.
+    Tag(Option<String>),
 }
 
 #[derive(Clone)]
@@ -66,6 +70,10 @@ impl Shell {
             return;
         }
         let naming = prompt.naming.clone();
+        if matches!(naming, Naming::Branch | Naming::Tag(_)) {
+            self.accept_ref_name(naming, name);
+            return;
+        }
         if let Naming::Symbol(old) = &naming {
             let unchanged = *old == name;
             self.prompt = None;
@@ -77,7 +85,7 @@ impl Shell {
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Symbol(_) | Naming::Clone => return,
+            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -97,7 +105,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Symbol(_) | Naming::Clone => return,
+            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -210,6 +218,8 @@ impl Shell {
             Naming::Rename(_) => tr("New name"),
             Naming::Symbol(_) => tr("Rename this symbol to"),
             Naming::Clone => tr("Clone Repository..."),
+            Naming::Branch => tr("Name of the new branch"),
+            Naming::Tag(_) => tr("Name of the new tag"),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);

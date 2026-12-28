@@ -300,6 +300,7 @@ impl Shell {
         }
         rows.push(row("Copy Path", Command::CopyText(target.display().to_string())).ruled());
         rows.push(row("Copy Relative Path", Command::CopyText(relative)));
+        rows.push(row("Copy Loog Link", Command::CopyText(super::links::path_link(&target))));
         rows.push(row("Rename", Command::Name(Naming::Rename(target.clone()))).enabled(item).ruled());
         rows.push(row("Delete", Command::Delete(target.clone())).enabled(item));
         let name = target.to_string_lossy().to_lowercase();
@@ -339,6 +340,7 @@ impl Shell {
         let on_tab = |action| Command::TabDo(pane, view, action);
         let close = |label, views: Vec<ViewId>| row(label, (!views.is_empty()).then(|| Command::CloseTabs(pane, views)));
         let shown = path.clone().filter(|_| !page);
+        let link = shown.as_ref().filter(|_| !diff).map(|path| Command::CopyText(self.view_link(view, path)));
         let mut rows = vec![
             row("Keep Open", preview.then_some(Command::KeepOpen(pane, view))),
             row("Split Right", split.then(|| on_tab(Action::SplitRight))).ruled(),
@@ -352,6 +354,7 @@ impl Shell {
             close("Close All", items.clone()),
             row("Copy Path", shown.as_ref().map(|path| Command::CopyText(path.display().to_string()))).ruled(),
             row("Copy Relative Path", relative.filter(|_| !page).map(|path| Command::CopyText(path.display().to_string()))),
+            row("Copy Loog Link", link),
             row("Reveal in File Tree", path.clone().filter(|_| !diff && !page && relative.is_some()).map(Command::RevealInTree)).ruled(),
             row("Reveal in File Explorer", shown.filter(|_| !diff).map(Command::Reveal)),
         ];

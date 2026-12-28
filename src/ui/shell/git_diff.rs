@@ -2,6 +2,7 @@
 //! commit under its own heading; in one column or side by side.
 
 use crate::domain::notification_center::Severity;
+use super::super::diff_loading::{self, DiffLoad, Part as LoadPart};
 use super::super::git::{DiffView, Turning};
 use super::super::icons;
 use super::super::kit::text_top;
@@ -12,7 +13,8 @@ use crate::features::git::commit_selection::CheckState;
 use crate::features::git::diff_document::{ChangeBlock, ChangesLayout, DiffDocument, DiffRowKind};
 use crate::features::git::diff_selection::{row_text, DiffPoint, DiffSelection, DiffSide, SelectionUnit};
 use crate::features::git::split_layout::{self, side_index};
-use crate::features::git::{DiffRequest, DiffTarget};
+use crate::features::git::{ChangeEntry, ChangeGroup, DiffRequest, DiffTarget};
+use crate::features::git::LineChange;
 use crate::features::localization::{tr, tr_with};
 use loog_render::{Key, Modifiers};
 use loog_ui::display::{folding_between, scroll_bar};
@@ -37,6 +39,49 @@ const DISCARD_W: f32 = 62.0;
 const CONTROL: f32 = 20.0;
 const SLOT: f32 = 22.0;
 
+/// The strip a scrollbar of the library takes.
+const SCROLL_W: f32 = 12.0;
+/// The least a mark of a change is tall.
+const MARK_MIN: f32 = 3.0;
+
+/// The changes of a whole file, beside its scrollbar.
+fn ruler(canvas: &mut Canvas<'_>, lane: Rect, line_height: f32, content: f32, marks: &[(usize, usize, LineChange)]) {
+    // As many marks as that are a solid lane, and cost as much to draw.
+    if marks.len() > 10_000 {
+        return;
+    }
+    let scale = lane.h / content;
+    let end = lane.y + lane.h;
+    let mut last: Option<(f32, f32, LineChange)> = None;
+    let flush = |canvas: &mut Canvas<'_>, (top, bottom, change): (f32, f32, LineChange)| {
+        let colors = c().diff;
+        let color = match change {
+            LineChange::Added => colors.add_mark,
+            LineChange::Modified => colors.mod_mark,
+            LineChange::Deleted => colors.del_mark,
+        };
+        canvas.fill(Rect::new(lane.x, top, lane.w, bottom - top), color);
+    };
+    for &(first, lines, change) in marks {
+        let top = (lane.y + first as f32 * line_height * scale).min(end - MARK_MIN);
+        let bottom = (lane.y + (first + lines) as f32 * line_height * scale).max(top + MARK_MIN);
+        // Marks closer than a pixel draw as one, so huge files stay cheap.
+        match &mut last {
+            Some((_, until, previous)) if *previous == change && top <= *until + 1.0 => {
+                *until = until.max(bottom);
+            }
+            _ => {
+                if let Some(previous) = last.replace((top, bottom, change)) {
+                    flush(canvas, previous);
+                }
+            }
+        }
+    }
+    if let Some(previous) = last {
+        flush(canvas, previous);
+    }
+}
+
 /// One file's part of a tab.
 struct Part<'a> {
     index: usize,
@@ -49,6 +94,8 @@ struct Part<'a> {
     heading: bool,
     closed: bool,
     error: Option<&'a str>,
+    /// The file is listed and still being read.
+    loading: bool,
 }
 
 /// Where everything of a tab lies, in rows.
@@ -63,7 +110,7 @@ fn plan_of<'a>(document: &'a DiffDocument, overview: Option<&ChangesLayout>, spl
     let heading_rows = overview.map_or(0, |o| o.heading_rows);
     let Some((files, overview)) = document.sections.as_ref().zip(overview) else {
         let end = if split { document.split_rows().len() } else { document.rows.len() };
-        let part = Part { index: 0, document, top: 0, body: 0, end, heading: false, closed: false, error: None };
+        let part = Part { index: 0, document, top: 0, body: 0, end, heading: false, closed: false, error: None, loading: false };
         return Plan { parts: vec![part], rows: end, heading_rows, split };
     };
     let parts = overview
@@ -78,6 +125,7 @@ fn plan_of<'a>(document: &'a DiffDocument, overview: Option<&ChangesLayout>, spl
             heading: true,
             closed: s.body_rows == 0,
             error: files[s.index].error.as_deref(),
+            loading: files[s.index].loading,
         })
         .collect();
     Plan { parts, rows: overview.row_count, heading_rows, split }
@@ -442,7 +490,7 @@ impl Shell {
             right -= 4.0;
             spot
         };
-        if !overview && document.revision.is_none() {
+        if !overview {
             let spot = take(72.0);
             self.control(canvas, spot, tr("Open File"), Variant::Ghost, Hit::DiffOpenFile(pane, 0));
         }
@@ -559,7 +607,9 @@ impl Shell {
         let spots = columns(body, split, ratio, unit);
         let room = spots.iter().map(|one| one.area.x + one.area.w - one.text).fold(f32::MAX, f32::min);
         let view = self.diff_view(tab.view);
-        view.scroll = glide.unwrap_or_else(|| view.scroll.clamp(0.0, (content - body.h).max(0.0)));
+        // The bar along the foot takes a strip that the last row can be scrolled clear of.
+        let tall = body.h - if widest + unit * 2.0 > room { SCROLL_W } else { 0.0 };
+        view.scroll = glide.unwrap_or_else(|| view.scroll.clamp(0.0, (content - tall).max(0.0)));
         view.scroll_x = view.scroll_x.clamp(0.0, (widest + unit * 2.0 - room).max(0.0));
         let (scroll, across, selection, locked) = (view.scroll, view.scroll_x, view.selection, view.locked);
         let lit = self.lit(&plan, &spots, body, scroll);
@@ -581,10 +631,46 @@ impl Shell {
             }
             None => self.draw_shown(canvas, &shown, body),
         }
-        let name = loog_ui::core::id(&format!("bar diff {pane:?}"));
-        let next = scroll_bar(canvas, &mut self.controls.ui, name, body, content, scroll, false);
-        if next != scroll {
-            self.diff_view(tab.view).scroll = next;
+        self.draw_diff_scrollbars(canvas, &shown, body, content, widest + unit * 2.0 - room);
+    }
+
+    /// Where the changes of one file lie, and the bars: one at the right, one
+    /// beside the old column of a split file, one along the foot when a line is
+    /// wider than its column.
+    fn draw_diff_scrollbars(&mut self, canvas: &mut Canvas<'_>, shown: &Shown<'_>, body: Rect, content: f32, past: f32) {
+        let &Shown { pane, tab, plan, spots, scroll, across, .. } = shown;
+        let corner = if past > 0.0 { SCROLL_W } else { 0.0 };
+        let mut lanes = vec![("bar diff", body)];
+        if tab.document.sections.is_none() {
+            if plan.split {
+                lanes.push(("bar diff old", spots[0].area));
+            }
+            let marks = if plan.split {
+                tab.document.split_change_marks()
+            } else {
+                tab.document.inline_change_marks()
+            };
+            for (_, lane) in &lanes {
+                let lane = Rect::new(lane.x + lane.w - SCROLL_W + 1.0, body.y, 4.0, body.h - corner);
+                ruler(canvas, lane, self.code.line_height, content.max(body.h), marks);
+            }
+        }
+        for (name, lane) in lanes {
+            let view = Rect::new(lane.x, body.y, lane.w, body.h - corner);
+            let name = loog_ui::core::id(&format!("{name} {pane:?}"));
+            let next = scroll_bar(canvas, &mut self.controls.ui, name, view, content, scroll, false);
+            if next != scroll {
+                self.diff_view(tab.view).scroll = next;
+            }
+        }
+        if past > 0.0 {
+            let left = if plan.split { body.x } else { spots[0].numbers.x + spots[0].numbers.w + MARKER_W };
+            let view = Rect::new(left, body.y, body.x + body.w - left - SCROLL_W, body.h);
+            let name = loog_ui::core::id(&format!("bar diff across {pane:?}"));
+            let next = scroll_bar(canvas, &mut self.controls.ui, name, view, view.w + past, across, true);
+            if next != across {
+                self.diff_view(tab.view).scroll_x = next;
+            }
         }
     }
 
@@ -669,7 +755,9 @@ impl Shell {
                         };
                         let empty = if split { file.split_rows().len() } else { file.rows.len() } == 0;
                         let Some(row) = row.filter(|_| !empty) else {
-                            let note = part.error.unwrap_or(if file.binary {
+                            let note = part.error.unwrap_or(if part.loading {
+                                tr("Loading diff…")
+                            } else if file.binary {
                                 tr("Binary file changed.")
                             } else if file.target == DiffTarget::HeadToWorktree {
                                 tr("Matches the current version. Mark it as resolved to finish.")
@@ -937,8 +1025,7 @@ impl Shell {
                 let name = loog_ui::core::id(&format!("diff arrow {pane:?} {}", file.document.path.display()));
                 disclosure_of(canvas, &mut self.controls.ui, name, arrow, 13.0, c().text_muted, open);
                 let mut right = bar.x + bar.w - 4.0;
-                let buttons = tab.document.revision.is_none();
-                if buttons {
+                {
                     let compact = bar.w < 360.0;
                     for (label, width, hit) in [
                         (
@@ -1040,14 +1127,63 @@ impl Shell {
                 view
             }
         };
-        let state = self.diff_view(view);
-        state.reveal = reveal;
-        state.loading = true;
-        state.error = None;
         self.focus = Focus::Text;
-        self.git.read(request, revision, self.waker.clone());
+        self.load_diff(view, request, revision, reveal);
         self.follow_diffs();
         self.reveal_file(view);
+    }
+
+    /// Reads what a tab shows, unless it has it already: the poller keeps an
+    /// open diff current, and a commit does not change.
+    fn load_diff(&mut self, view: ViewId, request: DiffRequest, revision: Option<String>, reveal: Option<PathBuf>) {
+        let entries = self.listing(&request, revision.as_deref());
+        let first = reveal.as_deref().and_then(|path| {
+            diff_loading::first_of(&entries, &request.repository_root, path, revision.is_some())
+        });
+        let Some(held) = self.workspace.diff_tab(view) else { return };
+        let listed = match (&held.sections, &first) {
+            (Some(files), Some(first)) => files.iter().find(|file| file.request() == *first).map(|file| file.loading),
+            (Some(files), None) => (!files.is_empty()).then_some(false),
+            (None, _) => (!held.rows.is_empty() || held.binary).then_some(false),
+        };
+        let state = self.diff_view(view);
+        state.reveal = reveal;
+        let mut load = DiffLoad { request, revision, sequence: state.sequence, first, entries };
+        match listed {
+            Some(waiting) if state.error.is_none() => {
+                if waiting && state.loading {
+                    self.git.read_next(load, self.waker.clone());
+                }
+            }
+            _ => {
+                state.loading = true;
+                state.error = None;
+                self.git.reads += 1;
+                load.sequence = self.git.reads;
+                self.diff_view(view).sequence = load.sequence;
+                self.git.read(load, self.waker.clone());
+            }
+        }
+    }
+
+    /// The files of an overview, as far as they are known before it is read.
+    fn listing(&self, request: &DiffRequest, revision: Option<&str>) -> Vec<ChangeEntry> {
+        if !request.path.as_os_str().is_empty() {
+            return Vec::new();
+        }
+        let root = &request.repository_root;
+        match revision {
+            Some(oid) => self.history.files_of(oid).iter().map(|(_, path)| ChangeEntry {
+                request: DiffRequest { repository_root: root.clone(), path: path.clone(), target: DiffTarget::Commit },
+                group: ChangeGroup::Commit,
+            }).collect(),
+            None => self
+                .git
+                .snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.repository_for_path(root))
+                .map_or_else(Vec::new, |repository| repository.change_entries()),
+        }
     }
 
     /// Scrolls a tab to the file it was opened for, once the file is listed.
@@ -1073,23 +1209,31 @@ impl Shell {
     /// Takes in the diffs that were read, and what the repository's last look
     /// found in those that are open.
     pub(super) fn apply_diffs(&mut self) {
-        for (request, revision, read) in self.git.take_diffs() {
+        for read in self.git.take_diffs() {
+            // A tab that has asked again since takes only the newer answer.
             let tabs: Vec<ViewId> = self
-                .workspace
-                .diff_tabs()
-                .into_iter()
-                .filter(|(_, held)| held.request() == request && held.revision == revision)
-                .map(|(view, _)| view)
+                .git
+                .views
+                .iter()
+                .filter(|(_, state)| state.sequence == read.sequence)
+                .map(|(view, _)| *view)
                 .collect();
             for view in tabs {
-                let state = self.diff_view(view);
-                state.loading = false;
-                match &read {
-                    Ok(document) => {
+                match (read.part, &read.document) {
+                    (LoadPart::Preview, Ok(document)) => self.replace_diff(view, document.clone()),
+                    (LoadPart::File, document) => self.fill_diff_file(view, document),
+                    (LoadPart::Whole, Ok(document)) => {
+                        let state = self.diff_view(view);
+                        state.loading = false;
                         state.error = None;
-                        self.replace_diff(view, (**document).clone());
+                        self.replace_diff(view, document.clone());
                     }
-                    Err(error) => state.error = Some(error.clone()),
+                    (_, Err(error)) => {
+                        let state = self.diff_view(view);
+                        state.loading = false;
+                        state.error = Some(error.clone());
+                        self.fail_diff_files(view, error);
+                    }
                 }
                 self.reveal_file(view);
             }
@@ -1100,9 +1244,14 @@ impl Shell {
             if held.revision.is_some() || self.git.views.get(&view).is_some_and(|v| v.loading) {
                 continue;
             }
-            let request = held.request();
-            if let Some(content) = self.git.polled(&request) {
-                let next = DiffDocument::from_content(request, content.clone());
+            let Some(next) = self.git.polled(&held.request()).cloned() else { continue };
+            if Arc::ptr_eq(&held, &next) {
+                continue;
+            }
+            if *held == *next {
+                // Holding the same one spares the comparison next time.
+                self.workspace.set_prepared_diff_tab(view, next);
+            } else {
                 self.replace_diff(view, next);
             }
         }
@@ -1113,13 +1262,67 @@ impl Shell {
         }
     }
 
-    fn replace_diff(&mut self, view: ViewId, next: DiffDocument) {
-        if self.workspace.diff_tab(view).is_some_and(|held| *held != next) {
-            // What was selected may no longer be there.
-            let state = self.diff_view(view);
-            (state.selection, state.at) = (None, None);
-            (state.locked, state.turning) = (None, None);
-            self.workspace.set_diff_tab(view, next);
+    /// Puts one file that was read ahead into its place in the listing.
+    fn fill_diff_file(&mut self, view: ViewId, read: &Result<Arc<DiffDocument>, String>) {
+        let Some(held) = self.workspace.diff_tab(view) else { return };
+        let mut next = (*held).clone();
+        let wanted = match read {
+            Ok(document) => Some(document.request()),
+            Err(_) => None,
+        };
+        let Some(file) = next.sections.iter_mut().flatten().find(|file| file.loading && Some(file.request()) == wanted) else {
+            return;
+        };
+        if let Ok(document) = read {
+            file.document = document.clone();
+        }
+        file.loading = false;
+        self.replace_diff(view, Arc::new(next));
+    }
+
+    /// Says why on every file of a listing that was never read.
+    fn fail_diff_files(&mut self, view: ViewId, error: &str) {
+        let Some(held) = self.workspace.diff_tab(view) else { return };
+        if !held.sections.iter().flatten().any(|file| file.loading) {
+            return;
+        }
+        let mut next = (*held).clone();
+        next.loading = None;
+        for file in next.sections.iter_mut().flatten().filter(|file| file.loading) {
+            file.loading = false;
+            file.error = Some(error.to_owned());
+        }
+        self.replace_diff(view, Arc::new(next));
+    }
+
+    fn replace_diff(&mut self, view: ViewId, next: Arc<DiffDocument>) {
+        let Some(held) = self.workspace.diff_tab(view) else { return };
+        if *held == *next {
+            return;
+        }
+        self.keep_diff_place(view, &held, &next);
+        // What was selected may no longer be there.
+        let state = self.diff_view(view);
+        (state.selection, state.at) = (None, None);
+        (state.locked, state.turning) = (None, None);
+        self.workspace.set_prepared_diff_tab(view, next);
+    }
+
+    /// Keeps the file at the top of an overview where it is while the files
+    /// above it change length.
+    fn keep_diff_place(&mut self, view: ViewId, held: &DiffDocument, next: &DiffDocument) {
+        let (Some(old), Some(new)) = (&held.sections, &next.sections) else { return };
+        let Some(pane) = self.workspace.core.pane_of(view) else { return };
+        let collapsed = self.workspace.core.collapsed_diffs(pane);
+        let line_height = self.code.line_height;
+        let heading = (HEADING_H / line_height).round().max(1.0) as usize;
+        let row = self.git.views.get(&view).map_or(0.0, |v| v.scroll) / line_height;
+        let before = held.changes_layout(self.git.split, &collapsed, heading);
+        let Some(top) = before.sections.iter().rfind(|s| s.top as f32 <= row) else { return };
+        let request = old[top.index].request();
+        let after = next.changes_layout(self.git.split, &collapsed, heading);
+        if let Some(found) = after.sections.iter().find(|s| new[s.index].request() == request) {
+            self.diff_view(view).scroll = (found.top as f32 + row - top.top as f32).max(0.0) * line_height;
         }
     }
 
@@ -1184,7 +1387,14 @@ impl Shell {
         let Some(file) = file_of(&tab.document, section) else { return };
         let request = file.request();
         self.workspace.core.activate_pane(pane);
-        self.open_diff(request, None, None, None);
+        match tab.document.revision.clone() {
+            // A commit's changes are one tab, brought to the file.
+            Some(oid) => {
+                let whole = DiffRequest { path: PathBuf::new(), ..request.clone() };
+                self.open_diff(whole, Some(oid), Some(request.path), None);
+            }
+            None => self.open_diff(request, None, None, None),
+        }
     }
 
     pub(super) fn fold_diff(&mut self, pane: PaneId, section: usize) {

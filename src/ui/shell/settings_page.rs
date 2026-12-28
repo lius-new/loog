@@ -85,6 +85,7 @@ pub(crate) enum SettingsHit {
     Blank,
     Search,
     Back,
+    Update,
     Area(Area),
     Suggestion(usize),
     Toggle(usize),
@@ -131,6 +132,8 @@ enum Item {
     List(usize, bool, f32),
     Shell(bool, f32),
     Message(&'static str),
+    /// The running version and what there is to update to.
+    Version,
     Suggestion(usize, Suggestion),
     /// The areas, so many side by side.
     Index(Vec<Area>, usize),
@@ -142,6 +145,7 @@ impl Item {
             Item::Row(..) => ROW,
             Item::Font(_, _, tall) | Item::List(_, _, tall) | Item::Shell(_, tall) => *tall,
             Item::Heading(_) => 46.0,
+            Item::Version => ROW,
             Item::Back | Item::Group(_) => 34.0,
             Item::AreaHead(_) | Item::Message(_) => 40.0,
             Item::Suggestion(..) => 32.0,
@@ -229,6 +233,9 @@ impl SettingsPage {
             }
             last = def.group;
             push_row(&mut items, settings, tall, index, false);
+        }
+        if area == Area::Updates {
+            items.push(Item::Version);
         }
         items.push(Item::Heading("Other settings"));
         let others = Area::ALL.into_iter().filter(|other| *other != area).collect();
@@ -379,6 +386,21 @@ impl Shell {
                 canvas.font(Font::BOLD, |canvas| {
                     canvas.text(row.x, row.y + 8.0, 18.0, c().text_bright, tr(area.name()));
                 });
+            }
+            Item::Version => {
+                let about = self.updates.model.about(&crate::features::update::Version::current());
+                canvas.text(row.x, row.y + 11.0, UI_SIZE, c().text, tr("Version"));
+                canvas.text_fit(row.x, row.y + 32.0, (row.w - 190.0).max(0.0), 12.0, c().text_dim, &about.detail);
+                canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().border);
+                if let Some(action) = about.action {
+                    let style = ButtonStyle { variant: Variant::Outline, size: Size::Xs, ..Default::default() };
+                    let wide = canvas.text_width(12.0, &action.label) + 24.0;
+                    let button = Rect::new(row.x + row.w - wide, row.y + 12.0, wide, 26.0);
+                    styled_face(canvas, &mut self.controls.ui, button, &action.label, style);
+                    if action.actionable {
+                        targets.push((button, SettingsHit::Update));
+                    }
+                }
             }
             Item::Message(text) => {
                 canvas.text(row.x, row.y + 14.0, UI_SIZE, c().text_dim, tr(text));
@@ -594,6 +616,7 @@ impl Shell {
         let defs = registry::defs();
         match hit {
             SettingsHit::Blank | SettingsHit::Search => {}
+            SettingsHit::Update => self.activate_update(),
             SettingsHit::Back => {
                 self.pages.settings.area = None;
                 self.pages.settings.scroll = 0.0;

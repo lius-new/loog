@@ -4,25 +4,36 @@
 use loog_ui::display::{badge, badge_width, Badge};
 use crate::features::git::{DiffRequest, DiffTarget};
 use std::path::PathBuf;
-use super::controls::mark_row;
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
 use super::super::icons;
 use super::super::kit::{text_top, Field};
+use super::history_cards::{Card, CardKey};
 use super::history_graph as graph;
+use loog_ui::overlay::Side;
+use std::collections::HashMap;
+use super::history_nav::NavView;
+use super::super::git::ChangeRow;
+use std::collections::BTreeSet;
 use super::*;
 use crate::features::git::{ChangeKind, CommitDetails, CommitSummary, HeadState};
 use crate::infrastructure::git;
-use loog_render::Font;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Commits read at a time.
 const PAGE: usize = 100;
 const LINE: f32 = 20.0;
-const NAV_W: f32 = 200.0;
-const DETAIL_W: f32 = 300.0;
+const NAV_W: f32 = 291.0;
+const DETAIL_W: f32 = 253.0;
+/// Narrowest panel with the refs, and with the detail pane always open.
+const NAV_MIN_PANEL: f32 = 620.0;
+const DETAIL_MIN_PANEL: f32 = 720.0;
+/// Narrowest log with its author and time columns.
+const COLUMNS_MIN_W: f32 = 420.0;
+const AUTHOR_W: f32 = 96.0;
+const TIME_W: f32 = 72.0;
 const LANE: f32 = 12.0;
 /// Lanes further out than this share the last one.
 const LANES: usize = 6;
@@ -38,10 +49,26 @@ pub(crate) enum HistoryHit {
     Commit(usize),
     DetailArea,
     File(usize),
+    /// The button of a heading that makes one more of its kind.
+    New(RefKind),
+    View(NavView),
+    /// A folder of branches, by [`key_of`] its path.
+    NavFolder(u64),
+    /// The button of a branch that is checked out elsewhere.
+    Worktree(usize),
+    /// The log of the branch, or with `true` of the file in front.
+    Scope(bool),
+    Summary,
+    CopyHash,
+    ApplyStash(bool),
+    DropStash,
+    /// The files as folders or as a list.
+    Layout,
+    FileFolder(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RefKind {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RefKind {
     Branch,
     Remote,
     Tag,
@@ -49,12 +76,12 @@ enum RefKind {
 }
 
 #[derive(Clone)]
-struct Ref {
-    kind: RefKind,
-    name: String,
+pub(crate) struct Ref {
+    pub(crate) kind: RefKind,
+    pub(crate) name: String,
     /// What `git log` is asked for.
-    revision: String,
-    current: bool,
+    pub(crate) revision: String,
+    pub(crate) current: bool,
 }
 
 struct Page {
@@ -84,20 +111,39 @@ pub(crate) struct History {
     commits: Vec<CommitSummary>,
     rows: Vec<graph::Row>,
     lanes: usize,
-    refs: Vec<Ref>,
+    pub(super) refs: Vec<Ref>,
     /// The ref whose log is shown; `None` for HEAD's.
-    revision: Option<String>,
+    pub(super) revision: Option<String>,
+    pub(super) nav_view: NavView,
+    pub(super) folded: BTreeSet<String>,
+    nav_width: Option<f32>,
+    detail_width: Option<f32>,
+    pub(super) summary_h: Option<f32>,
+    pub(super) summary_scroll: f32,
+    body: Rect,
+    /// Only the commits of the file in front.
+    file_scope: bool,
+    /// The file those commits are read for.
+    path: Option<PathBuf>,
+    /// The files of the commit picked, as a list rather than as folders.
+    pub(super) flat: bool,
+    /// What the hover cards say; `None` while it is read.
+    pub(super) cards: HashMap<CardKey, Option<Card>>,
+    pub(super) card_inbox: Arc<Mutex<Vec<(CardKey, Card)>>>,
+    pub(super) closed: BTreeSet<PathBuf>,
+    /// The rows of its files as they were drawn.
+    pub(super) rows_shown: Vec<ChangeRow>,
     pub(crate) filter: Field,
     /// The commit picked, and what has been read of it.
-    selected: Option<String>,
-    detail: Option<Detail>,
+    pub(super) selected: Option<String>,
+    pub(super) detail: Option<Detail>,
     error: Option<String>,
     scroll: f32,
     tall: f32,
-    nav_scroll: f32,
-    nav_tall: f32,
-    detail_scroll: f32,
-    detail_tall: f32,
+    pub(super) nav_scroll: f32,
+    pub(super) nav_tall: f32,
+    pub(super) detail_scroll: f32,
+    pub(super) detail_tall: f32,
 }
 
 impl History {
@@ -143,12 +189,13 @@ impl History {
         self.read += 1;
         self.loading = true;
         let (read, revision, inbox) = (self.read, self.revision.clone(), self.inbox.clone());
+        let path = self.path.clone();
         let work = move || {
             let page = match git::service() {
                 Ok(service) => {
                     let backend = service.backend();
                     let commits = backend
-                        .history(&root, revision.as_deref(), None, skip, PAGE)
+                        .history(&root, revision.as_deref(), path.as_deref(), skip, PAGE)
                         .map_err(|error| error.user_message());
                     let refs = (skip == 0).then(|| refs_of(backend, &root));
                     Page { skip, commits, refs }
@@ -170,13 +217,47 @@ impl History {
         details.message.lines().next()
     }
 
-    fn pick(&mut self, root: PathBuf, oid: String, waker: Option<Waker>) {
+    /// The files of a commit, when it is the one picked and they are read.
+    pub(super) fn files_of(&self, oid: &str) -> &[(ChangeKind, PathBuf)] {
+        match &self.detail {
+            Some(Ok((_, files))) if self.selected.as_deref() == Some(oid) => files,
+            _ => &[],
+        }
+    }
+
+    /// Which ref is the stash picked, if a stash is what is picked.
+    pub(super) fn picked_stash(&self) -> Option<usize> {
+        let oid = self.selected.as_ref()?;
+        self.refs.iter().position(|r| r.kind == RefKind::Stash && r.revision == *oid)
+    }
+
+    /// The number Git knows the stash at `index` of the refs by.
+    pub(super) fn stash_number(&self, index: usize) -> usize {
+        self.refs[..index].iter().filter(|r| r.kind == RefKind::Stash).count()
+    }
+
+    pub(super) fn commit_of(&self, oid: &str) -> Option<CommitSummary> {
+        self.commits.iter().find(|commit| commit.oid == oid).cloned()
+    }
+
+    pub(super) fn oid_at(&self, index: usize) -> Option<String> {
+        self.commits.get(index).map(|commit| commit.oid.clone())
+    }
+
+    /// The kind, name, revision and whether it is checked out of a ref.
+    pub(super) fn ref_at(&self, index: usize) -> Option<(RefKind, String, String, bool)> {
+        self.refs.get(index).map(|r| (r.kind, r.name.clone(), r.revision.clone(), r.current))
+    }
+
+    pub(super) fn pick(&mut self, root: PathBuf, oid: String, waker: Option<Waker>) {
         if self.selected.as_ref() == Some(&oid) {
             return;
         }
         self.selected = Some(oid.clone());
         self.detail = None;
         self.detail_scroll = 0.0;
+        self.summary_scroll = 0.0;
+        self.closed.clear();
         let inbox = self.inbox.clone();
         std::thread::spawn(move || {
             let detail = git::service()
@@ -220,15 +301,15 @@ fn refs_of(backend: &git::CliGitBackend, root: &Path) -> Vec<Ref> {
 }
 
 /// How long ago, in the largest unit that fits.
-fn ago(timestamp: i64) -> String {
+pub(super) fn relative_time(timestamp: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let past = (now - timestamp).max(0);
     for (unit, label) in [
-        (31_536_000, "{count} years ago"),
-        (2_592_000, "{count} months ago"),
-        (86_400, "{count} days ago"),
-        (3_600, "{count} hours ago"),
-        (60, "{count} minutes ago"),
+        (31_536_000, "{count} y ago"),
+        (2_592_000, "{count} mo ago"),
+        (86_400, "{count} d ago"),
+        (3_600, "{count} h ago"),
+        (60, "{count} min ago"),
     ] {
         if past >= unit {
             return tr_with(label, &[("count", &(past / unit).to_string())]);
@@ -237,8 +318,13 @@ fn ago(timestamp: i64) -> String {
     tr("just now").into()
 }
 
+/// What tells one folder of branches from another in a hit.
+pub(super) fn key_of(path: &str) -> u64 {
+    loog_ui::core::id(path)
+}
+
 /// The badge of one of git's decorations: its icon, name and colour.
-fn decoration_of(decoration: &str) -> Option<(icondata::Icon, &str, Color)> {
+pub(super) fn decoration_of(decoration: &str) -> Option<(icondata::Icon, &str, Color)> {
     let name = decoration.strip_prefix("HEAD -> ").unwrap_or(decoration);
     if let Some(branch) = name.strip_prefix("refs/heads/") {
         Some((icondata::VsSourceControl, branch, c().accent))
@@ -264,8 +350,10 @@ impl Shell {
         let head = match &repository.head {
             HeadState::Branch(name) | HeadState::Detached(name) | HeadState::Unborn(name) => name,
         };
+        let path = self.history_file().filter(|_| self.history.file_scope);
+        self.history.path = path.clone();
         let key = format!(
-            "{root:?} {head} {} {} {} {}",
+            "{root:?} {path:?} {head} {} {} {} {}",
             repository.ahead,
             repository.behind,
             repository.files.len(),
@@ -274,6 +362,7 @@ impl Shell {
         self.history.take();
         if self.history.key.as_ref() != Some(&key) {
             self.history.key = Some(key);
+            self.history.cards.clear();
             self.history.load(root.clone(), 0, self.waker.clone());
         }
         Some(root)
@@ -284,103 +373,73 @@ impl Shell {
             canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("There is no Git repository here"));
             return;
         }
-        let filter = Rect::new(tools.x, tools.y + 2.0, 240.0_f32.min(tools.w - 120.0).max(80.0), tools.h - 4.0);
-        let focused = self.focus == Focus::LogFilter;
-        panels::draw_field(canvas, &mut self.controls.ui, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
-        self.hits.push(filter, Hit::History(HistoryHit::Filter));
-        let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
-        let hit = Hit::History(HistoryHit::Refresh);
-        let id = loog_ui::core::id("log refresh");
-        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, again, tr("Refresh"), false, |canvas, x, y, ink| {
-            icons::draw(canvas, icondata::VsRefresh, x, y, 14.0, ink.fade(0.75));
-        });
-        self.hits.push(again, hit);
-        let count = match (self.history.loading, self.history.more) {
-            (true, _) => tr("Loading…").into(),
-            (false, more) => tr_with("{count} commits", &[("count", &format!("{}{}", self.history.commits.len(), if more { "+" } else { "" }))]),
-        };
-        canvas.text_fit(again.x + 30.0, text_top(tools, 12.0), tools.x + tools.w - again.x - 30.0, 12.0, c().text_dim, &count);
-
-        let nav_w = if body.w > 620.0 { NAV_W } else { 0.0 };
-        let detail_w = if self.history.selected.is_some() {
-            DETAIL_W.min(body.w * 0.45)
+        self.draw_log_tools(canvas, tools);
+        self.history.body = body;
+        // The refs need a wide panel; the detail stays open where there is room.
+        let nav_w = if body.w >= NAV_MIN_PANEL { self.history.nav_width.unwrap_or(NAV_W).clamp(148.0, 390.0).min(body.w * 0.35) } else { 0.0 };
+        let detail_w = if body.w >= DETAIL_MIN_PANEL || self.history.selected.is_some() {
+            self.history.detail_width.unwrap_or(DETAIL_W).clamp(180.0, 480.0).min(body.w * 0.45)
         } else {
             0.0
         };
         if nav_w > 0.0 {
-            self.draw_refs(canvas, Rect::new(body.x, body.y, nav_w, body.h));
+            self.draw_nav(canvas, Rect::new(body.x, body.y, nav_w, body.h));
         }
         let log = Rect::new(body.x + nav_w, body.y, (body.w - nav_w - detail_w).max(1.0), body.h);
         self.draw_log(canvas, log);
         if detail_w > 0.0 {
-            self.draw_commit(canvas, Rect::new(log.x + log.w, body.y, detail_w, body.h));
+            self.draw_detail(canvas, Rect::new(log.x + log.w, body.y, detail_w, body.h));
+            self.hits.push(Rect::new(log.x + log.w - 3.0, body.y, 7.0, body.h), Hit::HistorySash(1));
+        }
+        if nav_w > 0.0 {
+            self.hits.push(Rect::new(log.x - 4.0, body.y, 7.0, body.h), Hit::HistorySash(0));
         }
     }
 
-    fn draw_refs(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        self.hits.push(area, Hit::History(HistoryHit::NavArea));
-        canvas.fill(Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
-        // A heading for each kind that has any, then its refs.
-        let mut rows: Vec<Result<usize, &str>> = Vec::new();
-        for (kind, title) in [
-            (RefKind::Branch, tr("Branches")),
-            (RefKind::Remote, tr("Remote")),
-            (RefKind::Tag, tr("Tags")),
-            (RefKind::Stash, tr("Stashes")),
-        ] {
-            let of_kind: Vec<usize> =
-                (0..self.history.refs.len()).filter(|&i| self.history.refs[i].kind == kind).collect();
-            if !of_kind.is_empty() {
-                rows.push(Err(title));
-                rows.extend(of_kind.into_iter().map(Ok));
-            }
-        }
-        self.history.nav_tall = rows.len() as f32 * LINE;
-        let refs = &self.history.refs;
-        let revision = &self.history.revision;
-        let hit = |index| Hit::History(HistoryHit::Ref(index));
-        let mark = |row: usize| {
-            let &Ok(index) = &rows[row] else { return Some(Mark::Still) };
-            if revision.as_ref() == Some(&refs[index].revision) {
-                Some(Mark::Selected)
-            } else {
-                None
-            }
-        };
-        let o = loog_ui::display::List {
-            area: Rect::new(area.x, area.y, area.w - 1.0, area.h),
-            rows: loog_ui::display::Heights::Even(rows.len(), LINE),
-            shape: loog_ui::display::Shape::Edge,
-            scrollbar: true,
-        };
-        let mut scroll = self.history.nav_scroll;
-        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-0"), o, &mut scroll, mark, |canvas, _, row| {
-            let r = row.at;
-            let index = match rows[row.index] {
-                Err(title) => {
-                    canvas.text(r.x + 12.0, text_top(r, 11.0), 11.0, c().text_dim, title);
-                    return;
+    /// Whose log is read, the search over it and how much of it there is.
+    fn draw_log_tools(&mut self, canvas: &mut Canvas<'_>, tools: Rect) {
+        let file = self.history_file();
+        let scoped = self.history.file_scope && file.is_some();
+        let file_label = match &file {
+            Some(path) => {
+                let name = file_name(path);
+                let clipped: String = name.chars().take(18).collect();
+                if clipped.len() < name.len() {
+                    tr_with("File · {name}…", &[("name", &clipped)])
+                } else {
+                    tr_with("File · {name}", &[("name", &name)])
                 }
-                Ok(index) => index,
-            };
-            let one = &refs[index];
-            let icon = match one.kind {
-                RefKind::Branch => icondata::VsSourceControl,
-                RefKind::Remote => icondata::VsCloud,
-                RefKind::Tag => icondata::VsTag,
-                RefKind::Stash => icondata::VsArchive,
-            };
-            let color = if one.current { c().accent } else { c().text_muted };
-            icons::draw(canvas, icon, r.x + 20.0, r.y + LINE * 0.5, 13.0, color);
-            let text = if one.current { c().text_bright } else { c().text_soft };
-            canvas.text_fit(r.x + 32.0, text_top(r, 12.0), r.w - 40.0, 12.0, text, &one.name);
-        });
-        self.history.nav_scroll = scroll;
-        for row in shown {
-            if let Ok(index) = rows[row.index] {
-                self.hits.push(row.seen, hit(index));
             }
+            None => tr("File").to_owned(),
+        };
+        let mut x = tools.x;
+        for (label, active, hit) in [(tr("Branch").to_owned(), !scoped, HistoryHit::Scope(false)), (file_label, scoped, HistoryHit::Scope(true))] {
+            let wide = canvas.text_width(UI_SIZE, &label) + 20.0;
+            let spot = Rect::new(x, tools.y + 3.0, wide, tools.h - 6.0);
+            let variant = if active { loog_ui::forms::Variant::Secondary } else { loog_ui::forms::Variant::Ghost };
+            // There is no file to follow until one is open.
+            if file.is_some() || matches!(hit, HistoryHit::Scope(false)) {
+                self.control(canvas, spot, &label, variant, Hit::History(hit));
+            } else {
+                canvas.text(spot.x + 10.0, text_top(spot, UI_SIZE), UI_SIZE, c().text_faint, &label);
+            }
+            x += wide + 2.0;
         }
+        let filter = Rect::new(x + 6.0, tools.y + 2.0, 240.0_f32.min(tools.x + tools.w - x - 120.0).max(80.0), tools.h - 4.0);
+        let focused = self.focus == Focus::LogFilter;
+        panels::draw_field(canvas, &mut self.controls.ui, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
+        self.hits.push(filter, Hit::History(HistoryHit::Filter));
+        let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
+        let id = loog_ui::core::id("log refresh");
+        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, again, tr("Refresh"), false, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsRefresh, x, y, 14.0, ink.fade(0.75));
+        });
+        self.hits.push(again, Hit::History(HistoryHit::Refresh));
+        let count = match (self.history.loading, self.history.more) {
+            (true, _) => tr("Loading…").into(),
+            (false, more) => tr_with("{count} commits", &[("count", &format!("{}{}", self.history.commits.len(), if more { "+" } else { "" }))]),
+        };
+        canvas.text_fit(again.x + 30.0, text_top(tools, 12.0), (tools.x + tools.w - again.x - 30.0).max(0.0), 12.0, c().text_dim, &count);
     }
 
     fn draw_log(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
@@ -406,7 +465,18 @@ impl Shell {
             12.0
         };
         self.history.tall = shown.len() as f32 * LINE;
-        let wide = area.w > 520.0;
+        let wide = area.w >= COLUMNS_MIN_W;
+        let area = if wide {
+            let head = Rect::new(area.x, area.y, area.w, 22.0);
+            let author = head.x + head.w - 12.0 - TIME_W - 12.0 - AUTHOR_W;
+            for (x, label) in [(head.x + 28.0, tr("Message")), (author, tr("Author")), (head.x + head.w - 12.0 - TIME_W, tr("Time"))] {
+                canvas.text(x, text_top(head, 11.0), 11.0, c().text_faint, label);
+            }
+            canvas.fill(Rect::new(head.x, head.y + head.h - 1.0, head.w, 1.0), c().border);
+            Rect::new(area.x, area.y + head.h, area.w, (area.h - head.h).max(0.0))
+        } else {
+            area
+        };
         let o = loog_ui::display::List {
             area,
             rows: loog_ui::display::Heights::Even(shown.len(), LINE),
@@ -447,12 +517,10 @@ impl Shell {
             let y = text_top(r, 12.0);
             let mut right = r.x + r.w - 10.0;
             if wide {
-                let time = ago(commit.timestamp);
-                let taken = canvas.text_width(11.0, &time);
-                canvas.text(right - taken, text_top(r, 11.0), 11.0, c().text_faint, &time);
-                right -= 80.0;
-                canvas.text_fit(right - 90.0, y, 90.0, 12.0, c().text_muted, &commit.author);
-                right -= 100.0;
+                let time = r.x + r.w - 12.0 - TIME_W;
+                canvas.text_fit(time, text_top(r, 11.0), TIME_W, 11.0, c().text_faint, &relative_time(commit.timestamp));
+                canvas.text_fit(time - 12.0 - AUTHOR_W, y, AUTHOR_W, 12.0, c().text_muted, &commit.author);
+                right = time - 12.0 - AUTHOR_W - 12.0;
             }
             for decoration in &commit.decorations {
                 let Some((icon, name, color)) = decoration_of(decoration) else { continue };
@@ -473,82 +541,25 @@ impl Shell {
         if std::mem::replace(&mut self.history.scroll, scroll) != scroll {
             self.read_on();
         }
+        let list = loog_ui::core::id("history-1");
+        let rows: Vec<(u64, Rect, usize)> = places
+            .iter()
+            .map(|place| (loog_ui::core::part(list, place.index), place.at, shown[place.index]))
+            .collect();
         for place in places {
             self.hits.push(place.seen, hit(shown[place.index]));
         }
-    }
-
-    fn draw_commit(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        self.hits.push(area, Hit::History(HistoryHit::DetailArea));
-        canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
-        let width = area.w - 24.0;
-        let (details, files) = match &self.history.detail {
-            None => {
-                canvas.text(area.x + 12.0, area.y + 6.0, 12.0, c().text_dim, tr("Reading…"));
-                return;
+        for (target, at, index) in rows {
+            let commit = &self.history.commits[index];
+            let refs: Vec<&str> = commit.decorations.iter().filter_map(|value| decoration_of(value).map(|found| found.1)).collect();
+            let mut foot: String = commit.oid.chars().take(8).collect();
+            if !refs.is_empty() {
+                foot = format!("{foot}  {}", refs.join(", "));
             }
-            Some(Err(error)) => {
-                canvas.text_fit(area.x + 12.0, area.y + 6.0, width, 12.0, c().error, error);
-                return;
-            }
-            Some(Ok(read)) => read,
-        };
-        let message: Vec<&str> = details.message.lines().collect();
-        let tall = (message.len() + files.len() + 3) as f32 * LINE + 8.0;
-        self.history.detail_tall = tall;
-        self.history.detail_scroll = self.history.detail_scroll.min((tall - area.h).max(0.0));
-        let oid = self.history.selected.clone().unwrap_or_default();
-        let hits = &mut self.hits;
-        let top = area.y + 4.0 - self.history.detail_scroll;
-        canvas.clip(area, |canvas| {
-            let mut y = top;
-            let mut line = |canvas: &mut Canvas<'_>, color: Color, text: &str| {
-                let r = Rect::new(area.x, y, area.w, LINE);
-                canvas.text_fit(area.x + 12.0, text_top(r, 12.0), width, 12.0, color, text);
-                y += LINE;
-            };
-            canvas.font(Font::MONO, |canvas| {
-                line(canvas, c().accent, oid.get(..10).unwrap_or(&oid));
-            });
-            line(canvas, c().text_dim, &format!("{}  {}", details.author, details.date));
-            for (index, text) in message.iter().enumerate() {
-                line(canvas, if index == 0 { c().text_bright } else { c().text_muted }, text);
-            }
-            let changed = format!(
-                "{}  +{}  -{}",
-                tr_with("{count} files", &[("count", &details.files_changed.to_string())]),
-                details.insertions,
-                details.deletions
-            );
-            line(canvas, c().text_dim, &changed);
-            for (index, (kind, path)) in files.iter().enumerate() {
-                let r = Rect::new(area.x + 1.0, y + index as f32 * LINE, area.w - 1.0, LINE);
-                let upper = r.y.max(area.y);
-                let height = (r.y + r.h).min(area.y + area.h) - upper;
-                if height <= 0.0 {
-                    continue;
-                }
-                let hit = Hit::History(HistoryHit::File(index));
-                mark_row(canvas, &mut self.controls.ui, r, None);
-                let (letter, color) = match kind {
-                    ChangeKind::Added | ChangeKind::Untracked => ("A", Color::rgb(0x4ade80)),
-                    ChangeKind::Deleted => ("D", c().error),
-                    ChangeKind::Renamed | ChangeKind::Copied => ("R", c().accent),
-                    _ => ("M", c().warning),
-                };
-                let name = file_name(path);
-                icons::file(canvas, &name, r.x + 18.0, r.y + LINE * 0.5, 14.0, c().text_muted);
-                canvas.text_fit(r.x + 30.0, text_top(r, 12.0), r.w - 56.0, 12.0, color, &name);
-                let taken = canvas.text_width(12.0, &name) + 8.0;
-                if let Some(folder) = path.parent().filter(|_| r.w - 56.0 > taken) {
-                    let folder = folder.display().to_string();
-                    canvas.text_fit(r.x + 30.0 + taken, text_top(r, 11.0), r.w - 56.0 - taken, 11.0, c().text_faint, &folder);
-                }
-                canvas.text(r.x + r.w - 18.0, text_top(r, 11.0), 11.0, color, letter);
-                hits.push(Rect::new(r.x, upper, r.w, height), hit);
-            }
-        });
-        self.history.detail_scroll = self.controls.bar(canvas, "bar commit", area, tall, self.history.detail_scroll);
+            let key = CardKey::Commit(commit.oid.clone());
+            let anchor = Rect::new(at.x, at.y, at.w.min(240.0), at.h);
+            self.history_card(canvas, target, anchor, Side::Top, key, &foot);
+        }
     }
 
     pub(super) fn history_click(&mut self, hit: HistoryHit, clicks: u8) {
@@ -561,21 +572,58 @@ impl Shell {
             }
             HistoryHit::Ref(index) => {
                 let Some(one) = self.history.refs.get(index).cloned() else { return };
-                // Twice on a branch checks it out; once shows its log, and once
-                // more goes back to HEAD's.
-                if clicks >= 2 && matches!(one.kind, RefKind::Branch | RefKind::Remote) {
-                    self.history.revision = None;
+                // A stash shows what it holds; the log stays where it is.
+                if one.kind == RefKind::Stash {
+                    self.history.pick(root, one.revision, self.waker.clone());
+                    return;
+                }
+                let branch = matches!(one.kind, RefKind::Branch | RefKind::Remote);
+                if clicks >= 2 && branch {
                     if !one.current {
                         self.switch_branch(one.name, one.kind == RefKind::Remote);
                     }
-                } else if self.history.revision.as_ref() == Some(&one.revision) {
-                    self.history.revision = None;
-                } else {
-                    self.history.revision = Some(one.revision);
+                    return;
                 }
-                self.history.scroll = 0.0;
-                self.history.load(root, 0, self.waker.clone());
+                if self.history.picked_stash().is_some() {
+                    self.history.selected = None;
+                }
+                // The branch checked out is HEAD, which needs no scope.
+                let revision = (!one.current).then_some(one.revision);
+                if self.history.revision != revision {
+                    self.history.revision = revision;
+                    self.history.scroll = 0.0;
+                    self.history.load(root, 0, self.waker.clone());
+                }
             }
+            HistoryHit::Scope(file) => {
+                self.history.file_scope = file;
+                self.history.scroll = 0.0;
+            }
+            HistoryHit::View(view) => {
+                self.history.nav_view = view;
+                self.history.nav_scroll = 0.0;
+            }
+            HistoryHit::NavFolder(key) => {
+                let rows = super::history_nav::nav_rows(&self.history.refs, self.history.nav_view, &self.history.folded, None);
+                let found = rows.into_iter().find_map(|row| match row {
+                    super::history_nav::NavRow::Folder { key: name, .. } if key_of(&name) == key => Some(name),
+                    _ => None,
+                });
+                if let Some(name) = found {
+                    if !self.history.folded.remove(&name) {
+                        self.history.folded.insert(name);
+                    }
+                }
+            }
+            HistoryHit::Worktree(index) => {
+                let (x, y) = self.pointer;
+                self.ref_menu(x, y, index);
+            }
+            hit @ (HistoryHit::CopyHash
+            | HistoryHit::ApplyStash(_)
+            | HistoryHit::DropStash
+            | HistoryHit::Layout
+            | HistoryHit::FileFolder(_)) => self.detail_click(hit),
             HistoryHit::Commit(index) => {
                 let Some(oid) = self.history.commits.get(index).map(|c| c.oid.clone()) else { return };
                 self.history.pick(root, oid, self.waker.clone());
@@ -587,18 +635,35 @@ impl Shell {
                 let path = path.clone();
                 self.open_diff(request, Some(oid), Some(path), None);
             }
-            HistoryHit::NavArea | HistoryHit::LogArea | HistoryHit::DetailArea => {}
+            HistoryHit::New(RefKind::Branch | RefKind::Remote) => self.prompt_name(super::files::Naming::Branch),
+            HistoryHit::New(RefKind::Tag) => {
+                // On the commit picked, or on the current one.
+                let target = self.history.selected.clone().filter(|_| self.history.picked_stash().is_none());
+                self.prompt_name(super::files::Naming::Tag(target));
+            }
+            HistoryHit::New(RefKind::Stash) => self.git_act(super::git_panel::GitAct::StashAll),
+            HistoryHit::NavArea | HistoryHit::LogArea | HistoryHit::DetailArea | HistoryHit::Summary => {}
         }
     }
 
     pub(super) fn history_wheel(&mut self, hit: HistoryHit, down: f32) -> bool {
+        if hit == HistoryHit::Summary {
+            // Bounded when it is next drawn.
+            self.history.summary_scroll = (self.history.summary_scroll + down * LINE * 3.0).max(0.0);
+            return true;
+        }
         let (scroll, tall) = match hit {
-            HistoryHit::NavArea | HistoryHit::Ref(_) => (&mut self.history.nav_scroll, self.history.nav_tall),
+            HistoryHit::NavArea
+            | HistoryHit::Ref(_)
+            | HistoryHit::NavFolder(_)
+            | HistoryHit::Worktree(_)
+            | HistoryHit::View(_)
+            | HistoryHit::New(_) => (&mut self.history.nav_scroll, self.history.nav_tall),
             HistoryHit::LogArea | HistoryHit::Commit(_) => (&mut self.history.scroll, self.history.tall),
-            HistoryHit::DetailArea | HistoryHit::File(_) => {
+            HistoryHit::DetailArea | HistoryHit::File(_) | HistoryHit::FileFolder(_) | HistoryHit::Layout => {
                 (&mut self.history.detail_scroll, self.history.detail_tall)
             }
-            HistoryHit::Refresh | HistoryHit::Filter => return false,
+            _ => return false,
         };
         let next = (*scroll + down * LINE * 3.0).clamp(0.0, (tall - LINE).max(0.0));
         let moved = std::mem::replace(scroll, next) != next;
@@ -609,6 +674,31 @@ impl Shell {
     }
 
     /// The next page is read as the end comes into view.
+    pub(super) fn drag_history_sash(&mut self, which: u8, x: f32, y: f32) -> bool {
+        let body = self.history.body;
+        match which {
+            0 => self.history.nav_width = Some((x - body.x).clamp(148.0, 390.0)),
+            1 => self.history.detail_width = Some((body.x + body.w - x).clamp(180.0, 480.0)),
+            _ => self.history.summary_h = Some((body.y + body.h - y).max(0.0)),
+        }
+        true
+    }
+
+    /// The file in front, when it is one of the repository's.
+    fn history_file(&self) -> Option<PathBuf> {
+        let root = &self.git.repository()?.worktree_root;
+        let path = self.workspace.active_path()?;
+        (path != root.as_path() && path.starts_with(root)).then(|| path.to_path_buf())
+    }
+
+    pub(super) fn in_worktree(&self, branch: &str) -> bool {
+        let Some(repository) = self.git.repository() else { return false };
+        repository.worktrees.iter().any(|w| {
+            w.path != repository.worktree_root
+                && w.branch.as_deref().is_some_and(|held| held.trim_start_matches("refs/heads/") == branch)
+        })
+    }
+
     fn read_on(&mut self) {
         if self.history.scroll + 600.0 < self.history.tall || !self.history.more || self.history.loading {
             return;

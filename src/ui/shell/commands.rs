@@ -660,6 +660,9 @@ impl Shell {
     }
 
     pub(crate) fn run(&mut self, command: Command) {
+        if matches!(command, Command::AllowLink(..)) && self.link_guarded() {
+            return;
+        }
         if !matches!(command, Command::Dismiss) {
             self.dialog = None;
         }
@@ -809,6 +812,7 @@ impl Shell {
                 self.reveal(&path);
             }
             Command::Dismiss => self.dialog = None,
+            Command::AllowLink(id, route, params) => self.allow_link(&id, &route, params),
         }
     }
 

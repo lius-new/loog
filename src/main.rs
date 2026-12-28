@@ -37,7 +37,7 @@ static ALLOCATOR: pool_alloc::PoolAlloc = pool_alloc::PoolAlloc;
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    ui::run(std::env::args_os().nth(1).map(Into::into))?;
+    ui::run()?;
     Ok(())
 }
 

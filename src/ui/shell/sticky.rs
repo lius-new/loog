@@ -8,20 +8,32 @@ use crate::ui::explorer::Row;
 /// first. A folder stands one row under the one it is in, and what follows its
 /// last row pushes it out.
 pub(crate) fn pinned(rows: &[Row], scroll: f32, height: f32) -> Vec<(usize, f32)> {
+    pinned_of(rows.len(), |at| rows[at].depth, |at| rows[at].is_dir && rows[at].expanded, scroll, height)
+}
+
+/// [`pinned`] for any tree of rows: `depth` of each, and whether it is an open
+/// folder.
+pub(crate) fn pinned_of(
+    count: usize,
+    depth_of: impl Fn(usize) -> usize,
+    open: impl Fn(usize) -> bool,
+    scroll: f32,
+    height: f32,
+) -> Vec<(usize, f32)> {
     if scroll <= 0.0 {
         return Vec::new();
     }
     // The last row to have reached the place it would be held at.
-    let reached = rows.iter().enumerate().take_while(|(at, row)| at.saturating_sub(row.depth) as f32 * height < scroll);
-    let Some((last, row)) = reached.last() else { return Vec::new() };
+    let reached = (0..count).take_while(|&at| at.saturating_sub(depth_of(at)) as f32 * height < scroll);
+    let Some(last) = reached.last() else { return Vec::new() };
     let mut chain = Vec::new();
-    if row.is_dir && row.expanded {
+    if open(last) {
         chain.push(last);
     }
-    let mut depth = row.depth;
+    let mut depth = depth_of(last);
     for at in (0..last).rev() {
-        if rows[at].depth < depth {
-            depth = rows[at].depth;
+        if depth_of(at) < depth {
+            depth = depth_of(at);
             chain.push(at);
         }
     }
@@ -29,8 +41,8 @@ pub(crate) fn pinned(rows: &[Row], scroll: f32, height: f32) -> Vec<(usize, f32)
         .into_iter()
         .rev()
         .filter_map(|at| {
-            let depth = rows[at].depth;
-            let end = rows[at + 1..].iter().position(|row| row.depth <= depth).map_or(rows.len(), |more| at + 1 + more);
+            let depth = depth_of(at);
+            let end = (at + 1..count).find(|&next| depth_of(next) <= depth).unwrap_or(count);
             let top = (depth as f32 * height).min(end as f32 * height - scroll - height);
             (top > -height && at as f32 * height - scroll < top).then_some((at, top))
         })
