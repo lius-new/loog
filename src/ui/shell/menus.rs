@@ -2,53 +2,35 @@
 
 use super::*;
 use super::super::icons;
-use super::controls::theme;
 use super::files::Naming;
 use loog_render::Key;
 use crate::domain::encoding::TextFormat;
 use crate::domain::recent::RecentId;
 use crate::features::settings::editing::EditorOverrides;
 use loog_editor_core::text::LineEnding;
-use loog_ui::surfaces::{menu_entry, menu_rule, MenuEntry, ENTRY_HEIGHT, RULE_HEIGHT};
+use loog_ui::menu::{Measures, MenuItem as Row, MenuKey, MenuPart, PopupMenu};
+use loog_ui::surfaces::MenuEntry;
 
 const WIDTH: f32 = 288.0;
-const PADDING: f32 = 4.0;
 
 /// The measures of a menu; each kind keeps the ones it has always had.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 enum Look {
-    /// The lists of the title bar and the status bar.
-    #[default]
-    List,
     /// The menu of a tab or of the file tree: compact rows.
     Context,
     /// The menu of the text.
     Editor,
 }
 
-struct Measures {
-    width: f32,
-    row: f32,
-    rule: f32,
-    /// What a row is in from the sides of the menu.
-    side: f32,
-    /// What a rule is in from them.
-    rule_side: f32,
-    radius: f32,
-}
-
 impl Look {
     fn measures(self) -> Measures {
-        let (width, row, rule, side, rule_side, radius) = match self {
-            Look::List => (WIDTH, ENTRY_HEIGHT, RULE_HEIGHT, PADDING, PADDING, 8.0),
-            Look::Context => (232.0, 22.0, 5.0, PADDING, 10.0, 8.0),
-            Look::Editor => (230.0, 28.0, 0.0, PADDING, PADDING, 8.0),
-        };
-        Measures { width, row, rule, side, rule_side, radius }
+        let base = Measures { reserved: TITLE_H + STATUS_H, ..Default::default() };
+        match self {
+            Look::Context => Measures { width: 232.0, row: 22.0, rule: 5.0, rule_side: 10.0, inset: 0.0, flips: true, ..base },
+            Look::Editor => Measures { width: 230.0, row: 28.0, rule: 0.0, inset: 0.0, ..base },
+        }
     }
 }
-/// The room of the button that takes a row off its list.
-const REMOVE: f32 = 22.0;
 const RECENT_ROWS: usize = 8;
 
 /// What is drawn before a row's label.
@@ -76,6 +58,8 @@ pub(crate) struct MenuItem {
     /// Choosing or resting on the row lists this folder beside the menu.
     folder: Option<PathBuf>,
     remove: Option<RecentId>,
+    /// The compact look of a menu at the pointer.
+    tight: bool,
 }
 
 impl MenuItem {
@@ -108,106 +92,69 @@ impl MenuItem {
         self
     }
 
+}
+
+impl Row for MenuItem {
+    fn entry(&self) -> MenuEntry<'_> {
+        MenuEntry {
+            label: &self.label,
+            hint: &self.hint,
+            checked: self.checked,
+            disabled: self.disabled,
+            submenu: self.folder.is_some(),
+            tight: self.tight,
+        }
+    }
+
+    fn ruled(&self) -> bool {
+        self.rule
+    }
+
     fn takes_press(&self) -> bool {
         !self.disabled && (self.command.is_some() || self.folder.is_some())
     }
-}
 
-pub(crate) struct Popup {
-    look: Look,
-    pub(crate) x: f32,
-    pub(crate) y: f32,
-    /// The lower edge the menu stands on, for one that opens upwards.
-    pub(crate) above: Option<f32>,
-    pub(crate) rows: Vec<MenuItem>,
-    pub(crate) selected: Option<usize>,
-    /// The first row shown, of a list longer than the window.
-    scroll: usize,
-    /// The row whose folder is listed beside this menu, and that list.
-    pub(crate) child: Option<(usize, Box<Popup>)>,
-}
-
-impl Popup {
-    pub(crate) fn new(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
-        Popup { look: Look::List, x, y, above: None, rows, selected: None, scroll: 0, child: None }
+    fn removable(&self) -> bool {
+        self.remove.is_some()
     }
 
-    /// A menu at the pointer, of compact rows.
-    pub(super) fn context(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
-        Popup::new(x, y, rows).looking(Look::Context)
+    fn has_lead(&self) -> bool {
+        !matches!(self.glyph, Glyph::None)
     }
 
-    fn looking(mut self, look: Look) -> Popup {
-        self.look = look;
-        self
-    }
-
-    /// The rows that fit in a window this high.
-    fn fitting(&self, window: f32) -> std::ops::Range<usize> {
-        let room = window - TITLE_H - STATUS_H - PADDING * 2.0;
-        let measures = self.look.measures();
-        let mut used = 0.0;
-        let first = self.scroll.min(self.rows.len().saturating_sub(1));
-        let mut end = first;
-        for row in &self.rows[first..] {
-            used += measures.row + if row.rule { measures.rule } else { 0.0 };
-            if used > room {
-                break;
+    fn lead(&self, canvas: &mut Canvas<'_>, at: Rect, ink: Color) {
+        let (x, y) = (at.x + at.w * 0.5, at.y + at.h * 0.5);
+        match &self.glyph {
+            Glyph::None => {}
+            Glyph::Icon(icon) => icons::draw(canvas, *icon, x, y, 14.0, ink.fade(0.75)),
+            Glyph::File(name) => icons::file(canvas, name, x, y, 14.0, c().text_muted),
+            Glyph::Tile(name, current) => {
+                let tile = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0);
+                let color = if *current { c().accent } else { tile_color(name) };
+                canvas.round(tile, 4.0, color);
+                let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+                let wide = canvas.text_width(11.0, &initial);
+                canvas.text(tile.x + (18.0 - wide) * 0.5, super::super::kit::text_top(tile, 11.0), 11.0, c().sidebar, &initial);
             }
-            end += 1;
-        }
-        first..end.max(first + 1).min(self.rows.len())
-    }
-
-    fn height_of(look: Look, rows: &[MenuItem]) -> f32 {
-        let measures = look.measures();
-        rows.iter().map(|row| measures.row + if row.rule { measures.rule } else { 0.0 }).sum::<f32>()
-            + PADDING * 2.0
-    }
-
-    /// Where the menu is drawn in a window of this size.
-    pub(crate) fn area(&self, window: (f32, f32)) -> Rect {
-        let height = Self::height_of(self.look, &self.rows[self.fitting(window.1)]);
-        let width = self.look.measures().width;
-        // A menu at the pointer turns to its other side where it would not fit.
-        let flips = matches!(self.look, Look::Context);
-        let x = if flips && self.x + width > window.0 { self.x - width } else { self.x };
-        let y = if flips && self.y + height > window.1 { self.y - height } else { self.y };
-        let inset = if matches!(self.look, Look::List) { 4.0 } else { 0.0 };
-        let x = x.min(window.0 - width - inset).max(inset);
-        let y = match self.above {
-            Some(edge) => (edge - height).max(inset),
-            None => y.min(window.1 - height - inset).max(inset),
-        };
-        Rect::new(x, y, width, height)
-    }
-
-    /// Scrolls so that `row` is in sight.
-    fn reveal(&mut self, row: usize, window: f32) {
-        self.scroll = self.scroll.min(row);
-        while !self.fitting(window).contains(&row) && self.scroll < row {
-            self.scroll += 1;
         }
     }
+}
 
-    pub(crate) fn level(&self, depth: usize) -> Option<&Popup> {
-        match depth {
-            0 => Some(self),
-            _ => self.child.as_ref()?.1.level(depth - 1),
-        }
-    }
+pub(crate) type Popup = PopupMenu<MenuItem>;
 
-    pub(crate) fn level_mut(&mut self, depth: usize) -> Option<&mut Popup> {
-        match depth {
-            0 => Some(self),
-            _ => self.child.as_mut()?.1.level_mut(depth - 1),
-        }
-    }
+fn looking(x: f32, y: f32, mut rows: Vec<MenuItem>, look: Look) -> Popup {
+    rows.iter_mut().for_each(|row| row.tight = true);
+    Popup::new(x, y, rows).measured(look.measures())
+}
 
-    /// The innermost list, which the keys move in.
-    pub(crate) fn depth(&self) -> usize {
-        self.child.as_ref().map_or(0, |(_, child)| 1 + child.depth())
-    }
+/// A menu at the pointer, of compact rows.
+pub(super) fn context_menu(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
+    looking(x, y, rows, Look::Context)
+}
+
+/// A list under or over a control of the window.
+pub(super) fn list_menu(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
+    Popup::new(x, y, rows).measured(Measures { reserved: TITLE_H + STATUS_H, ..Default::default() })
 }
 
 fn tile_color(name: &str) -> Color {
@@ -279,7 +226,7 @@ impl Shell {
         rows.push(open);
         let add = MenuItem::new(tr("Add Folder to Workspace…"), Command::AddFolder);
         rows.push(add.icon(icondata::VsNewFolder));
-        self.popup = Some(Popup::new(6.0, TITLE_H + 2.0, rows));
+        self.popup = Some(list_menu(6.0, TITLE_H + 2.0, rows));
     }
 
     /// The menu of the gear.
@@ -290,7 +237,7 @@ impl Shell {
             self.entry("Keyboard Shortcuts", Action::OpenKeymap).icon(icondata::BsKeyboard),
             self.entry("Command Palette", Action::OpenCommandPalette).icon(icondata::VsTerminalCmd).ruled(),
         ];
-        let mut popup = Popup::new(4.0, 0.0, rows);
+        let mut popup = list_menu(4.0, 0.0, rows);
         popup.above = Some(self.window.1 - STATUS_H - 2.0);
         self.popup = Some(popup);
     }
@@ -315,7 +262,7 @@ impl Shell {
             self.entry("Format Document", Action::Format),
             self.entry("Format Selection", Action::FormatSelections).enabled(selected),
         ];
-        self.popup = Some(Popup::new(x, y, rows).looking(Look::Editor));
+        self.popup = Some(looking(x, y, rows, Look::Editor));
     }
 
     /// The menu of a file or folder of the tree, or with no row of its root.
@@ -361,7 +308,7 @@ impl Shell {
         } else if !is_dir && name.ends_with(".svg") {
             rows.push(row("Toggle SVG Preview", Command::Preview(target)).ruled());
         }
-        self.popup = Some(Popup::new(x, y, rows).looking(Look::Context));
+        self.popup = Some(looking(x, y, rows, Look::Context));
     }
 
     /// The menu of a tab.
@@ -421,7 +368,7 @@ impl Shell {
                 rows.push(row("Toggle Markdown Preview", Some(on_tab(Action::ToggleMarkdown))).ruled());
             }
         }
-        self.popup = Some(Popup::new(x, y, rows).looking(Look::Context));
+        self.popup = Some(looking(x, y, rows, Look::Context));
     }
 
     /// The list under a part of the path in the title bar: what is in a
@@ -433,7 +380,7 @@ impl Shell {
         let Some(listed) = listed else { return };
         let Some(anchor) = self.hits.rect_of(&Hit::Path(up)) else { return };
         let rows = folder_rows(listed, Some(&path));
-        self.popup = Some(Popup::new(anchor.x, TITLE_H + 2.0, rows));
+        self.popup = Some(list_menu(anchor.x, TITLE_H + 2.0, rows));
     }
 
     /// Opens the folder of a row beside its menu, and closes what was opened
@@ -449,12 +396,10 @@ impl Shell {
         if level.child.as_ref().is_some_and(|(open, _)| *open == index) {
             return;
         }
-        let area = level.area(window);
-        let before: f32 = Popup::height_of(level.look, &level.rows[level.fitting(window.1).start..index]) - PADDING * 2.0;
-        let right = area.x + area.w - 2.0;
-        let x = if right + WIDTH + 4.0 <= window.0 { right } else { area.x - WIDTH + 2.0 };
         let rows = folder_rows(&folder, current.as_deref());
-        level.child = Some((index, Box::new(Popup::new(x, area.y + before, rows))));
+        if let Some(popup) = &mut self.popup {
+            popup.open_beside(depth, index, rows, window);
+        }
     }
 
     pub(super) fn press_menu_row(&mut self, depth: usize, index: usize) {
@@ -481,49 +426,18 @@ impl Shell {
     pub(super) fn menu_key(&mut self, key: Key) -> bool {
         let window = self.window.1;
         let Some(popup) = &mut self.popup else { return false };
-        let depth = popup.depth();
-        // A list opened by the pointer takes the keys once one of its rows is chosen.
-        let depth = if depth > 0 && popup.level(depth).is_some_and(|p| p.selected.is_none()) && key != Key::Right {
-            depth - 1
-        } else {
-            depth
-        };
-        let Some(level) = popup.level_mut(depth) else { return false };
-        let count = level.rows.len();
-        match key {
-            Key::Down | Key::Up => {
-                let down = key == Key::Down;
-                let mut at = level.selected.unwrap_or(if down { count - 1 } else { 0 });
-                for _ in 0..count {
-                    at = if down { (at + 1) % count } else { (at + count - 1) % count };
-                    if level.rows[at].takes_press() {
-                        level.selected = Some(at);
-                        level.reveal(at, window);
-                        break;
-                    }
+        match popup.key(key, window) {
+            MenuKey::Unused => return false,
+            MenuKey::Used => {}
+            MenuKey::Press(depth, index) => self.press_menu_row(depth, index),
+            MenuKey::Expand(depth, index) => {
+                self.list_beside(depth, index);
+                let inner = self.popup.as_mut().and_then(|p| p.level_mut(depth + 1));
+                if let Some(inner) = inner {
+                    inner.selected = Some(0);
                 }
             }
-            Key::Right => {
-                if let Some(index) = level.selected {
-                    self.list_beside(depth, index);
-                    let inner = self.popup.as_mut().and_then(|p| p.level_mut(depth + 1));
-                    if let Some(inner) = inner {
-                        inner.selected = Some(0);
-                    }
-                }
-            }
-            Key::Left => {
-                if let Some(outer) = depth.checked_sub(1).and_then(|d| popup.level_mut(d)) {
-                    outer.child = None;
-                }
-            }
-            Key::Enter => {
-                if let Some(index) = level.selected {
-                    self.press_menu_row(depth, index);
-                }
-            }
-            Key::Escape => self.popup = None,
-            _ => return false,
+            MenuKey::Close => self.popup = None,
         }
         true
     }
@@ -531,105 +445,35 @@ impl Shell {
     pub(super) fn scroll_menu(&mut self, x: f32, y: f32, rows: isize) -> bool {
         let window = self.window;
         let Some(popup) = &mut self.popup else { return false };
-        for depth in (0..=popup.depth()).rev() {
-            let Some(level) = popup.level_mut(depth) else { continue };
-            if !level.area(window).contains(x, y) {
-                continue;
-            }
-            let shown = level.fitting(window.1).len();
-            let most = level.rows.len().saturating_sub(shown) as isize;
-            level.scroll = (level.scroll as isize + rows).clamp(0, most) as usize;
-            level.child = None;
-            break;
-        }
+        popup.wheel(x, y, rows, window);
         true
     }
 
     pub(super) fn draw_popup(&mut self, canvas: &mut Canvas<'_>) {
-        if self.popup.is_none() {
+        let (window, id) = (self.window, loog_ui::core::id("popup"));
+        let Some(popup) = &mut self.popup else {
+            // The menu just closed goes out as it came.
+            if self.popup_leaving.as_mut().is_some_and(|menu| menu.leave(&mut self.controls.ui, id, window)) {
+                canvas.animate();
+            } else {
+                self.popup_leaving = None;
+            }
             return;
-        }
-        self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
-        loog_ui::surfaces::block(&mut self.controls.ui, loog_ui::core::id("popup"));
-        let window = self.window;
-        let mut depth = 0;
-        while let Some(level) = self.popup.as_ref().and_then(|popup| popup.level(depth)) {
-            let area = level.area(window);
-            let shown = level.fitting(window.1);
-            let marked = [level.selected, level.child.as_ref().map(|(index, _)| *index)];
-            let rows: Vec<(usize, MenuItem)> = shown.map(|at| (at, level.rows[at].clone())).collect();
-            let look = level.look;
-            let measures = look.measures();
-            loog_ui::kit::framed(canvas, &theme(), area, measures.radius, c().surface);
-            self.hits.push(area, Hit::Panel);
-            let mut y = area.y + PADDING;
-            for (index, row) in rows {
-                if row.rule && measures.rule > 0.0 {
-                    let line = Rect::new(area.x + measures.rule_side, y, area.w - measures.rule_side * 2.0, measures.rule);
-                    menu_rule(canvas, &self.controls.ui, line);
-                    y += measures.rule;
-                }
-                let r = Rect::new(area.x + measures.side, y, area.w - measures.side * 2.0, measures.row);
-                y += measures.row;
-                let tight = !matches!(look, Look::List);
-                self.draw_menu_row(canvas, depth, index, r, &row, marked.contains(&Some(index)), tight);
-            }
-            if let Some(level) = self.popup.as_mut().and_then(|popup| popup.level_mut(depth)) {
-                let most = level.rows.len().saturating_sub(level.fitting(window.1).len());
-                let top = self.controls.row_bar(canvas, &format!("bar menu {depth}"), area, level.scroll, most);
-                if top != level.scroll {
-                    level.scroll = top;
-                    level.child = None;
-                }
-            }
-            depth += 1;
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_menu_row(&mut self, canvas: &mut Canvas<'_>, depth: usize, index: usize, r: Rect, row: &MenuItem, marked: bool, tight: bool) {
-        let hit = if depth == 0 { Hit::MenuRow(index) } else { Hit::SubRow(depth, index) };
-        let name = self.controls.name(hit);
-        let room = if row.remove.is_some() { REMOVE } else { 0.0 };
-        let entry = MenuEntry {
-            label: &row.label,
-            hint: &row.hint,
-            checked: row.checked,
-            disabled: row.disabled,
-            submenu: row.folder.is_some(),
-            tight,
         };
-        let glyph = row.glyph.clone();
-        let mut lead = |canvas: &mut Canvas<'_>, at: Rect, ink: Color| {
-            let (x, y) = (at.x + at.w * 0.5, at.y + at.h * 0.5);
-            match &glyph {
-                Glyph::None => {}
-                Glyph::Icon(icon) => icons::draw(canvas, *icon, x, y, 14.0, ink.fade(0.75)),
-                Glyph::File(name) => icons::file(canvas, name, x, y, 14.0, c().text_muted),
-                Glyph::Tile(name, current) => {
-                    let tile = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0);
-                    let color = if *current { c().accent } else { tile_color(name) };
-                    canvas.round(tile, 4.0, color);
-                    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-                    let wide = canvas.text_width(11.0, &initial);
-                    canvas.text(tile.x + (18.0 - wide) * 0.5, super::super::kit::text_top(tile, 11.0), 11.0, c().sidebar, &initial);
-                }
+        self.hits.push(Rect::new(0.0, 0.0, window.0, window.1), Hit::Backdrop);
+        let places = popup.show(&mut self.controls.ui, id, window);
+        self.popup_leaving = Some(popup.clone());
+        for place in places {
+            let hit = match place.part {
+                MenuPart::Panel => Hit::Panel,
+                MenuPart::Row(0, index) => Hit::MenuRow(index),
+                MenuPart::Row(depth, index) => Hit::SubRow(depth, index),
+                MenuPart::Remove(index) => Hit::MenuForget(index),
+            };
+            if !matches!(place.part, MenuPart::Panel) {
+                self.controls.named(place.id, hit);
             }
-        };
-        let lead: Option<loog_ui::surfaces::Lead<'_>> =
-            if matches!(row.glyph, Glyph::None) { None } else { Some(&mut lead) };
-        // The row keeps its whole width for the pointer; its words stop short of the button.
-        let words = Rect::new(r.x, r.y, r.w - room, r.h);
-        menu_entry(canvas, &mut self.controls.ui, name, words, entry, marked, lead);
-        if row.takes_press() {
-            self.hits.push(words, hit);
-        }
-        if row.remove.is_some() {
-            let cross = Rect::new(r.x + r.w - REMOVE, r.y + 2.0, REMOVE, r.h - 4.0);
-            let look = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(cross, 21), "", cross);
-            loog_ui::kit::row_fill(canvas, &self.controls.ui, cross, 4.0, look, None);
-            icons::draw(canvas, icondata::VsClose, cross.x + cross.w * 0.5, cross.y + cross.h * 0.5, 12.0, c().text_muted);
-            self.hits.push(cross, Hit::MenuForget(index));
+            self.hits.push(place.area, hit);
         }
     }
 
@@ -705,7 +549,7 @@ impl Shell {
         if rows.is_empty() {
             return;
         }
-        let mut popup = Popup::new(anchor.x + anchor.w - WIDTH, 0.0, rows);
+        let mut popup = list_menu(anchor.x + anchor.w - WIDTH, 0.0, rows);
         popup.above = Some(self.window.1 - STATUS_H - 2.0);
         if let Some(current) = popup.rows.iter().position(|row| row.checked == Some(true)) {
             popup.reveal(current, self.window.1);

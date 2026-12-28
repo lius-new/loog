@@ -552,7 +552,7 @@ impl Shell {
             ]);
             rows
         };
-        self.popup = Some(Popup::context(x, y, rows));
+        self.popup = Some(super::menus::context_menu(x, y, rows));
     }
 
     /// The menu beside the commit button, standing on `below`.
@@ -569,7 +569,7 @@ impl Shell {
                 git("Stash All Changes", GitAct::StashAll),
             ],
         };
-        let mut popup = Popup::new(below.x + below.w - 288.0, 0.0, rows);
+        let mut popup = super::menus::list_menu(below.x + below.w - 288.0, 0.0, rows);
         popup.above = Some(below.y - 4.0);
         self.popup = Some(popup);
     }

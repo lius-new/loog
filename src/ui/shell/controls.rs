@@ -74,6 +74,11 @@ impl Controls {
         name
     }
 
+    /// Tells what a component drawn elsewhere under this name stands for.
+    pub(super) fn named(&mut self, name: u64, hit: Hit) {
+        self.shown.push((name, hit));
+    }
+
     /// The scrollbar at a point, unless something lies over it.
     fn bar_at(&self, x: f32, y: f32) -> Option<u64> {
         let under = self.ui.under(x, y)?;

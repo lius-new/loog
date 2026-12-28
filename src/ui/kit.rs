@@ -61,7 +61,7 @@ pub(crate) fn text_top(row: Rect, size: f32) -> f32 {
 }
 
 /// One line of editable text.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Field {
     pub(crate) edit: TextEdit,
     pub(crate) composing: String,

@@ -1,7 +1,6 @@
 //! What language servers say about the text: problems, hover, completion and
 //! definitions.
 
-use super::controls::{theme};
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
@@ -600,7 +599,7 @@ impl Shell {
                     self.hits.push(area, Hit::Panel);
                     let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("completion"));
             loog_ui::kit::settle(canvas, p, 4.0, |canvas| {
-                        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
+                        loog_ui::kit::surface(canvas, &self.controls.ui, area);
                         let o = loog_ui::display::List {
                             area: Rect::new(x + 4.0, top + 4.0, width - 8.0, rows.len() as f32 * 24.0),
                             rows: loog_ui::display::Heights::Even(rows.len(), 24.0),
@@ -639,7 +638,7 @@ impl Shell {
         let x = x.min(self.window.0 - width - 4.0).max(0.0);
         let top = if y - height >= TITLE_H { y - height } else { y + line };
         let area = Rect::new(x, top, width, height);
-        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
+        loog_ui::kit::surface(canvas, &self.controls.ui, area);
         self.hits.push(area, Hit::Panel);
         for (index, text) in lines.iter().enumerate() {
             let r = Rect::new(x + 12.0, top + 6.0 + index as f32 * 20.0, width - 24.0, 20.0);

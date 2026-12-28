@@ -4,7 +4,7 @@ use super::search_panel::SearchTool;
 use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
-use super::controls::{inks, theme, mark_row};
+use super::controls::{inks, mark_row};
 use loog_ui::thread::tree_rows_guided;
 use super::sticky::guides_pointed;
 use loog_ui::surfaces::{hover_panel, tab_strip};
@@ -16,7 +16,7 @@ use loog_ui::surfaces::{docked, Docked};
 use loog_ui::kit::Mark;
 use loog_ui::core::id;
 use loog_ui::forms::Variant;
-use loog_ui::surfaces::block;
+use loog_ui::surfaces::{heading, modal};
 use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::super::kit::text_top;
 use super::super::code::{Composing, Folds};
@@ -138,24 +138,14 @@ impl Shell {
         self.draw_status(canvas);
         self.controls.floor = if self.covered() { self.controls.ui.nodes().len() } else { 0 };
         // Asked for only while open, so that each opening arrives anew.
-        if self.popup.is_some() {
-            let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("popup"));
-            loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_popup(canvas));
-        }
-        if self.highlighting.is_some() {
-            let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("highlight-panel"));
-            loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_highlighting(canvas));
-        }
+        self.draw_popup(canvas);
+        self.draw_highlighting(canvas);
         if self.palette.is_some() {
             let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("palette"));
             loog_ui::kit::settle(canvas, p, 6.0, |canvas| self.draw_palette(canvas));
         }
         self.draw_prompt(canvas);
-        // The dimming under a dialog covers the window, so it does not move.
-        if self.dialog.is_some() {
-            let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("dialog"));
-            loog_ui::kit::settle(canvas, p, 0.0, |canvas| self.draw_dialog(canvas));
-        }
+        self.draw_dialog(canvas);
         self.set_cursor(canvas);
     }
 
@@ -977,29 +967,54 @@ impl Shell {
         }
     }
 
+    /// Draws a panel over the window on the library's modal layer. `draw` puts
+    /// what is on it, which while it goes is only looked at. Says whether it
+    /// is still there.
+    pub(super) fn draw_modal(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        name: &str,
+        panel: Rect,
+        dim: bool,
+        open: bool,
+        draw: impl FnOnce(&mut Shell, &mut Canvas<'_>),
+    ) -> bool {
+        if open {
+            self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
+        }
+        let Some(p) = modal(canvas, &mut self.controls.ui, id(name), panel, dim, open) else { return false };
+        let taken = self.hits.len();
+        let was = self.controls.ui.look_only(!open);
+        loog_ui::kit::settle(canvas, p, 6.0, |canvas| draw(self, canvas));
+        self.controls.ui.look_only(was);
+        if !open {
+            self.hits.truncate(taken);
+        }
+        true
+    }
+
     fn draw_dialog(&mut self, canvas: &mut Canvas<'_>) {
-        let Some(dialog) = &self.dialog else { return };
-        let whole = Rect::new(0.0, 0.0, self.window.0, self.window.1);
-        canvas.fill(whole, c().shade());
-        self.hits.push(whole, Hit::Backdrop);
+        let open = self.dialog.is_some();
+        if open {
+            self.dialog_leaving = self.dialog.clone();
+        }
+        let Some(dialog) = self.dialog_leaving.clone() else { return };
         let width = 420.0_f32.min(self.window.0 - 32.0);
         let area = Rect::new((self.window.0 - width) * 0.5, (self.window.1 - 140.0) * 0.4, width, 140.0);
-        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
-        self.hits.push(area, Hit::Palette);
-        canvas.text_fit(area.x + 20.0, area.y + 18.0, width - 40.0, 15.0, c().text_bright, &dialog.title);
-        canvas.text_fit(area.x + 20.0, area.y + 50.0, width - 40.0, UI_SIZE, c().text_muted, &dialog.message);
-        // What the dialog covers cannot be pressed.
-        block(&mut self.controls.ui, id("dialog"));
-        let buttons: Vec<(usize, &'static str)> =
-            dialog.buttons.iter().enumerate().map(|(index, (label, _))| (index, *label)).collect();
-        let selected = dialog.selected;
-        let mut right = area.x + width - 16.0;
-        for (index, label) in buttons.into_iter().rev() {
-            let w = canvas.text_width(UI_SIZE, label) + 28.0;
-            let r = Rect::new(right - w, area.y + area.h - 44.0, w, 28.0);
-            right -= w + 8.0;
-            let variant = if selected == index { Variant::Default } else { Variant::Outline };
-            self.control(canvas, r, label, variant, Hit::DialogButton(index));
+        let there = self.draw_modal(canvas, "dialog", area, true, open, |shell, canvas| {
+            shell.hits.push(area, Hit::Palette);
+            heading(canvas, &shell.controls.ui, area.inset(20.0), &dialog.title, &dialog.message);
+            let mut right = area.x + width - 16.0;
+            for (index, (label, _)) in dialog.buttons.iter().enumerate().rev() {
+                let w = canvas.text_width(UI_SIZE, label) + 28.0;
+                let r = Rect::new(right - w, area.y + area.h - 44.0, w, 28.0);
+                right -= w + 8.0;
+                let variant = if dialog.selected == index { Variant::Default } else { Variant::Outline };
+                shell.control(canvas, r, label, variant, Hit::DialogButton(index));
+            }
+        });
+        if !there {
+            self.dialog_leaving = None;
         }
     }
 }

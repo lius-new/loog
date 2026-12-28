@@ -56,7 +56,7 @@ impl Shell {
             }
             (Button::Secondary, Hit::Preview(pane)) => {
                 self.workspace.core.activate_pane(pane);
-                self.popup = Some(Popup::new(x, y, vec![MenuItem::new(tr("Back to Source"), Command::Do(Action::ToggleMarkdown))]));
+                self.popup = Some(super::menus::list_menu(x, y, vec![MenuItem::new(tr("Back to Source"), Command::Do(Action::ToggleMarkdown))]));
                 true
             }
             (Button::Secondary, Hit::Code(pane)) => {

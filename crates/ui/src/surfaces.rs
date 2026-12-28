@@ -325,7 +325,8 @@ fn close_button(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, panel: Rect) {
     ring(c, ui, r, 6.0, look.ring);
 }
 
-fn heading(c: &mut Canvas<'_>, ui: &Ui, r: Rect, title: &str, description: &str) {
+/// The title of a panel over the window, with what it asks under it.
+pub fn heading(c: &mut Canvas<'_>, ui: &Ui, r: Rect, title: &str, description: &str) {
     let t = ui.theme;
     label(c, ui, Rect::new(r.x, r.y, r.w, 24.0), 17.0, t.foreground, title);
     if !description.is_empty() {
@@ -372,6 +373,31 @@ pub fn dialog(ui: &mut Ui, popup: Id, d: Dialog, body: Body) {
             }
         });
     });
+}
+
+/// A panel over the window that the caller shows and hides itself, and fills
+/// where it draws: what it covers takes no presses, and it comes and goes as a
+/// dialog does. Returns how far in it is, for the caller to draw what is on it
+/// that far in; `None` once it has gone. While it goes, `open` is false.
+pub fn modal(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, panel: Rect, dim: bool, open: bool) -> Option<f32> {
+    if open {
+        ui.set_modal(id);
+        ui.open(id);
+    } else {
+        ui.close(id);
+    }
+    if !ui.showing(id) {
+        return None;
+    }
+    let p = ui.shown(id, MOVE);
+    if open {
+        block(ui, part(id, 9996));
+    }
+    if dim {
+        c.fill(ui.screen, Color::BLACK.fade(0.45 * p));
+    }
+    c.opacity(p, |c| surface(c, ui, panel.inset((12.0 * (1.0 - p)).round())));
+    Some(p)
 }
 
 #[derive(Clone, Copy)]

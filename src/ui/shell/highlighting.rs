@@ -5,7 +5,6 @@ use loog_ui::display::opened;
 use loog_ui::kit::disclosure_of;
 use super::*;
 use super::super::kit::{text_top, Field};
-use super::controls::theme;
 use crate::features::localization::tr_with;
 use crate::domain::language::Registry;
 use crate::features::highlight_menu::{self, Input, Installed, Language, Offer};
@@ -22,6 +21,7 @@ const FOOT: f32 = 28.0;
 const MOST_ROWS: usize = 8;
 const SIZE: f32 = 12.0;
 
+#[derive(Clone)]
 pub(crate) struct Highlighting {
     /// The filter of the last group.
     pub(super) field: Field,
@@ -88,7 +88,7 @@ impl Shell {
         }
     }
 
-    fn highlight_offers(&self) -> (highlight_menu::Menu, bool) {
+    fn highlight_offers(&self, filter: &str) -> (highlight_menu::Menu, bool) {
         let installed = installed();
         let mut languages = Vec::new();
         let mut files = Vec::new();
@@ -106,7 +106,7 @@ impl Shell {
             open_languages: &languages,
             open_files: &files,
             candidates: candidates.as_deref().unwrap_or_default(),
-            filter: self.highlighting.as_ref().map_or("", |panel| panel.field.edit.text()),
+            filter,
         });
         (menu, ready)
     }
@@ -119,7 +119,8 @@ impl Shell {
                 }
             }
             HighlightHit::Install(row) => {
-                let (menu, _) = self.highlight_offers();
+                let filter = self.highlighting.as_ref().map_or_else(String::new, |panel| panel.field.text().to_owned());
+                let (menu, _) = self.highlight_offers(&filter);
                 let offer = menu.recommended.iter().chain(menu.more.iter().take(MOST_ROWS)).nth(row);
                 if let (Some(offer), Some(services)) = (offer, &self.language.services) {
                     services.install(&offer.extension);
@@ -134,11 +135,12 @@ impl Shell {
     }
 
     pub(super) fn draw_highlighting(&mut self, canvas: &mut Canvas<'_>) {
-        if self.highlighting.is_none() {
-            return;
+        let open = self.highlighting.is_some();
+        if open {
+            self.highlighting_leaving = self.highlighting.clone();
         }
-        let (menu, ready) = self.highlight_offers();
-        let Some(panel) = &self.highlighting else { return };
+        let Some(panel) = self.highlighting_leaving.clone() else { return };
+        let (menu, ready) = self.highlight_offers(panel.field.text());
         let filtering = !panel.field.edit.text().trim().is_empty();
         let shown = panel.more_open || filtering;
         let width = WIDTH.min(self.window.0 - 24.0);
@@ -169,10 +171,8 @@ impl Shell {
         let top = (self.window.1 * 0.13).max(36.0).min((self.window.1 - height - 12.0).max(0.0));
         let card = Rect::new((self.window.0 - width) * 0.5, top, width, height);
 
-        self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
-        loog_ui::surfaces::block(&mut self.controls.ui, loog_ui::core::id("highlighting"));
-        loog_ui::kit::framed(canvas, &theme(), card, 8.0, c().surface);
-        self.hits.push(card, Hit::Panel);
+        let there = self.draw_modal(canvas, "highlighting", card, false, open, |this, canvas| {
+        this.hits.push(card, Hit::Panel);
 
         let left = card.x + PAD;
         let mut y = card.y + 1.0;
@@ -207,7 +207,7 @@ impl Shell {
             for (language, place) in languages.iter().zip(places) {
                 let r = Rect::new(left + place.x, y + place.y, place.w, place.h);
                 badge(canvas, r, &language.badge, &language.name);
-                if self.controls.ui.pointed(loog_ui::kit::place_id(r, 23), &language.display, r) {
+                if this.controls.ui.pointed(loog_ui::kit::place_id(r, 23), &language.display, r) {
                     named = Some(language.display.clone());
                 }
             }
@@ -239,7 +239,7 @@ impl Shell {
             header(canvas, y, &tr_with("RECOMMENDED · {count}", &[("count", &menu.recommended.len().to_string())]));
             y += HEADER;
             for entry in &menu.recommended {
-                offer(self, canvas, y, entry);
+                offer(this, canvas, y, entry);
                 y += ROW;
             }
             y += 4.0;
@@ -251,36 +251,34 @@ impl Shell {
         let toggle = Rect::new(left, y, canvas.text_width(11.0, &title) + 26.0, MORE);
         let turned = Rect::new(left - 2.0, y + MORE * 0.5 - 8.0, 16.0, 16.0);
         let name = loog_ui::core::id("highlight-more-arrow");
-        disclosure_of(canvas, &mut self.controls.ui, name, turned, 13.0, c().text_dim, shown);
+        disclosure_of(canvas, &mut this.controls.ui, name, turned, 13.0, c().text_dim, shown);
         canvas.text(left + 18.0, text_top(toggle, 11.0), 11.0, c().text_faint, &title);
-        self.hits.push(toggle, Hit::Highlighting(HighlightHit::ToggleMore));
+        this.hits.push(toggle, Hit::Highlighting(HighlightHit::ToggleMore));
         let field = Rect::new(card.x + card.w - PAD - 168.0, y + 5.0, 168.0, 24.0);
-        if let Some(panel) = &self.highlighting {
-            panel.field.draw(canvas, field, tr("Filter"));
-        }
-        self.hits.push(field, Hit::Highlighting(HighlightHit::Field));
+        panel.field.draw(canvas, field, tr("Filter"));
+        this.hits.push(field, Hit::Highlighting(HighlightHit::Field));
         y += MORE;
         // The list shows as far as it has unfolded, and takes presses only
         // while it is open.
         if unfolded > 0.0 {
             let view = Rect::new(left, y, room, (listed * unfolded).round());
-            let taken = self.hits.len();
-            let was = self.controls.ui.look_only(!shown);
+            let taken = this.hits.len();
+            let was = this.controls.ui.look_only(!shown);
             canvas.clip(view, |canvas| {
                 let mut at = y;
                 for entry in menu.more.iter().take(MOST_ROWS) {
-                    offer(self, canvas, at, entry);
+                    offer(this, canvas, at, entry);
                     at += ROW;
                 }
                 if let Some(note) = note {
                     canvas.text(left, at + 4.0, SIZE, c().text_dim, note);
                 }
             });
-            self.controls.ui.look_only(was);
+            this.controls.ui.look_only(was);
             if shown {
-                self.hits.cut_below(taken, view.y + view.h);
+                this.hits.cut_below(taken, view.y + view.h);
             } else {
-                self.hits.truncate(taken);
+                this.hits.truncate(taken);
             }
             y += view.h;
         }
@@ -292,9 +290,13 @@ impl Shell {
         let link = tr("Open Extensions page");
         let wide = canvas.text_width(11.0, link);
         let button = Rect::new(foot.x + foot.w - wide - 4.0, y + 3.0, wide + 8.0, FOOT - 6.0);
-        let look = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::core::id("highlight-extensions"), link, button);
-        loog_ui::kit::row_fill(canvas, &self.controls.ui, button, 4.0, look, None);
+        let look = loog_ui::kit::hot(&mut this.controls.ui, loog_ui::core::id("highlight-extensions"), link, button);
+        loog_ui::kit::row_fill(canvas, &this.controls.ui, button, 4.0, look, None);
         canvas.text(button.x + 4.0, text_top(foot, 11.0), 11.0, c().accent, link);
-        self.hits.push(button, Hit::Highlighting(HighlightHit::Extensions));
+        this.hits.push(button, Hit::Highlighting(HighlightHit::Extensions));
+        });
+        if !there {
+            self.highlighting_leaving = None;
+        }
     }
 }

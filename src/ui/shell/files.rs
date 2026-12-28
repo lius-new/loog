@@ -1,6 +1,5 @@
 //! Making, renaming and removing what the file list shows.
 
-use super::controls::{theme};
 use crate::features::localization::{tr, tr_with};
 use super::super::kit::Field;
 use super::*;
@@ -23,6 +22,7 @@ pub(crate) enum Naming {
     Clone,
 }
 
+#[derive(Clone)]
 pub(crate) struct Prompt {
     pub(crate) field: Field,
     pub(crate) naming: Naming,
@@ -201,13 +201,16 @@ impl Shell {
     }
 
     pub(super) fn draw_prompt(&mut self, canvas: &mut Canvas<'_>) {
-        let Some(prompt) = &self.prompt else { return };
-        self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
+        let open = self.prompt.is_some();
+        if open {
+            self.prompt_leaving = self.prompt.clone();
+        }
+        let Some(prompt) = self.prompt_leaving.clone() else { return };
         let width = 480.0_f32.min(self.window.0 - 32.0);
         let tall = if prompt.error.is_some() { 92.0 } else { 72.0 };
         let area = Rect::new((self.window.0 - width) * 0.5, TITLE_H + 8.0, width, tall);
-        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
-        self.hits.push(area, Hit::Palette);
+        let there = self.draw_modal(canvas, "prompt", area, false, open, |shell, canvas| {
+        shell.hits.push(area, Hit::Palette);
         let title = match &prompt.naming {
             Naming::File(_) => tr("Name of the new file"),
             Naming::Folder(_) => tr("Name of the new folder"),
@@ -222,6 +225,10 @@ impl Shell {
         prompt.field.draw(canvas, field, hint);
         if let Some(error) = &prompt.error {
             canvas.text_fit(area.x + 12.0, area.y + 68.0, width - 24.0, 12.0, c().error, error);
+        }
+        });
+        if !there {
+            self.prompt_leaving = None;
         }
     }
 }

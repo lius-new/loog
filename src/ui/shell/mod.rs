@@ -30,7 +30,7 @@ mod sticky;
 mod surfaces;
 mod terminal;
 mod widgets;
-pub(crate) use menus::{MenuItem, Popup};
+pub(crate) use menus::MenuItem;
 #[cfg(test)]
 mod tests;
 
@@ -317,6 +317,7 @@ pub(crate) enum HighlightHit {
     Extensions,
 }
 
+#[derive(Clone)]
 pub(crate) struct Dialog {
     pub(crate) title: String,
     pub(crate) message: String,
@@ -427,6 +428,12 @@ pub(crate) struct Shell {
     pub(crate) sashes: Vec<Sash>,
     /// The rows of the file tree held at its top.
     tree_pinned: Vec<usize>,
+    /// The last menu shown, drawn while it goes.
+    popup_leaving: Option<menus::Popup>,
+    /// The panels over the window as last shown, drawn while they go.
+    dialog_leaving: Option<Dialog>,
+    prompt_leaving: Option<files::Prompt>,
+    highlighting_leaving: Option<highlighting::Highlighting>,
     /// The guides of the list of changes being drawn.
     change_guides: sticky::Guides,
     pub(crate) pane_area: Rect,
@@ -502,6 +509,10 @@ impl Shell {
             views: Vec::new(),
             sashes: Vec::new(),
             tree_pinned: Vec::new(),
+            popup_leaving: None,
+            dialog_leaving: None,
+            prompt_leaving: None,
+            highlighting_leaving: None,
             change_guides: Default::default(),
             pane_area: Rect::new(0.0, 0.0, 0.0, 0.0),
             naming: None,
