@@ -235,13 +235,18 @@ impl Shell {
 
         for (index, target) in [Hit::Minimize, Hit::Maximize, Hit::CloseWindow].into_iter().enumerate() {
             let button = Rect::new(width - WINDOW_BUTTON * (3 - index) as f32, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
+            // The window's buttons sit against its edges, so they light up square.
+            let mut ink = c().text_soft;
             if target == Hit::CloseWindow {
                 let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::core::id("title-close"), "", button).glow;
                 if lit > 0.0 {
                     canvas.round(button, 0.0, c().error.fade(lit));
                 }
+                // Dark ink on the red reads badly in either theme.
+                ink = ink.mix(Color::rgb(0xffffff), lit);
             } else {
-                mark_row(canvas, &mut self.controls.ui, button, None);
+                let look = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(button, 14), "", button);
+                loog_ui::kit::row_fill(canvas, &self.controls.ui, button, 0.0, look, None);
             }
             let icon = match target {
                 Hit::Minimize => icondata::VsChromeMinimize,
@@ -249,7 +254,7 @@ impl Shell {
                 Hit::Maximize => icondata::VsChromeMaximize,
                 _ => icondata::VsChromeClose,
             };
-            icons::draw(canvas, icon, button.x + 18.0, middle, 16.0, c().text_soft);
+            icons::draw(canvas, icon, button.x + 18.0, middle, 16.0, ink);
             self.hits.push(button, target);
         }
     }

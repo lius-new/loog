@@ -1481,3 +1481,15 @@ fn a_folder_is_added_to_the_window_and_taken_out_again() {
     frame(&mut view, &mut shell);
     assert!(shell.explorer.root().is_none());
 }
+
+#[test]
+fn the_maximize_button_is_named_to_the_system() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    let r = shell.hits.rect_of(&Hit::Maximize).unwrap();
+    let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    assert!(shell.maximize_button(x, y));
+    assert!(!shell.maximize_button(x - r.w, y));
+    assert!(!shell.caption(x, y));
+}

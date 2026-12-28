@@ -106,6 +106,13 @@ pub trait App {
         false
     }
 
+    /// Whether a point of a frameless window is on its maximize button. The
+    /// system is told, and offers its window layouts to a pointer resting
+    /// there; the pointer's events arrive as anywhere else.
+    fn maximize_button(&self, _x: f32, _y: f32) -> bool {
+        false
+    }
+
     /// An item of the tray menu was chosen.
     fn menu(&mut self, _id: u32) -> bool {
         false

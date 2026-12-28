@@ -669,7 +669,7 @@ impl Gpu {
 /// Keeps a composition visual showing the swap chain.
 struct Composition {
     device: Com,
-    _target: Com,
+    target: Com,
     _visual: Com,
 }
 
@@ -680,8 +680,7 @@ pub struct Swapchain {
     /// The back buffer and a view of it.
     target: Option<(Com, Com)>,
     waitable: HANDLE,
-    /// Present only for windows with per-pixel transparency.
-    composition: Option<Composition>,
+    composition: Composition,
     pub width: u32,
     pub height: u32,
 }
@@ -700,6 +699,7 @@ impl Swapchain {
         width: u32,
         height: u32,
         transparent: bool,
+        above: bool,
     ) -> Result<Swapchain, String> {
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: width,
@@ -709,40 +709,27 @@ impl Swapchain {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             BufferUsage: 0x20, // render target output
             BufferCount: 2,
-            Scaling: if transparent { 0 } else { 1 }, // stretch or none
+            Scaling: 0, // stretch, the only one composition takes
             SwapEffect: 3, // flip sequential: keeps contents for dirty rects
-            AlphaMode: if transparent { 1 } else { 0 }, // premultiplied
+            AlphaMode: if transparent { 1 } else { 3 }, // premultiplied or ignored
             Flags: SWAPCHAIN_WAITABLE,
         };
         unsafe {
-            let base = if transparent {
-                let create: unsafe extern "system" fn(
-                    Raw,
-                    Raw,
-                    *const DXGI_SWAP_CHAIN_DESC1,
-                    Raw,
-                    *mut Raw,
-                ) -> HRESULT = gpu.factory.method(24);
-                Com::create("CreateSwapChainForComposition", |out| {
-                    create(gpu.factory.raw(), gpu.device.raw(), &desc, null_mut(), out)
-                })?
-            } else {
-                let create: unsafe extern "system" fn(
-                    Raw,
-                    Raw,
-                    HWND,
-                    *const DXGI_SWAP_CHAIN_DESC1,
-                    *const c_void,
-                    Raw,
-                    *mut Raw,
-                ) -> HRESULT = gpu.factory.method(15);
-                Com::create("CreateSwapChainForHwnd", |out| {
-                    create(gpu.factory.raw(), gpu.device.raw(), hwnd, &desc, null(), null_mut(), out)
-                })?
-            };
+            // Every window is shown through composition, over what GDI paints
+            // beneath. A chain bound to the window itself leaves the part a
+            // resize has just uncovered black until the next frame.
+            let create: unsafe extern "system" fn(
+                Raw,
+                Raw,
+                *const DXGI_SWAP_CHAIN_DESC1,
+                Raw,
+                *mut Raw,
+            ) -> HRESULT = gpu.factory.method(24);
+            let base = Com::create("CreateSwapChainForComposition", |out| {
+                create(gpu.factory.raw(), gpu.device.raw(), &desc, null_mut(), out)
+            })?;
             let chain = base.query(&IID_IDXGI_SWAPCHAIN2)?;
-            let composition =
-                if transparent { Some(compose(gpu, hwnd, &chain)?) } else { None };
+            let composition = compose(gpu, hwnd, &chain, above)?;
             let no_alt_enter: unsafe extern "system" fn(Raw, HWND, u32) -> HRESULT =
                 gpu.factory.method(8);
             no_alt_enter(gpu.factory.raw(), hwnd, 2);
@@ -772,13 +759,23 @@ impl Swapchain {
             let resize: unsafe extern "system" fn(Raw, u32, u32, u32, u32, u32) -> HRESULT =
                 self.chain.method(13);
             check(resize(self.chain.raw(), 0, width, height, 0, SWAPCHAIN_WAITABLE))?;
-            if let Some(composition) = &self.composition {
-                let commit: unsafe extern "system" fn(Raw) -> HRESULT = composition.device.method(3);
-                check(commit(composition.device.raw()))?;
-            }
+            let device = &self.composition.device;
+            let commit: unsafe extern "system" fn(Raw) -> HRESULT = device.method(3);
+            check(commit(device.raw()))?;
         }
         (self.width, self.height) = (width, height);
         Ok(())
+    }
+
+    /// Takes the chain off the screen; releasing it alone need not.
+    pub fn hide(&self) {
+        let Composition { device, target, .. } = &self.composition;
+        unsafe {
+            let set_root: unsafe extern "system" fn(Raw, Raw) -> HRESULT = target.method(3);
+            set_root(target.raw(), null_mut());
+            let commit: unsafe extern "system" fn(Raw) -> HRESULT = device.method(3);
+            commit(device.raw());
+        }
     }
 
     pub fn present(&mut self, gpu: &mut Gpu, plan: &Plan<'_>) -> Result<(), PresentError> {
@@ -824,7 +821,12 @@ impl Drop for Swapchain {
     }
 }
 
-unsafe fn compose(gpu: &Gpu, hwnd: HWND, chain: &Com) -> Result<Composition, String> {
+unsafe fn compose(
+    gpu: &Gpu,
+    hwnd: HWND,
+    chain: &Com,
+    above: bool,
+) -> Result<Composition, String> {
     let dxgi = gpu.device.query(&IID_IDXGI_DEVICE)?;
     let device = Com::create("DCompositionCreateDevice", |out| {
         DCompositionCreateDevice(dxgi.raw(), &IID_IDCOMPOSITION_DEVICE, out)
@@ -832,7 +834,7 @@ unsafe fn compose(gpu: &Gpu, hwnd: HWND, chain: &Com) -> Result<Composition, Str
     let create_target: unsafe extern "system" fn(Raw, HWND, i32, *mut Raw) -> HRESULT =
         device.method(6);
     let target = Com::create("CreateTargetForHwnd", |out| {
-        create_target(device.raw(), hwnd, 1, out)
+        create_target(device.raw(), hwnd, i32::from(above), out)
     })?;
     let create_visual: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT = device.method(7);
     let visual = Com::create("CreateVisual", |out| create_visual(device.raw(), out))?;
@@ -845,7 +847,7 @@ unsafe fn compose(gpu: &Gpu, hwnd: HWND, chain: &Com) -> Result<Composition, Str
     if !ok {
         return Err("cannot set up window composition".into());
     }
-    Ok(Composition { device, _target: target, _visual: visual })
+    Ok(Composition { device, target, _visual: visual })
 }
 
 fn check(hr: HRESULT) -> Result<(), PresentError> {

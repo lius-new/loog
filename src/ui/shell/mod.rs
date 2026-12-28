@@ -735,6 +735,10 @@ impl App for Shell {
         y < TITLE_H && !self.covered() && self.hits.at(x, y).is_none()
     }
 
+    fn maximize_button(&self, x: f32, y: f32) -> bool {
+        !self.covered() && self.hits.at(x, y) == Some(Hit::Maximize)
+    }
+
     fn compose(&mut self, text: &str, caret: usize) -> bool {
         if let Some(field) = self.field() {
             field.composing = text.to_owned();

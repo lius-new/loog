@@ -89,6 +89,13 @@ const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSEHWHEEL: u32 = 0x020E;
 const WM_NCCALCSIZE: u32 = 0x0083;
 const WM_NCHITTEST: u32 = 0x0084;
+const WM_NCMOUSEMOVE: u32 = 0x00A0;
+const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+const WM_NCLBUTTONUP: u32 = 0x00A2;
+const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+const WM_NCMOUSELEAVE: u32 = 0x02A2;
+/// What a hit test answers for the maximize button.
+const HTMAXBUTTON: usize = 9;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
@@ -136,13 +143,14 @@ impl Display {
         preference: GpuPreference,
         hwnd: HWND,
         transparent: bool,
+        above: bool,
     ) -> Result<Display, String> {
         let mut client = RECT::default();
         GetClientRect(hwnd, &mut client);
         let gpu = Gpu::new(preference)?;
         let width = client.right.max(1) as u32;
         let height = client.bottom.max(1) as u32;
-        let swapchain = Swapchain::new(&gpu, hwnd, width, height, transparent)?;
+        let swapchain = Swapchain::new(&gpu, hwnd, width, height, transparent, above)?;
         Ok(Display { swapchain, gpu })
     }
 
@@ -150,6 +158,7 @@ impl Display {
     /// gone, and Direct3D defers that until the context is flushed.
     fn close(self) {
         let Display { swapchain, mut gpu } = self;
+        swapchain.hide();
         drop(swapchain);
         gpu.trim();
     }
@@ -171,6 +180,10 @@ struct State {
     hwnd: HWND,
     scale: f32,
     start: Instant,
+    /// The display a rebuild is replacing, still on screen.
+    retired: Option<Display>,
+    /// Which side of the window's contents the current chain is composed on.
+    above: bool,
     minimized: bool,
     dirty: bool,
     /// The frame-latency wait for the next present has already been consumed.
@@ -327,6 +340,9 @@ impl State {
         self.pending.extend(self.engine.take_requests());
         match result {
             Ok(()) => {
+                if let Some(old) = self.retired.take() {
+                    old.close();
+                }
                 self.engine.atlas.uploads_done();
                 self.presented_since_trim = true;
                 self.drawn_at = Instant::now();
@@ -414,6 +430,43 @@ impl State {
         self.event(Event::PointerUp { x, y, button });
     }
 
+    /// Asks to be told when the pointer leaves; `frame` for the part of the
+    /// window that is the system's.
+    fn track_mouse(&mut self, frame: bool) {
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            // TME_LEAVE, TME_NONCLIENT
+            dwFlags: if frame { 2 | 0x10 } else { 2 },
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        self.tracking_mouse = unsafe { TrackMouseEvent(&mut track) } != 0;
+    }
+
+    /// A message about the frame carries screen coordinates; the same point
+    /// as a client message would carry it.
+    fn client_lparam(&self, lparam: isize) -> isize {
+        let mut p = POINT {
+            x: (lparam & 0xffff) as i16 as i32,
+            y: ((lparam >> 16) & 0xffff) as i16 as i32,
+        };
+        unsafe { ScreenToClient(self.hwnd, &mut p) };
+        ((p.y as u16 as isize) << 16) | p.x as u16 as isize
+    }
+
+    /// Whether the pointer is on the maximize button now. Moving onto it
+    /// counts as leaving the client area, though it has not left the window.
+    fn over_maximize(&self) -> bool {
+        let mut p = POINT { x: 0, y: 0 };
+        unsafe {
+            if GetCursorPos(&mut p) == 0 || WindowFromPoint(p) != self.hwnd {
+                return false;
+            }
+            ScreenToClient(self.hwnd, &mut p);
+        }
+        self.app.maximize_button(p.x as f32 / self.scale, p.y as f32 / self.scale)
+    }
+
     /// Something else took the mouse, so no release is coming for what is held.
     fn lose_pointer(&mut self) {
         let held = std::mem::take(&mut self.held);
@@ -459,7 +512,7 @@ impl State {
     }
 
     fn open_display(&mut self) {
-        match unsafe { Display::open(self.preference, self.hwnd, self.transparent) } {
+        match unsafe { Display::open(self.preference, self.hwnd, self.transparent, self.above) } {
             Ok(display) => self.display = Some(display),
             Err(message) => eprintln!("render: cannot open the GPU: {message}"),
         }
@@ -468,15 +521,20 @@ impl State {
     }
 
     fn close_display(&mut self) {
-        if let Some(display) = self.display.take() {
+        for display in [self.retired.take(), self.display.take()].into_iter().flatten() {
             display.close();
         }
     }
 
-    /// A fresh device and chain. DWM keeps an opaque window's last frame on
-    /// screen meanwhile.
+    /// A fresh device and chain. The old ones stay on screen until the new
+    /// have shown a frame.
     fn rebuild(&mut self) {
-        self.close_display();
+        if let Some(old) = self.retired.take() {
+            old.close();
+        }
+        self.retired = self.display.take();
+        // A window holds one composition above its contents and one below.
+        self.above = !self.above;
         self.open_display();
         self.rebuilt = Some(Instant::now());
         self.dirty = true;
@@ -506,8 +564,8 @@ impl State {
             return;
         };
         display.gpu.trim();
-        // Releasing a transparent window's chain blanks it for a moment, so
-        // that one keeps its device until it is minimized.
+        // A see-through window shows the old chain and the new one through each
+        // other for a moment, so that one keeps its device until it is minimized.
         if !self.transparent
             && self.rebuilt.map_or(true, |at| at.elapsed() >= REBUILD_EVERY)
             && display.gpu.holds_more_than(self.engine.demand())
@@ -553,7 +611,21 @@ impl State {
                 self.render();
                 Some(0)
             }
-            WM_ERASEBKGND => Some(1),
+            WM_ERASEBKGND => {
+                // Shows where the window has grown past the last frame. A
+                // see-through window has nothing to put there.
+                if !self.transparent {
+                    let mut area = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    unsafe {
+                        GetClientRect(self.hwnd, &mut area);
+                        // Color and COLORREF both keep red in the lowest byte.
+                        let brush = CreateSolidBrush(self.app.background().0 & 0x00ff_ffff);
+                        FillRect(wparam as HANDLE, &area, brush);
+                        DeleteObject(brush);
+                    }
+                }
+                Some(1)
+            }
             // HTCLIENT
             WM_SETCURSOR if lparam & 0xffff == 1 => {
                 show_cursor(self.cursor);
@@ -561,22 +633,38 @@ impl State {
             }
             WM_MOUSEMOVE => {
                 if !self.tracking_mouse {
-                    let mut track = TRACKMOUSEEVENT {
-                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: 2, // leave
-                        hwndTrack: self.hwnd,
-                        dwHoverTime: 0,
-                    };
-                    self.tracking_mouse = unsafe { TrackMouseEvent(&mut track) } != 0;
+                    self.track_mouse(false);
                 }
                 let (x, y) = self.point(lparam);
                 self.pointer = (x, y);
                 self.event(Event::PointerMove { x, y });
                 Some(0)
             }
-            WM_MOUSELEAVE => {
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => {
                 self.tracking_mouse = false;
-                self.event(Event::PointerLeave);
+                if !self.over_maximize() {
+                    self.event(Event::PointerLeave);
+                }
+                // The frame's messages still go to the system.
+                (msg == WM_MOUSELEAVE).then_some(0)
+            }
+            WM_NCMOUSEMOVE if self.config.frameless && wparam == HTMAXBUTTON => {
+                self.track_mouse(true);
+                let (x, y) = self.point(self.client_lparam(lparam));
+                self.pointer = (x, y);
+                self.event(Event::PointerMove { x, y });
+                // The system shows its layouts from here.
+                None
+            }
+            // Left to the system these would draw and work a classic button.
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if self.config.frameless && wparam == HTMAXBUTTON => {
+                let at = self.client_lparam(lparam);
+                self.pointer_down(Button::Primary, 0, at);
+                Some(0)
+            }
+            WM_NCLBUTTONUP if self.config.frameless && wparam == HTMAXBUTTON => {
+                let at = self.client_lparam(lparam);
+                self.pointer_up(Button::Primary, 0, at);
                 Some(0)
             }
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
@@ -637,6 +725,9 @@ impl State {
                     let width = size.right as f32 / self.scale;
                     // HTTOPLEFT, HTTOPRIGHT, HTTOP
                     return Some(if x < 8.0 { 13 } else if x > width - 8.0 { 14 } else { 12 });
+                }
+                if self.app.maximize_button(x, y) {
+                    return Some(HTMAXBUTTON as isize);
                 }
                 // HTCAPTION
                 Some(if self.app.caption(x, y) { 2 } else { 1 })
@@ -957,12 +1048,14 @@ fn run_window(app: Box<dyn App>, config: Config, title: &str) -> Result<(), Stri
             }
         }
         let transparent = config.background != Material::Opaque;
-        let display = Display::open(config.gpu, hwnd, transparent)?;
+        let display = Display::open(config.gpu, hwnd, transparent, true)?;
         let state = Box::new(RefCell::new(State {
             app,
             engine: Engine::new(true),
             display: Some(display),
             rebuilt: None,
+            retired: None,
+            above: true,
             frame_gap: frame_gap(config.max_fps, false),
             max_fps: config.max_fps,
             due: None,

@@ -456,6 +456,9 @@ extern "system" {
     pub fn LoadCursorW(instance: HANDLE, name: *const u16) -> HANDLE;
     pub fn SetCursor(cursor: HANDLE) -> HANDLE;
     pub fn ScreenToClient(hwnd: HWND, point: *mut POINT) -> i32;
+    pub fn GetCursorPos(point: *mut POINT) -> i32;
+    pub fn FillRect(dc: HANDLE, area: *const RECT, brush: HANDLE) -> i32;
+    pub fn WindowFromPoint(point: POINT) -> HWND;
     pub fn SetCapture(hwnd: HWND) -> HWND;
     pub fn ReleaseCapture() -> i32;
     pub fn TrackMouseEvent(event: *mut TRACKMOUSEEVENT) -> i32;
@@ -519,6 +522,7 @@ extern "system" {
     pub fn DeleteDC(dc: HANDLE) -> i32;
     pub fn SelectObject(dc: HANDLE, object: HANDLE) -> HANDLE;
     pub fn DeleteObject(object: HANDLE) -> i32;
+    pub fn CreateSolidBrush(color: u32) -> HANDLE;
     pub fn GetTextFaceW(dc: HANDLE, count: i32, name: *mut u16) -> i32;
     pub fn CreateFontW(
         height: i32,
