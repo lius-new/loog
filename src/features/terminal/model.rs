@@ -86,11 +86,11 @@ impl TerminalModel {
         let mut tabs = Self::empty();
         for (index, shell) in shells.into_iter().enumerate() {
             let id = tabs.add(shell);
-            if index > 0
-                && groups.get(index).is_some()
-                && groups.get(index) == groups.get(index - 1)
-            {
-                let group = tabs.tabs[index - 1].group_id;
+            let beside = groups
+                .get(index)
+                .and_then(|number| groups[..index].iter().position(|other| other == number));
+            if let Some(first) = beside {
+                let group = tabs.tabs[first].group_id;
                 tabs.tabs.last_mut().unwrap().group_id = group;
             }
             debug_assert_eq!(tabs.active_id, Some(id));
@@ -181,17 +181,29 @@ impl TerminalModel {
     }
 
     pub fn saved_groups(&self) -> Vec<usize> {
-        let mut group = 0;
+        let mut seen: Vec<u64> = Vec::new();
         self.tabs
             .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                if index > 0 && self.tabs[index - 1].group_id != tab.group_id {
-                    group += 1;
-                }
-                group
+            .map(|tab| {
+                seen.iter().position(|group| *group == tab.group_id).unwrap_or_else(|| {
+                    seen.push(tab.group_id);
+                    seen.len() - 1
+                })
             })
             .collect()
+    }
+
+    /// Moves a terminal to `index` among the tabs. Who it is beside on screen
+    /// stays as it was.
+    pub fn move_to(&mut self, id: u64, index: usize) -> bool {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else { return false };
+        let to = index.min(self.tabs.len() - 1);
+        if from == to {
+            return false;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        true
     }
 
     pub fn widths(&self) -> Vec<f32> {
@@ -542,6 +554,16 @@ mod tests {
         let region = restored.region_view(&[first, split], Some(first));
         assert_eq!(region.active_group().len(), 2);
         assert_eq!(region.widths(), original.widths()[..2]);
+        // A tab moved in between leaves the two side by side.
+        let third = original.tabs()[2].id();
+        assert!(original.move_to(third, 1) && !original.move_to(third, 1));
+        let moved = TerminalModel::restored_with_groups(
+            original.shells(),
+            original.active_index(),
+            &original.saved_groups(),
+        );
+        assert_eq!(moved.saved_groups(), vec![0, 1, 0]);
+        assert_eq!(moved.active_group().len(), 2);
         let legacy = TerminalModel::restored(original.shells(), original.active_index());
         assert_eq!(legacy.saved_groups(), vec![0, 1, 2]);
     }

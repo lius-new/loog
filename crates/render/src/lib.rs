@@ -33,7 +33,7 @@ pub use canvas::Canvas;
 pub use edit::TextEdit;
 pub use engine::{Command, Engine, FrameInfo, Plan, Stats};
 pub use image::Image;
-pub use input::{Button, Event, Key, Modifiers, Waker};
+pub use input::{Button, Event, Key, Modifiers, RawKey, Waker};
 pub use line::Line;
 pub use motion::{Ease, Tween};
 pub use path::Path;
@@ -51,6 +51,17 @@ pub trait App {
     /// Called once, before the first frame. Keep the waker to hand to threads
     /// whose results should show up without polling.
     fn start(&mut self, _waker: Waker) {}
+
+    /// A key went down or up, before anything else is made of it. Returns
+    /// `true` if something visible changed.
+    fn raw_key(&mut self, _key: RawKey) -> bool {
+        false
+    }
+
+    /// The window lost the keyboard: keys held now will not be seen released.
+    fn keys_lost(&mut self) -> bool {
+        false
+    }
 
     /// The text an input method is composing and has not committed yet, to be
     /// shown where the caret is; empty when composing ends. `caret` counts

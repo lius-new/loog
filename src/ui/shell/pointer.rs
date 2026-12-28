@@ -30,6 +30,16 @@ fn blank(hit: Option<Hit>) -> bool {
 
 impl Shell {
     pub(super) fn pressed(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
+        let done = self.press_place(x, y, button, extend, clicks);
+        // Whatever the press gave the keys to, a field under it takes it too.
+        if button != Button::Primary || !self.field().is_some_and(|field| field.press(x, y, clicks, extend)) {
+            return done;
+        }
+        self.drag = Some(Drag::Field);
+        true
+    }
+
+    fn press_place(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
         self.pointer = (x, y);
         // A press on a blank place takes the keys from the field that has them.
         let target = self.hits.at(x, y);
@@ -72,6 +82,18 @@ impl Shell {
             }
             (Button::Secondary, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
                 self.tab_menu(x, y, pane, view);
+                true
+            }
+            (Button::Secondary, Hit::TerminalGrid(id)) => {
+                self.terminal_secondary(id);
+                true
+            }
+            (Button::Secondary, Hit::TerminalTab(id) | Hit::TerminalClose(id)) => {
+                self.terminal_tab_menu(x, y, id);
+                true
+            }
+            (Button::Middle, Hit::TerminalTab(id) | Hit::TerminalClose(id)) => {
+                self.close_terminal(id);
                 true
             }
             (Button::Secondary, Hit::Tree(row)) => {
@@ -170,13 +192,20 @@ impl Shell {
             Hit::SidebarSash => self.drag = Some(Drag::Sidebar),
             Hit::GitSash => self.drag = Some(Drag::GitSash),
             Hit::TerminalSash => self.drag = Some(Drag::TerminalSash),
-            Hit::TerminalGrid => self.terminal_press(x, y, extend),
+            Hit::TerminalGrid(id) => self.terminal_press(id, x, y, extend, self.ctrl_held),
             Hit::TerminalTab(id) => {
-                self.terminals.model.select(id);
+                self.terminals.select(id);
                 self.focus = Focus::Terminal;
+                self.press_terminal_tab(id, x, y);
             }
             Hit::TerminalClose(id) => self.close_terminal(id),
-            Hit::TerminalNew => self.new_terminal(),
+            Hit::TerminalStrip => return false,
+            Hit::TerminalTool(tool) => self.terminal_tool_click(tool),
+            Hit::TerminalSplitSash(left, right) => self.drag = Some(Drag::TerminalSplit(left, right)),
+            Hit::TerminalFind(0) => self.close_terminal_find(),
+            Hit::TerminalFind(step) => self.step_terminal_search(i32::from(step)),
+            Hit::TerminalFindField => self.focus = Focus::TerminalFind,
+            Hit::TerminalRenameField => self.focus = Focus::TerminalRename,
             Hit::Dock(hit) => self.dock_click(hit),
             Hit::History(hit) => self.history_click(hit, clicks),
             Hit::CommitField => self.focus = Focus::Commit,
@@ -422,13 +451,23 @@ impl Shell {
                 let min = crate::domain::pane_layout::MinSize { width: 160.0, height: 100.0 };
                 self.workspace.core.layout_mut().resize(&sash, position, min)
             }
-            Some(Drag::Terminal) => {
-                self.terminal_drag(x, y);
+            Some(Drag::Field) => {
+                if let Some(field) = self.field() {
+                    field.drag(x, y);
+                }
                 true
             }
+            Some(Drag::Terminal(id)) => {
+                self.terminal_drag(id, x, y);
+                true
+            }
+            Some(Drag::TerminalSplit(left, right)) => self.drag_terminal_split(left, right, x),
+            Some(Drag::TerminalTab { id, grab, from, to }) => self.drag_terminal_tab(id, grab, from, to, x, y),
             Some(Drag::TerminalSash) => {
                 let height = self.window.1 - STATUS_H - y;
-                std::mem::replace(&mut self.terminals.height, height) != height
+                // Dragging the edge of a maximized panel sizes it by hand again.
+                let restored = std::mem::take(&mut self.terminals.maximized);
+                std::mem::replace(&mut self.terminals.height, height) != height || restored
             }
             Some(Drag::DiffText(pane, side)) => self.drag_diff(pane, side, x, y),
             Some(Drag::Change { entry, from, active }) => {
@@ -451,7 +490,13 @@ impl Shell {
                 true
             }
             // The sides of a split diff light up under the pointer.
-            None => matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..))) && self.git.link,
+            None => match hover {
+                Some(Hit::TerminalGrid(id)) => self.terminal_moved(id, x, y),
+                _ => {
+                    let unlinked = self.hover_link(false);
+                    unlinked || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..))) && self.git.link
+                }
+            },
             Some(Drag::Tab(..)) => false,
         };
         changed || dragged
@@ -465,6 +510,10 @@ impl Shell {
             Some(Drag::Tab(from, view)) => (from, view),
             Some(Drag::Change { entry, active, .. }) => {
                 self.drop_change(entry, active, x, y);
+                return true;
+            }
+            Some(Drag::TerminalTab { id, to: Some(to), .. }) => {
+                self.terminals.model.move_to(id, to);
                 return true;
             }
             _ => return true,

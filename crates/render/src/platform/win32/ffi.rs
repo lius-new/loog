@@ -443,6 +443,7 @@ extern "system" {
     pub fn SetClipboardData(format: u32, block: HANDLE) -> HANDLE;
     pub fn PostMessageW(hwnd: HWND, msg: u32, w: usize, l: isize) -> i32;
     pub fn GetKeyState(key: i32) -> i16;
+    pub fn MapVirtualKeyW(code: u32, kind: u32) -> u32;
     pub fn GetDoubleClickTime() -> u32;
     pub fn GetSystemMetrics(index: i32) -> i32;
     pub fn BeginPaint(hwnd: HWND, paint: *mut PAINTSTRUCT) -> HANDLE;

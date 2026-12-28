@@ -41,6 +41,8 @@ impl Shell {
             Focus::Commit => Some(&mut self.git.message),
             Focus::LogFilter => Some(&mut self.history.filter),
             Focus::Widget => self.widgets.field(),
+            Focus::TerminalFind => self.terminals.find.as_mut().map(|find| &mut find.field),
+            Focus::TerminalRename => self.terminals.rename.as_mut().map(|(_, field)| field),
             // Only while the page with the card is the one in front.
             Focus::Form if self.workspace.core.pane_page(self.workspace.active_pane()) == Some(crate::app::workspace::AppPage::Settings) => {
                 self.pages.settings.cards.field()
@@ -72,6 +74,7 @@ impl Shell {
             Focus::Find => self.select_match_near(),
             Focus::Query | Focus::SearchInclude | Focus::SearchExclude => self.run_search(),
             Focus::Widget => self.widget_typed(),
+            Focus::TerminalFind => self.search_terminal(),
             Focus::Form => self.pages.settings.cards.typed(),
             Focus::Text => {
                 self.pages.settings.scroll = 0.0;

@@ -173,6 +173,18 @@ impl Shell {
         }
         let terminals = &self.terminals.model;
         format!("{:?} {:?}", terminals.shells(), terminals.active_index()).hash(&mut hasher);
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            terminals.saved_groups(),
+            terminals.titles(),
+            terminals.purposes(),
+            terminals.directories()
+        )
+        .hash(&mut hasher);
+        // Written once a drag of a split ends, not along the way.
+        if self.drag.is_none() {
+            format!("{:?}", terminals.widths()).hash(&mut hasher);
+        }
         self.terminals.open.hash(&mut hasher);
         let now = hasher.finish();
         if now != store.written {

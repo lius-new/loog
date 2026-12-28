@@ -82,6 +82,11 @@ impl Overlays {
         }
     }
 
+    /// The newest surface.
+    pub fn top(&self) -> Option<u32> {
+        self.open.last().map(|o| o.id)
+    }
+
     pub fn is_open(&self, id: u32) -> bool {
         self.open.iter().any(|o| o.id == id)
     }

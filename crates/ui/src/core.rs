@@ -44,6 +44,16 @@ mod tests {
     }
 }
 
+/// The byte offset nearest to a point, of the places a caret can stand in a
+/// field: each as where it is and which offset it is.
+pub fn nearest_stop(stops: &[(f32, f32, usize)], (x, y): (f32, f32)) -> usize {
+    let far = |s: &(f32, f32, usize)| ((s.1 - y).abs(), (s.0 - x).abs());
+    stops
+        .iter()
+        .min_by(|a, b| far(a).partial_cmp(&far(b)).unwrap_or(std::cmp::Ordering::Equal))
+        .map_or(0, |s| s.2)
+}
+
 /// Which characters a field takes.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Filter {
@@ -201,6 +211,10 @@ pub struct Ui {
     held_from: Option<(f32, f32)>,
     /// What lay under it then.
     held_on: Option<Id>,
+    /// The button was pressed since the pointer came onto what it is on.
+    spent: bool,
+    /// What is drawn now lies under a surface the owner shows.
+    under: bool,
     /// Draw with the system's high contrast colours alone.
     pub high_contrast: bool,
     /// What the system last said about motion.
@@ -266,6 +280,8 @@ impl Ui {
             watched: Vec::new(),
             held_from: None,
             held_on: None,
+            spent: false,
+            under: false,
             high_contrast: false,
             system_still: false,
             time: 0.0,
@@ -353,12 +369,15 @@ impl Ui {
     pub fn hold(&mut self, at: (f32, f32)) {
         self.held_from = Some(at);
         self.held_on = self.hit(at);
+        self.spent = true;
     }
 
     /// The button is up again: what lies under the pointer answers to it.
     pub fn let_go(&mut self) {
         if self.held_from.take().is_some() {
-            self.hover = self.hit(self.pointer).map(|id| (id, self.time));
+            let over = self.hit(self.pointer);
+            self.spent &= over == self.hover.map(|h| h.0);
+            self.hover = over.map(|id| (id, self.time));
         }
     }
 
@@ -535,6 +554,26 @@ impl Ui {
         }));
     }
 
+    /// From here on, what is drawn lies under a surface of the owner's own, or
+    /// with `false` no longer does: what lies under one gives no hints. Returns
+    /// how it was, to be given back. The library's popups need no telling.
+    pub fn cover(&mut self, under: bool) -> bool {
+        std::mem::replace(&mut self.under, under)
+    }
+
+    /// Whether a popup or another surface lies over what is drawn now.
+    pub fn hushed_by_surface(&self) -> bool {
+        self.under || self.popups.top().is_some_and(|top| top != self.scope)
+    }
+
+    /// Whether a hint for the control `id`, drawn now, would be in the way: a
+    /// popup or another surface lies over it, or the button was pressed on it
+    /// and the pointer has not left since. A hint and what a press opens are
+    /// never up together.
+    pub fn hushed(&self, id: Id) -> bool {
+        self.hushed_by_surface() || (!self.focus.ring(id) && (self.spent || self.holding()))
+    }
+
     /// From here on, what is added is only looked at, or with `false` can be
     /// used again. Returns how it was, to be given back.
     pub fn look_only(&mut self, only: bool) -> bool {
@@ -560,6 +599,7 @@ impl Ui {
         self.cursor = Cursor::Arrow;
         self.motion.begin();
         self.ghost = false;
+        self.under = false;
         self.sought = None;
     }
 
@@ -717,7 +757,7 @@ impl Ui {
     /// `true` once the pointer or keyboard has been on the control long enough;
     /// asks to be drawn again when it will have been.
     pub fn hinted(&mut self, c: &mut Canvas<'_>, id: Id, delay: f64) -> bool {
-        if self.ghost {
+        if self.ghost || self.hushed(id) {
             return false;
         }
         if self.focus.ring(id) {
@@ -895,12 +935,8 @@ impl Ui {
     }
 
     /// The byte offset in a field nearest to a point.
-    fn offset_at(node: &Node, (x, y): (f32, f32)) -> usize {
-        let far = |s: &(f32, f32, usize)| ((s.1 - y).abs(), (s.0 - x).abs());
-        node.stops
-            .iter()
-            .min_by(|a, b| far(a).partial_cmp(&far(b)).unwrap_or(std::cmp::Ordering::Equal))
-            .map_or(0, |s| s.2)
+    fn offset_at(node: &Node, at: (f32, f32)) -> usize {
+        nearest_stop(&node.stops, at)
     }
 
     fn pointer_moved(&mut self, at: (f32, f32)) -> bool {
@@ -912,6 +948,7 @@ impl Ui {
         let changed = over != self.hover.map(|h| h.0);
         if changed {
             self.hover = over.map(|id| (id, self.time));
+            self.spent = false;
         }
         let Some(pressed) = self.pressed else {
             return changed;
@@ -1179,6 +1216,7 @@ impl Ui {
                 true
             }
             Event::PointerDown { x, y, button: Button::Secondary, .. } => {
+                self.spent = true;
                 let under = self.hit((x, y)).and_then(|id| self.node(id));
                 match under.and_then(|n| n.context) {
                     Some(popup) => {

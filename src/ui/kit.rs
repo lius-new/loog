@@ -2,10 +2,11 @@
 //! one-line text field and a scrollbar.
 
 use super::theme::*;
-use loog_ui::core::{id, Ui};
+use loog_ui::core::{id, nearest_stop, Ui};
 use loog_ui::forms::{input_face, text_face, Entry, Typed};
 use loog_ui::kit::place_id;
 use loog_render::{Canvas, Key, Modifiers, Rect, TextEdit};
+use std::cell::RefCell;
 
 pub(crate) fn contains(r: Rect, x: f32, y: f32) -> bool {
     x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
@@ -69,6 +70,8 @@ pub(crate) struct Field {
     pub(crate) composing: String,
     /// What is typed is drawn as dots.
     pub(crate) masked: bool,
+    /// Where it was drawn last, and where the caret can stand in it.
+    places: RefCell<(Rect, Vec<(f32, f32, usize)>)>,
 }
 
 impl Field {
@@ -79,6 +82,22 @@ impl Field {
     pub(crate) fn set(&mut self, text: &str) {
         self.edit = TextEdit::default();
         self.edit.insert(text);
+    }
+
+    /// The button went down: puts the caret there, when it is on the field.
+    /// A second and third press take the word and all of it.
+    pub(crate) fn press(&mut self, x: f32, y: f32, clicks: u8, extend: bool) -> bool {
+        let places = self.places.borrow();
+        if !contains(places.0, x, y) {
+            return false;
+        }
+        self.edit.press(nearest_stop(&places.1, (x, y)), clicks, extend);
+        true
+    }
+
+    /// The held button moved: selects up to there, also from beside the field.
+    pub(crate) fn drag(&mut self, x: f32, y: f32) {
+        self.edit.drag(nearest_stop(&self.places.borrow().1, (x, y)));
     }
 
     /// Returns whether the field took the key.
@@ -93,7 +112,8 @@ impl Field {
     /// The field with its box, lit while it has the keys.
     pub(crate) fn draw_box(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
         let entry = Entry { placeholder, secret: self.masked, ..Default::default() };
-        input_face(canvas, ui, place_id(r, 27), r, self.typed(focused), entry);
+        let stops = input_face(canvas, ui, place_id(r, 27), r, self.typed(focused), entry);
+        *self.places.borrow_mut() = (r, stops);
     }
 
     fn typed(&self, focused: bool) -> Typed<'_> {
@@ -107,13 +127,15 @@ impl Field {
         // The first line sits in the middle of a box one line high.
         let inset = ((r.h.min(36.0) - (UI_SIZE * 1.4).round()) * 0.5).floor().max(0.0);
         let text = Rect::new(r.x + 8.0, r.y + inset, (r.w - 16.0).max(0.0), (r.h - inset - 4.0).max(0.0));
-        text_face(canvas, ui, id("git message text"), text, self.typed(focused), entry);
+        let stops = text_face(canvas, ui, id("git message text"), text, self.typed(focused), entry);
+        *self.places.borrow_mut() = (r, stops);
     }
 
     /// The text alone, for a field set into a surface.
     pub(crate) fn draw_bare(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
         let entry = Entry { placeholder, secret: self.masked, ..Default::default() };
         let text = Rect::new(r.x + 8.0, r.y, (r.w - 16.0).max(0.0), r.h);
-        text_face(canvas, ui, place_id(r, 28), text, self.typed(focused), entry);
+        let stops = text_face(canvas, ui, place_id(r, 28), text, self.typed(focused), entry);
+        *self.places.borrow_mut() = (r, stops);
     }
 }

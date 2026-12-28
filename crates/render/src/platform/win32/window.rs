@@ -14,7 +14,7 @@ use super::uia;
 use crate::access::Action;
 use super::{private_bytes, FONT};
 use crate::engine::{Engine, Viewport};
-use crate::input::{Button, Clicks, Event, Key, Modifiers, Waker};
+use crate::input::{Button, Clicks, Event, Key, Modifiers, RawKey, Waker};
 use crate::scene::PxRect;
 use crate::{App, Cursor, Wake};
 use std::cell::RefCell;
@@ -754,7 +754,18 @@ impl State {
                 });
                 Some(0)
             }
+            // Releases are told only as raw keys; nothing else acts on them.
+            0x0101 | 0x0105 => {
+                self.dirty |= self.app.raw_key(raw_key(wparam, lparam, false));
+                None
+            }
+            // WM_KILLFOCUS: releases from here on go to another window.
+            0x0008 => {
+                self.dirty |= self.app.keys_lost();
+                None
+            }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                self.dirty |= self.app.raw_key(raw_key(wparam, lparam, true));
                 if let Some(key) = Key::from_virtual(wparam as u32) {
                     let mods = modifiers(0);
                     let taken = match clipboard::chord(key, mods) {
@@ -886,6 +897,27 @@ impl State {
 
 /// The modifier keys held now. Mouse messages also carry shift and ctrl in
 /// their flags, which hold for messages sent by other programs too.
+fn raw_key(wparam: usize, lparam: isize, down: bool) -> RawKey {
+    let virtual_key = wparam as u32;
+    let mods = modifiers(0);
+    let toggled = |key| unsafe { GetKeyState(key) & 1 != 0 };
+    // MAPVK_VK_TO_CHAR: the unshifted character, leaving dead keys alone.
+    let character = char::from_u32(unsafe { MapVirtualKeyW(virtual_key, 2) })
+        .filter(|c| !c.is_control())
+        .map(|c| if mods.shift { c } else { c.to_ascii_lowercase() });
+    RawKey {
+        virtual_key: virtual_key as u16,
+        scan: ((lparam >> 16) & 0xff) as u16,
+        extended: lparam & (1 << 24) != 0,
+        down,
+        mods,
+        // VK_CAPITAL, VK_NUMLOCK
+        caps_lock: toggled(0x14),
+        num_lock: toggled(0x90),
+        character,
+    }
+}
+
 fn modifiers(mouse_flags: usize) -> Modifiers {
     // VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN
     let held = |key| unsafe { GetKeyState(key) < 0 };

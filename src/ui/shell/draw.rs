@@ -57,7 +57,9 @@ impl Shell {
     /// The terminal panel leaves room for the panes above it.
     pub(super) fn terminal_height(&self) -> f32 {
         let most = (self.window.1 - TITLE_H - STATUS_H - 120.0).max(80.0);
-        self.terminals.height.clamp(80.0, most)
+        let resting = self.terminals.height.clamp(80.0, most);
+        let full = (self.window.1 - TITLE_H - STATUS_H).max(resting);
+        (resting + (full - resting) * self.terminals.covering).round()
     }
 
     /// Places the panes, so that input and drawing agree on where things are.
@@ -66,6 +68,9 @@ impl Shell {
         let body = Rect::new(0.0, TITLE_H, self.window.0, (self.window.1 - TITLE_H - STATUS_H).max(1.0));
         let width = self.sidebar_width.min(self.window.0 * 0.6);
         let git = self.git_width.min(self.window.0 * 0.6);
+        let maximized = self.terminals.maximized;
+        let cover = loog_ui::core::id("terminal cover");
+        self.terminals.covering = loog_ui::display::opened(&mut self.controls.ui, cover, maximized);
         let dock = self.terminal_height();
         let ui = &mut self.controls.ui;
         self.panels.sidebar = docked(ui, id("panel-sidebar"), body, PanelSide::Left, self.sidebar, width);
@@ -96,7 +101,11 @@ impl Shell {
 
     pub(super) fn paint(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
         self.hits.clear();
+        self.terminals.grids.clear();
         self.begin_widgets();
+        // What is drawn first lies under whatever is open over it.
+        let covered = self.covered() || self.notices.open;
+        self.controls.ui.cover(covered);
         if !self.terminals.open {
             crate::features::output::hub().observe(false);
         }
@@ -109,13 +118,21 @@ impl Shell {
             self.in_panel(canvas, panels.git, Self::draw_git_drawer);
         }
         self.refresh_matches();
-        for pane in leaves(self.workspace.layout()) {
-            self.draw_pane(canvas, pane);
+        // A maximized panel covers the panes, which are then not drawn.
+        let covered_panes = self.terminals.covering >= 1.0 && self.terminals.open;
+        if !covered_panes {
+            for pane in leaves(self.workspace.layout()) {
+                self.draw_pane(canvas, pane);
+            }
+            self.draw_find(canvas);
         }
-        self.draw_find(canvas);
         if self.terminals.open || panels.dock.shown > 0.0 {
-            let area = self.pane_area;
+            let mut area = self.pane_area;
             let height = self.terminal_height();
+            // The panes keep a pixel of their own; a maximized panel takes it too.
+            if covered_panes {
+                area.h = 0.0;
+            }
             // Its top follows the panes down, so it is only cut off, not moved.
             let slid = Docked { shift: (0.0, 0.0), ..panels.dock };
             self.in_panel(canvas, slid, |shell, canvas| {
@@ -123,6 +140,9 @@ impl Shell {
                     shell.draw_dock(canvas, Rect::new(area.x, area.y + area.h, area.w, height));
                 });
             });
+        }
+        if covered_panes {
+            self.sashes.clear();
         }
         for (index, sash) in self.sashes.clone().into_iter().enumerate() {
             let (from, to) = sash.span;
@@ -136,7 +156,9 @@ impl Shell {
         self.draw_language(canvas);
         self.draw_notice_line(canvas);
         self.draw_status(canvas);
+        self.controls.ui.cover(self.covered());
         self.draw_notices(canvas);
+        self.controls.ui.cover(false);
         self.controls.floor = if self.covered() { self.controls.ui.nodes().len() } else { 0 };
         // Asked for only while open, so that each opening arrives anew.
         self.draw_popup(canvas);
@@ -172,7 +194,11 @@ impl Shell {
         ];
         for (hit, drag, stacked, line) in edges {
             let Some(grip) = self.hits.rect_of(&hit) else { continue };
-            let at = if stacked { grip.y + line } else { grip.x + line };
+            let mut at = if stacked { grip.y + line } else { grip.x + line };
+            // A maximized terminal's edge lies on the title bar's line, not below.
+            if hit == Hit::TerminalSash && self.terminals.covering >= 1.0 {
+                at -= 1.0;
+            }
             let dragged = self.drag == Some(drag);
             self.controls.sash(canvas, grip, at, stacked, dragged);
             // Taken before what lies on either side of it.
@@ -182,6 +208,9 @@ impl Shell {
 
     fn set_cursor(&self, canvas: &mut Canvas<'_>) {
         use loog_render::Cursor;
+        if matches!(self.drag, Some(Drag::TerminalTab { to: Some(_), .. })) {
+            return canvas.cursor(Cursor::Move);
+        }
         let target = match self.drag {
             Some(Drag::Sash(index)) => Some(Hit::Sash(index)),
             Some(Drag::Sidebar) => Some(Hit::SidebarSash),
@@ -190,6 +219,7 @@ impl Shell {
             Some(Drag::HistorySash(which)) => Some(Hit::HistorySash(which)),
             Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
             Some(Drag::TerminalSash) => Some(Hit::TerminalSash),
+            Some(Drag::TerminalSplit(left, right)) => Some(Hit::TerminalSplitSash(left, right)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
             // What else is dragged keeps the arrow wherever it goes.
             Some(_) => None,
@@ -203,7 +233,14 @@ impl Shell {
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::SearchTool(SearchTool::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
-            Some(Hit::GitSash | Hit::DiffSash) => canvas.cursor(Cursor::ResizeHorizontal),
+            Some(Hit::GitSash | Hit::DiffSash | Hit::TerminalSplitSash(..)) => canvas.cursor(Cursor::ResizeHorizontal),
+            // Text to select, or a link a click opens.
+            Some(Hit::TerminalGrid(id)) => {
+                let linked = self.terminals.handle(id).is_some_and(|terminal| {
+                    terminal.snapshot_with_palette(&super::terminal::colors()).link.is_some()
+                });
+                canvas.cursor(if linked { Cursor::Pointer } else { Cursor::Text });
+            }
             Some(Hit::Sash(index)) => match self.sashes.get(index).map(|s| s.axis) {
                 Some(crate::domain::pane_layout::Axis::Horizontal) => {
                     canvas.cursor(Cursor::ResizeHorizontal)

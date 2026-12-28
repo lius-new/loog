@@ -64,9 +64,17 @@ pub struct TextShaper {
     tab_columns: u32,
     formats: HashMap<u16, Format>,
     faces: Vec<Rc<Face>>,
+    weight: u32,
 }
 
 impl TextShaper {
+    /// The same family in its bold face.
+    pub fn bold(mut self) -> TextShaper {
+        self.weight = 700;
+        self.formats.clear();
+        self
+    }
+
     /// Uses the first of `families` that is installed.
     pub fn new(families: &[&str], tab_columns: u32) -> Result<TextShaper, String> {
         let writer = Rc::new(DirectWrite::new()?);
@@ -86,6 +94,7 @@ impl TextShaper {
             tab_columns: tab_columns.max(1),
             formats: HashMap::new(),
             faces: Vec::new(),
+            weight: 400,
         })
     }
 
@@ -133,7 +142,7 @@ impl TextShaper {
 
     fn format(&mut self, px: u16) -> Option<&Format> {
         if !self.formats.contains_key(&px) {
-            let format = self.writer.format(&self.family, &self.locale, px).ok()?;
+            let format = self.writer.format(&self.family, &self.locale, px, self.weight).ok()?;
             let zero: Vec<u16> = "0".encode_utf16().collect();
             let column = self
                 .writer
@@ -184,7 +193,7 @@ impl DirectWrite {
         }
     }
 
-    fn format(&self, family: &[u16], locale: &[u16], px: u16) -> Result<Com, String> {
+    fn format(&self, family: &[u16], locale: &[u16], px: u16, weight: u32) -> Result<Com, String> {
         unsafe {
             type Create = unsafe extern "system" fn(
                 Raw,
@@ -203,7 +212,7 @@ impl DirectWrite {
                     self.factory.raw(),
                     family.as_ptr(),
                     std::ptr::null_mut(),
-                    400,
+                    weight,
                     0,
                     STRETCH_NORMAL,
                     px.into(),

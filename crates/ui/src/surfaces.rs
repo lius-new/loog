@@ -614,7 +614,8 @@ pub fn popover(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, ali
 pub fn tooltip(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: Side, text: &'static str, keys: &'static str) {
     let hinted = ui.hinted(c, target, 0.4);
     let p = ui.fade(part(target, 8100), channel::SHOW, hinted, MOVE);
-    if p <= 0.0 {
+    // Gone at once, not fading out beside what took its place.
+    if p <= 0.0 || ui.hushed(target) {
         return;
     }
     let w = c.text_width(SMALL, text) + if keys.is_empty() { 0.0 } else { c.text_width(SMALL, keys) + 14.0 } + 20.0;
@@ -667,6 +668,13 @@ pub fn hover_panel(
     let (area, _) = place(anchor, size, ui.screen, side, 6.0);
     let (x, y) = ui.hover_at();
     let on_card = ui.flag(shown) && area.inset(-8.0).contains(x, y);
+    // A press on the card itself leaves it; a press elsewhere, or anything
+    // that comes over it, takes it away at once.
+    if ui.hushed_by_surface() || (ui.hushed(target) && !on_card) {
+        ui.set_flag(shown, false);
+        ui.fade(part(target, 8100), channel::SHOW, false, MOVE);
+        return;
+    }
     let wanted = ui.resting(target).is_some() || on_card || ui.focus_ring(target);
     if wanted {
         ui.set_number(left, 0.0);
@@ -1521,6 +1529,13 @@ pub struct ChoicePlace {
 
 /// One choice drawn at `r`.
 pub fn choice(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, size: f32, kind: Switcher, one: &Choice<'_>, closable: bool) -> ChoicePlace {
+    choice_led(c, ui, inks, r, size, kind, one, closable, 0.0)
+}
+
+/// [`choice`] with `lead` of room before the words, for a mark of the caller's.
+/// Add it to [`choice_width`] too.
+#[allow(clippy::too_many_arguments)]
+pub fn choice_led(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, size: f32, kind: Switcher, one: &Choice<'_>, closable: bool, lead: f32) -> ChoicePlace {
     let t = ui.theme;
     if kind != Switcher::Words {
         let look = hot(ui, place_id(r, 7), one.label, r);
@@ -1538,7 +1553,7 @@ pub fn choice(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, size: f32, 
             c.font(Font::BOLD, |c| c.text(r.x + 10.0, y, size, color, one.label));
         }
         Switcher::Chips => {
-            c.text(r.x + if closable { 10.0 } else { 8.0 }, y, size, color, one.label);
+            c.text(r.x + lead + if closable { 10.0 } else { 8.0 }, y, size, color, one.label);
         }
         Switcher::Words => {
             c.text(r.x, y, size, color, one.label);

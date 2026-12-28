@@ -43,6 +43,8 @@ mod search_panel;
 mod sticky;
 mod surfaces;
 mod terminal;
+mod terminal_input;
+mod terminal_view;
 mod widgets;
 pub(crate) use menus::MenuItem;
 #[cfg(test)]
@@ -95,6 +97,10 @@ pub(crate) enum Focus {
     SearchExclude,
     Results,
     Terminal,
+    /// The find box over a terminal.
+    TerminalFind,
+    /// The name of a terminal's tab, being typed.
+    TerminalRename,
     /// The message of the next commit.
     Commit,
     /// The field that filters the log.
@@ -179,6 +185,7 @@ pub(crate) enum Command {
     Paste,
     CopyText(String),
     TerminalAt(PathBuf),
+    Terminal(terminal::TerminalAct),
     /// Open a file as its preview.
     Preview(PathBuf),
     Indentation(crate::features::settings::editing::EditorOverrides),
@@ -238,11 +245,19 @@ pub(crate) enum Hit {
     ReplaceAll,
     Dock(dock::DockHit),
     History(history::HistoryHit),
-    TerminalGrid,
+    TerminalGrid(u64),
     TerminalSash,
     TerminalTab(u64),
     TerminalClose(u64),
-    TerminalNew,
+    /// Where the panel's terminal tabs are.
+    TerminalStrip,
+    TerminalTool(terminal::Tool),
+    /// The edge between two screens side by side.
+    TerminalSplitSash(u64, u64),
+    /// Previous match, close, or next match, as -1, 0 and 1.
+    TerminalFind(i8),
+    TerminalFindField,
+    TerminalRenameField,
     GitArea,
     CommitField,
     Commit,
@@ -327,8 +342,14 @@ pub(crate) enum Drag {
     SearchSplit,
     Tab(PaneId, ViewId),
     /// Selecting text in a terminal.
-    Terminal,
+    Terminal(u64),
+    /// Selecting text in the field that has the keys.
+    Field,
     TerminalSash,
+    TerminalSplit(u64, u64),
+    /// A terminal's tab being put elsewhere in the strip: taken `grab` from its
+    /// left, to stand `to`th once the pointer has moved far enough to say so.
+    TerminalTab { id: u64, grab: f32, from: (f32, f32), to: Option<usize> },
 }
 
 /// A part of the status bar that opens something.
@@ -774,7 +795,10 @@ impl Shell {
                 let next = (*scroll + down * ROW_H * 3.0).max(0.0);
                 std::mem::replace(scroll, next) != next
             }
-            Some(Hit::TerminalGrid) => self.terminal_wheel(x, y, down),
+            Some(Hit::TerminalGrid(id)) => self.terminal_wheel(id, x, y, down),
+            Some(Hit::TerminalStrip | Hit::TerminalTab(_) | Hit::TerminalClose(_)) => {
+                self.scroll_terminal_tabs((down + across) * 60.0)
+            }
             Some(Hit::Dock(hit)) => self.dock_wheel(hit, down),
             Some(Hit::History(hit)) => self.history_wheel(hit, down),
             Some(Hit::Preview(pane)) => self.preview_wheel(pane, down),
@@ -866,6 +890,18 @@ impl App for Shell {
         !self.covered() && self.hits.at(x, y) == Some(Hit::Maximize)
     }
 
+    fn raw_key(&mut self, key: loog_render::RawKey) -> bool {
+        self.terminal_raw(key)
+    }
+
+    fn keys_lost(&mut self) -> bool {
+        self.release_terminal_keys(|_| true, loog_render::Modifiers::default());
+        self.terminals.last_raw = None;
+        self.terminals.away = true;
+        self.hover_link(false);
+        true
+    }
+
     fn compose(&mut self, text: &str, caret: usize) -> bool {
         if let Some(field) = self.field() {
             field.composing = text.to_owned();
@@ -903,7 +939,7 @@ impl App for Shell {
         }
         if !self.covered() && self.focus == Focus::Terminal {
             // With nothing selected the chord goes to the shell.
-            return if cut { None } else { self.terminal_selection() };
+            return if cut { None } else { self.take_terminal_selection() };
         }
         if self.covered() || self.focus != Focus::Text {
             return None;
@@ -1002,6 +1038,7 @@ impl App for Shell {
 
     fn event(&mut self, event: Event) -> bool {
         let changed = self.handle(event);
+        self.settle_terminals();
         let served = self.serve();
         self.configure_documents();
         served || changed
@@ -1042,7 +1079,7 @@ impl App for Shell {
 
     fn wake(&self) -> Wake {
         let keys = self.pending_keys.map(|(at, _)| at.saturating_duration_since(Instant::now()));
-        match keys.into_iter().chain(self.language.due()).min() {
+        match keys.into_iter().chain(self.language.due()).chain(self.terminal_due()).min() {
             Some(after) => Wake::After(after),
             None => Wake::Idle,
         }
@@ -1095,8 +1132,12 @@ impl Shell {
             }
             Event::Wheel { x, y, delta } => self.wheel(x, y, 0.0, delta),
             Event::Sideways { x, y, delta } => self.wheel(x, y, delta, 0.0),
-            Event::Zoom { delta, .. } => {
-                self.code.zoom(delta.signum());
+            Event::Zoom { x, y, delta } => {
+                if matches!(self.hits.at(x, y), Some(Hit::TerminalGrid(_))) {
+                    self.terminal_code.zoom(delta.signum());
+                } else {
+                    self.code.zoom(delta.signum());
+                }
                 true
             }
             // Highlighting or a search has something new.
@@ -1111,10 +1152,12 @@ impl Shell {
                 self.apply_loads();
                 self.take_updates();
                 self.take_links();
+                self.poll_terminals();
                 true
             }
             // What changed while the window was away may not have been seen.
             Event::Focused => {
+                self.terminals.away = false;
                 // Later launches find this window once the one that had them is gone.
                 crate::infrastructure::single_instance::claim_if_free();
                 if let Some(waker) = &self.waker {
@@ -1124,7 +1167,8 @@ impl Shell {
             }
             Event::Tick => {
                 let answered = self.poll_language();
-                self.expire_keys() || answered
+                let ticked = self.terminal_tick();
+                self.expire_keys() || answered || ticked
             }
         };
         changed || std::mem::take(&mut self.controls.stirred)

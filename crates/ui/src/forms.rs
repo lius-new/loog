@@ -683,16 +683,19 @@ pub fn editable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, 
 
 /// The text of a field alone, for who keeps it: nothing here takes the keys or
 /// the pointer.
-pub fn text_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) {
-    text_area(c, ui, id, r, typed.edit, typed.compose, typed.compose.len(), typed.focused, o);
+/// Returns where the caret can stand, for [`crate::core::nearest_stop`].
+pub fn text_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) -> Vec<(f32, f32, usize)> {
+    text_area(c, ui, id, r, typed.edit, typed.compose, typed.compose.len(), typed.focused, o)
 }
 
 /// A field as [`input`] shows it, for who keeps its words.
-pub fn input_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) {
+pub fn input_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) -> Vec<(f32, f32, usize)> {
+    let mut stops = Vec::new();
     c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
         field_frame(c, ui, id, r, o, typed.focused);
-        text_face(c, ui, id, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), typed, o);
+        stops = text_face(c, ui, id, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), typed, o);
     });
+    stops
 }
 
 /// Draws the text and returns where the caret can stand in it.

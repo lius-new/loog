@@ -20,6 +20,7 @@ const FOLD_PAD: f32 = 3.0;
 const SCROLLBAR: f32 = 12.0;
 /// Shaped lines kept before the cache starts over.
 const CACHED_LINES: usize = 1024;
+const CACHED_CELLS: usize = 4096;
 /// A line longer than this, when not wrapped, is shaped only where it is seen.
 const LONG_LINE: usize = 4096;
 pub(crate) const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
@@ -27,6 +28,10 @@ pub(crate) const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
 pub(crate) struct Code {
     shaper: TextShaper,
     shaped: HashMap<String, Rc<Line>>,
+    /// Single cells of a grid, in the regular face and the bold one.
+    cells: [HashMap<String, Rc<Line>>; 2],
+    bold: Option<TextShaper>,
+    families: Vec<String>,
     /// Text size in physical pixels, that `shaped` holds.
     px: u16,
     pub(crate) scale: f32,
@@ -85,6 +90,9 @@ impl Code {
         let mut code = Code {
             shaper: TextShaper::new(&families, 4)?,
             shaped: HashMap::new(),
+            cells: Default::default(),
+            bold: None,
+            families: families.iter().map(|family| family.to_string()).collect(),
             px: 0,
             scale: 1.0,
             default_size: size,
@@ -118,6 +126,7 @@ impl Code {
         let px = (self.font_size * scale).round().max(1.0) as u16;
         if px != self.px || scale != self.scale {
             self.shaped.clear();
+            self.cells.iter_mut().for_each(HashMap::clear);
             self.px = px;
             self.scale = scale;
             self.column = self.shaper.column(px) / scale;
@@ -133,6 +142,33 @@ impl Code {
         }
         let line = Rc::new(self.shaper.shape(text, self.px.max(1)));
         self.shaped.insert(text.to_owned(), line.clone());
+        line
+    }
+
+    /// One cell of a character grid, in the regular or the bold face. Each is
+    /// shaped on its own, so no ligature joins it to its neighbours.
+    pub(crate) fn cell(&mut self, text: &str, bold: bool) -> Rc<Line> {
+        if let Some(line) = self.cells[usize::from(bold)].get(text) {
+            return line.clone();
+        }
+        if self.cells[0].len() + self.cells[1].len() >= CACHED_CELLS {
+            self.cells.iter_mut().for_each(HashMap::clear);
+        }
+        let px = self.px.max(1);
+        let line = if bold {
+            if self.bold.is_none() {
+                self.bold = TextShaper::new(&self.families.iter().map(String::as_str).collect::<Vec<_>>(), 4)
+                    .ok()
+                    .map(TextShaper::bold);
+            }
+            match &mut self.bold {
+                Some(shaper) => Rc::new(shaper.shape(text, px)),
+                None => Rc::new(self.shaper.shape(text, px)),
+            }
+        } else {
+            Rc::new(self.shaper.shape(text, px))
+        };
+        self.cells[usize::from(bold)].insert(text.to_owned(), line.clone());
         line
     }
 

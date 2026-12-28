@@ -319,7 +319,122 @@ fn a_terminal_runs_what_is_typed_into_it() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     shot(&view, "terminal");
-    click(&mut shell, Hit::TerminalNew);
+
+    // Ctrl+F searches the output; Escape gives the keys back to the shell.
+    chord(&mut shell, Key::Char('F'), true, false);
+    assert_eq!(shell.focus, Focus::TerminalFind);
+    for c in "loog-Win".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    assert!(shell.terminals.find.as_ref().unwrap().status.total >= 1);
+    shot(&view, "terminal-find");
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.terminals.find.is_none() && shell.focus == Focus::Terminal);
+
+    // Copying ends the selection, so that the next Ctrl+C can interrupt.
+    let terminal = shell.terminals.active().unwrap();
+    terminal.press_selection(0, 0, 0, false);
+    terminal.extend_selection(0, 5);
+    assert!(shell.take_terminal_selection().is_some());
+    assert!(shell.take_terminal_selection().is_none());
+
+    // A split shows two screens side by side.
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::Split));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.terminals.grids.len(), 2);
+    // The edge between them stands upright, where the screens meet.
+    let meet = shell.terminals.grids[1].1.x - 8.0;
+    let ids: Vec<u64> = shell.terminals.grids.iter().map(|grid| grid.0).collect();
+    let edge = shell.hits.rect_of(&Hit::TerminalSplitSash(ids[0], ids[1])).unwrap();
+    assert!(edge.h > edge.w && (edge.x + edge.w * 0.5 - meet).abs() < 1.0, "{edge:?} at {meet}");
+    // Of a split there is one find box, over the pane last clicked.
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::Find));
+    for c in "loog".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    let searched = shell.terminals.find.as_ref().unwrap().target;
+    let &(other, screen) = shell.terminals.grids.iter().find(|grid| grid.0 != searched).unwrap();
+    let (x, y) = (screen.x + 20.0, screen.y + screen.h - 20.0);
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+    frame(&mut view, &mut shell);
+    let find = shell.terminals.find.as_ref().unwrap();
+    assert!(find.target == other && find.field.text() == "loog");
+    // A held pointer selects the words of the box.
+    frame(&mut view, &mut shell);
+    let field = shell.hits.rect_of(&Hit::TerminalFindField).unwrap();
+    let y = field.y + field.h * 0.5;
+    shell.event(Event::press(field.x + 9.0, y));
+    shell.event(Event::PointerMove { x: field.x + field.w, y });
+    shell.event(Event::release(field.x + field.w, y));
+    assert_eq!(shell.terminals.find.as_ref().unwrap().field.edit.selection(), 0..4);
+    assert_eq!(shell.focus, Focus::TerminalFind);
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    // A header button's menu ends where the button does.
+    for tool in [super::terminal::Tool::Shells, super::terminal::Tool::More] {
+        let button = shell.hits.rect_of(&Hit::TerminalTool(tool)).unwrap();
+        click(&mut shell, Hit::TerminalTool(tool));
+        let area = shell.popup.as_ref().expect("a menu").area(shell.window);
+        assert!((area.x + area.w - button.x - button.w).abs() < 1.0, "{area:?} of {button:?}");
+        assert!(area.y >= button.y + button.h || area.y + area.h <= button.y, "{area:?} of {button:?}");
+        shot(&view, "terminal-menu-before");
+        frame(&mut view, &mut shell);
+        shot(&view, if tool == super::terminal::Tool::Shells { "terminal-shells" } else { "terminal-more" });
+        chord(&mut shell, Key::Escape, false, false);
+        frame(&mut view, &mut shell);
+    }
+    let first = shell.terminals.model.tabs()[0].id();
+    shell.run(Command::Terminal(super::terminal::TerminalAct::Rename(first)));
+    for c in "build".chars() {
+        shell.event(Event::Text(c));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    assert_eq!(shell.terminals.model.tabs()[0].title().as_deref(), Some("build"));
+    // A tab dragged past its neighbour changes places with it, and stays
+    // beside it on screen.
+    let order = shell.terminals.ids();
+    let first_tab = shell.hits.rect_of(&Hit::TerminalTab(order[0])).unwrap();
+    let second_tab = shell.hits.rect_of(&Hit::TerminalTab(order[1])).unwrap();
+    let (x, y) = (first_tab.x + 10.0, first_tab.y + first_tab.h * 0.5);
+    shell.event(Event::press(x, y));
+    shell.event(Event::PointerMove { x: second_tab.x + second_tab.w, y });
+    frame(&mut view, &mut shell);
+    shot(&view, "terminal-drag");
+    assert_eq!(shell.terminals.ids(), order, "nothing moves until let go");
+    shell.event(Event::release(second_tab.x + second_tab.w, y));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.terminals.ids(), [order[1], order[0]]);
+    assert_eq!(shell.terminals.group().len(), 2);
+    assert!(shell.terminals.model.move_to(order[0], 0));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::Maximize));
+    frame(&mut view, &mut shell);
+    assert!(shell.terminals.maximized);
+    // Maximized, the panel begins where the title bar ends and reaches the
+    // status bar.
+    let top = shell.hits.rect_of(&Hit::TerminalSash).unwrap();
+    let grid = shell.terminals.grids[0].1;
+    assert_eq!(top.y + top.h * 0.5, crate::ui::theme::TITLE_H);
+    assert_eq!(grid.y + grid.h, HEIGHT as f32 - crate::ui::theme::STATUS_H);
+    shot(&view, "terminal-split");
+    // One line, not two, parts the title bar from the maximized panel.
+    let pixels = view.pixels().unwrap();
+    let pixel = |y: usize| {
+        let at = (y * WIDTH as usize + WIDTH as usize / 2) * 4;
+        pixels[at..at + 3].to_vec()
+    };
+    let title = crate::ui::theme::TITLE_H as usize;
+    assert_ne!(pixel(title - 1), pixel(title - 2), "the title bar's line");
+    assert_eq!(pixel(title), pixel(title + 1), "no second line under it");
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::Maximize));
+    let second = shell.terminals.model.active_id().unwrap();
+    shell.run(Command::Terminal(super::terminal::TerminalAct::Close(second)));
+    frame(&mut view, &mut shell);
+
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::New));
     frame(&mut view, &mut shell);
     assert_eq!(shell.terminals.model.tabs().len(), 2);
     for _ in 0..2 {
@@ -2147,4 +2262,44 @@ fn a_link_opens_its_file_at_the_place_it_names_and_shows_a_page() {
     // An address that is not allowed never reaches the dialog.
     shell.apply_links(batch(vec![Link::Clone { url: "file:///etc".into() }]));
     assert!(shell.prompt.is_none());
+}
+
+#[test]
+fn a_hint_is_never_up_with_what_lies_over_its_button() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('`'), true, false);
+    frame(&mut view, &mut shell);
+    let hinted = |shell: &Shell| {
+        let nodes = shell.controls.ui.nodes();
+        nodes.iter().any(|node| node.role == loog_render::Role::Text && node.name == "More Actions")
+    };
+    let tool = Hit::TerminalTool(super::terminal::Tool::More);
+    let button = shell.hits.rect_of(&tool).unwrap();
+    let (x, y) = (button.x + button.w * 0.5, button.y + button.h * 0.5);
+    let rest = |shell: &mut Shell, view: &mut Offscreen| {
+        shell.event(Event::PointerMove { x: 1.0, y: 1.0 });
+        shell.event(Event::PointerMove { x, y });
+        frame(view, shell);
+    };
+    rest(&mut shell, &mut view);
+    assert!(hinted(&shell), "resting on the button");
+    // Pressed: the menu comes and the hint goes, also once the menu is shut
+    // with the pointer still there.
+    click(&mut shell, tool);
+    frame(&mut view, &mut shell);
+    assert!(shell.popup.is_some() && !hinted(&shell), "beside its menu");
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    assert!(shell.popup.is_none() && !hinted(&shell), "after the press");
+    rest(&mut shell, &mut view);
+    assert!(hinted(&shell), "having left and come back");
+    // Something opened by a key covers it too.
+    chord(&mut shell, Key::Char('P'), true, true);
+    frame(&mut view, &mut shell);
+    assert!(shell.palette.is_some() && !hinted(&shell), "under the palette");
+    for id in shell.terminals.ids() {
+        shell.close_terminal(id);
+    }
 }

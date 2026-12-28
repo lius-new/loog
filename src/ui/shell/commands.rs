@@ -55,7 +55,7 @@ impl Shell {
             ),
             search_results: self.focus == Focus::Results,
             other_input: false,
-            terminal: self.focus == Focus::Terminal,
+            terminal: matches!(self.focus, Focus::Terminal | Focus::TerminalFind),
             output_selection: false,
             // The find bar belongs to the editor: its shortcuts work there too.
             editor: matches!(self.focus, Focus::Text | Focus::Find | Focus::Replace)
@@ -239,6 +239,30 @@ impl Shell {
                     true
                 }
                 Focus::Form => self.card_key(key, mods.shift),
+                Focus::TerminalFind => match key {
+                    Key::Enter => {
+                        self.step_terminal_search(if mods.shift { -1 } else { 1 });
+                        true
+                    }
+                    Key::Escape => {
+                        self.close_terminal_find();
+                        true
+                    }
+                    _ => false,
+                },
+                Focus::TerminalRename => match key {
+                    Key::Enter => {
+                        self.commit_terminal_rename();
+                        self.focus = Focus::Terminal;
+                        true
+                    }
+                    Key::Escape => {
+                        self.terminals.rename = None;
+                        self.focus = Focus::Terminal;
+                        true
+                    }
+                    _ => false,
+                },
                 Focus::Text | Focus::Terminal | Focus::Widget | Focus::Nowhere => false,
             };
             if taken {
@@ -259,6 +283,15 @@ impl Shell {
             return true;
         }
         !self.covered() && self.focus == Focus::Terminal && self.terminal_key(key, mods)
+    }
+
+    /// Makes the text with the keys larger or smaller: a terminal's or the editor's.
+    fn zoom_text(&mut self, steps: f32) {
+        if matches!(self.focus, Focus::Terminal | Focus::TerminalFind) {
+            self.terminal_code.zoom(steps);
+        } else {
+            self.code.zoom(steps);
+        }
     }
 
     fn dialog_key(&mut self, key: Key, mods: Modifiers) -> bool {
@@ -688,12 +721,8 @@ impl Shell {
             Command::Copy(cut) => self.copied = loog_render::App::copy(self, cut),
             Command::Paste => self.requests.push(Request::Paste),
             Command::CopyText(text) => self.copied = Some(text),
-            Command::TerminalAt(folder) => {
-                self.terminals.add(Some(folder));
-                self.terminals.open = true;
-                self.dock.tab = dock::Dock::Terminal;
-                self.focus = Focus::Terminal;
-            }
+            Command::TerminalAt(folder) => self.new_terminal_in(Some(folder)),
+            Command::Terminal(act) => self.run_terminal(act),
             Command::Preview(path) => {
                 let markdown = crate::features::markdown::is_markdown_path(&path);
                 let toggle: super::loading::After = Box::new(move |shell: &mut Self| {
@@ -841,9 +870,12 @@ impl Shell {
             }
             A::ToggleTerminal => self.toggle_terminal(),
             // Claimed only when the terminal has the keys.
-            A::TerminalCopyOrInterrupt => {
-                self.terminal_write(&[3]);
-            }
+            A::TerminalCopyOrInterrupt => match self.take_terminal_selection() {
+                Some(text) => self.copied = Some(text),
+                None => {
+                    self.terminal_write(&[3]);
+                }
+            },
             A::ToggleSourceControl if self.git_open => {
                 self.git_open = false;
                 self.focus = Focus::Text;
@@ -890,9 +922,16 @@ impl Shell {
                 self.palette = None;
                 self.popup = None;
             }
-            A::IncreaseFontSize => self.code.zoom(1.0),
-            A::DecreaseFontSize => self.code.zoom(-1.0),
-            A::ResetFontSize => self.code.zoom(0.0),
+            A::IncreaseFontSize => self.zoom_text(1.0),
+            A::DecreaseFontSize => self.zoom_text(-1.0),
+            A::ResetFontSize => self.zoom_text(0.0),
+            A::TerminalCopy => {
+                if let Some(text) = self.take_terminal_selection() {
+                    self.copied = Some(text);
+                }
+            }
+            A::TerminalPaste => self.requests.push(Request::Paste),
+            A::TerminalFind => self.toggle_terminal_find(),
             A::OpenSettings => self.open_page(crate::app::workspace::AppPage::Settings),
             A::OpenKeymap => self.open_page(crate::app::workspace::AppPage::Keymap),
             A::OpenExtensions => self.open_extensions(),

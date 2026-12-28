@@ -102,7 +102,10 @@ impl Shell {
 
     pub(super) fn draw_dock(&mut self, canvas: &mut Canvas<'_>, panel: Rect) {
         canvas.fill(panel, c().bg);
-        canvas.fill(Rect::new(panel.x, panel.y, panel.w, 1.0), c().border);
+        // Under the title bar, the bar's own line is the panel's edge.
+        if panel.y > crate::ui::theme::TITLE_H {
+            canvas.fill(Rect::new(panel.x, panel.y, panel.w, 1.0), c().border);
+        }
         self.hits.push(Rect::new(panel.x, panel.y - 3.0, panel.w, 6.0), Hit::TerminalSash);
 
         let mut x = panel.x + 8.0;

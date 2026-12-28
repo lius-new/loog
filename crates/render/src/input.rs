@@ -92,6 +92,23 @@ impl Modifiers {
     }
 }
 
+/// One key going down or up as the system reports it, modifier keys included,
+/// for programs that pass keys on, such as a terminal.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RawKey {
+    /// The Windows virtual-key number.
+    pub virtual_key: u16,
+    pub scan: u16,
+    /// From the extended part of the keyboard.
+    pub extended: bool,
+    pub down: bool,
+    pub mods: Modifiers,
+    pub caps_lock: bool,
+    pub num_lock: bool,
+    /// The character the key stands for, if it stands for one.
+    pub character: Option<char>,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key {
     Up,
