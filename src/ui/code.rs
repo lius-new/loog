@@ -1,6 +1,7 @@
 //! The text of one editor pane: measuring it, drawing it and finding what is
 //! under the pointer.
 
+use loog_ui::kit::disclosure;
 use super::theme::*;
 use crate::features::settings::font::{parse_stack, FontSettings};
 use crate::features::syntax::TokenSpan;
@@ -57,7 +58,9 @@ pub(crate) struct Folds<'a> {
     /// The lines that start a block, in order.
     pub(crate) headers: &'a [usize],
     /// The pointer is over the gutter, which shows what can be closed.
-    pub(crate) pointed: bool,
+    pub(crate) pointed: f32,
+    /// A block on its way open or shut: its first line, and how open it is.
+    pub(crate) turn: Option<(usize, f32)>,
 }
 
 /// What an input method is composing, and the caret in it, in characters.
@@ -332,17 +335,16 @@ impl Code {
                 let number_color = if current { c().text } else { c().text_faint };
                 canvas.line_glyphs(number_left, baseline, &number, number_color);
                 let closed = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok();
-                let open = folds.pointed && folds.headers.binary_search(&row).is_ok();
-                if closed || open {
+                let open = folds.pointed > 0.0 && folds.headers.binary_search(&row).is_ok();
+                let turning = folds.turn.filter(|turn| turn.0 == row).map(|turn| turn.1);
+                if closed || open || turning.is_some() {
                     // In the empty column between the number and the text.
                     let (x, y) = (area.x + gutter - self.column * 0.5, top + self.line_height * 0.5);
-                    if closed {
-                        canvas.line(x - 1.5, y - 3.5, x + 2.0, y, 1.0, c().text_muted);
-                        canvas.line(x + 2.0, y, x - 1.5, y + 3.5, 1.0, c().text_muted);
-                    } else {
-                        canvas.line(x - 3.5, y - 1.5, x, y + 2.0, 1.0, c().text_dim);
-                        canvas.line(x, y + 2.0, x + 3.5, y - 1.5, 1.0, c().text_dim);
-                    }
+                    let arrow = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
+                    let shown = turning.unwrap_or(if closed { 0.0 } else { 1.0 });
+                    let color = c().text_muted.mix(c().text_dim, shown);
+                    let there = if closed || turning.is_some() { 1.0 } else { folds.pointed };
+                    disclosure(canvas, arrow, 14.0, color.fade(there), shown);
                 }
             }
 

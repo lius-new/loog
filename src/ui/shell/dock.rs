@@ -1,6 +1,13 @@
 //! The panel under the panes: the terminals, the commit history, the output
 //! channels and the problems of the open files.
 
+use super::controls::{inks, mark_row};
+use loog_ui::display::virtual_list;
+use loog_ui::surfaces::choice;
+use loog_ui::surfaces::choice_width;
+use loog_ui::surfaces::Switcher;
+use loog_ui::kit::Mark;
+use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_with};
 use super::super::icons;
 use super::super::kit::text_top;
@@ -8,7 +15,6 @@ use super::terminal::HEADER;
 use super::*;
 use crate::features::language_service::diagnostics::Severity;
 use crate::features::output::{self, ChannelId, Level};
-use loog_render::Font;
 use std::ops::Range;
 
 /// What the panel under the panes shows.
@@ -95,27 +101,21 @@ impl Shell {
         let mut x = panel.x + 8.0;
         for (tab, label) in TABS {
             let label = tr(label);
-            let wide = canvas.text_width(UI_SIZE, label) + 20.0;
+            let wide = choice_width(canvas, UI_SIZE, Switcher::Sections, label, false);
             let r = Rect::new(x, panel.y + 4.0, wide, HEADER - 7.0);
             let hit = Hit::Dock(DockHit::Tab(tab));
-            let shown = self.dock.tab == tab;
-            if shown {
-                canvas.round(r, 4.0, c().surface);
-            } else if self.hover == Some(hit) {
-                canvas.round(r, 4.0, c().active_line);
-            }
-            let color = if shown { c().accent } else { c().text_muted };
-            canvas.font(Font::BOLD, |canvas| {
-                canvas.text(x + 10.0, text_top(r, UI_SIZE), UI_SIZE, color, label);
-            });
+            let one = loog_ui::surfaces::Choice {
+                label,
+                chosen: self.dock.tab == tab,
+                ink: c().text_muted,
+            };
+            choice(canvas, &mut self.controls.ui, &inks(), r, UI_SIZE, Switcher::Sections, &one, false);
             self.hits.push(r, hit);
             x += wide + 2.0;
         }
         let hide = Rect::new(panel.x + panel.w - 30.0, panel.y + 4.0, 22.0, HEADER - 7.0);
         let hit = Hit::Dock(DockHit::Hide);
-        if self.hover == Some(hit) {
-            canvas.round(hide, 4.0, c().active_line);
-        }
+        mark_row(canvas, &mut self.controls.ui, hide, None);
         icons::draw(canvas, icondata::VsChromeMinimize, hide.x + 11.0, hide.y + hide.h * 0.5, 14.0, c().text_muted);
         self.hits.push(hide, hit);
 
@@ -145,26 +145,18 @@ impl Shell {
 
         let mut x = tools.x;
         for (index, channel) in channels.iter().enumerate() {
-            let wide = canvas.text_width(12.0, &channel.title) + 16.0;
+            let wide = choice_width(canvas, 12.0, Switcher::Chips, &channel.title, false);
             if x + wide > tools.x + tools.w - 56.0 {
                 break;
             }
             let r = Rect::new(x, tools.y + 4.0, wide, tools.h - 8.0);
             let hit = Hit::Dock(DockHit::Channel(index));
-            let shown = chosen.as_ref() == Some(&channel.id);
-            if shown {
-                canvas.round(r, 4.0, c().active_tab);
-            } else if self.hover == Some(hit) {
-                canvas.round(r, 4.0, c().active_line);
-            }
-            let color = if shown {
-                c().text_bright
-            } else if channel.unread_error {
-                c().error
-            } else {
-                c().text_muted
+            let one = loog_ui::surfaces::Choice {
+                label: &channel.title,
+                chosen: chosen.as_ref() == Some(&channel.id),
+                ink: if channel.unread_error { c().error } else { c().text_muted },
             };
-            canvas.text(x + 8.0, text_top(r, 12.0), 12.0, color, &channel.title);
+            choice(canvas, &mut self.controls.ui, &inks(), r, 12.0, Switcher::Chips, &one, false);
             self.hits.push(r, hit);
             x += wide + 4.0;
         }
@@ -177,11 +169,7 @@ impl Shell {
         hub.mark_seen(&chosen);
         let clear = Rect::new(tools.x + tools.w - 44.0, tools.y + 4.0, 40.0, tools.h - 8.0);
         let hit = Hit::Dock(DockHit::ClearOutput);
-        if self.hover == Some(hit) {
-            canvas.round(clear, 4.0, c().active_line);
-        }
-        canvas.text(clear.x + 8.0, text_top(clear, 12.0), 12.0, c().text_muted, tr("Clear"));
-        self.hits.push(clear, hit);
+        self.control(canvas, clear, tr("Clear"), Variant::Ghost, hit);
 
         const LINE: f32 = 18.0;
         let fits = ((body.h / LINE).floor() as usize).max(1);
@@ -189,20 +177,24 @@ impl Shell {
         let first = self.dock.output_top.unwrap_or(usize::MAX).min(total.saturating_sub(fits));
         let (_, lines) = hub.window(&chosen, Level::Trace, "", first, fits);
         (self.dock.output_total, self.dock.output_fits) = (total, fits);
-        canvas.clip(body, |canvas| {
-            for (row, line) in lines.iter().enumerate() {
-                let r = Rect::new(body.x, body.y + row as f32 * LINE, body.w, LINE);
-                let y = text_top(r, 12.0);
-                let color = match line.level {
-                    Level::Error => c().error,
-                    Level::Warn => c().warning,
-                    Level::Info => c().text,
-                    _ => c().text_dim,
-                };
-                canvas.text(r.x + 12.0, y, 12.0, c().text_faint, &output::format_at(line.at));
-                canvas.text(r.x + 108.0, y, 12.0, color, line.level.label());
-                canvas.text_fit(r.x + 160.0, y, r.w - 172.0, 12.0, color, &line.text);
-            }
+        let o = loog_ui::display::List {
+            area: body,
+            rows: loog_ui::display::Heights::Even(lines.len(), LINE),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("dock-0"), o, &mut 0.0, |_| Some(Mark::Still), |canvas, _, row| {
+            let (line, r) = (&lines[row.index], row.at);
+            let y = text_top(r, 12.0);
+            let color = match line.level {
+                Level::Error => c().error,
+                Level::Warn => c().warning,
+                Level::Info => c().text,
+                _ => c().text_dim,
+            };
+            canvas.text(r.x + 12.0, y, 12.0, c().text_faint, &output::format_at(line.at));
+            canvas.text(r.x + 108.0, y, 12.0, color, line.level.label());
+            canvas.text_fit(r.x + 160.0, y, r.w - 172.0, 12.0, color, &line.text);
         });
     }
 
@@ -247,51 +239,53 @@ impl Shell {
             return;
         }
         self.dock.problems_tall = rows.len() as f32 * ROW_H;
-        let most = (self.dock.problems_tall - body.h).max(0.0);
-        self.dock.problems_scroll = self.dock.problems_scroll.min(most);
-        let scroll = self.dock.problems_scroll;
-        for (index, (path, problem)) in rows.iter().enumerate() {
-            let r = Rect::new(body.x, body.y + index as f32 * ROW_H - scroll, body.w, ROW_H);
-            let upper = r.y.max(body.y);
-            let height = (r.y + r.h).min(body.y + body.h) - upper;
-            let Some((problem, range)) = problem else {
-                if height > 0.0 {
-                    canvas.clip(body, |canvas| {
-                        let name = file_name(path);
-                        icons::file(canvas, &name, r.x + 18.0, r.y + ROW_H * 0.5, 15.0, c().text_muted);
-                        canvas.text(r.x + 30.0, text_top(r, UI_SIZE), UI_SIZE, c().text, &name);
-                        let after = r.x + 38.0 + canvas.text_width(UI_SIZE, &name);
-                        let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-                        let room = r.x + r.w - after - 12.0;
-                        canvas.text_fit(after, text_top(r, 12.0), room, 12.0, c().text_faint, &folder);
-                    });
-                }
-                continue;
+        // Which problem each row is, the headings being none.
+        let mut numbers = Vec::with_capacity(rows.len());
+        for (path, problem) in &rows {
+            numbers.push(problem.as_ref().map(|(_, range)| {
+                self.dock.problems.push((path.clone(), range.clone()));
+                self.dock.problems.len() - 1
+            }));
+        }
+        let o = loog_ui::display::List {
+            area: body,
+            rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        let hit = |at| Hit::Dock(DockHit::Problem(at));
+        let mark = |index: usize| numbers[index].is_none().then_some(Mark::Still);
+        let mut scroll = self.dock.problems_scroll;
+        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("dock-1"), o, &mut scroll, mark, |canvas, _, row| {
+            let (path, problem) = &rows[row.index];
+            let r = row.at;
+            let Some((problem, _)) = problem else {
+                let name = file_name(path);
+                icons::file(canvas, &name, r.x + 18.0, r.y + ROW_H * 0.5, 15.0, c().text_muted);
+                canvas.text(r.x + 30.0, text_top(r, UI_SIZE), UI_SIZE, c().text, &name);
+                let after = r.x + 38.0 + canvas.text_width(UI_SIZE, &name);
+                let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                let room = r.x + r.w - after - 12.0;
+                canvas.text_fit(after, text_top(r, 12.0), room, 12.0, c().text_faint, &folder);
+                return;
             };
-            let at = self.dock.problems.len();
-            self.dock.problems.push((path.clone(), range.clone()));
-            if height <= 0.0 {
-                continue;
+            let (icon, color) = match problem.severity {
+                Severity::Error => (icondata::VsError, c().error),
+                Severity::Warning => (icondata::VsWarning, c().warning),
+                _ => (icondata::VsInfo, c().accent),
+            };
+            icons::draw(canvas, icon, r.x + 34.0, r.y + ROW_H * 0.5, 13.0, color);
+            let line = tr_with("Line {line}", &[("line", &problem.line.to_string())]);
+            let taken = canvas.text_width(12.0, &line);
+            canvas.text(r.x + r.w - taken - 12.0, text_top(r, 12.0), 12.0, c().text_dim, &line);
+            let room = r.w - taken - 72.0;
+            canvas.text_fit(r.x + 46.0, text_top(r, UI_SIZE), room, UI_SIZE, c().text_soft, &problem.message);
+        });
+        self.dock.problems_scroll = scroll;
+        for row in shown {
+            if let Some(at) = numbers[row.index] {
+                self.hits.push(row.seen, hit(at));
             }
-            let hit = Hit::Dock(DockHit::Problem(at));
-            let hovered = self.hover == Some(hit);
-            canvas.clip(body, |canvas| {
-                if hovered {
-                    canvas.fill(r, c().active_line);
-                }
-                let (icon, color) = match problem.severity {
-                    Severity::Error => (icondata::VsError, c().error),
-                    Severity::Warning => (icondata::VsWarning, c().warning),
-                    _ => (icondata::VsInfo, c().accent),
-                };
-                icons::draw(canvas, icon, r.x + 34.0, r.y + ROW_H * 0.5, 13.0, color);
-                let line = tr_with("Line {line}", &[("line", &problem.line.to_string())]);
-                let taken = canvas.text_width(12.0, &line);
-                canvas.text(r.x + r.w - taken - 12.0, text_top(r, 12.0), 12.0, c().text_dim, &line);
-                let room = r.w - taken - 72.0;
-                canvas.text_fit(r.x + 46.0, text_top(r, UI_SIZE), room, UI_SIZE, c().text_soft, &problem.message);
-            });
-            self.hits.push(Rect::new(r.x, upper, r.w, height), hit);
         }
     }
 

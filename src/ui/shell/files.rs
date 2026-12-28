@@ -1,5 +1,6 @@
 //! Making, renaming and removing what the file list shows.
 
+use super::controls::{theme};
 use crate::features::localization::{tr, tr_with};
 use super::super::kit::Field;
 use super::*;
@@ -223,7 +224,7 @@ impl Shell {
         self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
         let width = 480.0_f32.min(self.window.0 - 32.0);
         let area = Rect::new((self.window.0 - width) * 0.5, TITLE_H + 8.0, width, 72.0);
-        canvas.outline(area, 8.0, 1.0, c().surface, c().border);
+        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
         self.hits.push(area, Hit::Palette);
         let title = match &prompt.naming {
             Naming::File(_) => tr("Name of the new file"),

@@ -1,5 +1,9 @@
 //! The terminals in the panel under the panes.
 
+use super::controls::{inks, mark_row};
+use loog_ui::surfaces::choice;
+use loog_ui::surfaces::choice_width;
+use loog_ui::surfaces::Switcher;
 use super::super::kit::text_top;
 use super::dock::Dock;
 use super::*;
@@ -262,25 +266,22 @@ impl Shell {
             .collect();
         let mut x = tools.x;
         for (id, label) in tabs {
-            let wide = canvas.text_width(12.0, &label) + 36.0;
+            let wide = choice_width(canvas, 12.0, Switcher::Chips, &label, true);
             let tab = Rect::new(x, tools.y + 3.0, wide, tools.h - 6.0);
-            if active == Some(id) {
-                canvas.round(tab, 4.0, c().active_tab);
-            } else if self.hover == Some(Hit::TerminalTab(id)) {
-                canvas.round(tab, 4.0, c().active_line);
+            let one = loog_ui::surfaces::Choice {
+                label: &label,
+                chosen: active == Some(id),
+                ink: c().text_muted,
+            };
+            let place = choice(canvas, &mut self.controls.ui, &inks(), tab, 12.0, Switcher::Chips, &one, true);
+            self.hits.push(place.body, Hit::TerminalTab(id));
+            if let Some(close) = place.close {
+                self.hits.push(close, Hit::TerminalClose(id));
             }
-            let color = if active == Some(id) { c().text_bright } else { c().text_muted };
-            canvas.text(x + 10.0, text_top(tab, 12.0), 12.0, color, &label);
-            self.hits.push(tab, Hit::TerminalTab(id));
-            let close = Rect::new(tab.x + wide - 22.0, tab.y + 2.0, 18.0, tab.h - 4.0);
-            canvas.text(close.x + 5.0, text_top(close, 12.0), 12.0, c().text_dim, "×");
-            self.hits.push(close, Hit::TerminalClose(id));
             x += wide + 4.0;
         }
         let new = Rect::new(x, tools.y + 3.0, 22.0, tools.h - 6.0);
-        if self.hover == Some(Hit::TerminalNew) {
-            canvas.round(new, 4.0, c().active_line);
-        }
+        mark_row(canvas, &mut self.controls.ui, new, None);
         canvas.text(new.x + 7.0, text_top(new, 14.0), 14.0, c().text_muted, "+");
         self.hits.push(new, Hit::TerminalNew);
 

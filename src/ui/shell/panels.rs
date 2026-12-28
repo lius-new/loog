@@ -1,5 +1,9 @@
 //! The find bar over a pane and the search panel in the sidebar.
 
+use super::controls::{theme, button_face, pressed_face};
+use loog_ui::display::virtual_list;
+use loog_ui::kit::Mark;
+use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
 use super::super::kit::{text_top, Field};
@@ -303,7 +307,7 @@ impl Shell {
         let width = FIND_WIDTH.min(area.w - 16.0);
         let height = if find.replacing { 68.0 } else { 36.0 };
         let bar = Rect::new(area.x + area.w - width - 12.0, area.y, width, height);
-        canvas.outline(bar, 6.0, 1.0, c().surface, c().border);
+        loog_ui::kit::framed(canvas, &theme(), bar, 8.0, c().surface);
         self.hits.push(bar, Hit::Panel);
 
         let field = Rect::new(bar.x + 22.0, bar.y + 4.0, (width - 254.0).max(80.0), 28.0);
@@ -312,14 +316,14 @@ impl Shell {
 
         let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
         let arrow = if find.replacing { "▾" } else { "▸" };
-        toggle(canvas, open, arrow, false, self.hover == Some(Hit::ReplaceToggle));
+        pressed_face(canvas, &mut self.controls.ui, open, arrow, false);
         self.hits.push(open, Hit::ReplaceToggle);
 
         let mut x = field.x + field.w + 4.0;
         let on = [find.options.case_sensitive, find.options.whole_word, find.options.regex];
         for (index, label) in OPTIONS.iter().enumerate() {
             let r = Rect::new(x, field.y + 2.0, 24.0, 24.0);
-            toggle(canvas, r, tr(label), on[index], self.hover == Some(Hit::FindOption(index)));
+            pressed_face(canvas, &mut self.controls.ui, r, tr(label), on[index]);
             self.hits.push(r, Hit::FindOption(index));
             x += 26.0;
         }
@@ -337,7 +341,7 @@ impl Shell {
         x += 80.0;
         for (hit, label) in [(Hit::FindPrevious, "↑"), (Hit::FindNext, "↓"), (Hit::FindClose, "×")] {
             let r = Rect::new(x, field.y + 2.0, 22.0, 24.0);
-            toggle(canvas, r, tr(label), false, self.hover == Some(hit));
+            pressed_face(canvas, &mut self.controls.ui, r, tr(label), false);
             self.hits.push(r, hit);
             x += 24.0;
         }
@@ -349,7 +353,7 @@ impl Shell {
             for (hit, label) in [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))] {
                 let w = canvas.text_width(12.0, label) + 16.0;
                 let r = Rect::new(x, row.y + 2.0, w, 24.0);
-                toggle(canvas, r, tr(label), false, self.hover == Some(hit));
+                pressed_face(canvas, &mut self.controls.ui, r, tr(label), false);
                 self.hits.push(r, hit);
                 x += w + 4.0;
             }
@@ -370,15 +374,13 @@ impl Shell {
         let label = tr("Replace all");
         let wide = canvas.text_width(12.0, label) + 16.0;
         let all = Rect::new(width - wide - 8.0, area.y + 68.0, wide, 22.0);
-        let fill = if self.hover == Some(Hit::SearchReplaceAll) { c().active_tab } else { c().surface };
-        canvas.round(all, 4.0, fill);
-        canvas.text(all.x + 8.0, text_top(all, 12.0), 12.0, c().text_muted, label);
+        button_face(canvas, &mut self.controls.ui, all, label, Variant::Secondary);
         self.hits.push(all, Hit::SearchReplaceAll);
         let options = self.search.options;
         let on = [options.case_sensitive, options.whole_word, options.regex];
         for (index, label) in OPTIONS.iter().enumerate() {
             let r = Rect::new(8.0 + index as f32 * 28.0, area.y + 68.0, 26.0, 22.0);
-            toggle(canvas, r, tr(label), on[index], self.hover == Some(Hit::SearchOption(index)));
+            pressed_face(canvas, &mut self.controls.ui, r, tr(label), on[index]);
             self.hits.push(r, Hit::SearchOption(index));
         }
         let summary = self.search.problem.clone().unwrap_or_else(|| self.search.summary());
@@ -387,47 +389,51 @@ impl Shell {
 
         let top = area.y + SEARCH_TOP - ROW_H;
         let list = Rect::new(0.0, top, width, area.y + area.h - top);
-        let first = (self.search.scroll / ROW_H).floor() as usize;
-        let last = (((self.search.scroll + list.h) / ROW_H).ceil() as usize).min(self.search.rows.len());
-        for index in first..last {
-            let r = Rect::new(0.0, list.y + index as f32 * ROW_H - self.search.scroll, width, ROW_H);
-            let row = self.search.rows[index];
-            let selected = self.search.selected == index && self.focus == Focus::Results;
-            let hovered = self.hover == Some(Hit::SearchRow(index));
-            let results = &self.search.results;
-            canvas.clip(list, |canvas| {
-                if selected {
-                    canvas.fill(r, c().selection);
-                } else if hovered {
-                    canvas.fill(r, c().active_line);
+        let o = loog_ui::display::List {
+            area: list,
+            rows: loog_ui::display::Heights::Even(self.search.rows.len(), ROW_H),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        let (rows, results) = (&self.search.rows, &self.search.results);
+        let (chosen, focused) = (self.search.selected, self.focus == Focus::Results);
+        let mark = |index| {
+            if chosen == index && focused {
+                Some(Mark::Selected)
+            } else {
+                None
+            }
+        };
+        let mut scroll = self.search.scroll;
+        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("panels-0"), o, &mut scroll, mark, |canvas, _, row| {
+            let r = row.at;
+            let y = text_top(r, UI_SIZE);
+            match rows[row.index] {
+                super::super::search::Row::File(file) => {
+                    let name = results.files[file].name();
+                    canvas.text_fit(12.0, y, width - 56.0, UI_SIZE, c().text, &name);
+                    let count = results.files[file].matches.len().to_string();
+                    let taken = canvas.text_width(12.0, &count);
+                    canvas.text(width - taken - 12.0, y, 12.0, c().text_dim, &count);
                 }
-                let y = text_top(r, UI_SIZE);
-                match row {
-                    super::super::search::Row::File(file) => {
-                        let name = results.files[file].name();
-                        canvas.text_fit(12.0, y, width - 56.0, UI_SIZE, c().text, &name);
-                        let count = results.files[file].matches.len().to_string();
-                        let taken = canvas.text_width(12.0, &count);
-                        canvas.text(width - taken - 12.0, y, 12.0, c().text_dim, &count);
+                super::super::search::Row::Match(file, at) => {
+                    let found = &results.files[file].matches[at];
+                    let preview = found.preview.trim_start();
+                    let cut = found.preview.len() - preview.len();
+                    let from = found.highlight.start.saturating_sub(cut).min(preview.len());
+                    let to = found.highlight.end.saturating_sub(cut).min(preview.len());
+                    if preview.is_char_boundary(from) && preview.is_char_boundary(to) {
+                        let left = 24.0 + canvas.text_width(UI_SIZE, &preview[..from]);
+                        let wide = canvas.text_width(UI_SIZE, &preview[from..to]);
+                        canvas.fill(Rect::new(left, r.y + 2.0, wide, r.h - 4.0), c().highlight());
                     }
-                    super::super::search::Row::Match(file, at) => {
-                        let found = &results.files[file].matches[at];
-                        let preview = found.preview.trim_start();
-                        let cut = found.preview.len() - preview.len();
-                        let from = found.highlight.start.saturating_sub(cut).min(preview.len());
-                        let to = found.highlight.end.saturating_sub(cut).min(preview.len());
-                        if preview.is_char_boundary(from) && preview.is_char_boundary(to) {
-                            let left = 24.0 + canvas.text_width(UI_SIZE, &preview[..from]);
-                            let wide = canvas.text_width(UI_SIZE, &preview[from..to]);
-                            canvas.fill(Rect::new(left, r.y + 2.0, wide, r.h - 4.0), c().highlight());
-                        }
-                        canvas.text_fit(24.0, y, width - 32.0, UI_SIZE, c().text_muted, preview);
-                    }
+                    canvas.text_fit(24.0, y, width - 32.0, UI_SIZE, c().text_muted, preview);
                 }
-            });
-            let upper = r.y.max(list.y);
-            let lower = (r.y + r.h).min(list.y + list.h);
-            self.hits.push(Rect::new(0.0, upper, width, lower - upper), Hit::SearchRow(index));
+            }
+        });
+        self.search.scroll = scroll;
+        for row in shown {
+            self.hits.push(row.seen, Hit::SearchRow(row.index));
         }
     }
 }
@@ -438,7 +444,7 @@ pub(super) fn draw_field(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeh
         field.draw(canvas, r, placeholder);
         return;
     }
-    canvas.outline(r, 4.0, 1.0, c().bg, c().border);
+    loog_ui::forms::input_box(canvas, &theme(), r);
     let (text, color) = match field.text() {
         "" => (placeholder, c().text_faint),
         text => (text, c().text),
@@ -446,13 +452,3 @@ pub(super) fn draw_field(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeh
     canvas.text_fit(r.x + 8.0, text_top(r, UI_SIZE), r.w - 16.0, UI_SIZE, color, text);
 }
 
-fn toggle(canvas: &mut Canvas<'_>, r: Rect, label: &str, on: bool, hovered: bool) {
-    if on {
-        canvas.round(r, 4.0, c().selection);
-    } else if hovered {
-        canvas.round(r, 4.0, c().active_tab);
-    }
-    let taken = canvas.text_width(12.0, label);
-    let color = if on { c().text_bright } else { c().text_muted };
-    canvas.text(r.x + (r.w - taken) * 0.5, text_top(r, 12.0), 12.0, color, label);
-}

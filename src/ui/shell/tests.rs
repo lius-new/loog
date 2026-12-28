@@ -12,7 +12,12 @@ fn shell() -> Shell {
 
 #[track_caller]
 fn frame(view: &mut Offscreen, shell: &mut Shell) {
-    view.frame(shell, 0.0).unwrap();
+    // A second frame a moment later, by which whatever moves has arrived.
+    thread_local!(static TIME: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+    let at = TIME.get();
+    TIME.set(at + 2.0);
+    view.frame(shell, at).unwrap();
+    view.frame(shell, at + 1.0).unwrap();
     assert_eq!(view.verify().unwrap(), 0, "a partial redraw differs from a full one");
 }
 
@@ -106,6 +111,64 @@ fn a_folder_is_browsed_edited_split_and_saved() {
 }
 
 #[test]
+fn a_highlight_fades_in() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    view.frame(&mut shell, 0.0).unwrap();
+    let r = shell.hits.rect_of(&Hit::Welcome(2)).unwrap();
+    shell.event(Event::PointerMove { x: r.x + 4.0, y: r.y + 4.0 });
+    let mut pictures = Vec::new();
+    for time in [1.0, 1.06, 2.0] {
+        view.frame(&mut shell, time).unwrap();
+        pictures.push(view.pixels().unwrap());
+    }
+    assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2], "the highlight does not travel");
+}
+
+#[test]
+fn panels_slide_and_a_fold_closes_part_way() {
+    let folder = Folder::new("sliding");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    view.frame(&mut shell, 0.0).unwrap();
+    shell.open_path(folder.0.join("src/main.rs"), OpenMode::Permanent);
+    view.frame(&mut shell, 1.0).unwrap();
+    let open = shell.pane_area.x;
+    shell.sidebar = false;
+    view.frame(&mut shell, 2.0).unwrap();
+    view.frame(&mut shell, 2.1).unwrap();
+    assert!(shell.pane_area.x > 0.0 && shell.pane_area.x < open, "{}", shell.pane_area.x);
+    view.frame(&mut shell, 3.0).unwrap();
+    assert_eq!(shell.pane_area.x, 0.0);
+
+    // The second line opens the block of `fn main`.
+    let pane = shell.workspace.active_pane();
+    let rows = |shell: &mut Shell| shell.display_map(pane).unwrap().len();
+    let all = rows(&mut shell);
+    shell.toggle_fold(pane, 1);
+    view.frame(&mut shell, 4.0).unwrap();
+    view.frame(&mut shell, 4.05).unwrap();
+    assert_eq!(rows(&mut shell), all, "the block is gone before it has closed");
+    shot(&view, "folding");
+    view.frame(&mut shell, 5.0).unwrap();
+    view.frame(&mut shell, 5.1).unwrap();
+    assert!(rows(&mut shell) < all);
+    assert_eq!(view.verify().unwrap(), 0);
+
+    // The frame in which a fold finishes is the last one asked for, so it has
+    // to show the block shut already.
+    shell.toggle_fold(pane, 1);
+    view.frame(&mut shell, 6.0).unwrap();
+    view.frame(&mut shell, 7.0).unwrap();
+    shell.toggle_fold(pane, 1);
+    view.frame(&mut shell, 8.0).unwrap();
+    view.frame(&mut shell, 9.0).unwrap();
+    let finished = view.pixels().unwrap();
+    view.frame(&mut shell, 10.0).unwrap();
+    assert!(finished == view.pixels().unwrap(), "the closed block was drawn open");
+}
+
+#[test]
 fn the_palette_runs_a_command() {
     let mut shell = shell();
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
@@ -131,6 +194,8 @@ fn closing_changed_text_asks_first() {
     shell.event(Event::Text('a'));
     frame(&mut view, &mut shell);
     assert!(!shell.close());
+    frame(&mut view, &mut shell);
+    shot(&view, "dialog");
     frame(&mut view, &mut shell);
     shot(&view, "dialog");
     click(&mut shell, Hit::DialogButton(2));
@@ -164,7 +229,7 @@ fn code_is_coloured_once_the_highlighter_has_read_it() {
     loop {
         frame(&mut view, &mut shell);
         let map = shell.display_map(pane).unwrap();
-        if shell.spans(pane, &map, &[]).iter().any(|span| span.class.is_some()) {
+        if shell.spans(pane, &map, &[], 0.0).iter().any(|span| span.class.is_some()) {
             break;
         }
         assert!(Instant::now() < limit, "no highlighting arrived");
@@ -781,6 +846,8 @@ fn settings_are_changed_on_their_page_and_take_effect() {
     frame(&mut view, &mut shell);
     click(&mut shell, hit(SettingsHit::Choose(index("editor.new_file_line_ending"))));
     frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "menu");
     click(&mut shell, Hit::MenuRow(1));
     frame(&mut view, &mut shell);
     assert_eq!(shell.settings.editor.new_file_line_ending.core(), loog_editor_core::text::LineEnding::Crlf);

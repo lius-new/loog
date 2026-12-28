@@ -1,5 +1,7 @@
 //! Forms and input: C01 to C19.
 
+use crate::theme::Theme;
+use crate::kit::{row_fill, Mark};
 use crate::core::{id as name_id, part, Behaviour, Filter, Id, Look, Node, Ui};
 use crate::icons::Icon;
 use crate::kit::*;
@@ -86,7 +88,7 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
     c.opacity(fade, |c| {
         // Pressing pushes the face in; the words stay put.
         c.outline(r.inset(look.down), ui.theme.radius, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
-        let size = style.size.text();
+        let size = if style.size == Size::Md { ui.theme.text } else { style.size.text() };
         let spot = if style.loading || style.icon.is_some() { 14.0 } else { 0.0 };
         let gap = if spot > 0.0 && !label.is_empty() { 6.0 } else { 0.0 };
         let text = c.text_width(size, label).min(r.w);
@@ -232,7 +234,7 @@ fn row(c: &mut Canvas<'_>, ui: &Ui, r: Rect, w: f32, text: &str, o: Tick<'_>, on
     }
     let (mark, rest) = lead(ui, inner, w, 10.0);
     let ink = if o.invalid { t.destructive } else { t.foreground };
-    label(c, ui, Rect::new(rest.x, rest.y, rest.w, 24.0), TEXT, ink, text);
+    label(c, ui, Rect::new(rest.x, rest.y, rest.w, 24.0), ui.theme.text, ink, text);
     if !o.description.is_empty() {
         label(c, ui, Rect::new(rest.x, rest.y + 22.0, rest.w, 18.0), SMALL, t.muted_foreground, o.description);
     }
@@ -244,21 +246,32 @@ pub fn checkbox(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, o:
     let mut node = Node::new(id, Role::Checkbox, text, r, Behaviour::Toggle);
     (node.checked, node.disabled) = (Some(on), o.disabled);
     let look = ui.add(node);
+    checkbox_face(c, ui, id, r, text, on, o, look);
+    on
+}
+
+/// A check box as it looks, for who presses it and keeps its value.
+#[allow(clippy::too_many_arguments)]
+pub fn checkbox_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, o: Tick<'_>, look: Look) {
     let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
     c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
         let spot = row(c, ui, r, 16.0, text, o, v);
-        let b = Rect::new(spot.x, spot.y + 4.0, 16.0, 16.0);
-        let t = ui.theme;
-        let idle = t.border.mix(t.foreground, 0.25 + 0.25 * look.glow);
-        let border = if o.invalid { t.destructive } else { idle.mix(t.primary, v) };
-        c.outline(b.inset(look.down), 4.0, 1.0, t.background.mix(t.primary, v), border);
-        if v > 0.0 {
-            // The mark grows into the box.
-            c.opacity(v, |c| icon(c, b, Icon::Check, 13.0 * (0.4 + 0.6 * v), t.primary_foreground));
-        }
-        ring(c, ui, b, 4.0, look.ring);
+        check_box(c, ui, Rect::new(spot.x, spot.y + 4.0, 16.0, 16.0), v, Icon::Check, look, o.invalid);
     });
-    on
+}
+
+/// The box alone, filling `b`, ticked `v` of the way; [`Icon::Minus`] for one
+/// that is partly on.
+pub fn check_box(c: &mut Canvas<'_>, ui: &Ui, b: Rect, v: f32, mark: Icon, look: Look, invalid: bool) {
+    let t = ui.theme;
+    let idle = t.border.mix(t.foreground, 0.25 + 0.25 * look.glow);
+    let border = if invalid { t.destructive } else { idle.mix(t.primary, v) };
+    c.outline(b.inset(look.down), 4.0, 1.0, t.background.mix(t.primary, v), border);
+    if v > 0.0 {
+        // The mark grows into the box.
+        c.opacity(v, |c| icon(c, b, mark, (b.w - 3.0) * (0.4 + 0.6 * v), t.primary_foreground));
+    }
+    ring(c, ui, b, 4.0, look.ring);
 }
 
 pub fn switch(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, o: Tick<'_>) -> bool {
@@ -272,15 +285,11 @@ pub fn switch(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, o: T
         let spot = row(c, ui, r, w, text, o, v);
         let t = ui.theme;
         let track = Rect::new(spot.x, spot.y + (24.0 - h) * 0.5, w, h);
-        c.round(track, h * 0.5, t.border.mix(t.primary, v));
+        let at = if ui.rtl { 1.0 - v } else { v };
+        switch_track(c, &t, track, v, at, look.down, t.background);
         if o.invalid {
             c.outline(track, h * 0.5, 1.0, Color::TRANSPARENT, t.destructive);
         }
-        let at = if ui.rtl { 1.0 - v } else { v };
-        // The thumb stretches towards where it can go while held.
-        let stretch = 3.0 * look.down;
-        let x = track.x + 2.0 + (w - h - stretch) * at;
-        c.round(Rect::new(x, track.y + 2.0, h - 4.0 + stretch, h - 4.0), h * 0.5 - 2.0, t.background);
         ring(c, ui, track, h * 0.5, look.ring);
     });
     on
@@ -301,16 +310,7 @@ pub fn radio_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, items: &[(
         let v = ui.ease(part(id, i), channel::VALUE, f32::from(u8::from(on)), MOVE);
         c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
             let spot = row(c, ui, r, 16.0, text, o, v);
-            let t = ui.theme;
-            let (x, cy) = (spot.x + 8.0, spot.y + 12.0);
-            let idle = t.border.mix(t.foreground, 0.25 + 0.25 * look.glow);
-            let ring_colour = if o.invalid { t.destructive } else { idle };
-            c.circle(x, cy, 8.0, ring_colour);
-            c.circle(x, cy, 7.0 - look.down, t.background);
-            if v > 0.0 {
-                c.circle(x, cy, 4.0 * v, t.primary);
-            }
-            ring(c, ui, Rect::new(x - 8.0, cy - 8.0, 16.0, 16.0), 8.0, look.ring);
+            radio_dot(c, ui, (spot.x + 8.0, spot.y + 12.0), v, look, o.invalid);
         });
     }
     chosen
@@ -344,9 +344,9 @@ fn pill(
             Some(which) => {
                 let (spot, rest) = lead(ui, r.inset(8.0), 16.0, 4.0);
                 icon(c, spot, which, 16.0, ink);
-                centered(c, rest, TEXT, ink, text);
+                centered(c, rest, ui.theme.text, ink, text);
             }
-            None => centered(c, r, TEXT, ink, text),
+            None => centered(c, r, ui.theme.text, ink, text),
         }
     });
     ring(c, ui, r, t.radius, look.ring);
@@ -365,9 +365,15 @@ pub fn toggle(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, text
     let mut node = Node::new(id, Role::Button, name, r, Behaviour::Toggle);
     (node.checked, node.disabled) = (Some(on), o.disabled);
     let look = ui.add(node);
+    toggle_face(c, ui, id, r, text, on, o, look);
+    on
+}
+
+/// A toggle as it looks, for who presses it and keeps its value.
+#[allow(clippy::too_many_arguments)]
+pub fn toggle_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, o: ToggleStyle, look: Look) {
     let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
     pill(c, ui, r, text, o.icon, v, o.outline, look, None);
-    on
 }
 
 #[derive(Clone, Copy, Default)]
@@ -548,7 +554,7 @@ impl Default for Entry<'_> {
 
 const LINE: f32 = 20.0;
 
-pub(crate) fn field_frame(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, focused: bool) {
+pub fn field_frame(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, focused: bool) {
     let t = ui.theme;
     let f = ui.fade(id, channel::FOCUS, focused, MOVE);
     let border = if o.invalid { t.destructive } else { t.border.mix(t.ring, f) };
@@ -855,19 +861,35 @@ pub fn trigger(
     mark: Icon,
     o: Entry<'_>,
 ) {
-    let t = ui.theme;
     let popup = part(id, 100);
     let mut node = Node::new(id, Role::ComboBox, name, r, Behaviour::Open(popup));
     node.value = shown.map(str::to_string);
     (node.expanded, node.disabled) = (Some(ui.is_open(popup)), o.disabled);
     let look = ui.add(node);
     let turn = ui.ease(id, channel::VALUE, f32::from(u8::from(ui.is_open(popup))), MOVE);
+    trigger_face(c, ui, r, shown, placeholder, mark, turn, o, look);
+}
+
+/// A select's closed field as it looks.
+#[allow(clippy::too_many_arguments)]
+pub fn trigger_face(
+    c: &mut Canvas<'_>,
+    ui: &Ui,
+    r: Rect,
+    shown: Option<&str>,
+    placeholder: &str,
+    mark: Icon,
+    turn: f32,
+    o: Entry<'_>,
+    look: Look,
+) {
+    let t = ui.theme;
     c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
         let border = if o.invalid { t.destructive } else { t.border };
         c.outline(r, t.radius, 1.0, t.background.mix(t.muted, look.glow), border);
         let (spot, rest) = lead(ui, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), r.w - 44.0, 8.0);
         let ink = if shown.is_some() { t.foreground } else { t.muted_foreground };
-        label(c, ui, spot, TEXT, ink, shown.unwrap_or(placeholder));
+        label(c, ui, spot, t.text, ink, shown.unwrap_or(placeholder));
         if mark == Icon::ChevronDown {
             chevron(c, rest, 16.0, t.muted_foreground, turn);
         } else {
@@ -921,10 +943,7 @@ pub fn choices(
             let mut node = Node::new(item, Role::ListItem, text, r, behaviour);
             (node.selected, node.disabled, node.closes) = (on, *disabled, closes);
             let look = ui.add(node);
-            let strength = if look.focused || marked == Some(row) { 1.0 } else { look.glow };
-            if strength > 0.0 {
-                c.round(r, 6.0, t.muted.fade(strength));
-            }
+            row_fill(c, ui, r, 6.0, look, (look.focused || marked == Some(row)).then_some(Mark::Current));
             ring(c, ui, r.inset(3.0), 4.0, look.ring);
             let (words, check) = lead(ui, r.inset(6.0), r.w - 40.0, 8.0);
             c.opacity(if *disabled { 0.45 } else { 1.0 }, |c| {
@@ -1349,4 +1368,59 @@ pub fn lift(c: &mut Canvas<'_>, r: Rect, radius: f32) {
 /// The id of a control by name.
 pub fn key(name: &str) -> Id {
     name_id(name)
+}
+
+// ---- marks, for those who place and press them themselves ---------------------
+
+/// A switch's track filling `r`, `on` of the way on, its thumb at `at`.
+fn switch_track(c: &mut Canvas<'_>, t: &Theme, r: Rect, on: f32, at: f32, down: f32, thumb: Color) {
+    c.round(r, r.h * 0.5, t.border.mix(t.primary, on));
+    // The thumb stretches towards where it can go while held.
+    let stretch = 3.0 * down;
+    let x = r.x + 2.0 + (r.w - r.h - stretch) * at;
+    c.round(Rect::new(x, r.y + 2.0, r.h - 4.0 + stretch, r.h - 4.0), r.h * 0.5 - 2.0, thumb);
+}
+
+/// A switch filling `r` that shows `on`, sliding when that changes.
+pub fn switch_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool) {
+    let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
+    let t = ui.theme;
+    switch_track(c, &t, r, v, v, 0.0, t.primary_foreground);
+}
+
+/// The dot of a radio button alone, centred on `at`, chosen `v` of the way.
+pub fn radio_dot(c: &mut Canvas<'_>, ui: &Ui, (x, y): (f32, f32), v: f32, look: Look, invalid: bool) {
+    let t = ui.theme;
+    let idle = t.border.mix(t.foreground, 0.25 + 0.25 * look.glow);
+    c.circle(x, y, 8.0, if invalid { t.destructive } else { idle });
+    c.circle(x, y, 7.0 - look.down, t.background);
+    if v > 0.0 {
+        c.circle(x, y, 4.0 * v, t.primary);
+    }
+    ring(c, ui, Rect::new(x - 8.0, y - 8.0, 16.0, 16.0), 8.0, look.ring);
+}
+
+/// A tick box filling `r` that shows on, off or, with `None`, partly on.
+pub fn check_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: Option<bool>) {
+    let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on != Some(false))), MOVE);
+    let mark = if on.is_none() { Icon::Minus } else { Icon::Check };
+    check_box(c, ui, r, v, mark, Look::default(), false);
+}
+
+/// A radio button's dot filling `r`.
+pub fn radio_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool) {
+    let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
+    radio_dot(c, ui, r.center(), v, Look::default(), false);
+}
+
+/// The box text is typed into, for who draws the text.
+pub fn input_box(c: &mut Canvas<'_>, t: &Theme, r: Rect) {
+    c.outline(r, t.radius, 1.0, t.background, t.border);
+}
+
+/// The box of a field that chooses from a list, its arrow at the end.
+pub fn select_box(c: &mut Canvas<'_>, t: &Theme, r: Rect, glow: f32, arrow: Color) {
+    let fill = t.background.mix(t.muted, glow);
+    c.outline(r, t.radius, 1.0, fill, t.border);
+    icon(c, Rect::new(r.x + r.w - 24.0, r.y, 20.0, r.h), Icon::ChevronDown, 12.0, arrow);
 }

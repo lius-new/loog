@@ -17,6 +17,14 @@ pub struct Theme {
     pub ring: Color,
     /// Corner radius of controls, in points.
     pub radius: f32,
+    /// The fill under the pointer, and of the row the keyboard acts on.
+    pub hover: Color,
+    /// The ground beside the content, and the thumb of a scrollbar.
+    pub side: Color,
+    pub thumb: Color,
+    pub selected: Color,
+    /// The size of a control's words, in points.
+    pub text: f32,
 }
 
 impl Theme {
@@ -34,6 +42,11 @@ impl Theme {
             border: Color::rgb(0xe4e4e7),
             ring: Color::rgb(0x71717a),
             radius: 8.0,
+            text: 14.0,
+            hover: Color::rgb(0xf4f4f5),
+            side: Color::rgb(0xfafafa),
+            thumb: Color::rgb(0xd4d4d8),
+            selected: Color::rgb(0xe4e4e7),
         }
     }
 
@@ -52,6 +65,11 @@ impl Theme {
             border: c.foreground,
             ring: c.highlight,
             radius: 4.0,
+            text: 14.0,
+            hover: c.background.mix(c.foreground, 0.1),
+            side: c.background,
+            thumb: c.foreground,
+            selected: c.background.mix(c.foreground, 0.24),
         }
     }
 
@@ -69,6 +87,11 @@ impl Theme {
             border: Color::rgb(0x2e2e33),
             ring: Color::rgb(0xa1a1aa),
             radius: 8.0,
+            text: 14.0,
+            hover: Color::rgb(0x1f1f23),
+            side: Color::rgb(0x111113),
+            thumb: Color::rgb(0x3f3f46),
+            selected: Color::rgb(0x2e2e33),
         }
     }
 }

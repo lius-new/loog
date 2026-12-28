@@ -1,5 +1,9 @@
 //! Source Control in the sidebar, and the diff shown over the panes.
 
+use super::controls::{tick_face};
+use loog_ui::display::virtual_list;
+use loog_ui::kit::Mark;
+use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_with};
 use super::super::kit::text_top;
 use super::super::icons;
@@ -221,23 +225,14 @@ impl Shell {
 
         let staged = self.git.entries.iter().filter(|e| e.group == ChangeGroup::Staged).count();
         let amend = Rect::new(ax + 8.0, area.y + 38.0, 64.0, 24.0);
-        let check = Rect::new(amend.x, amend.y + 6.0, 12.0, 12.0);
-        let fill = if self.git.amend { c().accent } else { c().bg };
-        canvas.outline(check, 2.0, 1.0, fill, c().border);
-        if self.git.amend {
-            icons::draw(canvas, icondata::VsCheck, check.x + 6.0, check.y + 6.0, 11.0, c().on_accent);
-        }
-        canvas.text(check.x + 18.0, text_top(amend, 12.0), 12.0, c().text_muted, tr("Amend"));
+        tick_face(canvas, &mut self.controls.ui, amend, tr("Amend"), self.git.amend);
         self.hits.push(amend, Hit::Amend);
         let label = if self.git.amend { tr("Amend Commit") } else { tr("Commit") };
         let wide = canvas.text_width(12.0, label) + 32.0;
         let button = Rect::new(ax + width - 8.0 - wide, amend.y, wide, 24.0);
         let ready = (staged > 0 || self.git.amend) && !self.git.busy;
-        let back = if ready { c().accent } else { c().surface };
-        canvas.round(button, 4.0, back);
-        let color = if ready { c().on_accent } else { c().text_dim };
-        canvas.text(button.x + 16.0, text_top(button, 12.0), 12.0, color, label);
-        self.hits.push(button, Hit::Commit);
+        let variant = if ready { Variant::Default } else { Variant::Secondary };
+        self.control(canvas, button, label, variant, Hit::Commit);
 
         let line = Rect::new(ax + 8.0, area.y + 66.0, width - 16.0, 18.0);
         let (note, color) = match &self.git.error {
@@ -266,46 +261,43 @@ impl Shell {
             canvas.text(ax + 12.0, list.y + 4.0, 12.0, c().text_dim, tr("The working tree is clean"));
             return;
         }
-        let most = (rows.len() as f32 * ROW_H - list.h).max(0.0);
-        self.git.scroll = self.git.scroll.clamp(0.0, most);
-        for (at, (group, entry)) in rows.into_iter().enumerate() {
-            let r = Rect::new(ax, list.y + at as f32 * ROW_H - self.git.scroll, width, ROW_H);
-            let upper = r.y.max(list.y);
-            let height = (r.y + r.h).min(list.y + list.h) - upper;
-            if height <= 0.0 {
-                continue;
+        let o = loog_ui::display::List {
+            area: list,
+            rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        let action_of = |group| match group {
+            ChangeGroup::Conflicts => (tr("Conflicts"), None, icondata::VsAdd),
+            ChangeGroup::Staged => (tr("Staged"), Some(Hit::UnstageAll), icondata::VsRemove),
+            _ => (tr("Unstaged"), Some(Hit::StageAll), icondata::VsAdd),
+        };
+        let selected = self.git.selected;
+        let mark = |at: usize| match rows[at] {
+            (_, None) => {
+                None
             }
-            let seen = Rect::new(ax, upper, width, height);
+            (_, Some(index)) if selected == Some(index) => Some(Mark::Selected),
+            (_, Some(_)) => None,
+        };
+        let mut scroll = self.git.scroll;
+        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("git_panel-0"), o, &mut scroll, mark, |canvas, ui, place| {
+            let (group, entry) = rows[place.index];
+            let r = place.at;
             let middle = r.y + ROW_H * 0.5;
-            // The button at a row's right end, and the one before it.
-            let last = Rect::new(ax + width - 26.0, upper, 22.0, height);
-            let before = Rect::new(ax + width - 50.0, upper, 22.0, height);
             let Some(index) = entry else {
-                let (title, action, icon) = match group {
-                    ChangeGroup::Conflicts => (tr("Conflicts"), None, icondata::VsAdd),
-                    ChangeGroup::Staged => (tr("Staged"), Some(Hit::UnstageAll), icondata::VsRemove),
-                    _ => (tr("Unstaged"), Some(Hit::StageAll), icondata::VsAdd),
-                };
+                let (title, action, icon) = action_of(group);
                 let open = !self.git.folded.contains(&group);
-                let hovered = self.hover == Some(Hit::ChangeSection(group)) || (action.is_some() && self.hover == action);
-                canvas.clip(list, |canvas| {
-                    if hovered {
-                        canvas.fill(r, c().active_line);
-                    }
-                    let chevron = if open { icondata::VsChevronDown } else { icondata::VsChevronRight };
-                    icons::draw(canvas, chevron, r.x + 14.0, middle, 13.0, c().text_dim);
-                    canvas.text(r.x + 26.0, text_top(r, 11.0), 11.0, c().text_muted, title);
-                    if action.is_some() {
-                        icons::draw(canvas, icon, r.x + width - 15.0, middle, 14.0, c().text_muted);
-                    }
-                });
-                self.hits.push(seen, Hit::ChangeSection(group));
-                if let Some(action) = action {
-                    self.hits.push(last, action);
+                let arrow = Rect::new(r.x + 6.0, middle - 8.0, 16.0, 16.0);
+                let name = loog_ui::core::id(&format!("section {group:?}"));
+                loog_ui::kit::disclosure_of(canvas, ui, name, arrow, 13.0, c().text_dim, open);
+                canvas.text(r.x + 26.0, text_top(r, 11.0), 11.0, c().text_muted, title);
+                if action.is_some() {
+                    icons::draw(canvas, icon, r.x + width - 15.0, middle, 14.0, c().text_muted);
                 }
-                continue;
+                return;
             };
-            let Some(change) = self.git.entries.get(index) else { continue };
+            let Some(change) = self.git.entries.get(index) else { return };
             let path = &change.request.path;
             let name = file_name(path);
             let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
@@ -321,35 +313,40 @@ impl Shell {
                 (_, ChangeKind::Renamed | ChangeKind::Copied) => ("R", c().accent),
                 _ => ("M", c().warning),
             };
-            let hovered = matches!(
-                self.hover,
-                Some(Hit::Change(i) | Hit::Stage(i) | Hit::DiscardEntry(i)) if i == index
-            );
-            let selected = self.git.selected == Some(index);
-            canvas.clip(list, |canvas| {
-                if selected {
-                    canvas.fill(r, c().selection);
-                } else if hovered {
-                    canvas.fill(r, c().active_line);
+            icons::file(canvas, &name, r.x + 18.0, middle, 15.0, c().text_muted);
+            let y = text_top(r, UI_SIZE);
+            let room = width - if place.glow > 0.0 { 86.0 } else { 56.0 };
+            canvas.text_fit(r.x + 30.0, y, room, UI_SIZE, c().text, &name);
+            let taken = canvas.text_width(UI_SIZE, &name) + 8.0;
+            if room > taken {
+                canvas.text_fit(r.x + 30.0 + taken, y, room - taken, 12.0, c().text_faint, &folder);
+            }
+            let shown = place.glow;
+            if shown > 0.0 {
+                let ink = c().text_muted.fade(shown);
+                let icon = if group == ChangeGroup::Staged { icondata::VsRemove } else { icondata::VsAdd };
+                icons::draw(canvas, icon, r.x + width - 39.0, middle, 14.0, ink);
+                if group == ChangeGroup::Unstaged {
+                    icons::draw(canvas, icondata::VsDiscard, r.x + width - 61.0, middle, 14.0, ink);
                 }
-                icons::file(canvas, &name, r.x + 18.0, middle, 15.0, c().text_muted);
-                let y = text_top(r, UI_SIZE);
-                let room = width - if hovered { 86.0 } else { 56.0 };
-                canvas.text_fit(r.x + 30.0, y, room, UI_SIZE, c().text, &name);
-                let taken = canvas.text_width(UI_SIZE, &name) + 8.0;
-                if room > taken {
-                    canvas.text_fit(r.x + 30.0 + taken, y, room - taken, 12.0, c().text_faint, &folder);
+            }
+            canvas.text(r.x + width - 18.0, y, UI_SIZE, color, letter);
+        });
+        self.git.scroll = scroll;
+        for place in shown {
+            let (group, entry) = rows[place.index];
+            let (upper, height) = (place.seen.y, place.seen.h);
+            // The button at a row's right end, and the one before it.
+            let last = Rect::new(ax + width - 26.0, upper, 22.0, height);
+            let before = Rect::new(ax + width - 50.0, upper, 22.0, height);
+            let Some(index) = entry else {
+                self.hits.push(place.seen, Hit::ChangeSection(group));
+                if let Some(action) = action_of(group).1 {
+                    self.hits.push(last, action);
                 }
-                if hovered {
-                    let icon = if group == ChangeGroup::Staged { icondata::VsRemove } else { icondata::VsAdd };
-                    icons::draw(canvas, icon, r.x + width - 39.0, middle, 14.0, c().text_muted);
-                    if group == ChangeGroup::Unstaged {
-                        icons::draw(canvas, icondata::VsDiscard, r.x + width - 61.0, middle, 14.0, c().text_muted);
-                    }
-                }
-                canvas.text(r.x + width - 18.0, y, UI_SIZE, color, letter);
-            });
-            self.hits.push(seen, Hit::Change(index));
+                continue;
+            };
+            self.hits.push(place.seen, Hit::Change(index));
             self.hits.push(before, Hit::Stage(index));
             if group == ChangeGroup::Unstaged {
                 self.hits.push(Rect::new(ax + width - 72.0, upper, 22.0, height), Hit::DiscardEntry(index));

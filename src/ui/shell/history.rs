@@ -1,9 +1,12 @@
 //! The commit history in the panel: the refs at the left, the log with its
 //! graph, and the commit picked at the right.
 
+use super::controls::{mark_row};
+use loog_ui::display::virtual_list;
+use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
 use super::super::icons;
-use super::super::kit::{self, text_top, Field};
+use super::super::kit::{text_top, Field};
 use super::history_graph as graph;
 use super::*;
 use crate::features::git::{ChangeKind, CommitDetails, CommitSummary, HeadState};
@@ -277,9 +280,7 @@ impl Shell {
         self.hits.push(filter, Hit::History(HistoryHit::Filter));
         let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
         let hit = Hit::History(HistoryHit::Refresh);
-        if self.hover == Some(hit) {
-            canvas.round(again, 4.0, c().active_line);
-        }
+        mark_row(canvas, &mut self.controls.ui, again, None);
         icons::draw(canvas, icondata::VsRefresh, again.x + 11.0, again.y + again.h * 0.5, 14.0, c().text_muted);
         self.hits.push(again, hit);
         let count = match (self.history.loading, self.history.more) {
@@ -323,46 +324,50 @@ impl Shell {
             }
         }
         self.history.nav_tall = rows.len() as f32 * LINE;
-        let most = (self.history.nav_tall - area.h).max(0.0);
-        self.history.nav_scroll = self.history.nav_scroll.min(most);
-        for (row, item) in rows.into_iter().enumerate() {
-            let r = Rect::new(area.x, area.y + row as f32 * LINE - self.history.nav_scroll, area.w - 1.0, LINE);
-            let upper = r.y.max(area.y);
-            let height = (r.y + r.h).min(area.y + area.h) - upper;
-            if height <= 0.0 {
-                continue;
+        let refs = &self.history.refs;
+        let revision = &self.history.revision;
+        let hit = |index| Hit::History(HistoryHit::Ref(index));
+        let mark = |row: usize| {
+            let &Ok(index) = &rows[row] else { return Some(Mark::Still) };
+            if revision.as_ref() == Some(&refs[index].revision) {
+                Some(Mark::Selected)
+            } else {
+                None
             }
-            let index = match item {
+        };
+        let o = loog_ui::display::List {
+            area: Rect::new(area.x, area.y, area.w - 1.0, area.h),
+            rows: loog_ui::display::Heights::Even(rows.len(), LINE),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        let mut scroll = self.history.nav_scroll;
+        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-0"), o, &mut scroll, mark, |canvas, _, row| {
+            let r = row.at;
+            let index = match rows[row.index] {
                 Err(title) => {
-                    canvas.clip(area, |canvas| {
-                        canvas.text(r.x + 12.0, text_top(r, 11.0), 11.0, c().text_dim, title);
-                    });
-                    continue;
+                    canvas.text(r.x + 12.0, text_top(r, 11.0), 11.0, c().text_dim, title);
+                    return;
                 }
                 Ok(index) => index,
             };
-            let one = &self.history.refs[index];
-            let hit = Hit::History(HistoryHit::Ref(index));
-            let shown = self.history.revision.as_ref() == Some(&one.revision);
-            let hovered = self.hover == Some(hit);
+            let one = &refs[index];
             let icon = match one.kind {
                 RefKind::Branch => icondata::VsSourceControl,
                 RefKind::Remote => icondata::VsCloud,
                 RefKind::Tag => icondata::VsTag,
                 RefKind::Stash => icondata::VsArchive,
             };
-            canvas.clip(area, |canvas| {
-                if shown {
-                    canvas.fill(r, c().selection);
-                } else if hovered {
-                    canvas.fill(r, c().active_line);
-                }
-                let color = if one.current { c().accent } else { c().text_muted };
-                icons::draw(canvas, icon, r.x + 20.0, r.y + LINE * 0.5, 13.0, color);
-                let text = if one.current { c().text_bright } else { c().text_soft };
-                canvas.text_fit(r.x + 32.0, text_top(r, 12.0), r.w - 40.0, 12.0, text, &one.name);
-            });
-            self.hits.push(Rect::new(r.x, upper, r.w, height), hit);
+            let color = if one.current { c().accent } else { c().text_muted };
+            icons::draw(canvas, icon, r.x + 20.0, r.y + LINE * 0.5, 13.0, color);
+            let text = if one.current { c().text_bright } else { c().text_soft };
+            canvas.text_fit(r.x + 32.0, text_top(r, 12.0), r.w - 40.0, 12.0, text, &one.name);
+        });
+        self.history.nav_scroll = scroll;
+        for row in shown {
+            if let Ok(index) = rows[row.index] {
+                self.hits.push(row.seen, hit(index));
+            }
         }
     }
 
@@ -389,75 +394,73 @@ impl Shell {
             12.0
         };
         self.history.tall = shown.len() as f32 * LINE;
-        let most = (self.history.tall - area.h).max(0.0);
-        self.history.scroll = self.history.scroll.min(most);
-        let scroll = self.history.scroll;
-        let first = (scroll / LINE).floor() as usize;
-        let last = (((scroll + area.h) / LINE).ceil() as usize).min(shown.len());
         let wide = area.w > 520.0;
-        for &index in shown.get(first..last).unwrap_or_default() {
-            let at = shown.partition_point(|&i| i < index);
-            let r = Rect::new(area.x, area.y + at as f32 * LINE - scroll, area.w, LINE);
-            let commit = &self.history.commits[index];
-            let row = self.history.rows.get(index);
-            let hit = Hit::History(HistoryHit::Commit(index));
-            let hovered = self.hover == Some(hit);
-            let selected = self.history.selected.as_ref() == Some(&commit.oid);
-            canvas.clip(area, |canvas| {
-                if selected {
-                    canvas.fill(r, c().selection);
-                } else if hovered {
-                    canvas.fill(r, c().active_line);
-                }
-                let x = |lane: usize| r.x + 12.0 + lane.min(LANES - 1) as f32 * LANE;
-                let middle = r.y + LINE * 0.5;
-                if let Some(row) = row.filter(|_| needle.is_empty()) {
-                    for track in &row.passing {
-                        canvas.line(x(track.lane), r.y, x(track.lane), r.y + LINE, 1.5, lane_color(track.color));
-                    }
-                    let node = x(row.node.lane);
-                    if row.from_child {
-                        canvas.line(node, r.y, node, middle, 1.5, lane_color(row.node.color));
-                    }
-                    for edge in &row.edges {
-                        canvas.line(x(edge.from), middle, x(edge.to), r.y + LINE, 1.5, lane_color(edge.color));
-                    }
-                    canvas.circle(node, middle, 3.5, lane_color(row.node.color));
-                }
-                let y = text_top(r, 12.0);
-                let mut right = r.x + r.w - 10.0;
-                if wide {
-                    let time = ago(commit.timestamp);
-                    let taken = canvas.text_width(11.0, &time);
-                    canvas.text(right - taken, text_top(r, 11.0), 11.0, c().text_faint, &time);
-                    right -= 80.0;
-                    canvas.text_fit(right - 90.0, y, 90.0, 12.0, c().text_muted, &commit.author);
-                    right -= 100.0;
-                }
-                for decoration in &commit.decorations {
-                    let Some((icon, name, color)) = badge(decoration) else { continue };
-                    let wide = canvas.text_width(11.0, name).min(140.0) + 22.0;
-                    if right - wide < r.x + graph_w + 120.0 {
-                        break;
-                    }
-                    let chip = Rect::new(right - wide, r.y + 2.0, wide, LINE - 4.0);
-                    canvas.round(chip, 3.0, color.with_alpha(40));
-                    icons::draw(canvas, icon, chip.x + 9.0, middle, 11.0, color);
-                    canvas.text_fit(chip.x + 17.0, text_top(chip, 11.0), wide - 20.0, 11.0, color, name);
-                    right -= wide + 4.0;
-                }
-                let left = r.x + graph_w;
-                let color = if selected { c().text_bright } else { c().text_soft };
-                canvas.text_fit(left, y, (right - left - 8.0).max(1.0), 12.0, color, &commit.subject);
-            });
-            let upper = r.y.max(area.y);
-            let height = (r.y + r.h).min(area.y + area.h) - upper;
-            if height > 0.0 {
-                self.hits.push(Rect::new(r.x, upper, r.w, height), hit);
+        let o = loog_ui::display::List {
+            area,
+            rows: loog_ui::display::Heights::Even(shown.len(), LINE),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: true,
+        };
+        let (commits, lanes) = (&self.history.commits, &self.history.rows);
+        let selected = &self.history.selected;
+        let hit = |index| Hit::History(HistoryHit::Commit(index));
+        let chosen = |index: usize| selected.as_ref() == Some(&commits[index].oid);
+        let mark = |at: usize| {
+            let index = shown[at];
+            if chosen(index) {
+                Some(Mark::Selected)
+            } else {
+                None
             }
-        }
-        if let Some(thumb) = kit::thumb(area, self.history.tall, scroll) {
-            canvas.round(thumb, 3.0, c().thumb());
+        };
+        let mut scroll = self.history.scroll;
+        let places = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-1"), o, &mut scroll, mark, |canvas, _, place| {
+            let (index, r) = (shown[place.index], place.at);
+            let (commit, row, selected) = (&commits[index], lanes.get(index), chosen(index));
+            let x = |lane: usize| r.x + 12.0 + lane.min(LANES - 1) as f32 * LANE;
+            let middle = r.y + LINE * 0.5;
+            if let Some(row) = row.filter(|_| needle.is_empty()) {
+                for track in &row.passing {
+                    canvas.line(x(track.lane), r.y, x(track.lane), r.y + LINE, 1.5, lane_color(track.color));
+                }
+                let node = x(row.node.lane);
+                if row.from_child {
+                    canvas.line(node, r.y, node, middle, 1.5, lane_color(row.node.color));
+                }
+                for edge in &row.edges {
+                    canvas.line(x(edge.from), middle, x(edge.to), r.y + LINE, 1.5, lane_color(edge.color));
+                }
+                canvas.circle(node, middle, 3.5, lane_color(row.node.color));
+            }
+            let y = text_top(r, 12.0);
+            let mut right = r.x + r.w - 10.0;
+            if wide {
+                let time = ago(commit.timestamp);
+                let taken = canvas.text_width(11.0, &time);
+                canvas.text(right - taken, text_top(r, 11.0), 11.0, c().text_faint, &time);
+                right -= 80.0;
+                canvas.text_fit(right - 90.0, y, 90.0, 12.0, c().text_muted, &commit.author);
+                right -= 100.0;
+            }
+            for decoration in &commit.decorations {
+                let Some((icon, name, color)) = badge(decoration) else { continue };
+                let wide = canvas.text_width(11.0, name).min(140.0) + 22.0;
+                if right - wide < r.x + graph_w + 120.0 {
+                    break;
+                }
+                let chip = Rect::new(right - wide, r.y + 2.0, wide, LINE - 4.0);
+                canvas.round(chip, 3.0, color.with_alpha(40));
+                icons::draw(canvas, icon, chip.x + 9.0, middle, 11.0, color);
+                canvas.text_fit(chip.x + 17.0, text_top(chip, 11.0), wide - 20.0, 11.0, color, name);
+                right -= wide + 4.0;
+            }
+            let left = r.x + graph_w;
+            let color = if selected { c().text_bright } else { c().text_soft };
+            canvas.text_fit(left, y, (right - left - 8.0).max(1.0), 12.0, color, &commit.subject);
+        });
+        self.history.scroll = scroll;
+        for place in places {
+            self.hits.push(place.seen, hit(shown[place.index]));
         }
     }
 
@@ -481,7 +484,6 @@ impl Shell {
         self.history.detail_tall = tall;
         self.history.detail_scroll = self.history.detail_scroll.min((tall - area.h).max(0.0));
         let oid = self.history.selected.clone().unwrap_or_default();
-        let hover = self.hover;
         let hits = &mut self.hits;
         let top = area.y + 4.0 - self.history.detail_scroll;
         canvas.clip(area, |canvas| {
@@ -513,9 +515,7 @@ impl Shell {
                     continue;
                 }
                 let hit = Hit::History(HistoryHit::File(index));
-                if hover == Some(hit) {
-                    canvas.fill(r, c().active_line);
-                }
+                mark_row(canvas, &mut self.controls.ui, r, None);
                 let (letter, color) = match kind {
                     ChangeKind::Added | ChangeKind::Untracked => ("A", Color::rgb(0x4ade80)),
                     ChangeKind::Deleted => ("D", c().error),

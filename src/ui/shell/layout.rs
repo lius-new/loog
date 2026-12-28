@@ -1,6 +1,8 @@
 //! Which rows a pane shows: wrapped lines, collapsed folds, and the headers
 //! that stay at the top while their blocks scroll by.
 
+use loog_ui::core::id;
+use loog_ui::display::fold_progress;
 use super::super::code::Pin;
 use super::super::indent_folds;
 use super::*;
@@ -15,6 +17,15 @@ use std::rc::Rc;
 const MAX_INDENT_BYTES: usize = 1 << 20;
 /// The share of a pane's height the pinned headers may take.
 const PINNED_SHARE: f32 = 0.4;
+
+/// A fold that is opening or closing, to be drawn part way.
+#[derive(Clone, Copy)]
+struct Turning {
+    view: ViewId,
+    /// The block's header.
+    line: usize,
+    closing: bool,
+}
 
 /// A block that folds: its header's line and the last line it takes with it.
 type Block = (usize, usize);
@@ -37,6 +48,7 @@ struct Mapped {
 pub(crate) struct Layouts {
     maps: HashMap<PaneId, Mapped>,
     closed: HashMap<ViewId, Closed>,
+    turning: Option<Turning>,
     /// The blocks of a document, and whether its syntax tree named them.
     blocks: HashMap<FileId, (DocumentStamp, bool, Rc<Vec<Block>>)>,
     /// Documents whose wrapping was switched for this window.
@@ -177,7 +189,15 @@ impl Shell {
 
     pub(super) fn display_map(&mut self, pane: PaneId) -> Option<Rc<DisplayMap>> {
         let area = self.pane_area_of(pane)?;
-        let closed = self.closed(pane);
+        let mut closed = self.closed(pane);
+        // A block on its way shut is still laid out until it has gone.
+        if let Some(turning) = self.layouts.turning.filter(|t| t.closing) {
+            let view = self.view_shown(pane).map(|shown| shown.0);
+            let buffer = self.workspace.pane_document(pane).map(|file| &self.workspace.core.documents[&file].buffer);
+            if let Some(buffer) = buffer.filter(|_| view == Some(turning.view)) {
+                closed.retain(|range| buffer.line_of(range.start) != turning.line);
+            }
+        }
         let wraps = self.wraps(pane);
         let file = self.workspace.pane_document(pane)?;
         let document = self.workspace.core.documents.get(&file)?;
@@ -277,9 +297,23 @@ impl Shell {
         let mut ranges = self.closed(pane);
         let Some((view, file, stamp)) = self.view_shown(pane) else { return };
         let Some(document) = self.workspace.core.documents.get(&file) else { return };
+        let before = ranges.clone();
         change(&mut ranges, &document.buffer);
         ranges.sort_by_key(|r| r.start);
         ranges.dedup();
+        // One block opened or shut is shown on its way; many at once just are.
+        let only = |a: &[Range<usize>], b: &[Range<usize>]| {
+            let mut extra = a.iter().filter(|range| !b.contains(range));
+            extra.next().filter(|_| extra.next().is_none()).map(|range| range.start)
+        };
+        let turned = match (only(&ranges, &before), only(&before, &ranges)) {
+            (Some(at), None) if ranges.len() == before.len() + 1 => Some((at, true)),
+            (None, Some(at)) if before.len() == ranges.len() + 1 => Some((at, false)),
+            _ => None,
+        };
+        self.layouts.turning = turned.map(|(at, closing)| {
+            Turning { view, line: document.buffer.line_of(at), closing }
+        });
         self.layouts.closed.insert(view, Closed { stamp, ranges: ranges.clone() });
         let Some(mut editor) = self.workspace.editor_mut(pane) else { return };
         editor.map_selections(|buffer, mut selection| {
@@ -297,6 +331,33 @@ impl Shell {
             }
             selection
         });
+    }
+
+    /// The rows of the block of `pane` that is opening or shutting: the first,
+    /// how many, and how much of them shows.
+    pub(super) fn unfolding(&mut self, pane: PaneId, map: &DisplayMap) -> Option<(usize, usize, f32)> {
+        let turning = self.layouts.turning?;
+        let (view, file, _) = self.view_shown(pane)?;
+        if view != turning.view {
+            return None;
+        }
+        let name = id(&format!("fold {view:?} {} {}", turning.line, turning.closing));
+        let p = fold_progress(&mut self.controls.ui, name, turning.closing);
+        if p == if turning.closing { 0.0 } else { 1.0 } {
+            self.layouts.turning = None;
+            return None;
+        }
+        let &(_, last) = self.blocks(pane).iter().find(|block| block.0 == turning.line)?;
+        let buffer = &self.workspace.core.documents.get(&file)?.buffer;
+        let row = |line: usize| {
+            if line < buffer.line_count() {
+                map.row_of(buffer, buffer.line_start(line))
+            } else {
+                map.len()
+            }
+        };
+        let (first, end) = (row(turning.line + 1), row(last + 1));
+        Some((first, end.saturating_sub(first), p))
     }
 
     pub(super) fn toggle_fold(&mut self, pane: PaneId, line: usize) {

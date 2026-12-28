@@ -1,6 +1,10 @@
 //! The Keymap page: every action and its keys in one table, a search that
 //! takes words or keystrokes, and changes written straight to `keymap.json`.
 
+use super::controls::{theme, button_face, mark_row};
+use loog_ui::display::virtual_list;
+use loog_ui::kit::Mark;
+use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_with};
 use super::super::keys;
 use super::super::kit::{text_top, Field};
@@ -214,7 +218,7 @@ impl Shell {
         let search = Rect::new(left, area.y + 16.0, width - 96.0, SEARCH_H);
         let state = &mut self.pages.keymap;
         if state.recording {
-            canvas.outline(search, 4.0, 1.0, c().bg, c().accent);
+            loog_ui::kit::framed(canvas, &theme(), search, 4.0, c().bg);
             let (text, color) = if state.recorder.is_empty() {
                 (tr("Press a shortcut to find it, Esc leaves").to_owned(), c().text_faint)
             } else {
@@ -226,10 +230,8 @@ impl Shell {
         }
         let record = Rect::new(search.x + search.w + 8.0, search.y, 88.0, SEARCH_H);
         let on = self.pages.keymap.recording;
-        let hovered = self.hover == Some(page(KeymapHit::Record));
-        canvas.outline(record, 4.0, 1.0, if hovered { c().active_tab } else { c().bg }, c().border);
-        let color = if on { c().accent } else { c().text_muted };
-        canvas.text(record.x + 8.0, text_top(record, 12.0), 12.0, color, tr("Find by Key"));
+        let variant = if on { Variant::Default } else { Variant::Outline };
+        button_face(canvas, &mut self.controls.ui, record, tr("Find by Key"), variant);
         self.hits.push(search, page(KeymapHit::Search));
         self.hits.push(record, page(KeymapHit::Record));
 
@@ -252,70 +254,67 @@ impl Shell {
         if shown.is_empty() {
             canvas.text(left, list.y + 8.0, 12.0, c().text_dim, tr("No matching action or shortcut"));
         }
-        let hover = self.hover;
-        let first = ((scroll - extra).max(0.0) / ROW) as usize;
+        // The row being edited has the note on its new keys under it.
+        let heights: Vec<f32> =
+            (0..shown.len()).map(|position| if edited == Some(position) { ROW * 2.0 } else { ROW }).collect();
+        let o = loog_ui::display::List {
+            area: list,
+            rows: loog_ui::display::Heights::Each(&heights),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
         let mut targets = Vec::new();
-        canvas.clip(list, |canvas| {
-            for position in first..shown.len() {
-                let index = shown[position];
-                let line = &lines[index];
-                let below = if edited.is_some_and(|e| position > e) { ROW } else { 0.0 };
-                let row = Rect::new(left, list.y + position as f32 * ROW + below - scroll, width, ROW);
-                if row.y > list.y + list.h {
-                    break;
+        let mut at = scroll;
+        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("keymap_page-0"), o, &mut at, |_| Some(Mark::Still), |canvas, ui, place| {
+            let position = place.index;
+            let index = shown[position];
+            let line = &lines[index];
+            let row = Rect::new(left, place.at.y, width, ROW);
+            let editing_this = edited == Some(position);
+            let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(row, 22), "", row);
+            loog_ui::kit::row_fill(canvas, ui, row, ui.theme.radius, look, editing_this.then_some(Mark::Selected));
+            let y = text_top(row, 12.0);
+            let cell = |n: usize| {
+                let end = COLUMNS.get(n + 1).copied().unwrap_or(1.0);
+                (left + COLUMNS[n] * width, (end - COLUMNS[n]) * width - 8.0)
+            };
+            let (x, w) = cell(0);
+            canvas.text_fit(x + 4.0, y, w - 4.0, 12.0, c().text, line.description);
+            let (x, w) = cell(1);
+            match &editing {
+                Some((_, pressed)) if editing_this => {
+                    let typed = if pressed.is_empty() { "…".into() } else { label(pressed) };
+                    canvas.text_fit(x, y, w, 12.0, c().accent, &typed);
                 }
-                let editing_this = edited == Some(position);
-                let hovered = matches!(hover, Some(Hit::Keymap(_,
-                    KeymapHit::Row(i) | KeymapHit::Edit(i) | KeymapHit::Reset(i) | KeymapHit::Unbind(i)))
-                    if i == index);
-                if editing_this {
-                    canvas.fill(row, c().selection);
-                } else if hovered {
-                    canvas.fill(row, c().active_line);
+                _ => canvas.text_fit(x, y, w, 12.0, c().text_soft, &label(&line.keys)),
+            }
+            let (x, w) = cell(2);
+            canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.context);
+            targets.push((row, KeymapHit::Row(index)));
+            let (x, w) = cell(3);
+            let editable = !editing_this && line.edit.is_some();
+            let shown = look.glow;
+            if shown > 0.0 && editable {
+                let mut buttons = vec![(tr("Change"), KeymapHit::Edit(index))];
+                if line.resettable {
+                    buttons.push((tr("Reset"), KeymapHit::Reset(index)));
                 }
-                let y = text_top(row, 12.0);
-                let cell = |n: usize| {
-                    let end = COLUMNS.get(n + 1).copied().unwrap_or(1.0);
-                    (left + COLUMNS[n] * width, (end - COLUMNS[n]) * width - 8.0)
-                };
-                let (x, w) = cell(0);
-                canvas.text_fit(x + 4.0, y, w - 4.0, 12.0, c().text, line.description);
-                let (x, w) = cell(1);
-                match &editing {
-                    Some((_, pressed)) if editing_this => {
-                        let typed = if pressed.is_empty() { "…".into() } else { label(pressed) };
-                        canvas.text_fit(x, y, w, 12.0, c().accent, &typed);
-                    }
-                    _ => canvas.text_fit(x, y, w, 12.0, c().text_soft, &label(&line.keys)),
+                if !line.keys.is_empty() {
+                    buttons.push((tr("Unbind"), KeymapHit::Unbind(index)));
                 }
-                let (x, w) = cell(2);
-                canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.context);
-                targets.push((row, KeymapHit::Row(index)));
-                let (x, w) = cell(3);
-                if hovered && !editing_this && line.edit.is_some() {
-                    let mut buttons = vec![(tr("Change"), KeymapHit::Edit(index))];
-                    if line.resettable {
-                        buttons.push((tr("Reset"), KeymapHit::Reset(index)));
-                    }
-                    if !line.keys.is_empty() {
-                        buttons.push((tr("Unbind"), KeymapHit::Unbind(index)));
-                    }
-                    for (n, (text, hit)) in buttons.into_iter().enumerate() {
-                        let button = Rect::new(x + n as f32 * 40.0, row.y + 2.0, 38.0, ROW - 4.0);
-                        if hover == Some(page(hit)) {
-                            canvas.round(button, 4.0, c().active_tab);
-                        }
-                        canvas.text(button.x + 7.0, y, 12.0, c().text_muted, text);
-                        targets.push((button, hit));
-                    }
-                } else {
-                    canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.source);
+                for (n, (text, hit)) in buttons.into_iter().enumerate() {
+                    let button = Rect::new(x + n as f32 * 40.0, row.y + 2.0, 38.0, ROW - 4.0);
+                    mark_row(canvas, ui, button, None);
+                    canvas.text(button.x + 7.0, y, 12.0, c().text_muted.fade(shown), text);
+                    targets.push((button, hit));
                 }
-                if let (true, Some((edit, pressed))) = (editing_this, &editing) {
-                    let under = Rect::new(left, row.y + ROW, width, ROW);
-                    let text = note(edit, pressed, &lines);
-                    canvas.text_fit(left + 4.0, text_top(under, 11.0), width - 8.0, 11.0, c().warning, &text);
-                }
+            } else {
+                canvas.text_fit(x, y, w, 12.0, c().text_dim, &line.source);
+            }
+            if let (true, Some((edit, pressed))) = (editing_this, &editing) {
+                let under = Rect::new(left, row.y + ROW, width, ROW);
+                let text = note(edit, pressed, &lines);
+                canvas.text_fit(left + 4.0, text_top(under, 11.0), width - 8.0, 11.0, c().warning, &text);
             }
         });
         for (rect, hit) in targets {

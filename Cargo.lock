@@ -1508,6 +1508,7 @@ dependencies = [
  "loog-extension-host",
  "loog-render",
  "loog-text-core",
+ "loog-ui",
  "loog-workspace-api",
  "notify",
  "portable-pty",

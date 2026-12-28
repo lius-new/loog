@@ -1,9 +1,11 @@
 //! Drawing shared by the components.
 
-use crate::core::{Id, Ui};
+use crate::core::{Behaviour, Id, Look, Node, Ui};
+use crate::motion::{channel, MOVE};
+use crate::theme::Theme;
 use crate::icons::{self, Icon};
 use crate::overlay::{place, Side};
-use loog_render::{Align, Canvas, Color, Rect, Shadow, Transform};
+use loog_render::{Role, Align, Canvas, Color, Rect, Shadow, Transform};
 
 pub const TEXT: f32 = 14.0;
 pub const SMALL: f32 = 12.0;
@@ -114,8 +116,28 @@ pub fn chevron(c: &mut Canvas<'_>, r: Rect, size: f32, color: Color, p: f32) {
     if p <= 0.0 || p >= 1.0 {
         return icon(c, r, if p <= 0.0 { Icon::ChevronDown } else { Icon::ChevronUp }, size, color);
     }
+    turned(c, r, Icon::ChevronDown, size, color, 180.0 * p);
+}
+
+/// An icon turned `degrees` clockwise about the middle of `r`.
+fn turned(c: &mut Canvas<'_>, r: Rect, which: Icon, size: f32, color: Color, degrees: f32) {
     let (x, y) = r.center();
-    c.transform(Transform::rotate(180.0 * p).about(x, y), |c| icons::draw(c, Icon::ChevronDown, x, y, size, color));
+    c.transform(Transform::rotate(degrees).about(x, y), |c| icons::draw(c, which, x, y, size, color));
+}
+
+/// The arrow of what can be folded: right while shut, turning to point down as
+/// `open` goes from 0 to 1.
+pub fn disclosure(c: &mut Canvas<'_>, r: Rect, size: f32, color: Color, open: f32) {
+    if open <= 0.0 || open >= 1.0 {
+        return icon(c, r, if open <= 0.0 { Icon::ChevronRight } else { Icon::ChevronDown }, size, color);
+    }
+    turned(c, r, Icon::ChevronRight, size, color, 90.0 * open);
+}
+
+/// [`disclosure`] that turns when `open` changes.
+pub fn disclosure_of(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, size: f32, color: Color, open: bool) {
+    let p = ui.ease(id, channel::SIZE, f32::from(u8::from(open)), MOVE);
+    disclosure(c, r, size, color, p);
 }
 
 /// Splits `w` off the leading side of `r`, honouring the direction.
@@ -140,7 +162,13 @@ pub fn flip(ui: &Ui, r: Rect, within: Rect) -> Rect {
 /// The panel floating things sit on.
 pub fn surface(c: &mut Canvas<'_>, ui: &Ui, r: Rect) {
     c.shadow(r, ui.theme.radius, Shadow::new(0.0, 6.0, 18.0, Color::BLACK.fade(0.18)));
-    c.outline(r, ui.theme.radius, 1.0, ui.theme.card, ui.theme.border);
+    framed(c, &ui.theme, r, ui.theme.radius, ui.theme.card);
+}
+
+/// A surface with a frame and no shadow: a menu, a palette, a dialog, or with
+/// a smaller `radius` a chip or a key cap.
+pub fn framed(c: &mut Canvas<'_>, t: &Theme, r: Rect, radius: f32, fill: Color) {
+    c.outline(r, radius, 1.0, fill, t.border);
 }
 
 /// Where a popup of `size` goes beside `anchor`.
@@ -160,4 +188,70 @@ pub fn backing(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect) {
     let mut node = Node::new(part(id, 9999), loog_render::Role::Group, "", r, Behaviour::Block);
     node.disabled = true;
     ui.add(node);
+}
+
+// ---- highlights ---------------------------------------------------------------
+
+/// How a row stands besides having the pointer on it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    /// The one being shown, without the keyboard being in its list.
+    Current,
+    /// The one the keyboard acts on.
+    Selected,
+    /// A heading or a line of output: nothing to point at.
+    Still,
+}
+
+/// A name for what lies at `r`, for what has no other; `salt` tells apart what
+/// shares a place.
+pub fn place_id(r: Rect, salt: u64) -> Id {
+    [r.x, r.y, r.w, r.h]
+        .iter()
+        .fold(salt ^ 0xcbf2_9ce4_8422_2325, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Something that answers the pointer, for who handles its clicks itself.
+pub fn hot(ui: &mut Ui, id: Id, name: &str, r: Rect) -> Look {
+    ui.add(Node::new(id, Role::Button, name, r, Behaviour::Press))
+}
+
+/// What every row of the library stands on: muted, coming and going with the
+/// pointer, or the fill of its mark.
+pub fn row_fill(c: &mut Canvas<'_>, ui: &Ui, r: Rect, radius: f32, look: Look, mark: Option<Mark>) {
+    let fill = match mark {
+        Some(Mark::Current) => ui.theme.muted,
+        Some(Mark::Selected) => ui.theme.selected,
+        _ => ui.theme.muted.fade(look.glow),
+    };
+    if look.glow > 0.0 || matches!(mark, Some(Mark::Current | Mark::Selected)) {
+        c.round(r, radius, fill);
+    }
+}
+
+/// The top of a line of `size` words centred in `r`.
+pub fn line_top(r: Rect, size: f32) -> f32 {
+    r.y + (r.h - size * 1.45) * 0.5
+}
+
+/// The cross that closes something, centred on `(x, y)`.
+pub fn cross(c: &mut Canvas<'_>, x: f32, y: f32, color: Color) {
+    c.line(x - 3.5, y - 3.5, x + 3.5, y + 3.5, 1.0, color);
+    c.line(x - 3.5, y + 3.5, x + 3.5, y - 3.5, 1.0, color);
+}
+
+// ---- what comes and goes, for those who take their own events -------------------
+
+/// How far something has come into view, from the first frame it is asked for.
+pub fn appearing(ui: &mut Ui, id: Id) -> f32 {
+    ui.once(id, channel::SHOW, MOVE)
+}
+
+/// Draws what is `p` of the way into view: fading in, and settling down from
+/// `rise` above its place.
+pub fn settle(c: &mut Canvas<'_>, p: f32, rise: f32, draw: impl FnOnce(&mut Canvas<'_>)) {
+    if p >= 1.0 {
+        return draw(c);
+    }
+    c.opacity(p, |c| c.shifted(0.0, -rise * (1.0 - p), draw));
 }

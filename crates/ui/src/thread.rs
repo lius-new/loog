@@ -1,6 +1,8 @@
 //! AI Elements a conversation is made of: the turns, the field under them, and
 //! what hangs off a reply.
 
+use crate::display::{virtual_list, Heights, List, Placed, Shape};
+use crate::kit::{row_fill, line_top, Mark};
 use crate::agent::{host, unfold};
 use crate::chat::{self, Bubble, Tone};
 use crate::core::{part, Behaviour, Id, Node, Ui};
@@ -234,10 +236,7 @@ fn branch(
         node.expanded = folder.then_some(!closed);
         node.selected = !folder && chosen == full;
         let look = ui.add(node);
-        let lit = look.glow.max(f32::from(u8::from(!folder && chosen == full)));
-        if lit > 0.0 {
-            c.round(r, 6.0, t.muted.fade(lit));
-        }
+        row_fill(c, ui, r, 6.0, look, (!folder && chosen == full).then_some(Mark::Current));
         let (turn, rest) = lead(ui, r.inset(4.0), 12.0, 4.0);
         let (mark, words) = lead(ui, rest, 14.0, 6.0);
         let p = if folder { ui.ease(item, channel::SIZE, f32::from(u8::from(!closed)), MOVE) } else { 0.0 };
@@ -553,3 +552,47 @@ pub fn thread(
         ui.ghost = was;
     }
 }
+
+// ---- a tree given row by row ---------------------------------------------------
+
+pub struct Branch<'a> {
+    pub depth: usize,
+    pub name: &'a str,
+    pub color: Color,
+    /// A letter at the end of the row.
+    pub letter: Option<(&'a str, Color)>,
+}
+
+/// A tree given as its rows from the top, unfolded ones already listed. `icon`
+/// draws what stands before a name, centred on the point.
+#[allow(clippy::too_many_arguments)]
+pub fn tree_rows<'a>(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    name: Id,
+    area: Rect,
+    height: f32,
+    count: usize,
+    scroll: &mut f32,
+    mark: impl Fn(usize) -> Option<Mark>,
+    branch: impl Fn(usize) -> Branch<'a>,
+    mut icon: impl FnMut(&mut Canvas<'_>, &mut Ui, usize, f32, f32),
+) -> Vec<Placed> {
+    let o = List { area, rows: Heights::Even(count, height), shape: Shape::Edge, scrollbar: false };
+    virtual_list(c, ui, name, o, scroll, mark, |c, ui, row| {
+        let t = ui.theme;
+        let (r, one) = (row.at, branch(row.index));
+        // One guide under each folder the row is inside.
+        for depth in 0..=one.depth {
+            c.fill(Rect::new(r.x + 14.0 + depth as f32 * 12.0, r.y, 1.0, r.h), t.border);
+        }
+        let x = r.x + 18.0 + one.depth as f32 * 12.0;
+        icon(c, ui, row.index, x + 8.0, r.y + r.h * 0.5);
+        if let Some((letter, tint)) = one.letter {
+            c.text(r.x + r.w - 18.0, line_top(r, 11.0), 11.0, tint, letter);
+        }
+        let room = r.x + r.w - x - 42.0;
+        c.text_fit(x + 20.0, line_top(r, t.text), room, t.text, one.color, one.name);
+    })
+}
+

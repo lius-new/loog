@@ -1,6 +1,11 @@
 //! The Extensions page: one list that a search widens to the registry, and
 //! beside it everything about the selected extension.
 
+use super::controls::{inks};
+use loog_ui::display::virtual_list;
+use loog_ui::surfaces::choice;
+use loog_ui::kit::Mark;
+use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::preview::{draw_markdown, parse_markdown, Type};
 use super::*;
@@ -150,32 +155,23 @@ fn body(entry: &Entry, tab: DetailTab) -> Markup {
     Markup::markdown(out)
 }
 
-/// A flat button ending at `right`; returns where the next one may end.
-fn button(
-    canvas: &mut Canvas<'_>,
-    hits: &mut Hits<Hit>,
-    hover: &Option<Hit>,
-    hit: Hit,
-    (right, top): (f32, f32),
-    label: &str,
-    main: bool,
-) -> f32 {
-    let width = canvas.text_width(UI_SIZE, label) + 24.0;
-    let r = Rect::new(right - width, top, width, 28.0);
-    let hovered = hover.as_ref() == Some(&hit);
-    let (fill, color) = match (main, hovered) {
-        (true, false) => (c().accent, c().on_accent),
-        (true, true) => (c().accent_hover, c().on_accent),
-        (false, false) => (c().surface, c().text),
-        (false, true) => (c().active_tab, c().text),
-    };
-    canvas.round(r, 4.0, fill);
-    canvas.text(r.x + 12.0, text_top(r, UI_SIZE), UI_SIZE, color, label);
-    hits.push(r, hit);
-    r.x - 8.0
-}
-
 impl Shell {
+    /// A button ending at `right`; says where the one before it ends.
+    fn page_button(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        hit: Hit,
+        (right, top): (f32, f32),
+        label: &str,
+        main: bool,
+    ) -> f32 {
+        let width = canvas.text_width(UI_SIZE, label) + 24.0;
+        let r = Rect::new(right - width, top, width, 28.0);
+        let variant = if main { Variant::Default } else { Variant::Secondary };
+        self.control(canvas, r, label, variant, hit);
+        r.x - 8.0
+    }
+
     /// Reads what the page lists again, and what the application wants of it.
     pub(super) fn refresh_extensions(&mut self) {
         let Some(services) = &self.language.services else { return };
@@ -314,7 +310,7 @@ impl Shell {
         for ((label, what), (line, taken)) in actions.into_iter().zip(placed) {
             let right = foot.x + foot.w - 10.0 - taken;
             let top = foot.y + 6.0 + (lines - 1 - line) as f32 * 34.0;
-            button(canvas, &mut self.hits, &self.hover, hit(what), (right, top), label, false);
+            self.page_button(canvas, hit(what), (right, top), label, false);
         }
 
         let rows = self.pages.extensions.rows();
@@ -329,55 +325,70 @@ impl Shell {
             Ok((_, true)) => TALL_ROW,
             _ => ROW,
         };
-        let most = (rows.iter().map(height).sum::<f32>() - inside.h).max(0.0);
-        self.pages.extensions.list_scroll = self.pages.extensions.list_scroll.min(most);
-        let mut y = inside.y - self.pages.extensions.list_scroll;
-        let (page, hits, hover) = (&mut self.pages.extensions, &mut self.hits, &self.hover);
-        canvas.clip(inside, |canvas| {
-            if page.frame.is_none() {
-                canvas.text(inside.x + 14.0, y + 6.0, UI_SIZE, c().text_muted, tr("Extensions are loading…"));
+        let heights: Vec<f32> = rows.iter().map(height).collect();
+        // Which extension each row is, the headings being none.
+        let mut at = 0;
+        let numbers: Vec<Option<usize>> = rows
+            .iter()
+            .map(|row| {
+                row.as_ref().ok().map(|_| {
+                    at += 1;
+                    at - 1
+                })
+            })
+            .collect();
+        let (page, hits) = (&mut self.pages.extensions, &mut self.hits);
+        let selected = page.selected.clone();
+        let mark = |index: usize| {
+            numbers[index]?;
+            let (id, _) = rows[index].as_ref().ok()?;
+            if selected.as_ref() == Some(id) {
+                Some(Mark::Current)
+            } else {
+                None
             }
-            let mut at = 0;
-            for row in &rows {
-                let r = Rect::new(inside.x, y, inside.w, height(row));
-                y += r.h;
-                let (id, listed) = match row {
-                    Err(heading) => {
-                        canvas.text(r.x + 14.0, r.y + 10.0, 11.0, c().text_faint, heading);
-                        continue;
-                    }
-                    Ok((id, listed)) => (id, *listed),
-                };
-                let index = at;
-                at += 1;
-                if !canvas.visible(r) {
-                    continue;
+        };
+        let o = loog_ui::display::List {
+            area: inside,
+            rows: loog_ui::display::Heights::Each(&heights),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: false,
+        };
+        let mut scroll = page.list_scroll;
+        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("extensions_page-0"), o, &mut scroll, mark, |canvas, _, row| {
+            let r = row.at;
+            let (id, listed) = match &rows[row.index] {
+                Err(heading) => {
+                    canvas.text(r.x + 14.0, r.y + 10.0, 11.0, c().text_faint, heading);
+                    return;
                 }
-                let target = hit(ExtensionHit::Row(index));
-                if page.selected.as_ref() == Some(id) {
-                    canvas.fill(r, c().active_tab);
-                } else if hover.as_ref() == Some(&target) {
-                    canvas.fill(r, c().active_line);
-                }
-                let visible = Rect::new(r.x, r.y.max(inside.y), r.w, (r.y + r.h).min(inside.y + inside.h) - r.y.max(inside.y));
-                hits.push(visible, target);
-                let Some(entry) = page.entry(id).cloned() else { continue };
-                let icon = Rect::new(r.x + 12.0, r.y + 7.0, 16.0, 16.0);
-                draw_icon(canvas, &mut page.icons, &entry, icon);
-                let enabled = entry.installed.as_ref().is_none_or(|installed| installed.enabled);
-                let color = if enabled { c().text } else { c().text_faint };
-                canvas.text_fit(r.x + 36.0, r.y + 6.0, r.w - 62.0, UI_SIZE, color, &entry.name);
-                // Only what is out of the ordinary is marked.
-                if entry.failed() {
-                    canvas.text(r.x + r.w - 22.0, r.y + 6.0, UI_SIZE, c().error, "✕");
-                } else if entry.installed.as_ref().is_some_and(|installed| installed.update.is_some()) {
-                    canvas.text(r.x + r.w - 22.0, r.y + 6.0, UI_SIZE, c().accent, "↑");
-                }
-                if listed {
-                    canvas.text_fit(r.x + 36.0, r.y + 25.0, r.w - 46.0, 11.0, c().text_dim, &entry.tagline);
-                }
+                Ok((id, listed)) => (id, *listed),
+            };
+            let Some(entry) = page.entry(id).cloned() else { return };
+            let icon = Rect::new(r.x + 12.0, r.y + 7.0, 16.0, 16.0);
+            draw_icon(canvas, &mut page.icons, &entry, icon);
+            let enabled = entry.installed.as_ref().is_none_or(|installed| installed.enabled);
+            let color = if enabled { c().text } else { c().text_faint };
+            canvas.text_fit(r.x + 36.0, r.y + 6.0, r.w - 62.0, UI_SIZE, color, &entry.name);
+            // Only what is out of the ordinary is marked.
+            if entry.failed() {
+                canvas.text(r.x + r.w - 22.0, r.y + 6.0, UI_SIZE, c().error, "✕");
+            } else if entry.installed.as_ref().is_some_and(|installed| installed.update.is_some()) {
+                canvas.text(r.x + r.w - 22.0, r.y + 6.0, UI_SIZE, c().accent, "↑");
+            }
+            if listed {
+                canvas.text_fit(r.x + 36.0, r.y + 25.0, r.w - 46.0, 11.0, c().text_dim, &entry.tagline);
             }
         });
+        page.list_scroll = scroll;
+        if page.frame.is_none() {
+            canvas.text(inside.x + 14.0, inside.y + 6.0, UI_SIZE, c().text_muted, tr("Extensions are loading…"));
+        }
+        for row in shown {
+            if let Some(number) = numbers[row.index] {
+                hits.push(row.seen, hit(ExtensionHit::Row(number)));
+            }
+        }
 
         let detail = Rect::new(list.x + list.w + 1.0, area.y, area.w - list.w - 1.0, area.h);
         self.draw_extension(canvas, pane, detail);
@@ -456,11 +467,11 @@ impl Shell {
         let mut right = area.x + area.w - PAD;
         for (label, action, main) in actions.into_iter().rev() {
             let target = hit(ExtensionHit::Act(action));
-            right = button(canvas, &mut self.hits, &self.hover, target, (right, area.y + PAD), label, main);
+            right = self.page_button(canvas, target, (right, area.y + PAD), label, main);
         }
         if confirming {
             let target = hit(ExtensionHit::Cancel);
-            right = button(canvas, &mut self.hits, &self.hover, target, (right, area.y + PAD), tr("Cancel"), false);
+            right = self.page_button(canvas, target, (right, area.y + PAD), tr("Cancel"), false);
         }
         let named = (right - icon.x - ICON - 16.0).max(1.0);
         let x = icon.x + ICON + 16.0;
@@ -520,14 +531,15 @@ impl Shell {
             let wide = canvas.text_width(UI_SIZE, label);
             tab_right -= wide;
             let r = Rect::new(tab_right, y, wide, 24.0);
-            let color = if tab == of { c().text_bright } else { c().text_dim };
-            canvas.text(r.x, text_top(r, UI_SIZE), UI_SIZE, color, label);
+            let one = loog_ui::surfaces::Choice { label, chosen: tab == of, ink: c().text_dim };
+            choice(canvas, &mut self.controls.ui, &inks(), r, UI_SIZE, loog_ui::surfaces::Switcher::Words, &one, false);
             self.hits.push(r, hit(ExtensionHit::Tab(of)));
             tab_right -= 18.0;
         }
         let r = Rect::new(left, y, canvas.text_width(UI_SIZE, tr("Details")), 24.0);
-        let color = if tab == DetailTab::Details { c().text_bright } else { c().text_dim };
-        canvas.text(r.x, text_top(r, UI_SIZE), UI_SIZE, color, tr("Details"));
+        let chosen = tab == DetailTab::Details;
+        let one = loog_ui::surfaces::Choice { label: tr("Details"), chosen, ink: c().text_dim };
+        choice(canvas, &mut self.controls.ui, &inks(), r, UI_SIZE, loog_ui::surfaces::Switcher::Words, &one, false);
         self.hits.push(r, hit(ExtensionHit::Tab(DetailTab::Details)));
         y += 28.0;
         canvas.fill(Rect::new(left, y, width, 1.0), c().border);

@@ -1,6 +1,7 @@
 //! Files an extension previews: its process draws the pixels, the window shows
 //! them and passes on what the person does over them.
 
+use super::controls::{mark_row};
 use crate::features::localization::tr;
 use super::super::kit::text_top;
 use super::*;
@@ -368,8 +369,8 @@ impl Shell {
             edge -= wide;
             let r = Rect::new(edge, bar.y, wide, bar.h);
             let button = item.kind == StatusKind::Button;
-            if button && self.hover == Some(Hit::SurfaceStatus(index)) {
-                canvas.fill(r, c().active_tab);
+            if button {
+                mark_row(canvas, &mut self.controls.ui, r, None);
             }
             canvas.text_fit(r.x + 6.0, text_top(r, 12.0), r.w - 11.0, 12.0, c().text_muted, text);
             if button {

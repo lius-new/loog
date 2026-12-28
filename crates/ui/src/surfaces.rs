@@ -1,6 +1,8 @@
 //! Overlays and navigation: C20 to C36.
 
-use crate::core::{part, Behaviour, Id, Node, Ui};
+use crate::kit::{cross, framed, hot, row_fill, line_top, place_id, Mark};
+use loog_render::Font;
+use crate::core::{Look, part, Behaviour, Id, Node, Ui};
 use crate::forms::{self, button, ButtonStyle, Entry, Size, Variant};
 use crate::icons::Icon;
 use crate::kit::*;
@@ -215,6 +217,23 @@ pub fn menubar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, menus: &[(&'st
             menu_panel(ui, popups[i], popups[i], area, items, vec![(Key::Right, right), (Key::Left, left)]);
         }
     }
+}
+
+/// One row of a menu whose items the caller holds: `marked` is the one the
+/// keyboard is on.
+pub fn menu_row(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, marked: bool) {
+    let look = ui.add(Node::new(id, Role::MenuItem, text, r, Behaviour::Press));
+    let t = ui.theme;
+    row_fill(c, ui, r, t.radius, look, (marked || look.focused).then_some(Mark::Current));
+    label(c, ui, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), t.text, t.foreground, text);
+}
+
+/// Keeps the pointer off everything drawn before it: what an overlay that the
+/// caller shows and hides itself puts over the window.
+pub fn block(ui: &mut Ui, id: Id) {
+    let mut node = Node::new(id, Role::Group, "", ui.screen, Behaviour::Block);
+    node.disabled = true;
+    ui.add(node);
 }
 
 // ---- C20 Alert Dialog, C24 Dialog, C25 Drawer, C32 Sheet ----------------------
@@ -618,9 +637,7 @@ pub fn tabs(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, items: &[(&str, O
         .collect();
     // The mark of the chosen one travels from tab to tab.
     if let Some(&to) = places.get(chosen) {
-        let x = bar.x + ui.ease(id, channel::X, to.x - bar.x, MOVE);
-        let y = bar.y + ui.ease(id, channel::Y, to.y - bar.y, MOVE);
-        let mark = Rect::new(x, y, ui.ease(id, channel::W, to.w, MOVE), to.h);
+        let mark = travelling(ui, id, bar, to);
         if o.line {
             let under = if o.vertical {
                 Rect::new(if ui.rtl { mark.x } else { mark.x + mark.w - 2.0 }, mark.y, 2.0, mark.h)
@@ -849,7 +866,7 @@ pub type Commands = &'static [(&'static str, &'static [(&'static str, &'static s
 /// `closes` is the dialog it is in, if any.
 pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Commands, closes: Option<Id>) {
     let t = ui.theme;
-    c.outline(r, t.radius, 1.0, t.card, t.border);
+    framed(c, &t, r, t.radius, t.card);
     let search = part(id, 1);
     let query = ui.text(search).to_lowercase();
     let mut rows: Vec<(usize, String, bool, bool)> = Vec::new();
@@ -910,6 +927,46 @@ pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Command
 }
 
 // ---- C33 Sidebar ------------------------------------------------------------------
+
+// ---- Docked panel -------------------------------------------------------------
+
+/// A side of the window that the content makes room for, sliding in and out.
+/// What is in it is drawn by whoever owns it, always at its full size.
+#[derive(Clone, Copy, Default)]
+pub struct Docked {
+    /// How much of it shows now; the content beside it gives up this much.
+    pub shown: f32,
+    /// The part of the window it may draw on.
+    pub window: Rect,
+    /// How far it is from the place it has when open.
+    pub shift: (f32, f32),
+    /// Whether it is open or on its way there. When not, it is only looked at.
+    pub open: bool,
+}
+
+impl Docked {
+    /// Draws the panel, laid out as it is when open.
+    pub fn draw(&self, c: &mut Canvas<'_>, content: impl FnOnce(&mut Canvas<'_>)) {
+        if self.shift == (0.0, 0.0) {
+            return content(c);
+        }
+        c.clip(self.window, |c| c.shifted(self.shift.0, self.shift.1, content));
+    }
+}
+
+/// A panel `size` deep along `side` of `area`.
+pub fn docked(ui: &mut Ui, id: Id, area: Rect, side: Side, open: bool, size: f32) -> Docked {
+    let p = ui.ease(id, channel::SIZE, f32::from(u8::from(open)), PANEL);
+    let shown = (size * p).round();
+    let away = size - shown;
+    let (window, shift) = match side {
+        Side::Left => (Rect::new(area.x, area.y, shown, area.h), (-away, 0.0)),
+        Side::Right => (Rect::new(area.x + area.w - shown, area.y, shown, area.h), (away, 0.0)),
+        Side::Top => (Rect::new(area.x, area.y, area.w, shown), (0.0, -away)),
+        Side::Bottom => (Rect::new(area.x, area.y + area.h - shown, area.w, shown), (0.0, away)),
+    };
+    Docked { shown, window, shift, open }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Collapse {
@@ -1195,3 +1252,338 @@ fn toast_card(c: &mut Canvas<'_>, ui: &mut Ui, toast: &Toast, r: Rect) {
     icon(c, at, Icon::Close, 14.0, t.muted_foreground);
     ring(c, ui, at, 6.0, look.ring);
 }
+
+/// Where the mark of the chosen one is on its way to `to`, kept relative to
+/// `bar` so that it does not trail a bar that moves.
+fn travelling(ui: &mut Ui, id: Id, bar: Rect, to: Rect) -> Rect {
+    let x = bar.x + ui.ease(id, channel::X, to.x - bar.x, MOVE);
+    let y = bar.y + ui.ease(id, channel::Y, to.y - bar.y, MOVE);
+    Rect::new(x, y, ui.ease(id, channel::W, to.w, MOVE), to.h)
+}
+
+// ---- editor tabs -------------------------------------------------------------
+
+/// Room kept inside a tab before its icon, for the icon and for the close mark.
+const PAD: f32 = 12.0;
+const ICON: f32 = 20.0;
+const CLOSE: f32 = 20.0;
+
+#[derive(Default)]
+pub struct Tab<'a> {
+    pub label: &'a str,
+    pub chosen: bool,
+    pub dirty: bool,
+    /// Underlined: it gives way to the next one opened.
+    pub provisional: bool,
+}
+
+pub struct Inks {
+    pub strong: Color,
+    pub soft: Color,
+    pub dim: Color,
+    pub faint: Color,
+}
+
+/// Where a tab landed, clipped to the strip.
+pub struct TabPlace {
+    pub index: usize,
+    pub body: Rect,
+    pub close: Option<Rect>,
+}
+
+/// A strip of closable tabs that slides so that the chosen one shows.
+#[allow(clippy::too_many_arguments)]
+pub fn tab_strip(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    name: Id,
+    inks: &Inks,
+    strip: Rect,
+    focused: bool,
+    tabs: &[Tab<'_>],
+    mut icon: impl FnMut(&mut Canvas<'_>, usize, f32, f32, Color),
+) -> Vec<TabPlace> {
+    let t = ui.theme;
+    c.fill(strip, t.side);
+    c.fill(Rect::new(strip.x, strip.y + strip.h - 1.0, strip.w, 1.0), t.border);
+    let widths: Vec<f32> = tabs
+        .iter()
+        .map(|tab| (c.text_width(t.text, tab.label) + PAD + ICON + CLOSE + 8.0).clamp(80.0, 240.0))
+        .collect();
+    let chosen = tabs.iter().position(|tab| tab.chosen);
+    let end: f32 = widths[..chosen.map_or(widths.len(), |i| i + 1)].iter().sum();
+    let mut x = strip.x - (end - strip.w).max(0.0);
+    let mut places = Vec::new();
+    let mut mark = None;
+    for (index, (tab, width)) in tabs.iter().zip(widths).enumerate() {
+        let r = Rect::new(x, strip.y, width, strip.h - 1.0);
+        x += width;
+        let (left, right) = (r.x.max(strip.x), (r.x + r.w).min(strip.x + strip.w));
+        if right <= left {
+            continue;
+        }
+        let one = part(name, index);
+        let (cx, cy) = (r.x + r.w - CLOSE * 0.5 - 2.0, r.y + r.h * 0.5);
+        let body = hot(ui, one, tab.label, Rect::new(left, r.y, right - left, r.h));
+        let cross_at = Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0);
+        let on_close = hot(ui, part(one, 1), "", cross_at).glow;
+        let glow = body.glow.max(on_close);
+        c.clip(strip, |c| {
+            if tab.chosen {
+                c.fill(Rect::new(r.x, r.y, r.w, strip.h), t.background);
+            } else {
+                row_fill(c, ui, r, 0.0, Look { glow, ..body }, None);
+            }
+            c.fill(Rect::new(r.x + r.w - 1.0, r.y, 1.0, r.h), t.border);
+            let color = match (tab.chosen, focused) {
+                (true, true) => inks.strong,
+                (true, false) => inks.soft,
+                _ => inks.dim,
+            };
+            let from = r.x + PAD + ICON;
+            let max = r.w - PAD - ICON - CLOSE;
+            icon(c, index, r.x + PAD + 7.0, r.y + r.h * 0.5, color);
+            c.text_fit(from, line_top(r, t.text), max, t.text, color, tab.label);
+            if tab.provisional {
+                let used = c.text_width(t.text, tab.label).min(max);
+                c.fill(Rect::new(from, r.y + r.h - 6.0, used, 1.0), inks.faint);
+            }
+            if on_close > 0.0 {
+                c.round(cross_at, 3.0, t.border.fade(on_close));
+            }
+            let shown = if tab.chosen && !tab.dirty { 1.0 } else { glow };
+            if shown > 0.0 {
+                cross(c, cx, cy, t.muted_foreground.fade(shown));
+            }
+            if tab.dirty && shown < 1.0 {
+                c.circle(cx, cy, 3.5, inks.soft.fade(1.0 - shown));
+            }
+        });
+        let close = Rect::new(r.x + r.w - CLOSE - 2.0, r.y, CLOSE, r.h);
+        let close = (close.x >= strip.x && close.x + close.w <= strip.x + strip.w).then_some(close);
+        places.push(TabPlace { index, body: Rect::new(left, r.y, right - left, r.h), close });
+        if tab.chosen {
+            mark = Some(r);
+        }
+    }
+    // The line over the chosen tab travels from one to the next; the accent
+    // while the pane has the keyboard.
+    if let Some(to) = mark {
+        let line = travelling(ui, name, strip, to);
+        let color = if focused { t.primary } else { t.border };
+        c.clip(strip, |c| c.fill(Rect::new(line.x, to.y, line.w, 2.0), color));
+    }
+    places
+}
+
+// ---- switcher ----------------------------------------------------------------
+
+/// The looks of a row of choices.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Switcher {
+    /// Heavy words, the chosen one on a soft fill in the accent.
+    Sections,
+    /// Small words, the chosen one filled.
+    Chips,
+    /// Words alone.
+    Words,
+}
+
+pub struct Choice<'a> {
+    pub label: &'a str,
+    pub chosen: bool,
+    /// The words' colour when not chosen.
+    pub ink: Color,
+}
+
+/// How wide one choice is, words and padding.
+pub fn choice_width(c: &mut Canvas<'_>, size: f32, kind: Switcher, label: &str, closable: bool) -> f32 {
+    let pad = match kind {
+        Switcher::Sections => 20.0,
+        Switcher::Chips if closable => 36.0,
+        Switcher::Chips => 16.0,
+        Switcher::Words => 0.0,
+    };
+    match kind {
+        Switcher::Sections => c.font(Font::BOLD, |c| c.text_width(size, label)) + pad,
+        _ => c.text_width(size, label) + pad,
+    }
+}
+
+/// Where a choice landed.
+pub struct ChoicePlace {
+    pub body: Rect,
+    pub close: Option<Rect>,
+}
+
+/// One choice drawn at `r`.
+pub fn choice(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, size: f32, kind: Switcher, one: &Choice<'_>, closable: bool) -> ChoicePlace {
+    let t = ui.theme;
+    if kind != Switcher::Words {
+        let look = hot(ui, place_id(r, 7), one.label, r);
+        let mark = one.chosen.then_some(Mark::Current);
+        row_fill(c, ui, r, t.radius, look, mark);
+    }
+    let color = match (one.chosen, kind) {
+        (true, Switcher::Sections) => t.primary,
+        (true, _) => inks.strong,
+        _ => one.ink,
+    };
+    let y = line_top(r, size);
+    match kind {
+        Switcher::Sections => {
+            c.font(Font::BOLD, |c| c.text(r.x + 10.0, y, size, color, one.label));
+        }
+        Switcher::Chips => {
+            c.text(r.x + if closable { 10.0 } else { 8.0 }, y, size, color, one.label);
+        }
+        Switcher::Words => {
+            c.text(r.x, y, size, color, one.label);
+        }
+    }
+    let close = closable.then(|| Rect::new(r.x + r.w - 22.0, r.y + 2.0, 18.0, r.h - 4.0));
+    if let Some(close) = close {
+        c.text(close.x + 5.0, line_top(close, size), size, inks.dim, "×");
+    }
+    ChoicePlace { body: r, close }
+}
+
+// ---- command palette ---------------------------------------------------------
+
+const PALETTE_ROW: f32 = 28.0;
+const HINTS: f32 = 28.0;
+const NOTE: f32 = 24.0;
+
+#[derive(Default)]
+pub struct Command<'a> {
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub dim: bool,
+    pub marked: bool,
+    /// How far it is indented, in steps.
+    pub depth: u8,
+    /// Whether it is unfolded, if it folds.
+    pub open: Option<bool>,
+    /// The initial of where it comes from.
+    pub source: Option<&'a str>,
+    /// Named once at the end of the first row of a group.
+    pub group: Option<&'a str>,
+    /// A button at the end of the row.
+    pub action: Option<&'a str>,
+    /// The keys that run it, in the order pressed.
+    pub keys: Vec<&'a str>,
+}
+
+pub struct Palette<'a> {
+    pub window: (f32, f32),
+    pub top: f32,
+    pub tags: &'a [String],
+    pub rows: &'a [Command<'a>],
+    pub note: Option<&'a str>,
+    pub hint: &'a str,
+    pub count: &'a str,
+}
+
+pub struct PalettePlace {
+    pub area: Rect,
+    /// Where the words are typed.
+    pub field: Rect,
+    pub rows: Vec<Rect>,
+    /// The row and place of each button drawn.
+    pub actions: Vec<(usize, Rect)>,
+}
+
+/// The palette: what was chosen so far and a field, the rows that fit, and a
+/// strip of keys. `lead` draws the mark before the field.
+pub fn palette(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    inks: &Inks,
+    o: Palette<'_>,
+    lead: impl FnOnce(&mut Canvas<'_>, f32, f32),
+) -> PalettePlace {
+    let t = ui.theme;
+    let size = t.text;
+    let width = 600.0_f32.min(o.window.0 - 32.0);
+    let x = (o.window.0 - width) * 0.5;
+    let top = o.top;
+    let foot = if o.note.is_some() { NOTE } else { 0.0 };
+    let area = Rect::new(x, top, width, 48.0 + o.rows.len() as f32 * PALETTE_ROW + foot + HINTS);
+    framed(c, &t, area, t.radius * 2.0, t.card);
+    let hints = Rect::new(x, area.y + area.h - HINTS, width, HINTS);
+    c.fill(Rect::new(x, hints.y, width, 1.0), t.border);
+    c.text(x + 14.0, line_top(hints, 11.0), 11.0, inks.dim, o.hint);
+    let taken = c.text_width(11.0, o.count);
+    c.text(x + width - 14.0 - taken, line_top(hints, 11.0), 11.0, inks.dim, o.count);
+    lead(c, x + 18.0, top + 23.0);
+    let mut left = x + 34.0;
+    for tag in o.tags {
+        let w = c.text_width(12.0, tag).min(width / 4.0);
+        let r = Rect::new(left, top + 8.0, w + 16.0, 30.0);
+        framed(c, &t, r, t.radius, t.background);
+        c.text_fit(r.x + 8.0, line_top(r, 12.0), w + 1.0, 12.0, inks.dim, tag);
+        left += r.w + 4.0;
+    }
+    let field = Rect::new(left, top + 8.0, x + width - 8.0 - left, 30.0);
+    if let Some(note) = o.note {
+        c.text_fit(x + 18.0, hints.y - foot + 4.0, width - 36.0, 12.0, inks.dim, note);
+    }
+    let mut rows = Vec::new();
+    let mut actions = Vec::new();
+    for (index, one) in o.rows.iter().enumerate() {
+        let r = Rect::new(x + 8.0, top + 44.0 + index as f32 * PALETTE_ROW, width - 16.0, PALETTE_ROW);
+        rows.push(r);
+        let look = hot(ui, place_id(r, 8), one.title, r);
+        row_fill(c, ui, r, t.radius, look, one.marked.then_some(Mark::Selected));
+        let y = line_top(r, size);
+        let mut left = r.x + 10.0 + f32::from(one.depth) * 14.0;
+        if let Some(open) = one.open {
+            c.text(left, y, size, inks.dim, if open { "▾" } else { "▸" });
+            left += 16.0;
+        }
+        let mut right = r.x + r.w - 10.0;
+        if let Some(source) = one.source {
+            let chip = Rect::new(left, r.y + 6.0, 16.0, 16.0);
+            c.round(chip, t.radius, t.primary.with_alpha(36));
+            let wide = c.text_width(10.0, source);
+            c.text(chip.x + (16.0 - wide) * 0.5, line_top(chip, 10.0), 10.0, t.primary, source);
+            left += 24.0;
+        }
+        // It comes and goes with the pointer on the row.
+        if let Some(hint) = one.action.filter(|_| look.glow > 0.0) {
+            let w = c.text_width(12.0, hint) + 16.0;
+            let at = Rect::new(right - w + 6.0, r.y + 3.0, w, r.h - 6.0);
+            c.opacity(look.glow, |c| {
+                framed(c, &t, at, t.radius, t.card);
+                c.text(at.x + 8.0, y, 12.0, inks.dim, hint);
+            });
+            right = at.x - 8.0;
+            actions.push((index, at));
+        }
+        // Each key of a shortcut on its own cap.
+        if !one.keys.is_empty() {
+            for key in one.keys.iter().rev() {
+                let wide = c.text_width(11.0, key) + 10.0;
+                let cap = Rect::new(right - wide, r.y + 5.0, wide, 18.0);
+                framed(c, &t, cap, t.radius, t.background);
+                c.text(cap.x + 5.0, line_top(cap, 11.0), 11.0, t.muted_foreground, key);
+                right -= wide + 4.0;
+            }
+            right -= 8.0;
+        }
+        if let Some(group) = one.group.filter(|group| !group.is_empty()) {
+            let w = c.text_width(12.0, group);
+            c.text(right - w, y, 12.0, inks.dim, group);
+            right -= w + 12.0;
+        }
+        let room = right - left;
+        let color = if one.dim { inks.faint } else { t.foreground };
+        c.text_fit(left, y, room, size, color, one.title);
+        let used = c.text_width(size, one.title) + 16.0;
+        if room - used > 40.0 {
+            c.text_fit(left + used, y, room - used, 12.0, inks.faint, one.detail);
+        }
+    }
+    PalettePlace { area, field, rows, actions }
+}
+

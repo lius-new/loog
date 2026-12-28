@@ -7,6 +7,7 @@ mod extension_palette;
 mod extensions_page;
 mod files;
 mod git_panel;
+pub(crate) mod controls;
 mod dock;
 mod history;
 mod history_graph;
@@ -243,6 +244,14 @@ pub(crate) struct Pages {
     pub(crate) extensions: extensions_page::ExtensionsPage,
 }
 
+/// The three docked panels as they were last laid out.
+#[derive(Clone, Copy, Default)]
+struct Panels {
+    sidebar: loog_ui::surfaces::Docked,
+    git: loog_ui::surfaces::Docked,
+    dock: loog_ui::surfaces::Docked,
+}
+
 pub(crate) struct Shell {
     pub(crate) workspace: Workspace,
     pub(crate) explorer: Explorer,
@@ -260,12 +269,14 @@ pub(crate) struct Shell {
     pub(crate) sidebar_width: f32,
     /// The source control drawer at the right.
     pub(crate) git_open: bool,
+    panels: Panels,
     pub(crate) focus: Focus,
     pub(crate) side: Side,
     pub(crate) find: Option<Find>,
     pub(crate) search: Search,
     pub(crate) terminals: terminal::Terminals,
     /// What the panel the terminals are in shows.
+    controls: controls::Controls,
     pub(crate) dock: dock::DockState,
     pub(crate) history: history::History,
     pub(crate) git: super::git::Git,
@@ -343,11 +354,13 @@ impl Shell {
             sidebar: true,
             sidebar_width: SIDEBAR_W,
             git_open: false,
+            panels: Panels::default(),
             focus: Focus::Text,
             side: Side::Files,
             find: None,
             search: Search::default(),
             terminals: terminal::Terminals::default(),
+            controls: Default::default(),
             dock: Default::default(),
             history: Default::default(),
             git: Default::default(),
@@ -473,9 +486,11 @@ impl Shell {
         pane: PaneId,
         map: &loog_editor_core::text::DisplayMap,
         pins: &[super::code::Pin],
+        below: f32,
     ) -> Vec<crate::features::syntax::TokenSpan> {
         let Some(worker) = &self.highlighter else { return Vec::new() };
-        let Some(view) = self.view_of(pane) else { return Vec::new() };
+        let Some(mut view) = self.view_of(pane) else { return Vec::new() };
+        view.area.h += below;
         let Some(id) = self.workspace.pane_document(pane) else { return Vec::new() };
         let Some(document) = self.workspace.core.documents.get(&id) else { return Vec::new() };
         let buffer = &document.buffer;
@@ -739,6 +754,8 @@ impl App for Shell {
     }
 
     fn draw(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
+        theme::set(self.shown_theme());
+        self.controls.begin(info);
         for request in self.requests.drain(..) {
             canvas.request(request);
         }
@@ -753,6 +770,7 @@ impl App for Shell {
         }
         self.read_widgets();
         self.paint(canvas, info);
+        self.controls.end(canvas);
         if let Some(text) = self.copied.take() {
             canvas.set_clipboard(&text);
         }
@@ -772,6 +790,12 @@ impl App for Shell {
 
 impl Shell {
     fn handle(&mut self, event: Event) -> bool {
+        if let Some(clicked) = self.controls.pointer(event) {
+            if let Some(hit) = clicked {
+                self.clicked(hit);
+            }
+            return true;
+        }
         match event {
             Event::Text(c) => self.typed(c),
             Event::Key { key, mods } => self.key(key, mods),

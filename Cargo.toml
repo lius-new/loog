@@ -31,6 +31,7 @@ loog-workspace-api = { path = "crates/workspace-api" }
 loog-extension-api = { path = "crates/extension-api" }
 loog-extension-host = { path = "crates/extension-host" }
 loog-render = { path = "crates/render" }
+loog-ui = { path = "crates/ui" }
 # Only image decoding and the Markdown layout still use Skia. These are the features a
 # prebuilt Skia is published for; a smaller set would be compiled from source.
 skia-safe = { version = "=0.99.0", default-features = false, features = ["binary-cache", "textlayout", "embed-icudtl", "gl", "jpeg", "pdf", "svg", "d3d", "vulkan"] }

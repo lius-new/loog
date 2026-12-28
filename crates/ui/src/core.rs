@@ -460,6 +460,12 @@ impl Ui {
         }));
     }
 
+    /// From here on, what is added is only looked at, or with `false` can be
+    /// used again. Returns how it was, to be given back.
+    pub fn look_only(&mut self, only: bool) -> bool {
+        std::mem::replace(&mut self.ghost, only)
+    }
+
     // ---- a frame ----------------------------------------------------------
 
     pub fn begin(&mut self, info: &FrameInfo<'_>) {
@@ -511,7 +517,10 @@ impl Ui {
         if self.motion.moving {
             c.animate();
         }
-        c.cursor(self.cursor);
+        // The pointer is left as it is over what is not a control.
+        if self.cursor != Cursor::Arrow {
+            c.cursor(self.cursor);
+        }
         self.moved = false;
     }
 
@@ -715,6 +724,16 @@ impl Ui {
                 && (!n.disabled || n.behaviour == Behaviour::Block)
         })?;
         (node.behaviour != Behaviour::Block).then_some(node.id)
+    }
+
+    /// The control that takes the pointer at this place.
+    pub fn under(&self, x: f32, y: f32) -> Option<Id> {
+        self.hit((x, y))
+    }
+
+    /// Whether a control takes the pointer at this place.
+    pub fn covers(&self, x: f32, y: f32) -> bool {
+        self.hit((x, y)).is_some()
     }
 
     // ---- acting -----------------------------------------------------------

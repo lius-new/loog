@@ -2,6 +2,11 @@
 //! window and what they are made of. An extension owns what a view shows; this
 //! lays it out, draws it and tells the extension what the person did to it.
 
+use loog_ui::core::Ui;
+use super::controls::{theme, button_face};
+use loog_ui::display::virtual_list;
+use loog_ui::forms::Variant;
+use loog_ui::kit::Mark;
 use super::super::kit::{self, text_top, Field};
 use super::*;
 use crate::features::extensions::ui::{
@@ -286,7 +291,7 @@ impl Widgets {
         self.spots.push(Spot { origin: node.origin.clone(), rect, does });
     }
 
-    fn draw(&mut self, canvas: &mut Canvas<'_>, item: &Item, r: Rect, hits: &mut Hits<Hit>) {
+    fn draw(&mut self, canvas: &mut Canvas<'_>, ui: &mut Ui, item: &Item, r: Rect, hits: &mut Hits<Hit>) {
         let node = item.node.clone();
         let p = &node.properties;
         let text = p.text.as_deref().unwrap_or_default();
@@ -299,11 +304,11 @@ impl Widgets {
             hits.push(r, Hit::Widget(self.spots.len() - 1));
         }
         if let Some(control) = p.control {
-            self.control(canvas, &node, r, control.role, control.enabled, hits);
+            self.control(canvas, ui, &node, r, control.role, control.enabled, hits);
             return;
         }
         if p.list.windowed.is_some() {
-            self.list(canvas, item, r, hits);
+            self.list(canvas, ui, item, r, hits);
             return;
         }
         if let Some(content) = p.list.scroll {
@@ -314,7 +319,7 @@ impl Widgets {
             self.spot(&node, r, Does::Scroll { most });
             hits.push(r, Hit::Widget(self.spots.len() - 1));
             let inner = Rect::new(r.x, r.y - offset, r.w, content.max(r.h));
-            canvas.clip(r, |canvas| self.flow(canvas, item, inner, true, hits));
+            canvas.clip(r, |canvas| self.flow(canvas, ui, item, inner, true, hits));
             if let Some(thumb) = kit::thumb(r, content, offset) {
                 canvas.round(thumb, 2.0, c().thumb());
             }
@@ -339,8 +344,9 @@ impl Widgets {
                 canvas.text(r.x + 3.0, text_top(r, 12.0), 12.0, color, &letter.to_uppercase());
             }
             Kind::Button if item.children.is_empty() && p.padding == 0.0 => {
-                if r.contains(self.pointer.0, self.pointer.1) {
-                    canvas.round(r, 4.0, c().selection);
+                let lit = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 33), "", r).glow;
+                if lit > 0.0 {
+                    canvas.round(r, ui.theme.radius, ui.theme.selected.fade(lit));
                 }
                 canvas.font(font, |canvas| {
                     canvas.text_fit(r.x + 6.0, text_top(r, size), r.w - 11.0, size, color, text);
@@ -348,7 +354,7 @@ impl Widgets {
             }
             Kind::TextInput => self.input(canvas, &node, r, hits),
             Kind::Block | Kind::Row | Kind::Column | Kind::Button => {
-                self.flow(canvas, item, r, p.kind == Kind::Column, hits);
+                self.flow(canvas, ui, item, r, p.kind == Kind::Column, hits);
             }
         }
     }
@@ -357,6 +363,7 @@ impl Widgets {
     fn flow(
         &mut self,
         canvas: &mut Canvas<'_>,
+        ui: &mut Ui,
         item: &Item,
         r: Rect,
         column: bool,
@@ -422,7 +429,7 @@ impl Widgets {
             } else {
                 Rect::new(inner.x + at, inner.y + offset, length, across)
             };
-            self.draw(canvas, child, at_rect, hits);
+            self.draw(canvas, ui, child, at_rect, hits);
             at += length + p.gap + between;
         }
     }
@@ -430,6 +437,7 @@ impl Widgets {
     fn control(
         &mut self,
         canvas: &mut Canvas<'_>,
+        ui: &mut Ui,
         node: &Node,
         r: Rect,
         control: ControlRole,
@@ -442,59 +450,42 @@ impl Widgets {
         match control {
             ControlRole::Button(kind) => {
                 clicks = true;
-                let (fill, ink) = match kind {
-                    ButtonRole::Primary => (Some(palette.accent), palette.on_accent),
-                    ButtonRole::Destructive => (Some(palette.surface), palette.error_text),
-                    ButtonRole::Secondary | ButtonRole::Compact => (Some(palette.surface), palette.text),
-                    ButtonRole::Quiet => (None, palette.text),
+                let variant = match kind {
+                    ButtonRole::Primary => Variant::Default,
+                    ButtonRole::Destructive => Variant::Destructive,
+                    ButtonRole::Secondary | ButtonRole::Compact => Variant::Secondary,
+                    ButtonRole::Quiet => Variant::Ghost,
                 };
-                if let Some(fill) = fill {
-                    canvas.round(r, 4.0, fill);
-                }
-                let ink = if enabled { ink } else { palette.text_faint };
-                let wide = canvas.text_width(UI_SIZE, label);
-                let x = r.x + ((r.w - wide) / 2.0).max(4.0);
-                canvas.text_fit(x, text_top(r, UI_SIZE), r.w - 7.0, UI_SIZE, ink, label);
+                button_face(canvas, ui, r, label, variant);
             }
             ControlRole::Checkbox(state) => {
                 clicks = true;
-                canvas.outline(r, 3.0, 1.0, palette.bg, palette.border);
-                let mark = match state {
-                    CheckState::Off => "",
-                    CheckState::On => "✓",
-                    CheckState::Partial => "–",
+                let on = match state {
+                    CheckState::Off => Some(false),
+                    CheckState::On => Some(true),
+                    CheckState::Partial => None,
                 };
-                canvas.text(r.x + 4.0, text_top(r, 12.0), 12.0, palette.accent, mark);
+                loog_ui::forms::check_mark(canvas, ui, loog_ui::kit::place_id(r, 16), r, on);
             }
             ControlRole::Radio(on) => {
                 clicks = true;
-                canvas.outline(r, r.h / 2.0, 1.0, palette.bg, palette.border);
-                if on {
-                    let dot = Rect::new(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0);
-                    canvas.round(dot, dot.h / 2.0, palette.accent);
-                }
+                loog_ui::forms::radio_mark(canvas, ui, loog_ui::kit::place_id(r, 17), r, on);
             }
             ControlRole::Switch(on) => {
                 clicks = true;
-                canvas.round(r, r.h / 2.0, if on { palette.accent } else { palette.border });
-                let x = if on { r.x + r.w - r.h + 2.0 } else { r.x + 2.0 };
-                canvas.round(Rect::new(x, r.y + 2.0, r.h - 4.0, r.h - 4.0), r.h / 2.0, palette.on_accent);
+                loog_ui::forms::switch_mark(canvas, ui, loog_ui::kit::place_id(r, 18), r, on);
             }
             ControlRole::Badge | ControlRole::KeyCap => {
-                canvas.outline(r, 3.0, 1.0, palette.surface, palette.border);
+                loog_ui::kit::framed(canvas, &theme(), r, 4.0, palette.surface);
                 canvas.text(r.x + 6.0, text_top(r, 12.0), 12.0, palette.text_soft, label);
             }
-            ControlRole::Progress(done) => {
-                canvas.round(r, 2.0, palette.border);
-                let part = Rect::new(r.x, r.y, r.w * done.clamp(0.0, 1.0), r.h);
-                canvas.round(part, 2.0, palette.accent);
-            }
+            ControlRole::Progress(done) => loog_ui::display::progress_bar(canvas, ui, loog_ui::kit::place_id(r, 19), r, done, 2.0, c().border),
             // Drawn still: nothing else on screen moves by itself.
             ControlRole::Spinner => {
                 canvas.text(r.x + 1.0, text_top(r, UI_SIZE), UI_SIZE, palette.accent, "◌");
             }
             ControlRole::Separator => {
-                canvas.fill(Rect::new(r.x, r.y + r.h / 2.0, r.w, 1.0), palette.border);
+                canvas.fill(Rect::new(r.x, r.y + r.h / 2.0, r.w, 1.0), c().border);
             }
         }
         if clicks && enabled {
@@ -505,7 +496,7 @@ impl Widgets {
 
     /// A windowed list: the window keeps the offset and tells the extension
     /// which rows to make.
-    fn list(&mut self, canvas: &mut Canvas<'_>, item: &Item, r: Rect, hits: &mut Hits<Hit>) {
+    fn list(&mut self, canvas: &mut Canvas<'_>, ui: &mut Ui, item: &Item, r: Rect, hits: &mut Hits<Hit>) {
         let node = item.node.clone();
         let Some(spec) = node.properties.list.windowed else { return };
         let row_height = spec.row_height.max(1.0);
@@ -522,28 +513,24 @@ impl Widgets {
         }
         self.spot(&node, r, Does::Scroll { most });
         hits.push(r, Hit::Widget(self.spots.len() - 1));
-        canvas.clip(r, |canvas| {
-            for index in first..last {
-                let row = Rect::new(r.x, r.y + index as f32 * row_height - offset, r.w, row_height);
-                let selected = spec.selected == Some(index);
-                if selected {
-                    canvas.fill(row, c().selection);
-                }
-                if let Some(child) = item.children.iter().find(|c| c.node.properties.list.row == Some(index)) {
-                    self.draw(canvas, child, row, hits);
-                }
-                // Above its content: a row is chosen wherever it is pressed.
-                let (top, bottom) = (row.y.max(r.y), (row.y + row.h).min(r.y + r.h));
-                if bottom > top {
-                    let seen = Rect::new(r.x, top, r.w, bottom - top);
-                    self.spot(&node, seen, Does::Row { index, selected });
-                    hits.push(seen, Hit::Widget(self.spots.len() - 1));
-                }
+        let o = loog_ui::display::List {
+            area: r,
+            rows: loog_ui::display::Heights::Even(spec.count as usize, row_height),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: true,
+        };
+        let chosen = |index: u32| spec.selected == Some(index);
+        let mark = |index: usize| chosen(index as u32).then_some(Mark::Selected);
+        let mut scroll = offset;
+        virtual_list(canvas, ui, loog_ui::core::id("widgets-0"), o, &mut scroll, mark, |canvas, ui, row| {
+            let index = row.index as u32;
+            if let Some(child) = item.children.iter().find(|c| c.node.properties.list.row == Some(index)) {
+                self.draw(canvas, ui, child, row.at, hits);
             }
+            // Above its content: a row is chosen wherever it is pressed.
+            self.spot(&node, row.seen, Does::Row { index, selected: chosen(index) });
+            hits.push(row.seen, Hit::Widget(self.spots.len() - 1));
         });
-        if let Some(thumb) = kit::thumb(r, total, offset) {
-            canvas.round(thumb, 2.0, c().thumb());
-        }
     }
 
     fn surface(
@@ -588,7 +575,7 @@ impl Widgets {
         if self.focused.as_ref() == Some(&node.origin) {
             typed.field.draw(canvas, r, node.properties.label.as_deref().unwrap_or_default());
         } else {
-            canvas.outline(r, 4.0, 1.0, c().bg, c().border);
+            loog_ui::forms::input_box(canvas, &theme(), r);
             let (shown, ink) = match typed.field.text() {
                 "" => (node.properties.label.as_deref().unwrap_or_default(), c().text_faint),
                 text => (text, c().text),
@@ -627,7 +614,7 @@ impl Shell {
             let height = height.min(bar.h);
             right -= width;
             let at = Rect::new(right, bar.y + (bar.h - height) / 2.0, width, height);
-            self.widgets.draw(canvas, item, at, &mut self.hits);
+            self.widgets.draw(canvas, &mut self.controls.ui, item, at, &mut self.hits);
             right -= BAR_GAP;
         }
         right
@@ -649,9 +636,9 @@ impl Shell {
             self.widgets.spot(&item.node, at, Does::Block);
             self.hits.push(at, Hit::Widget(self.widgets.spots.len() - 1));
             if item.node.properties.background.is_none() && item.node.properties.style.background.is_none() {
-                canvas.outline(at, 8.0, 1.0, c().surface, c().border);
+                loog_ui::kit::framed(canvas, &theme(), at, 8.0, c().surface);
             }
-            self.widgets.draw(canvas, item, at, &mut self.hits);
+            self.widgets.draw(canvas, &mut self.controls.ui, item, at, &mut self.hits);
             y += h + 12.0;
         }
     }

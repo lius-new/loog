@@ -1,6 +1,9 @@
 //! What language servers say about the text: problems, hover, completion and
 //! definitions.
 
+use super::controls::{theme};
+use loog_ui::display::virtual_list;
+use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
 use super::*;
 use crate::ui::palette::{Choice, Item};
@@ -589,20 +592,27 @@ impl Shell {
                     let below = y + line + height <= self.window.1 - STATUS_H;
                     let top = if below { y + line } else { y - height };
                     let area = Rect::new(x, top, width, height);
-                    canvas.outline(area, 6.0, 1.0, c().surface, c().border);
                     self.hits.push(area, Hit::Panel);
-                    for (index, (label, detail)) in rows.iter().enumerate() {
-                        let r = Rect::new(x + 4.0, top + 4.0 + index as f32 * 24.0, width - 8.0, 24.0);
-                        if index + first == selected {
-                            canvas.round(r, 4.0, c().selection);
-                        }
-                        let y = text_top(r, UI_SIZE);
-                        canvas.text_fit(r.x + 8.0, y, r.w - 16.0, UI_SIZE, c().text, label);
-                        let used = canvas.text_width(UI_SIZE, label) + 24.0;
-                        if used < r.w - 40.0 && !detail.is_empty() {
-                            canvas.text_fit(r.x + used, y, r.w - used - 8.0, UI_SIZE, c().text_faint, detail);
-                        }
-                    }
+                    let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("completion"));
+            loog_ui::kit::settle(canvas, p, 4.0, |canvas| {
+                        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
+                        let o = loog_ui::display::List {
+                            area: Rect::new(x + 4.0, top + 4.0, width - 8.0, rows.len() as f32 * 24.0),
+                            rows: loog_ui::display::Heights::Even(rows.len(), 24.0),
+                            shape: loog_ui::display::Shape::Pill,
+                            scrollbar: false,
+                        };
+                        let mark = |index: usize| (index + first == selected).then_some(Mark::Selected);
+                        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("language-0"), o, &mut 0.0, mark, |canvas, _, row| {
+                            let (r, (label, detail)) = (row.at, &rows[row.index]);
+                            let y = text_top(r, UI_SIZE);
+                            canvas.text_fit(r.x + 8.0, y, r.w - 16.0, UI_SIZE, c().text, label);
+                            let used = canvas.text_width(UI_SIZE, label) + 24.0;
+                            if used < r.w - 40.0 && !detail.is_empty() {
+                                canvas.text_fit(r.x + used, y, r.w - used - 8.0, UI_SIZE, c().text_faint, detail);
+                            }
+                        });
+                    });
                 }
             }
         }
@@ -616,7 +626,7 @@ impl Shell {
         let x = x.min(self.window.0 - width - 4.0).max(0.0);
         let top = if y - height >= TITLE_H { y - height } else { y + line };
         let area = Rect::new(x, top, width, height);
-        canvas.outline(area, 6.0, 1.0, c().surface, c().border);
+        loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
         self.hits.push(area, Hit::Panel);
         for (index, text) in lines.iter().enumerate() {
             let r = Rect::new(x + 12.0, top + 6.0 + index as f32 * 20.0, width - 24.0, 20.0);

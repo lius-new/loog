@@ -99,6 +99,12 @@ impl Shell {
         }
     }
 
+    /// A component standing for `hit` was clicked.
+    pub(super) fn clicked(&mut self, hit: Hit) {
+        let (x, y) = self.hits.rect_of(&hit).map_or((0.0, 0.0), |r| (r.x, r.y));
+        self.primary(hit, x, y, false, 1);
+    }
+
     fn primary(&mut self, hit: Hit, x: f32, y: f32, extend: bool, clicks: u8) -> bool {
         match hit {
             Hit::ToggleSidebar => self.sidebar = !self.sidebar,

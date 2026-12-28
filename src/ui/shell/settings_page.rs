@@ -1,6 +1,8 @@
 //! The Settings page: a search box, what was changed lately and an index of the
 //! areas; each area lists its settings directly.
 
+use super::controls::{theme, button_face, mark_row};
+use loog_ui::forms::Variant;
 use super::super::kit::{text_top, Field};
 use super::super::palette::{Choice, Item as PaletteItem, Palette};
 use super::*;
@@ -290,13 +292,12 @@ impl Shell {
     }
 
     fn draw_setting_item(
-        &self,
+        &mut self,
         canvas: &mut Canvas<'_>,
         item: &Item,
         row: Rect,
         targets: &mut Vec<(Rect, SettingsHit)>,
     ) {
-        let hover = |hit| matches!(self.hover, Some(Hit::Settings(_, found)) if found == hit);
         match item {
             Item::Heading(title) => {
                 canvas.text(row.x, row.y + 16.0, UI_SIZE, c().text_bright, tr(title));
@@ -310,15 +311,15 @@ impl Shell {
             }
             Item::Back => {
                 let hit = SettingsHit::Back;
-                let color = if hover(hit) { c().text_bright } else { c().accent };
+                let at = Rect::new(row.x, row.y, 56.0, row.h);
+                let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(at, 31), "", at).glow;
+                let color = c().accent.mix(c().text_bright, lit);
                 canvas.text(row.x, row.y + 6.0, 12.0, color, tr("‹ Settings"));
                 targets.push((Rect::new(row.x, row.y, 56.0, row.h), hit));
             }
             Item::Suggestion(index, suggestion) => {
                 let hit = SettingsHit::Suggestion(*index);
-                if hover(hit) {
-                    canvas.fill(row, c().active_line);
-                }
+                mark_row(canvas, &mut self.controls.ui, row, None);
                 canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, &suggestion.filter);
                 if *index == 0 {
                     canvas.text(row.x + row.w - 32.0, text_top(row, 11.0), 11.0, c().text_faint, "Tab");
@@ -327,9 +328,7 @@ impl Shell {
             }
             Item::Areas(area) => {
                 let hit = SettingsHit::Area(*area);
-                if hover(hit) {
-                    canvas.fill(row, c().active_line);
-                }
+                mark_row(canvas, &mut self.controls.ui, row, None);
                 canvas.text(row.x + 8.0, text_top(row, UI_SIZE), UI_SIZE, c().text, tr(area.name()));
                 let mut names: Vec<&str> = Vec::new();
                 for def in registry::defs().iter().filter(|d| d.area == *area) {
@@ -353,27 +352,21 @@ impl Shell {
                 ];
                 for (n, (label, hit)) in buttons.into_iter().enumerate() {
                     let button = Rect::new(row.x + row.w - 132.0 + n as f32 * 44.0, row.y + 2.0, 42.0, 24.0);
-                    if hover(hit) {
-                        canvas.round(button, 4.0, c().active_tab);
-                    }
-                    canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().text_muted, label);
+                    button_face(canvas, &mut self.controls.ui, button, label, Variant::Ghost);
                     targets.push((button, hit));
                 }
             }
             Item::Add(index) => {
                 let hit = SettingsHit::ListAdd(*index);
                 let button = Rect::new(row.x + 8.0, row.y + 2.0, 64.0, 24.0);
-                if hover(hit) {
-                    canvas.round(button, 4.0, c().active_tab);
-                }
-                canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().accent, tr("Add…"));
+                button_face(canvas, &mut self.controls.ui, button, tr("Add…"), Variant::Ghost);
                 targets.push((button, hit));
             }
         }
     }
 
     fn draw_setting(
-        &self,
+        &mut self,
         canvas: &mut Canvas<'_>,
         index: usize,
         crumb: bool,
@@ -381,7 +374,6 @@ impl Shell {
         targets: &mut Vec<(Rect, SettingsHit)>,
     ) {
         let def = &registry::defs()[index];
-        let hover = |hit| matches!(self.hover, Some(Hit::Settings(_, found)) if found == hit);
         let control_width = match def.kind {
             Kind::Switch => 36.0,
             Kind::Number { .. } => 132.0,
@@ -403,22 +395,20 @@ impl Shell {
         let room = (row.x + text_width - after).max(0.0);
         canvas.text_fit(after, row.y + 9.0, room, 11.0, c().text_faint, &note);
         canvas.text_fit(row.x, row.y + 29.0, text_width, 12.0, c().text_dim, tr(def.desc));
-        canvas.fill(Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0), c().active_line);
+        let under = Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0);
+        canvas.round(under, 0.0, c().active_line);
 
         if def.is_changed(&self.settings) {
             let hit = SettingsHit::Reset(index);
             let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
-            let color = if hover(hit) { c().text_bright } else { c().accent };
-            canvas.text(reset.x + 6.0, text_top(reset, 12.0), 12.0, color, tr("Reset"));
+            button_face(canvas, &mut self.controls.ui, reset, tr("Reset"), Variant::Ghost);
             targets.push((reset, hit));
         }
 
         match (def.kind, def.get(&self.settings)) {
             (Kind::Switch, Value::Bool(on)) => {
-                let track = Rect::new(control.x, control.y + 5.0, 34.0, 18.0);
-                canvas.round(track, 9.0, if on { c().accent } else { c().border });
-                let x = if on { track.x + 25.0 } else { track.x + 9.0 };
-                canvas.circle(x, track.y + 9.0, 7.0, if on { c().on_accent } else { c().text_muted });
+                let track = Rect::new(control.x, control.y + 2.0, 36.0, 24.0);
+                loog_ui::forms::switch_mark(canvas, &mut self.controls.ui, loog_ui::kit::place_id(track, 10), track, on);
                 targets.push((row, SettingsHit::Toggle(index)));
                 // Reset lies over the row and stays clickable.
                 if def.is_changed(&self.settings) {
@@ -427,14 +417,11 @@ impl Shell {
                 }
             }
             (Kind::Number { unit, ratio, .. }, Value::Int(value)) => {
-                canvas.outline(control, 4.0, 1.0, c().bg, c().border);
+                loog_ui::forms::input_box(canvas, &theme(), control);
                 for (up, x, sign) in [(false, control.x, "−"), (true, control.x + control.w - 28.0, "+")] {
                     let hit = SettingsHit::Step(index, up);
                     let button = Rect::new(x, control.y, 28.0, control.h);
-                    if hover(hit) {
-                        canvas.round(button, 4.0, c().active_tab);
-                    }
-                    canvas.text(button.x + 10.0, text_top(button, UI_SIZE), UI_SIZE, c().text_muted, sign);
+                    button_face(canvas, &mut self.controls.ui, button, sign, Variant::Ghost);
                     targets.push((button, hit));
                 }
                 let shown = shown_number(value, unit, ratio);
@@ -444,13 +431,10 @@ impl Shell {
             (Kind::List(_), _) => {}
             _ => {
                 let hit = SettingsHit::Choose(index);
-                let fill = if hover(hit) { c().active_tab } else { c().bg };
-                canvas.outline(control, 4.0, 1.0, fill, c().border);
+                let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(control, 32), "", control).glow;
+                loog_ui::forms::select_box(canvas, &theme(), control, lit, c().text_dim);
                 let label = self.chosen_label(def);
                 canvas.text_fit(control.x + 8.0, text_top(control, 12.0), control.w - 28.0, 12.0, c().text, &label);
-                let (x, y) = (control.x + control.w - 14.0, control.y + control.h * 0.5);
-                canvas.line(x - 3.5, y - 2.0, x, y + 1.5, 1.0, c().text_dim);
-                canvas.line(x, y + 1.5, x + 3.5, y - 2.0, 1.0, c().text_dim);
                 targets.push((control, hit));
             }
         }

@@ -1,6 +1,7 @@
 //! What every part of the window is made of: places that can be clicked, a
 //! one-line text field and a scrollbar.
 
+use super::shell::controls::theme;
 use super::theme::*;
 use loog_render::{Canvas, Key, Modifiers, Rect, TextEdit};
 
@@ -20,6 +21,15 @@ impl<T> Default for Hits<T> {
 impl<T: Clone + PartialEq> Hits<T> {
     pub(crate) fn clear(&mut self) {
         self.0.clear();
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Drops what was pushed since there were `len`.
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
     }
 
     pub(crate) fn push(&mut self, rect: Rect, target: T) {
@@ -66,7 +76,7 @@ impl Field {
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str) {
         let size = UI_SIZE;
-        canvas.outline(r, 4.0, 1.0, c().bg, c().border);
+        loog_ui::forms::input_box(canvas, &theme(), r);
         let inner = Rect::new(r.x + 8.0, r.y, r.w - 16.0, r.h);
         let y = text_top(r, size);
         let typed_text = self.edit.text();

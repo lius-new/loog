@@ -1,5 +1,7 @@
 //! Layout and display: C37 to C58.
 
+use crate::core::Look;
+use crate::kit::{hot, row_fill, Mark};
 use crate::core::{part, Behaviour, Id, Node, Ui};
 use crate::forms::{self, button, ButtonStyle, Size, Tick, Variant};
 use crate::effects::ScrollFade;
@@ -97,6 +99,38 @@ pub fn collapsible(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str)
     icon(c, chevron, Icon::ChevronsUpDown, 14.0, t.muted_foreground);
     ring(c, ui, r, 6.0, look.ring);
     open
+}
+
+/// For content that draws itself: how much of a block that has just opened, or
+/// with `closing` shut, shows now, 0 to 1. `id` names this one change.
+pub fn fold_progress(ui: &mut Ui, id: Id, closing: bool) -> f32 {
+    let done = ui.fade(id, channel::SIZE, true, MOVE);
+    if closing {
+        1.0 - done
+    } else {
+        done
+    }
+}
+
+/// A fold in the middle of content that draws itself whole: the block of
+/// `height` starting at `top` of `view` shows `p` of the way, and what follows
+/// it moves up to meet it. `content` draws everything, the block open, as far
+/// below `view` as it is told.
+pub fn folding_within(
+    c: &mut Canvas<'_>,
+    view: Rect,
+    top: f32,
+    height: f32,
+    p: f32,
+    mut content: impl FnMut(&mut Canvas<'_>, f32),
+) {
+    let hidden = height * (1.0 - p);
+    let edge = |y: f32| y.clamp(view.y, view.y + view.h);
+    let span = |from: f32, to: f32| Rect::new(view.x, edge(from), view.w, edge(to) - edge(from));
+    let cut = top + height * p;
+    c.clip(span(view.y, top), |c| content(c, hidden));
+    c.clip(span(top, cut), |c| c.opacity(p, |c| content(c, hidden)));
+    c.clip(span(cut, view.y + view.h), |c| c.shifted(0.0, -hidden, |c| content(c, hidden)));
 }
 
 /// What a collapsible shows: `content`, which fills `area`, opening and closing
@@ -603,7 +637,7 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
         let mut node = Node::new(header, Role::Button, head[i], r, Behaviour::Press);
         node.value = (by.abs() as usize == i + 1).then(|| if by > 0.0 { "升序".into() } else { "降序".into() });
         let look = ui.add(node);
-        label(c, ui, r, SMALL, if look.hover { t.foreground } else { t.muted_foreground }, head[i]);
+        label(c, ui, r, SMALL, t.muted_foreground.mix(t.foreground, look.glow), head[i]);
         if by.abs() as usize == i + 1 {
             let w = c.text_width(SMALL, head[i]);
             let mark = flip(ui, Rect::new(r.x + w + 4.0, r.y, 14.0, r.h), r);
@@ -788,11 +822,7 @@ pub fn progress(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, va
         let w = c.text_width(TEXT, &text);
         c.text(if ui.rtl { r.x } else { r.x + r.w - w }, r.y, TEXT, t.muted_foreground, &text);
     }
-    c.round(bar, 4.0, t.muted);
-    // The bar runs to a new value.
-    let at = ui.ease(id, channel::VALUE, value, PANEL);
-    let fill = Rect::new(bar.x, bar.y, bar.w * at / 100.0, bar.h);
-    c.round(flip(ui, fill, bar), 4.0, t.primary);
+    progress_bar(c, ui, id, bar, value / 100.0, 4.0, t.muted);
 }
 
 /// Two panes and the handle between them. Returns both.
@@ -992,4 +1022,147 @@ pub fn typography(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, blocks: &[Bl
         y += used + 8.0;
     }
     y - r.y
+}
+
+/// The bar of a progress, filling `r`, `done` of 0 to 1. It runs to a new value.
+pub fn progress_bar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, done: f32, radius: f32, track: Color) {
+    let at = ui.ease(id, channel::VALUE, done.clamp(0.0, 1.0), PANEL);
+    c.round(r, radius, track);
+    c.round(flip(ui, Rect::new(r.x, r.y, r.w * at, r.h), r), radius, ui.theme.primary);
+}
+
+// ---- long list ---------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub enum Heights<'a> {
+    /// `count` rows of one height.
+    Even(usize, f32),
+    Each(&'a [f32]),
+}
+
+/// How the highlight of a row is shaped.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Shape {
+    #[default]
+    Edge,
+    Pill,
+}
+
+pub struct List<'a> {
+    pub area: Rect,
+    pub rows: Heights<'a>,
+    pub shape: Shape,
+    pub scrollbar: bool,
+}
+
+/// A row that shows: which, where it lies, and the part of it inside the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub index: usize,
+    pub at: Rect,
+    pub seen: Rect,
+    /// How far the pointer's highlight of it has come.
+    pub glow: f32,
+}
+
+fn within(r: Rect, view: Rect) -> Option<Rect> {
+    let top = r.y.max(view.y);
+    let bottom = (r.y + r.h).min(view.y + view.h);
+    (bottom > top).then(|| Rect::new(r.x, top, r.w, bottom - top))
+}
+
+/// The thumb of a list `content` tall scrolled by `offset`, if it needs one.
+pub fn scrollbar(track: Rect, content: f32, offset: f32) -> Option<Rect> {
+    if content <= track.h || track.h <= 0.0 {
+        return None;
+    }
+    let height = (track.h * track.h / content).max(28.0).min(track.h);
+    let top = (track.h - height) * (offset / (content - track.h)).clamp(0.0, 1.0);
+    Some(Rect::new(track.x + track.w - 8.0, track.y + top, 6.0, height))
+}
+
+/// The rows that show in `area` and how tall all of them are, `scroll` kept
+/// inside the content.
+fn showing(area: Rect, rows: Heights<'_>, scroll: &mut f32) -> (Vec<Placed>, f32) {
+    let total = match rows {
+        Heights::Even(count, h) => count as f32 * h,
+        Heights::Each(all) => all.iter().sum(),
+    };
+    *scroll = scroll.min(total - area.h).max(0.0);
+    let scroll = *scroll;
+    let mut shown = Vec::new();
+    let mut place = |index: usize, top: f32, h: f32| {
+        let at = Rect::new(area.x, area.y + top - scroll, area.w, h);
+        if let Some(seen) = within(at, area) {
+            shown.push(Placed { index, at, seen, glow: 0.0 });
+        }
+    };
+    match rows {
+        Heights::Even(count, h) => {
+            let first = (scroll / h).floor() as usize;
+            let last = (((scroll + area.h) / h).ceil() as usize).min(count);
+            (first..last).for_each(|i| place(i, i as f32 * h, h));
+        }
+        Heights::Each(all) => {
+            let mut top = 0.0;
+            for (i, &h) in all.iter().enumerate() {
+                place(i, top, h);
+                top += h;
+            }
+        }
+    }
+    (shown, total)
+}
+
+/// Draws the rows of a list that show, and nothing of the others. `scroll` is
+/// kept inside the content.
+pub fn virtual_list(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    name: Id,
+    o: List<'_>,
+    scroll: &mut f32,
+    mark: impl Fn(usize) -> Option<Mark>,
+    mut row: impl FnMut(&mut Canvas<'_>, &mut Ui, Placed),
+) -> Vec<Placed> {
+    let area = o.area;
+    let (shown, total) = showing(area, o.rows, scroll);
+    let scroll = *scroll;
+    c.clip(area, |c| {
+        for &one in &shown {
+            // Named by its number, so that a fade keeps going while the list scrolls.
+            let mark = mark(one.index);
+            let look = match mark {
+                Some(Mark::Still) => Look::default(),
+                _ => hot(ui, part(name, one.index), "", one.seen),
+            };
+            row_fill(c, ui, one.at, ui.theme.radius, look, mark);
+            row(c, ui, Placed { glow: look.glow, ..one });
+        }
+    });
+    if let Some(thumb) = o.scrollbar.then(|| scrollbar(area, total, scroll)).flatten() {
+        c.round(thumb, 3.0, ui.theme.thumb);
+    }
+    shown
+}
+
+
+#[cfg(test)]
+mod virtual_list_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_places_only_what_shows() {
+        let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let mut scroll = 1_000_000.0;
+        let (shown, total) = showing(area, Heights::Even(10_000, 20.0), &mut scroll);
+        assert_eq!((scroll, total), (199_900.0, 200_000.0));
+        let indices: Vec<usize> = shown.iter().map(|row| row.index).collect();
+        assert_eq!(indices, [9995, 9996, 9997, 9998, 9999]);
+        // Rows of their own heights, the first one half out.
+        let mut scroll = 10.0;
+        let (shown, _) = showing(area, Heights::Each(&[20.0, 90.0, 20.0, 20.0]), &mut scroll);
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].seen, Rect::new(0.0, 0.0, 200.0, 10.0));
+    }
 }
