@@ -628,7 +628,7 @@ pub fn hover_panel(
     const CLOSE: f64 = 0.3;
     let (shown, left) = (part(target, 8001), part(target, 8002));
     let (area, _) = place(anchor, size, ui.screen, side, 6.0);
-    let (x, y) = ui.pointer();
+    let (x, y) = ui.hover_at();
     let on_card = ui.flag(shown) && area.inset(-8.0).contains(x, y);
     let wanted = ui.resting(target).is_some() || on_card || ui.focus_ring(target);
     if wanted {
@@ -1220,7 +1220,7 @@ pub fn toaster(c: &mut Canvas<'_>, ui: &mut Ui) {
         let x = if ui.rtl { 16.0 } else { screen.w - 336.0 };
         Rect::new(x, screen.h - 66.0 - i as f32 * 58.0, 320.0, 50.0)
     };
-    let (x, y) = ui.pointer();
+    let (x, y) = ui.hover_at();
     let held = ui.toasts.iter().any(|t| {
         let serial = Id::from(t.serial);
         ui.focused() == Some(part(serial, 1)) || ui.focused() == Some(part(serial, 2))

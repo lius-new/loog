@@ -1,7 +1,6 @@
 //! Clicking and dragging.
 
 use crate::features::localization::tr;
-use super::super::kit;
 use super::*;
 use loog_editor_core::text::{Assoc, Selection};
 use loog_extension_host::PaletteTrigger;
@@ -121,17 +120,6 @@ impl Shell {
                 self.workspace.core.activate_pane(pane);
                 self.focus = Focus::Text;
             }
-            Hit::Scrollbar(pane) => {
-                let Some(area) = self.pane_area_of(pane) else { return false };
-                let Some(map) = self.display_map(pane) else { return false };
-                let content = self.code.content_height(&map, area);
-                let Some(thumb) = kit::thumb(area, content, self.workspace.scroll(pane).1) else {
-                    return false;
-                };
-                let held = if y >= thumb.y && y < thumb.y + thumb.h { y - thumb.y } else { thumb.h * 0.5 };
-                self.drag = Some(Drag::Thumb(pane, held));
-                self.moved(x, y);
-            }
             Hit::Sash(index) => self.drag = Some(Drag::Sash(index)),
             Hit::SidebarSash => self.drag = Some(Drag::Sidebar),
             Hit::GitSash => self.drag = Some(Drag::GitSash),
@@ -176,7 +164,6 @@ impl Shell {
             Hit::DiffColumn(pane, side) => self.press_diff(pane, side, x, y, extend, clicks),
             Hit::DiffSash => self.drag = Some(Drag::DiffSash),
             Hit::DiffChange(pane) => self.press_change_block(pane),
-            Hit::DiffThumb(pane) => self.press_diff_thumb(pane, y),
             Hit::DiffDiscard(pane, section, at) => self.ask_discard_block(pane, section, at),
             Hit::DiffTick(pane, section, at) => self.tick_block(pane, section, at),
             Hit::CommitFile(row) => self.press_commit_file(row),
@@ -214,10 +201,6 @@ impl Shell {
             Hit::SearchReplaceField => self.focus = Focus::SearchReplace,
             Hit::SearchReplaceAll => self.ask_replace_everywhere(),
             Hit::SearchArea | Hit::Panel => return false,
-            Hit::SearchTool(search_panel::SearchTool::Thumb) => {
-                let held = self.hits.rect_of(&hit).map_or(0.0, |thumb| y - thumb.y);
-                self.drag = Some(Drag::SearchThumb(held));
-            }
             Hit::SearchTool(tool) => self.press_search_tool(tool),
             Hit::SearchOption(index) => self.toggle_search_option(index),
             Hit::SearchRow(row) => self.press_result(row, clicks),
@@ -343,12 +326,13 @@ impl Shell {
     }
 
     pub(super) fn moved(&mut self, x: f32, y: f32) -> bool {
+        let before = self.hits.at(self.pointer.0, self.pointer.1);
         self.pointer = (x, y);
         if self.drag_widget(x, y, PointerPhase::Move) || self.surface_moved(x, y, false) {
             return true;
         }
         let hover = self.hits.at(x, y);
-        let changed = std::mem::replace(&mut self.hover, hover) != hover;
+        let changed = before != hover;
         // The pointer chooses the row it moves onto; a list scrolled under it
         // keeps the row the keys left.
         if let (Some(Hit::PaletteRow(row) | Hit::PaletteAction(row)), Some(palette)) = (hover, &mut self.palette) {
@@ -376,13 +360,6 @@ impl Shell {
                     true
                 }
             }
-            Some(Drag::Thumb(pane, held)) => {
-                let Some(area) = self.pane_area_of(pane) else { return changed };
-                let Some(map) = self.display_map(pane) else { return changed };
-                let content = self.code.content_height(&map, area);
-                let sx = self.workspace.scroll(pane).0;
-                self.scroll_pane(pane, sx, kit::thumb_offset(area, content, y, held))
-            }
             Some(Drag::Sash(index)) => {
                 let Some(sash) = self.sashes.get(index).cloned() else { return changed };
                 let position = match sash.axis {
@@ -407,7 +384,6 @@ impl Shell {
                 false
             }
             Some(Drag::DiffSash) => self.drag_diff_sash(x),
-            Some(Drag::DiffThumb(pane, held)) => self.drag_diff_thumb(pane, y, held),
             Some(Drag::GitSash) => {
                 self.git_width = (self.window.0 - x).clamp(220.0, (self.window.0 * 0.6).max(220.0));
                 true
@@ -418,10 +394,6 @@ impl Shell {
             }
             Some(Drag::SearchSplit) => {
                 self.drag_search(y);
-                true
-            }
-            Some(Drag::SearchThumb(held)) => {
-                self.drag_search_thumb(y, held);
                 true
             }
             // The sides of a split diff light up under the pointer.

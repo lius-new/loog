@@ -352,7 +352,7 @@ impl Shell {
             area: inside,
             rows: loog_ui::display::Heights::Each(&heights),
             shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
+            scrollbar: true,
         };
         let mut scroll = page.list_scroll;
         let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("extensions_page-0"), o, &mut scroll, mark, |canvas, _, row| {
@@ -577,7 +577,8 @@ impl Shell {
                 height = draw_markdown(canvas, code, document, at, set) + 24.0;
             }
         });
-        self.pages.extensions.detail_scroll = scroll.min((height - inside.h).max(0.0));
+        let scroll = scroll.min((height - inside.h).max(0.0));
+        self.pages.extensions.detail_scroll = self.controls.bar(canvas, "bar extension", inside, height, scroll);
     }
 }
 

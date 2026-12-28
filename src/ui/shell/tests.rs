@@ -405,7 +405,7 @@ fn a_change_is_read_as_a_diff_and_committed() {
     frame(&mut view, &mut shell);
     frame(&mut view, &mut shell);
     shot(&view, "diff-hover");
-    assert_eq!(shell.hover, Some(Hit::DiffChange(pane)));
+    assert_eq!(shell.hits.at(x, y), Some(Hit::DiffChange(pane)));
     for held in [Some((0, 0)), None] {
         shell.event(Event::press(x, y));
         shell.event(Event::release(x, y));
@@ -1787,4 +1787,85 @@ fn the_search_section_works_as_it_did_before() {
 
     click(&mut shell, Hit::SearchTool(SearchTool::Clear));
     assert!(shell.search.query.text().is_empty() && shell.search.rows.is_empty());
+}
+
+#[test]
+fn scrollbars_show_under_the_pointer_and_are_dragged() {
+    let folder = Folder::new("bars");
+    let text: String = (0..400).map(|line| format!("line {line}\n")).collect();
+    std::fs::write(folder.0.join("long.txt"), text).unwrap();
+    for file in 0..60 {
+        std::fs::write(folder.0.join(format!("file-{file:02}.txt")), "").unwrap();
+    }
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("long.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let code = shell.hits.rect_of(&Hit::Code(pane)).unwrap();
+    let away = view.pixels().unwrap();
+
+    // The bar comes as the pointer comes over the view.
+    let x = code.x + code.w - 5.0;
+    assert!(shell.event(Event::PointerMove { x, y: code.y + 8.0 }));
+    frame(&mut view, &mut shell);
+    assert!(away != view.pixels().unwrap(), "no bar under the pointer");
+    shot(&view, "bar-code");
+
+    // Its thumb is dragged, and the text under it follows.
+    shell.event(Event::press(x, code.y + 8.0));
+    frame(&mut view, &mut shell);
+    assert!(shell.event(Event::PointerMove { x, y: code.y + 200.0 }));
+    frame(&mut view, &mut shell);
+    let dragged = shell.workspace.scroll(pane).1;
+    assert!(dragged > 1000.0, "{dragged}");
+    shell.event(Event::release(x, code.y + 200.0));
+    frame(&mut view, &mut shell);
+
+    // The file tree has one too.
+    let tree = shell.hits.rect_of(&Hit::TreeArea).unwrap();
+    let x = tree.x + tree.w - 6.0;
+    shell.event(Event::PointerMove { x, y: tree.y + 40.0 });
+    frame(&mut view, &mut shell);
+    shot(&view, "bar-tree");
+    shell.event(Event::press(x, tree.y + 300.0));
+    frame(&mut view, &mut shell);
+    shell.event(Event::release(x, tree.y + 300.0));
+    assert!(shell.explorer.scroll > 0.0);
+}
+
+#[test]
+fn a_drag_lights_up_nothing_it_passes() {
+    let folder = Folder::new("held");
+    let text: String = (0..200).map(|line| format!("line {line}\n")).collect();
+    std::fs::write(folder.0.join("long.txt"), text).unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("long.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let edge = shell.hits.rect_of(&Hit::SidebarSash).unwrap();
+    let (x, y) = (edge.x + edge.w * 0.5, 300.0);
+    shell.event(Event::PointerMove { x, y });
+    shell.event(Event::press(x, y));
+    frame(&mut view, &mut shell);
+
+    // Over the tree, the tabs and the text, holding the edge: as if still on it.
+    let width = shell.sidebar_width;
+    let mut pictures = Vec::new();
+    for to in [(x, y), (x, 46.0), (x, 66.0), (x, 500.0)] {
+        shell.event(Event::PointerMove { x: to.0, y: to.1 });
+        frame(&mut view, &mut shell);
+        assert_eq!(shell.sidebar_width, width);
+        shot(&view, &format!("held-{}", pictures.len()));
+        pictures.push(view.pixels().unwrap());
+    }
+    assert!(pictures.windows(2).all(|pair| pair[0] == pair[1]), "something answered to the pointer");
+
+    // Let go, what is under the pointer answers again.
+    shell.event(Event::release(x, 500.0));
+    shell.event(Event::PointerMove { x: x - 40.0, y: 46.0 });
+    frame(&mut view, &mut shell);
+    assert!(pictures[0] != view.pixels().unwrap());
 }

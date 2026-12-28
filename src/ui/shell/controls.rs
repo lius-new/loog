@@ -4,6 +4,7 @@
 use super::super::theme::{c, UI_SIZE};
 use super::*;
 use loog_ui::core::{id, Behaviour, Look, Node, Ui};
+use loog_ui::display::{scroll_bar, split_grip};
 use loog_ui::forms::{checkbox_face, face, toggle_face, ButtonStyle, Tick, ToggleStyle, Variant};
 use loog_render::Role;
 use loog_ui::kit::{hot, row_fill, place_id, Mark};
@@ -38,11 +39,19 @@ pub(crate) fn theme() -> Theme {
 pub(crate) struct Controls {
     pub(super) ui: Ui,
     shown: Vec<(u64, Hit)>,
+    /// How many components lie under an overlay, and so take no presses.
+    pub(super) floor: usize,
+    /// The scrollbar under the pointer, and whether that has just changed.
+    bar: Option<u64>,
+    pub(super) stirred: bool,
 }
 
 impl Default for Controls {
     fn default() -> Self {
-        Controls { ui: Ui::new(theme()), shown: Vec::new() }
+        let mut ui = Ui::new(theme());
+        ui.bars_on_hover = true;
+        ui.plain_splits = true;
+        Controls { ui, shown: Vec::new(), floor: 0, bar: None, stirred: false }
     }
 }
 
@@ -65,18 +74,79 @@ impl Controls {
         name
     }
 
+    /// The scrollbar at a point, unless something lies over it.
+    fn bar_at(&self, x: f32, y: f32) -> Option<u64> {
+        let under = self.ui.under(x, y)?;
+        let at = self.ui.nodes().iter().position(|node| node.id == under)?;
+        (at >= self.floor && self.ui.nodes()[at].role == Role::Slider).then_some(under)
+    }
+
+    /// The library's scrollbar on `view`, for a list that keeps its own offset.
+    /// Returns where the offset is now.
+    pub(super) fn bar(&mut self, canvas: &mut Canvas<'_>, key: &str, view: Rect, length: f32, offset: f32) -> f32 {
+        scroll_bar(canvas, &mut self.ui, id(key), view, length, offset, false)
+    }
+
+    /// The same for a list scrolled by whole rows: `top` of at most `most`.
+    pub(super) fn row_bar(&mut self, canvas: &mut Canvas<'_>, key: &str, view: Rect, top: usize, most: usize) -> usize {
+        const STEP: f32 = 24.0;
+        if most == 0 {
+            return top;
+        }
+        let offset = top.min(most) as f32 * STEP;
+        let next = self.bar(canvas, key, view, view.h + most as f32 * STEP, offset);
+        if next == offset {
+            top
+        } else {
+            (next / STEP).round() as usize
+        }
+    }
+
+    /// The library's divider on an edge the pointer drags: `span` is where it
+    /// is taken hold of, `at` the middle of its line, and `vertical` as for
+    /// `resizable`, with the two sides one above the other.
+    pub(super) fn sash(&mut self, canvas: &mut Canvas<'_>, span: Rect, at: f32, vertical: bool, dragged: bool) {
+        let glow = hot(&mut self.ui, place_id(span, 20), "", span).glow;
+        split_grip(canvas, &self.ui, span, at, vertical, if dragged { 1.0 } else { glow });
+    }
+
+    /// Whether the pointer is on a scrollbar.
+    pub(super) fn on_bar(&self) -> bool {
+        self.bar.is_some()
+    }
+
     /// Takes an event of the pointer. Says what was clicked, if anything, or
     /// nothing at all when the pointer is not the components' to handle.
     pub(super) fn pointer(&mut self, event: Event) -> Option<Option<Hit>> {
+        // Held, whoever takes the drag: nothing else lights up on the way.
+        match event {
+            Event::PointerDown { x, y, button: Button::Primary, .. } => self.ui.hold((x, y)),
+            Event::PointerUp { button: Button::Primary, .. } if self.ui.pressed().is_none() => self.ui.let_go(),
+            _ => {}
+        }
         let taken = match event {
             // Rows that only light up leave their clicks to the window.
             Event::PointerDown { x, y, button: Button::Primary, .. } => {
-                self.ui.under(x, y).is_some_and(|at| self.shown.iter().any(|(name, _)| *name == at))
+                self.bar_at(x, y).is_some()
+                    || self.ui.under(x, y).is_some_and(|at| self.shown.iter().any(|(name, _)| *name == at))
             }
             Event::PointerUp { button: Button::Primary, .. } => self.ui.pressed().is_some(),
             // Hovering is shown by both.
             Event::PointerMove { .. } | Event::PointerLeave => {
-                self.ui.event(event);
+                let from = self.ui.pointer();
+                let lit = self.ui.event(event);
+                let crossed = self.ui.crossed_view(from, self.ui.pointer());
+                let over = match event {
+                    Event::PointerMove { x, y, .. } => self.bar_at(x, y),
+                    _ => None,
+                };
+                self.stirred = std::mem::replace(&mut self.bar, over) != over || crossed || lit;
+                // A thumb that is held is the components' alone.
+                let pressed = self.ui.pressed();
+                let held = self.ui.nodes().iter().any(|n| Some(n.id) == pressed && n.role == Role::Slider);
+                if held {
+                    return Some(None);
+                }
                 false
             }
             _ => false,

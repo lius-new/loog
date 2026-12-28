@@ -312,6 +312,9 @@ impl Shell {
         let focused = self.focus == Focus::Terminal && !self.covered();
         let font_size = self.terminal_code.font_size;
         let code = &mut self.terminal_code;
+        // Scrolled by rows back from the newest line.
+        let history = snapshot.scrollback_rows;
+        let above = history.saturating_sub(snapshot.scrollback) as f32 * height;
         canvas.clip(area, |canvas| {
             for &(row, from, to) in &snapshot.selection {
                 let r = Rect::new(
@@ -358,5 +361,12 @@ impl Shell {
                 canvas.text(line.x + 4.0, text_top(line, 12.0), 12.0, c().text_muted, &note);
             }
         });
+        let length = area.h + history as f32 * height;
+        let next = self.controls.bar(canvas, "bar terminal", area, length, above);
+        if next != above {
+            if let Some(terminal) = self.terminals.active() {
+                terminal.set_scrollback(history.saturating_sub((next / height).round() as usize));
+            }
+        }
     }
 }

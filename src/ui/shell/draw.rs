@@ -8,7 +8,7 @@ use super::controls::{inks, theme, mark_row};
 use loog_ui::thread::tree_rows;
 use loog_ui::surfaces::tab_strip;
 use crate::ui::code::Code;
-use loog_ui::display::folding_within;
+use loog_ui::display::{folding_within, scroll_bar};
 use loog_ui::overlay::Side as PanelSide;
 use loog_ui::surfaces::{docked, Docked};
 use loog_ui::kit::Mark;
@@ -16,7 +16,7 @@ use loog_ui::core::id;
 use loog_ui::forms::Variant;
 use loog_ui::surfaces::block;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
-use super::super::kit::{self, text_top};
+use super::super::kit::text_top;
 use super::super::code::{Composing, Folds};
 use super::widgets;
 use super::*;
@@ -125,23 +125,16 @@ impl Shell {
         }
         for (index, sash) in self.sashes.clone().into_iter().enumerate() {
             let (from, to) = sash.span;
-            let (line, grip) = match sash.axis {
-                crate::domain::pane_layout::Axis::Horizontal => (
-                    Rect::new(sash.position, from, 1.0, to - from),
-                    Rect::new(sash.position - 3.0, from, 7.0, to - from),
-                ),
-                crate::domain::pane_layout::Axis::Vertical => (
-                    Rect::new(from, sash.position, to - from, 1.0),
-                    Rect::new(from, sash.position - 3.0, to - from, 7.0),
-                ),
+            let grip = match sash.axis {
+                crate::domain::pane_layout::Axis::Horizontal => Rect::new(sash.position - 3.0, from, 7.0, to - from),
+                crate::domain::pane_layout::Axis::Vertical => Rect::new(from, sash.position - 3.0, to - from, 7.0),
             };
-            let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(line, 20), "", grip).glow;
-            let lit = if self.drag == Some(Drag::Sash(index)) { 1.0 } else { lit };
-            canvas.round(line, 0.0, c().border.mix(c().accent, lit));
             self.hits.push(grip, Hit::Sash(index));
         }
+        self.draw_sashes(canvas);
         self.draw_language(canvas);
         self.draw_status(canvas);
+        self.controls.floor = if self.covered() { self.controls.ui.nodes().len() } else { 0 };
         // Asked for only while open, so that each opening arrives anew.
         if self.popup.is_some() {
             let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("popup"));
@@ -164,6 +157,32 @@ impl Shell {
         self.set_cursor(canvas);
     }
 
+    /// The dividers that are dragged, over what lies on both their sides.
+    fn draw_sashes(&mut self, canvas: &mut Canvas<'_>) {
+        for (index, sash) in self.sashes.clone().into_iter().enumerate() {
+            let Some(grip) = self.hits.rect_of(&Hit::Sash(index)) else { continue };
+            let stacked = !matches!(sash.axis, crate::domain::pane_layout::Axis::Horizontal);
+            let dragged = self.drag == Some(Drag::Sash(index));
+            self.controls.sash(canvas, grip, sash.position + 0.5, stacked, dragged);
+            self.hits.push(grip, Hit::Sash(index));
+        }
+        // Each edge with where its line lies in the strip that takes hold of it.
+        let edges = [
+            (Hit::SidebarSash, Drag::Sidebar, false, 2.5),
+            (Hit::GitSash, Drag::GitSash, false, 3.5),
+            (Hit::TerminalSash, Drag::TerminalSash, true, 3.5),
+            (Hit::SearchTool(SearchTool::Split), Drag::SearchSplit, true, 3.5),
+        ];
+        for (hit, drag, stacked, line) in edges {
+            let Some(grip) = self.hits.rect_of(&hit) else { continue };
+            let at = if stacked { grip.y + line } else { grip.x + line };
+            let dragged = self.drag == Some(drag);
+            self.controls.sash(canvas, grip, at, stacked, dragged);
+            // Taken before what lies on either side of it.
+            self.hits.push(grip, hit);
+        }
+    }
+
     fn set_cursor(&self, canvas: &mut Canvas<'_>) {
         use loog_render::Cursor;
         let target = match self.drag {
@@ -172,13 +191,20 @@ impl Shell {
             Some(Drag::GitSash) => Some(Hit::GitSash),
             Some(Drag::DiffSash) => Some(Hit::DiffSash),
             Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
+            Some(Drag::TerminalSash) => Some(Hit::TerminalSash),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
-            _ => self.hover,
+            // What else is dragged keeps the arrow wherever it goes.
+            Some(_) => None,
+            None => self.hits.at(self.pointer.0, self.pointer.1),
         };
+        if self.drag.is_none() && self.controls.on_bar() {
+            return canvas.cursor(Cursor::Arrow);
+        }
         match target {
             Some(Hit::Code(_)) => canvas.cursor(Cursor::Text),
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
-            Some(Hit::SearchTool(SearchTool::Split)) => canvas.cursor(Cursor::ResizeVertical),
+            Some(Hit::SearchTool(SearchTool::Split) | Hit::TerminalSash) => canvas.cursor(Cursor::ResizeVertical),
+            Some(Hit::GitSash | Hit::DiffSash) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::Sash(index)) => match self.sashes.get(index).map(|s| s.axis) {
                 Some(crate::domain::pane_layout::Axis::Horizontal) => {
                     canvas.cursor(Cursor::ResizeHorizontal)
@@ -188,10 +214,6 @@ impl Shell {
             },
             _ => {}
         }
-    }
-
-    fn hovered(&self, target: Hit) -> bool {
-        self.hover == Some(target)
     }
 
     /// The project button, the path of the file being edited, and the window's
@@ -425,6 +447,8 @@ impl Shell {
             }
             None => tree(canvas, 0.0),
         }
+        let length = rows.len() as f32 * ROW_H;
+        self.explorer.scroll = self.controls.bar(canvas, "bar tree", list, length, self.explorer.scroll);
         for row in shown {
             // What follows a folder part of the way has moved up.
             let mut seen = row.seen;
@@ -513,7 +537,9 @@ impl Shell {
         let headers: Vec<usize> = self.blocks(pane).iter().map(|block| block.0).collect();
         // The arrows of what can be folded come with the pointer on the gutter.
         let gutter_name = loog_ui::core::part(loog_ui::core::id("gutter-arrows"), format!("{pane:?}").bytes().fold(0, |n, b| n * 31 + usize::from(b)));
-        let on_gutter = self.hover == Some(Hit::Gutter(pane));
+        let wide = self.workspace.editor(pane).map_or(0.0, |editor| self.code.gutter(editor.buffer()));
+        let gutter = Rect::new(area.x, area.y, wide, area.h);
+        let on_gutter = self.controls.ui.pointed(loog_ui::core::part(gutter_name, 1), "", gutter);
         let pointed = self.controls.ui.fade(gutter_name, loog_ui::motion::channel::HOVER, on_gutter, loog_ui::motion::HOVER);
         // What moves up from below the view is coloured before it arrives.
         let below = unfolding.map_or(0.0, |(_, rows, p)| rows as f32 * self.code.line_height * (1.0 - p));
@@ -555,7 +581,6 @@ impl Shell {
             code.draw_pinned(canvas, editor.buffer(), &map, view, &spans, &pins);
         });
         let content = code.content_height(&map, area);
-        let thumb = kit::thumb(area, content, view.scroll.1);
         let gutter = code.gutter(editor.buffer());
         let line_height = code.line_height;
         self.hits.push(area, Hit::Code(pane));
@@ -565,9 +590,10 @@ impl Shell {
             let height = area.y + pin.top + line_height - top;
             self.hits.push(Rect::new(area.x, top, area.w, height), Hit::Pinned(pane, pin.line));
         }
-        if let Some(thumb) = thumb {
-            canvas.round(thumb, 3.0, c().thumb());
-            self.hits.push(Rect::new(area.x + area.w - 12.0, area.y, 12.0, area.h), Hit::Scrollbar(pane));
+        let name = loog_ui::core::id(&format!("bar code {pane:?}"));
+        let next = scroll_bar(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
+        if next != view.scroll.1 {
+            self.scroll_pane(pane, view.scroll.0, next);
         }
     }
 
@@ -870,6 +896,13 @@ impl Shell {
         }
         for (index, at) in place.actions {
             self.hits.push(at, Hit::PaletteAction(palette.top + index));
+        }
+        if let (Some(first), Some(last)) = (place.rows.first(), place.rows.last()) {
+            let view = Rect::new(first.x, first.y, first.w, last.y + last.h - first.y);
+            let top = self.controls.row_bar(canvas, "bar palette", view, palette.top, palette.last_top());
+            if let Some(palette) = &mut self.palette {
+                palette.top = top;
+            }
         }
     }
 

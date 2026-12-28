@@ -5,6 +5,7 @@ use crate::kit::{hot, row_fill, Mark};
 use crate::core::{part, Behaviour, Id, Node, Ui};
 use crate::forms::{self, button, ButtonStyle, Size, Tick, Variant};
 use crate::effects::ScrollFade;
+use crate::theme::Theme;
 use crate::icons::Icon;
 use crate::kit::*;
 use crate::kit::chevron as chevron_at;
@@ -370,7 +371,7 @@ pub fn avatar_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, nam
     let shown = names.len().min(most);
     for (i, name) in names.iter().take(shown).enumerate() {
         let at = place(i);
-        let (px, py) = ui.pointer();
+        let (px, py) = ui.hover_at();
         let over = Rect::new(at, y, 28.0, 36.0).contains(px, py);
         let lift = -5.0 * ui.fade(part(id, i), channel::HOVER, over, HOVER);
         c.shifted(0.0, lift, |c| {
@@ -635,7 +636,7 @@ pub fn chart(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, labels: &[&str], 
 
 /// The wash behind the row the pointer is on, over one `chosen` as far as that.
 fn under_pointer(c: &mut Canvas<'_>, ui: &mut Ui, row: Id, r: Rect, chosen: f32) {
-    let (x, y) = ui.pointer();
+    let (x, y) = ui.hover_at();
     let glow = ui.fade(row, channel::HOVER, r.contains(x, y), HOVER);
     let strength = chosen.max(0.6 * glow);
     if strength > 0.0 {
@@ -974,6 +975,39 @@ pub fn progress(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, va
     progress_bar(c, ui, id, bar, value / 100.0, 4.0, t.muted);
 }
 
+/// The line between two panes of `span` and the bar on its middle, as
+/// [`resizable`] draws them, for a split the caller drags. `at` is where the
+/// line's middle lies, and `held` how far the pointer has hold of it, 0 to 1.
+/// Returns where the bar rests, or with [`Ui::plain_splits`], which draws the
+/// line alone, where the line lies.
+pub fn split_grip(c: &mut Canvas<'_>, ui: &Ui, span: Rect, at: f32, vertical: bool, held: f32) -> Rect {
+    let t = ui.theme;
+    // Measured in whole pixels of the screen, so that as much of the bar shows
+    // on either side of the line at any scale.
+    let scale = c.scale();
+    let dots = |v: f32| (v * scale).round().max(1.0);
+    let (thick, side) = (dots(1.0), dots(2.0));
+    let at = (at * scale - thick * 0.5).floor() / scale;
+    let (thin, wide) = (thick / scale, (thick + side * 2.0) / scale);
+    let line = if vertical { Rect::new(span.x, at, span.w, thin) } else { Rect::new(at, span.y, thin, span.h) };
+    if ui.plain_splits {
+        c.fill(line, t.border.mix(t.primary, held));
+        return line;
+    }
+    c.fill(line, t.border);
+    // A slim bar: the handle around it, not the bar, is what takes hold.
+    let (cx, cy) = span.center();
+    let across = at - side / scale;
+    let grip = if vertical {
+        Rect::new(cx - 14.0, across, 28.0f32.min(span.w), wide)
+    } else {
+        Rect::new(across, cy - 14.0, wide, 28.0f32.min(span.h))
+    };
+    let shown = grip.inset(-held);
+    c.round(shown, shown.w.min(shown.h) * 0.5, t.border.mix(t.muted_foreground, held));
+    grip
+}
+
 /// Two panes and the handle between them. Returns both.
 pub fn resizable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, vertical: bool) -> (Rect, Rect) {
     let t = ui.theme;
@@ -1002,12 +1036,9 @@ pub fn resizable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, v
         ui.set_cursor(if vertical { Cursor::ResizeVertical } else { Cursor::ResizeHorizontal });
     }
     let (cx, cy) = handle.center();
-    let line = if vertical { Rect::new(r.x, cy, r.w, 1.0) } else { Rect::new(cx, r.y, 1.0, r.h) };
-    c.fill(line, t.border);
-    let grip = if vertical { Rect::new(cx - 14.0, cy - 6.0, 28.0, 12.0) } else { Rect::new(cx - 6.0, cy - 14.0, 12.0, 28.0) };
     let held = look.glow.max(look.down);
-    c.round(grip.inset(-2.0 * held), 4.0 + held, t.border.mix(t.muted_foreground, held));
-    ring(c, ui, grip, 4.0, look.ring);
+    let grip = split_grip(c, ui, r, if vertical { cy } else { cx }, vertical, held);
+    ring(c, ui, grip, 2.0, look.ring);
     (first, second)
 }
 
@@ -1075,25 +1106,121 @@ pub fn scroll_area_faded(
     });
     ring(c, ui, r, t.radius, look.ring);
     if most > 0.0 {
-        let at = (view - size) * offset / most;
-        let thumb = if across {
-            Rect::new(r.x + at, r.y + r.h - 8.0, size, 6.0)
-        } else {
-            Rect::new(r.x + r.w - 8.0, r.y + at, 6.0, size)
-        };
+        let thumb = thumb_of(r, length, offset, across);
+        let shown = bar_shown(ui, thumb_id, r);
         let thumb = flip(ui, thumb, r);
         let mut node = Node::new(thumb_id, Role::Slider, &format!("{name}的滚动条"), thumb, Behaviour::Press);
         // The keys that scroll belong to the region.
         node.forward = Some(id);
         let look = ui.add(node);
         let held = look.glow.max(look.down);
-        let wide = if across {
-            Rect::new(thumb.x, thumb.y - held, thumb.w, thumb.h + held)
-        } else {
-            Rect::new(thumb.x - held, thumb.y, thumb.w + held, thumb.h)
-        };
-        c.round(wide, 3.0, t.border.mix(t.muted_foreground, held));
+        c.opacity(shown, |c| paint_thumb(c, &t, thumb, across, held));
     }
+}
+
+/// How far a bar of `view` shows: always, or with [`Ui::bars_on_hover`] only
+/// while the pointer is over the view or has hold of the thumb, fading between.
+fn bar_shown(ui: &mut Ui, id: Id, view: Rect) -> f32 {
+    if !ui.bars_on_hover {
+        return 1.0;
+    }
+    ui.watch(view);
+    // While the button is held a bar stays as it was when it went down, however
+    // the pointer travels and the view is resized under it.
+    let was = part(id, 4);
+    if !ui.holding() {
+        let (x, y) = ui.pointer();
+        ui.set_flag(was, view.contains(x, y));
+    }
+    let wanted = ui.flag(was) || ui.pressed() == Some(id);
+    ui.fade(part(id, 3), channel::SHOW, wanted, MOVE)
+}
+
+/// How wide the strip along the edge of a view is, in which its bar is taken
+/// hold of.
+const SCROLL_STRIP: f32 = 12.0;
+
+/// Where the thumb of `view` lies with `length` of content scrolled by `offset`.
+fn thumb_of(view: Rect, length: f32, offset: f32, across: bool) -> Rect {
+    let extent = if across { view.w } else { view.h };
+    let most = (length - extent).max(1.0);
+    let size = (extent * extent / length.max(extent)).max(24.0).min(extent);
+    let at = (extent - size) * (offset / most).clamp(0.0, 1.0);
+    if across {
+        Rect::new(view.x + at, view.y + view.h - 8.0, size, 6.0)
+    } else {
+        Rect::new(view.x + view.w - 8.0, view.y + at, 6.0, size)
+    }
+}
+
+/// The thumb, thicker and darker while the pointer has it.
+fn paint_thumb(c: &mut Canvas<'_>, t: &Theme, thumb: Rect, across: bool, held: f32) {
+    let wide = if across {
+        Rect::new(thumb.x, thumb.y - held, thumb.w, thumb.h + held)
+    } else {
+        Rect::new(thumb.x - held, thumb.y, thumb.w + held, thumb.h)
+    };
+    c.round(wide, 3.0, t.border.mix(t.muted_foreground, held));
+}
+
+/// The bar of a view whose owner keeps the offset, looking as that of
+/// [`scroll_area`]. Dragging the thumb moves the offset, and so does pressing
+/// the strip beside it, which brings the thumb there. Returns where the offset
+/// is now; nothing is drawn while all of it fits.
+///
+/// Its node is a [`Role::Slider`], for an owner that hands presses on.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_bar(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    view: Rect,
+    length: f32,
+    offset: f32,
+    across: bool,
+) -> f32 {
+    let t = ui.theme;
+    let extent = if across { view.w } else { view.h };
+    if extent <= 0.0 || length <= extent + 0.5 {
+        return offset;
+    }
+    let strip = if across {
+        Rect::new(view.x, view.y + view.h - SCROLL_STRIP, view.w, SCROLL_STRIP)
+    } else {
+        Rect::new(view.x + view.w - SCROLL_STRIP, view.y, SCROLL_STRIP, view.h)
+    };
+    let mut node = Node::new(id, Role::Slider, "Scrollbar", strip, Behaviour::Press);
+    node.value = Some(format!("{offset:.0}"));
+    let look = ui.add(node);
+    let (most, held) = (length - extent, part(id, 2));
+    let mut next = offset.clamp(0.0, most);
+    if ui.pressed() == Some(id) {
+        let (x, y) = ui.pointer();
+        let (pointer, start) = if across { (x, view.x) } else { (y, view.y) };
+        let thumb = thumb_of(view, length, next, across);
+        let (from, size) = if across { (thumb.x, thumb.w) } else { (thumb.y, thumb.h) };
+        // How far down the thumb it was taken, kept one above nothing.
+        if ui.number(held) == 0.0 {
+            let grab = if pointer >= from && pointer < from + size { pointer - from } else { size * 0.5 };
+            ui.set_number(held, grab + 1.0);
+        }
+        let grab = ui.number(held) - 1.0;
+        next = ((pointer - grab - start) / (extent - size).max(1.0) * most).clamp(0.0, most);
+    } else {
+        ui.set_number(held, 0.0);
+    }
+    if look.hover || look.pressed {
+        c.cursor(Cursor::Arrow);
+    }
+    let shown = bar_shown(ui, id, view);
+    let held = look.glow.max(look.down);
+    let thumb = thumb_of(view, length, next, across);
+    c.opacity(shown, |c| paint_thumb(c, &t, thumb, across, held));
+    // What lies under the bar was drawn where it was: draw it again.
+    if (next - offset).abs() > 0.01 {
+        c.animate();
+    }
+    next
 }
 
 // ---- C54 Separator, C55 Skeleton, C56 Spinner -------------------------------------------
@@ -1276,7 +1403,7 @@ pub fn virtual_list(
 ) -> Vec<Placed> {
     let area = o.area;
     let (shown, total) = showing(area, o.rows, scroll);
-    let scroll = *scroll;
+    let offset = *scroll;
     c.clip(area, |c| {
         for &one in &shown {
             // Named by its number, so that a fade keeps going while the list scrolls.
@@ -1289,8 +1416,8 @@ pub fn virtual_list(
             row(c, ui, Placed { glow: look.glow, ..one });
         }
     });
-    if let Some(thumb) = o.scrollbar.then(|| scrollbar(area, total, scroll)).flatten() {
-        c.round(thumb, 3.0, ui.theme.thumb);
+    if o.scrollbar {
+        *scroll = scroll_bar(c, ui, part(name, usize::MAX), area, total, offset, false);
     }
     shown
 }

@@ -574,6 +574,14 @@ impl Shell {
                 let tight = !matches!(look, Look::List);
                 self.draw_menu_row(canvas, depth, index, r, &row, marked.contains(&Some(index)), tight);
             }
+            if let Some(level) = self.popup.as_mut().and_then(|popup| popup.level_mut(depth)) {
+                let most = level.rows.len().saturating_sub(level.fitting(window.1).len());
+                let top = self.controls.row_bar(canvas, &format!("bar menu {depth}"), area, level.scroll, most);
+                if top != level.scroll {
+                    level.scroll = top;
+                    level.child = None;
+                }
+            }
             depth += 1;
         }
     }

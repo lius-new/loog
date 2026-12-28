@@ -176,7 +176,6 @@ pub(crate) enum Hit {
     TabClose(PaneId, ViewId),
     TabStrip(PaneId),
     Code(PaneId),
-    Scrollbar(PaneId),
     Sash(usize),
     SidebarSash,
     Tree(usize),
@@ -251,7 +250,6 @@ pub(crate) enum Hit {
     CommitFolder(usize),
     /// The numbers and curves between the sides of a split diff.
     DiffChange(PaneId),
-    DiffThumb(PaneId),
     DiffDiscard(PaneId, usize, usize),
     DiffTick(PaneId, usize, usize),
     /// A surface that takes clicks so that they do not fall through.
@@ -287,19 +285,14 @@ pub(crate) enum Hit {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Drag {
     Text(PaneId),
-    /// Holding the thumb this far below its top.
-    Thumb(PaneId, f32),
     Sash(usize),
     Sidebar,
     GitSash,
     DiffText(PaneId, crate::features::git::diff_selection::DiffSide),
     DiffSash,
-    DiffThumb(PaneId, f32),
     /// A change of the list, on its way to a pane once it moves.
     Change { entry: usize, from: (f32, f32), active: bool },
     SearchSplit,
-    /// Holding the thumb of the search results this far below its top.
-    SearchThumb(f32),
     Tab(PaneId, ViewId),
     /// Selecting text in a terminal.
     Terminal,
@@ -359,7 +352,6 @@ pub(crate) struct Shell {
     /// When a key sequence that waits for more is resolved as it stands.
     pending_keys: Option<(Instant, u64)>,
     pub(crate) hits: Hits<Hit>,
-    pub(crate) hover: Option<Hit>,
     pub(crate) pointer: (f32, f32),
     pub(crate) drag: Option<Drag>,
     pub(crate) window: (f32, f32),
@@ -457,7 +449,6 @@ impl Shell {
             session: Session::default(),
             pending_keys: None,
             hits: Hits::default(),
-            hover: None,
             pointer: (0.0, 0.0),
             drag: None,
             window: (1100.0, 720.0),
@@ -729,7 +720,6 @@ impl Shell {
                 Hit::Diff(pane)
                 | Hit::DiffColumn(pane, _)
                 | Hit::DiffChange(pane)
-                | Hit::DiffThumb(pane)
                 | Hit::DiffDiscard(pane, ..)
                 | Hit::DiffTick(pane, ..)
                 | Hit::DiffHeading(pane, _)
@@ -760,7 +750,7 @@ impl Shell {
                 let next = (self.explorer.scroll + down * ROW_H * 3.0).clamp(0.0, most);
                 std::mem::replace(&mut self.explorer.scroll, next) != next
             }
-            Some(Hit::Code(pane) | Hit::Scrollbar(pane) | Hit::Gutter(pane) | Hit::Pinned(pane, _)) => {
+            Some(Hit::Code(pane) | Hit::Gutter(pane) | Hit::Pinned(pane, _)) => {
                 let (sx, sy) = self.workspace.scroll(pane);
                 self.scroll_pane(
                     pane,
@@ -990,7 +980,7 @@ impl Shell {
             }
             return true;
         }
-        match event {
+        let changed = match event {
             Event::Text(c) => self.typed(c),
             Event::Key { key, mods } => self.key(key, mods),
             Event::PointerDown { x, y, button, mods, clicks } => {
@@ -1019,7 +1009,10 @@ impl Shell {
             }
             Event::PointerUp { x, y, button: Button::Primary } => self.released(x, y),
             Event::PointerUp { .. } => false,
-            Event::PointerLeave => self.hover.take().is_some(),
+            Event::PointerLeave => {
+                self.pointer = (-1.0, -1.0);
+                true
+            }
             Event::Wheel { x, y, delta } => self.wheel(x, y, 0.0, delta),
             Event::Sideways { x, y, delta } => self.wheel(x, y, delta, 0.0),
             Event::Zoom { delta, .. } => {
@@ -1044,7 +1037,8 @@ impl Shell {
                 let answered = self.poll_language();
                 self.expire_keys() || answered
             }
-        }
+        };
+        changed || std::mem::take(&mut self.controls.stirred)
     }
 }
 

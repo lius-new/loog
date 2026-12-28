@@ -348,7 +348,7 @@ impl Shell {
             area: Rect::new(area.x, area.y, area.w - 1.0, area.h),
             rows: loog_ui::display::Heights::Even(rows.len(), LINE),
             shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
+            scrollbar: true,
         };
         let mut scroll = self.history.nav_scroll;
         let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-0"), o, &mut scroll, mark, |canvas, _, row| {
@@ -467,7 +467,9 @@ impl Shell {
             let color = if selected { c().text_bright } else { c().text_soft };
             canvas.text_fit(left, y, (right - left - 8.0).max(1.0), 12.0, color, &commit.subject);
         });
-        self.history.scroll = scroll;
+        if std::mem::replace(&mut self.history.scroll, scroll) != scroll {
+            self.read_on();
+        }
         for place in places {
             self.hits.push(place.seen, hit(shown[place.index]));
         }
@@ -543,6 +545,7 @@ impl Shell {
                 hits.push(Rect::new(r.x, upper, r.w, height), hit);
             }
         });
+        self.history.detail_scroll = self.controls.bar(canvas, "bar commit", area, tall, self.history.detail_scroll);
     }
 
     pub(super) fn history_click(&mut self, hit: HistoryHit, clicks: u8) {
@@ -596,14 +599,19 @@ impl Shell {
         };
         let next = (*scroll + down * LINE * 3.0).clamp(0.0, (tall - LINE).max(0.0));
         let moved = std::mem::replace(scroll, next) != next;
-        // The next page is read as the end comes into view.
-        let near = matches!(hit, HistoryHit::LogArea | HistoryHit::Commit(_))
-            && self.history.scroll + 600.0 >= self.history.tall;
-        if near && self.history.more && !self.history.loading {
-            if let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) {
-                self.history.load(root, self.history.commits.len(), self.waker.clone());
-            }
+        if matches!(hit, HistoryHit::LogArea | HistoryHit::Commit(_)) {
+            self.read_on();
         }
         moved
+    }
+
+    /// The next page is read as the end comes into view.
+    fn read_on(&mut self) {
+        if self.history.scroll + 600.0 < self.history.tall || !self.history.more || self.history.loading {
+            return;
+        }
+        if let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) {
+            self.history.load(root, self.history.commits.len(), self.waker.clone());
+        }
     }
 }

@@ -261,7 +261,7 @@ impl Shell {
             area: list,
             rows: loog_ui::display::Heights::Each(&heights),
             shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
+            scrollbar: true,
         };
         let mut targets = Vec::new();
         let mut at = scroll;

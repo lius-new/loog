@@ -394,6 +394,10 @@ impl Shell {
             }
         });
         self.preview.heights.insert(file, height);
+        let next = self.controls.bar(canvas, &format!("bar preview {pane:?}"), area, height, scroll);
+        if next != scroll {
+            self.preview.scroll.insert(file, next);
+        }
         true
     }
 

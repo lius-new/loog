@@ -185,20 +185,3 @@ impl Field {
         });
     }
 }
-
-/// The thumb of a vertical scrollbar in `track`, when `content` does not fit.
-pub(crate) fn thumb(track: Rect, content: f32, offset: f32) -> Option<Rect> {
-    if content <= track.h || track.h <= 0.0 {
-        return None;
-    }
-    let height = (track.h * track.h / content).max(28.0).min(track.h);
-    let top = (track.h - height) * (offset / (content - track.h)).clamp(0.0, 1.0);
-    Some(Rect::new(track.x + track.w - 8.0, track.y + top, 6.0, height))
-}
-
-/// The offset that puts a thumb held `held` below its top under the pointer.
-pub(crate) fn thumb_offset(track: Rect, content: f32, y: f32, held: f32) -> f32 {
-    let height = (track.h * track.h / content).max(28.0).min(track.h);
-    let travel = (track.h - height).max(1.0);
-    ((y - held - track.y) / travel * (content - track.h)).clamp(0.0, (content - track.h).max(0.0))
-}

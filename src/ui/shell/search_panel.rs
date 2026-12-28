@@ -623,20 +623,6 @@ impl Shell {
                 tool_button(canvas, &mut self.controls.ui, &mut self.hits, r, icondata::VsReplace, tr("Replace"), false, hit);
             }
         }
-        let total: f32 = heights.iter().sum();
-        if let Some(thumb) = loog_ui::display::scrollbar(area, total, scroll) {
-            self.hits.push(thumb, Hit::SearchTool(SearchTool::Thumb));
-        }
-    }
-
-    /// Holding the thumb of the list `held` below its top, the pointer is at `y`.
-    pub(super) fn drag_search_thumb(&mut self, y: f32, held: f32) {
-        let Some(area) = self.hits.rect_of(&Hit::SearchArea) else { return };
-        let track = Rect::new(area.x, area.y + area.h - self.search_footer(false) - self.search.viewport, area.w, self.search.viewport);
-        let total: f32 = self.search.rows.iter().map(|row| row.height()).sum();
-        if total > track.h && track.h > 0.0 {
-            self.search.scroll = super::super::kit::thumb_offset(track, total, y, held).clamp(0.0, total - track.h);
-        }
     }
 
     /// What was passed over, by why.

@@ -7,7 +7,8 @@ use super::controls::{theme, button_face};
 use loog_ui::display::virtual_list;
 use loog_ui::forms::Variant;
 use loog_ui::kit::Mark;
-use super::super::kit::{self, text_top, Field};
+use super::super::kit::{text_top, Field};
+use loog_ui::display::scroll_bar;
 use super::*;
 use crate::features::extensions::ui::{
     Alignment, Attachment, ButtonRole, CheckState, ControlRole, Family, Kind, Node, Origin,
@@ -320,9 +321,9 @@ impl Widgets {
             hits.push(r, Hit::Widget(self.spots.len() - 1));
             let inner = Rect::new(r.x, r.y - offset, r.w, content.max(r.h));
             canvas.clip(r, |canvas| self.flow(canvas, ui, item, inner, true, hits));
-            if let Some(thumb) = kit::thumb(r, content, offset) {
-                canvas.round(thumb, 2.0, c().thumb());
-            }
+            let name = loog_ui::core::id(&format!("bar widget {}", node.origin.public_id()));
+            let next = scroll_bar(canvas, ui, name, r, content, offset, false);
+            self.scrolls.insert(node.origin.public_id(), next);
             return;
         }
         if let Some(surface) = &p.list.canvas {
@@ -522,7 +523,8 @@ impl Widgets {
         let chosen = |index: u32| spec.selected == Some(index);
         let mark = |index: usize| chosen(index as u32).then_some(Mark::Selected);
         let mut scroll = offset;
-        virtual_list(canvas, ui, loog_ui::core::id("widgets-0"), o, &mut scroll, mark, |canvas, ui, row| {
+        let name = loog_ui::core::id(&format!("windowed {}", node.origin.public_id()));
+        virtual_list(canvas, ui, name, o, &mut scroll, mark, |canvas, ui, row| {
             let index = row.index as u32;
             if let Some(child) = item.children.iter().find(|c| c.node.properties.list.row == Some(index)) {
                 self.draw(canvas, ui, child, row.at, hits);
@@ -531,6 +533,7 @@ impl Widgets {
             self.spot(&node, row.seen, Does::Row { index, selected: chosen(index) });
             hits.push(row.seen, Hit::Widget(self.spots.len() - 1));
         });
+        self.scrolls.insert(node.origin.public_id(), scroll);
     }
 
     fn surface(

@@ -188,6 +188,18 @@ pub struct Ui {
     /// Lay out from right to left.
     pub rtl: bool,
     pub reduced_motion: bool,
+    /// Scrollbars show only while the pointer is over their view, or has hold
+    /// of them, coming and going with a fade.
+    pub bars_on_hover: bool,
+    /// Dividers carry no bar on their middle: the line itself lights up under
+    /// the pointer.
+    pub plain_splits: bool,
+    /// The views of such bars, as drawn in this frame.
+    watched: Vec<Rect>,
+    /// Where the primary button went down, while it is held.
+    held_from: Option<(f32, f32)>,
+    /// What lay under it then.
+    held_on: Option<Id>,
     /// Draw with the system's high contrast colours alone.
     pub high_contrast: bool,
     /// What the system last said about motion.
@@ -248,6 +260,11 @@ impl Ui {
             theme,
             rtl: false,
             reduced_motion: false,
+            bars_on_hover: false,
+            plain_splits: false,
+            watched: Vec::new(),
+            held_from: None,
+            held_on: None,
             high_contrast: false,
             system_still: false,
             time: 0.0,
@@ -327,6 +344,58 @@ impl Ui {
 
     pub fn scroll(&mut self, id: Id) -> &mut Scroll {
         self.scrolls.entry(id).or_default()
+    }
+
+    /// The primary button went down at a point, on a control or on something
+    /// the owner drags itself. Until [`Ui::let_go`] nothing but what was
+    /// pressed answers to the pointer passing over it.
+    pub fn hold(&mut self, at: (f32, f32)) {
+        self.held_from = Some(at);
+        self.held_on = self.hit(at);
+    }
+
+    /// The button is up again: what lies under the pointer answers to it.
+    pub fn let_go(&mut self) {
+        if self.held_from.take().is_some() {
+            self.hover = self.hit(self.pointer).map(|id| (id, self.time));
+        }
+    }
+
+    /// Whether the primary button is held.
+    pub fn holding(&self) -> bool {
+        self.held_from.is_some()
+    }
+
+    /// Where the pointer is as far as hovering goes: where it was pressed,
+    /// while the button is held.
+    pub fn hover_at(&self) -> (f32, f32) {
+        self.held_from.unwrap_or(self.pointer)
+    }
+
+    /// Whether the pointer is on `area`, as a control there would be told, for
+    /// an owner that paints and presses it by itself. The cursor is left alone.
+    pub fn pointed(&mut self, id: Id, name: &str, area: Rect) -> bool {
+        let cursor = self.cursor;
+        let look = self.add(Node::new(id, Role::Button, name, area, Behaviour::Press));
+        self.cursor = cursor;
+        look.hover
+    }
+
+    /// Whether this control may answer to the pointer now.
+    fn answers(&self, id: Id) -> bool {
+        self.held_from.is_none() || self.pressed == Some(id) || self.held_on == Some(id)
+    }
+
+    /// Remembers a view the pointer's coming and going matters to.
+    pub(crate) fn watch(&mut self, view: Rect) {
+        self.watched.push(view);
+    }
+
+    /// Whether the pointer, going from one place to another, has come into or
+    /// left a view whose bar shows only under it. For an owner that redraws
+    /// only when something changes.
+    pub fn crossed_view(&self, from: (f32, f32), to: (f32, f32)) -> bool {
+        !self.holding() && self.watched.iter().any(|view| view.contains(from.0, from.1) != view.contains(to.0, to.1))
     }
 
     /// Whether the control was activated since the last frame.
@@ -470,6 +539,7 @@ impl Ui {
 
     pub fn begin(&mut self, info: &FrameInfo<'_>) {
         self.time = info.time;
+        self.watched.clear();
         // A change of the system's setting wins over what was chosen before.
         if info.preferences.reduced_motion != self.system_still {
             self.system_still = info.preferences.reduced_motion;
@@ -541,7 +611,7 @@ impl Ui {
             let at = |ch| self.motion.peek(node.id, ch, self.time);
             return Look { disabled: node.disabled, glow: at(channel::HOVER), down: at(channel::PRESS), ..Look::default() };
         }
-        let hover = !node.disabled && self.hit(self.pointer) == Some(node.id);
+        let hover = !node.disabled && self.answers(node.id) && self.hit(self.pointer) == Some(node.id);
         let mut look = Look {
             hover: hover || (!node.disabled && self.hover.is_some_and(|h| h.0 == node.id)),
             pressed: self.pressed == Some(node.id),
@@ -822,7 +892,7 @@ impl Ui {
         if let Some(drag) = &mut self.drag {
             drag.1 = at;
         }
-        let over = self.hit(at);
+        let over = self.hit(at).filter(|&id| self.answers(id));
         let changed = over != self.hover.map(|h| h.0);
         if changed {
             self.hover = over.map(|id| (id, self.time));
@@ -1078,6 +1148,7 @@ impl Ui {
             Event::PointerDown { x, y, button: Button::Primary, mods, clicks } => {
                 self.pointer = (x, y);
                 self.drag = Some(((x, y), (x, y)));
+                self.hold((x, y));
                 let hit = self.hit((x, y));
                 self.pressed = hit;
                 self.focus.click(hit);
@@ -1104,6 +1175,8 @@ impl Ui {
             Event::PointerUp { x, y, button: Button::Primary } => {
                 self.drag = None;
                 let pressed = self.pressed.take();
+                self.pointer = (x, y);
+                self.let_go();
                 if pressed.is_some() && pressed == self.hit((x, y)) {
                     self.activate(pressed.unwrap_or_default());
                 }

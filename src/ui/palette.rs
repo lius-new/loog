@@ -219,7 +219,7 @@ impl Palette {
     }
 
     /// The furthest the list scrolls: the last row at its foot.
-    fn last_top(&self) -> usize {
+    pub(crate) fn last_top(&self) -> usize {
         let mut top = self.shown.len().saturating_sub(LINES);
         while top + self.rows_from(top) < self.shown.len() {
             top += 1;

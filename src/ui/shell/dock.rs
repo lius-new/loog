@@ -196,6 +196,13 @@ impl Shell {
             canvas.text(r.x + 108.0, y, 12.0, color, line.level.label());
             canvas.text_fit(r.x + 160.0, y, r.w - 172.0, 12.0, color, &line.text);
         });
+        let most = total.saturating_sub(fits);
+        let offset = first as f32 * LINE;
+        let next = self.controls.bar(canvas, "bar output", body, body.h + most as f32 * LINE, offset);
+        if next != offset {
+            let top = ((next / LINE).round() as usize).min(most);
+            self.dock.output_top = (top < most).then_some(top);
+        }
     }
 
     fn draw_problems(&mut self, canvas: &mut Canvas<'_>, tools: Rect, body: Rect) {
@@ -251,7 +258,7 @@ impl Shell {
             area: body,
             rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
             shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
+            scrollbar: true,
         };
         let hit = |at| Hit::Dock(DockHit::Problem(at));
         let mark = |index: usize| numbers[index].is_none().then_some(Mark::Still);

@@ -282,6 +282,8 @@ impl Shell {
                 }
             }
         });
+        let length = most + list.h;
+        self.pages.settings.scroll = self.controls.bar(canvas, "bar settings", list, length, self.pages.settings.scroll);
         for (rect, hit) in targets {
             let top = rect.y.max(list.y);
             let bottom = (rect.y + rect.h).min(list.y + list.h);

@@ -3,7 +3,7 @@
 
 use super::super::git::{DiffView, Turning};
 use super::super::icons;
-use super::super::kit::{self, text_top};
+use super::super::kit::text_top;
 use super::controls::mark_band;
 use super::git_panel::GitAct;
 use super::*;
@@ -14,7 +14,7 @@ use crate::features::git::split_layout::{self, side_index};
 use crate::features::git::{DiffRequest, DiffTarget};
 use crate::features::localization::{tr, tr_with};
 use loog_render::{Key, Modifiers};
-use loog_ui::display::folding_between;
+use loog_ui::display::{folding_between, scroll_bar};
 use loog_ui::motion::{channel, HOVER, MOVE, PRESS};
 use loog_ui::forms::{icon_button, Variant};
 use loog_ui::kit::disclosure_of;
@@ -560,7 +560,7 @@ impl Shell {
         view.scroll = glide.unwrap_or_else(|| view.scroll.clamp(0.0, (content - body.h).max(0.0)));
         view.scroll_x = view.scroll_x.clamp(0.0, (widest + unit * 2.0 - room).max(0.0));
         let (scroll, across, selection, locked) = (view.scroll, view.scroll_x, view.selection, view.locked);
-        let lit = self.lit(pane, &plan, &spots, body, scroll);
+        let lit = self.lit(&plan, &spots, body, scroll);
         if lit.is_some() {
             canvas.cursor(loog_render::Cursor::Pointer);
         }
@@ -579,26 +579,23 @@ impl Shell {
             }
             None => self.draw_shown(canvas, &shown, body),
         }
-        if let Some(thumb) = kit::thumb(body, content, scroll) {
-            canvas.round(Rect::new(thumb.x, thumb.y, thumb.w, thumb.h), 3.0, c().text_faint.fade(0.5));
-            self.hits.push(Rect::new(body.x + body.w - 12.0, body.y, 12.0, body.h), Hit::DiffThumb(pane));
+        let name = loog_ui::core::id(&format!("bar diff {pane:?}"));
+        let next = scroll_bar(canvas, &mut self.controls.ui, name, body, content, scroll, false);
+        if next != scroll {
+            self.diff_view(tab.view).scroll = next;
         }
     }
 
     /// The block under the pointer, when its two sides light up together.
-    fn lit(&self, pane: PaneId, plan: &Plan<'_>, spots: &[Column], body: Rect, scroll: f32) -> Option<(usize, usize)> {
-        let over = matches!(
-            self.hover,
-            Some(Hit::DiffChange(p) | Hit::DiffDiscard(p, ..) | Hit::DiffTick(p, ..)) if p == pane
-        );
-        if !plan.split || !self.git.link || !over {
+    fn lit(&self, plan: &Plan<'_>, spots: &[Column], body: Rect, scroll: f32) -> Option<(usize, usize)> {
+        if !plan.split || !self.git.link || self.covered() {
             return None;
         }
         self.band_at(plan, spots, body, scroll).map(|band| (band.section, band.block))
     }
 
     fn band_at(&self, plan: &Plan<'_>, spots: &[Column], body: Rect, scroll: f32) -> Option<Band> {
-        let (x, y) = self.pointer;
+        let (x, y) = self.controls.ui.hover_at();
         let line_height = self.code.line_height;
         if !body.contains(x, y) {
             return None;
@@ -836,7 +833,10 @@ impl Shell {
         }
         let gutter = Rect::new(spots[0].numbers.x, body.y, spots[1].numbers.x + spots[1].numbers.w - spots[0].numbers.x, body.h);
         self.hits.push(gutter, Hit::DiffChange(pane));
-        self.hits.push(Rect::new(spots[0].numbers.x - 3.0, body.y, 6.0, body.h), Hit::DiffSash);
+        let grip = Rect::new(spots[0].numbers.x - 3.0, body.y, 6.0, body.h);
+        let dragged = self.drag == Some(Drag::DiffSash);
+        self.controls.sash(canvas, grip, spots[0].numbers.x + 0.5, false, dragged);
+        self.hits.push(grip, Hit::DiffSash);
     }
 
     /// What each block of the working tree's own diff can have done to it.
@@ -883,10 +883,11 @@ impl Shell {
                 if plan.split {
                     // The arrow alone: it brightens under the pointer.
                     let over = loog_ui::core::id(&format!("diff discard ink {key}"));
-                    let over = self.controls.ui.fade(over, channel::HOVER, self.hover == Some(hit), HOVER);
+                    let id = loog_ui::core::id(&format!("diff discard {key}"));
+                    let on = self.controls.ui.pointed(id, tr("Revert Change"), discard);
+                    let over = self.controls.ui.fade(over, channel::HOVER, on, HOVER);
                     let ink = c().text_dim.mix(c().text_bright, over);
                     icons::draw(canvas, icondata::VsArrowLeft, discard.x + 10.0, discard.y + 10.0, 14.0, ink);
-                    let id = loog_ui::core::id(&format!("diff discard {key}"));
                     tooltip(canvas, &mut self.controls.ui, id, discard, Side::Top, tr("Revert Change"), "");
                     self.hits.push(discard, hit);
                 } else {
@@ -1323,29 +1324,6 @@ impl Shell {
         let Some(body) = self.diff_body(self.workspace.active_pane()) else { return false };
         self.git.ratio = ((x - body.x) / body.w.max(1.0)).clamp(0.2, 0.8);
         true
-    }
-
-    fn diff_content_height(&self, tab: &Tab) -> f32 {
-        let plan = plan_of(&tab.document, tab.overview.as_ref(), self.git.split);
-        plan.rows as f32 * self.code.line_height
-    }
-
-    pub(super) fn drag_diff_thumb(&mut self, pane: PaneId, y: f32, held: f32) -> bool {
-        let (Some(body), Some(tab)) = (self.diff_body(pane), self.diff_tab_of(pane)) else { return false };
-        let content = self.diff_content_height(&tab);
-        self.diff_view(tab.view).scroll = kit::thumb_offset(body, content, y, held);
-        true
-    }
-
-    /// Takes hold of the scrollbar, its thumb or the track beside it.
-    pub(super) fn press_diff_thumb(&mut self, pane: PaneId, y: f32) {
-        let (Some(body), Some(tab)) = (self.diff_body(pane), self.diff_tab_of(pane)) else { return };
-        let content = self.diff_content_height(&tab);
-        let scroll = self.diff_view(tab.view).scroll;
-        let Some(thumb) = kit::thumb(body, content, scroll) else { return };
-        let held = if y >= thumb.y && y < thumb.y + thumb.h { y - thumb.y } else { thumb.h * 0.5 };
-        self.drag = Some(Drag::DiffThumb(pane, held));
-        self.drag_diff_thumb(pane, y, held);
     }
 
     /// What a copy takes from the diff, when one is in front.

@@ -740,7 +740,7 @@ impl Shell {
                 area: Rect::new(body.x, body.y, body.w, body.h + below),
                 rows: loog_ui::display::Heights::Even(rows.len(), CHANGE_H),
                 shape: loog_ui::display::Shape::Edge,
-                scrollbar: false,
+                scrollbar: block.is_none(),
             };
             let mark = |at: usize| marks[at];
             let name = loog_ui::core::id("commit files");
@@ -901,7 +901,7 @@ impl Shell {
                 area: Rect::new(body.x, body.y, body.w, body.h + below),
                 rows: loog_ui::display::Heights::Even(rows.len(), CHANGE_H),
                 shape: loog_ui::display::Shape::Edge,
-                scrollbar: false,
+                scrollbar: block.is_none(),
             };
             let mark = |at: usize| marks[at];
             let name = loog_ui::core::id("git changes");

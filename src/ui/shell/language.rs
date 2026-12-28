@@ -617,6 +617,14 @@ impl Shell {
                                 canvas.text_fit(r.x + used, y, r.w - used - 8.0, UI_SIZE, c().text_faint, detail);
                             }
                         });
+                        let most = shown.len().saturating_sub(ROWS);
+                        let view = Rect::new(x + 4.0, top + 4.0, width - 8.0, rows.len() as f32 * 24.0);
+                        let next = self.controls.row_bar(canvas, "bar completion", view, first, most);
+                        if next != first {
+                            if let Some(list) = &mut self.language.list {
+                                list.selected = next + ROWS - 1;
+                            }
+                        }
                     });
                 }
             }

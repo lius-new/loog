@@ -207,7 +207,7 @@ impl Shell {
             for (language, place) in languages.iter().zip(places) {
                 let r = Rect::new(left + place.x, y + place.y, place.w, place.h);
                 badge(canvas, r, &language.badge, &language.name);
-                if r.contains(self.pointer.0, self.pointer.1) {
+                if self.controls.ui.pointed(loog_ui::kit::place_id(r, 23), &language.display, r) {
                     named = Some(language.display.clone());
                 }
             }
