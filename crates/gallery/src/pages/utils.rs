@@ -90,6 +90,52 @@ pub fn scroll_fade(c: &mut Canvas<'_>, ui: &mut Ui, area: Rect) {
     }
 }
 
+const LONG: &str = "crates/ui/src/components/a_very_long_file_name_that_does_not_fit.rs";
+
+/// What does not fit its box fades at the edge it runs past.
+pub fn fade_box(c: &mut Canvas<'_>, ui: &mut Ui, area: Rect) {
+    let t = ui.theme;
+    note(c, ui, area, 0.0, 0.0, "文字：fade_text");
+    for (i, wide) in [120.0, 200.0, 300.0, 560.0].into_iter().enumerate() {
+        let r = at(ui, area, 0.0, 22.0 + i as f32 * 26.0, wide, 22.0);
+        d::fade_text(c, ui, part(id("fade-text"), i), r, TEXT, t.foreground, LONG);
+    }
+    note(c, ui, area, 0.0, 140.0, "横向溢出：滚轮滚动");
+    let widths = TAGS.map(|tag| c.text_width(TEXT, tag) + 28.0);
+    let length = widths.iter().map(|w| w + 8.0).sum::<f32>() - 8.0;
+    let r = at(ui, area, 0.0, 162.0, 320.0, 32.0);
+    d::fade_box(c, ui, id("fade-across"), r, d::FadeBox::new(length, r.h), |c, ui, inner| {
+        let mut from = inner.x;
+        for (i, (tag, w)) in TAGS.iter().zip(widths).enumerate() {
+            let chip = kit::flip(ui, Rect::new(from, inner.y + 1.0, w, 30.0), inner);
+            let look = kit::hot(ui, part(id("fade-chip"), i), tag, chip);
+            c.round(chip, 8.0, t.muted.mix(t.border, look.glow));
+            kit::centered(c, chip, TEXT, t.foreground, tag);
+            kit::ring(c, ui, chip, 8.0, look.ring);
+            from += w + 8.0;
+        }
+    });
+    note(c, ui, area, 0.0, 214.0, "纵向溢出：滚轮滚动");
+    let r = at(ui, area, 0.0, 236.0, 200.0, 160.0);
+    d::fade_box(c, ui, id("fade-down"), r, d::FadeBox::new(r.w, 12.0 * 30.0), |c, ui, inner| {
+        for i in 0..12 {
+            let row = Rect::new(inner.x, inner.y + i as f32 * 30.0, r.w, 30.0);
+            let name = format!("第 {} 行", i + 1);
+            let look = kit::hot(ui, part(id("fade-row"), i), &name, row);
+            c.round(row, 6.0, t.muted.fade(look.glow));
+            kit::label(c, ui, row.inset(8.0), TEXT, t.foreground, &name);
+            kit::ring(c, ui, row, 6.0, look.ring);
+        }
+    });
+    note(c, ui, area, 240.0, 214.0, "两个方向，不滚动：still()");
+    let r = at(ui, area, 240.0, 236.0, 240.0, 120.0);
+    d::fade_box(c, ui, id("fade-both"), r, d::FadeBox::new(420.0, 8.0 * 22.0).still(), |c, _, inner| {
+        for i in 0..8 {
+            c.text(inner.x, inner.y + i as f32 * 22.0, TEXT, t.foreground, LONG);
+        }
+    });
+}
+
 pub fn shimmer(c: &mut Canvas<'_>, ui: &mut Ui, area: Rect) {
     let t = ui.theme;
     let base = Shimmer::default();

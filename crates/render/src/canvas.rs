@@ -46,6 +46,13 @@ pub struct Canvas<'a> {
     alpha: f32,
     /// Added to every primitive, in quarter pixels; whole pixels only.
     shift: [i16; 2],
+    /// Whether words that do not fit fade out rather than end in an ellipsis.
+    fade_overflow: bool,
+}
+
+/// How far in the end of words cut short in `width` fades.
+fn fade_depth(width: f32) -> f32 {
+    (width * 0.5).min(32.0)
 }
 
 /// Quarter pixels, saturated to the range of the vertex format.
@@ -96,6 +103,7 @@ impl<'a> Canvas<'a> {
             xform: 0,
             alpha: 1.0,
             shift: [0, 0],
+            fade_overflow: false,
         }
     }
 
@@ -682,12 +690,75 @@ impl<'a> Canvas<'a> {
         lines.len() as f32 * step
     }
 
-    /// One line, cut short with an ellipsis if wider than `width`.
+    /// From here on, [`Canvas::text_fit`] fades out what runs past instead of
+    /// ending it with an ellipsis. Returns how it was, to be given back.
+    pub fn fade_overflow(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.fade_overflow, on)
+    }
+
+    /// Whether words that do not fit are to fade out.
+    pub fn fades_overflow(&self) -> bool {
+        self.fade_overflow
+    }
+
+    /// One line, cut short if wider than `width`: with an ellipsis, or fading
+    /// out at its end after [`Canvas::fade_overflow`].
     pub fn text_fit(&mut self, x: f32, y: f32, width: f32, size: f32, color: Color, text: &str) {
+        if self.fade_overflow {
+            return self.text_fading(x, y, width, size, color, text);
+        }
         let px = self.pixel_size(size);
         let mut before = None;
         let shown = crate::text::ellipsize(text, width * self.scale, |c| self.step(&mut before, c, px));
         self.text(x, y, size, color, &shown);
+    }
+
+    fn text_fading(&mut self, x: f32, y: f32, width: f32, size: f32, color: Color, text: &str) {
+        if width <= 0.0 {
+            return;
+        }
+        // Nothing is shaped past the first letter that runs over.
+        let px = self.pixel_size(size);
+        let room = width * self.scale + 0.5;
+        let (mut pen, mut before) = (0.0, None);
+        let over = text.char_indices().find_map(|(at, ch)| {
+            pen += self.step(&mut before, ch, px);
+            (pen > room).then_some(at + ch.len_utf8())
+        });
+        let Some(end) = over else {
+            self.text(x, y, size, color, text);
+            return;
+        };
+        let fade = EdgeFade { right: fade_depth(width), ..Default::default() };
+        self.clip_fade(Rect::new(x, y - size, width, size * 3.0), fade, |c| {
+            c.text(x, y, size, color, &text[..end]);
+        });
+    }
+
+    /// One line in `width` which, where it does not fit, keeps its end and
+    /// loses its start: faded or behind an ellipsis, as [`Canvas::text_fit`].
+    pub fn text_tail(&mut self, x: f32, y: f32, width: f32, size: f32, color: Color, text: &str) {
+        let wide = self.text_width(size, text);
+        if wide <= width + 0.5 {
+            self.text(x, y, size, color, text);
+        } else if self.fade_overflow {
+            let fade = EdgeFade { left: fade_depth(width), ..Default::default() };
+            self.clip_fade(Rect::new(x, y - size, width, size * 3.0), fade, |c| {
+                c.text(x + width - wide, y, size, color, text);
+            });
+        } else {
+            let mut rest = text;
+            while !rest.is_empty() {
+                let mut chars = rest.chars();
+                chars.next();
+                rest = chars.as_str();
+                let cut = format!("…{rest}");
+                if self.text_width(size, &cut) <= width {
+                    self.text(x, y, size, color, &cut);
+                    return;
+                }
+            }
+        }
     }
 
     pub fn text_width(&mut self, size: f32, text: &str) -> f32 {

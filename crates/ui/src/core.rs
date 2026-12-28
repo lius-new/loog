@@ -2,6 +2,7 @@
 //! open, and one way of acting on a control whether the pointer, the keyboard or
 //! assistive technology asked.
 
+use crate::effects::ScrollFade;
 use crate::focus::Focus;
 use crate::layout::Scroll;
 use crate::motion::{channel, Motions, HOVER, MOVE, PRESS};
@@ -685,6 +686,16 @@ impl Ui {
         }));
         c.clip_fade(area, fade, |c| f(self, c));
         self.clip = outer;
+    }
+
+    /// What `fade` does to a view `offset` into its content, for an owner that
+    /// clips the view itself. Nothing is faded in high contrast.
+    pub fn edge_fade(&self, fade: ScrollFade, offset: f32, content: f32, view: f32) -> EdgeFade {
+        if self.high_contrast {
+            return EdgeFade::default();
+        }
+        let (top, bottom) = fade.edges(offset, content, view);
+        EdgeFade { top, bottom, ..Default::default() }
     }
 
     /// A colour that carries meaning of its own, unless only the system's may

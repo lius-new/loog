@@ -2380,6 +2380,20 @@ fn a_shimmer_draws_frames_only_while_it_sweeps() {
 }
 
 #[test]
+fn a_fade_box_scrolls_what_runs_past_it() {
+    let mut b = Bench::open("fade-box");
+    assert!(b.still_for_good());
+    let (row, chip) = (b.node("第 1 行").rect, b.node("设计").rect);
+    let (x, y) = b.node("第 1 行").rect.center();
+    b.send(Event::Wheel { x, y: y + 60.0, delta: 0.3 });
+    assert!(b.node("第 1 行").rect.h < row.h, "gone up out of the box, and cut off there");
+    let (x, y) = b.node("市场").rect.center();
+    b.send(Event::Wheel { x, y, delta: 1.0 });
+    assert!(b.node("设计").rect.w < chip.w, "gone across");
+    assert!(b.still_for_good());
+}
+
+#[test]
 fn a_fade_costs_nothing_at_rest_and_its_boxes_scroll() {
     let mut b = Bench::open("scroll-fade");
     assert!(b.still_for_good());

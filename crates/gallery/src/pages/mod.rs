@@ -123,6 +123,7 @@ pub const ALL: &[Page] = &[
     page("Test Results", elements::test_results),
     page("Tool", elements::tool),
     page("scroll-fade", utils::scroll_fade).under("Utilities"),
+    page("fade-box", utils::fade_box),
     page("shimmer", utils::shimmer),
     // Not a component: what a desktop application gets from the system.
     page(icons::NAME, icons::page).under("系统"),

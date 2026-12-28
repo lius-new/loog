@@ -11,7 +11,7 @@ use crate::kit::*;
 use crate::kit::chevron as chevron_at;
 use crate::motion::{channel, HOVER, MOVE, PANEL};
 use crate::surfaces::{self, Menu};
-use loog_render::{Canvas, Color, Cursor, Font, Image, ImageStyle, Key, Path, Rect, Role};
+use loog_render::{Canvas, Color, Cursor, EdgeFade, Font, Image, ImageStyle, Key, Path, Rect, Role};
 use std::time::Duration;
 
 fn still(ui: &mut Ui, id: Id, role: Role, name: &str, r: Rect) {
@@ -287,11 +287,14 @@ pub fn excerpt_row(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, o: Excerpt<'_>) {
             }
         }
     }
-    let lead = if start > 0 { "…" } else { "" };
+    // Where words fade, the start fades too and needs no dots.
+    let faded = c.fades_overflow() && start > 0;
+    let lead = if start > 0 && !faded { "…" } else { "" };
     let shown = format!("{lead}{}", &line[start..]);
     let left = c.text_width(t.text, lead) + c.text_width(t.text, &line[start..from]);
     let wide = c.text_width(t.text, &line[from..to]).max(2.0);
-    c.clip(area, |c| {
+    let start_fade = EdgeFade { left: if faded { 16.0 } else { 0.0 }, ..Default::default() };
+    c.clip_fade(area, start_fade, |c| {
         c.fill(Rect::new(area.x + left, r.y + 3.0, wide, r.h - 6.0), o.lit);
         c.text_fit(area.x, line_top(r, t.text), area.w, t.text, t.foreground, &shown);
     });
@@ -1040,6 +1043,98 @@ pub fn resizable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, v
     let grip = split_grip(c, ui, r, if vertical { cy } else { cx }, vertical, held);
     ring(c, ui, grip, 2.0, look.ring);
     (first, second)
+}
+
+// ---- Fade Box --------------------------------------------------------------------------
+
+/// What a [`fade_box`] holds.
+#[derive(Clone, Copy)]
+pub struct FadeBox {
+    /// The width and height the content takes, however little of it shows.
+    pub content: (f32, f32),
+    pub fade: ScrollFade,
+    /// Whether the wheel moves through what runs past. It goes down where the
+    /// content is too tall, and across where it is only too wide.
+    pub scrolls: bool,
+}
+
+impl FadeBox {
+    pub fn new(width: f32, height: f32) -> FadeBox {
+        FadeBox { content: (width, height), fade: ScrollFade::BOTH, scrolls: true }
+    }
+
+    /// Cut off where it is: nothing moves.
+    pub fn still(self) -> FadeBox {
+        FadeBox { scrolls: false, ..self }
+    }
+
+    pub fn fade(self, fade: ScrollFade) -> FadeBox {
+        FadeBox { fade, ..self }
+    }
+}
+
+/// A container with no looks of its own, for anything that may not fit, words
+/// and controls alike: what runs past it fades out at that edge, to the sides,
+/// above and below, instead of being cut off hard. An edge with nothing beyond
+/// it stays sharp, and what is out of sight cannot be pressed.
+///
+/// `content` draws into the rect it is given, at least as large as `r`, which
+/// lies as far off as the box is scrolled.
+pub fn fade_box(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    how: FadeBox,
+    content: impl FnOnce(&mut Canvas<'_>, &mut Ui, Rect),
+) {
+    let (width, height) = how.content;
+    let (wide, tall) = (width > r.w + 0.5, height > r.h + 0.5);
+    let offset = match (how.scrolls, tall, wide) {
+        (true, true, _) => (0.0, ui.region(id, r, height)),
+        (true, false, true) => (ui.region_across(id, r, width), 0.0),
+        _ => (0.0, 0.0),
+    };
+    // A fade comes and goes within what there is to scroll, so that even a
+    // little too much is faded in full.
+    let edges = |offset: f32, content: f32, view: f32| {
+        let reveal = how.fade.reveal.min(content - view);
+        ScrollFade { reveal, ..how.fade }.edges(offset, content, view)
+    };
+    let (across, down) = (edges(offset.0, width, r.w), edges(offset.1, height, r.h));
+    let width = width.max(r.w);
+    let x = if ui.rtl { r.x + r.w - width + offset.0 } else { r.x - offset.0 };
+    let at = Rect::new(x, r.y - offset.1, width, height.max(r.h));
+    let outer = ui.sought.take();
+    ui.faded(c, r, false, down, |ui, c| {
+        ui.faded(c, r, true, across, |ui, c| content(c, ui, at));
+    });
+    // What the keyboard is on is brought into sight.
+    let inner = std::mem::replace(&mut ui.sought, outer);
+    let Some(seek) = inner.filter(|_| how.scrolls && (tall || wide)) else { return };
+    let (from, size, length, view) = if tall {
+        (seek.y - at.y, seek.h, at.h, r.h)
+    } else {
+        let from = if ui.rtl { at.x + at.w - (seek.x + seek.w) } else { seek.x - at.x };
+        (from, seek.w, at.w, r.w)
+    };
+    let shown = if tall { offset.1 } else { offset.0 };
+    if (from < shown || from + size > shown + view) && ui.scroll(id).reveal(from - 8.0, from + size + 8.0, length, view) {
+        c.animate();
+    }
+}
+
+/// One line of words in `r` which, where it does not fit, fades out at its
+/// end: neither cut off hard nor ending in dots. Returns whether it ran over,
+/// for a caller that offers the whole of it some other way.
+pub fn fade_text(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, size: f32, color: Color, text: &str) -> bool {
+    let width = c.text_width(size, text);
+    still(ui, id, Role::Text, text, r);
+    // Where nothing may fade, the dots say that there is more.
+    let before = c.fade_overflow(!ui.high_contrast);
+    c.text_fit(r.x, line_top(r, size), r.w, size, color, text);
+    c.fade_overflow(before);
+    width > r.w + 0.5
 }
 
 // ---- C53 Scroll Area -------------------------------------------------------------------

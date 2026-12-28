@@ -9,6 +9,7 @@ use loog_ui::thread::tree_rows;
 use loog_ui::surfaces::tab_strip;
 use crate::ui::code::Code;
 use loog_ui::display::{folding_within, scroll_bar};
+use loog_ui::effects::ScrollFade;
 use loog_ui::overlay::Side as PanelSide;
 use loog_ui::surfaces::{docked, Docked};
 use loog_ui::kit::Mark;
@@ -409,6 +410,9 @@ impl Shell {
         let rows = &self.explorer.rows;
         let (selected, focused) = (&self.explorer.selected, self.focus == Focus::Tree);
         let scrolled = self.explorer.scroll;
+        let length = rows.len() as f32 * ROW_H;
+        // Rows fade towards an end that has more beyond it.
+        let fade = self.controls.ui.edge_fade(ScrollFade::BOTH, scrolled, length, list.h);
         let mut shown = Vec::new();
         let mut tree = |canvas: &mut Canvas<'_>, below: f32| {
             let area = Rect::new(list.x, list.y, list.w, list.h + below);
@@ -441,13 +445,12 @@ impl Shell {
                     }
                 });
         };
-        match turning {
+        canvas.clip_fade(list, fade, |canvas| match turning {
             Some((first, inside, p)) => {
                 folding_within(canvas, list, list.y + first as f32 * ROW_H - scrolled, inside as f32 * ROW_H, p, tree);
             }
             None => tree(canvas, 0.0),
-        }
-        let length = rows.len() as f32 * ROW_H;
+        });
         self.explorer.scroll = self.controls.bar(canvas, "bar tree", list, length, self.explorer.scroll);
         for row in shown {
             // What follows a folder part of the way has moved up.

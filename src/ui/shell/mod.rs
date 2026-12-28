@@ -939,6 +939,8 @@ impl App for Shell {
     fn draw(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
         theme::set(self.shown_theme());
         self.controls.begin(info);
+        // Words that do not fit fade out, unless nothing may be hard to read.
+        canvas.fade_overflow(!self.controls.ui.high_contrast);
         for request in self.requests.drain(..) {
             canvas.request(request);
         }

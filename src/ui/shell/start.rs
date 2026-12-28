@@ -40,24 +40,6 @@ fn section(canvas: &mut Canvas<'_>, x: f32, y: f32, title: &str) {
     }
 }
 
-/// `path` cut to `room` from its front, which keeps the folder's own name.
-fn from_the_end(canvas: &mut Canvas<'_>, size: f32, room: f32, path: &str) -> String {
-    if canvas.text_width(size, path) <= room {
-        return path.to_owned();
-    }
-    let mut rest = path;
-    while !rest.is_empty() {
-        let mut chars = rest.chars();
-        chars.next();
-        rest = chars.as_str();
-        let cut = format!("…{rest}");
-        if canvas.text_width(size, &cut) <= room {
-            return cut;
-        }
-    }
-    String::new()
-}
-
 /// The colour of an entry's tile: the same every time for the same name.
 fn tile_color(name: &str) -> Color {
     let colors = [c().accent, Color::rgb(0x4ade80), c().warning, c().error, Color::rgb(0x22d3ee)];
@@ -219,8 +201,11 @@ impl Shell {
             None => c().text_soft.mix(c().text_bright, look.glow),
         };
         canvas.text_fit(from, r.y + 6.0, room, 13.0, color, &name);
-        let line = unavailable.clone().unwrap_or_else(|| from_the_end(canvas, 10.0, room, &detail));
-        canvas.text_fit(from, r.y + 26.0, room, 10.0, c().text_dim, &line);
+        // A path keeps its end, which names the folder.
+        match &unavailable {
+            Some(why) => canvas.text_fit(from, r.y + 26.0, room, 10.0, c().text_dim, why),
+            None => canvas.text_tail(from, r.y + 26.0, room, 10.0, c().text_dim, &detail),
+        }
         if unavailable.is_none() {
             self.hits.push(r, Hit::Recent(index));
         }

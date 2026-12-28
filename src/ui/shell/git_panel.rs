@@ -20,6 +20,7 @@ use crate::features::localization::{tr, tr_with};
 use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;
 use crate::ui::palette::{Choice, Item};
 use loog_render::{Key, Modifiers};
+use loog_ui::effects::ScrollFade;
 use loog_ui::display::{fold_progress, folding_within, opened, virtual_list};
 use loog_ui::forms::{icon_button, Variant};
 use loog_ui::icons::Icon;
@@ -734,13 +735,15 @@ impl Shell {
             .collect();
         let mut scroll = self.git.commit.scroll;
         let scrolled = scroll;
+        let length = rows.len() as f32 * CHANGE_H;
+        let fade = self.controls.ui.edge_fade(ScrollFade::BOTH, scrolled, length, body.h);
         let mut shown = Vec::new();
         let mut draw = |canvas: &mut Canvas<'_>, below: f32| {
             let o = loog_ui::display::List {
                 area: Rect::new(body.x, body.y, body.w, body.h + below),
                 rows: loog_ui::display::Heights::Even(rows.len(), CHANGE_H),
                 shape: loog_ui::display::Shape::Edge,
-                scrollbar: block.is_none(),
+                scrollbar: false,
             };
             let mark = |at: usize| marks[at];
             let name = loog_ui::core::id("commit files");
@@ -750,12 +753,15 @@ impl Shell {
             });
             self.controls.ui = ui;
         };
-        match block {
+        canvas.clip_fade(body, fade, |canvas| match block {
             Some((first, inside, p)) => {
                 let top = body.y + first as f32 * CHANGE_H - scrolled;
                 folding_within(canvas, body, top, inside as f32 * CHANGE_H, p, draw);
             }
             None => draw(canvas, 0.0),
+        });
+        if block.is_none() {
+            scroll = self.controls.bar(canvas, "bar commit files", body, length, scroll);
         }
         self.git.commit.scroll = scroll;
         for place in &shown {
@@ -895,13 +901,19 @@ impl Shell {
             .collect();
         let mut scroll = self.git.scroll;
         let scrolled = self.git.scroll;
+        let length = rows.len() as f32 * CHANGE_H;
+        // The folders held at the top hide what passes under them: the fade
+        // starts below them.
+        let held = if turning.is_none() { self.pinned_folders(&rows).len() as f32 * CHANGE_H } else { 0.0 };
+        let under = Rect::new(body.x, body.y + held, body.w, (body.h - held).max(0.0));
+        let fade = self.controls.ui.edge_fade(ScrollFade::BOTH, scrolled, length, body.h);
         let mut shown = Vec::new();
         let mut draw = |canvas: &mut Canvas<'_>, below: f32| {
             let o = loog_ui::display::List {
                 area: Rect::new(body.x, body.y, body.w, body.h + below),
                 rows: loog_ui::display::Heights::Even(rows.len(), CHANGE_H),
                 shape: loog_ui::display::Shape::Edge,
-                scrollbar: block.is_none(),
+                scrollbar: false,
             };
             let mark = |at: usize| marks[at];
             let name = loog_ui::core::id("git changes");
@@ -911,13 +923,13 @@ impl Shell {
             });
             self.controls.ui = ui;
         };
-        match block {
+        canvas.clip_fade(under, fade, |canvas| match block {
             Some((first, inside, p)) => {
                 let top = body.y + first as f32 * CHANGE_H - scrolled;
                 folding_within(canvas, body, top, inside as f32 * CHANGE_H, p, draw);
             }
             None => draw(canvas, 0.0),
-        }
+        });
         self.git.scroll = scroll;
         for place in &shown {
             let mut seen = place.seen;
@@ -937,13 +949,17 @@ impl Shell {
         if turning.is_none() {
             self.draw_pinned(canvas, &rows, body);
         }
+        // Over the pinned folders, to be taken hold of along the whole list.
+        if block.is_none() {
+            self.git.scroll = self.controls.bar(canvas, "bar changes", body, length, self.git.scroll);
+        }
         self.git.rows = rows;
     }
 
-    /// The folders scrolled past the top stay there over what they hold.
-    fn draw_pinned(&mut self, canvas: &mut Canvas<'_>, rows: &[ChangeRow], body: Rect) {
+    /// The folders scrolled past the top, which stay there over what they hold.
+    fn pinned_folders(&self, rows: &[ChangeRow]) -> Vec<usize> {
         if !self.git.tree || self.git.scroll <= 0.0 {
-            return;
+            return Vec::new();
         }
         let first = (self.git.scroll / CHANGE_H).floor() as usize;
         let mut pinned: Vec<usize> = Vec::new();
@@ -968,6 +984,11 @@ impl Shell {
             }
             pinned = over;
         }
+        pinned
+    }
+
+    fn draw_pinned(&mut self, canvas: &mut Canvas<'_>, rows: &[ChangeRow], body: Rect) {
+        let pinned = self.pinned_folders(rows);
         for (level, &index) in pinned.iter().enumerate() {
             let at = Rect::new(body.x, body.y + level as f32 * CHANGE_H, body.w, CHANGE_H);
             canvas.fill(at, c().sidebar);
