@@ -3869,39 +3869,3 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
-
-[[patch.unused]]
-name = "lgui"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-assets"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-core"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-platform-win32"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-platform-winit"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-render-api"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-render-skia"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-services"
-version = "0.2.2"
-
-[[patch.unused]]
-name = "lgui-widgets"
-version = "0.2.2"

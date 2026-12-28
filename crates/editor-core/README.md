@@ -2,7 +2,7 @@
 
 This crate owns text, selections, exact edit/history records, ordinary editing
 behaviour, semantic commands, Vim behaviour and opaque file/pane identities.
-It depends only on regex and Unicode libraries. It has no lgui, Skia, filesystem,
+It depends only on regex and Unicode libraries. It has no UI, Skia, filesystem,
 window, clipboard implementation or PTY dependency.
 
 ```sh

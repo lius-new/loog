@@ -6,13 +6,13 @@ const policy=()=>({exceptions:{},root_state_adapters:[],runtime_bridges:[],state
 
 test('workspace, document and pane rules cannot regain I/O, UI, Git or adapter exceptions',()=>{
   for(const file of ['src/domain/workspace.rs','src/domain/document.rs','src/domain/pane_layout.rs']) {
-    for(const source of ['use crate::git::DiffRequest;', 'use crate::app::workspace::Workspace;', 'use lgui::prelude::*;', 'use std::{fs, thread};', 'pub struct View { area: UiRect }', 'include!("../model/workspace.rs");']) {
+    for(const source of ['use crate::git::DiffRequest;', 'use crate::app::workspace::Workspace;', 'use loog_ui::prelude::*;', 'use std::{fs, thread};', 'pub struct View { area: UiRect }', 'include!("../model/workspace.rs");']) {
       const declaration=file==='src/domain/workspace.rs'?'pub struct Workspace {}\n':'';
       assert.ok(violations({[file]:declaration+source},policy()).length>0);
     }
-    const p=policy();p.exceptions[file]={dependencies:['lgui'],remove_in:'R8',reason:'bad'};
+    const p=policy();p.exceptions[file]={dependencies:['loog_ui'],remove_in:'R8',reason:'bad'};
     const declaration=file==='src/domain/workspace.rs'?'pub struct Workspace {}\n':'';
-    assert.ok(violations({[file]:declaration+'use lgui::prelude::*;'},p).some(e=>e.includes('domain cannot have migration exceptions')));
+    assert.ok(violations({[file]:declaration+'use loog_ui::prelude::*;'},p).some(e=>e.includes('domain cannot have migration exceptions')));
   }
 });
 test('workspace fields cannot evade their ownership register',()=>{
@@ -23,7 +23,7 @@ test('workspace fields cannot evade their ownership register',()=>{
 });
 test('domain verification cannot silently include the application or an I/O adapter',()=>{
   const file='crates/workspace-tests/src/isolated.rs';
-  for(const source of ['use lgui::ApplicationHandle;', '#[path = "../../../src/app/mod.rs"] mod app;', 'include!("../../../src/model/workspace.rs");']) {
+  for(const source of ['use loog_ui::ApplicationHandle;', '#[path = "../../../src/app/mod.rs"] mod app;', 'include!("../../../src/model/workspace.rs");']) {
     assert.ok(violations({[file]:source},policy()).length>0);
   }
   assert.deepEqual(violations({[file]:'#[path = "../../../src/domain/mod.rs"]\npub(crate) mod domain;'},policy()),[]);
@@ -31,7 +31,7 @@ test('domain verification cannot silently include the application or an I/O adap
 test('domain verification cannot acquire GUI dependencies or renamed package aliases',()=>{
   const source='[dependencies]\nloog-editor-core = { path = "../editor-core" }\nloog-text-core = { path = "../text-core" }\nloog-workspace-api = { path = "../workspace-api" }\nserde = "1"\nserde_json = "1"\n';
   assert.deepEqual(verificationManifestErrors(source),[]);
-  for(const modified of [source+'lgui = "1"\n',source+'[build-dependencies]\nlgui = "1"\n',source.replace('serde = "1"','serde = { package = "lgui", version = "1" }')])assert.ok(verificationManifestErrors(modified).length>0);
+  for(const modified of [source+'loog-ui = "1"\n',source+'[build-dependencies]\nloog-ui = "1"\n',source.replace('serde = "1"','serde = { package = "loog-ui", version = "1" }')])assert.ok(verificationManifestErrors(modified).length>0);
 });
 
 test('Editor views cannot regain root state, model, Vim machinery or exceptions',()=>{
@@ -54,12 +54,12 @@ test('nested editor fields still require ownership and cannot embed runtime serv
 });
 
 test('new reverse dependencies fail, including grouped imports',()=>{
-  for(const source of ['use crate::ui::toast;', 'use crate::{app, ui::{toast}};', 'use lgui::prelude::*;','use std::fs;', 'use std::{fs, thread};', 'use lgui;', 'use unknown_external::Thing;']) {
+  for(const source of ['use crate::ui::toast;', 'use crate::{app, ui::{toast}};', 'use loog_ui::prelude::*;','use std::fs;', 'use std::{fs, thread};', 'use loog_ui;', 'use unknown_external::Thing;']) {
     assert.ok(violations({'src/domain/new.rs':source},policy()).length>0);
   }
 });
 test('comments and strings do not masquerade as imports',()=>{
-  assert.deepEqual(dependencies('// crate::app\n/* nested /* crate::ui */ comment */ const S: &str = r###"crate::state"###; let s = "lgui::Fake"; use crate::domain::notification;'),['crate::domain']);
+  assert.deepEqual(dependencies('// crate::app\n/* nested /* crate::ui */ comment */ const S: &str = r###"crate::state"###; let s = "loog_ui::Fake"; use crate::domain::notification;'),['crate::domain']);
 });
 test('existing exception does not authorize another source file',()=>{
   const p=policy();p.exceptions['src/ui/old.rs']={dependencies:['crate::state'],reason:'legacy',remove_in:'R8'};
@@ -100,7 +100,7 @@ test('Workspace cannot regain Search-specific snapshot contracts',()=>{
 });
 
 test('the independent editing core rejects framework, application and I/O dependencies',()=>{
-  for(const source of ['use lgui::core::*;', 'use crate::app::state::AppState;', 'use crate::model::workspace::Workspace;', 'use std::{fs, thread};', 'use std::process;', 'use conpty::Process;', 'use unknown_dependency::Thing;']) {
+  for(const source of ['use loog_ui::core::*;', 'use crate::app::state::AppState;', 'use crate::model::workspace::Workspace;', 'use std::{fs, thread};', 'use std::process;', 'use conpty::Process;', 'use unknown_dependency::Thing;']) {
     assert.ok(violations({'crates/editor-core/src/new.rs':source},policy()).length>0);
   }
   assert.deepEqual(violations({'crates/editor-core/src/normal.rs':'use crate::text::EditorMut; use unicode_segmentation::UnicodeSegmentation;'},policy()),[]);
@@ -109,14 +109,14 @@ test('the independent editing core rejects framework, application and I/O depend
 });
 test('the independent editing core cannot bypass its boundary with exceptions or source inclusion',()=>{
   const file='crates/editor-core/src/escape.rs',p=policy();
-  p.exceptions[file]={dependencies:['lgui'],reason:'bad',remove_in:'R8'};
-  assert.ok(violations({[file]:'use lgui::ApplicationHandle;'},p).some(e=>e.includes('cannot have migration exceptions')));
+  p.exceptions[file]={dependencies:['loog_ui'],reason:'bad',remove_in:'R8'};
+  assert.ok(violations({[file]:'use loog_ui::ApplicationHandle;'},p).some(e=>e.includes('cannot have migration exceptions')));
   for(const source of ['#[path = "../../../src/app/state.rs"] mod root;', 'include!("../../../src/app/state.rs");']) {
     assert.ok(violations({[file]:source},policy()).some(e=>e.includes('crate boundary')));
   }
 });
 test('Explorer rules cannot regain root state, GUI, I/O or exceptions',()=>{
-  for(const source of ['use crate::state::AppState;','use lgui::prelude::*;','use std::fs;','use std::{process, thread};','use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;','use crate::input::InputState;','pub struct Rows { input: InputState }','fn row(state: State<Tree>) {}']) {
+  for(const source of ['use crate::state::AppState;','use loog_ui::prelude::*;','use std::fs;','use std::{process, thread};','use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;','use crate::input::InputState;','pub struct Rows { input: InputState }','fn row(state: State<Tree>) {}']) {
     assert.ok(violations({'src/features/explorer/tree.rs':source},policy()).length>0,source);
   }
   assert.deepEqual(violations({'src/features/explorer/tree.rs':'use crate::features::explorer::DirEntry;\nuse std::path::Path;'},policy()),[]);
@@ -126,7 +126,7 @@ test('Explorer rules cannot regain root state, GUI, I/O or exceptions',()=>{
 test('Explorer filesystem adapter is limited to its platform services',()=>{
   const file='src/infrastructure/explorer_filesystem.rs';
   assert.deepEqual(violations({[file]:'use crate::features::explorer::DirEntry;\nuse std::fs;\nfn t(){ std::process::Command::new("x"); windows_sys::Win32::Foo; }'},policy()),[]);
-  for(const source of ['use crate::state::AppState;','use lgui::prelude::*;','use std::thread;','use crate::app::explorer;'])assert.ok(violations({[file]:source},policy()).length>0,source);
+  for(const source of ['use crate::state::AppState;','use loog_ui::prelude::*;','use std::thread;','use crate::app::explorer;'])assert.ok(violations({[file]:source},policy()).length>0,source);
 });
 test('Explorer state cannot evade its ownership register or expose model fields',()=>{
   const p=policy();p.explorer_ownership={roots:{owner:'features/explorer/model',migrated_in:'R5.2'},gone:{owner:'ui/explorer/state',migrated_in:'R5.2'}};
@@ -151,7 +151,7 @@ test('root state cannot re-export Explorer types again',()=>{
   assert.ok(!violations({'src/app/state.rs':clean},p).some(e=>e.includes('must not be re-exported')));
 });
 test('Git rules cannot regain root state, GUI, processes or exceptions',()=>{
-  for(const source of ['use crate::state::AppState;','use lgui::prelude::*;','use std::fs;','use std::process::Command;','fn run() { std::thread::spawn(|| {}); }','use crate::git::GitService;','use crate::infrastructure::ui_dispatch;','fn f(w: &Workspace) {}']) {
+  for(const source of ['use crate::state::AppState;','use loog_ui::prelude::*;','use std::fs;','use std::process::Command;','fn run() { std::thread::spawn(|| {}); }','use crate::git::GitService;','use crate::infrastructure::ui_dispatch;','fn f(w: &Workspace) {}']) {
     assert.ok(violations({'src/features/git/parser.rs':source},policy()).length>0,source);
   }
   assert.deepEqual(violations({'src/features/git/snapshot.rs':'use crate::features::git::types::RepositoryId;\nuse crate::domain::line_change::LineChange;\nuse loog_editor_core::text::display_width;'},policy()),[]);
@@ -161,9 +161,9 @@ test('Git rules cannot regain root state, GUI, processes or exceptions',()=>{
 test('Git infrastructure is limited to process, file and thread services',()=>{
   const file='src/infrastructure/git/backend.rs';
   assert.deepEqual(violations({[file]:'use crate::features::git::types::*;\nuse std::process::Command;\nuse std::fs;\nuse serde::Deserialize;\nfn f(){ std::thread::spawn(||{}); }'},policy()),[]);
-  for(const source of ['use crate::state::AppState;','use lgui::prelude::*;','use crate::app::git;','use crate::ui::git;','fn f(w: &Workspace) {}'])assert.ok(violations({[file]:source},policy()).length>0,source);
-  const p=policy();p.exceptions[file]={dependencies:['lgui'],reason:'bad',remove_in:'R8'};
-  assert.ok(violations({[file]:'use lgui::prelude::*;'},p).some(e=>e.includes('Git infrastructure must stay free')));
+  for(const source of ['use crate::state::AppState;','use loog_ui::prelude::*;','use crate::app::git;','use crate::ui::git;','fn f(w: &Workspace) {}'])assert.ok(violations({[file]:source},policy()).length>0,source);
+  const p=policy();p.exceptions[file]={dependencies:['loog_ui'],reason:'bad',remove_in:'R8'};
+  assert.ok(violations({[file]:'use loog_ui::prelude::*;'},p).some(e=>e.includes('Git infrastructure must stay free')));
 });
 test('Git state cannot evade its ownership register or expose model fields',()=>{
   const p=policy();p.git_ownership={history:{owner:'features/git/model',migrated_in:'R6.3'},gone:{owner:'ui/git/state',migrated_in:'R6.3'}};
@@ -179,7 +179,7 @@ test('Git views cannot regain root state, application commands or service access
   for(const source of ['use crate::state::AppState;','use crate::app::git;','use crate::infrastructure::git;','fn f(w: &Workspace) {}','use crate::workspace_actions;','use std::thread;']) {
     assert.ok(violations({'src/ui/git/panel.rs':source},policy()).length>0,source);
   }
-  assert.deepEqual(violations({'src/ui/git/panel.rs':'use crate::ui::components::state_access::StateAccess; use crate::features::git::GitStoreSnapshot; use lgui::prelude::Element;'},policy()),[]);
+  assert.deepEqual(violations({'src/ui/git/panel.rs':'use crate::ui::components::state_access::StateAccess; use crate::features::git::GitStoreSnapshot; use loog_ui::prelude::Element;'},policy()),[]);
 });
 
 test('Git views cannot escape through exceptions or source inclusion',()=>{
@@ -196,20 +196,20 @@ test('root state cannot re-export Git types again',()=>{
 
 test('terminal rules reject GUI, root state, runtime resources and direct I/O',()=>{
   const file='src/features/terminal/new.rs';
-  for(const source of ['use lgui::core::*;','use crate::state::AppState;','use crate::terminal_session::TerminalController;','use std::{fs,process,thread};','use conpty::Process;','pub struct Runtime { value: Mutex<u32> }','use unknown_external::Thing;','use super::super::super::app::terminal_binding::TerminalTabs;','use std::io::{Read, Write};','use std::{io as stream, env};','let dir = std::env::current_dir();'])assert.ok(violations({[file]:source},policy()).length>0);
+  for(const source of ['use loog_ui::core::*;','use crate::state::AppState;','use crate::terminal_session::TerminalController;','use std::{fs,process,thread};','use conpty::Process;','pub struct Runtime { value: Mutex<u32> }','use unknown_external::Thing;','use super::super::super::app::terminal_binding::TerminalTabs;','use std::io::{Read, Write};','use std::{io as stream, env};','let dir = std::env::current_dir();'])assert.ok(violations({[file]:source},policy()).length>0);
   assert.deepEqual(violations({[file]:'use serde::{Serialize, Deserialize}; use vt100::Screen; use crate::features::terminal::ShellKind;'},policy()),[]);
 });
 test('terminal rules cannot regain exceptions or include runtime sources',()=>{
   const file='src/features/terminal/new.rs',p=policy();
-  p.exceptions[file]={dependencies:['lgui'],remove_in:'R7',reason:'bad'};
-  assert.ok(violations({[file]:'use lgui::ApplicationHandle;'},p).some(e=>e.includes('cannot have migration exceptions')));
+  p.exceptions[file]={dependencies:['loog_ui'],remove_in:'R7',reason:'bad'};
+  assert.ok(violations({[file]:'use loog_ui::ApplicationHandle;'},p).some(e=>e.includes('cannot have migration exceptions')));
   for(const source of ['include!("../../terminal_session.rs");','#[path = "../../terminal_session.rs"] mod old;'])assert.ok(violations({[file]:source},policy()).some(e=>e.includes('cannot include adapter sources')));
 });
 test('application layout cannot regain GUI, parent paths, I/O or exceptions',()=>{
   const file='src/domain/application_layout.rs';
-  for(const source of ['use lgui::prelude::UiRect;','use super::pane_layout::Axis;','use std::{fs,thread};','include!("../model/application_layout.rs");'])assert.ok(violations({[file]:source},policy()).length>0);
-  const p=policy();p.exceptions[file]={dependencies:['lgui'],remove_in:'R8',reason:'bad'};
-  assert.ok(violations({[file]:'use lgui::prelude::*;'},p).some(e=>e.includes('domain cannot have migration exceptions')));
+  for(const source of ['use loog_ui::prelude::UiRect;','use super::pane_layout::Axis;','use std::{fs,thread};','include!("../model/application_layout.rs");'])assert.ok(violations({[file]:source},policy()).length>0);
+  const p=policy();p.exceptions[file]={dependencies:['loog_ui'],remove_in:'R8',reason:'bad'};
+  assert.ok(violations({[file]:'use loog_ui::prelude::*;'},p).some(e=>e.includes('domain cannot have migration exceptions')));
   assert.deepEqual(violations({[file]:'use crate::domain::{geometry::Rect, pane_layout::{Axis, Direction}};'},policy()),[]);
 });
 
@@ -219,8 +219,8 @@ test('removed terminal and layout paths cannot return as compatibility aliases',
 
 test('terminal infrastructure rejects GUI, root/application dependencies and exceptions',()=>{
  const file='src/infrastructure/terminal/session.rs';
- for(const source of ['use lgui::ApplicationHandle;','use crate::app::state::AppState;','use crate::ui::terminal;','use crate::terminal_session::TerminalTabs;','pub use crate::{app::terminal_runtime as runtime, ui::terminal};','use super::super::super::app::terminal_runtime;','include!("../../app/state.rs");','#[path = "../../app/state.rs"] mod old;'])assert.ok(violations({[file]:source},policy()).length>0);
- const p=policy();p.exceptions[file]={dependencies:['lgui'],remove_in:'R7',reason:'bad'};assert.ok(violations({[file]:'use lgui::ApplicationHandle;'},p).some(e=>e.includes('free of root state')));
+ for(const source of ['use loog_ui::ApplicationHandle;','use crate::app::state::AppState;','use crate::ui::terminal;','use crate::terminal_session::TerminalTabs;','pub use crate::{app::terminal_runtime as runtime, ui::terminal};','use super::super::super::app::terminal_runtime;','include!("../../app/state.rs");','#[path = "../../app/state.rs"] mod old;'])assert.ok(violations({[file]:source},policy()).length>0);
+ const p=policy();p.exceptions[file]={dependencies:['loog_ui'],remove_in:'R7',reason:'bad'};assert.ok(violations({[file]:'use loog_ui::ApplicationHandle;'},p).some(e=>e.includes('free of root state')));
  assert.deepEqual(violations({[file]:'use crate::features::terminal::ShellKind; use conpty::Process; use std::{fs,process,thread};'},policy()),[]);
 });
 test('removed terminal system adapters cannot return as aliases',()=>{
@@ -318,7 +318,7 @@ test('final terminal gate rejects old declarations and hidden native resources i
 });
 
 test('settings pure rules reject GUI native services nested resources and ancestor escapes',()=>{
-  for(const source of ['use lgui::State;','use std::{fs as native};','std::env::current_dir();','struct Model { nested: Wrapper<AppRuntime> }','use super::super::state::AppState;','include!("adapter.rs");'])assert.ok(violations({'src/features/settings/fake.rs':source},policy()).length>0,source);
+  for(const source of ['use loog_ui::State;','use std::{fs as native};','std::env::current_dir();','struct Model { nested: Wrapper<AppRuntime> }','use super::super::state::AppState;','include!("adapter.rs");'])assert.ok(violations({'src/features/settings/fake.rs':source},policy()).length>0,source);
 });
 test('settings native adapters and removed root paths cannot retain application capabilities',()=>{
   for(const file of ['src/infrastructure/settings_filesystem.rs','src/infrastructure/project_settings.rs','src/infrastructure/config_watcher.rs'])assert.ok(violations({[file]:'use crate::app::state::AppState;'},policy()).length>0,file);
@@ -326,7 +326,7 @@ test('settings native adapters and removed root paths cannot retain application 
 });
 
 test('keymap pure rules reject hidden GUI state native I/O and ancestor includes',()=>{
-  for(const source of ['use lgui::KeyboardEvent;','type Alias=Wrapper<AppState>;','use std::{fs as native};','std::env::current_dir();','use super::super::state;','include!("adapter.rs");'])assert.ok(violations({'src/features/keys/fake.rs':source},policy()).length>0,source);
+  for(const source of ['use loog_ui::KeyboardEvent;','type Alias=Wrapper<AppState>;','use std::{fs as native};','std::env::current_dir();','use super::super::state;','include!("adapter.rs");'])assert.ok(violations({'src/features/keys/fake.rs':source},policy()).length>0,source);
 });
 test('settings and keymap views cannot recover root or native capabilities',()=>{
   for(const file of ['src/ui/settings.rs','src/ui/settings_binding.rs','src/ui/keymap_page.rs','src/ui/keymap_binding.rs'])for(const source of ['use crate::app::state::AppState;','struct Frame { hidden: Arc<TerminalHandle> }','std::env::current_dir();'])assert.ok(violations({[file]:source},policy()).length>0,file+source);
@@ -385,7 +385,7 @@ test('the language description parser may use serde and no other domain file may
   for(const file of ['src/domain/language/descriptor.rs','src/domain/language/descriptor/declaration.rs','src/domain/language/descriptor/lexical.rs'])
     assert.deepEqual(violations({[file]:source},policy()),[]);
   for(const file of ['src/domain/language/registry.rs','src/domain/document.rs'])assert.ok(violations({[file]:source},policy()).some(e=>e.includes('unregistered dependency serde')));
-  assert.ok(violations({'src/domain/language/descriptor.rs':'use lgui::prelude::*;'},policy()).length>0);
+  assert.ok(violations({'src/domain/language/descriptor.rs':'use loog_ui::prelude::*;'},policy()).length>0);
   assert.ok(violations({'src/domain/language/descriptor.rs':'use std::fs;'},policy()).length>0);
 });
 test('domain verification cannot regain a language-source build script',()=>{
@@ -418,11 +418,11 @@ test('no syntax file may name grammar crates and only the engine files use the r
 });
 test('provider models stay pure and generic process ownership stays in infrastructure',()=>{
   assert.deepEqual(violations({'src/features/providers/request.rs':'use serde_json::Value;'},policy()),[]);
-  for(const source of ['use lgui::prelude::*;','use std::fs;','use std::process::Command;','use std::thread;','use crate::infrastructure::extensions::Executor;'])assert.ok(violations({'src/features/providers/request.rs':source},policy()).length>0,source);
+  for(const source of ['use loog_ui::prelude::*;','use std::fs;','use std::process::Command;','use std::thread;','use crate::infrastructure::extensions::Executor;'])assert.ok(violations({'src/features/providers/request.rs':source},policy()).length>0,source);
   assert.ok(violations({'src/features/search/new.rs':'use serde_json::Value;'},policy()).length>0,'serde_json stays out of other features');
   assert.deepEqual(violations({'src/infrastructure/process_job.rs':'use std::process::Command;\nuse windows_sys::Win32::Foundation::CloseHandle;'},policy()),[]);
   assert.ok(violations({'src/infrastructure/lsp/client.rs':'use std::process::Command;'},policy()).length>0,'retired host transport cannot return');
-  for(const source of ['use lgui::prelude::*;','use crate::ui::theme;'])assert.ok(violations({'src/infrastructure/process_job.rs':source},policy()).length>0,source);
+  for(const source of ['use loog_ui::prelude::*;','use crate::ui::theme;'])assert.ok(violations({'src/infrastructure/process_job.rs':source},policy()).length>0,source);
 });
 
 test('language resources stay in infrastructure and test composition cannot enter production',()=>{
@@ -462,15 +462,15 @@ test('file encoding attributes stay pure, codec is independent, and UI receives 
   assert.deepEqual(violations({'src/domain/encoding.rs':'use serde::{Serialize, Deserialize}; pub struct TextFormat { bom: bool }'},policy()),[]);
   for(const source of ['use encoding_rs::Encoding;','use chardetng::EncodingDetector;','use std::fs;','use crate::features::encoding;'])assert.ok(violations({'src/domain/encoding.rs':source},policy()).length>0);
   assert.deepEqual(violations({'src/features/encoding/mod.rs':'use encoding_rs::Encoding; use crate::domain::encoding::TextFormat;'},policy()),[]);
-  for(const source of ['use std::fs;','use crate::app::state::AppState;','use lgui::ApplicationHandle;'])assert.ok(violations({'src/features/encoding/mod.rs':source},policy()).length>0);
+  for(const source of ['use std::fs;','use crate::app::state::AppState;','use loog_ui::ApplicationHandle;'])assert.ok(violations({'src/features/encoding/mod.rs':source},policy()).length>0);
   assert.ok(violations({'src/ui/encoding_picker.rs':'use crate::app::context::AppContext;'},policy()).length>0);
 });
 
 test('extension model and executor keep their layers apart',()=>{
   // The model has no runtime, file system or GUI; the executor has no GUI or application state.
-  for(const source of ['use wasmtime::Engine;','use loog_extension_host::Runtime;','use std::fs;','use lgui::prelude::*;','use crate::app::state::AppState;'])
+  for(const source of ['use wasmtime::Engine;','use loog_extension_host::Runtime;','use std::fs;','use loog_ui::prelude::*;','use crate::app::state::AppState;'])
     assert.ok(violations({'src/features/extensions/manifest.rs':source},policy()).length>0,source);
-  for(const source of ['use lgui::prelude::*;','use crate::app::state::AppState;','use wasmtime::Engine;'])
+  for(const source of ['use loog_ui::prelude::*;','use crate::app::state::AppState;','use wasmtime::Engine;'])
     assert.ok(violations({'src/infrastructure/extensions/mod.rs':source},policy()).length>0,source);
   assert.deepEqual(violations({'src/features/extensions/manifest.rs':'use serde::Deserialize;\nuse crate::features::extensions::trust::Denial;'},policy()),[]);
   assert.deepEqual(violations({'src/infrastructure/extensions/mod.rs':'use loog_extension_host::Runtime;\nuse loog_extension_api::ErrorKind;\nuse std::thread::JoinHandle;'},policy()),[]);
@@ -482,11 +482,4 @@ test('extensions preview export permissions stay confined to the cfg(test) modul
     assert.equal(allowed('src/ui/extensions_page/mod.rs',dependency),false);
     assert.equal(allowed('src/ui/extensions_page/detail.rs',dependency),false);
   }
-});
-test('the hidden lgui backend module cannot be used without a registered entry',()=>{
-  const file='src/app/example.rs',source='fn f(c: &C) { lgui::backend::install_text_environment(c, h()); }';
-  assert.ok(violations({[file]:source},policy()).some(e=>e.includes('lgui::backend is hidden')));
-  const p=policy();p.lgui_hidden_access=[file];
-  assert.ok(!violations({[file]:source},p).some(e=>e.includes('lgui::backend is hidden')));
-  assert.ok(violations({[file]:'fn f() {}'},p).some(e=>e.includes('obsolete lgui hidden-access entry')));
 });

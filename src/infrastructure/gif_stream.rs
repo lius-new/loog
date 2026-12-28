@@ -40,7 +40,7 @@ impl Stream {
         let rgba = frame.into_buffer();
         // Top-down BMP V4 with RGBA masks lets the renderer consume the original
         // rows in one bulk copy, without compression or per-pixel BGRA conversion.
-        // lgui's image port accepts encoded containers rather than raw pixels.
+        // The frame is handed on as an encoded container rather than raw pixels.
         let mut header = [0u8; 122];
         header[..2].copy_from_slice(b"BM");
         header[2..6].copy_from_slice(&((rgba.len() + 122) as u32).to_le_bytes());

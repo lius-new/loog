@@ -37,7 +37,7 @@ test('Markdown modules cannot regain capabilities through includes or exceptions
 });
 
 test('Markdown reading frames may use GUI geometry and semantic callback ports', () => {
-  assert.deepEqual(violations({'src/ui/markdown/view.rs': 'use lgui::prelude::{Element, UiRect}; use crate::features::markdown; struct Frame { view: ViewId }'}, policy()), []);
+  assert.deepEqual(violations({'src/ui/markdown/view.rs': 'use loog_ui::prelude::{Element, UiRect}; use crate::features::markdown; struct Frame { view: ViewId }'}, policy()), []);
 });
 
 test('host modules cannot include the independent P0 prototype', () => {
@@ -47,7 +47,7 @@ test('host modules cannot include the independent P0 prototype', () => {
 test('pure Markdown verification compiles production sources without a second parser or GUI dependencies', async () => {
   const fs = await import('node:fs/promises');
   const manifest = await fs.readFile(new URL('../../crates/markdown-tests/Cargo.toml', import.meta.url), 'utf8');
-  assert.doesNotMatch(manifest, /lgui|skia|loog-editor-core|build-dependencies/);
+  assert.doesNotMatch(manifest, /loog-render|loog-ui|skia|loog-editor-core|build-dependencies/);
   const entry = await fs.readFile(new URL('../../crates/markdown-tests/src/lib.rs', import.meta.url), 'utf8');
   for (const file of ['content', 'layout', 'model', 'parser', 'reader', 'resources', 'production_tests']) assert.ok(entry.includes('src/features/markdown/' + file + '.rs'));
   assert.doesNotMatch(entry, /fn parse|struct Markdown|std::fs|std::thread/);

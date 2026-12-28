@@ -17,9 +17,8 @@
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
 </p>
 
-Loog is a desktop editor for Windows, macOS and Linux built on
-[lgui](https://github.com/lius-new/lgui), a Rust GUI library that renders with
-Skia. It aims to stay small and responsive while covering the daily loop of
+Loog is a desktop editor for Windows, macOS and Linux, drawn by its own
+renderer and component library on Skia. It aims to stay small and responsive while covering the daily loop of
 editing, searching, running commands and working with Git, without leaving the
 window.
 

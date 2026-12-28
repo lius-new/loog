@@ -17,8 +17,8 @@
   <a href="#许可证"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="许可证：MIT 或 Apache-2.0"></a>
 </p>
 
-Loog 是一款适用于 Windows、macOS 和 Linux 的桌面编辑器，基于使用 Skia 渲染的
-Rust GUI 库 [lgui](https://github.com/lius-new/lgui) 构建。它希望在保持轻巧和响应迅速的同时，
+Loog 是一款适用于 Windows、macOS 和 Linux 的桌面编辑器，界面由自带的基于 Skia 的
+渲染器和组件库绘制。它希望在保持轻巧和响应迅速的同时，
 让编辑、搜索、运行命令和 Git 操作等日常工作都能在同一个窗口内完成。
 
 > [!NOTE]

@@ -107,7 +107,6 @@ export async function runBaseline(options, {prepare = prepareDependencies, execu
     lock_sha256: hash(fs.readFileSync(path.join(ROOT, 'Cargo.lock'))),
     lock_lf_sha256: hash(fs.readFileSync(path.join(ROOT, 'Cargo.lock'), 'utf8').replaceAll('\r\n', '\n')),
     manifest_sha256: hash(fs.readFileSync(path.join(ROOT, 'Cargo.toml'))), toolchain_sha256: hash(fs.readFileSync(path.join(ROOT, 'rust-toolchain.toml'))),
-    lgui_source: fs.readFileSync(path.join(ROOT, 'Cargo.lock'), 'utf8').split(/\r?\n/).filter(line => line.includes('source = "git+https://github.com/lius-new/lgui')),
     inherited_git_autocrlf: version('git', ['config', '--show-origin', '--get', 'core.autocrlf']),
     perf_samples: options.samples, performance_set: options.performance, benchmarks: options.benchmarks.map(item => item.id),
     warmup_samples_per_filter: 1, modes: {checks: options.checks, isolated: options.isolated, native_smoke: options.nativeSmoke},

@@ -24,8 +24,8 @@ See [Contributing](../CONTRIBUTING.md) if you already use custom Git hooks.
 [`scripts/dependencies`](../scripts/dependencies/README.md) automatically downloads
 pinned CMake and the matching prebuilt Skia archive, verifies SHA-256 and prepares
 only the Cargo child environment. No system CMake, manual Skia download, LLVM
-installation or global PATH change is required. `lgui` renders with the software
-Skia backend (`renderer-skia-software`) and presents through `softbuffer`.
+installation or global PATH change is required. `loog-render` draws with Skia
+on the GPU.
 The managed inputs cover Windows x64, Linux x64 and macOS arm64/x64. CMake is
 chosen by host OS/architecture; Skia is chosen by Rust target and resolved features.
 
@@ -40,11 +40,6 @@ Cargo crates/toolchains must also be cached for offline use. Bare `cargo` bypass
 the dependency preparer; use the Node entry point for full application builds.
 GUI-free core/domain tests and formatting do not prepare these dependencies.
 Installed Loog users need none of these build tools.
-
-The framework dependency uses a fixed Git revision in `Cargo.toml` and
-`Cargo.lock`; no sibling lgui checkout is required. To update the framework,
-change its `rev` in `Cargo.toml` and run `cargo update -p lgui` to refresh the lock
-file before validating the build.
 
 The host build and default tests require no language resources or grammar sources.
 Loog includes the generic Tree-sitter engine and dynamically loads compatible

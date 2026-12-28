@@ -184,16 +184,3 @@ reply without pixels.
 Write diagnostics to stderr. On failure the process exits with a nonzero
 status. Loog reports process errors in the editor tab and discards any frames
 for a closed or superseded view. Stdout is reserved for the binary replies.
-
-## Local development across repositories
-
-During development, a local Cargo patch can point the Loog checkout at a
-local lgui checkout. Keep the patch in the checkout's untracked
-`.cargo/config.toml`. Test with the normal Cargo command. Cargo may rewrite
-the lockfile for the local path dependency, so use a disposable build checkout
-or regenerate the lockfile after removing the override.
-
-When the changes pass local verification, push the lgui change first. Update
-Loog's dependency and lockfile to reference the pushed Git revision and verify
-again before pushing Loog. Preview extensions can then be published using a
-Loog SDK that includes the contribution point.

@@ -46,7 +46,7 @@ export function dependencies(source) {
         }
       } else if(/^[a-zA-Z_]\w*$/.test(ts[i+2]??''))found.add('crate::'+ts[i+2]);
     }
-    if(['lgui','image','notify','conpty','portable_pty','windows_sys','libc','libloading','resvg'].includes(ts[i])&&ts[i+1]==='::')found.add(ts[i]);
+    if(['loog_render','loog_ui','image','notify','conpty','portable_pty','windows_sys','libc','libloading','resvg'].includes(ts[i])&&ts[i+1]==='::')found.add(ts[i]);
     if(/^tree_sitter\w*$/.test(ts[i])&&ts[i+1]==='::')found.add(ts[i]);
     if(ts[i]==='std'&&ts[i+1]==='::'&&['fs','process','thread','net'].includes(ts[i+2]))found.add('std::'+ts[i+2]);
     if(ts[i]==='std'&&ts[i+1]==='::'&&ts[i+2]==='{') {
@@ -105,7 +105,7 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/extensions/watches.rs'&&root==='notify')return true;
   if(file==='src/features/providers/mod.rs'&&['feature','request','results','position'].includes(root))return true;
   if(file.startsWith('src/features/providers/'))return ['features','domain','serde_json'].includes(root);
-  if(file==='src/infrastructure/window_geometry.rs')return ['infrastructure','domain','lgui','windows_sys','std::process'].includes(root);
+  if(file==='src/infrastructure/window_geometry.rs')return ['infrastructure','domain','loog_render','windows_sys','std::process'].includes(root);
   if(file==='src/infrastructure/document_filesystem.rs')return ['infrastructure','features','domain','std::fs','std::process','windows_sys','libc'].includes(root);
   if(file.startsWith('src/features/encoding/'))return ['features','domain','encoding_rs','chardetng'].includes(root);
   if(file==='src/infrastructure/editorconfig.rs')return ['infrastructure','domain','std::fs','globset','loog_editor_core'].includes(root);
@@ -118,7 +118,7 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/query_watcher.rs')return ['infrastructure','notify','std::fs','std::thread'].includes(root);
   if(file==='src/ui/theme_package.rs'&&root==='serde_json')return true;
   if(file==='src/features/language_service/snippet/transform.rs'&&root==='fancy_regex')return true;
-  if(file==='src/infrastructure/file_drop.rs')return ['infrastructure','domain','lgui','windows_sys'].includes(root);
+  if(file==='src/infrastructure/file_drop.rs')return ['infrastructure','domain','loog_render','windows_sys'].includes(root);
   if(file==='src/infrastructure/syntax_worker.rs'||file==='src/infrastructure/syntax_worker_tests.rs'||file==='src/infrastructure/syntax_worker_bench.rs'||file==='src/infrastructure/syntax_worker_retained.rs')return ['infrastructure','features','domain','std::thread'].includes(root);
   if(file==='src/infrastructure/language_packs.rs'||file==='src/infrastructure/language_packs_unit_tests.rs'||file==='src/infrastructure/language_queries_tests.rs'||file==='src/infrastructure/language_standard.rs')return ['infrastructure','features','domain','libloading','serde','serde_json','tree_sitter','tree_sitter_language','std::fs'].includes(root)||(file.endsWith('_tests.rs')&&root==='std::process');
   // Links: the grammar is pure; the launch reader and the single-instance channel hand parsed requests across processes.
@@ -159,14 +159,14 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/heap_memory.rs')return ['windows_sys'].includes(root);
   if(file==='src/infrastructure/image_filesystem.rs')return ['infrastructure','domain','image','resvg','ring','std::fs','skia_safe'].includes(root);
   if(file==='src/infrastructure/gif_stream.rs')return ['infrastructure','domain','image','skia_safe'].includes(root);
-  if(file==='src/ui/markdown/native.rs')return ['ui','features','lgui','skia_safe','unicode_segmentation','unicode_width'].includes(root);
+  if(file==='src/ui/markdown/native.rs')return ['ui','features','loog_render','loog_ui','skia_safe','unicode_segmentation','unicode_width'].includes(root);
   // Lists the installed font families from the system font manager, for the Settings font stack.
   if(file==='src/ui/font_catalog.rs')return ['ui','skia_safe'].includes(root);
   // This cfg(test)-only module optionally exports rendered preview PNGs.
   // Register its encoder/file output explicitly; production page modules still
   // cannot acquire image decoding or filesystem dependencies.
   if(file==='src/ui/extensions_page/tests.rs'&&['image','std::fs'].includes(root))return true;
-  if(own==='ui')return ['ui','domain','features','theme','fonts','file_icons','unicode_segmentation'].includes(root)||dependency==='lgui';
+  if(own==='ui')return ['ui','domain','features','theme','fonts','file_icons','unicode_segmentation'].includes(root)||['loog_render','loog_ui'].includes(dependency);
   // Native parsers: only the grammar table names grammar crates; the engine files use the runtime.
   if(file==='src/features/syntax/grammars.rs')return ['features','domain','tree_sitter'].includes(root);
   if(file==='src/features/syntax/queries.rs'||file==='src/features/syntax/treesitter_tests.rs'||file==='src/features/syntax/treesitter_bench.rs')return ['features','domain','tree_sitter'].includes(root);
@@ -174,7 +174,7 @@ export function allowed(file, dependency) {
   if(file==='src/features/syntax/layers.rs')return ['features','domain','tree_sitter'].includes(root);
   if(file.startsWith('src/features/language_service/'))return ['features','domain','serde_json'].includes(root);
   if(own==='features')return ['features','domain','input'].includes(root);
-  if(own==='infrastructure')return ['infrastructure','domain'].includes(root)||dependency==='lgui'||dependency==='std::thread';
+  if(own==='infrastructure')return ['infrastructure','domain'].includes(root)||dependency==='loog_render'||dependency==='std::thread';
   return own==='legacy'&&root==='domain';
 }
 
@@ -366,13 +366,10 @@ export function violations(sources, policy) {
     }
     if(layer(file)==='ui'&&ts.includes('AppState')&&!policy.root_state_adapters.includes(file))problems.push(`${file}: new root-state adapter`);
     if(/\.\s*runtime\s*\(/.test(ts.join(' '))&&!(policy.framework_runtime_access??policy.runtime_bridges??[]).includes(file))problems.push(`${file}: unregistered runtime bridge`);
-    // lgui::backend is marked #[doc(hidden)]: it is not part of lgui's public API. Lexical, so `lgui::{backend::..}` groups are not seen.
-    if(ts.some((t,i)=>t==='lgui'&&ts[i+1]==='::'&&ts[i+2]==='backend')&&!(policy.lgui_hidden_access??[]).includes(file))problems.push(`${file}: lgui::backend is hidden and not a public API`);
   }
   for(const file of policy.root_state_adapters)if(!sources[file]||!tokens(sources[file]).includes('AppState'))problems.push(`${file}: obsolete root-state adapter entry`);
   for(const file of (policy.framework_runtime_access??policy.runtime_bridges??[]))if(!sources[file]||!/\.\s*runtime\s*\(/.test(tokens(sources[file]).join(' ')))problems.push(`${file}: obsolete runtime bridge entry`);
   for(const file of Object.keys(policy.exceptions))if(!sources[file])problems.push(`${file}: obsolete exception entry`);
-  for(const file of (policy.lgui_hidden_access??[]))if(!sources[file]||!tokens(sources[file]).some((t,i,all)=>t==='lgui'&&all[i+1]==='::'&&all[i+2]==='backend'))problems.push(`${file}: obsolete lgui hidden-access entry`);
   for(const [name,known]of Object.entries(policy.chrome_ownership??{})) {const source=sources['src/app/state/chrome.rs'];if(!source||!tokens(source).includes(name)){problems.push(name+': chrome owner declaration missing');continue;}const actual=structFields(source,name);for(const f of actual)if(!known.includes(f))problems.push(name+'.'+f+': unregistered chrome owner');for(const f of known)if(!actual.includes(f))problems.push(name+'.'+f+': stale chrome owner');}
   const state=sources['src/app/state.rs'];
   if(state) {

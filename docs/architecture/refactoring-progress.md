@@ -31,7 +31,7 @@
 
 ## 阶段 1 任务
 
-设计与依据见 [lgui-boundary.md](lgui-boundary.md)。
+设计与依据见 已删除的 lgui-boundary.md。
 
 | # | 任务 | 状态 | 提交 | 验证/产出 |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@
 
 ## 阶段 2 任务
 
-设计依据见 [lgui-visibility-audit.md](lgui-visibility-audit.md)。lgui 提交在 `../lgui`。
+设计依据见 已删除的 lgui-visibility-audit.md。lgui 提交在 `../lgui`。
 
 | # | 任务 | 状态 | 提交 | 验证/产出 |
 |---|---|---|---|---|

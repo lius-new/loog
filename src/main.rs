@@ -1,4 +1,4 @@
-//! Loog on its own renderer: a first cut of the editor without lgui.
+//! Loog on its own renderer.
 //!
 //! Layer map:
 //!   ui/            — what is on screen and how it answers input
