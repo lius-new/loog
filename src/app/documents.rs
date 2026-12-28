@@ -15,10 +15,17 @@ pub(crate) fn open(workspace: &mut Workspace, path: PathBuf, mode: OpenMode) -> 
             return workspace.core.attach_text_tab(id, mode);
         }
     }
-    let prepared = read(&path).unwrap_or_else(|error| {
-        PreparedTextFile::failed(path.clone(), tr_with("Cannot open {path}: {error}", &[("path", &path.display().to_string()), ("error", &error.to_string())]))
-    });
-    workspace.open_prepared_text(prepared, mode)
+    workspace.open_prepared_text(prepare(&path), mode)
+}
+
+/// Reads `path`; one that cannot be read is opened as a tab that says why.
+pub(crate) fn prepare(path: &std::path::Path) -> PreparedTextFile {
+    read(path).unwrap_or_else(|error| failed(path, &error.to_string()))
+}
+
+pub(crate) fn failed(path: &std::path::Path, error: &str) -> PreparedTextFile {
+    let words = tr_with("Cannot open {path}: {error}", &[("path", &path.display().to_string()), ("error", error)]);
+    PreparedTextFile::failed(path.to_path_buf(), words)
 }
 
 pub(crate) fn read(path: &std::path::Path) -> std::io::Result<PreparedTextFile> {

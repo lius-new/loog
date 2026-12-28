@@ -681,7 +681,17 @@ impl Shell {
             }
         }
         let focused = self.workspace.active_pane() == pane;
-        let tabs: Vec<loog_ui::surfaces::Tab<'_>> = items
+        // A file being read has its tab already, unless it is about to take the
+        // place of a preview that is still quick enough to stay.
+        let coming = self.loading.pending.as_ref().filter(|p| {
+            p.pane == pane && (p.indicator || !self.workspace.core.replaces_clean_preview(p.pane, p.mode))
+        });
+        let coming_name = coming.map(|p| p.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+        let coming_slow = coming.is_some_and(|p| p.indicator);
+        let coming_preview = coming.is_some_and(|p| p.mode == crate::app::workspace::OpenMode::Preview);
+        let shown = shown.filter(|_| coming_name.is_none());
+        let mut turning = None;
+        let mut tabs: Vec<loog_ui::surfaces::Tab<'_>> = items
             .iter()
             .map(|&view| loog_ui::surfaces::Tab {
                 label: labels.get(&view).map_or("", String::as_str),
@@ -690,8 +700,19 @@ impl Shell {
                 provisional: preview == Some(view),
             })
             .collect();
+        if let Some(name) = &coming_name {
+            tabs.push(loog_ui::surfaces::Tab { label: name, chosen: true, dirty: false, provisional: coming_preview });
+        }
         let places = tab_strip(canvas, &mut self.controls.ui, loog_ui::core::id("draw-2"), &inks(), strip, focused, &tabs, |canvas, index, x, y, color| {
             // Loog's own pages have their own icons; files have their type's.
+            if index >= items.len() {
+                if coming_slow {
+                    turning = Some((x, y, color));
+                } else {
+                    icons::file(canvas, tabs[index].label, x, y, 15.0, c().text_muted);
+                }
+                return;
+            }
             match self.workspace.core.page(items[index]) {
                 Some(page) => {
                     let icon = match page {
@@ -713,8 +734,11 @@ impl Shell {
                 None => icons::file(canvas, tabs[index].label, x, y, 15.0, c().text_muted),
             }
         });
+        if let Some((x, y, color)) = turning {
+            loog_ui::display::turning(canvas, &self.controls.ui, x, y, 5.0, color);
+        }
         for place in places {
-            let view = items[place.index];
+            let Some(&view) = items.get(place.index) else { continue };
             self.hits.push(place.body, Hit::Tab(pane, view));
             if let Some(close) = place.close {
                 self.hits.push(close, Hit::TabClose(pane, view));

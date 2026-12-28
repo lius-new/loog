@@ -38,6 +38,8 @@ pub(crate) struct Git {
     polling: Option<PollingHandle>,
     inbox: Arc<Mutex<Inbox>>,
     pub(crate) snapshot: Option<GitStoreSnapshot>,
+    /// A snapshot has come that the open diffs have not been compared with.
+    pub(crate) fresh: bool,
     pub(crate) entries: Vec<ChangeEntry>,
     /// The next commit replaces the last one.
     pub(crate) amend: bool,
@@ -89,6 +91,7 @@ pub(crate) struct Git {
 impl Default for Git {
     fn default() -> Self {
         Self {
+            fresh: false,
             control: PollControl::default(),
             polling: None,
             inbox: Arc::default(),
@@ -257,6 +260,7 @@ impl Git {
         match status {
             Some(Ok(snapshot)) => {
                 self.snapshot = Some(snapshot);
+                self.fresh = true;
                 let previous = self.selected.and_then(|at| self.entries.get(at));
                 let kept = previous.map(|entry| entry.request.path.clone());
                 self.entries = self.repository().map_or_else(Vec::new, entries);

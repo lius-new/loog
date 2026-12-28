@@ -20,6 +20,8 @@ const FOLD_PAD: f32 = 3.0;
 const SCROLLBAR: f32 = 12.0;
 /// Shaped lines kept before the cache starts over.
 const CACHED_LINES: usize = 1024;
+/// A line longer than this, when not wrapped, is shaped only where it is seen.
+const LONG_LINE: usize = 4096;
 pub(crate) const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
 
 pub(crate) struct Code {
@@ -140,6 +142,39 @@ impl Code {
         self.shape(&text)
     }
 
+    /// What of a row is shaped, and how far along the row that starts. The
+    /// bounds move in steps, so that small scrolls reuse the shaped fragment.
+    fn part(&self, buffer: &TextBuffer, map: &DisplayMap, row: usize, view: View) -> (Range<usize>, f32) {
+        let shown = map.row(buffer, row);
+        if map.wrapped() || shown.range.len() <= LONG_LINE {
+            return (shown.range.clone(), 0.0);
+        }
+        let left = (view.scroll.0 / self.column).floor() as usize;
+        let right = ((view.scroll.0 + view.area.w) / self.column).ceil() as usize;
+        let left = left.saturating_sub(16) / 32 * 32;
+        let right = right.saturating_add(16).div_ceil(32) * 32;
+        let part = buffer.display_column_range(shown.line, left, right).unwrap_or_else(|| {
+            let end = buffer.line_end(shown.line);
+            end..end
+        });
+        // A folded row ends before its line does.
+        let part = part.start.clamp(shown.range.start, shown.range.end)..part.end.clamp(shown.range.start, shown.range.end);
+        let along = (buffer.display_column(part.start) - buffer.display_column(shown.range.start)) as f32 * self.column;
+        (part, along)
+    }
+
+    /// How far along its row the character at `offset` stands.
+    fn along(&mut self, buffer: &TextBuffer, map: &DisplayMap, row: usize, view: View, offset: usize) -> f32 {
+        let shown = map.row(buffer, row);
+        let offset = offset.clamp(shown.range.start, shown.range.end);
+        let (part, start) = self.part(buffer, map, row, view);
+        if offset < part.start || offset > part.end {
+            // Out of sight: counted in columns, without shaping what lies between.
+            return (buffer.display_column(offset) - buffer.display_column(shown.range.start)) as f32 * self.column;
+        }
+        start + self.row(buffer, &part).x_of(offset - part.start) / self.scale
+    }
+
     /// The cells a wrapped row of a pane this wide holds.
     pub(crate) fn columns(&self, buffer: &TextBuffer, width: f32) -> usize {
         let room = width - self.gutter(buffer) - PADDING * 2.0 - SCROLLBAR;
@@ -190,11 +225,11 @@ impl Code {
         x: f32,
         y: f32,
     ) -> usize {
-        let row = map.row(buffer, self.row_at(map, view, y));
+        let (part, start) = self.part(buffer, map, self.row_at(map, view, y), view);
         let left = view.area.x + self.gutter(buffer) + PADDING;
-        let along = (x - left + view.scroll.0) * self.scale;
-        let line = self.row(buffer, &row.range);
-        row.range.start + line.offset_at(along)
+        let along = (x - left + view.scroll.0 - start) * self.scale;
+        let line = self.row(buffer, &part);
+        part.start + line.offset_at(along)
     }
 
     /// The left and top of the character at `offset`.
@@ -207,9 +242,7 @@ impl Code {
     ) -> (f32, f32) {
         let offset = offset.min(buffer.len());
         let at = map.row_of(buffer, offset);
-        let row = map.row(buffer, at);
-        let line = self.row(buffer, &row.range);
-        let along = line.x_of(offset.clamp(row.range.start, row.range.end) - row.range.start) / self.scale;
+        let along = self.along(buffer, map, at, view, offset);
         (
             view.area.x + self.gutter(buffer) + PADDING - view.scroll.0 + along,
             view.area.y + at as f32 * self.line_height - view.scroll.1,
@@ -226,7 +259,6 @@ impl Code {
     ) -> (f32, f32) {
         let (mut x, mut y) = view.scroll;
         let at = map.caret_row(buffer, caret.0, caret.1);
-        let row = map.row(buffer, at);
         let top = at as f32 * self.line_height;
         if top < y {
             y = top;
@@ -236,8 +268,7 @@ impl Code {
         if map.wrapped() {
             return (0.0, y.max(0.0));
         }
-        let column = caret.0.clamp(row.range.start, row.range.end) - row.range.start;
-        let along = self.row(buffer, &row.range).x_of(column) / self.scale;
+        let along = self.along(buffer, map, at, view, caret.0);
         let room = (view.area.w - self.gutter(buffer) - PADDING - self.column * 3.0).max(self.column);
         if along < x {
             x = (along - self.column * 4.0).max(0.0);
@@ -268,12 +299,12 @@ impl Code {
             let number = self.shape(&(pin.line + 1).to_string());
             let number_left = area.x + gutter - FOLD - FOLD_PAD - NUMBER_PAD - number.width / self.scale;
             canvas.line_glyphs(number_left, baseline, &number, c().text_faint);
-            let row = map.row(buffer, pin.row);
-            let line = self.row(buffer, &row.range);
-            let colors = runs(&line, spans, &row.range, 0, 0);
+            let (part, start) = self.part(buffer, map, pin.row, view);
+            let line = self.row(buffer, &part);
+            let colors = runs(&line, spans, &part, 0, 0);
             let text = Rect::new(area.x + gutter, top, area.w - gutter, self.line_height);
             canvas.clip(text, |canvas| {
-                canvas.line_colored(origin, baseline, &line, |x| color_at(&colors, x));
+                canvas.line_colored(origin + start, baseline, &line, |x| color_at(&colors, x));
             });
         }
         if let Some(bottom) = pins.iter().map(|pin| pin.top + self.line_height).reduce(f32::max) {
@@ -318,7 +349,9 @@ impl Code {
             if current && focused && primary.range().is_none() {
                 canvas.fill(Rect::new(area.x, top, area.w, self.line_height), c().active_line);
             }
-            let range = shown.range.clone();
+            let (range, start) = self.part(buffer, map, at_row, view);
+            // Whether the row's end is in what is shaped.
+            let ends = range.end == shown.range.end;
             let text = buffer.slice(range.clone()).into_owned();
             // The next row goes on with the same line.
             let goes_on = at_row + 1 < map.len() && {
@@ -362,6 +395,7 @@ impl Code {
             let scale = self.scale;
             let guides = spacing.filter(|_| !shown.continuation).map_or_else(Vec::new, |spacing| spacing.columns(buffer, row));
             let (whitespace, cell) = (self.whitespace, self.column);
+            let origin = origin + start;
             canvas.clip(text_area, |canvas| {
                 if composed.is_none() {
                     for &level in guides.iter() {
@@ -388,7 +422,7 @@ impl Code {
                             let from = line.x_of(selected.start.saturating_sub(range.start)) / scale;
                             let mut to = line.x_of(selected.end.min(range.end) - range.start) / scale;
                             // The line break is selected too.
-                            if selected.end > range.end && !goes_on {
+                            if selected.end > range.end && !goes_on && ends {
                                 to += self.column * 0.5;
                             }
                             canvas.fill(Rect::new(origin + from, top, to - from, self.line_height), c().selection);
@@ -396,7 +430,7 @@ impl Code {
                     }
                 }
                 canvas.line_colored(origin, baseline, &line, |x| color_at(&colors, x));
-                if folded {
+                if folded && ends {
                     let x = origin + line.width / scale + 6.0;
                     let chip = Rect::new(x, top + 2.0, 20.0, self.line_height - 4.0);
                     canvas.outline(chip, 3.0, 1.0, c().surface, c().border);

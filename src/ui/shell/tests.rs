@@ -2092,3 +2092,41 @@ fn a_failure_takes_the_line_and_stays_in_the_history() {
     frame(&mut view, &mut shell);
     assert!(shell.hits.rect_of(&bell).is_none() && shell.notices.current().is_none());
 }
+
+#[test]
+fn a_file_is_read_off_the_ui_thread_and_the_newest_request_wins() {
+    let folder = std::env::temp_dir().join(format!("loog-shell-loading-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (first, second) = (folder.join("first.txt"), folder.join("second.txt"));
+    std::fs::write(&first, "one").unwrap();
+    std::fs::write(&second, "two").unwrap();
+    let mut shell = shell();
+    shell.loading.start(|| {});
+    shell.open_path(first.clone(), OpenMode::Permanent);
+    shell.open_path(second.clone(), OpenMode::Permanent);
+    assert!(shell.workspace.file_id_for_path(&second).is_none());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while shell.loading.pending.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        shell.apply_loads();
+    }
+    assert!(shell.workspace.file_id_for_path(&first).is_none());
+    assert!(shell.workspace.file_id_for_path(&second).is_some());
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[test]
+fn a_very_long_line_is_reached_past_what_one_shaping_holds() {
+    use loog_editor_core::text::{DisplayMap, TextBuffer};
+    let mut shell = shell();
+    shell.code.resize(1.0);
+    let buffer = TextBuffer::new("x".repeat(60_000));
+    let map = DisplayMap::new(&buffer, None, &[]);
+    let area = Rect::new(0.0, 0.0, 800.0, 400.0);
+    let scroll = (50_000.0 * shell.code.column, 0.0);
+    let view = crate::ui::code::View { area, scroll };
+    let (x, y) = shell.code.point_of(&buffer, &map, view, 50_040);
+    assert!(x > 0.0 && x < area.w, "{x}");
+    assert_eq!(shell.code.offset_at(&buffer, &map, view, x + 0.5, y + 1.0), 50_040);
+}

@@ -10,6 +10,7 @@ mod font_stack;
 mod git_diff;
 mod git_panel;
 pub(crate) mod controls;
+mod disk;
 mod dock;
 mod history;
 mod history_graph;
@@ -20,9 +21,11 @@ mod settings_cards;
 mod settings_page;
 mod start;
 mod status;
+mod syntax_window;
 mod highlighting;
 mod language_panel;
 mod language;
+mod loading;
 mod menus;
 mod notices;
 mod panels;
@@ -459,6 +462,10 @@ pub(crate) struct Shell {
     pub(crate) pane_area: Rect,
     /// The document a dialog is choosing a name for.
     naming: Option<(FileId, Option<(PaneId, ViewId)>)>,
+    disk: disk::Disk,
+    /// The cuts of documents too large to highlight whole.
+    chunks: syntax_window::Chunks,
+    loading: loading::Loading,
     quitting: bool,
 }
 
@@ -537,6 +544,9 @@ impl Shell {
             change_guides: Default::default(),
             pane_area: Rect::new(0.0, 0.0, 0.0, 0.0),
             naming: None,
+            disk: Default::default(),
+            chunks: Default::default(),
+            loading: Default::default(),
             quitting: false,
         })
     }
@@ -550,22 +560,7 @@ impl Shell {
             self.sidebar = true;
             return;
         }
-        // A file an extension previews is not read: the extension reads it.
-        let preview = self
-            .language
-            .services
-            .as_ref()
-            .filter(|_| self.workspace.file_id_for_path(&path).is_none())
-            .and_then(|services| services.preview_renderer(&path, None))
-            .and_then(Result::ok)
-            .and_then(|(owner, _)| surfaces::prepared(&path, owner).ok());
-        match preview {
-            Some(prepared) => self.workspace.open_prepared_text(prepared, mode),
-            None => documents::open(&mut self.workspace, path, mode),
-        };
-        self.surfaces.focused = None;
-        self.focus = Focus::Text;
-        self.follow = true;
+        self.open_file(path, mode, None);
     }
 
     pub(crate) fn add_folder(&mut self, path: PathBuf) {
@@ -662,7 +657,7 @@ impl Shell {
         let Some(id) = self.workspace.pane_document(pane) else { return Vec::new() };
         let Some(document) = self.workspace.core.documents.get(&id) else { return Vec::new() };
         let buffer = &document.buffer;
-        if !document.is_text() || buffer.is_file_backed() {
+        if !document.is_text() {
             return Vec::new();
         }
         let mut lines: Vec<usize> = pins
@@ -679,8 +674,13 @@ impl Shell {
                 Window { line: range.clone(), range }
             })
             .collect();
-        worker
-            .query(pane, document.stamp(id), Source::new(buffer), document.meta.lang.clone(), windows)
+        let stamp = document.stamp(id);
+        let tokens = if syntax_window::is_windowed(buffer) {
+            self.chunks.query(worker, pane, buffer, stamp, &document.meta.lang, windows)
+        } else {
+            worker.query(pane, stamp, Source::new(buffer), document.meta.lang.clone(), windows)
+        };
+        tokens
             .into_iter()
             .flat_map(|tokens| tokens.spans.to_vec())
             .collect()
@@ -808,6 +808,8 @@ impl Shell {
 impl App for Shell {
     fn start(&mut self, waker: Waker) {
         self.waker = Some(waker.clone());
+        let woken = waker.clone();
+        self.loading.start(move || woken.wake());
         self.reload_keymap();
         let output_waker = waker.clone();
         crate::features::output::hub().on_change(move || output_waker.wake());
@@ -915,9 +917,7 @@ impl App for Shell {
     fn paths(&mut self, tag: u32, paths: Vec<PathBuf>) -> bool {
         match tag {
             OPEN_FILES | OPEN_FOLDER => {
-                for path in paths {
-                    self.open_path(path, OpenMode::Permanent);
-                }
+                self.open_files(paths);
             }
             ADD_FOLDER => {
                 for path in paths {
@@ -944,9 +944,7 @@ impl App for Shell {
     }
 
     fn dropped_paths(&mut self, _x: f32, _y: f32, paths: &[PathBuf]) -> bool {
-        for path in paths {
-            self.open_path(path.clone(), OpenMode::Permanent);
-        }
+        self.open_files(paths.to_vec());
         true
     }
 
@@ -997,6 +995,9 @@ impl App for Shell {
             self.follow_caret();
         }
         self.read_widgets();
+        if let Some(waker) = &self.waker {
+            self.disk.follow(self.explorer.roots(), waker);
+        }
         self.paint(canvas, info);
         self.controls.end(canvas);
         if let Some(text) = self.copied.take() {
@@ -1074,10 +1075,15 @@ impl Shell {
                 self.git.take();
                 self.report_git_failure();
                 self.apply_diffs();
-                // The repository is looked at every so often; so are the open files
-                // and the folders that are unfolded.
-                self.explorer.refresh();
-                self.workspace.reconcile_disk();
+                self.apply_disk();
+                self.apply_loads();
+                true
+            }
+            // What changed while the window was away may not have been seen.
+            Event::Focused => {
+                if let Some(waker) = &self.waker {
+                    self.disk.rescan(waker);
+                }
                 true
             }
             Event::Tick => {

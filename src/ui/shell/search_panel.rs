@@ -173,10 +173,8 @@ impl Shell {
     pub(super) fn open_result(&mut self, row: usize, mode: OpenMode) {
         let Some((path, range)) = self.search.target(row) else { return };
         self.search.choose(row);
-        self.open_path(path, mode);
-        if let Some(range) = range {
-            self.select_range(range);
-        }
+        let select = range.map(|range| -> super::loading::After { Box::new(move |shell: &mut Self| shell.select_range(range)) });
+        self.open_file(path, mode, select);
     }
 
     pub(super) fn open_selected(&mut self) {

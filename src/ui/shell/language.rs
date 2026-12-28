@@ -191,7 +191,7 @@ impl Shell {
             self.finish_save(file, ok);
         }
         for place in delivered.jumps {
-            self.jump(place.path, |text| place.span.bytes(text));
+            self.jump(place.path, move |text| place.span.bytes(text));
         }
         for action in delivered.actions {
             self.run(Command::Do(action));
@@ -244,13 +244,15 @@ impl Shell {
         }
     }
 
-    pub(super) fn jump(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize>) {
-        self.open_path(path, OpenMode::Permanent);
-        let pane = self.workspace.active_pane();
-        let Some(mut editor) = self.workspace.editor_mut(pane) else { return };
-        let range = range(editor.buffer().text());
-        editor.set_selection(Selection::spanning(range.start, range.end));
-        self.follow = true;
+    pub(super) fn jump(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize> + 'static) {
+        let select: super::loading::After = Box::new(move |shell: &mut Self| {
+            let pane = shell.workspace.active_pane();
+            let Some(mut editor) = shell.workspace.editor_mut(pane) else { return };
+            let range = range(editor.buffer().text());
+            editor.set_selection(Selection::spanning(range.start, range.end));
+            shell.follow = true;
+        });
+        self.open_file(path, OpenMode::Permanent, Some(select));
     }
 
     fn question(&self, feature: Feature, pane: PaneId, offset: usize, extra: serde_json::Value) -> Option<Question> {
@@ -508,7 +510,7 @@ impl Shell {
             .iter()
             .find_map(|part| reply::locations(&part.value, part.encoding).into_iter().next());
         match location.and_then(|l| Some((l.resource.local_path()?.to_path_buf(), l.span))) {
-            Some((path, span)) => self.jump(path, |text| span.bytes(text)),
+            Some((path, span)) => self.jump(path, move |text| span.bytes(text)),
             None => self.tell(Level::Info, tr("No definition found")),
         }
         true

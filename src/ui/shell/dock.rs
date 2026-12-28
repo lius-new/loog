@@ -321,7 +321,7 @@ impl Shell {
             }
             DockHit::Problem(index) => {
                 let Some((path, range)) = self.dock.problems.get(index).cloned() else { return };
-                self.jump(path, |text| range.start.min(text.len())..range.end.min(text.len()));
+                self.jump(path, move |text| range.start.min(text.len())..range.end.min(text.len()));
                 self.focus = Focus::Text;
             }
             DockHit::OutputArea | DockHit::ProblemsArea => {}

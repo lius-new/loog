@@ -253,6 +253,9 @@ impl PreparedTextFile {
         self.0.meta.provider_root = root;
         self
     }
+    pub(crate) fn is_failed(&self) -> bool {
+        self.0.open_error.is_some()
+    }
     pub(crate) fn read_only(mut self) -> Self {
         self.0.meta.read_only = true;
         self

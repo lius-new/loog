@@ -355,9 +355,9 @@ impl Shell {
                 }
             }
             Choice::Branch { name, remote } => self.switch_branch(name, remote),
-            Choice::Location(path, span) => self.jump(path, |text| span.bytes(text)),
+            Choice::Location(path, span) => self.jump(path, move |text| span.bytes(text)),
             Choice::Path(path, range) => {
-                self.jump(path, |text| range.start.min(text.len())..range.end.min(text.len()))
+                self.jump(path, move |text| range.start.min(text.len())..range.end.min(text.len()))
             }
             Choice::Action(index) => self.choose_action(index),
             Choice::Theme(id) => self.choose_theme(id),
@@ -693,8 +693,10 @@ impl Shell {
             }
             Command::Preview(path) => {
                 let markdown = crate::features::markdown::is_markdown_path(&path);
-                self.open_path(path, OpenMode::Permanent);
-                self.run(Command::Do(if markdown { Action::ToggleMarkdown } else { Action::ToggleSource }));
+                let toggle: super::loading::After = Box::new(move |shell: &mut Self| {
+                    shell.run(Command::Do(if markdown { Action::ToggleMarkdown } else { Action::ToggleSource }));
+                });
+                self.open_file(path, OpenMode::Permanent, Some(toggle));
             }
             Command::Indentation(chosen) => self.indent_with(chosen),
             Command::LineEnding(ending) => {

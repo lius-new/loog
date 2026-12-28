@@ -1227,7 +1227,7 @@ impl Ui {
                 edit.insert(ch.encode_utf8(&mut [0; 4]));
                 true
             }
-            Event::Woken => false,
+            Event::Woken | Event::Focused => false,
             Event::Tick => true,
             _ => false,
         }

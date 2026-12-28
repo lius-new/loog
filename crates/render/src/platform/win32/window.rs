@@ -96,6 +96,7 @@ const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
 const WM_NCMOUSELEAVE: u32 = 0x02A2;
 /// What a hit test answers for the maximize button.
 const HTMAXBUTTON: usize = 9;
+const WM_SETFOCUS: u32 = 0x0007;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
@@ -867,6 +868,10 @@ impl State {
                 self.woken.store(false, Ordering::Release);
                 self.event(Event::Woken);
                 Some(0)
+            }
+            WM_SETFOCUS => {
+                self.event(Event::Focused);
+                None
             }
             WM_DPICHANGED => {
                 self.scale = (wparam & 0xffff) as f32 / 96.0;

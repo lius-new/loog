@@ -29,6 +29,8 @@ pub enum Event {
     Text(char),
     /// Some thread called [`Waker::wake`].
     Woken,
+    /// The window has the keyboard again.
+    Focused,
     Tick,
 }
 

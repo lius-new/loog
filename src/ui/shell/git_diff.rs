@@ -1094,7 +1094,9 @@ impl Shell {
                 self.reveal_file(view);
             }
         }
-        for (view, held) in self.workspace.diff_tabs() {
+        // Comparing is only worth its cost when the repository was looked at.
+        let looked = std::mem::take(&mut self.git.fresh);
+        for (view, held) in self.workspace.diff_tabs().into_iter().filter(|_| looked) {
             if held.revision.is_some() || self.git.views.get(&view).is_some_and(|v| v.loading) {
                 continue;
             }
