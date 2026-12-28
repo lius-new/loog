@@ -100,10 +100,13 @@ impl Shell {
 
     fn primary(&mut self, hit: Hit, x: f32, y: f32, extend: bool, clicks: u8) -> bool {
         match hit {
-            Hit::Menu => {
+            Hit::ToggleSidebar => self.sidebar = !self.sidebar,
+            Hit::Problems => self.show_dock(dock::Dock::Problems),
+            Hit::Menu | Hit::Manage => {
+                let y = if hit == Hit::Menu { TITLE_H } else { self.window.1 - STATUS_H };
                 self.popup = Some(Popup {
                     x: 4.0,
-                    y: TITLE_H,
+                    y,
                     selected: None,
                     rows: vec![
                         ("新建文件".into(), Command::NewFile),
@@ -175,7 +178,8 @@ impl Shell {
             }
             Hit::TerminalClose(id) => self.close_terminal(id),
             Hit::TerminalNew => self.new_terminal(),
-            Hit::TerminalHide => self.close_terminal_panel(),
+            Hit::Dock(hit) => self.dock_click(hit),
+            Hit::History(hit) => self.history_click(hit, clicks),
             Hit::CommitField => self.focus = Focus::Commit,
             Hit::Commit => self.commit(),
             Hit::Sync(what) => self.git_sync(what),
@@ -183,7 +187,15 @@ impl Shell {
                 self.show_diff(entry);
                 self.focus = Focus::Diff;
             }
-            Hit::Choose(entry) => self.toggle_chosen(entry),
+            Hit::Stage(entry) => self.toggle_staged(entry),
+            Hit::StageAll => self.stage_all(true),
+            Hit::UnstageAll => self.stage_all(false),
+            Hit::Amend => self.git.amend = !self.git.amend,
+            Hit::ChangeSection(group) => {
+                if !self.git.folded.remove(&group) {
+                    self.git.folded.insert(group);
+                }
+            }
             Hit::DiscardEntry(entry) => self.ask_discard(entry),
             Hit::Diff => self.focus = Focus::Diff,
             Hit::DiffClose => {
@@ -206,15 +218,11 @@ impl Shell {
                 }
             }
             Hit::TreeArea => self.focus = Focus::Tree,
-            // Extensions are a page of their own; the sidebar stays as it is.
-            Hit::SideTab(Side::Extensions) => self.open_extensions(),
-            Hit::SideTab(side) => {
-                self.side = side;
-                self.focus = match side {
-                    Side::Files => Focus::Tree,
-                    Side::Search => Focus::Query,
-                    Side::Git => Focus::Commit,
-                    Side::Extensions => Focus::Text,
+            // The section under the tree opens and closes.
+            Hit::SideTab(_) => {
+                (self.side, self.focus) = match self.side {
+                    Side::Files => (Side::Search, Focus::Query),
+                    Side::Search => (Side::Files, Focus::Tree),
                 };
             }
             Hit::Branch => self.open_branches(),
@@ -249,7 +257,7 @@ impl Shell {
             Hit::ReplaceAll => self.replace_all(),
             Hit::OpenFolder => self.run(Command::OpenFolder),
             Hit::Welcome(index) => {
-                if let Some((_, command)) = draw::welcome().get(index) {
+                if let Some((_, _, command)) = draw::welcome().get(index) {
                     self.run(command.clone());
                 }
             }

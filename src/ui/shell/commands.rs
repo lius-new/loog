@@ -200,6 +200,13 @@ impl Shell {
                 Focus::Find | Focus::Replace => self.find_key(key, mods),
                 Focus::Query | Focus::SearchReplace | Focus::Results => self.search_key(key),
                 Focus::Commit => self.commit_key(key, mods),
+                Focus::LogFilter => {
+                    if key == Key::Escape {
+                        self.history.filter.set("");
+                        self.focus = Focus::Text;
+                    }
+                    key == Key::Escape
+                }
                 Focus::Diff => self.diff_key(key),
                 Focus::Widget if key == Key::Escape => {
                     self.focus = Focus::Text;
@@ -715,7 +722,9 @@ impl Shell {
             A::Rename => self.ask_new_name(),
             A::ToggleCodeActions => self.ask_code_actions(),
             A::FindAllReferences => self.find_references(),
-            A::ToggleProblems | A::ToggleProblemsPanel => self.list_problems(),
+            A::ToggleProblems | A::ToggleProblemsPanel => self.toggle_dock(dock::Dock::Problems),
+            A::ToggleGitPanel => self.toggle_dock(dock::Dock::Commits),
+            A::ToggleOutput => self.toggle_dock(dock::Dock::Output),
             A::RevokeWorkspaceTrust => self.trust_current(false),
             A::ShowHover => self.show_hover(),
             A::ShowCompletions => self.complete(),
@@ -728,6 +737,10 @@ impl Shell {
             // Claimed only when the terminal has the keys.
             A::TerminalCopyOrInterrupt => {
                 self.terminal_write(&[3]);
+            }
+            A::ToggleSourceControl if self.git_open => {
+                self.git_open = false;
+                self.focus = Focus::Text;
             }
             A::ToggleSourceControl => self.open_source_control(),
             A::Find => self.open_find(false),

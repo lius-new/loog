@@ -4,7 +4,7 @@
 use super::kit::Field;
 use crate::features::git::diff_document::DiffDocument;
 use crate::features::git::{
-    ChangeEntry, ChangeGroup, DiffRequest, GitResult, GitStoreSnapshot, RepositorySnapshot,
+    ChangeEntry, ChangeGroup, ChangeKind, DiffContent, DiffRequest, DiffTarget, GitResult, GitStoreSnapshot, RepositorySnapshot,
 };
 use crate::infrastructure::git::{self, CliGitBackend, PollControl, PollingHandle};
 use loog_render::Waker;
@@ -31,14 +31,18 @@ pub(crate) struct Git {
     inbox: Arc<Mutex<Inbox>>,
     pub(crate) snapshot: Option<GitStoreSnapshot>,
     pub(crate) entries: Vec<ChangeEntry>,
-    /// Files left out of the next commit.
-    pub(crate) skipped: BTreeSet<PathBuf>,
+    /// The next commit replaces the last one.
+    pub(crate) amend: bool,
+    /// The groups of changes shut in the drawer.
+    pub(crate) folded: BTreeSet<ChangeGroup>,
     pub(crate) message: Field,
     pub(crate) selected: Option<usize>,
     pub(crate) scroll: f32,
     pub(crate) error: Option<String>,
     /// A command is running.
     pub(crate) busy: bool,
+    /// Counts the commands that have ended, so that what they changed is read again.
+    pub(crate) finished: u64,
     /// The diff shown over the panes.
     pub(crate) diff: Option<Diff>,
 }
@@ -57,7 +61,7 @@ impl Git {
         self.control = PollControl::default();
         self.snapshot = None;
         self.entries.clear();
-        self.skipped.clear();
+        self.amend = false;
         self.diff = None;
         self.polling = Some(git::start_polling(
             vec![root],
@@ -86,10 +90,13 @@ impl Git {
             Some(Ok(snapshot)) => {
                 self.snapshot = Some(snapshot);
                 let previous = self.selected.and_then(|at| self.entries.get(at));
-                let path = previous.map(|entry| entry.request.path.clone());
-                self.entries = self.repository().map_or_else(Vec::new, |r| r.change_entries());
-                self.selected =
-                    path.and_then(|path| self.entries.iter().position(|e| e.request.path == path));
+                let kept = previous.map(|entry| (entry.request.path.clone(), entry.group));
+                self.entries = self.repository().map_or_else(Vec::new, entries);
+                self.selected = kept.and_then(|(path, group)| {
+                    let same = |e: &ChangeEntry| e.request.path == path;
+                    let exact = self.entries.iter().position(|e| same(e) && e.group == group);
+                    exact.or_else(|| self.entries.iter().position(same))
+                });
                 self.error = None;
             }
             Some(Err(error)) => self.error = Some(error.user_message()),
@@ -100,7 +107,9 @@ impl Git {
                 shown.document = Some(document);
             }
         }
-        match done? {
+        let done = done?;
+        self.finished += 1;
+        match done {
             Ok(message) => {
                 self.busy = false;
                 self.error = None;
@@ -133,33 +142,43 @@ impl Git {
         });
     }
 
-    /// The files the next commit takes.
-    fn chosen(&self) -> Vec<PathBuf> {
-        self.entries
-            .iter()
-            .filter(|e| e.group != ChangeGroup::Conflicts)
-            .map(|e| e.request.path.clone())
-            .filter(|path| !self.skipped.contains(path))
-            .collect()
+    /// Reads what one commit did to one file.
+    pub(crate) fn show_commit(&mut self, root: PathBuf, oid: String, path: PathBuf, waker: Option<Waker>) {
+        let request = DiffRequest { repository_root: root.clone(), path: path.clone(), target: DiffTarget::Commit };
+        self.diff = Some(Diff { request: request.clone(), document: None, scroll: 0.0 });
+        let inbox = self.inbox.clone();
+        std::thread::spawn(move || {
+            let document = git::service()
+                .and_then(|service| service.backend().commit_diff(&root, &oid, &[path], None))
+                .map(|diff| Box::new(DiffDocument::from_content(request.clone(), DiffContent::Unified(diff))))
+                .map_err(|error| error.user_message());
+            inbox.lock().unwrap().diff = Some((request, document));
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        });
     }
 
+    /// Commits what is staged; amending may keep the last message.
     pub(crate) fn commit(&mut self, waker: Option<Waker>) {
         let message = self.message.text().trim().to_owned();
-        let whole = self.chosen();
-        if message.is_empty() {
+        let amend = self.amend;
+        let staged = self.entries.iter().filter(|e| e.group == ChangeGroup::Staged).count();
+        if staged == 0 && !amend {
+            self.error = Some("先暂存要提交的文件".into());
+            return;
+        }
+        if message.is_empty() && !amend {
             self.error = Some("先写提交说明".into());
             return;
         }
-        if whole.is_empty() {
-            self.error = Some("没有选中要提交的文件".into());
-            return;
-        }
-        let done = format!("已提交 {} 个文件", whole.len());
+        let done = if amend { "已修订提交".into() } else { format!("已提交 {staged} 个文件") };
         let started = self.run(waker, done, move |backend, root| {
-            backend.commit_selection(root, &whole, &[], &message, false, false).map(drop)
+            backend.commit(root, &message, amend, false).map(drop)
         });
         if started {
             self.message.set("");
+            self.amend = false;
         }
     }
 
@@ -197,4 +216,36 @@ impl Git {
     pub(crate) fn refresh(&self) {
         self.control.request_refresh();
     }
+}
+
+/// The changes as the drawer lists them: conflicts, what is staged, then what
+/// is not. A file staged and changed again is in both.
+fn entries(repository: &RepositorySnapshot) -> Vec<ChangeEntry> {
+    let mut entries = Vec::new();
+    for group in [ChangeGroup::Conflicts, ChangeGroup::Staged, ChangeGroup::Unstaged] {
+        for (path, file) in repository.files.iter() {
+            let conflicted = file.conflict.is_some();
+            let (taken, target, group) = match group {
+                ChangeGroup::Conflicts => (conflicted, DiffTarget::HeadToWorktree, group),
+                ChangeGroup::Staged => {
+                    let staged = !matches!(file.index, ChangeKind::Unmodified | ChangeKind::Untracked);
+                    (!conflicted && staged, DiffTarget::HeadToIndex, group)
+                }
+                _ => {
+                    let group = if file.worktree == ChangeKind::Untracked { ChangeGroup::Untracked } else { group };
+                    let changed = file.worktree != ChangeKind::Unmodified;
+                    (!conflicted && changed, DiffTarget::IndexToWorktree, group)
+                }
+            };
+            if taken {
+                let request = DiffRequest {
+                    repository_root: repository.worktree_root.clone(),
+                    path: path.clone(),
+                    target,
+                };
+                entries.push(ChangeEntry { request, group });
+            }
+        }
+    }
+    entries
 }

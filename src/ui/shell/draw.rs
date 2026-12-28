@@ -5,19 +5,29 @@ use super::super::code::{Composing, Folds};
 use super::widgets;
 use super::*;
 use crate::domain::geometry;
+use super::super::icons;
+use loog_render::{Color, Font};
+use crate::features::git::ChangeKind;
+use crate::ui::palette::Choice;
 use loog_extension_host::PaletteIcon;
 
 pub(super) const PALETTE_ROWS: usize = 12;
-const WINDOW_BUTTON: f32 = 46.0;
+const WINDOW_BUTTON: f32 = 36.0;
+/// The source control drawer at the right.
+const GIT_W: f32 = 300.0;
 const MENU_WIDTH: f32 = 220.0;
 const TAB_PADDING: f32 = 12.0;
 const TAB_CLOSE: f32 = 22.0;
-/// What the empty window offers.
-pub(super) fn welcome() -> [(&'static str, Command); 3] {
+/// A tab's file icon and the space after it.
+const TAB_ICON: f32 = 20.0;
+/// What the empty window offers: an icon, a label and what it does.
+pub(super) fn welcome() -> [(icondata::Icon, &'static str, Command); 5] {
     [
-        ("打开文件夹…", Command::OpenFolder),
-        ("打开文件…", Command::OpenFiles),
-        ("新建文件", Command::NewFile),
+        (icondata::VsFolderOpened, "打开文件夹…", Command::OpenFolder),
+        (icondata::VsFile, "打开文件…", Command::OpenFiles),
+        (icondata::VsNewFile, "新建文件", Command::NewFile),
+        (icondata::VsTerminalCmd, "打开命令面板", Command::Do(Action::OpenCommandPalette)),
+        (icondata::VsSettingsGear, "打开设置", Command::Do(Action::OpenSettings)),
     ]
 }
 
@@ -25,6 +35,14 @@ impl Shell {
     fn sidebar_shown(&self) -> f32 {
         if self.sidebar {
             self.sidebar_width.min(self.window.0 * 0.6)
+        } else {
+            0.0
+        }
+    }
+
+    fn git_shown(&self) -> f32 {
+        if self.git_open {
+            GIT_W.min(self.window.0 * 0.4)
         } else {
             0.0
         }
@@ -43,7 +61,7 @@ impl Shell {
         if self.terminals.open {
             height = (height - self.terminal_height()).max(1.0);
         }
-        self.pane_area = Rect::new(left, TITLE_H, (self.window.0 - left).max(1.0), height);
+        self.pane_area = Rect::new(left, TITLE_H, (self.window.0 - left - self.git_shown()).max(1.0), height);
         let area = self.pane_area;
         let outer = geometry::Rect {
             left: area.x,
@@ -66,9 +84,15 @@ impl Shell {
     pub(super) fn paint(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
         self.hits.clear();
         self.begin_widgets();
+        if !self.terminals.open {
+            crate::features::output::hub().observe(false);
+        }
         self.draw_title(canvas, info.maximized);
         if self.sidebar {
             self.draw_sidebar(canvas);
+        }
+        if self.git_open {
+            self.draw_git_drawer(canvas);
         }
         self.refresh_matches();
         for pane in leaves(self.workspace.layout()) {
@@ -79,7 +103,7 @@ impl Shell {
         if self.terminals.open {
             let area = self.pane_area;
             let height = self.terminal_height();
-            self.draw_terminal(canvas, Rect::new(area.x, area.y + area.h, area.w, height));
+            self.draw_dock(canvas, Rect::new(area.x, area.y + area.h, area.w, height));
         }
         for (index, sash) in self.sashes.clone().into_iter().enumerate() {
             let (from, to) = sash.span;
@@ -132,22 +156,49 @@ impl Shell {
         self.hover == Some(target)
     }
 
+    /// The project button, the path of the file being edited, and the window's
+    /// own buttons.
     fn draw_title(&mut self, canvas: &mut Canvas<'_>, maximized: bool) {
         let width = self.window.0;
-        canvas.fill(Rect::new(0.0, 0.0, width, TITLE_H), c().sidebar);
+        let bar = Rect::new(0.0, 0.0, width, TITLE_H);
+        canvas.fill(bar, c().sidebar);
         canvas.fill(Rect::new(0.0, TITLE_H - 1.0, width, 1.0), c().border);
+        let middle = TITLE_H * 0.5;
 
-        let menu = Rect::new(4.0, 4.0, 32.0, TITLE_H - 8.0);
-        if self.hovered(Hit::Menu) {
-            canvas.round(menu, 4.0, c().active_line);
+        // With a folder open the button carries its initial on a tile; without
+        // one the application takes the folder's place.
+        let folder = self.explorer.root().map(file_name);
+        let name = folder.clone().unwrap_or_else(|| "Loog".into());
+        let lead = if folder.is_some() { 3.0 + 18.0 } else { 5.0 + 24.0 };
+        let wide = canvas.font(Font::BOLD, |canvas| canvas.text_width(UI_SIZE, &name));
+        let button = Rect::new(6.0, middle - 12.0, lead + 7.0 + wide + 7.0 + 12.0 + 8.0, 24.0);
+        let lit = self.hovered(Hit::Menu);
+        if folder.is_some() {
+            canvas.round(button, 6.0, c().accent.with_alpha(if lit { 66 } else { 41 }));
+            let tile = Rect::new(button.x + 3.0, middle - 9.0, 18.0, 18.0);
+            canvas.round(tile, 4.0, c().accent);
+            let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+            let taken = canvas.text_width(11.0, &initial);
+            canvas.font(Font::BOLD, |canvas| {
+                canvas.text(tile.x + (18.0 - taken) * 0.5, text_top(tile, 11.0), 11.0, c().sidebar, &initial);
+            });
+        } else {
+            canvas.round(button, 6.0, c().text_bright.with_alpha(if lit { 23 } else { 13 }));
+            icons::mark(canvas, Rect::new(button.x + 5.0, middle - 8.5, 24.0, 17.0));
         }
-        for row in 0..3 {
-            canvas.fill(Rect::new(menu.x + 9.0, menu.y + 7.0 + row as f32 * 4.0, 14.0, 1.0), c().text_muted);
-        }
-        self.hits.push(menu, Hit::Menu);
+        let at = button.x + lead + 7.0;
+        canvas.font(Font::BOLD, |canvas| canvas.text(at, text_top(bar, UI_SIZE), UI_SIZE, c().text_bright, &name));
+        icons::draw(canvas, icondata::VsChevronDown, button.x + button.w - 14.0, middle, 12.0, c().text_muted);
+        self.hits.push(button, Hit::Menu);
+        self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0);
 
-        let name = self.explorer.root().map(file_name).unwrap_or_else(|| "Loog".into());
-        canvas.text(48.0, text_top(Rect::new(0.0, 0.0, width, TITLE_H), UI_SIZE), UI_SIZE, c().text_soft, &name);
+        let toggle = Rect::new(width - WINDOW_BUTTON * 4.0, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
+        if self.hovered(Hit::ToggleSidebar) {
+            canvas.fill(toggle, c().active_tab);
+        }
+        let tint = if self.sidebar { c().text_soft } else { c().text_dim };
+        icons::draw(canvas, icondata::VsLayoutSidebarLeft, toggle.x + 18.0, middle, 15.0, tint);
+        self.hits.push(toggle, Hit::ToggleSidebar);
 
         for (index, target) in [Hit::Minimize, Hit::Maximize, Hit::CloseWindow].into_iter().enumerate() {
             let button = Rect::new(width - WINDOW_BUTTON * (3 - index) as f32, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
@@ -155,25 +206,46 @@ impl Shell {
                 let fill = if target == Hit::CloseWindow { c().error } else { c().active_tab };
                 canvas.fill(button, fill);
             }
-            let (x, y) = (button.x + button.w * 0.5, button.y + button.h * 0.5);
-            let color = c().text_soft;
-            match target {
-                Hit::Minimize => canvas.fill(Rect::new(x - 5.0, y, 10.0, 1.0), color),
-                Hit::Maximize => {
-                    let size = if maximized { 8.0 } else { 10.0 };
-                    let square = Rect::new(x - 5.0, y - 5.0 + 10.0 - size, size, size);
-                    canvas.outline(square, 0.0, 1.0, Color::rgba(0, 0), color);
-                    if maximized {
-                        canvas.fill(Rect::new(x - 3.0, y - 5.0, 8.0, 1.0), color);
-                        canvas.fill(Rect::new(x + 4.0, y - 5.0, 1.0, 8.0), color);
-                    }
-                }
-                _ => {
-                    canvas.line(x - 5.0, y - 5.0, x + 5.0, y + 5.0, 1.0, color);
-                    canvas.line(x - 5.0, y + 5.0, x + 5.0, y - 5.0, 1.0, color);
-                }
-            }
+            let icon = match target {
+                Hit::Minimize => icondata::VsChromeMinimize,
+                Hit::Maximize if maximized => icondata::VsChromeRestore,
+                Hit::Maximize => icondata::VsChromeMaximize,
+                _ => icondata::VsChromeClose,
+            };
+            icons::draw(canvas, icon, button.x + 18.0, middle, 16.0, c().text_soft);
             self.hits.push(button, target);
+        }
+    }
+
+    /// Where the file being edited is, folder by folder.
+    fn draw_path(&mut self, canvas: &mut Canvas<'_>, mut x: f32, limit: f32) {
+        let Some(path) = self.workspace.active_path() else { return };
+        let shown = self.explorer.root().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path);
+        // The separator after a drive is not a folder of its own.
+        let parts: Vec<String> = shown
+            .iter()
+            .map(|part| part.to_string_lossy().into_owned())
+            .filter(|part| part != "\\" && part != "/")
+            .collect();
+        let y = text_top(Rect::new(0.0, 0.0, limit, TITLE_H), UI_SIZE);
+        for (index, part) in parts.iter().enumerate() {
+            let wide = canvas.text_width(UI_SIZE, part);
+            let last = index + 1 == parts.len();
+            let icon = if last { 20.0 } else { 0.0 };
+            if x + wide + icon > limit {
+                break;
+            }
+            if last {
+                icons::file(canvas, part, x + 7.0, TITLE_H * 0.5, 14.0, c().text_muted);
+                x += icon;
+            }
+            let color = if last { c().text_soft } else { c().text_dim };
+            canvas.text(x, y, UI_SIZE, color, part);
+            x += wide;
+            if !last {
+                icons::draw(canvas, icondata::VsChevronRight, x + 9.0, TITLE_H * 0.5, 12.0, c().text_faint);
+                x += 18.0;
+            }
         }
     }
 
@@ -181,42 +253,52 @@ impl Shell {
         let width = self.sidebar_shown();
         let area = Rect::new(0.0, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
         canvas.fill(area, c().sidebar);
-        let mut x = 8.0;
-        for (side, label) in [(Side::Files, "文件"), (Side::Search, "搜索"), (Side::Git, "源代码管理"), (Side::Extensions, "扩展")] {
-            let wide = canvas.text_width(12.0, label) + 16.0;
-            let tab = Rect::new(x, area.y + 2.0, wide, ROW_H - 2.0);
-            let color = if self.side == side { c().text_bright } else { c().text_dim };
-            if self.hovered(Hit::SideTab(side)) {
-                canvas.round(tab, 4.0, c().active_line);
-            }
-            canvas.text(x + 8.0, text_top(tab, 12.0), 12.0, color, label);
-            self.hits.push(tab, Hit::SideTab(side));
-            x += wide + 4.0;
+        // The search section sits under the tree, shut until asked for.
+        let searching = self.side == Side::Search;
+        let head_h = 24.0;
+        let section = if searching { (area.h * 0.65).floor() } else { head_h };
+        let head = Rect::new(0.0, area.y + area.h - section, width, head_h);
+        canvas.fill(Rect::new(0.0, head.y, width, 1.0), c().border);
+        if self.hover == Some(Hit::SideTab(Side::Search)) {
+            canvas.fill(head, c().active_line);
         }
-        if self.side == Side::Git {
-            self.draw_git(canvas, Rect::new(0.0, area.y + ROW_H, width, area.h - ROW_H));
-            self.draw_sidebar_edge(canvas, area);
-            return;
+        chevron(canvas, 14.0, head.y + head_h * 0.5, searching);
+        canvas.text(26.0, text_top(head, UI_SIZE), UI_SIZE, c().text_muted, "搜索");
+        self.hits.push(head, Hit::SideTab(Side::Search));
+        if searching {
+            self.draw_search(canvas, Rect::new(0.0, head.y + head_h, width, section - head_h));
         }
-        if self.side == Side::Search {
-            self.draw_search(canvas, Rect::new(0.0, area.y + ROW_H, width, area.h - ROW_H));
-            self.draw_sidebar_edge(canvas, area);
-            return;
-        }
-        let tree = Rect::new(0.0, area.y + ROW_H, width, area.h - ROW_H);
-        self.hits.push(tree, Hit::TreeArea);
 
-        let list = Rect::new(0.0, area.y + ROW_H, width, area.h - ROW_H);
-        if self.explorer.root().is_none() {
-            let button = Rect::new(12.0, list.y + 8.0, width - 24.0, 28.0);
+        let tree = Rect::new(0.0, area.y, width, area.h - section);
+        self.hits.push(tree, Hit::TreeArea);
+        let Some(root) = self.explorer.root() else {
+            let button = Rect::new(12.0, tree.y + 8.0, width - 24.0, 28.0);
             let fill = if self.hovered(Hit::OpenFolder) { c().active_tab } else { c().surface };
             canvas.round(button, 4.0, fill);
-            canvas.text(button.x + 12.0, text_top(button, UI_SIZE), UI_SIZE, c().text, "打开文件夹…");
+            icons::draw(canvas, icondata::VsFolderOpened, button.x + 16.0, button.y + 14.0, 14.0, c().text_muted);
+            canvas.text(button.x + 30.0, text_top(button, UI_SIZE), UI_SIZE, c().text, "打开文件夹…");
             self.hits.push(button, Hit::OpenFolder);
-        }
+            self.draw_sidebar_edge(canvas, area);
+            return;
+        };
+        let title = file_name(root);
+        let top = Rect::new(0.0, tree.y + 2.0, width, ROW_H);
+        chevron(canvas, 14.0, top.y + ROW_H * 0.5, true);
+        canvas.font(Font::BOLD, |canvas| {
+            canvas.text_fit(26.0, text_top(top, UI_SIZE), width - 34.0, UI_SIZE, c().text, &title);
+        });
+
+        let list = Rect::new(0.0, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
         let first = (self.explorer.scroll / ROW_H).floor() as usize;
         let last = (((self.explorer.scroll + list.h) / ROW_H).ceil() as usize).min(self.explorer.rows.len());
         let active = self.workspace.active_path().map(Path::to_path_buf);
+        let changes = self.git.repository().cloned();
+        // The repository's root comes back in Windows' verbatim form, which the
+        // tree's paths are not in.
+        let top_of_changes = changes.as_ref().map(|repository| {
+            let path = repository.worktree_root.to_string_lossy();
+            PathBuf::from(path.strip_prefix(r"\\?\").unwrap_or(&path))
+        });
         canvas.clip(list, |canvas| {
             for index in first..last {
                 let row = &self.explorer.rows[index];
@@ -228,21 +310,78 @@ impl Shell {
                 } else if self.hover == Some(Hit::Tree(index)) {
                     canvas.fill(r, c().active_line);
                 }
-                let x = 12.0 + row.depth as f32 * 12.0;
-                if row.is_dir {
-                    chevron(canvas, x + 3.0, r.y + r.h * 0.5, row.expanded);
+                // One guide under each folder the row is inside.
+                for depth in 0..=row.depth {
+                    canvas.fill(Rect::new(14.0 + depth as f32 * 12.0, r.y, 1.0, r.h), c().border);
                 }
-                let color = if row.is_dir { c().text_soft } else { c().text_muted };
-                canvas.text_fit(x + 14.0, text_top(r, UI_SIZE), width - x - 20.0, UI_SIZE, color, &row.name);
+                let x = 18.0 + row.depth as f32 * 12.0;
+                let middle = r.y + r.h * 0.5;
+                let change = changes.as_ref().and_then(|repository| {
+                    let path = row.path.strip_prefix(top_of_changes.as_ref()?).ok()?;
+                    if row.is_dir {
+                        return repository.files.keys().any(|file| file.starts_with(path)).then_some(("", c().warning));
+                    }
+                    let state = repository.files.get(path)?;
+                    let kind = if state.worktree == ChangeKind::Unmodified { state.index } else { state.worktree };
+                    Some(match kind {
+                        ChangeKind::Unmodified => return None,
+                        ChangeKind::Added | ChangeKind::Untracked => ("A", Color::rgb(0x4ade80)),
+                        ChangeKind::Deleted => ("D", c().error),
+                        ChangeKind::Renamed | ChangeKind::Copied => ("R", c().accent),
+                        _ => ("M", c().warning),
+                    })
+                });
+                if row.is_dir {
+                    chevron(canvas, x + 8.0, middle, row.expanded);
+                } else {
+                    icons::file(canvas, &row.name, x + 8.0, middle, 16.0, c().text_muted);
+                }
+                let mut color = if row.is_dir { c().text_soft } else { c().text_muted };
+                if let Some((letter, tint)) = change {
+                    color = tint;
+                    canvas.text(width - 18.0, text_top(r, 11.0), 11.0, tint, letter);
+                }
+                canvas.text_fit(x + 20.0, text_top(r, UI_SIZE), width - x - 42.0, UI_SIZE, color, &row.name);
             }
         });
         for index in first..last {
             let y = list.y + index as f32 * ROW_H - self.explorer.scroll;
             let top = y.max(list.y);
             let bottom = (y + ROW_H).min(list.y + list.h);
-            self.hits.push(Rect::new(0.0, top, width, bottom - top), Hit::Tree(index));
+            if bottom > top {
+                self.hits.push(Rect::new(0.0, top, width, bottom - top), Hit::Tree(index));
+            }
         }
         self.draw_sidebar_edge(canvas, area);
+    }
+
+    fn draw_git_drawer(&mut self, canvas: &mut Canvas<'_>) {
+        let width = self.git_shown();
+        let area = Rect::new(self.window.0 - width, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
+        canvas.fill(area, c().sidebar);
+        canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
+        let head = Rect::new(area.x, area.y, width, 28.0);
+        canvas.font(Font::BOLD, |canvas| {
+            canvas.text(area.x + 12.0, text_top(head, UI_SIZE), UI_SIZE, c().text, "源代码管理");
+        });
+        if self.git.repository().is_some() {
+            for (index, (what, icon)) in [
+                (Sync::Push, icondata::VsArrowUp),
+                (Sync::Pull, icondata::VsArrowDown),
+                (Sync::Fetch, icondata::VsSync),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let button = Rect::new(area.x + width - 30.0 - index as f32 * 24.0, area.y + 3.0, 22.0, 22.0);
+                if self.hovered(Hit::Sync(what)) {
+                    canvas.round(button, 4.0, c().active_tab);
+                }
+                icons::draw(canvas, icon, button.x + 11.0, button.y + 11.0, 14.0, c().text_muted);
+                self.hits.push(button, Hit::Sync(what));
+            }
+        }
+        self.draw_git(canvas, Rect::new(area.x, area.y + 28.0, width, area.h - 28.0));
     }
 
     fn draw_sidebar_edge(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
@@ -253,7 +392,13 @@ impl Shell {
     fn draw_pane(&mut self, canvas: &mut Canvas<'_>, pane: PaneId) {
         let Some(area) = self.pane_area_of(pane) else { return };
         let strip = Rect::new(area.x, area.y - TABS_H, area.w, TABS_H);
-        self.draw_tabs(canvas, pane, strip);
+        // A pane with nothing open has no tabs, so it has no strip either.
+        if self.workspace.pane(pane).is_none_or(|state| state.items().is_empty()) {
+            canvas.fill(strip, c().bg);
+            self.hits.push(strip, Hit::TabStrip(pane));
+        } else {
+            self.draw_tabs(canvas, pane, strip);
+        }
         canvas.fill(area, c().bg);
 
         match self.workspace.core.pane_page(pane) {
@@ -334,16 +479,35 @@ impl Shell {
             return;
         }
         let rows = welcome();
-        let x = area.x + (area.w - 240.0) * 0.5;
-        let mut y = area.y + (area.h - rows.len() as f32 * 32.0 - 40.0) * 0.5;
-        canvas.text(x + 12.0, y, 22.0, c().text_bright, "Loog");
-        y += 40.0;
-        for (index, (label, _)) in rows.iter().enumerate() {
-            let r = Rect::new(x, y + index as f32 * 32.0, 240.0, 30.0);
-            if self.hovered(Hit::Welcome(index)) {
-                canvas.round(r, 4.0, c().surface);
+        // The mark, the name in small wide letters, then what to start with.
+        // A short window gets the smaller mark.
+        let list = rows.len() as f32 * 30.0;
+        let full = area.h >= 104.0 + 80.0 + list + 48.0;
+        let (mark_w, mark_h, after) = if full { (148.0, 104.0, 38.0) } else { (104.0, 73.0, 20.0) };
+        let tall = mark_h + 26.0 + 16.0 + after + list;
+        let mut y = area.y + ((area.h - tall) * 0.5).max(8.0);
+        let center = area.x + area.w * 0.5;
+        canvas.clip(area, |canvas| {
+            icons::mark(canvas, Rect::new(center - mark_w * 0.5, y, mark_w, mark_h));
+            y += mark_h + 26.0;
+            let spaced = 4.0 * canvas.text_width(13.0, "L") + 3.0 * 5.5;
+            for (index, letter) in ["L", "O", "O", "G"].into_iter().enumerate() {
+                let x = center - spaced * 0.5 + index as f32 * (canvas.text_width(13.0, "L") + 5.5);
+                canvas.text(x, y, 13.0, c().text_muted, letter);
             }
-            canvas.text(r.x + 12.0, text_top(r, UI_SIZE), UI_SIZE, c().accent, label);
+            y += 16.0 + after;
+        });
+        let wide = 320.0_f32.min(area.w - 24.0);
+        for (index, (icon, label, _)) in rows.iter().enumerate() {
+            let r = Rect::new(center - wide * 0.5, y + index as f32 * 30.0, wide, 28.0);
+            if r.y + r.h > area.y + area.h {
+                break;
+            }
+            if self.hovered(Hit::Welcome(index)) {
+                canvas.round(r, 6.0, c().surface);
+            }
+            icons::draw(canvas, icon, r.x + 16.0, r.y + 14.0, 14.0, c().text_muted);
+            canvas.text(r.x + 34.0, text_top(r, UI_SIZE), UI_SIZE, c().text, label);
             self.hits.push(r, Hit::Welcome(index));
         }
     }
@@ -359,7 +523,7 @@ impl Shell {
             .iter()
             .map(|view| {
                 let label = labels.get(view).map_or("", String::as_str);
-                (canvas.text_width(UI_SIZE, label) + TAB_PADDING + TAB_CLOSE + 8.0).clamp(80.0, 240.0)
+                (canvas.text_width(UI_SIZE, label) + TAB_PADDING + TAB_ICON + TAB_CLOSE + 8.0).clamp(80.0, 240.0)
             })
             .collect();
         // Slides the strip so that the active tab is in view.
@@ -384,9 +548,17 @@ impl Shell {
             let hovered = self.hovered(Hit::Tab(pane, view)) || self.hovered(Hit::TabClose(pane, view));
             let label = labels.get(&view).map_or("", String::as_str);
             let dirty = self.workspace.is_view_dirty(view);
+            // Loog's own pages have their own icons; files have their type's.
+            let page = self.workspace.core.page(view).map(|page| match page {
+                crate::app::workspace::AppPage::Settings => icondata::VsSettingsGear,
+                crate::app::workspace::AppPage::Keymap => icondata::VsRecordKeys,
+                crate::app::workspace::AppPage::Extensions => icondata::VsExtensions,
+            });
             canvas.clip(strip, |canvas| {
                 if active {
-                    canvas.fill(r, c().active_tab);
+                    canvas.fill(Rect::new(r.x, r.y, r.w, strip.h), c().bg);
+                    let mark = if focused { c().accent } else { c().border };
+                    canvas.fill(Rect::new(r.x, r.y, r.w, 2.0), mark);
                 } else if hovered {
                     canvas.fill(r, c().active_line);
                 }
@@ -395,12 +567,19 @@ impl Shell {
                     (true, false) => c().text_soft,
                     _ => c().text_dim,
                 };
-                let max = r.w - TAB_PADDING - TAB_CLOSE;
-                canvas.text_fit(r.x + TAB_PADDING, text_top(r, UI_SIZE), max, UI_SIZE, color, label);
+                canvas.fill(Rect::new(r.x + r.w - 1.0, r.y, 1.0, r.h), c().border);
+                let from = r.x + TAB_PADDING + TAB_ICON;
+                let max = r.w - TAB_PADDING - TAB_ICON - TAB_CLOSE;
+                let (cx, cy) = (r.x + TAB_PADDING + 7.0, r.y + r.h * 0.5);
+                match page {
+                    Some(icon) => icons::draw(canvas, icon, cx, cy, 14.0, color),
+                    None => icons::file(canvas, label, cx, cy, 15.0, c().text_muted),
+                }
+                canvas.text_fit(from, text_top(r, UI_SIZE), max, UI_SIZE, color, label);
                 if preview == Some(view) {
                     // A tab the next preview replaces.
                     let used = canvas.text_width(UI_SIZE, label).min(max);
-                    canvas.fill(Rect::new(r.x + TAB_PADDING, r.y + r.h - 6.0, used, 1.0), c().text_faint);
+                    canvas.fill(Rect::new(from, r.y + r.h - 6.0, used, 1.0), c().text_faint);
                 }
                 let (cx, cy) = (r.x + r.w - TAB_CLOSE * 0.5 - 2.0, r.y + r.h * 0.5);
                 if self.hovered(Hit::TabClose(pane, view)) {
@@ -427,17 +606,39 @@ impl Shell {
         canvas.fill(Rect::new(0.0, r.y, r.w, 1.0), c().border);
         let size = 12.0;
         let y = text_top(r, size);
-        let mut left = 12.0;
+        let middle = r.y + r.h * 0.5;
+        let gear = Rect::new(4.0, r.y, 26.0, r.h);
+        if self.hover == Some(Hit::Manage) {
+            canvas.fill(gear, c().active_tab);
+        }
+        icons::draw(canvas, icondata::VsSettingsGear, gear.x + 13.0, middle, 14.0, c().text_muted);
+        self.hits.push(gear, Hit::Manage);
+        let mut left = 38.0;
         if let Some(branch) = self.branch() {
             let wide = canvas.text_width(size, &branch);
-            let area = Rect::new(left - 6.0, r.y, wide + 12.0, r.h);
+            let area = Rect::new(left - 4.0, r.y, wide + 24.0, r.h);
             if self.hover == Some(Hit::Branch) {
                 canvas.fill(area, c().active_tab);
             }
-            canvas.text(left, y, size, c().text_muted, &branch);
+            icons::draw(canvas, icondata::VsSourceControl, left + 6.0, middle, 13.0, c().text_muted);
+            canvas.text(left + 16.0, y, size, c().text_muted, &branch);
             self.hits.push(area, Hit::Branch);
-            left += canvas.text_width(size, &branch) + 16.0;
+            left += wide + 32.0;
         }
+        let (errors, warnings) = self.problem_counts();
+        let from = left;
+        for (icon, count, color) in [
+            (icondata::VsError, errors, c().error),
+            (icondata::VsWarning, warnings, c().warning),
+        ] {
+            let tint = if count > 0 { color } else { c().text_dim };
+            icons::draw(canvas, icon, left + 6.0, middle, 13.0, tint);
+            let text = count.to_string();
+            canvas.text(left + 16.0, y, size, c().text_dim, &text);
+            left += canvas.text_width(size, &text) + 28.0;
+        }
+        self.hits.push(Rect::new(from - 4.0, r.y, left - from, r.h), Hit::Problems);
+        left += 4.0;
         if let Some(message) = &self.message {
             canvas.text_fit(left, y, r.w * 0.5, size, c().warning, message);
             left += canvas.text_width(size, message).min(r.w * 0.5) + 16.0;
@@ -477,10 +678,6 @@ impl Shell {
             column + 1,
             meta.lang.display_name()
         );
-        let (errors, warnings) = self.problem_counts();
-        if errors + warnings > 0 {
-            right = format!("错误 {errors}  警告 {warnings}    {right}");
-        }
         let count = editor.selections().len();
         if count > 1 {
             right = format!("{count} 个光标    {right}");
@@ -518,12 +715,22 @@ impl Shell {
         let count = palette.shown.len().saturating_sub(palette.top).min(PALETTE_ROWS);
         let noted = palette.session.as_ref().is_some_and(|s| s.note.is_some());
         let foot = if noted { 24.0 } else { 0.0 };
-        let area = Rect::new(x, top, width, 48.0 + count as f32 * 28.0 + foot);
+        // A strip of keys under the list.
+        const HINTS: f32 = 28.0;
+        let area = Rect::new(x, top, width, 48.0 + count as f32 * 28.0 + foot + HINTS);
         canvas.outline(area, 8.0, 1.0, c().surface, c().border);
+        let hints = Rect::new(x, area.y + area.h - HINTS, width, HINTS);
+        canvas.fill(Rect::new(x, hints.y, width, 1.0), c().border);
+        let keys = "↑ ↓ 选择    Enter 执行    Esc 关闭";
+        canvas.text(x + 14.0, text_top(hints, 11.0), 11.0, c().text_dim, keys);
+        let total = format!("{} / {}", palette.shown.len(), palette.items.len());
+        let taken = canvas.text_width(11.0, &total);
+        canvas.text(x + width - 14.0 - taken, text_top(hints, 11.0), 11.0, c().text_dim, &total);
         self.hits.push(area, Hit::Palette);
         let session = palette.session.as_ref();
         // The steps taken stand before the field; what the session is doing after it.
-        let mut left = x + 8.0;
+        icons::draw(canvas, icondata::VsTerminalCmd, x + 18.0, top + 23.0, 15.0, c().accent);
+        let mut left = x + 34.0;
         for tag in session.map(|s| s.tags.as_slice()).unwrap_or_default() {
             let w = canvas.text_width(12.0, tag).min(width / 4.0);
             let r = Rect::new(left, top + 8.0, w + 16.0, 30.0);
@@ -535,7 +742,7 @@ impl Shell {
         palette.field.draw(canvas, field, &palette.placeholder);
         if foot > 0.0 {
             let note = session.and_then(|s| s.note.as_deref()).unwrap_or_default();
-            let y = area.y + area.h - foot + 4.0;
+            let y = hints.y - foot + 4.0;
             canvas.text_fit(x + 18.0, y, width - 36.0, 12.0, c().text_dim, note);
         }
         let inactive = session.is_some_and(|s| s.inactive);
@@ -576,6 +783,16 @@ impl Shell {
             }
             let mut right = r.x + r.w - 10.0;
             let mut mark = None;
+            // A command wears the initial of where it comes from.
+            if matches!(item.choice, Choice::Run(_) | Choice::Extension(_)) {
+                let source = item.detail.split(['.', ':']).next().unwrap_or_default();
+                let initial: String = source.chars().take(1).flat_map(char::to_uppercase).collect();
+                let chip = Rect::new(left, r.y + 6.0, 16.0, 16.0);
+                canvas.round(chip, 4.0, c().accent.with_alpha(36));
+                let wide = canvas.text_width(10.0, &initial);
+                canvas.text(chip.x + (16.0 - wide) * 0.5, text_top(chip, 10.0), 10.0, c().accent, &initial);
+                left += 24.0;
+            }
             if let Some(hint) = action {
                 let w = canvas.text_width(12.0, hint) + 16.0;
                 let at = Rect::new(right - w + 6.0, r.y + 3.0, w, r.h - 6.0);
@@ -584,7 +801,18 @@ impl Shell {
                 right = at.x - 8.0;
                 mark = Some(at);
             }
-            for end in [Some(item.shortcut.as_str()), group].into_iter().flatten() {
+            // Each key of a shortcut on its own cap.
+            if !item.shortcut.is_empty() {
+                for key in item.shortcut.rsplit(['+', ' ']).filter(|key| !key.is_empty()) {
+                    let wide = canvas.text_width(11.0, key) + 10.0;
+                    let cap = Rect::new(right - wide, r.y + 5.0, wide, 18.0);
+                    canvas.outline(cap, 4.0, 1.0, c().bg, c().border);
+                    canvas.text(cap.x + 5.0, text_top(cap, 11.0), 11.0, c().text_muted, key);
+                    right -= wide + 4.0;
+                }
+                right -= 8.0;
+            }
+            for end in [group].into_iter().flatten() {
                 if !end.is_empty() {
                     let w = canvas.text_width(12.0, end);
                     canvas.text(right - w, y, 12.0, c().text_dim, end);
@@ -638,11 +866,6 @@ impl Shell {
 
 /// The arrow of a folder, pointing right or down.
 fn chevron(canvas: &mut Canvas<'_>, x: f32, y: f32, open: bool) {
-    if open {
-        canvas.line(x - 3.0, y - 1.5, x, y + 1.5, 1.0, c().text_dim);
-        canvas.line(x, y + 1.5, x + 3.0, y - 1.5, 1.0, c().text_dim);
-    } else {
-        canvas.line(x - 1.5, y - 3.0, x + 1.5, y, 1.0, c().text_dim);
-        canvas.line(x + 1.5, y, x - 1.5, y + 3.0, 1.0, c().text_dim);
-    }
+    let icon = if open { icondata::VsChevronDown } else { icondata::VsChevronRight };
+    icons::draw(canvas, icon, x, y, 14.0, c().text_dim);
 }

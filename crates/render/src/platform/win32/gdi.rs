@@ -16,7 +16,8 @@ const GDI_ERROR: u32 = u32::MAX;
 const EMOJI: &str = "Segoe UI Emoji";
 /// Tried in order for what the main face has no glyph for. All ship with
 /// Windows.
-const FALLBACKS: [&str; 8] = [
+const FALLBACKS: [&str; 9] = [
+    "Microsoft YaHei UI",
     "Segoe UI Symbol",
     EMOJI,
     "Malgun Gothic",
@@ -28,7 +29,9 @@ const FALLBACKS: [&str; 8] = [
 ];
 
 /// Stands in for the main face when code is drawn.
-const MONO: &str = "Consolas";
+const MONO: &str = "Cascadia Mono";
+/// Takes the place of a face this system does not have.
+const PLAIN_MONO: &str = "Consolas";
 
 struct Face {
     name: Vec<u16>,
@@ -66,9 +69,12 @@ pub struct GdiRasterizer {
 
 impl GdiRasterizer {
     pub fn new(face: &str) -> Self {
+        let dc = unsafe { CreateCompatibleDC(null_mut()) };
+        let present = |name: &'static str| if installed(dc, name) { name } else { PLAIN_MONO };
+        let face = if face == MONO { present(MONO) } else { face };
         GdiRasterizer {
-            dc: unsafe { CreateCompatibleDC(null_mut()) },
-            faces: std::iter::once(face).chain(FALLBACKS).chain([MONO]).map(Face::new).collect(),
+            dc,
+            faces: std::iter::once(face).chain(FALLBACKS).chain([present(MONO)]).map(Face::new).collect(),
             font: Font::default(),
             quarters: 0,
             writer: DirectWrite::new().map_err(|e| eprintln!("render: {e}")).ok(),
@@ -188,6 +194,20 @@ impl GdiRasterizer {
         let g = self.writer.as_ref()?.draw(&self.outlines[&self.selected], glyph, px, sharp, f32::from(self.quarters) * 0.25, coverage)?;
         let Glyph { width, height, left, top, advance, subpixel } = g;
         Some(GlyphMetrics { width, height, left, top, advance, subpixel })
+    }
+}
+
+/// Whether GDI has a face of this name rather than a substitute for it.
+fn installed(dc: HANDLE, name: &str) -> bool {
+    let wanted = wide(name);
+    unsafe {
+        let font = CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 4, 0, 4, 0, wanted.as_ptr());
+        let before = SelectObject(dc, font);
+        let mut got = [0u16; 64];
+        let length = GetTextFaceW(dc, got.len() as i32, got.as_mut_ptr());
+        SelectObject(dc, before);
+        DeleteObject(font);
+        usize::try_from(length).is_ok_and(|n| n > 0 && got[..n - 1] == wanted[..wanted.len() - 1])
     }
 }
 

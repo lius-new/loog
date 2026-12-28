@@ -31,6 +31,7 @@ impl Shell {
             Focus::Query => Some(&mut self.search.query),
             Focus::SearchReplace => Some(&mut self.search.replacement),
             Focus::Commit => Some(&mut self.git.message),
+            Focus::LogFilter => Some(&mut self.history.filter),
             Focus::Widget => self.widgets.field(),
             Focus::Text => match page? {
                 crate::app::workspace::AppPage::Settings => Some(&mut self.pages.settings.search),

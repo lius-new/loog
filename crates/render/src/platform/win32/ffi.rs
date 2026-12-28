@@ -519,6 +519,7 @@ extern "system" {
     pub fn DeleteDC(dc: HANDLE) -> i32;
     pub fn SelectObject(dc: HANDLE, object: HANDLE) -> HANDLE;
     pub fn DeleteObject(object: HANDLE) -> i32;
+    pub fn GetTextFaceW(dc: HANDLE, count: i32, name: *mut u16) -> i32;
     pub fn CreateFontW(
         height: i32,
         width: i32,

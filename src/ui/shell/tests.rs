@@ -306,6 +306,41 @@ fn a_change_is_read_as_a_diff_and_committed() {
     frame(&mut view, &mut shell);
     shot(&view, "git");
 
+    click(&mut shell, Hit::Stage(0));
+    wait(&mut shell, &|s| {
+        !s.git.busy && s.git.entries.iter().any(|e| e.group == crate::features::git::ChangeGroup::Staged)
+    });
+    frame(&mut view, &mut shell);
+    shot(&view, "staged");
+
+    // The history lists the commit, and a commit its files.
+    shell.run(Command::Do(Action::ToggleGitPanel));
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    while shell.hits.rect_of(&Hit::History(history::HistoryHit::Commit(0))).is_none() {
+        frame(&mut view, &mut shell);
+        assert!(Instant::now() < limit, "the log did not arrive");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    click(&mut shell, Hit::History(history::HistoryHit::Commit(0)));
+    while shell.hits.rect_of(&Hit::History(history::HistoryHit::File(0))).is_none() {
+        frame(&mut view, &mut shell);
+        assert!(Instant::now() < limit, "the commit did not arrive");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    shot(&view, "history");
+    // With the drawer shut there is room for the refs.
+    chord(&mut shell, Key::Char('G'), true, true);
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::History(history::HistoryHit::Ref(0))).is_some());
+    shot(&view, "history-wide");
+    chord(&mut shell, Key::Char('G'), true, true);
+    crate::features::output::app_log(crate::features::output::Level::Warn, "a line of output");
+    shell.run(Command::Do(Action::ToggleOutput));
+    frame(&mut view, &mut shell);
+    shot(&view, "output");
+    shell.run(Command::Do(Action::ToggleOutput));
+    assert!(!shell.terminals.open);
+
     click(&mut shell, Hit::CommitField);
     for c in "second".chars() {
         shell.event(Event::Text(c));
@@ -575,7 +610,7 @@ fn extensions_are_listed_searched_and_described() {
     let mut shell = shell();
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     frame(&mut view, &mut shell);
-    click(&mut shell, Hit::SideTab(Side::Extensions));
+    shell.open_extensions();
     frame(&mut view, &mut shell);
     let pane = shell.workspace.active_pane();
     shell.pages.extensions.frame = Some(Frame {

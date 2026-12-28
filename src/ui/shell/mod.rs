@@ -7,6 +7,9 @@ mod extension_palette;
 mod extensions_page;
 mod files;
 mod git_panel;
+mod dock;
+mod history;
+mod history_graph;
 mod keymap_page;
 mod layout;
 mod settings_page;
@@ -66,6 +69,8 @@ pub(crate) enum Focus {
     Terminal,
     /// The message of the next commit.
     Commit,
+    /// The field that filters the log.
+    LogFilter,
     Diff,
     /// A text input of a view an extension shows.
     Widget,
@@ -77,8 +82,6 @@ pub(crate) enum Side {
     #[default]
     Files,
     Search,
-    Git,
-    Extensions,
 }
 
 /// What to exchange with the remote.
@@ -126,6 +129,10 @@ pub(crate) enum Command {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Hit {
     Menu,
+    /// The gear at the left of the status bar.
+    Manage,
+    Problems,
+    ToggleSidebar,
     Minimize,
     Maximize,
     CloseWindow,
@@ -159,18 +166,23 @@ pub(crate) enum Hit {
     FindClose,
     ReplaceOne,
     ReplaceAll,
+    Dock(dock::DockHit),
+    History(history::HistoryHit),
     TerminalGrid,
     TerminalSash,
     TerminalTab(u64),
     TerminalClose(u64),
     TerminalNew,
-    TerminalHide,
     GitArea,
     CommitField,
     Commit,
     Sync(Sync),
     Change(usize),
-    Choose(usize),
+    Stage(usize),
+    StageAll,
+    UnstageAll,
+    Amend,
+    ChangeSection(crate::features::git::ChangeGroup),
     DiscardEntry(usize),
     Diff,
     DiffClose,
@@ -245,11 +257,16 @@ pub(crate) struct Shell {
     pub(crate) window: (f32, f32),
     pub(crate) sidebar: bool,
     pub(crate) sidebar_width: f32,
+    /// The source control drawer at the right.
+    pub(crate) git_open: bool,
     pub(crate) focus: Focus,
     pub(crate) side: Side,
     pub(crate) find: Option<Find>,
     pub(crate) search: Search,
     pub(crate) terminals: terminal::Terminals,
+    /// What the panel the terminals are in shows.
+    pub(crate) dock: dock::DockState,
+    pub(crate) history: history::History,
     pub(crate) git: super::git::Git,
     waker: Option<Waker>,
     pub(crate) language: language::Language,
@@ -324,11 +341,14 @@ impl Shell {
             window: (1100.0, 720.0),
             sidebar: true,
             sidebar_width: SIDEBAR_W,
+            git_open: false,
             focus: Focus::Text,
             side: Side::Files,
             find: None,
             search: Search::default(),
             terminals: terminal::Terminals::default(),
+            dock: Default::default(),
+            history: Default::default(),
             git: Default::default(),
             waker: None,
             language: Default::default(),
@@ -545,9 +565,11 @@ impl Shell {
                 std::mem::replace(scroll, next) != next
             }
             Some(Hit::TerminalGrid) => self.terminal_wheel(x, y, down),
+            Some(Hit::Dock(hit)) => self.dock_wheel(hit, down),
+            Some(Hit::History(hit)) => self.history_wheel(hit, down),
             Some(Hit::Preview(pane)) => self.preview_wheel(pane, down),
             Some(Hit::Diff) => self.diff_wheel(down),
-            Some(Hit::GitArea | Hit::Change(_) | Hit::Choose(_) | Hit::DiscardEntry(_)) => {
+            Some(Hit::GitArea | Hit::Change(_) | Hit::Stage(_) | Hit::DiscardEntry(_) | Hit::ChangeSection(_) | Hit::StageAll | Hit::UnstageAll) => {
                 let next = (self.git.scroll + down * ROW_H * 3.0).max(0.0);
                 std::mem::replace(&mut self.git.scroll, next) != next
             }
@@ -581,6 +603,8 @@ impl App for Shell {
     fn start(&mut self, waker: Waker) {
         self.waker = Some(waker.clone());
         self.reload_keymap();
+        let output_waker = waker.clone();
+        crate::features::output::hub().on_change(move || output_waker.wake());
         self.highlighter = Some(Worker::new(move |_| waker.wake()));
         let waker_of_services = self.waker.clone().expect("set above");
         self.language.services =

@@ -1,6 +1,7 @@
 //! Source Control in the sidebar, and the diff shown over the panes.
 
 use super::super::kit::text_top;
+use super::super::icons;
 use super::*;
 use crate::ui::palette::{Choice, Item};
 use crate::features::git::diff_document::DiffRowKind;
@@ -8,14 +9,13 @@ use crate::features::git::{ChangeGroup, ChangeKind, HeadState};
 use loog_render::{Key, Modifiers};
 
 /// Height of the message field, the button and the line under them.
-const TOP: f32 = 92.0;
+const TOP: f32 = 88.0;
 const ADDED: Color = Color::rgba(0x4ade80, 30);
 const REMOVED: Color = Color::rgba(0xf43f5e, 34);
 
 impl Shell {
     pub(super) fn open_source_control(&mut self) {
-        self.sidebar = true;
-        self.side = Side::Git;
+        self.git_open = true;
         self.focus = Focus::Commit;
         self.git.refresh();
     }
@@ -108,12 +108,40 @@ impl Shell {
         });
     }
 
-    pub(super) fn toggle_chosen(&mut self, entry: usize) {
+    /// Stages a change, or takes a staged one back out.
+    pub(super) fn toggle_staged(&mut self, entry: usize) {
         let Some(change) = self.git.entries.get(entry) else { return };
-        let path = change.request.path.clone();
-        if !self.git.skipped.remove(&path) {
-            self.git.skipped.insert(path);
+        let (path, staged) = (change.request.path.clone(), change.group == ChangeGroup::Staged);
+        let done = format!("{} {}", if staged { "已取消暂存" } else { "已暂存" }, path.display());
+        self.git.run(self.waker.clone(), done, move |git, root| {
+            let paths = [path];
+            if staged {
+                git.unstage(root, &paths)
+            } else {
+                git.stage(root, &paths)
+            }
+        });
+    }
+
+    pub(super) fn stage_all(&mut self, stage: bool) {
+        let paths: Vec<PathBuf> = self
+            .git
+            .entries
+            .iter()
+            .filter(|e| e.group != ChangeGroup::Conflicts && (e.group != ChangeGroup::Staged) == stage)
+            .map(|e| e.request.path.clone())
+            .collect();
+        if paths.is_empty() {
+            return;
         }
+        let done = format!("{} {} 个文件", if stage { "已暂存" } else { "已取消暂存" }, paths.len());
+        self.git.run(self.waker.clone(), done, move |git, root| {
+            if stage {
+                git.stage(root, &paths)
+            } else {
+                git.unstage(root, &paths)
+            }
+        });
     }
 
     pub(super) fn show_diff(&mut self, entry: usize) {
@@ -159,10 +187,11 @@ impl Shell {
         true
     }
 
-    /// The panel below the sidebar's header.
+    /// The panel below the drawer's header: the message of the next commit and
+    /// the changes, staged above unstaged.
     pub(super) fn draw_git(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
         self.hits.push(area, Hit::GitArea);
-        let width = area.w;
+        let (ax, width) = (area.x, area.w);
         if self.git.repository().is_none() {
             let note = match (&self.git.error, self.explorer.root(), &self.git.snapshot) {
                 (Some(error), _, _) => error.as_str(),
@@ -170,71 +199,125 @@ impl Shell {
                 (None, Some(_), None) => "正在读取仓库…",
                 (None, Some(_), Some(_)) => "这个文件夹不是 Git 仓库",
             };
-            canvas.text_fit(12.0, area.y + 6.0, width - 24.0, 12.0, c().text_dim, note);
+            canvas.text_fit(ax + 12.0, area.y + 6.0, width - 24.0, 12.0, c().text_dim, note);
             return;
         }
-        let field = Rect::new(8.0, area.y + 4.0, width - 16.0, 28.0);
+        let field = Rect::new(ax + 8.0, area.y + 4.0, width - 16.0, 28.0);
         let focused = self.focus == Focus::Commit;
-        panels::draw_field(canvas, &self.git.message, field, "提交说明（Ctrl+Enter 提交）", focused);
+        let placeholder = if self.git.amend {
+            "修订说明（留空则保留原说明）"
+        } else {
+            "提交说明（Ctrl+Enter 提交）"
+        };
+        panels::draw_field(canvas, &self.git.message, field, placeholder, focused);
         self.hits.push(field, Hit::CommitField);
 
-        let mut x = 8.0;
-        for (hit, label) in [
-            (Hit::Commit, "提交"),
-            (Hit::Sync(Sync::Fetch), "获取"),
-            (Hit::Sync(Sync::Pull), "拉取"),
-            (Hit::Sync(Sync::Push), "推送"),
-        ] {
-            let wide = canvas.text_width(12.0, label) + 20.0;
-            let button = Rect::new(x, area.y + 38.0, wide, 24.0);
-            let primary = hit == Hit::Commit;
-            let back = match (primary, self.hover == Some(hit)) {
-                (true, _) => c().accent,
-                (false, true) => c().active_tab,
-                (false, false) => c().surface,
-            };
-            canvas.round(button, 4.0, back);
-            let color = if primary { c().on_accent } else { c().text_soft };
-            canvas.text(x + 10.0, text_top(button, 12.0), 12.0, color, label);
-            self.hits.push(button, hit);
-            x += wide + 6.0;
+        let staged = self.git.entries.iter().filter(|e| e.group == ChangeGroup::Staged).count();
+        let amend = Rect::new(ax + 8.0, area.y + 38.0, 64.0, 24.0);
+        let check = Rect::new(amend.x, amend.y + 6.0, 12.0, 12.0);
+        let fill = if self.git.amend { c().accent } else { c().bg };
+        canvas.outline(check, 2.0, 1.0, fill, c().border);
+        if self.git.amend {
+            icons::draw(canvas, icondata::VsCheck, check.x + 6.0, check.y + 6.0, 11.0, c().on_accent);
         }
-        let line = Rect::new(8.0, area.y + 68.0, width - 16.0, 18.0);
+        canvas.text(check.x + 18.0, text_top(amend, 12.0), 12.0, c().text_muted, "修订");
+        self.hits.push(amend, Hit::Amend);
+        let label = if self.git.amend { "修订提交" } else { "提交" };
+        let wide = canvas.text_width(12.0, label) + 32.0;
+        let button = Rect::new(ax + width - 8.0 - wide, amend.y, wide, 24.0);
+        let ready = (staged > 0 || self.git.amend) && !self.git.busy;
+        let back = if ready { c().accent } else { c().surface };
+        canvas.round(button, 4.0, back);
+        let color = if ready { c().on_accent } else { c().text_dim };
+        canvas.text(button.x + 16.0, text_top(button, 12.0), 12.0, color, label);
+        self.hits.push(button, Hit::Commit);
+
+        let line = Rect::new(ax + 8.0, area.y + 66.0, width - 16.0, 18.0);
         let (note, color) = match &self.git.error {
             Some(error) => (error.clone(), c().error),
             None if self.git.busy => ("正在执行…".into(), c().text_dim),
-            None => (format!("{} 处更改", self.git.entries.len()), c().text_dim),
+            None => (format!("已暂存 {staged} 个"), c().text_dim),
         };
         canvas.text_fit(line.x, text_top(line, 12.0), line.w, 12.0, color, &note);
 
-        let list = Rect::new(0.0, area.y + TOP, width, (area.h - TOP).max(0.0));
-        let most = (self.git.entries.len() as f32 * ROW_H - list.h).max(0.0);
+        // A heading for each group that has any, then its files unless folded.
+        let mut rows: Vec<(ChangeGroup, Option<usize>)> = Vec::new();
+        for group in [ChangeGroup::Conflicts, ChangeGroup::Staged, ChangeGroup::Unstaged] {
+            let of_group: Vec<usize> = (0..self.git.entries.len())
+                .filter(|&i| section_of(self.git.entries[i].group) == group)
+                .collect();
+            if of_group.is_empty() {
+                continue;
+            }
+            rows.push((group, None));
+            if !self.git.folded.contains(&group) {
+                rows.extend(of_group.into_iter().map(|i| (group, Some(i))));
+            }
+        }
+        let list = Rect::new(ax, area.y + TOP, width, (area.h - TOP).max(0.0));
+        if rows.is_empty() {
+            canvas.text(ax + 12.0, list.y + 4.0, 12.0, c().text_dim, "工作区是干净的");
+            return;
+        }
+        let most = (rows.len() as f32 * ROW_H - list.h).max(0.0);
         self.git.scroll = self.git.scroll.clamp(0.0, most);
-        let first = (self.git.scroll / ROW_H).floor() as usize;
-        let last = (((self.git.scroll + list.h) / ROW_H).ceil() as usize).min(self.git.entries.len());
-        for index in first..last {
-            let r = Rect::new(0.0, list.y + index as f32 * ROW_H - self.git.scroll, width, ROW_H);
-            let Some(entry) = self.git.entries.get(index) else { break };
-            let path = &entry.request.path;
+        for (at, (group, entry)) in rows.into_iter().enumerate() {
+            let r = Rect::new(ax, list.y + at as f32 * ROW_H - self.git.scroll, width, ROW_H);
+            let upper = r.y.max(list.y);
+            let height = (r.y + r.h).min(list.y + list.h) - upper;
+            if height <= 0.0 {
+                continue;
+            }
+            let seen = Rect::new(ax, upper, width, height);
+            let middle = r.y + ROW_H * 0.5;
+            // The button at a row's right end, and the one before it.
+            let last = Rect::new(ax + width - 26.0, upper, 22.0, height);
+            let before = Rect::new(ax + width - 50.0, upper, 22.0, height);
+            let Some(index) = entry else {
+                let (title, action, icon) = match group {
+                    ChangeGroup::Conflicts => ("冲突", None, icondata::VsAdd),
+                    ChangeGroup::Staged => ("已暂存", Some(Hit::UnstageAll), icondata::VsRemove),
+                    _ => ("未暂存", Some(Hit::StageAll), icondata::VsAdd),
+                };
+                let open = !self.git.folded.contains(&group);
+                let hovered = self.hover == Some(Hit::ChangeSection(group)) || (action.is_some() && self.hover == action);
+                canvas.clip(list, |canvas| {
+                    if hovered {
+                        canvas.fill(r, c().active_line);
+                    }
+                    let chevron = if open { icondata::VsChevronDown } else { icondata::VsChevronRight };
+                    icons::draw(canvas, chevron, r.x + 14.0, middle, 13.0, c().text_dim);
+                    canvas.text(r.x + 26.0, text_top(r, 11.0), 11.0, c().text_muted, title);
+                    if action.is_some() {
+                        icons::draw(canvas, icon, r.x + width - 15.0, middle, 14.0, c().text_muted);
+                    }
+                });
+                self.hits.push(seen, Hit::ChangeSection(group));
+                if let Some(action) = action {
+                    self.hits.push(last, action);
+                }
+                continue;
+            };
+            let Some(change) = self.git.entries.get(index) else { continue };
+            let path = &change.request.path;
             let name = file_name(path);
             let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-            let chosen = !self.git.skipped.contains(path);
-            let conflicted = entry.group == ChangeGroup::Conflicts;
             let state = self.git.repository().and_then(|r| r.files.get(path));
-            let kind = state.map_or(ChangeKind::Unmodified, |f| {
-                if f.worktree == ChangeKind::Unmodified { f.index } else { f.worktree }
+            let kind = state.map_or(ChangeKind::Unmodified, |f| match change.group {
+                ChangeGroup::Staged => f.index,
+                _ => f.worktree,
             });
-            let (letter, color) = match (conflicted, kind) {
-                (true, _) => ("!", c().error),
+            let (letter, color) = match (group, kind) {
+                (ChangeGroup::Conflicts, _) => ("!", c().error),
                 (_, ChangeKind::Added | ChangeKind::Untracked) => ("A", Color::rgb(0x4ade80)),
                 (_, ChangeKind::Deleted) => ("D", c().error),
                 (_, ChangeKind::Renamed | ChangeKind::Copied) => ("R", c().accent),
                 _ => ("M", c().warning),
             };
-            let row_hit = |hit: Option<Hit>| {
-                matches!(hit, Some(Hit::Change(i) | Hit::Choose(i) | Hit::DiscardEntry(i)) if i == index)
-            };
-            let hovered = row_hit(self.hover);
+            let hovered = matches!(
+                self.hover,
+                Some(Hit::Change(i) | Hit::Stage(i) | Hit::DiscardEntry(i)) if i == index
+            );
             let selected = self.git.selected == Some(index);
             canvas.clip(list, |canvas| {
                 if selected {
@@ -242,31 +325,27 @@ impl Shell {
                 } else if hovered {
                     canvas.fill(r, c().active_line);
                 }
-                let check = Rect::new(10.0, r.y + 5.0, 12.0, 12.0);
-                if !conflicted {
-                    canvas.outline(check, 2.0, 1.0, if chosen { c().accent } else { c().bg }, c().border);
-                    if chosen {
-                        canvas.text(check.x + 2.0, check.y - 2.0, 11.0, c().on_accent, "✓");
-                    }
-                }
+                icons::file(canvas, &name, r.x + 18.0, middle, 15.0, c().text_muted);
                 let y = text_top(r, UI_SIZE);
-                let room = width - 80.0;
-                canvas.text_fit(30.0, y, room, UI_SIZE, c().text, &name);
+                let room = width - if hovered { 86.0 } else { 56.0 };
+                canvas.text_fit(r.x + 30.0, y, room, UI_SIZE, c().text, &name);
                 let taken = canvas.text_width(UI_SIZE, &name) + 8.0;
                 if room > taken {
-                    canvas.text_fit(30.0 + taken, y, room - taken, 12.0, c().text_faint, &folder);
+                    canvas.text_fit(r.x + 30.0 + taken, y, room - taken, 12.0, c().text_faint, &folder);
                 }
-                if hovered && !conflicted {
-                    canvas.text(width - 42.0, y, UI_SIZE, c().text_muted, "↶");
+                if hovered {
+                    let icon = if group == ChangeGroup::Staged { icondata::VsRemove } else { icondata::VsAdd };
+                    icons::draw(canvas, icon, r.x + width - 39.0, middle, 14.0, c().text_muted);
+                    if group == ChangeGroup::Unstaged {
+                        icons::draw(canvas, icondata::VsDiscard, r.x + width - 61.0, middle, 14.0, c().text_muted);
+                    }
                 }
-                canvas.text(width - 20.0, y, UI_SIZE, color, letter);
+                canvas.text(r.x + width - 18.0, y, UI_SIZE, color, letter);
             });
-            let upper = r.y.max(list.y);
-            let height = (r.y + r.h).min(list.y + list.h) - upper;
-            self.hits.push(Rect::new(0.0, upper, width, height), Hit::Change(index));
-            if !conflicted {
-                self.hits.push(Rect::new(6.0, upper, 20.0, height), Hit::Choose(index));
-                self.hits.push(Rect::new(width - 48.0, upper, 22.0, height), Hit::DiscardEntry(index));
+            self.hits.push(seen, Hit::Change(index));
+            self.hits.push(before, Hit::Stage(index));
+            if group == ChangeGroup::Unstaged {
+                self.hits.push(Rect::new(ax + width - 72.0, upper, 22.0, height), Hit::DiscardEntry(index));
             }
         }
     }
@@ -338,5 +417,13 @@ impl Shell {
                 canvas.line_colored(left + column * 2.0, baseline, &text, |_| color);
             }
         });
+    }
+}
+
+/// The group a change is listed under; untracked files are unstaged ones.
+fn section_of(group: ChangeGroup) -> ChangeGroup {
+    match group {
+        ChangeGroup::Untracked => ChangeGroup::Unstaged,
+        other => other,
     }
 }

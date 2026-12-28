@@ -23,7 +23,8 @@ pub use offscreen::Offscreen;
 pub use shaper::{TextShaper, MAX_LINE_BYTES};
 pub use window::{run, Config, Material};
 
-const FONT: &str = "Microsoft YaHei UI";
+/// The interface is set in the code face throughout.
+const FONT: &str = "Cascadia Mono";
 
 /// Committed memory private to this process, the figure Task Manager's
 /// "commit size" shows.

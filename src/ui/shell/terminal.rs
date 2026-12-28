@@ -1,6 +1,7 @@
 //! The terminals in the panel under the panes.
 
 use super::super::kit::text_top;
+use super::dock::Dock;
 use super::*;
 use crate::features::terminal::input::{
     control_character, key_bytes, Modifiers as Held, NamedKey, TerminalKey,
@@ -104,6 +105,7 @@ impl Shell {
         let cwd = self.explorer.root().map(Path::to_path_buf);
         self.terminals.add(cwd);
         self.terminals.open = true;
+        self.dock.tab = Dock::Terminal;
         self.focus = Focus::Terminal;
     }
 
@@ -114,8 +116,7 @@ impl Shell {
         } else if self.terminals.model.is_empty() {
             self.new_terminal();
         } else {
-            self.terminals.open = true;
-            self.focus = Focus::Terminal;
+            self.show_dock(Dock::Terminal);
         }
     }
 
@@ -246,11 +247,8 @@ impl Shell {
         }
     }
 
-    pub(super) fn draw_terminal(&mut self, canvas: &mut Canvas<'_>, panel: Rect) {
-        canvas.fill(panel, c().bg);
-        canvas.fill(Rect::new(panel.x, panel.y, panel.w, 1.0), c().border);
-        self.hits.push(Rect::new(panel.x, panel.y - 3.0, panel.w, 6.0), Hit::TerminalSash);
-
+    /// The terminals' own tabs go after the panel's, and the screen below them.
+    pub(super) fn draw_terminal(&mut self, canvas: &mut Canvas<'_>, tools: Rect, panel: Rect) {
         let active = self.terminals.model.active_id();
         let tabs: Vec<(u64, String)> = self
             .terminals
@@ -262,10 +260,10 @@ impl Shell {
                 (tab.id(), tab.title().unwrap_or_else(|| handle.short_label()))
             })
             .collect();
-        let mut x = panel.x + 8.0;
+        let mut x = tools.x;
         for (id, label) in tabs {
             let wide = canvas.text_width(12.0, &label) + 36.0;
-            let tab = Rect::new(x, panel.y + 4.0, wide, HEADER - 6.0);
+            let tab = Rect::new(x, tools.y + 3.0, wide, tools.h - 6.0);
             if active == Some(id) {
                 canvas.round(tab, 4.0, c().active_tab);
             } else if self.hover == Some(Hit::TerminalTab(id)) {
@@ -279,23 +277,18 @@ impl Shell {
             self.hits.push(close, Hit::TerminalClose(id));
             x += wide + 4.0;
         }
-        for (hit, label, left) in [
-            (Hit::TerminalNew, "+", x),
-            (Hit::TerminalHide, "×", panel.x + panel.w - 30.0),
-        ] {
-            let button = Rect::new(left, panel.y + 4.0, 22.0, HEADER - 6.0);
-            if self.hover == Some(hit) {
-                canvas.round(button, 4.0, c().active_line);
-            }
-            canvas.text(button.x + 7.0, text_top(button, 14.0), 14.0, c().text_muted, label);
-            self.hits.push(button, hit);
+        let new = Rect::new(x, tools.y + 3.0, 22.0, tools.h - 6.0);
+        if self.hover == Some(Hit::TerminalNew) {
+            canvas.round(new, 4.0, c().active_line);
         }
+        canvas.text(new.x + 7.0, text_top(new, 14.0), 14.0, c().text_muted, "+");
+        self.hits.push(new, Hit::TerminalNew);
 
         let area = Rect::new(
             panel.x + PADDING,
-            panel.y + HEADER,
+            panel.y,
             (panel.w - PADDING * 2.0).max(1.0),
-            (panel.h - HEADER).max(1.0),
+            panel.h.max(1.0),
         );
         self.hits.push(Rect::new(panel.x, area.y, panel.w, area.h), Hit::TerminalGrid);
         let (width, height) = (self.terminal_code.column, self.terminal_code.line_height);

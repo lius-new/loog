@@ -1,6 +1,7 @@
 //! The window and what is in it.
 
 mod code;
+mod icons;
 mod explorer;
 pub(crate) mod extensions_binding;
 mod indent_folds;

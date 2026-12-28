@@ -28,6 +28,8 @@ struct Shape {
     stroke: f32,
     fill_opacity: f32,
     stroke_opacity: f32,
+    /// The colour it was given; `None` for one that takes the caller's.
+    color: Option<u32>,
 }
 
 /// A parsed icon.
@@ -50,6 +52,7 @@ struct Style {
     fill_opacity: f32,
     stroke_opacity: f32,
     transform: Matrix,
+    color: Option<u32>,
 }
 
 impl Svg {
@@ -64,6 +67,7 @@ impl Svg {
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
             transform: UNIT,
+            color: None,
         };
         let mut styles = vec![initial];
         let mut view = None;
@@ -163,11 +167,31 @@ impl Svg {
                 stroke: if style.stroke { style.width * grown } else { 0.0 },
                 fill_opacity: style.opacity * style.fill_opacity,
                 stroke_opacity: style.opacity * style.stroke_opacity,
+                color: style.color,
             });
         }
         let view = view.filter(|v| v[2] > 0.0 && v[3] > 0.0).ok_or("no viewBox or size")?;
         let key = source.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
         Ok(Svg { key, view, shapes })
+    }
+
+    /// The icon cut into runs of one colour, to be drawn one over the other.
+    pub fn layers(&self) -> Vec<(Option<u32>, Svg)> {
+        let mut layers: Vec<(Option<u32>, Svg)> = Vec::new();
+        for shape in &self.shapes {
+            if shape.fill.is_none() && shape.stroke <= 0.0 {
+                continue;
+            }
+            match layers.last_mut() {
+                Some((color, layer)) if *color == shape.color => layer.shapes.push(shape.clone()),
+                _ => {
+                    let at = layers.len() as u64 + 1;
+                    let key = (self.key ^ at).wrapping_mul(0x100_0000_01b3);
+                    layers.push((shape.color, Svg { key, view: self.view, shapes: vec![shape.clone()] }));
+                }
+            }
+        }
+        layers
     }
 
     /// Width and height of the grid the shapes are on.
@@ -327,7 +351,10 @@ impl Style {
     fn apply(&mut self, key: &str, value: &str) -> Result<(), String> {
         let share = || length(value).map(|v| if value.trim_end().ends_with('%') { v / 100.0 } else { v });
         match key {
-            "fill" => self.fill = value != "none",
+            "fill" => {
+                self.fill = value != "none";
+                self.color = value.strip_prefix('#').filter(|hex| hex.len() == 6).and_then(|hex| u32::from_str_radix(hex, 16).ok());
+            }
             "stroke" => self.stroke = value != "none",
             "stroke-width" => self.width = length(value).unwrap_or(self.width),
             "fill-rule" => self.even_odd = value == "evenodd",

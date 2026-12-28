@@ -304,9 +304,9 @@ pub(crate) fn syntax(class: Option<HighlightId>) -> Color {
 pub(crate) const TITLE_H: f32 = 32.0;
 pub(crate) const TABS_H: f32 = 28.0;
 pub(crate) const STATUS_H: f32 = 24.0;
-pub(crate) const ROW_H: f32 = 22.0;
+pub(crate) const ROW_H: f32 = 20.0;
 pub(crate) const SIDEBAR_W: f32 = 288.0;
 pub(crate) const SIDEBAR_MIN: f32 = 160.0;
 pub(crate) const SIDEBAR_MAX: f32 = 400.0;
 /// The size of everything that is not code.
-pub(crate) const UI_SIZE: f32 = 13.0;
+pub(crate) const UI_SIZE: f32 = 12.0;
