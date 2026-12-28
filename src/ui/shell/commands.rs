@@ -397,7 +397,10 @@ impl Shell {
             self.explorer.selected = Some(rows[to].path.clone());
             let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;
             let top = to as f32 * ROW_H;
-            self.explorer.scroll = self.explorer.scroll.clamp((top + ROW_H - height).max(0.0), top);
+            // Below the folders held over it.
+            let under = (top - rows[to].depth as f32 * ROW_H).max(0.0);
+            let least = (top + ROW_H - height).max(0.0).min(under);
+            self.explorer.scroll = self.explorer.scroll.clamp(least, under);
             return true;
         }
         let Some(row) = at.map(|at| &rows[at]) else { return false };

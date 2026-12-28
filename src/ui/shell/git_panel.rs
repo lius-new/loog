@@ -771,6 +771,16 @@ impl Shell {
             };
             self.hits.push(place.seen, hit);
         }
+        if block.is_none() {
+            let list = loog_ui::core::id("commit files");
+            for place in &shown {
+                let path = match &rows[place.index] {
+                    ChangeRow::Folder { path, .. } => path.clone(),
+                    ChangeRow::File { entry, .. } => PathBuf::from(&*files[*entry].document.path),
+                };
+                self.change_tip(canvas, loog_ui::core::part(list, place.index), place.at, place.seen, &path);
+            }
+        }
         self.git.commit.rows = rows;
     }
 
@@ -945,6 +955,10 @@ impl Shell {
                 }
             }
             self.change_hits(&rows[place.index], place.index, at, seen);
+            if block.is_none() {
+                let list = loog_ui::core::id("git changes");
+                self.change_row_tip(canvas, loog_ui::core::part(list, place.index), &rows[place.index], at, seen);
+            }
         }
         if turning.is_none() {
             self.draw_pinned(canvas, &rows, body);
@@ -998,7 +1012,29 @@ impl Shell {
             self.draw_change_row(canvas, &mut ui, &rows[index], at, look.glow);
             self.controls.ui = ui;
             self.change_hits(&rows[index], index, at, at);
+            self.change_row_tip(canvas, loog_ui::kit::place_id(at, 31), &rows[index], at, at);
         }
+    }
+
+    fn change_row_tip(&mut self, canvas: &mut Canvas<'_>, target: u64, row: &ChangeRow, at: Rect, seen: Rect) {
+        let path = match row {
+            ChangeRow::Folder { path, .. } => path.clone(),
+            ChangeRow::File { entry, .. } => match self.git.entries.get(*entry) {
+                Some(change) => PathBuf::from(&change.request.path),
+                None => return,
+            },
+        };
+        self.change_tip(canvas, target, at, seen, &path);
+    }
+
+    /// Where in the repository a resting row leads.
+    fn change_tip(&mut self, canvas: &mut Canvas<'_>, target: u64, at: Rect, seen: Rect, path: &Path) {
+        if self.covered() || self.controls.ui.holding() {
+            return;
+        }
+        let Some(repository) = self.git.repository() else { return };
+        let full = repository.worktree_root.join(path);
+        super::draw::rest_path(canvas, &mut self.controls.ui, target, at, seen, &full);
     }
 
     fn draw_changes_header(&mut self, canvas: &mut Canvas<'_>, r: Rect) {

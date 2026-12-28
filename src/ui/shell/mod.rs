@@ -26,6 +26,7 @@ mod preview;
 mod refactor;
 mod replace_all;
 mod search_panel;
+mod sticky;
 mod surfaces;
 mod terminal;
 mod widgets;
@@ -424,6 +425,8 @@ pub(crate) struct Shell {
     /// Where each pane's text was drawn last.
     pub(crate) views: Vec<(PaneId, Rect)>,
     pub(crate) sashes: Vec<Sash>,
+    /// The rows of the file tree held at its top.
+    tree_pinned: Vec<usize>,
     pub(crate) pane_area: Rect,
     /// The document a dialog is choosing a name for.
     naming: Option<(FileId, Option<(PaneId, ViewId)>)>,
@@ -496,6 +499,7 @@ impl Shell {
             requests: Vec::new(),
             views: Vec::new(),
             sashes: Vec::new(),
+            tree_pinned: Vec::new(),
             pane_area: Rect::new(0.0, 0.0, 0.0, 0.0),
             naming: None,
             quitting: false,

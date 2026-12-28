@@ -174,6 +174,11 @@ impl Shell {
                 let (path, is_dir) = (row.path.clone(), row.is_dir);
                 self.focus = Focus::Tree;
                 self.explorer.selected = Some(path.clone());
+                // Closed from where it is held, a folder stays in sight there.
+                if is_dir && self.tree_pinned.contains(&index) {
+                    let above = index.saturating_sub(self.explorer.rows[index].depth);
+                    self.explorer.scroll = above as f32 * ROW_H;
+                }
                 if is_dir {
                     self.explorer.toggle(&path);
                 } else {

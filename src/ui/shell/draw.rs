@@ -6,7 +6,7 @@ use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
 use super::controls::{inks, theme, mark_row};
 use loog_ui::thread::tree_rows;
-use loog_ui::surfaces::tab_strip;
+use loog_ui::surfaces::{hover_panel, tab_strip};
 use crate::ui::code::Code;
 use loog_ui::display::{folding_within, scroll_bar};
 use loog_ui::effects::ScrollFade;
@@ -367,6 +367,14 @@ impl Shell {
         canvas.font(Font::BOLD, |canvas| {
             canvas.text_fit(26.0, text_top(top, UI_SIZE), width - 34.0, UI_SIZE, c().text, &title);
         });
+        // A workspace of several folders has no one path; its rows each have.
+        if self.explorer.roots().len() == 1 && !self.covered() {
+            let target = loog_ui::core::id("side-root-row");
+            let root = root.to_path_buf();
+            let ui = &mut self.controls.ui;
+            ui.pointed(target, &title, top);
+            path_tip(canvas, ui, target, Rect::new(26.0, top.y, width - 34.0, ROW_H), &root);
+        }
 
         let list = Rect::new(0.0, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
         let active = self.workspace.active_path().map(Path::to_path_buf);
@@ -407,51 +415,60 @@ impl Shell {
             }
             turning => turning.map(|(first, inside, _, p)| (first, inside, p)),
         };
-        let rows = &self.explorer.rows;
+        let rows: &[crate::ui::explorer::Row] = &self.explorer.rows;
         let (selected, focused) = (&self.explorer.selected, self.focus == Focus::Tree);
         let scrolled = self.explorer.scroll;
         let length = rows.len() as f32 * ROW_H;
         // Rows fade towards an end that has more beyond it.
         let fade = self.controls.ui.edge_fade(ScrollFade::BOTH, scrolled, length, list.h);
+        // The folders held at the top hide what passes under them: the fade
+        // starts below them.
+        let pinned = super::sticky::pinned(rows, scrolled, ROW_H);
+        let held = pinned.iter().map(|(_, top)| top + ROW_H).fold(0.0, f32::max);
+        let under = Rect::new(list.x, list.y + held, list.w, (list.h - held).max(0.0));
+        let mark_of = |index: usize| {
+            let row = &rows[index];
+            if focused && selected.as_ref() == Some(&row.path) {
+                Some(Mark::Selected)
+            } else if active.as_deref() == Some(row.path.as_path()) {
+                Some(Mark::Current)
+            } else {
+                None
+            }
+        };
+        let branch_of = |index: usize| {
+            let row = &rows[index];
+            let change = change_of(row);
+            let plain = if row.is_dir { c().text_soft } else { c().text_muted };
+            loog_ui::thread::Branch {
+                depth: row.depth,
+                name: &rows[index].name,
+                color: change.map_or(plain, |(_, tint)| tint),
+                letter: change,
+            }
+        };
+        let icon_of = |canvas: &mut Canvas<'_>, ui: &mut Ui, index: usize, x: f32, y: f32| {
+            let row = &rows[index];
+            if row.is_dir {
+                let name = format!("tree {}", row.path.display());
+                chevron(canvas, ui, &name, x, y, row.expanded);
+            } else {
+                icons::file(canvas, &row.name, x, y, 16.0, c().text_muted);
+            }
+        };
         let mut shown = Vec::new();
         let mut tree = |canvas: &mut Canvas<'_>, below: f32| {
             let area = Rect::new(list.x, list.y, list.w, list.h + below);
-            shown = tree_rows(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), area, ROW_H, rows.len(), &mut self.explorer.scroll, |index| {
-                    let row = &rows[index];
-                    if focused && selected.as_ref() == Some(&row.path) {
-                        Some(Mark::Selected)
-                    } else if active.as_deref() == Some(row.path.as_path()) {
-                        Some(Mark::Current)
-                    } else {
-                        None
-                    }
-                }, |index| {
-                    let row = &rows[index];
-                    let change = change_of(row);
-                    let plain = if row.is_dir { c().text_soft } else { c().text_muted };
-                    loog_ui::thread::Branch {
-                        depth: row.depth,
-                        name: &row.name,
-                        color: change.map_or(plain, |(_, tint)| tint),
-                        letter: change,
-                    }
-                }, |canvas, ui, index, x, y| {
-                    let row = &rows[index];
-                    if row.is_dir {
-                        let name = format!("tree {}", row.path.display());
-                        chevron(canvas, ui, &name, x, y, row.expanded);
-                    } else {
-                        icons::file(canvas, &row.name, x, y, 16.0, c().text_muted);
-                    }
-                });
+            shown = tree_rows(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), area, ROW_H, rows.len(), &mut self.explorer.scroll, mark_of, branch_of, icon_of);
         };
-        canvas.clip_fade(list, fade, |canvas| match turning {
+        canvas.clip_fade(under, fade, |canvas| match turning {
             Some((first, inside, p)) => {
                 folding_within(canvas, list, list.y + first as f32 * ROW_H - scrolled, inside as f32 * ROW_H, p, tree);
             }
             None => tree(canvas, 0.0),
         });
-        self.explorer.scroll = self.controls.bar(canvas, "bar tree", list, length, self.explorer.scroll);
+        // Each row that shows, and where of it can be pointed at.
+        let mut seen_rows = Vec::with_capacity(shown.len() + pinned.len());
         for row in shown {
             // What follows a folder part of the way has moved up.
             let mut seen = row.seen;
@@ -463,6 +480,38 @@ impl Shell {
                 }
             }
             self.hits.push(seen, Hit::Tree(row.index));
+            seen_rows.push((loog_ui::core::id("draw-1"), row.index, row.index, row.at, seen));
+        }
+        // The held folders, the outer ones over the inner that are pushed out.
+        self.tree_pinned.clear();
+        for (level, &(index, top)) in pinned.iter().enumerate().rev() {
+            let name = loog_ui::core::id(&format!("tree pinned {level}"));
+            let at = Rect::new(list.x, list.y + top, list.w, ROW_H);
+            let seen = Rect::new(at.x, at.y.max(list.y), at.w, (at.y + at.h - at.y.max(list.y)).max(0.0));
+            canvas.clip(list, |canvas| {
+                canvas.fill(at, c().sidebar);
+                let ui = &mut self.controls.ui;
+                tree_rows(canvas, ui, name, at, ROW_H, 1, &mut 0.0, |_| mark_of(index), |_| branch_of(index), |canvas, ui, _, x, y| {
+                    icon_of(canvas, ui, index, x, y)
+                });
+            });
+            // A row under it is not pressed through it.
+            seen_rows.retain(|(.., other)| other.y + other.h * 0.5 > seen.y + seen.h || other.y > at.y + at.h - 0.5);
+            self.hits.push(seen, Hit::Tree(index));
+            self.tree_pinned.push(index);
+            seen_rows.push((name, 0, index, at, seen));
+        }
+        self.explorer.scroll = self.controls.bar(canvas, "bar tree", list, length, scrolled);
+        // Resting on any row tells where it leads.
+        if !self.covered() && !self.controls.ui.holding() {
+            for (name, at_in_list, index, at, seen) in seen_rows {
+                let row = &self.explorer.rows[index];
+                let ui = &mut self.controls.ui;
+                let x = at.x + 38.0 + row.depth as f32 * 12.0;
+                let room = at.x + at.w - x - 22.0;
+                let target = loog_ui::core::part(name, at_in_list);
+                rest_path(canvas, ui, target, Rect::new(x, at.y, room, at.h), seen, &row.path);
+            }
         }
         self.draw_sidebar_edge(canvas, area);
     }
@@ -957,4 +1006,34 @@ fn plain_path(path: &Path) -> PathBuf {
         Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
         _ => path.to_path_buf(),
     }
+}
+
+/// [`path_tip`] for a row of a list that scrolls, which shows at `seen`.
+pub(super) fn rest_path(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, anchor: Rect, seen: Rect, path: &Path) {
+    let (x, y) = ui.hover_at();
+    // Scrolled from under the pointer, a row is no longer rested on.
+    if ui.resting(target).is_none() || seen.contains(x, y) {
+        path_tip(canvas, ui, target, anchor, path);
+    }
+}
+
+/// The whole of where a row leads, beside it, after the pointer has rested
+/// there.
+fn path_tip(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, anchor: Rect, path: &Path) {
+    const WIDEST: f32 = 520.0;
+    const LINE: f32 = 18.0;
+    // A repository's paths are written with the other separator.
+    let path: PathBuf = path.components().collect();
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
+    let wide = canvas.text_width(12.0, &text);
+    let width = (wide + 22.0).min(WIDEST).min(ui.screen.w - 16.0);
+    let lines = (wide / (width - 20.0)).ceil().max(1.0);
+    let size = (width, lines * LINE + 10.0);
+    let name = text.clone();
+    hover_panel(canvas, ui, target, anchor, PanelSide::Right, size, &name, move |ui, c, area| {
+        let t = ui.theme;
+        let body = Rect::new(area.x + 10.0, area.y + 5.0, area.w - 20.0, area.h - 8.0);
+        c.paragraph(body, 12.0, t.foreground, Default::default(), &text);
+    });
 }
