@@ -1,6 +1,7 @@
 //! The highlighting panel of the status bar's language: the languages in use,
 //! the ones Loog has syntax for, and those the registry offers to install.
 
+use loog_ui::display::{badge, badge_width, Badge};
 use loog_ui::display::opened;
 use loog_ui::kit::disclosure_of;
 use super::*;
@@ -52,11 +53,9 @@ fn tint(key: &str) -> Color {
     colors[key.bytes().map(usize::from).sum::<usize>() % colors.len()]
 }
 
-fn badge(canvas: &mut Canvas<'_>, r: Rect, text: &str, key: &str) {
-    let color = tint(key);
-    canvas.round(r, 4.0, c().surface.mix(color, 0.18));
-    let wide = canvas.text_width(SIZE, text);
-    canvas.text(r.x + (r.w - wide) * 0.5, text_top(r, SIZE), SIZE, color, text);
+/// A language's badge, in its own colour.
+fn tag(key: &str) -> Badge {
+    Badge { tint: Some(tint(key)), ..Default::default() }
 }
 
 /// Places badges in rows within `room`, and says how high they are.
@@ -65,7 +64,7 @@ fn flow(canvas: &mut Canvas<'_>, languages: &[Language], room: f32) -> (Vec<Rect
     let places: Vec<Rect> = languages
         .iter()
         .map(|language| {
-            let wide = (canvas.text_width(SIZE, &language.badge) + 16.0).max(42.0);
+            let wide = badge_width(canvas, &language.badge, tag(&language.name));
             if x > 0.0 && x + wide > room {
                 (x, y) = (0.0, y + BADGE + GAP);
             }
@@ -206,7 +205,8 @@ impl Shell {
             }
             for (language, place) in languages.iter().zip(places) {
                 let r = Rect::new(left + place.x, y + place.y, place.w, place.h);
-                badge(canvas, r, &language.badge, &language.name);
+                let place = loog_ui::kit::place_id(r, 24);
+                badge(canvas, &mut this.controls.ui, place, r.x, r.y, &language.badge, tag(&language.name));
                 if this.controls.ui.pointed(loog_ui::kit::place_id(r, 23), &language.display, r) {
                     named = Some(language.display.clone());
                 }
@@ -219,7 +219,9 @@ impl Shell {
         let mut installs = 0;
         let mut offer = |shell: &mut Shell, canvas: &mut Canvas<'_>, y: f32, offer: &Offer| {
             let r = Rect::new(left, y, room, ROW);
-            badge(canvas, Rect::new(left, y + 4.0, 42.0, BADGE), &offer.badge, &offer.key);
+            let at = Rect::new(left, y + 4.0, 42.0, BADGE);
+            let style = Badge { most: Some(at.w), ..tag(&offer.key) };
+            badge(canvas, &mut shell.controls.ui, loog_ui::kit::place_id(at, 24), at.x, at.y, &offer.badge, style);
             canvas.text(left + 52.0, text_top(r, SIZE), SIZE, c().text_bright, &offer.name);
             let after = left + 62.0 + canvas.text_width(SIZE, &offer.name);
             canvas.text_fit(after, text_top(r, SIZE), (r.x + r.w - 90.0 - after).max(0.0), SIZE, c().text_dim, &offer.note);

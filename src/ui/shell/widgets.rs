@@ -477,7 +477,12 @@ impl Widgets {
                 let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 20), label, r);
                 loog_ui::forms::switch_mark(canvas, ui, loog_ui::kit::place_id(r, 18), r, on, look);
             }
-            ControlRole::Badge | ControlRole::KeyCap => {
+            ControlRole::Badge => {
+                let tag = loog_ui::display::Badge { variant: Variant::Secondary, small: true, most: Some(r.w), ..Default::default() };
+                let y = r.y + (r.h - 16.0) * 0.5;
+                loog_ui::display::badge(canvas, ui, loog_ui::kit::place_id(r, 17), r.x, y, label, tag);
+            }
+            ControlRole::KeyCap => {
                 loog_ui::kit::framed(canvas, &theme(), r, 4.0, palette.surface);
                 canvas.text(r.x + 6.0, text_top(r, 12.0), 12.0, palette.text_soft, label);
             }

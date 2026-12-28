@@ -401,25 +401,37 @@ pub struct Badge {
     pub spinner: bool,
     /// Sixteen tall, for a count set into a row.
     pub small: bool,
+    /// A colour of the owner's in place of the variant's: the words in it, on
+    /// a soft wash of it.
+    pub tint: Option<Color>,
+    /// Room before the words for a mark the owner draws over it, such as one
+    /// from another set of icons: around 14 from the start, half way down.
+    pub lead: bool,
+    /// The widest it may be; longer words are cut.
+    pub most: Option<f32>,
 }
 
 /// How wide [`badge`] is.
 pub fn badge_width(c: &mut Canvas<'_>, text: &str, o: Badge) -> f32 {
-    let mark = if o.icon.is_some() || o.spinner { 16.0 } else { 0.0 };
+    let mark = if o.icon.is_some() || o.spinner || o.lead { 16.0 } else { 0.0 };
     let (size, padding, least) = if o.small { (10.0, 10.0, 16.0) } else { (SMALL, 18.0, 0.0) };
-    (c.text_width(size, text).ceil() + mark + padding).max(least)
+    let wide = (c.text_width(size, text).ceil() + mark + padding).max(least);
+    o.most.map_or(wide, |most| wide.min(most))
 }
 
 /// Returns its width; a \`Link\` one can be pressed.
 pub fn badge(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, text: &str, o: Badge) -> f32 {
-    let mark = if o.icon.is_some() || o.spinner { 16.0 } else { 0.0 };
+    let mark = if o.icon.is_some() || o.spinner || o.lead { 16.0 } else { 0.0 };
     let w = badge_width(c, text, o);
     let (size, height) = if o.small { (10.0, 16.0) } else { (SMALL, 22.0) };
     let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, height);
     let link = o.variant == Variant::Link;
     let behaviour = if link { Behaviour::Press } else { Behaviour::Still };
     let look = ui.add(Node::new(id, if link { Role::Link } else { Role::Text }, text, r, behaviour));
-    let (fill, ink, border) = forms::colours(ui, o.variant, look);
+    let (mut fill, mut ink, mut border) = forms::colours(ui, o.variant, look);
+    if let Some(tint) = o.tint {
+        (fill, ink, border) = (ui.theme.background.mix(tint, 0.18), tint, Color::TRANSPARENT);
+    }
     c.outline(r, height * 0.5, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
     let spot = flip(ui, Rect::new(r.x + 7.0, r.y, 14.0, 22.0), r);
     if o.spinner {
@@ -428,7 +440,12 @@ pub fn badge(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, text: &str
         icon(c, spot, which, 12.0, ink);
     }
     let (left, top) = if o.small { ((w - mark - c.text_width(size, text)) * 0.5, (height - size * 1.45) * 0.5) } else { (9.0, 2.5) };
-    c.text(r.x + left + if ui.rtl { 0.0 } else { mark }, r.y + top, size, ink, text);
+    let (x, y) = (r.x + left.max(5.0) + if ui.rtl { 0.0 } else { mark }, r.y + top);
+    if o.most.is_some_and(|most| w >= most) {
+        c.text_fit(x, y, (w - mark - 10.0).max(0.0), size, ink, text);
+    } else {
+        c.text(x, y, size, ink, text);
+    }
     ring(c, ui, r, height * 0.5, look.ring);
     w
 }

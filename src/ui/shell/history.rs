@@ -1,6 +1,7 @@
 //! The commit history in the panel: the refs at the left, the log with its
 //! graph, and the commit picked at the right.
 
+use loog_ui::display::{badge, badge_width, Badge};
 use crate::features::git::{DiffRequest, DiffTarget};
 use std::path::PathBuf;
 use super::controls::mark_row;
@@ -237,7 +238,7 @@ fn ago(timestamp: i64) -> String {
 }
 
 /// The badge of one of git's decorations: its icon, name and colour.
-fn badge(decoration: &str) -> Option<(icondata::Icon, &str, Color)> {
+fn decoration_of(decoration: &str) -> Option<(icondata::Icon, &str, Color)> {
     let name = decoration.strip_prefix("HEAD -> ").unwrap_or(decoration);
     if let Some(branch) = name.strip_prefix("refs/heads/") {
         Some((icondata::VsSourceControl, branch, c().accent))
@@ -425,7 +426,7 @@ impl Shell {
             }
         };
         let mut scroll = self.history.scroll;
-        let places = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-1"), o, &mut scroll, mark, |canvas, _, place| {
+        let places = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("history-1"), o, &mut scroll, mark, |canvas, ui, place| {
             let (index, r) = (shown[place.index], place.at);
             let (commit, row, selected) = (&commits[index], lanes.get(index), chosen(index));
             let x = |lane: usize| r.x + 12.0 + lane.min(LANES - 1) as f32 * LANE;
@@ -454,15 +455,15 @@ impl Shell {
                 right -= 100.0;
             }
             for decoration in &commit.decorations {
-                let Some((icon, name, color)) = badge(decoration) else { continue };
-                let wide = canvas.text_width(11.0, name).min(140.0) + 22.0;
+                let Some((icon, name, color)) = decoration_of(decoration) else { continue };
+                let tag = Badge { lead: true, small: true, tint: Some(color), most: Some(162.0), ..Default::default() };
+                let wide = badge_width(canvas, name, tag);
                 if right - wide < r.x + graph_w + 120.0 {
                     break;
                 }
-                let chip = Rect::new(right - wide, r.y + 2.0, wide, LINE - 4.0);
-                canvas.round(chip, 3.0, color.with_alpha(40));
-                icons::draw(canvas, icon, chip.x + 9.0, middle, 11.0, color);
-                canvas.text_fit(chip.x + 17.0, text_top(chip, 11.0), wide - 20.0, 11.0, color, name);
+                let place = loog_ui::core::id(&format!("ref {} {name}", commit.subject));
+                badge(canvas, ui, place, right - wide, r.y + (LINE - 16.0) * 0.5, name, tag);
+                icons::draw(canvas, icon, right - wide + 12.0, middle, 11.0, color);
                 right -= wide + 4.0;
             }
             let left = r.x + graph_w;

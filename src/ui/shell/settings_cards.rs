@@ -1,6 +1,7 @@
 //! The settings shown as cards: the terminals that can be opened, the
 //! encodings tried and the rules that give a file its language.
 
+use loog_ui::display::{badge, Badge};
 use super::controls::styled_face;
 use super::draw::plain_path;
 use super::super::icons;
@@ -303,7 +304,8 @@ impl Shell {
             };
             if let Some((tag, ink)) = tag {
                 let at = left + canvas.text_width(UI_SIZE, &option.name) + 8.0;
-                canvas.text_fit(at, line.y + 8.0, (right - at).max(0.0), 11.0, ink, &tag);
+                let style = Badge { small: true, tint: Some(ink), most: Some((right - at).max(0.0)), ..Default::default() };
+                badge(canvas, &mut self.controls.ui, loog_ui::kit::place_id(line, 53), at, line.y + 6.0, &tag, style);
             }
             let mut detail = option.program.as_ref().map_or_else(
                 || tr("Edit the executable path to use this terminal.").to_owned(),
