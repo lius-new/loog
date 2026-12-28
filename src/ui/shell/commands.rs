@@ -224,7 +224,7 @@ impl Shell {
                     }
                     key == Key::Escape
                 }
-                Focus::Diff => self.diff_key(key),
+                Focus::Text if self.diff_shown().is_some() => self.diff_key(key, mods),
                 Focus::Widget if key == Key::Escape => {
                     self.focus = Focus::Text;
                     self.focus_widget(None);
@@ -778,10 +778,7 @@ impl Shell {
                     }
                 }
             }
-            Command::DiscardChange(entry) => {
-                self.dialog = None;
-                self.discard_change(entry);
-            }
+            Command::Git(act) => self.git_act(act),
             Command::Name(naming) => self.prompt_name(naming),
             Command::OpenRecent(id) => self.open_recent(&id),
             Command::Clone(url, target, name) => {

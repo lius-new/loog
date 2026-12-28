@@ -1,8 +1,9 @@
 //! The highlighting panel of the status bar's language: the languages in use,
 //! the ones Loog has syntax for, and those the registry offers to install.
 
+use loog_ui::display::opened;
+use loog_ui::kit::disclosure_of;
 use super::*;
-use super::super::icons;
 use super::super::kit::{text_top, Field};
 use super::controls::theme;
 use crate::features::localization::tr_with;
@@ -149,9 +150,8 @@ impl Shell {
             count => 1.0 + HEADER + count as f32 * ROW + 4.0,
         };
         let rows = menu.more.len().min(MOST_ROWS);
-        let note = if !shown {
-            None
-        } else if !ready {
+        // Worked out shut or not, so that it can shut in view.
+        let note = if !ready {
             Some(tr("The extension registry is not available yet."))
         } else if menu.more.is_empty() {
             Some(if filtering {
@@ -162,8 +162,9 @@ impl Shell {
         } else {
             (menu.more.len() > MOST_ROWS).then(|| tr("More match; keep typing to narrow the list."))
         };
-        let more_high = MORE
-            + if shown { rows as f32 * ROW + if note.is_some() { NOTE } else { 0.0 } } else { 0.0 };
+        let listed = rows as f32 * ROW + if note.is_some() { NOTE } else { 0.0 };
+        let unfolded = opened(&mut self.controls.ui, loog_ui::core::id("highlight-more"), shown);
+        let more_high = MORE + (listed * unfolded).round();
         let height = 1.0 + HEADER + active_high + 1.0 + HEADER + all_high + recommended_high + 1.0 + more_high + FOOT;
         let top = (self.window.1 * 0.13).max(36.0).min((self.window.1 - height - 12.0).max(0.0));
         let card = Rect::new((self.window.0 - width) * 0.5, top, width, height);
@@ -248,8 +249,9 @@ impl Shell {
 
         let title = tr_with("MORE · {count}", &[("count", &menu.more_total.to_string())]);
         let toggle = Rect::new(left, y, canvas.text_width(11.0, &title) + 26.0, MORE);
-        let chevron = if shown { icondata::VsChevronDown } else { icondata::VsChevronRight };
-        icons::draw(canvas, chevron, left + 6.0, y + MORE * 0.5, 12.0, c().text_dim);
+        let turned = Rect::new(left - 2.0, y + MORE * 0.5 - 8.0, 16.0, 16.0);
+        let name = loog_ui::core::id("highlight-more-arrow");
+        disclosure_of(canvas, &mut self.controls.ui, name, turned, 13.0, c().text_dim, shown);
         canvas.text(left + 18.0, text_top(toggle, 11.0), 11.0, c().text_faint, &title);
         self.hits.push(toggle, Hit::Highlighting(HighlightHit::ToggleMore));
         let field = Rect::new(card.x + card.w - PAD - 168.0, y + 5.0, 168.0, 24.0);
@@ -258,15 +260,29 @@ impl Shell {
         }
         self.hits.push(field, Hit::Highlighting(HighlightHit::Field));
         y += MORE;
-        if shown {
-            for entry in menu.more.iter().take(MOST_ROWS) {
-                offer(self, canvas, y, entry);
-                y += ROW;
+        // The list shows as far as it has unfolded, and takes presses only
+        // while it is open.
+        if unfolded > 0.0 {
+            let view = Rect::new(left, y, room, (listed * unfolded).round());
+            let taken = self.hits.len();
+            let was = self.controls.ui.look_only(!shown);
+            canvas.clip(view, |canvas| {
+                let mut at = y;
+                for entry in menu.more.iter().take(MOST_ROWS) {
+                    offer(self, canvas, at, entry);
+                    at += ROW;
+                }
+                if let Some(note) = note {
+                    canvas.text(left, at + 4.0, SIZE, c().text_dim, note);
+                }
+            });
+            self.controls.ui.look_only(was);
+            if shown {
+                self.hits.cut_below(taken, view.y + view.h);
+            } else {
+                self.hits.truncate(taken);
             }
-            if let Some(note) = note {
-                canvas.text(left, y + 4.0, SIZE, c().text_dim, note);
-                y += NOTE;
-            }
+            y += view.h;
         }
 
         rule(canvas, y);

@@ -6,6 +6,7 @@ mod draw;
 mod extension_palette;
 mod extensions_page;
 mod files;
+mod git_diff;
 mod git_panel;
 pub(crate) mod controls;
 mod dock;
@@ -83,7 +84,6 @@ pub(crate) enum Focus {
     Commit,
     /// The field that filters the log.
     LogFilter,
-    Diff,
     /// A text input of a view an extension shows.
     Widget,
 }
@@ -133,7 +133,7 @@ pub(crate) enum Command {
     QuitUnsaved,
     SaveAllAndQuit,
     Dismiss,
-    DiscardChange(usize),
+    Git(git_panel::GitAct),
     /// Ask for a name.
     Name(files::Naming),
     Trust(PathBuf, bool),
@@ -219,16 +219,41 @@ pub(crate) enum Hit {
     GitArea,
     CommitField,
     Commit,
+    CommitOptions,
+    /// Finishes the operation Git is in the middle of.
+    Continue,
     Sync(Sync),
+    GitSash,
+    ChangesHeader,
+    ChangesTree,
+    ChangesTick,
     Change(usize),
-    Stage(usize),
-    StageAll,
-    UnstageAll,
-    Amend,
-    ChangeSection(crate::features::git::ChangeGroup),
-    DiscardEntry(usize),
-    Diff,
-    DiffClose,
+    ChangeTick(usize),
+    ChangeAct(usize, git_panel::ChangeAct),
+    /// A folder row of the changes, by its place in the list.
+    Folder(usize),
+    FolderDiscard(usize),
+    Diff(PaneId),
+    /// Of the file in this part of the tab.
+    DiffOpenFile(PaneId, usize),
+    DiffOpenChanges(PaneId, usize),
+    DiffHeading(PaneId, usize),
+    DiffFoldAll(PaneId),
+    DiffLink,
+    /// Side by side, or in one column.
+    DiffLayout(bool),
+    /// To the next change, or the one before.
+    DiffStep(PaneId, bool),
+    DiffColumn(PaneId, crate::features::git::diff_selection::DiffSide),
+    DiffSash,
+    /// A row of the list of a commit's files.
+    CommitFile(usize),
+    CommitFolder(usize),
+    /// The numbers and curves between the sides of a split diff.
+    DiffChange(PaneId),
+    DiffThumb(PaneId),
+    DiffDiscard(PaneId, usize, usize),
+    DiffTick(PaneId, usize, usize),
     /// A surface that takes clicks so that they do not fall through.
     Panel,
     PaletteRow(usize),
@@ -266,6 +291,12 @@ pub(crate) enum Drag {
     Thumb(PaneId, f32),
     Sash(usize),
     Sidebar,
+    GitSash,
+    DiffText(PaneId, crate::features::git::diff_selection::DiffSide),
+    DiffSash,
+    DiffThumb(PaneId, f32),
+    /// A change of the list, on its way to a pane once it moves.
+    Change { entry: usize, from: (f32, f32), active: bool },
     SearchSplit,
     /// Holding the thumb of the search results this far below its top.
     SearchThumb(f32),
@@ -336,6 +367,10 @@ pub(crate) struct Shell {
     pub(crate) sidebar_width: f32,
     /// The source control drawer at the right.
     pub(crate) git_open: bool,
+    /// The width the Source Control drawer was dragged to.
+    pub(crate) git_width: f32,
+    /// Ctrl was held at the last press.
+    pub(crate) ctrl_held: bool,
     panels: Panels,
     pub(crate) focus: Focus,
     pub(crate) side: Side,
@@ -429,6 +464,8 @@ impl Shell {
             sidebar: true,
             sidebar_width: SIDEBAR_W,
             git_open: false,
+            git_width: 300.0,
+            ctrl_held: false,
             panels: Panels::default(),
             focus: Focus::Text,
             side: Side::Files,
@@ -688,10 +725,32 @@ impl Shell {
             Some(Hit::Dock(hit)) => self.dock_wheel(hit, down),
             Some(Hit::History(hit)) => self.history_wheel(hit, down),
             Some(Hit::Preview(pane)) => self.preview_wheel(pane, down),
-            Some(Hit::Diff) => self.diff_wheel(down),
-            Some(Hit::GitArea | Hit::Change(_) | Hit::Stage(_) | Hit::DiscardEntry(_) | Hit::ChangeSection(_) | Hit::StageAll | Hit::UnstageAll) => {
-                let next = (self.git.scroll + down * ROW_H * 3.0).max(0.0);
-                std::mem::replace(&mut self.git.scroll, next) != next
+            Some(
+                Hit::Diff(pane)
+                | Hit::DiffColumn(pane, _)
+                | Hit::DiffChange(pane)
+                | Hit::DiffThumb(pane)
+                | Hit::DiffDiscard(pane, ..)
+                | Hit::DiffTick(pane, ..)
+                | Hit::DiffHeading(pane, _)
+                | Hit::DiffOpenFile(pane, _)
+                | Hit::DiffOpenChanges(pane, _),
+            ) => self.diff_wheel(pane, across, down),
+            Some(Hit::DiffSash) => self.diff_wheel(self.workspace.active_pane(), across, down),
+            
+            Some(
+                Hit::GitArea
+                | Hit::CommitFile(_)
+                | Hit::CommitFolder(_)
+                | Hit::Change(_)
+                | Hit::ChangeTick(_)
+                | Hit::ChangeAct(..)
+                | Hit::Folder(_)
+                | Hit::FolderDiscard(_),
+            ) => {
+                let scroll = if self.shown_commit().is_some() { &mut self.git.commit.scroll } else { &mut self.git.scroll };
+                let next = (*scroll + down * ROW_H * 3.0).max(0.0);
+                std::mem::replace(scroll, next) != next
             }
             Some(Hit::SearchRow(_) | Hit::SearchArea | Hit::SearchTool(_)) => self.scroll_search(down),
             Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
@@ -756,6 +815,9 @@ impl App for Shell {
     }
 
     fn copy(&mut self, cut: bool) -> Option<String> {
+        if self.focus == Focus::Text && self.diff_shown().is_some() && !cut {
+            return self.copy_diff();
+        }
         // What a preview has selected comes back with its next reply.
         if self.surface_copy() {
             return None;
@@ -793,8 +855,11 @@ impl App for Shell {
         if self.surface_paste(text) {
             return true;
         }
+        // The commit message is the one field of several lines.
+        let lines = self.focus == Focus::Commit;
         if let Some(field) = self.field() {
-            field.edit.insert(&text.replace('\n', " "));
+            let text = if lines { text.to_owned() } else { text.replace('\n', " ") };
+            field.edit.insert(&text);
             self.field_changed();
             return true;
         }
@@ -931,6 +996,7 @@ impl Shell {
             Event::PointerDown { x, y, button, mods, clicks } => {
                 self.close_completion();
                 self.language.info = None;
+                self.ctrl_held = mods.ctrl;
                 let changed = self.pressed(x, y, button, mods.shift, clicks);
                 if button == Button::Primary && mods.ctrl {
                     if let Some(Hit::Code(_)) = self.hits.at(x, y) {
@@ -967,6 +1033,7 @@ impl Shell {
                 if let Some(message) = self.git.take() {
                     self.message = Some(message);
                 }
+                self.apply_diffs();
                 // The repository is looked at every so often; so are the open files
                 // and the folders that are unfolded.
                 self.explorer.refresh();

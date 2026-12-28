@@ -1,6 +1,8 @@
 //! The commit history in the panel: the refs at the left, the log with its
 //! graph, and the commit picked at the right.
 
+use crate::features::git::{DiffRequest, DiffTarget};
+use std::path::PathBuf;
 use super::controls::{mark_row};
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
@@ -158,6 +160,13 @@ impl History {
             }
         };
         std::thread::spawn(work);
+    }
+
+    /// The first line of a commit's message, once it has been read.
+    pub(super) fn subject(&self, oid: &str) -> Option<&str> {
+        let picked = self.selected.as_deref() == Some(oid);
+        let Some(Ok((details, _))) = self.detail.as_ref().filter(|_| picked) else { return None };
+        details.message.lines().next()
     }
 
     fn pick(&mut self, root: PathBuf, oid: String, waker: Option<Waker>) {
@@ -568,8 +577,9 @@ impl Shell {
             HistoryHit::File(index) => {
                 let Some(Ok((_, files))) = &self.history.detail else { return };
                 let (Some((_, path)), Some(oid)) = (files.get(index), self.history.selected.clone()) else { return };
-                self.git.show_commit(root, oid, path.clone(), self.waker.clone());
-                self.focus = Focus::Diff;
+                let request = DiffRequest { repository_root: root, path: PathBuf::new(), target: DiffTarget::Commit };
+                let path = path.clone();
+                self.open_diff(request, Some(oid), Some(path), None);
             }
             HistoryHit::NavArea | HistoryHit::LogArea | HistoryHit::DetailArea => {}
         }

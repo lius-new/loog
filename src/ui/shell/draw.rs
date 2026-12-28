@@ -29,7 +29,6 @@ use loog_extension_host::PaletteIcon;
 
 const WINDOW_BUTTON: f32 = 36.0;
 /// The source control drawer at the right.
-const GIT_W: f32 = 300.0;
 const MENU_WIDTH: f32 = 220.0;
 const TAB_PADDING: f32 = 12.0;
 const TAB_CLOSE: f32 = 22.0;
@@ -48,7 +47,7 @@ impl Shell {
 
     fn git_shown(&self) -> f32 {
         if self.git_open || self.panels.git.shown > 0.0 {
-            GIT_W.min(self.window.0 * 0.4)
+            self.git_width.min(self.window.0 * 0.6)
         } else {
             0.0
         }
@@ -65,7 +64,7 @@ impl Shell {
         // The panels are the library's docked ones: they say what room they take.
         let body = Rect::new(0.0, TITLE_H, self.window.0, (self.window.1 - TITLE_H - STATUS_H).max(1.0));
         let width = self.sidebar_width.min(self.window.0 * 0.6);
-        let git = GIT_W.min(self.window.0 * 0.4);
+        let git = self.git_width.min(self.window.0 * 0.6);
         let dock = self.terminal_height();
         let ui = &mut self.controls.ui;
         self.panels.sidebar = docked(ui, id("panel-sidebar"), body, PanelSide::Left, self.sidebar, width);
@@ -113,7 +112,6 @@ impl Shell {
             self.draw_pane(canvas, pane);
         }
         self.draw_find(canvas);
-        self.draw_diff(canvas);
         if self.terminals.open || panels.dock.shown > 0.0 {
             let area = self.pane_area;
             let height = self.terminal_height();
@@ -171,6 +169,8 @@ impl Shell {
         let target = match self.drag {
             Some(Drag::Sash(index)) => Some(Hit::Sash(index)),
             Some(Drag::Sidebar) => Some(Hit::SidebarSash),
+            Some(Drag::GitSash) => Some(Hit::GitSash),
+            Some(Drag::DiffSash) => Some(Hit::DiffSash),
             Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
             _ => self.hover,
@@ -264,8 +264,9 @@ impl Shell {
 
     /// Where the file being edited is, folder by folder.
     fn draw_path(&mut self, canvas: &mut Canvas<'_>, mut x: f32, limit: f32) {
-        let Some(path) = self.workspace.active_path() else { return };
-        let shown = self.explorer.root().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path);
+        let Some(path) = self.path_in_front() else { return };
+        let root = self.explorer.root().map(plain_path);
+        let shown = root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(&path);
         // The separator after a drive is not a folder of its own.
         let parts: Vec<String> = shown
             .iter()
@@ -298,6 +299,12 @@ impl Shell {
                 x += 18.0;
             }
         }
+    }
+
+    /// The path the title bar names. A diff's comes from the repository, in
+    /// Windows' verbatim form, which neither the tree nor a reader writes.
+    pub(super) fn path_in_front(&self) -> Option<PathBuf> {
+        self.workspace.active_path().map(plain_path)
     }
 
     /// Draws what is in a docked panel. One on its way out takes no presses.
@@ -438,26 +445,8 @@ impl Shell {
         let area = Rect::new(self.window.0 - width, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
         canvas.fill(area, c().sidebar);
         canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
-        let head = Rect::new(area.x, area.y, width, 28.0);
-        canvas.font(Font::BOLD, |canvas| {
-            canvas.text(area.x + 12.0, text_top(head, UI_SIZE), UI_SIZE, c().text, tr("Source Control"));
-        });
-        if self.git.repository().is_some() {
-            for (index, (what, icon)) in [
-                (Sync::Push, icondata::VsArrowUp),
-                (Sync::Pull, icondata::VsArrowDown),
-                (Sync::Fetch, icondata::VsSync),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let button = Rect::new(area.x + width - 30.0 - index as f32 * 24.0, area.y + 3.0, 22.0, 22.0);
-                mark_row(canvas, &mut self.controls.ui, button, None);
-                icons::draw(canvas, icon, button.x + 11.0, button.y + 11.0, 14.0, c().text_muted);
-                self.hits.push(button, Hit::Sync(what));
-            }
-        }
-        self.draw_git(canvas, Rect::new(area.x, area.y + 28.0, width, area.h - 28.0));
+        self.draw_git(canvas, area);
+        self.hits.push(Rect::new(area.x - 3.0, area.y, 6.0, area.h), Hit::GitSash);
     }
 
     fn draw_sidebar_edge(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
@@ -488,6 +477,9 @@ impl Shell {
                 return self.draw_extensions(canvas, pane, area);
             }
             _ => {}
+        }
+        if self.draw_diff(canvas, pane, area) {
+            return;
         }
         if self.draw_surface(canvas, pane, area) {
             return;
@@ -618,6 +610,15 @@ impl Shell {
                     };
                     icons::draw(canvas, icon, x, y, 14.0, color);
                 }
+                None if self.workspace.core.is_diff(items[index]) => {
+                    // A commit's tab of all its files, or a diff of changes.
+                    let commit = self
+                        .workspace
+                        .diff_tab(items[index])
+                        .is_some_and(|diff| diff.revision.is_some() && diff.sections.is_some());
+                    let icon = if commit { icondata::VsGitCommit } else { icondata::LuArrowLeftRight };
+                    icons::draw(canvas, icon, x, y, 14.0, c().badge.diff);
+                }
                 None => icons::file(canvas, tabs[index].label, x, y, 15.0, c().text_muted),
             }
         });
@@ -649,7 +650,22 @@ impl Shell {
             icons::draw(canvas, icondata::VsSourceControl, left + 6.0, middle, 13.0, c().text_muted);
             canvas.text(left + 16.0, y, size, c().text_muted, &branch);
             self.hits.push(area, Hit::Branch);
-            left += wide + 32.0;
+            left += wide + 28.0;
+            for (what, icon, count, name) in self.sync_offers() {
+                let count = (count > 0).then(|| count.to_string());
+                let wide = count.as_ref().map_or(20.0, |count| canvas.text_width(size, count) + 24.0);
+                let area = Rect::new(left - 4.0, r.y, wide, r.h);
+                mark_row(canvas, &mut self.controls.ui, area, None);
+                icons::draw(canvas, icon, left + 6.0, middle, 13.0, c().accent);
+                if let Some(count) = &count {
+                    canvas.text(left + 15.0, y, size, c().accent, count);
+                }
+                let id = loog_ui::kit::place_id(area, 34);
+                loog_ui::surfaces::tooltip(canvas, &mut self.controls.ui, id, area, loog_ui::overlay::Side::Top, name, "");
+                self.hits.push(area, Hit::Sync(what));
+                left += wide + 2.0;
+            }
+            left += 4.0;
         }
         let (errors, warnings) = self.problem_counts();
         let from = left;
@@ -896,4 +912,13 @@ fn category_color(category: &str) -> Color {
 pub(super) fn chevron(canvas: &mut Canvas<'_>, ui: &mut Ui, name: &str, x: f32, y: f32, open: bool) {
     let r = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
     disclosure_of(canvas, ui, loog_ui::core::id(name), r, 14.0, c().text_dim, open);
+}
+
+/// A path without the verbatim prefix of a drive.
+fn plain_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
 }

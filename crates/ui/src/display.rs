@@ -133,6 +133,27 @@ pub fn folding_within(
     c.clip(span(cut, view.y + view.h), |c| c.shifted(0.0, -hidden, |c| content(c, hidden)));
 }
 
+/// A fold of a block that may be far taller than the view. Only what of it is
+/// in view moves, so that a long block neither rushes past nor leaves the view
+/// blank: what follows rises from the bottom of the view to the block's `top`.
+/// `content` draws everything, with the block open or shut as it is told.
+pub fn folding_between(
+    c: &mut Canvas<'_>,
+    view: Rect,
+    top: f32,
+    height: f32,
+    p: f32,
+    mut content: impl FnMut(&mut Canvas<'_>, bool),
+) {
+    let shown = height.min(view.y + view.h - top).max(0.0) * p;
+    let edge = |y: f32| y.clamp(view.y, view.y + view.h);
+    let span = |from: f32, to: f32| Rect::new(view.x, edge(from), view.w, edge(to) - edge(from));
+    let cut = (top + shown).round();
+    c.clip(span(view.y, top), |c| content(c, true));
+    c.clip(span(top, cut), |c| c.opacity(p, |c| content(c, true)));
+    c.clip(span(cut, view.y + view.h), |c| c.shifted(0.0, cut - top, |c| content(c, false)));
+}
+
 /// How far something that folds has opened, 0 to 1, moving as `open` changes;
 /// for who lays out around it.
 pub fn opened(ui: &mut Ui, id: Id, open: bool) -> f32 {

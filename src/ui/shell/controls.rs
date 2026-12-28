@@ -143,6 +143,12 @@ pub(super) fn mark_row(canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, mark: Opti
     row_fill(canvas, ui, r, ui.theme.radius, look, mark);
 }
 
+/// The hover of a bar that runs from edge to edge, so with square corners.
+pub(super) fn mark_band(canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect) {
+    let look = hot(ui, place_id(r, 14), "", r);
+    row_fill(canvas, ui, r, 0.0, look, None);
+}
+
 /// The colours of words that stand out more or less than the rest.
 pub(super) fn inks() -> Inks {
     let p = c();

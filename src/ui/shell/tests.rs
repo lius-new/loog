@@ -10,10 +10,14 @@ fn shell() -> Shell {
     Shell::new(&FontSettings::EDITOR).unwrap()
 }
 
+thread_local!(
+    /// The clock of the frames drawn so far.
+    static TIME: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) }
+);
+
 #[track_caller]
 fn frame(view: &mut Offscreen, shell: &mut Shell) {
     // A second frame a moment later, by which whatever moves has arrived.
-    thread_local!(static TIME: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
     let at = TIME.get();
     TIME.set(at + 2.0);
     view.frame(shell, at).unwrap();
@@ -326,6 +330,17 @@ fn a_terminal_runs_what_is_typed_into_it() {
     assert!(!shell.terminals.open && shell.focus == Focus::Text);
 }
 
+/// The diff in front, once it has been read.
+fn read_diff(shell: &Shell) -> Option<std::sync::Arc<crate::features::git::diff_document::DiffDocument>> {
+    let view = shell.diff_shown()?;
+    let read = !shell.git.views.get(&view)?.loading;
+    read.then(|| shell.workspace.diff_tab(view)).flatten()
+}
+
+fn first_block(shell: &Shell) -> crate::features::git::diff_document::ChangeBlock {
+    read_diff(shell).expect("a diff").sections.as_ref().unwrap()[0].document.blocks[0]
+}
+
 #[test]
 fn a_change_is_read_as_a_diff_and_committed() {
     let folder = Folder::new("git");
@@ -367,16 +382,133 @@ fn a_change_is_read_as_a_diff_and_committed() {
     wait(&mut shell, &|s| s.git.entries.len() == 1);
     frame(&mut view, &mut shell);
     click(&mut shell, Hit::Change(0));
-    wait(&mut shell, &|s| s.git.diff.as_ref().is_some_and(|d| d.document.is_some()));
+    wait(&mut shell, &|s| read_diff(s).is_some());
     frame(&mut view, &mut shell);
-    shot(&view, "git");
+    // Every change of the repository is in one tab, each file under its heading.
+    let pane = shell.workspace.active_pane();
+    assert!(read_diff(&shell).unwrap().sections.is_some());
 
-    click(&mut shell, Hit::Stage(0));
-    wait(&mut shell, &|s| {
-        !s.git.busy && s.git.entries.iter().any(|e| e.group == crate::features::git::ChangeGroup::Staged)
-    });
+    // The diff is read side by side or in one column, and its text copies.
+    shot(&view, "diff-split");
+    // All changes name no file, so the title bar shows no path.
+    assert!(shell.hits.rect_of(&Hit::Path(0)).is_none());
+    let heading = shell.hits.rect_of(&Hit::DiffHeading(pane, 0)).unwrap();
+    shell.event(Event::PointerMove { x: heading.x + 200.0, y: heading.y + 10.0 });
     frame(&mut view, &mut shell);
-    shot(&view, "staged");
+    frame(&mut view, &mut shell);
+    shot(&view, "diff-heading-hover");
+    // Beside its button a block lights up, and a press holds it and lets go.
+    let discard = shell.hits.rect_of(&Hit::DiffDiscard(pane, 0, 0)).unwrap();
+    let (x, y) = (discard.x - 8.0, discard.y + discard.h * 0.5);
+    let view_id = shell.diff_shown().unwrap();
+    shell.event(Event::PointerMove { x, y });
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "diff-hover");
+    assert_eq!(shell.hover, Some(Hit::DiffChange(pane)));
+    for held in [Some((0, 0)), None] {
+        shell.event(Event::press(x, y));
+        shell.event(Event::release(x, y));
+        frame(&mut view, &mut shell);
+        assert_eq!(shell.git.views[&view_id].locked, held);
+    }
+    click(&mut shell, Hit::DiffLayout(false));
+    frame(&mut view, &mut shell);
+    shot(&view, "diff-inline");
+    let column = Hit::DiffColumn(pane, crate::features::git::diff_selection::DiffSide::New);
+    click(&mut shell, column);
+    chord(&mut shell, Key::Char('A'), true, false);
+    assert!(shell.copy_diff().is_some_and(|text| text.contains("three")));
+    click(&mut shell, Hit::DiffStep(pane, true));
+    frame(&mut view, &mut shell);
+    // A file folds under its heading.
+    click(&mut shell, Hit::DiffHeading(pane, 0));
+    // The frame the fold ends on shows it shut: nothing asks for another.
+    let at = TIME.get() + 1.0;
+    view.frame(&mut shell, at).unwrap();
+    view.frame(&mut shell, at + 1.0).unwrap();
+    TIME.set(at + 2.0);
+    assert!(shell.hits.rect_of(&Hit::DiffTick(pane, 0, 0)).is_none());
+    click(&mut shell, Hit::DiffFoldAll(pane));
+    frame(&mut view, &mut shell);
+    // A block is left out of the next commit, and taken back.
+    click(&mut shell, Hit::DiffTick(pane, 0, 0));
+    frame(&mut view, &mut shell);
+    assert!(!shell.git.choices.takes_block(Path::new("notes.txt"), false, &first_block(&shell)));
+    click(&mut shell, Hit::DiffTick(pane, 0, 0));
+    frame(&mut view, &mut shell);
+    assert!(shell.git.choices.takes_block(Path::new("notes.txt"), false, &first_block(&shell)));
+    click(&mut shell, Hit::DiffLayout(true));
+    frame(&mut view, &mut shell);
+
+    // Dragged to the edge of a pane, a change opens beside it on its own.
+    let from = shell.hits.rect_of(&Hit::Change(0)).unwrap();
+    let area = shell.pane_area_of(pane).unwrap();
+    let (x, y) = (area.x + area.w - 20.0, area.y + area.h * 0.5);
+    shell.event(Event::press(from.x + 40.0, from.y + from.h * 0.5));
+    shell.event(Event::PointerMove { x, y });
+    shell.event(Event::release(x, y));
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.sections.is_none()));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.core.layout().leaves().len(), 2);
+    shot(&view, "diff-beside");
+    let beside = shell.workspace.active_pane();
+    shell.workspace.close_pane(beside);
+    frame(&mut view, &mut shell);
+
+    // A changed file is ticked for the commit, and unticking it blocks one.
+    assert!(shell.git.blocked().is_some(), "no message yet");
+    click(&mut shell, Hit::CommitField);
+    for c in "second".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert!(shell.git.blocked().is_none());
+    click(&mut shell, Hit::ChangeTick(0));
+    assert!(shell.git.blocked().is_some(), "nothing ticked");
+    click(&mut shell, Hit::ChangesTick);
+    assert!(shell.git.blocked().is_none());
+    // A new file under a folder starts unticked.
+    std::fs::create_dir_all(folder.0.join("deep/er")).unwrap();
+    std::fs::write(folder.0.join("deep/er/new.txt"), "new\n").unwrap();
+    shell.git.refresh();
+    wait(&mut shell, &|s| s.git.entries.len() == 2);
+    click(&mut shell, Hit::ChangesTree);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "changes-tree");
+
+    // A folder shuts over a few frames, and settles.
+    click(&mut shell, Hit::Folder(0));
+    let at = TIME.get();
+    TIME.set(at + 1.0);
+    view.frame(&mut shell, at).unwrap();
+    view.frame(&mut shell, at + 0.05).unwrap();
+    assert!(shell.git.turning.is_some(), "still on its way");
+    shot(&view, "changes-shutting");
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert!(shell.git.turning.is_none() && shell.git.rows.len() == 2);
+    click(&mut shell, Hit::Folder(0));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.git.rows.len(), 3);
+    click(&mut shell, Hit::ChangesTree);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "changes-list");
+    click(&mut shell, Hit::CommitOptions);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "changes-options");
+    shell.popup = None;
+    frame(&mut view, &mut shell);
+    // The new file is left out, so it stays after the commit.
+    click(&mut shell, Hit::Commit);
+    wait(&mut shell, &|s| !s.git.busy && s.git.entries.len() == 1);
+    assert!(shell.git.message.text().is_empty(), "{:?}", shell.git.error);
+    assert!(git(&["show", "--name-only", "--format=%s"]).starts_with("second\n\nnotes.txt"));
 
     // The history lists the commit, and a commit its files.
     shell.run(Command::Do(Action::ToggleGitPanel));
@@ -392,6 +524,15 @@ fn a_change_is_read_as_a_diff_and_committed() {
         assert!(Instant::now() < limit, "the commit did not arrive");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    click(&mut shell, Hit::History(history::HistoryHit::File(0)));
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.revision.is_some() && d.sections.is_some()));
+    frame(&mut view, &mut shell);
+    // While only a commit is read, the drawer lists its files.
+    assert!(shell.shown_commit().is_some());
+    assert!(shell.hits.rect_of(&Hit::Commit).is_none() && shell.hits.rect_of(&Hit::ChangeTick(0)).is_none());
+    click(&mut shell, Hit::CommitFile(0));
+    frame(&mut view, &mut shell);
+    assert!(shell.git.commit.selected.is_some());
     shot(&view, "history");
     // With the drawer shut there is room for the refs.
     chord(&mut shell, Key::Char('G'), true, true);
@@ -406,15 +547,28 @@ fn a_change_is_read_as_a_diff_and_committed() {
     shell.run(Command::Do(Action::ToggleOutput));
     assert!(!shell.terminals.open);
 
-    click(&mut shell, Hit::CommitField);
-    for c in "second".chars() {
-        shell.event(Event::Text(c));
-    }
+    // The changes come back once the commit's tab is gone.
+    let (front, commit) = (shell.workspace.active_pane(), shell.diff_shown().unwrap());
+    shell.workspace.close_item(front, commit);
     frame(&mut view, &mut shell);
-    click(&mut shell, Hit::Commit);
-    wait(&mut shell, &|s| !s.git.busy && s.git.entries.is_empty());
-    assert_eq!(shell.message.as_deref(), Some("Committed 1 files"), "{:?}", shell.git.error);
-    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "second");
+    assert!(shell.shown_commit().is_none());
+
+    std::fs::write(folder.0.join("notes.txt"), "one\nfour\n").unwrap();
+    shell.git.refresh();
+    wait(&mut shell, &|s| s.git.entries.iter().any(|e| e.request.path.ends_with("notes.txt")));
+    let changed = shell.git.entries.iter().position(|e| e.request.path.ends_with("notes.txt")).unwrap();
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Change(changed));
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.revision.is_none() && d.sections.as_ref().is_some_and(|f| f.len() == 2)));
+    frame(&mut view, &mut shell);
+    let front = shell.workspace.active_pane();
+    click(&mut shell, Hit::DiffDiscard(front, 0, 0));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::DialogButton(1));
+    wait(&mut shell, &|s| !s.git.busy && !s.git.entries.iter().any(|e| e.request.path.ends_with("notes.txt")));
+    assert_eq!(std::fs::read_to_string(folder.0.join("notes.txt")).unwrap().replace('\r', ""), "one\nthree\n");
+    // The open changes are read again, and no longer hold the file.
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.sections.as_ref().is_some_and(|f| f.len() == 1)));
 
     git(&["branch", "other"]);
     frame(&mut view, &mut shell);

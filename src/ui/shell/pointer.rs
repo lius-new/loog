@@ -47,6 +47,10 @@ impl Shell {
                 self.tree_menu(x, y, Some(row));
                 true
             }
+            (Button::Secondary, Hit::Change(entry) | Hit::ChangeTick(entry) | Hit::ChangeAct(entry, _)) => {
+                self.change_menu(x, y, entry);
+                true
+            }
             (Button::Secondary, Hit::TreeArea) => {
                 self.tree_menu(x, y, None);
                 true
@@ -130,6 +134,7 @@ impl Shell {
             }
             Hit::Sash(index) => self.drag = Some(Drag::Sash(index)),
             Hit::SidebarSash => self.drag = Some(Drag::Sidebar),
+            Hit::GitSash => self.drag = Some(Drag::GitSash),
             Hit::TerminalSash => self.drag = Some(Drag::TerminalSash),
             Hit::TerminalGrid => self.terminal_press(x, y, extend),
             Hit::TerminalTab(id) => {
@@ -143,25 +148,39 @@ impl Shell {
             Hit::CommitField => self.focus = Focus::Commit,
             Hit::Commit => self.commit(),
             Hit::Sync(what) => self.git_sync(what),
-            Hit::Change(entry) => {
-                self.show_diff(entry);
-                self.focus = Focus::Diff;
-            }
-            Hit::Stage(entry) => self.toggle_staged(entry),
-            Hit::StageAll => self.stage_all(true),
-            Hit::UnstageAll => self.stage_all(false),
-            Hit::Amend => self.git.amend = !self.git.amend,
-            Hit::ChangeSection(group) => {
-                if !self.git.folded.remove(&group) {
-                    self.git.folded.insert(group);
+            Hit::Change(entry) => self.press_change(entry, self.ctrl_held, extend),
+            Hit::ChangeTick(entry) => self.tick_change(entry),
+            Hit::ChangeAct(entry, act) => self.act_on_change(entry, act),
+            Hit::ChangesHeader => self.fold_changes(),
+            Hit::ChangesTree => self.git.tree = !self.git.tree,
+            Hit::ChangesTick => self.tick_all(),
+            Hit::Folder(row) => self.fold_folder(row),
+            Hit::FolderDiscard(row) => self.discard_folder(row),
+            Hit::CommitOptions => {
+                if let Some(r) = self.hits.rect_of(&Hit::CommitOptions) {
+                    self.commit_menu(r);
                 }
             }
-            Hit::DiscardEntry(entry) => self.ask_discard(entry),
-            Hit::Diff => self.focus = Focus::Diff,
-            Hit::DiffClose => {
-                self.git.diff = None;
+            Hit::Continue => self.continue_operation(),
+            Hit::Diff(pane) => {
+                self.workspace.core.activate_pane(pane);
                 self.focus = Focus::Text;
             }
+            Hit::DiffOpenFile(pane, section) => self.open_diff_file(pane, section),
+            Hit::DiffOpenChanges(pane, section) => self.open_diff_changes(pane, section),
+            Hit::DiffHeading(pane, section) => self.fold_diff(pane, section),
+            Hit::DiffFoldAll(pane) => self.fold_all_diffs(pane),
+            Hit::DiffLink => self.git.link = !self.git.link,
+            Hit::DiffLayout(split) => self.set_diff_layout(split),
+            Hit::DiffStep(pane, down) => self.step_change(pane, down),
+            Hit::DiffColumn(pane, side) => self.press_diff(pane, side, x, y, extend, clicks),
+            Hit::DiffSash => self.drag = Some(Drag::DiffSash),
+            Hit::DiffChange(pane) => self.press_change_block(pane),
+            Hit::DiffThumb(pane) => self.press_diff_thumb(pane, y),
+            Hit::DiffDiscard(pane, section, at) => self.ask_discard_block(pane, section, at),
+            Hit::DiffTick(pane, section, at) => self.tick_block(pane, section, at),
+            Hit::CommitFile(row) => self.press_commit_file(row),
+            Hit::CommitFolder(row) => self.fold_commit_folder(row),
             Hit::GitArea => return false,
             Hit::Tree(index) => {
                 let Some(row) = self.explorer.rows.get(index) else { return false };
@@ -381,6 +400,18 @@ impl Shell {
                 let height = self.window.1 - STATUS_H - y;
                 std::mem::replace(&mut self.terminals.height, height) != height
             }
+            Some(Drag::DiffText(pane, side)) => self.drag_diff(pane, side, x, y),
+            Some(Drag::Change { entry, from, active }) => {
+                let active = active || (x - from.0).abs() + (y - from.1).abs() > 4.0;
+                self.drag = Some(Drag::Change { entry, from, active });
+                false
+            }
+            Some(Drag::DiffSash) => self.drag_diff_sash(x),
+            Some(Drag::DiffThumb(pane, held)) => self.drag_diff_thumb(pane, y, held),
+            Some(Drag::GitSash) => {
+                self.git_width = (self.window.0 - x).clamp(220.0, (self.window.0 * 0.6).max(220.0));
+                true
+            }
             Some(Drag::Sidebar) => {
                 let width = x.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
                 std::mem::replace(&mut self.sidebar_width, width) != width
@@ -393,7 +424,9 @@ impl Shell {
                 self.drag_search_thumb(y, held);
                 true
             }
-            Some(Drag::Tab(..)) | None => false,
+            // The sides of a split diff light up under the pointer.
+            None => matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..))) && self.git.link,
+            Some(Drag::Tab(..)) => false,
         };
         changed || dragged
     }
@@ -402,7 +435,14 @@ impl Shell {
         if self.drag_widget(x, y, PointerPhase::Up) || self.surface_moved(x, y, true) {
             return true;
         }
-        let Some(Drag::Tab(from, view)) = self.drag.take() else { return true };
+        let (from, view) = match self.drag.take() {
+            Some(Drag::Tab(from, view)) => (from, view),
+            Some(Drag::Change { entry, active, .. }) => {
+                self.drop_change(entry, active, x, y);
+                return true;
+            }
+            _ => return true,
+        };
         match self.hits.at(x, y) {
             Some(Hit::Tab(to, target) | Hit::TabClose(to, target)) if target != view => {
                 let index = self
@@ -417,7 +457,7 @@ impl Shell {
                     }
                 }
             }
-            Some(Hit::TabStrip(to) | Hit::Code(to)) if to != from => {
+            Some(Hit::TabStrip(to) | Hit::Code(to) | Hit::Diff(to) | Hit::DiffColumn(to, _)) if to != from => {
                 let end = self.workspace.pane(to).map_or(0, |p| p.items().len());
                 self.workspace.move_item(from, view, to, end);
             }

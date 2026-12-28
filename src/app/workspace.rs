@@ -1,5 +1,7 @@
 //! Application composition of the pure workspace and its platform adapters.
+use crate::domain::document::FileMeta;
 use crate::domain::identity::{FileId, PaneId, ViewId};
+use std::sync::Arc;
 use crate::domain::pane_layout::Direction;
 use crate::domain::workspace as domain;
 use crate::features::git::DiffRequest;
@@ -39,7 +41,6 @@ impl Workspace {
         format: crate::domain::encoding::TextFormat,
     ) -> Result<bool, String> {
         use crate::features::encoding;
-        use std::sync::Arc;
         format.validate()?;
         let document = self.core.documents.get(&id).ok_or("Document is not open")?;
         if !document.is_text() {
@@ -492,6 +493,57 @@ impl Workspace {
     }
     pub fn move_active_item(&mut self, direction: Direction) -> bool {
         self.transaction(|core| core.move_active_item(direction))
+    }
+}
+/// Diff tabs.
+impl Workspace {
+    pub fn diff_tabs(&self) -> Vec<(ViewId, Arc<DiffDocument>)> {
+        self.core.diffs.values().map(|record| (record.view, record.content.clone())).collect()
+    }
+
+    pub fn diff_tab(&self, id: ViewId) -> Option<Arc<DiffDocument>> {
+        self.core.diff_record(id).map(|record| record.content.clone())
+    }
+
+    /// The tab that already shows this: the changes or the commit of a
+    /// repository, or one file's diff.
+    pub fn diff_tab_like(&self, diff: &DiffDocument) -> Option<ViewId> {
+        self.core.diffs.values().find_map(|record| {
+            let held = &record.content;
+            let same = if diff.sections.is_some() {
+                held.sections.is_some()
+                    && held.repository_root == diff.repository_root
+                    && held.target == diff.target
+            } else {
+                held.sections.is_none() && held.same_view(diff)
+            };
+            same.then_some(record.view)
+        })
+    }
+
+    /// Opens a diff in a new tab of the pane, and shows it.
+    pub fn insert_diff_tab(&mut self, pane: PaneId, diff: DiffDocument) -> ViewId {
+        let mut meta = match diff.resource() {
+            loog_workspace_api::ResourceRef::Local { path } => FileMeta::from_path(path),
+            resource => FileMeta::provided(resource, diff.title()),
+        };
+        meta.name = diff.title();
+        self.core.insert_diff(pane, meta, Arc::new(diff))
+    }
+
+    /// Replaces what a diff tab shows, keeping the tab where it is.
+    pub fn set_diff_tab(&mut self, id: ViewId, diff: DiffDocument) {
+        if let Some(record) = self.core.diffs.values_mut().find(|record| record.view == id) {
+            record.meta.name = diff.title();
+            record.meta.resource = diff.resource();
+            record.content = Arc::new(diff);
+        }
+    }
+
+    pub fn show_tab(&mut self, id: ViewId) {
+        if let Some(pane) = self.core.pane_of(id) {
+            self.core.activate(pane, id);
+        }
     }
 }
 impl PreparedTextFile {

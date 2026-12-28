@@ -1,5 +1,7 @@
 //! The find bar over a pane and the search panel in the sidebar.
 
+use loog_ui::display::opened;
+use loog_ui::kit::{disclosure_of, hot};
 use super::controls::{theme, pressed_face};
 use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
@@ -211,7 +213,8 @@ impl Shell {
         let focus = self.focus;
         let Some(find) = &self.find else { return };
         let width = FIND_WIDTH.min(area.w - 16.0);
-        let height = if find.replacing { 68.0 } else { 36.0 };
+        let unfolded = opened(&mut self.controls.ui, loog_ui::core::id("find-replace"), find.replacing);
+        let height = 36.0 + (32.0 * unfolded).round();
         let bar = Rect::new(area.x + area.w - width - 12.0, area.y, width, height);
         loog_ui::kit::framed(canvas, &theme(), bar, 8.0, c().surface);
         self.hits.push(bar, Hit::Panel);
@@ -221,8 +224,10 @@ impl Shell {
         self.hits.push(field, Hit::FindField);
 
         let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
-        let arrow = if find.replacing { "▾" } else { "▸" };
-        pressed_face(canvas, &mut self.controls.ui, open, arrow, false);
+        hot(&mut self.controls.ui, loog_ui::core::id("find-replace-toggle"), tr("Toggle replace"), open);
+        let turned = Rect::new(open.x + 1.0, open.y + 4.0, 16.0, 16.0);
+        let name = loog_ui::core::id("find-replace-arrow");
+        disclosure_of(canvas, &mut self.controls.ui, name, turned, 14.0, c().text_dim, find.replacing);
         self.hits.push(open, Hit::ReplaceToggle);
 
         let mut x = field.x + field.w + 4.0;
@@ -251,7 +256,12 @@ impl Shell {
             self.hits.push(r, hit);
             x += 24.0;
         }
-        if find.replacing {
+        // The replacement shows as far as the bar has grown, and takes presses
+        // only while it is open.
+        if unfolded > 0.0 {
+            let taken = self.hits.len();
+            let was = self.controls.ui.look_only(!find.replacing);
+            canvas.clip(bar, |canvas| {
             let row = Rect::new(field.x, field.y + 32.0, field.w, 28.0);
             draw_field(canvas, &find.replacement, row, tr("Replace with"), focus == Focus::Replace);
             self.hits.push(row, Hit::ReplaceField);
@@ -262,6 +272,11 @@ impl Shell {
                 pressed_face(canvas, &mut self.controls.ui, r, tr(label), false);
                 self.hits.push(r, hit);
                 x += w + 4.0;
+            }
+            });
+            self.controls.ui.look_only(was);
+            if !find.replacing {
+                self.hits.truncate(taken);
             }
         }
     }

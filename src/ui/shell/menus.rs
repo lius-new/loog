@@ -93,17 +93,17 @@ impl MenuItem {
         self
     }
 
-    fn checked(mut self, checked: bool) -> Self {
+    pub(super) fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
         self
     }
 
-    fn ruled(mut self) -> Self {
+    pub(super) fn ruled(mut self) -> Self {
         self.rule = true;
         self
     }
 
-    fn enabled(mut self, enabled: bool) -> Self {
+    pub(super) fn enabled(mut self, enabled: bool) -> Self {
         self.disabled = !enabled;
         self
     }
@@ -130,6 +130,11 @@ pub(crate) struct Popup {
 impl Popup {
     pub(crate) fn new(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
         Popup { look: Look::List, x, y, above: None, rows, selected: None, scroll: 0, child: None }
+    }
+
+    /// A menu at the pointer, of compact rows.
+    pub(super) fn context(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
+        Popup::new(x, y, rows).looking(Look::Context)
     }
 
     fn looking(mut self, look: Look) -> Popup {
@@ -422,7 +427,7 @@ impl Shell {
     /// The list under a part of the path in the title bar: what is in a
     /// folder, or what is beside the file.
     pub(super) fn path_menu(&mut self, up: usize) {
-        let Some(path) = self.workspace.active_path().map(Path::to_path_buf) else { return };
+        let Some(path) = self.path_in_front() else { return };
         let Some(part) = path.ancestors().nth(up) else { return };
         let listed = if up == 0 { part.parent() } else { Some(part) };
         let Some(listed) = listed else { return };
@@ -435,7 +440,7 @@ impl Shell {
     /// from deeper ones.
     pub(super) fn list_beside(&mut self, depth: usize, index: usize) {
         let window = self.window;
-        let current = self.workspace.active_path().map(Path::to_path_buf);
+        let current = self.path_in_front();
         let Some(level) = self.popup.as_mut().and_then(|popup| popup.level_mut(depth)) else { return };
         let Some(folder) = level.rows.get(index).and_then(|row| row.folder.clone()) else {
             level.child = None;
