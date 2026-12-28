@@ -10,7 +10,7 @@ use crate::features::settings::search::{self, Query, Searchable, Suggestion};
 use crate::features::settings::theme_id::ThemeId;
 use crate::features::terminal::ShellKind;
 use crate::infrastructure::settings_filesystem;
-use crate::features::localization::tr;
+use crate::features::localization::{tr, tr_with};
 
 const PAGE_WIDTH: f32 = 880.0;
 const SEARCH_H: f32 = 30.0;
@@ -143,7 +143,7 @@ impl SettingsPage {
             let recent: Vec<&str> = self.recent.iter().map(String::as_str).collect();
             let found = search::find(&query, settings, &recent, searchable);
             if found.is_empty() {
-                items.push(Item::Message("没有匹配的设置"));
+                items.push(Item::Message(tr("No matching settings")));
             }
             for def in found {
                 if let Some(index) = defs.iter().position(|d| d.key == def.key) {
@@ -156,7 +156,7 @@ impl SettingsPage {
             return items;
         }
         let Some(area) = self.area else {
-            items.push(Item::Heading("最近改过"));
+            items.push(Item::Heading(tr("Recently Changed")));
             let recent: Vec<usize> = self
                 .recent
                 .iter()
@@ -165,12 +165,12 @@ impl SettingsPage {
                 .take(RECENT_SHOWN)
                 .collect();
             if recent.is_empty() {
-                items.push(Item::Message("改过的设置会出现在这里"));
+                items.push(Item::Message(tr("Settings you change appear here")));
             }
             for index in recent {
                 push_row(&mut items, settings, index, true);
             }
-            items.push(Item::Heading("全部设置"));
+            items.push(Item::Heading(tr("All Settings")));
             items.extend(Area::ALL.into_iter().map(Item::Areas));
             return items;
         };
@@ -209,7 +209,7 @@ fn searchable(def: &'static Def) -> Searchable {
 }
 
 fn first_family(stack: &str) -> String {
-    parse_stack(stack).into_iter().next().unwrap_or_else(|| "默认".to_owned())
+    parse_stack(stack).into_iter().next().unwrap_or_else(|| tr("Default").to_owned())
 }
 
 fn shown_number(value: i64, unit: &str, ratio: bool) -> String {
@@ -234,7 +234,7 @@ impl Shell {
                 _ => String::new(),
             },
             Kind::Custom(Custom::UiScale) => {
-                self.settings.ui_scale.map_or_else(|| "自动".to_owned(), |v| format!("{v}%"))
+                self.settings.ui_scale.map_or_else(|| tr("Auto").to_owned(), |v| format!("{v}%"))
             }
             Kind::Custom(Custom::EditorFontFamily) => first_family(&self.settings.editor_font.family),
             Kind::Custom(Custom::TerminalFontFamily) => {
@@ -262,7 +262,7 @@ impl Shell {
         let width = PAGE_WIDTH.min(area.w - 48.0).max(200.0);
         let left = area.x + (area.w - width) * 0.5;
         let search = Rect::new(left, area.y + 16.0, width, SEARCH_H);
-        self.pages.settings.search.draw(canvas, search, "搜索设置（@changed、@recent、#区域）");
+        self.pages.settings.search.draw(canvas, search, tr("Search settings (@changed, @recent, #area)"));
         self.hits.push(search, page(SettingsHit::Search));
 
         let list = Rect::new(area.x, search.y + SEARCH_H + 8.0, area.w, (area.h - SEARCH_H - 24.0).max(0.0));
@@ -311,7 +311,7 @@ impl Shell {
             Item::Back => {
                 let hit = SettingsHit::Back;
                 let color = if hover(hit) { c().text_bright } else { c().accent };
-                canvas.text(row.x, row.y + 6.0, 12.0, color, "‹ 设置");
+                canvas.text(row.x, row.y + 6.0, 12.0, color, tr("‹ Settings"));
                 targets.push((Rect::new(row.x, row.y, 56.0, row.h), hit));
             }
             Item::Suggestion(index, suggestion) => {
@@ -347,9 +347,9 @@ impl Shell {
                 canvas.text_fit(row.x + 16.0, text_top(row, UI_SIZE), row.w * 0.5, UI_SIZE, c().text_soft, &entry.main);
                 canvas.text(row.x + 16.0 + row.w * 0.5, text_top(row, 12.0), 12.0, c().text_dim, &entry.detail);
                 let buttons = [
-                    ("上移", SettingsHit::ListShift(*index, *at, true)),
-                    ("下移", SettingsHit::ListShift(*index, *at, false)),
-                    ("移除", SettingsHit::ListRemove(*index, *at)),
+                    (tr("Move Up"), SettingsHit::ListShift(*index, *at, true)),
+                    (tr("Move Down"), SettingsHit::ListShift(*index, *at, false)),
+                    (tr("Remove"), SettingsHit::ListRemove(*index, *at)),
                 ];
                 for (n, (label, hit)) in buttons.into_iter().enumerate() {
                     let button = Rect::new(row.x + row.w - 132.0 + n as f32 * 44.0, row.y + 2.0, 42.0, 24.0);
@@ -366,7 +366,7 @@ impl Shell {
                 if hover(hit) {
                     canvas.round(button, 4.0, c().active_tab);
                 }
-                canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().accent, "添加…");
+                canvas.text(button.x + 8.0, text_top(button, 12.0), 12.0, c().accent, tr("Add…"));
                 targets.push((button, hit));
             }
         }
@@ -398,7 +398,7 @@ impl Shell {
         }
         if !EFFECTIVE.contains(&def.key) {
             let gap = if note.is_empty() { "" } else { " · " };
-            note = format!("{note}{gap}尚未生效");
+            note = format!("{note}{gap}{}", tr("Not in effect yet"));
         }
         let room = (row.x + text_width - after).max(0.0);
         canvas.text_fit(after, row.y + 9.0, room, 11.0, c().text_faint, &note);
@@ -409,7 +409,7 @@ impl Shell {
             let hit = SettingsHit::Reset(index);
             let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
             let color = if hover(hit) { c().text_bright } else { c().accent };
-            canvas.text(reset.x + 6.0, text_top(reset, 12.0), 12.0, color, "恢复");
+            canvas.text(reset.x + 6.0, text_top(reset, 12.0), 12.0, color, tr("Reset"));
             targets.push((reset, hit));
         }
 
@@ -523,7 +523,7 @@ impl Shell {
                     row(tr(label).to_owned(), Change::Set(Value::Text((*id).to_owned())))
                 })
                 .collect(),
-            Kind::Custom(Custom::UiScale) => std::iter::once(row("自动".into(), Change::Scale(None)))
+            Kind::Custom(Custom::UiScale) => std::iter::once(row(tr("Auto").into(), Change::Scale(None)))
                 .chain(SCALES.map(|v| row(format!("{v}%"), Change::Scale(Some(v)))))
                 .collect(),
             Kind::Custom(Custom::DefaultShell) => self
@@ -542,7 +542,7 @@ impl Shell {
                         choice: Choice::Family(def.key, family),
                     })
                     .collect();
-                self.palette = Some(Palette::new(items, "选择字体"));
+                self.palette = Some(Palette::new(items, tr("Select a font")));
                 return;
             }
             _ => return,
@@ -588,7 +588,7 @@ impl Shell {
     /// "pattern language", as typed for a new file association.
     pub(super) fn add_association(&mut self, typed: &str) -> bool {
         let Some((pattern, language)) = typed.rsplit_once(char::is_whitespace) else {
-            self.message = Some("写成“模式 语言”，例如 *.conf ini".into());
+            self.message = Some(tr("Write a pattern and a language, such as *.conf ini").into());
             return false;
         };
         let mut next = self.settings.clone();
@@ -613,13 +613,13 @@ impl Shell {
                 let theme = id.theme();
                 PaletteItem {
                     title: theme.name.to_owned(),
-                    detail: if id == current { "当前主题".into() } else { theme.id.to_owned() },
+                    detail: if id == current { tr("Current theme").into() } else { theme.id.to_owned() },
                     shortcut: String::new(),
                     choice: Choice::Theme(id),
                 }
             })
             .collect();
-        let mut list = Palette::new(items, "选择主题");
+        let mut list = Palette::new(items, tr("Select Theme"));
         let at = ThemeId::all().position(|id| id == current).unwrap_or(0);
         list.step(at as isize);
         self.palette = Some(list);
@@ -629,6 +629,45 @@ impl Shell {
         let mut next = self.settings.clone();
         next.theme = id;
         self.save_settings("theme", next);
+    }
+
+    /// English, which the application is written in, then the languages the
+    /// installed packages offer.
+    pub(super) fn open_languages(&mut self) {
+        let current = self.settings.ui_language.clone();
+        let chosen = |tag: &Option<String>| match (tag, &current) {
+            (Some(tag), Some(current)) => tag.eq_ignore_ascii_case(current),
+            (tag, current) => tag.is_none() && current.is_none(),
+        };
+        let offered = crate::features::localization::available().into_iter().map(|(tag, label)| (Some(tag), label));
+        let mut at = 0;
+        let items = std::iter::once((None, "English".to_owned()))
+            .chain(offered)
+            .enumerate()
+            .map(|(index, (tag, label))| {
+                let detail = if chosen(&tag) {
+                    at = index;
+                    tr("Current language").into()
+                } else {
+                    tag.clone().unwrap_or_default()
+                };
+                PaletteItem {
+                    title: label,
+                    detail,
+                    shortcut: String::new(),
+                    choice: Choice::Language(tag),
+                }
+            })
+            .collect();
+        let mut list = Palette::new(items, tr("Display language"));
+        list.step(at as isize);
+        self.palette = Some(list);
+    }
+
+    pub(super) fn choose_language(&mut self, tag: Option<String>) {
+        let mut next = self.settings.clone();
+        next.ui_language = tag;
+        self.save_settings("ui_language", next);
     }
 
     /// The theme to draw with: the one being looked at in the list, or the
@@ -648,7 +687,7 @@ impl Shell {
         if let Some(path) = &self.settings_file {
             // The file in force stays as it is when it cannot be written.
             if let Err(error) = settings_filesystem::save_at(path, &next) {
-                self.message = Some(format!("设置没有保存：{error}"));
+                self.message = Some(tr_with("The setting was not saved: {error}", &[("error", &error.to_string())]));
                 return;
             }
         }

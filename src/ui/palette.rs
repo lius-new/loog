@@ -13,6 +13,8 @@ const MOST_FILES: usize = 20_000;
 pub(crate) enum Choice {
     Run(Action),
     Open(PathBuf),
+    /// A display language by tag; none is the application's own text.
+    Language(Option<String>),
     /// A place in the active file.
     Offset(usize),
     /// A place in another file, as a server or a diagnostic names it.

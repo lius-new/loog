@@ -1,5 +1,6 @@
 //! Clicking and dragging.
 
+use crate::features::localization::tr;
 use super::super::kit;
 use super::*;
 use loog_editor_core::text::{Assoc, Selection};
@@ -43,10 +44,10 @@ impl Shell {
                     y,
                     selected: None,
                     rows: vec![
-                        ("关闭".into(), Command::CloseTab(pane, view)),
-                        ("关闭其他".into(), Command::CloseOthers(pane, view)),
-                        ("向右拆分".into(), Command::Do(Action::SplitRight)),
-                        ("向下拆分".into(), Command::Do(Action::SplitDown)),
+                        (tr("Close").into(), Command::CloseTab(pane, view)),
+                        (tr("Close Others").into(), Command::CloseOthers(pane, view)),
+                        (tr("Split Right").into(), Command::Do(Action::SplitRight)),
+                        (tr("Split Down").into(), Command::Do(Action::SplitDown)),
                     ],
                 });
                 self.workspace.core.activate(pane, view);
@@ -67,7 +68,7 @@ impl Shell {
                     x,
                     y,
                     selected: None,
-                    rows: vec![("返回源文件".into(), Command::Do(Action::ToggleMarkdown))],
+                    rows: vec![(tr("Back to Source").into(), Command::Do(Action::ToggleMarkdown))],
                 });
                 true
             }
@@ -79,17 +80,17 @@ impl Shell {
                     y,
                     selected: None,
                     rows: vec![
-                        ("撤销".into(), Command::Do(Action::Undo)),
-                        ("重做".into(), Command::Do(Action::Redo)),
-                        ("全选".into(), Command::Do(Action::SelectAll)),
-                        ("切换注释".into(), Command::Do(Action::ToggleComment)),
-                        ("转到定义".into(), Command::Do(Action::GoToDefinition)),
-                        ("查找引用".into(), Command::Do(Action::FindAllReferences)),
-                        ("重命名符号".into(), Command::Do(Action::Rename)),
-                        ("代码操作".into(), Command::Do(Action::ToggleCodeActions)),
-                        ("格式化".into(), Command::Do(Action::Format)),
-                        ("Markdown 预览".into(), Command::Do(Action::ToggleMarkdown)),
-                        ("保存".into(), Command::Do(Action::Save)),
+                        (tr("Undo").into(), Command::Do(Action::Undo)),
+                        (tr("Redo").into(), Command::Do(Action::Redo)),
+                        (tr("Select All").into(), Command::Do(Action::SelectAll)),
+                        (tr("Toggle Comment").into(), Command::Do(Action::ToggleComment)),
+                        (tr("Go To Definition").into(), Command::Do(Action::GoToDefinition)),
+                        (tr("Find References").into(), Command::Do(Action::FindAllReferences)),
+                        (tr("Rename Symbol").into(), Command::Do(Action::Rename)),
+                        (tr("Code actions").into(), Command::Do(Action::ToggleCodeActions)),
+                        (tr("Format").into(), Command::Do(Action::Format)),
+                        (tr("Markdown Preview").into(), Command::Do(Action::ToggleMarkdown)),
+                        (tr("Save").into(), Command::Do(Action::Save)),
                     ],
                 });
                 true
@@ -109,15 +110,16 @@ impl Shell {
                     y,
                     selected: None,
                     rows: vec![
-                        ("新建文件".into(), Command::NewFile),
-                        ("打开文件…".into(), Command::OpenFiles),
-                        ("打开文件夹…".into(), Command::OpenFolder),
-                        ("保存".into(), Command::Do(Action::Save)),
-                        ("另存为…".into(), Command::SaveAs),
-                        ("命令面板".into(), Command::Do(Action::OpenCommandPalette)),
-                        ("设置".into(), Command::Do(Action::OpenSettings)),
-                        ("快捷键".into(), Command::Do(Action::OpenKeymap)),
-                        ("退出".into(), Command::Quit),
+                        (tr("New File").into(), Command::NewFile),
+                        (tr("Open File…").into(), Command::OpenFiles),
+                        (tr("Open Folder…").into(), Command::OpenFolder),
+                        (tr("Save").into(), Command::Do(Action::Save)),
+                        (tr("Save As…").into(), Command::SaveAs),
+                        (tr("Command Palette").into(), Command::Do(Action::OpenCommandPalette)),
+                        (tr("Settings").into(), Command::Do(Action::OpenSettings)),
+                        (tr("Display language").into(), Command::Do(Action::SelectDisplayLanguage)),
+                        (tr("Keyboard Shortcuts").into(), Command::Do(Action::OpenKeymap)),
+                        (tr("Quit").into(), Command::Quit),
                     ],
                 });
             }

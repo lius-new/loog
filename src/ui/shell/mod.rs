@@ -25,6 +25,7 @@ mod widgets;
 #[cfg(test)]
 mod tests;
 
+use crate::features::localization::tr;
 use super::code::{Code, View};
 use super::explorer::Explorer;
 use super::find::Find;
@@ -718,12 +719,12 @@ impl App for Shell {
         self.palette = None;
         self.popup = None;
         self.dialog = Some(Dialog {
-            title: "有文件还没有保存".into(),
-            message: "退出前要保存吗？".into(),
+            title: tr("There are unsaved files").into(),
+            message: tr("Save them before quitting?").into(),
             buttons: vec![
-                ("全部保存", Command::SaveAllAndQuit),
-                ("不保存", Command::QuitUnsaved),
-                ("取消", Command::Dismiss),
+                (tr("Save All"), Command::SaveAllAndQuit),
+                (tr("Don't Save"), Command::QuitUnsaved),
+                (tr("Cancel"), Command::Dismiss),
             ],
             selected: 0,
         });

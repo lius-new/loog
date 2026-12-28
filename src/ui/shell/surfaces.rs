@@ -1,6 +1,7 @@
 //! Files an extension previews: its process draws the pixels, the window shows
 //! them and passes on what the person does over them.
 
+use crate::features::localization::tr;
 use super::super::kit::text_top;
 use super::*;
 use crate::app::workspace::PreparedTextFile;
@@ -81,7 +82,7 @@ fn theme_snapshot() -> ThemeSnapshot {
 pub(super) fn prepared(path: &Path, owner: Owner) -> Result<PreparedTextFile, String> {
     let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !metadata.is_file() {
-        return Err("预览需要一个普通文件".into());
+        return Err(tr("A preview needs a regular file").into());
     }
     let disk = crate::domain::document::DiskState {
         modified_time: metadata.modified().ok(),
@@ -147,7 +148,7 @@ impl Shell {
             (None, Some(image)) => {
                 canvas.image(area, image, ImageStyle { fit: Fit::Fill, ..ImageStyle::default() });
             }
-            (None, None) => note(canvas, c().text_muted, "正在打开预览…"),
+            (None, None) => note(canvas, c().text_muted, tr("Opening the preview…")),
         }
         self.hits.push(area, Hit::Surface(pane));
         true
@@ -175,7 +176,7 @@ impl Shell {
     }
 
     fn session_for(&self, file: FileId, generation: u64, viewport: Viewport) -> Result<Session, String> {
-        let unavailable = || "预览这个文件的扩展不可用".to_owned();
+        let unavailable = || tr("The extension that previews this file is not available").to_owned();
         let document = self.workspace.core.documents.get(&file).ok_or_else(unavailable)?;
         let services = self.language.services.as_ref().ok_or_else(unavailable)?;
         let renderer: Renderer = services
@@ -190,7 +191,7 @@ impl Shell {
         let input = move || match (cached, local) {
             (Some(bytes), _) => Input::provided(&bytes),
             (None, Some(path)) => Input::local(&path, disk.size, disk.modified_time),
-            (None, None) => Err("没有可预览的内容".into()),
+            (None, None) => Err(tr("Nothing to preview").into()),
         };
         let replies = self.surfaces.replies.clone();
         let application = services.application();
@@ -406,7 +407,7 @@ impl Shell {
         match prepared {
             Ok(prepared) => {
                 if !self.workspace.core.switch_document_form(file, &path, prepared) {
-                    self.message = Some("有未保存的修改，或这个文件不能换一种方式打开".into());
+                    self.message = Some(tr("There are unsaved changes, or this file cannot be opened another way").into());
                 }
                 self.surfaces.open.remove(&file);
                 self.surfaces.focused = None;

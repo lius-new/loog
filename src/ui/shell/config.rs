@@ -1,6 +1,7 @@
 //! The user's settings and key file, read at the start and again after they
 //! are saved here.
 
+use crate::features::localization::tr_with;
 use super::*;
 use crate::features::keys::active;
 use crate::features::settings::editing::{EditorOverrides, EditorSettings, Ending};
@@ -40,13 +41,13 @@ impl Shell {
             UserKeymap::Missing => active::install(Vec::new()),
             UserKeymap::Loaded(loaded) => {
                 if let Some(problem) = loaded.problems.first() {
-                    self.message = Some(format!("keymap.json：{problem}"));
+                    self.message = Some(format!("keymap.json: {problem}"));
                 }
                 active::install(vec![loaded.layer]);
             }
             // The last file that could be read stays in use.
             UserKeymap::Invalid(error) => {
-                self.message = Some(format!("keymap.json 没有生效：{error}"));
+                self.message = Some(tr_with("keymap.json was not applied: {error}", &[("error", &error.to_string())]));
             }
         }
         // A sequence typed under the old keymap means nothing under the new one.

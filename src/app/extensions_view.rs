@@ -1,6 +1,7 @@
 //! Project installed packages into the values presented by the extensions page.
 pub(crate) use frame as installed_frame;
 
+use crate::features::localization::{tr, tr_with};
 use crate::app::extensions::{ExtensionService, Package};
 use crate::features::extensions::lifecycle::State;
 use crate::ui::extensions_binding::{
@@ -112,7 +113,7 @@ fn contributions_of(package: &Package) -> Vec<Contribution> {
                         .iter()
                         .find(|(id, _)| id == &resource.id)
                         .map(|(_, error)| error.clone())
-                        .unwrap_or_else(|| "Loaded".to_owned());
+                        .unwrap_or_else(|| tr("Loaded").to_owned());
                     [resource.id.clone(), resource.path.clone(), status]
                 })
                 .collect(),
@@ -131,7 +132,7 @@ fn contributions_of(package: &Package) -> Vec<Contribution> {
                     .iter()
                     .find(|(id, _)| id == &locale.id)
                     .map(|(_, error)| error.clone())
-                    .unwrap_or_else(|| "Loaded".to_owned());
+                    .unwrap_or_else(|| tr("Loaded").to_owned());
                 [
                     locale.id.clone(),
                     format!("{} ({})", locale.label, locale.tag),
@@ -205,7 +206,7 @@ fn installed_state(
         rejected.push(format!("icon: {error}"));
     }
     let warning = (!rejected.is_empty()).then(|| Notice {
-        title: "Some resources could not load".to_owned(),
+        title: tr("Some resources could not load").to_owned(),
         body: rejected.join(
             "
 ",
@@ -220,11 +221,11 @@ fn installed_state(
         location: package.dir.display().to_string(),
         update: None,
         error: (state == State::Failed).then(|| Notice {
-            title: "Could not start extension".to_owned(),
+            title: tr("Could not start extension").to_owned(),
             body: package
                 .last_error
                 .clone()
-                .unwrap_or_else(|| format!("Failed at {:?}", package.lifecycle.failure())),
+                .unwrap_or_else(|| tr_with("Failed at {stage}", &[("stage", &format!("{:?}", package.lifecycle.failure()))])),
         }),
         warning,
     }

@@ -1,6 +1,7 @@
 //! The panel under the panes: the terminals, the commit history, the output
 //! channels and the problems of the open files.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::icons;
 use super::super::kit::text_top;
 use super::terminal::HEADER;
@@ -21,10 +22,10 @@ pub(crate) enum Dock {
 }
 
 const TABS: [(Dock, &str); 4] = [
-    (Dock::Terminal, "终端"),
-    (Dock::Commits, "提交"),
-    (Dock::Output, "输出"),
-    (Dock::Problems, "问题"),
+    (Dock::Terminal, "Terminal"),
+    (Dock::Commits, "Commits"),
+    (Dock::Output, "Output"),
+    (Dock::Problems, "Problems"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +94,7 @@ impl Shell {
 
         let mut x = panel.x + 8.0;
         for (tab, label) in TABS {
+            let label = tr(label);
             let wide = canvas.text_width(UI_SIZE, label) + 20.0;
             let r = Rect::new(x, panel.y + 4.0, wide, HEADER - 7.0);
             let hit = Hit::Dock(DockHit::Tab(tab));
@@ -169,7 +171,7 @@ impl Shell {
 
         self.hits.push(body, Hit::Dock(DockHit::OutputArea));
         let Some(chosen) = chosen else {
-            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, "还没有输出");
+            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("No output yet"));
             return;
         };
         hub.mark_seen(&chosen);
@@ -178,7 +180,7 @@ impl Shell {
         if self.hover == Some(hit) {
             canvas.round(clear, 4.0, c().active_line);
         }
-        canvas.text(clear.x + 8.0, text_top(clear, 12.0), 12.0, c().text_muted, "清空");
+        canvas.text(clear.x + 8.0, text_top(clear, 12.0), 12.0, c().text_muted, tr("Clear"));
         self.hits.push(clear, hit);
 
         const LINE: f32 = 18.0;
@@ -235,13 +237,13 @@ impl Shell {
                 rows.push((path.clone(), Some((problem, one.range.clone()))));
             }
         }
-        let summary = format!("{errors} 个错误，{warnings} 个警告");
+        let summary = tr_with("{errors} errors, {warnings} warnings", &[("errors", &errors.to_string()), ("warnings", &warnings.to_string())]);
         canvas.text_fit(tools.x, text_top(tools, 12.0), tools.w, 12.0, c().text_dim, &summary);
 
         self.hits.push(body, Hit::Dock(DockHit::ProblemsArea));
         self.dock.problems.clear();
         if rows.is_empty() {
-            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, "打开的文件里没有问题");
+            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("No problems in the open files"));
             return;
         }
         self.dock.problems_tall = rows.len() as f32 * ROW_H;
@@ -283,7 +285,7 @@ impl Shell {
                     _ => (icondata::VsInfo, c().accent),
                 };
                 icons::draw(canvas, icon, r.x + 34.0, r.y + ROW_H * 0.5, 13.0, color);
-                let line = format!("第 {} 行", problem.line);
+                let line = tr_with("Line {line}", &[("line", &problem.line.to_string())]);
                 let taken = canvas.text_width(12.0, &line);
                 canvas.text(r.x + r.w - taken - 12.0, text_top(r, 12.0), 12.0, c().text_dim, &line);
                 let room = r.w - taken - 72.0;

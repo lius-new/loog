@@ -1,6 +1,7 @@
 //! What a pane shows instead of text: a picture, or a Markdown file laid out for
 //! reading.
 
+use crate::features::localization::{tr, tr_with};
 use super::*;
 use crate::features::markdown::model::{
     ContentFormat, MarkdownDocument, NodeId, NodeKind, ParseLimits, SyntaxOptions,
@@ -32,7 +33,7 @@ pub(crate) struct Preview {
 
 fn picture(path: &Path) -> Picture {
     let (decoded, _) = crate::infrastructure::image_filesystem::load(path)?;
-    let frame = decoded.frames.first().ok_or("Image has no frames")?;
+    let frame = decoded.frames.first().ok_or(tr("Image has no frames"))?;
     Ok((
         Image::encoded(frame.bytes.to_vec()),
         decoded.width as f32,
@@ -326,7 +327,7 @@ impl Shell {
     pub(super) fn toggle_reading(&mut self) {
         let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else { return };
         if !self.workspace.active_path().is_some_and(is_markdown) {
-            self.message = Some("只有 Markdown 文件可以预览".into());
+            self.message = Some(tr("Only Markdown files can be previewed").into());
             return;
         }
         if !self.preview.reading.remove(&file) {
@@ -389,7 +390,7 @@ impl Shell {
                 height = page.y - start + MARGIN;
             }
             Err(problem) => {
-                canvas.text(left, area.y + 24.0, UI_SIZE, c().text_muted, &format!("无法预览：{problem}"));
+                canvas.text(left, area.y + 24.0, UI_SIZE, c().text_muted, &tr_with("Cannot preview: {problem}", &[("problem", &problem.to_string())]));
             }
         });
         self.preview.heights.insert(file, height);

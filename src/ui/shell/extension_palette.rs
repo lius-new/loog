@@ -1,6 +1,7 @@
 //! The command palette as extensions use it: the lists they open and answer for,
 //! and the files they ask to be chosen.
 
+use crate::features::localization::tr;
 use super::super::palette::{Choice, Item, Palette, Session};
 use super::*;
 use crate::app::palette::{Asked, FilePick};
@@ -192,7 +193,7 @@ fn show(list: &mut Palette, view: PaletteView) {
     session.mode = view.mode;
     session.tags = view.tags;
     session.note = view.note.or_else(|| {
-        (view.activity == PaletteActivity::Busy).then(|| "正在处理…".to_owned())
+        (view.activity == PaletteActivity::Busy).then(|| tr("Working…").to_owned())
     });
     session.choices = grouped(view.choices);
     list.items = session

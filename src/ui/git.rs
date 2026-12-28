@@ -1,6 +1,7 @@
 //! What Source Control knows: the repository being watched, the files chosen
 //! for the next commit and the diff being read.
 
+use crate::features::localization::{tr, tr_with};
 use super::kit::Field;
 use crate::features::git::diff_document::DiffDocument;
 use crate::features::git::{
@@ -165,14 +166,18 @@ impl Git {
         let amend = self.amend;
         let staged = self.entries.iter().filter(|e| e.group == ChangeGroup::Staged).count();
         if staged == 0 && !amend {
-            self.error = Some("先暂存要提交的文件".into());
+            self.error = Some(tr("Stage the files to commit first").into());
             return;
         }
         if message.is_empty() && !amend {
-            self.error = Some("先写提交说明".into());
+            self.error = Some(tr("Write a commit message first").into());
             return;
         }
-        let done = if amend { "已修订提交".into() } else { format!("已提交 {staged} 个文件") };
+        let done = if amend {
+            tr("Amended the commit").into()
+        } else {
+            tr_with("Committed {count} files", &[("count", &staged.to_string())])
+        };
         let started = self.run(waker, done, move |backend, root| {
             backend.commit(root, &message, amend, false).map(drop)
         });

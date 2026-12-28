@@ -1,5 +1,6 @@
 //! Making, renaming and removing what the file list shows.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::kit::Field;
 use super::*;
 use crate::features::explorer::ports::FileOpsPort;
@@ -34,21 +35,21 @@ impl Shell {
             None => root,
         };
         let mut rows = vec![
-            ("新建文件…".to_owned(), Command::Name(Naming::File(folder.clone()))),
-            ("新建文件夹…".to_owned(), Command::Name(Naming::Folder(folder.clone()))),
+            (tr("New File…").to_owned(), Command::Name(Naming::File(folder.clone()))),
+            (tr("New Folder…").to_owned(), Command::Name(Naming::Folder(folder.clone()))),
         ];
         if let Some(row) = row {
             self.explorer.selected = Some(row.path.clone());
-            rows.push(("重命名…".into(), Command::Name(Naming::Rename(row.path.clone()))));
-            rows.push(("移到回收站".into(), Command::Delete(row.path.clone())));
-            rows.push(("复制".into(), Command::Clip(row.path.clone(), false)));
-            rows.push(("剪切".into(), Command::Clip(row.path.clone(), true)));
-            rows.push(("在文件管理器中显示".into(), Command::Reveal(row.path.clone())));
+            rows.push((tr("Rename…").into(), Command::Name(Naming::Rename(row.path.clone()))));
+            rows.push((tr("Move to Recycle Bin").into(), Command::Delete(row.path.clone())));
+            rows.push((tr("Copy").into(), Command::Clip(row.path.clone(), false)));
+            rows.push((tr("Cut").into(), Command::Clip(row.path.clone(), true)));
+            rows.push((tr("Reveal in File Explorer").into(), Command::Reveal(row.path.clone())));
         }
         if self.clipped.is_some() {
-            rows.push(("粘贴".into(), Command::PasteInto(folder)));
+            rows.push((tr("Paste").into(), Command::PasteInto(folder)));
         }
-        rows.push(("刷新".into(), Command::RefreshTree));
+        rows.push((tr("Refresh").into(), Command::RefreshTree));
         self.popup = Some(Popup { x, y, rows, selected: None });
     }
 
@@ -113,7 +114,7 @@ impl Shell {
             return;
         }
         if taken {
-            self.message = Some(format!("{name} 已经存在"));
+            self.message = Some(tr_with("{name} already exists", &[("name", &name)]));
             return;
         }
         let files = ExplorerFilesystem;
@@ -148,7 +149,7 @@ impl Shell {
         let Some((source, cut)) = self.clipped.clone() else { return };
         let target = free_name(&folder, &source);
         if folder.starts_with(&source) {
-            self.message = Some("不能把文件夹放进它自己里面".into());
+            self.message = Some(tr("A folder cannot be moved into itself").into());
             return;
         }
         let done = if cut {
@@ -183,13 +184,13 @@ impl Shell {
             .any(|d| d.is_dirty() && d.meta.local_path().is_some_and(|p| p.starts_with(&path)));
         self.popup = None;
         self.dialog = Some(Dialog {
-            title: format!("把 {name} 移到回收站？"),
+            title: tr_with("Move {name} to the Recycle Bin?", &[("name", &name)]),
             message: if unsaved {
-                "其中没有保存的修改会丢失。".into()
+                tr("Unsaved changes in it will be lost.").into()
             } else {
-                "可以从回收站恢复。".into()
+                tr("It can be restored from the Recycle Bin.").into()
             },
-            buttons: vec![("取消", Command::Dismiss), ("移到回收站", Command::ConfirmDelete(path))],
+            buttons: vec![(tr("Cancel"), Command::Dismiss), (tr("Move to Recycle Bin"), Command::ConfirmDelete(path))],
             selected: 0,
         });
     }
@@ -225,11 +226,11 @@ impl Shell {
         canvas.outline(area, 8.0, 1.0, c().surface, c().border);
         self.hits.push(area, Hit::Palette);
         let title = match &prompt.naming {
-            Naming::File(_) => "新文件的名称",
-            Naming::Folder(_) => "新文件夹的名称",
-            Naming::Rename(_) => "新的名称",
-            Naming::Symbol(_) => "把这个符号改名为",
-            Naming::Association => "路径模式和语言，例如 *.conf ini",
+            Naming::File(_) => tr("Name of the new file"),
+            Naming::Folder(_) => tr("Name of the new folder"),
+            Naming::Rename(_) => tr("New name"),
+            Naming::Symbol(_) => tr("Rename this symbol to"),
+            Naming::Association => tr("A path pattern and a language, such as *.conf ini"),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);

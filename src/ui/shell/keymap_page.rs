@@ -1,6 +1,7 @@
 //! The Keymap page: every action and its keys in one table, a search that
 //! takes words or keystrokes, and changes written straight to `keymap.json`.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::keys;
 use super::super::kit::{text_top, Field};
 use super::*;
@@ -119,7 +120,7 @@ fn shortcuts(keymap: &Keymap) -> Vec<Shortcut> {
             };
             lines.push(Shortcut {
                 action,
-                description: meta.description,
+                description: tr(meta.description),
                 context: row.place.to_string(),
                 source: keymap.layer_info(at).title.clone(),
                 keys: row.keys.clone(),
@@ -132,7 +133,7 @@ fn shortcuts(keymap: &Keymap) -> Vec<Shortcut> {
             let action = Action::from_name(meta.name).ok();
             lines.push(Shortcut {
                 action: meta.name.to_owned(),
-                description: meta.description,
+                description: tr(meta.description),
                 context: String::new(),
                 source: String::new(),
                 keys: Vec::new(),
@@ -173,7 +174,7 @@ fn label(keys: &[Keystroke]) -> String {
 /// What the keystroke being recorded for `row` collides with.
 fn note(row: &Row, keys: &[Keystroke], lines: &[Shortcut]) -> String {
     if keys.is_empty() {
-        return "按下快捷键，回车保留，Esc 取消；一秒内再按一次组成连续键".to_owned();
+        return tr("Press a shortcut, Enter keeps it, Esc cancels; press again within a second for a sequence").to_owned();
     }
     let place = row.place.to_string();
     let others = |same: bool| {
@@ -186,16 +187,16 @@ fn note(row: &Row, keys: &[Keystroke], lines: &[Shortcut]) -> String {
             })
             .map(|line| line.description)
             .collect::<Vec<_>>()
-            .join("、")
+            .join(", ")
     };
     let typed = label(keys);
     let (same, elsewhere) = (others(true), others(false));
     if !same.is_empty() {
-        format!("{typed} 在这里已经用于 {same}。回车后两者都保留，你写的优先")
+        tr_with("{keys} is already used here by {actions}. Enter keeps both, and yours wins", &[("keys", &typed), ("actions", &same)])
     } else if !elsewhere.is_empty() {
-        format!("{typed} 在别处还用于 {elsewhere}。更具体的上下文优先")
+        tr_with("{keys} is also used elsewhere by {actions}. The more specific context wins", &[("keys", &typed), ("actions", &elsewhere)])
     } else {
-        "没有别处使用，回车保留".to_owned()
+        tr("Not used elsewhere, Enter keeps it").to_owned()
     }
 }
 
@@ -215,25 +216,25 @@ impl Shell {
         if state.recording {
             canvas.outline(search, 4.0, 1.0, c().bg, c().accent);
             let (text, color) = if state.recorder.is_empty() {
-                ("按下快捷键进行查找，Esc 退出".to_owned(), c().text_faint)
+                (tr("Press a shortcut to find it, Esc leaves").to_owned(), c().text_faint)
             } else {
                 (state.recorder.label(), c().text_bright)
             };
             canvas.text(search.x + 8.0, text_top(search, UI_SIZE), UI_SIZE, color, &text);
         } else {
-            state.search.draw(canvas, search, "按名称、快捷键或上下文过滤");
+            state.search.draw(canvas, search, tr("Filter by name, shortcut or context"));
         }
         let record = Rect::new(search.x + search.w + 8.0, search.y, 88.0, SEARCH_H);
         let on = self.pages.keymap.recording;
         let hovered = self.hover == Some(page(KeymapHit::Record));
         canvas.outline(record, 4.0, 1.0, if hovered { c().active_tab } else { c().bg }, c().border);
         let color = if on { c().accent } else { c().text_muted };
-        canvas.text(record.x + 8.0, text_top(record, 12.0), 12.0, color, "按键查找");
+        canvas.text(record.x + 8.0, text_top(record, 12.0), 12.0, color, tr("Find by Key"));
         self.hits.push(search, page(KeymapHit::Search));
         self.hits.push(record, page(KeymapHit::Record));
 
         let head = Rect::new(left, search.y + SEARCH_H + 12.0, width, 24.0);
-        for (title, at) in ["操作", "快捷键", "上下文", "来源"].into_iter().zip(COLUMNS) {
+        for (title, at) in [tr("Action"), tr("Keyboard Shortcuts"), tr("Context"), tr("Source")].into_iter().zip(COLUMNS) {
             canvas.text(head.x + at * width, text_top(head, 11.0), 11.0, c().text_dim, title);
         }
         canvas.fill(Rect::new(left, head.y + head.h - 1.0, width, 1.0), c().border);
@@ -249,7 +250,7 @@ impl Shell {
         self.pages.keymap.scroll = self.pages.keymap.scroll.clamp(0.0, most);
         let scroll = self.pages.keymap.scroll;
         if shown.is_empty() {
-            canvas.text(left, list.y + 8.0, 12.0, c().text_dim, "没有匹配的操作或快捷键");
+            canvas.text(left, list.y + 8.0, 12.0, c().text_dim, tr("No matching action or shortcut"));
         }
         let hover = self.hover;
         let first = ((scroll - extra).max(0.0) / ROW) as usize;
@@ -292,12 +293,12 @@ impl Shell {
                 targets.push((row, KeymapHit::Row(index)));
                 let (x, w) = cell(3);
                 if hovered && !editing_this && line.edit.is_some() {
-                    let mut buttons = vec![("修改", KeymapHit::Edit(index))];
+                    let mut buttons = vec![(tr("Change"), KeymapHit::Edit(index))];
                     if line.resettable {
-                        buttons.push(("恢复", KeymapHit::Reset(index)));
+                        buttons.push((tr("Reset"), KeymapHit::Reset(index)));
                     }
                     if !line.keys.is_empty() {
-                        buttons.push(("解绑", KeymapHit::Unbind(index)));
+                        buttons.push((tr("Unbind"), KeymapHit::Unbind(index)));
                     }
                     for (n, (text, hit)) in buttons.into_iter().enumerate() {
                         let button = Rect::new(x + n as f32 * 40.0, row.y + 2.0, 38.0, ROW - 4.0);

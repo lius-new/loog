@@ -1,5 +1,6 @@
 //! The find bar over a pane and the search panel in the sidebar.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
 use super::super::kit::{text_top, Field};
 use super::*;
@@ -10,7 +11,7 @@ use loog_render::{Key, Modifiers};
 const FIND_WIDTH: f32 = 420.0;
 const SEARCH_TOP: f32 = 128.0;
 /// The toggles of a search, as their buttons read.
-const OPTIONS: [&str; 3] = ["Aa", "词", ".*"];
+const OPTIONS: [&str; 3] = ["Aa", "ab", ".*"];
 
 impl Shell {
     /// The field the typed text goes into, if it does not go into a document.
@@ -102,7 +103,7 @@ impl Shell {
         let buffer = &document.buffer;
         if buffer.is_file_backed() {
             find.matches.clear();
-            find.problem = Some("大文件暂时不能查找".into());
+            find.problem = Some(tr("Large files cannot be searched yet").into());
             return;
         }
         find.update(id, buffer.version(), buffer.text());
@@ -172,7 +173,7 @@ impl Shell {
             }
             editor.end_group();
         });
-        self.message = Some(format!("已替换 {count} 处"));
+        self.message = Some(tr_with("Replaced {count} matches", &[("count", &count.to_string())]));
     }
 
     /// Keys of the find bar's fields; whether the key was one of them.
@@ -209,7 +210,7 @@ impl Shell {
 
     pub(super) fn run_search(&mut self) {
         let Some(root) = self.explorer.root().map(Path::to_path_buf) else {
-            self.search.problem = Some("先打开一个文件夹".into());
+            self.search.problem = Some(tr("Open a folder first").into());
             return;
         };
         // Unsaved text is searched as it stands in the window.
@@ -306,7 +307,7 @@ impl Shell {
         self.hits.push(bar, Hit::Panel);
 
         let field = Rect::new(bar.x + 22.0, bar.y + 4.0, (width - 254.0).max(80.0), 28.0);
-        draw_field(canvas, &find.query, field, "查找", focus == Focus::Find);
+        draw_field(canvas, &find.query, field, tr("Find"), focus == Focus::Find);
         self.hits.push(field, Hit::FindField);
 
         let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
@@ -318,37 +319,37 @@ impl Shell {
         let on = [find.options.case_sensitive, find.options.whole_word, find.options.regex];
         for (index, label) in OPTIONS.iter().enumerate() {
             let r = Rect::new(x, field.y + 2.0, 24.0, 24.0);
-            toggle(canvas, r, label, on[index], self.hover == Some(Hit::FindOption(index)));
+            toggle(canvas, r, tr(label), on[index], self.hover == Some(Hit::FindOption(index)));
             self.hits.push(r, Hit::FindOption(index));
             x += 26.0;
         }
         let selected = self.workspace.active_editor().and_then(|e| e.selection()).unwrap_or(0..0);
         let count = match (&find.problem, find.matches.len()) {
-            (Some(_), _) => "无效".to_owned(),
+            (Some(_), _) => tr("Invalid").to_owned(),
             (None, 0) if find.query.text().is_empty() => String::new(),
-            (None, 0) => "无结果".to_owned(),
+            (None, 0) => tr("No results").to_owned(),
             (None, total) => match find.position(&selected) {
                 Some(at) => format!("{at}/{total}"),
-                None => format!("{total} 处"),
+                None => tr_with("{count} matches", &[("count", &total.to_string())]),
             },
         };
         canvas.text_fit(x + 4.0, text_top(field, 12.0), 72.0, 12.0, c().text_muted, &count);
         x += 80.0;
         for (hit, label) in [(Hit::FindPrevious, "↑"), (Hit::FindNext, "↓"), (Hit::FindClose, "×")] {
             let r = Rect::new(x, field.y + 2.0, 22.0, 24.0);
-            toggle(canvas, r, label, false, self.hover == Some(hit));
+            toggle(canvas, r, tr(label), false, self.hover == Some(hit));
             self.hits.push(r, hit);
             x += 24.0;
         }
         if find.replacing {
             let row = Rect::new(field.x, field.y + 32.0, field.w, 28.0);
-            draw_field(canvas, &find.replacement, row, "替换为", focus == Focus::Replace);
+            draw_field(canvas, &find.replacement, row, tr("Replace with"), focus == Focus::Replace);
             self.hits.push(row, Hit::ReplaceField);
             let mut x = row.x + row.w + 4.0;
-            for (hit, label) in [(Hit::ReplaceOne, "替换"), (Hit::ReplaceAll, "全部替换")] {
+            for (hit, label) in [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))] {
                 let w = canvas.text_width(12.0, label) + 16.0;
                 let r = Rect::new(x, row.y + 2.0, w, 24.0);
-                toggle(canvas, r, label, false, self.hover == Some(hit));
+                toggle(canvas, r, tr(label), false, self.hover == Some(hit));
                 self.hits.push(r, hit);
                 x += w + 4.0;
             }
@@ -360,13 +361,13 @@ impl Shell {
         self.hits.push(area, Hit::SearchArea);
         let width = area.w;
         let field = Rect::new(8.0, area.y + 4.0, width - 16.0, 28.0);
-        draw_field(canvas, &self.search.query, field, "在文件夹中搜索", self.focus == Focus::Query);
+        draw_field(canvas, &self.search.query, field, tr("Search in folder"), self.focus == Focus::Query);
         self.hits.push(field, Hit::SearchField);
         let replacing = Rect::new(8.0, area.y + 36.0, width - 16.0, 28.0);
         let focused = self.focus == Focus::SearchReplace;
-        draw_field(canvas, &self.search.replacement, replacing, "替换为", focused);
+        draw_field(canvas, &self.search.replacement, replacing, tr("Replace with"), focused);
         self.hits.push(replacing, Hit::SearchReplaceField);
-        let label = "全部替换";
+        let label = tr("Replace all");
         let wide = canvas.text_width(12.0, label) + 16.0;
         let all = Rect::new(width - wide - 8.0, area.y + 68.0, wide, 22.0);
         let fill = if self.hover == Some(Hit::SearchReplaceAll) { c().active_tab } else { c().surface };
@@ -377,7 +378,7 @@ impl Shell {
         let on = [options.case_sensitive, options.whole_word, options.regex];
         for (index, label) in OPTIONS.iter().enumerate() {
             let r = Rect::new(8.0 + index as f32 * 28.0, area.y + 68.0, 26.0, 22.0);
-            toggle(canvas, r, label, on[index], self.hover == Some(Hit::SearchOption(index)));
+            toggle(canvas, r, tr(label), on[index], self.hover == Some(Hit::SearchOption(index)));
             self.hits.push(r, Hit::SearchOption(index));
         }
         let summary = self.search.problem.clone().unwrap_or_else(|| self.search.summary());

@@ -1,6 +1,7 @@
 //! What language servers say about the text: problems, hover, completion and
 //! definitions.
 
+use crate::features::localization::{tr, tr_with};
 use super::*;
 use crate::ui::palette::{Choice, Item};
 use crate::ui::kit::text_top;
@@ -182,14 +183,11 @@ impl Shell {
         }
         self.asked.push(root.clone());
         self.dialog = Some(Dialog {
-            title: "信任这个文件夹吗？".into(),
-            message: format!(
-                "{} 信任后，扩展可以在这里运行语言服务器和工具。",
-                root.display()
-            ),
+            title: tr("Trust this folder?").into(),
+            message: tr_with("Once {path} is trusted, extensions can run language servers and tools there.", &[("path", &root.display().to_string())]),
             buttons: vec![
-                ("信任", Command::Trust(root.clone(), true)),
-                ("不信任", Command::Trust(root, false)),
+                (tr("Trust"), Command::Trust(root.clone(), true)),
+                (tr("Don't Trust"), Command::Trust(root, false)),
             ],
             selected: 1,
         });
@@ -199,9 +197,9 @@ impl Shell {
     pub(super) fn trust(&mut self, root: PathBuf, trusted: bool) {
         let Some(services) = &self.language.services else { return };
         self.message = Some(match services.decide_trust(&root, trusted) {
-            Ok(()) if trusted => format!("已信任 {}", file_name(&root)),
-            Ok(()) => format!("未信任 {}：语言服务器和工具不会在这里运行", file_name(&root)),
-            Err(error) => format!("没能记住这个选择：{error}"),
+            Ok(()) if trusted => tr_with("Trusted {name}", &[("name", &file_name(&root))]),
+            Ok(()) => tr_with("{name} is not trusted: language servers and tools will not run there", &[("name", &file_name(&root))]),
+            Err(error) => tr_with("Could not remember the choice: {error}", &[("error", &error.to_string())]),
         });
     }
 
@@ -212,7 +210,7 @@ impl Shell {
         });
         match root {
             Some(root) => self.trust(root, trusted),
-            None => self.message = Some("先打开一个文件夹或文件".into()),
+            None => self.message = Some(tr("Open a folder or a file first").into()),
         }
     }
 
@@ -481,7 +479,7 @@ impl Shell {
             .find_map(|part| reply::locations(&part.value, part.encoding).into_iter().next());
         match location.and_then(|l| Some((l.resource.local_path()?.to_path_buf(), l.span))) {
             Some((path, span)) => self.jump(path, |text| span.bytes(text)),
-            None => self.message = Some("没有找到定义".into()),
+            None => self.message = Some(tr("No definition found").into()),
         }
         true
     }
@@ -491,7 +489,7 @@ impl Shell {
         self.language.outlining =
             self.question(Feature::DocumentSymbol, pane, offset, Default::default());
         if self.language.outlining.is_none() {
-            self.message = Some("这个文件没有可用的语言服务".into());
+            self.message = Some(tr("No language service for this file").into());
         }
     }
 
@@ -508,9 +506,9 @@ impl Shell {
             add_symbols(&mut items, &reply::symbols(&part.value, part.encoding), &text, 0);
         }
         if items.is_empty() {
-            self.message = Some("这个文件里没有找到符号".into());
+            self.message = Some(tr("No symbols found in this file.").into());
         } else {
-            self.palette = Some(Palette::new(items, "转到符号"));
+            self.palette = Some(Palette::new(items, tr("Go to Symbol")));
         }
         true
     }

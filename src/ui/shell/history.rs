@@ -1,6 +1,7 @@
 //! The commit history in the panel: the refs at the left, the log with its
 //! graph, and the commit picked at the right.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::icons;
 use super::super::kit::{self, text_top, Field};
 use super::history_graph as graph;
@@ -209,12 +210,18 @@ fn refs_of(backend: &git::CliGitBackend, root: &Path) -> Vec<Ref> {
 fn ago(timestamp: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let past = (now - timestamp).max(0);
-    for (unit, label) in [(31_536_000, "年"), (2_592_000, "个月"), (86_400, "天"), (3_600, "小时"), (60, "分钟")] {
+    for (unit, label) in [
+        (31_536_000, "{count} years ago"),
+        (2_592_000, "{count} months ago"),
+        (86_400, "{count} days ago"),
+        (3_600, "{count} hours ago"),
+        (60, "{count} minutes ago"),
+    ] {
         if past >= unit {
-            return format!("{} {label}前", past / unit);
+            return tr_with(label, &[("count", &(past / unit).to_string())]);
         }
     }
-    "刚刚".into()
+    tr("just now").into()
 }
 
 /// The badge of one of git's decorations: its icon, name and colour.
@@ -261,12 +268,12 @@ impl Shell {
 
     pub(super) fn draw_history(&mut self, canvas: &mut Canvas<'_>, tools: Rect, body: Rect) {
         if self.refresh_history().is_none() {
-            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, "这里没有 Git 仓库");
+            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("There is no Git repository here"));
             return;
         }
         let filter = Rect::new(tools.x, tools.y + 2.0, 240.0_f32.min(tools.w - 120.0).max(80.0), tools.h - 4.0);
         let focused = self.focus == Focus::LogFilter;
-        panels::draw_field(canvas, &self.history.filter, filter, "按说明、作者或哈希筛选", focused);
+        panels::draw_field(canvas, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
         self.hits.push(filter, Hit::History(HistoryHit::Filter));
         let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
         let hit = Hit::History(HistoryHit::Refresh);
@@ -276,8 +283,8 @@ impl Shell {
         icons::draw(canvas, icondata::VsRefresh, again.x + 11.0, again.y + again.h * 0.5, 14.0, c().text_muted);
         self.hits.push(again, hit);
         let count = match (self.history.loading, self.history.more) {
-            (true, _) => "读取中…".into(),
-            (false, more) => format!("{}{} 条提交", self.history.commits.len(), if more { "+" } else { "" }),
+            (true, _) => tr("Loading…").into(),
+            (false, more) => tr_with("{count} commits", &[("count", &format!("{}{}", self.history.commits.len(), if more { "+" } else { "" }))]),
         };
         canvas.text_fit(again.x + 30.0, text_top(tools, 12.0), tools.x + tools.w - again.x - 30.0, 12.0, c().text_dim, &count);
 
@@ -303,10 +310,10 @@ impl Shell {
         // A heading for each kind that has any, then its refs.
         let mut rows: Vec<Result<usize, &str>> = Vec::new();
         for (kind, title) in [
-            (RefKind::Branch, "分支"),
-            (RefKind::Remote, "远程"),
-            (RefKind::Tag, "标签"),
-            (RefKind::Stash, "储藏"),
+            (RefKind::Branch, tr("Branches")),
+            (RefKind::Remote, tr("Remote")),
+            (RefKind::Tag, tr("Tags")),
+            (RefKind::Stash, tr("Stashes")),
         ] {
             let of_kind: Vec<usize> =
                 (0..self.history.refs.len()).filter(|&i| self.history.refs[i].kind == kind).collect();
@@ -460,7 +467,7 @@ impl Shell {
         let width = area.w - 24.0;
         let (details, files) = match &self.history.detail {
             None => {
-                canvas.text(area.x + 12.0, area.y + 6.0, 12.0, c().text_dim, "正在读取…");
+                canvas.text(area.x + 12.0, area.y + 6.0, 12.0, c().text_dim, tr("Reading…"));
                 return;
             }
             Some(Err(error)) => {
@@ -492,8 +499,10 @@ impl Shell {
                 line(canvas, if index == 0 { c().text_bright } else { c().text_muted }, text);
             }
             let changed = format!(
-                "{} 个文件  +{}  -{}",
-                details.files_changed, details.insertions, details.deletions
+                "{}  +{}  -{}",
+                tr_with("{count} files", &[("count", &details.files_changed.to_string())]),
+                details.insertions,
+                details.deletions
             );
             line(canvas, c().text_dim, &changed);
             for (index, (kind, path)) in files.iter().enumerate() {

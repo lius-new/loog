@@ -1,5 +1,6 @@
 //! Looking through the files of the folder, on a thread of its own.
 
+use crate::features::localization::{tr, tr_with};
 use super::find::Options;
 use super::kit::Field;
 use crate::features::search::{service, FileMatches, Request, Results};
@@ -103,9 +104,9 @@ impl Search {
         if self.query.text().is_empty() {
             return String::new();
         }
-        let mut text = format!("{} 个结果，{} 个文件", results.matches, results.files.len());
+        let mut text = tr_with("{matches} results in {files} files", &[("matches", &results.matches.to_string()), ("files", &results.files.len().to_string())]);
         if results.limit_hit {
-            text.push_str("（只列出一部分）");
+            text.push_str(tr(" (only some are listed)"));
         }
         if !results.complete {
             text.push_str("…");

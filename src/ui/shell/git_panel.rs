@@ -1,5 +1,6 @@
 //! Source Control in the sidebar, and the diff shown over the panes.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::kit::text_top;
 use super::super::icons;
 use super::*;
@@ -31,20 +32,20 @@ impl Shell {
                     .into_iter()
                     .filter(|branch| !branch.current)
                     .map(|branch| Item {
-                        detail: if branch.remote { "远程".into() } else { String::new() },
+                        detail: if branch.remote { tr("Remote").into() } else { String::new() },
                         shortcut: String::new(),
                         choice: Choice::Branch { name: branch.name.clone(), remote: branch.remote },
                         title: branch.name,
                     })
                     .collect();
-                self.palette = Some(Palette::new(items, "切换到分支"));
+                self.palette = Some(Palette::new(items, tr("Switch to a branch")));
             }
             Err(error) => self.message = Some(error.user_message()),
         }
     }
 
     pub(super) fn switch_branch(&mut self, name: String, remote: bool) {
-        let done = format!("已切换到 {name}");
+        let done = tr_with("Switched to {name}", &[("name", &name)]);
         self.git.run(self.waker.clone(), done, move |backend, root| {
             if remote {
                 backend.switch_tracking(root, &name)
@@ -76,9 +77,9 @@ impl Shell {
     pub(super) fn git_sync(&mut self, what: Sync) {
         let waker = self.waker.clone();
         match what {
-            Sync::Fetch => self.git.run(waker, "已获取".into(), |git, root| git.fetch(root, None, true)),
-            Sync::Pull => self.git.run(waker, "已拉取".into(), |git, root| git.pull(root, false)),
-            Sync::Push => self.git.run(waker, "已推送".into(), |git, root| git.push(root, None, false)),
+            Sync::Fetch => self.git.run(waker, tr("Fetched").into(), |git, root| git.fetch(root, None, true)),
+            Sync::Pull => self.git.run(waker, tr("Pulled").into(), |git, root| git.pull(root, false)),
+            Sync::Push => self.git.run(waker, tr("Pushed").into(), |git, root| git.push(root, None, false)),
         };
     }
 
@@ -87,9 +88,9 @@ impl Shell {
         let Some(change) = self.git.entries.get(entry) else { return };
         let name = change.request.path.display().to_string();
         self.dialog = Some(Dialog {
-            title: format!("丢弃 {name} 的修改？"),
-            message: "丢弃后无法找回。".into(),
-            buttons: vec![("取消", Command::Dismiss), ("丢弃", Command::DiscardChange(entry))],
+            title: tr_with("Discard the changes to {name}?", &[("name", &name)]),
+            message: tr("Discarded changes cannot be recovered.").into(),
+            buttons: vec![(tr("Cancel"), Command::Dismiss), (tr("Discard"), Command::DiscardChange(entry))],
             selected: 0,
         });
     }
@@ -97,7 +98,7 @@ impl Shell {
     pub(super) fn discard_change(&mut self, entry: usize) {
         let Some(change) = self.git.entries.get(entry) else { return };
         let (path, untracked) = (change.request.path.clone(), change.group == ChangeGroup::Untracked);
-        let done = format!("已丢弃 {}", path.display());
+        let done = tr_with("Discarded {path}", &[("path", &path.display().to_string())]);
         self.git.run(self.waker.clone(), done, move |git, root| {
             let paths = [path];
             if untracked {
@@ -112,7 +113,10 @@ impl Shell {
     pub(super) fn toggle_staged(&mut self, entry: usize) {
         let Some(change) = self.git.entries.get(entry) else { return };
         let (path, staged) = (change.request.path.clone(), change.group == ChangeGroup::Staged);
-        let done = format!("{} {}", if staged { "已取消暂存" } else { "已暂存" }, path.display());
+        let done = tr_with(
+            if staged { "Unstaged {path}" } else { "Staged {path}" },
+            &[("path", &path.display().to_string())],
+        );
         self.git.run(self.waker.clone(), done, move |git, root| {
             let paths = [path];
             if staged {
@@ -134,7 +138,10 @@ impl Shell {
         if paths.is_empty() {
             return;
         }
-        let done = format!("{} {} 个文件", if stage { "已暂存" } else { "已取消暂存" }, paths.len());
+        let done = tr_with(
+            if stage { "Staged {count} files" } else { "Unstaged {count} files" },
+            &[("count", &paths.len().to_string())],
+        );
         self.git.run(self.waker.clone(), done, move |git, root| {
             if stage {
                 git.stage(root, &paths)
@@ -195,9 +202,9 @@ impl Shell {
         if self.git.repository().is_none() {
             let note = match (&self.git.error, self.explorer.root(), &self.git.snapshot) {
                 (Some(error), _, _) => error.as_str(),
-                (None, None, _) => "先打开一个文件夹",
-                (None, Some(_), None) => "正在读取仓库…",
-                (None, Some(_), Some(_)) => "这个文件夹不是 Git 仓库",
+                (None, None, _) => tr("Open a folder first"),
+                (None, Some(_), None) => tr("Reading the repository…"),
+                (None, Some(_), Some(_)) => tr("This folder is not a Git repository"),
             };
             canvas.text_fit(ax + 12.0, area.y + 6.0, width - 24.0, 12.0, c().text_dim, note);
             return;
@@ -205,9 +212,9 @@ impl Shell {
         let field = Rect::new(ax + 8.0, area.y + 4.0, width - 16.0, 28.0);
         let focused = self.focus == Focus::Commit;
         let placeholder = if self.git.amend {
-            "修订说明（留空则保留原说明）"
+            tr("New message (empty keeps the old one)")
         } else {
-            "提交说明（Ctrl+Enter 提交）"
+            tr("Commit message (Ctrl+Enter commits)")
         };
         panels::draw_field(canvas, &self.git.message, field, placeholder, focused);
         self.hits.push(field, Hit::CommitField);
@@ -220,9 +227,9 @@ impl Shell {
         if self.git.amend {
             icons::draw(canvas, icondata::VsCheck, check.x + 6.0, check.y + 6.0, 11.0, c().on_accent);
         }
-        canvas.text(check.x + 18.0, text_top(amend, 12.0), 12.0, c().text_muted, "修订");
+        canvas.text(check.x + 18.0, text_top(amend, 12.0), 12.0, c().text_muted, tr("Amend"));
         self.hits.push(amend, Hit::Amend);
-        let label = if self.git.amend { "修订提交" } else { "提交" };
+        let label = if self.git.amend { tr("Amend Commit") } else { tr("Commit") };
         let wide = canvas.text_width(12.0, label) + 32.0;
         let button = Rect::new(ax + width - 8.0 - wide, amend.y, wide, 24.0);
         let ready = (staged > 0 || self.git.amend) && !self.git.busy;
@@ -235,8 +242,8 @@ impl Shell {
         let line = Rect::new(ax + 8.0, area.y + 66.0, width - 16.0, 18.0);
         let (note, color) = match &self.git.error {
             Some(error) => (error.clone(), c().error),
-            None if self.git.busy => ("正在执行…".into(), c().text_dim),
-            None => (format!("已暂存 {staged} 个"), c().text_dim),
+            None if self.git.busy => (tr("Running…").into(), c().text_dim),
+            None => (tr_with("{count} staged", &[("count", &staged.to_string())]), c().text_dim),
         };
         canvas.text_fit(line.x, text_top(line, 12.0), line.w, 12.0, color, &note);
 
@@ -256,7 +263,7 @@ impl Shell {
         }
         let list = Rect::new(ax, area.y + TOP, width, (area.h - TOP).max(0.0));
         if rows.is_empty() {
-            canvas.text(ax + 12.0, list.y + 4.0, 12.0, c().text_dim, "工作区是干净的");
+            canvas.text(ax + 12.0, list.y + 4.0, 12.0, c().text_dim, tr("The working tree is clean"));
             return;
         }
         let most = (rows.len() as f32 * ROW_H - list.h).max(0.0);
@@ -275,9 +282,9 @@ impl Shell {
             let before = Rect::new(ax + width - 50.0, upper, 22.0, height);
             let Some(index) = entry else {
                 let (title, action, icon) = match group {
-                    ChangeGroup::Conflicts => ("冲突", None, icondata::VsAdd),
-                    ChangeGroup::Staged => ("已暂存", Some(Hit::UnstageAll), icondata::VsRemove),
-                    _ => ("未暂存", Some(Hit::StageAll), icondata::VsAdd),
+                    ChangeGroup::Conflicts => (tr("Conflicts"), None, icondata::VsAdd),
+                    ChangeGroup::Staged => (tr("Staged"), Some(Hit::UnstageAll), icondata::VsRemove),
+                    _ => (tr("Unstaged"), Some(Hit::StageAll), icondata::VsAdd),
                 };
                 let open = !self.git.folded.contains(&group);
                 let hovered = self.hover == Some(Hit::ChangeSection(group)) || (action.is_some() && self.hover == action);
@@ -371,10 +378,10 @@ impl Shell {
             canvas.text(body.x + 12.0, body.y + 8.0, UI_SIZE, c().text_dim, text);
         };
         let document = match &diff.document {
-            None => return note(canvas, "正在读取差异…"),
+            None => return note(canvas, tr("Reading the diff…")),
             Some(Err(error)) => return note(canvas, error),
-            Some(Ok(document)) if document.binary => return note(canvas, "二进制文件"),
-            Some(Ok(document)) if document.rows.len() == 0 => return note(canvas, "没有可显示的差异"),
+            Some(Ok(document)) if document.binary => return note(canvas, tr("Binary files")),
+            Some(Ok(document)) if document.rows.len() == 0 => return note(canvas, tr("No changes to show")),
             Some(Ok(document)) => document,
         };
         let count = document.rows.len();

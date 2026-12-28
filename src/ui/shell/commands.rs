@@ -1,5 +1,6 @@
 //! Keys, and what each thing asked for does.
 
+use crate::features::localization::{tr, tr_with};
 use super::super::keys;
 use super::super::palette::{self, Choice, Item, Palette};
 use super::*;
@@ -339,6 +340,7 @@ impl Shell {
                 self.change_setting(key, settings_page::Change::Family(family));
             }
             Choice::Theme(id) => self.choose_theme(id),
+            Choice::Language(tag) => self.choose_language(tag),
             Choice::Row(does) => {
                 if let Some(services) = &self.language.services {
                     services.choose_row(does);
@@ -413,7 +415,7 @@ impl Shell {
                     .map(Keystroke::sequence_label)
                     .unwrap_or_default();
                 Some(Item {
-                    title: meta.description.to_owned(),
+                    title: tr(meta.description).to_owned(),
                     detail: meta.name.to_owned(),
                     shortcut,
                     choice: Choice::Run(action),
@@ -441,12 +443,12 @@ impl Shell {
                 choice: Choice::Row(row.does),
             }));
         }
-        self.palette = Some(Palette::new(items, "输入命令"));
+        self.palette = Some(Palette::new(items, tr("Type a command")));
     }
 
     fn open_quick(&mut self) {
         if let Some(root) = self.explorer.root() {
-            self.palette = Some(Palette::new(palette::files(root), "输入文件名"));
+            self.palette = Some(Palette::new(palette::files(root), tr("Type a file name")));
         }
     }
 
@@ -477,7 +479,7 @@ impl Shell {
             self.serve();
             if self.language.services.as_ref().is_some_and(|s| s.prepare_save(id)) {
                 self.saving.insert(id, Saving { overwrite, close: None, quit: false });
-                self.message = Some("正在保存…".into());
+                self.message = Some(tr("Saving…").into());
                 self.serve();
                 return false;
             }
@@ -503,16 +505,16 @@ impl Shell {
     fn write_file(&mut self, id: FileId, overwrite: bool) -> bool {
         match documents::save(&mut self.workspace, id, overwrite) {
             documents::Saved::Written => {
-                self.message = Some("已保存".into());
+                self.message = Some(tr("Saved").into());
                 self.saved_file(id);
                 self.explorer.refresh();
                 return true;
             }
             documents::Saved::ChangedOnDisk => {
                 self.dialog = Some(Dialog {
-                    title: "文件在别处改过了".into(),
-                    message: "覆盖它会丢掉那边的修改。".into(),
-                    buttons: vec![("取消", Command::Dismiss), ("覆盖", Command::Overwrite(id))],
+                    title: tr("The file changed elsewhere").into(),
+                    message: tr("Overwriting it discards those changes.").into(),
+                    buttons: vec![(tr("Cancel"), Command::Dismiss), (tr("Overwrite"), Command::Overwrite(id))],
                     selected: 0,
                 });
             }
@@ -535,7 +537,7 @@ impl Shell {
         let (Some((id, then_close)), Some(path)) = (self.naming.take(), path) else { return };
         if self.workspace.is_untitled(id) {
             if !self.workspace.core.name_untitled(id, path) {
-                self.message = Some("这个文件已经打开了".into());
+                self.message = Some(tr("This file is already open").into());
                 return;
             }
         } else {
@@ -548,7 +550,7 @@ impl Shell {
             );
             match written {
                 Ok(()) => self.open_path(path, OpenMode::Permanent),
-                Err(error) => self.message = Some(format!("保存失败：{error}")),
+                Err(error) => self.message = Some(tr_with("Could not save: {error}", &[("error", &error.to_string())])),
             }
             self.explorer.refresh();
             return;
@@ -574,12 +576,12 @@ impl Shell {
         }
         let name = self.workspace.tab_labels(pane).remove(&view).unwrap_or_default();
         self.dialog = Some(Dialog {
-            title: format!("保存对 {name} 的修改吗？"),
-            message: "不保存的话这些修改会丢失。".into(),
+            title: tr_with("Save the changes to {name}?", &[("name", &name)]),
+            message: tr("The changes are lost if you do not save.").into(),
             buttons: vec![
-                ("保存", Command::SaveAndClose(pane, view)),
-                ("不保存", Command::Discard(pane, view)),
-                ("取消", Command::Dismiss),
+                (tr("Save"), Command::SaveAndClose(pane, view)),
+                (tr("Don't Save"), Command::Discard(pane, view)),
+                (tr("Cancel"), Command::Dismiss),
             ],
             selected: 0,
         });
@@ -605,12 +607,12 @@ impl Shell {
 
     fn open_config(&mut self, path: Option<PathBuf>) {
         let Some(path) = path else {
-            self.message = Some("找不到用户配置目录".into());
+            self.message = Some(tr("The user settings folder was not found").into());
             return;
         };
         if let Some(folder) = path.parent() {
             if let Err(error) = std::fs::create_dir_all(folder) {
-                self.message = Some(format!("打不开配置目录：{error}"));
+                self.message = Some(tr_with("Could not open the settings folder: {error}", &[("error", &error.to_string())]));
                 return;
             }
         }
@@ -887,7 +889,7 @@ impl Shell {
                     .and_then(|path| path.file_name())
                     .map(|name| name.to_string_lossy().into_owned());
                 let Some(name) = name else {
-                    self.message = Some("先打开一个文件".into());
+                    self.message = Some(tr("Open a file first").into());
                     return;
                 };
                 self.open_extensions();
@@ -958,10 +960,11 @@ impl Shell {
             }
             A::ToggleSoftWrap => self.toggle_wrap(),
             A::SelectTheme => self.open_themes(),
+            A::SelectDisplayLanguage => self.open_languages(),
             fold @ (A::Fold | A::Unfold | A::FoldAll | A::UnfoldAll | A::FoldSelection) => {
                 self.fold_command(fold);
             }
-            other => self.message = Some(format!("这个版本还不支持：{}", other.name())),
+            other => self.message = Some(tr_with("Not supported yet: {name}", &[("name", &other.name())])),
         }
     }
 }

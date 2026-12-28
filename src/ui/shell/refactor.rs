@@ -1,6 +1,7 @@
 //! Changes a language server or an extension asks for, and the lists of places
 //! it can lead to: formatting, renaming, code actions, references and problems.
 
+use crate::features::localization::{tr, tr_with};
 use super::language::Question;
 use super::*;
 use crate::app::language_ui::edit::{Reply, Request as EditRequest};
@@ -82,7 +83,7 @@ impl Shell {
         };
         match self.question_with(feature, pane, offset, tune) {
             Some(question) => self.language.wanted = Some((want, question)),
-            None => self.message = Some("这个文件没有可用的语言服务".into()),
+            None => self.message = Some(tr("No language service for this file").into()),
         }
     }
 
@@ -94,7 +95,7 @@ impl Shell {
         }
         let Some((want, question)) = self.language.wanted.take() else { return false };
         let Some(text) = self.still(&question) else {
-            self.message = Some("文件在回答之前改过了，请再试一次".into());
+            self.message = Some(tr("The file changed before the answer arrived; try again").into());
             return true;
         };
         match want {
@@ -108,11 +109,11 @@ impl Shell {
                     .next();
                 self.message = Some(match edit {
                     Some(Ok(edit)) => match self.apply_changes(edit, &[]) {
-                        Ok(files) => format!("已重命名，改动了 {files} 个文件（尚未保存）"),
+                        Ok(files) => tr_with("Renamed, changing {count} files (not saved yet)", &[("count", &files.to_string())]),
                         Err(error) => error,
                     },
                     Some(Err(error)) => error,
-                    None => "这里不能重命名".into(),
+                    None => tr("This cannot be renamed").into(),
                 });
             }
             Want::Actions => self.offer_actions(&progress.usable(Feature::CodeAction)),
@@ -125,7 +126,7 @@ impl Shell {
                 });
                 match found {
                     Some((source, action)) if !action.needs_resolve => self.perform(source, action),
-                    _ => self.message = Some("语言服务没有给出这项操作的改动".into()),
+                    _ => self.message = Some(tr("The language service gave no changes for this action").into()),
                 }
             }
             Want::References => {
@@ -146,9 +147,9 @@ impl Shell {
                 }
                 drop(text);
                 if items.is_empty() {
-                    self.message = Some("没有找到引用".into());
+                    self.message = Some(tr("No references found").into());
                 } else {
-                    self.palette = Some(Palette::new(items, "引用"));
+                    self.palette = Some(Palette::new(items, tr("References")));
                 }
             }
         }
@@ -161,7 +162,7 @@ impl Shell {
         parts: &[std::sync::Arc<crate::features::providers::Part>],
     ) {
         let Some(part) = parts.iter().find(|part| !part.value.is_null()) else {
-            self.message = Some("没有需要格式化的地方".into());
+            self.message = Some(tr("Nothing to format").into());
             return;
         };
         let Some(document) = self.workspace.core.documents.get(&question.file) else { return };
@@ -171,12 +172,12 @@ impl Shell {
             .map(|edit| (edit.span.bytes(&text), edit.new_text))
             .collect::<Vec<_>>();
         if edits.is_empty() {
-            self.message = Some("没有需要格式化的地方".into());
+            self.message = Some(tr("Nothing to format").into());
             return;
         }
         let change = DocumentChange { file: question.file, stamp: document.stamp(question.file), edits };
-        self.message = Some(match self.commit_text("格式化", vec![change]) {
-            Ok(()) => "已格式化".into(),
+        self.message = Some(match self.commit_text(tr("Format"), vec![change]) {
+            Ok(()) => tr("Formatted").into(),
             Err(error) => error,
         });
     }
@@ -192,7 +193,7 @@ impl Shell {
             })
             .collect();
         if self.offered.is_empty() {
-            self.message = Some("这里没有可用的代码操作".into());
+            self.message = Some(tr("No code actions here").into());
             return;
         }
         let items = self
@@ -206,7 +207,7 @@ impl Shell {
                 choice: Choice::Action(index),
             })
             .collect();
-        self.palette = Some(Palette::new(items, "代码操作"));
+        self.palette = Some(Palette::new(items, tr("Code actions")));
     }
 
     pub(super) fn choose_action(&mut self, index: usize) {
@@ -234,7 +235,7 @@ impl Shell {
     pub(super) fn apply_request(&mut self, request: EditRequest) {
         let result = self.apply_changes(request.edit, &request.stamps);
         if let Err(error) = &result {
-            self.message = Some(format!("{}：{error}", request.title));
+            self.message = Some(format!("{}: {error}", request.title));
         }
         if let Some(Reply::Native(reply)) = request.reply {
             reply(result);
@@ -253,10 +254,10 @@ impl Shell {
         let mut changes = Vec::new();
         for change in edit.changes {
             let Change::Edit(document) = change else {
-                return Err("还不支持创建、改名或删除文件的修改".into());
+                return Err(tr("Edits that create, rename or delete files are not supported yet").into());
             };
             let path = uri::file_path(&document.uri)
-                .ok_or_else(|| format!("无法使用这个文件：{}", document.uri))?;
+                .ok_or_else(|| tr_with("Cannot use this file: {uri}", &[("uri", &document.uri.to_string())]))?;
             let file = match self.workspace.file_id_for_path(&path) {
                 Some(file) => file,
                 None => documents::open(&mut self.workspace, path.clone(), OpenMode::Permanent),
@@ -267,10 +268,10 @@ impl Shell {
                 .documents
                 .get(&file)
                 .filter(|d| d.is_text() && !d.meta.read_only)
-                .ok_or_else(|| format!("不能修改 {}", path.display()))?;
+                .ok_or_else(|| tr_with("Cannot change {path}", &[("path", &path.display().to_string())]))?;
             let stamp = found.stamp(file);
             if stamps.iter().any(|(of, then)| *of == found.meta.resource && *then != stamp) {
-                return Err(format!("{} 在请求之后改过了", file_name(&path)));
+                return Err(tr_with("{name} changed after the request", &[("name", &file_name(&path))]));
             }
             let text = found.buffer.text();
             let index = LineIndex::new(text);
@@ -280,7 +281,7 @@ impl Shell {
                 if index.position(range.start, edit.span.encoding) != edit.span.start
                     || index.position(range.end, edit.span.encoding) != edit.span.end
                 {
-                    return Err("修改的位置超出了文件".into());
+                    return Err(tr("The edit is outside the file").into());
                 }
                 edits.push((range, edit.new_text));
             }
@@ -291,7 +292,7 @@ impl Shell {
             self.workspace.core.activate(active, view);
         }
         let files = changes.len();
-        self.commit_text("修改", changes)?;
+        self.commit_text(tr("Change"), changes)?;
         Ok(files)
     }
 
@@ -331,9 +332,9 @@ impl Shell {
             }
         }
         if items.is_empty() {
-            self.message = Some("打开的文件里没有问题".into());
+            self.message = Some(tr("No problems in the open files").into());
         } else {
-            self.palette = Some(Palette::new(items, "问题"));
+            self.palette = Some(Palette::new(items, tr("Problems")));
         }
     }
 }

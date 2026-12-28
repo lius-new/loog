@@ -1,5 +1,6 @@
 //! Reading files into the workspace and writing them back.
 
+use crate::features::localization::{tr, tr_with};
 use super::workspace::{OpenMode, PreparedTextFile, Workspace};
 use crate::domain::identity::FileId;
 use crate::infrastructure::document_filesystem as disk;
@@ -15,7 +16,7 @@ pub(crate) fn open(workspace: &mut Workspace, path: PathBuf, mode: OpenMode) -> 
         }
     }
     let prepared = read(&path).unwrap_or_else(|error| {
-        PreparedTextFile::failed(path.clone(), format!("打不开 {}：{error}", path.display()))
+        PreparedTextFile::failed(path.clone(), tr_with("Cannot open {path}: {error}", &[("path", &path.display().to_string()), ("error", &error.to_string())]))
     });
     workspace.open_prepared_text(prepared, mode)
 }
@@ -46,13 +47,13 @@ pub(crate) enum Saved {
 
 pub(crate) fn save(workspace: &mut Workspace, id: FileId, overwrite: bool) -> Saved {
     let Some(document) = workspace.core.documents.get(&id).filter(|d| d.is_text()) else {
-        return Saved::Failed("这个标签页没有可保存的内容".into());
+        return Saved::Failed(tr("This tab has nothing to save").into());
     };
     let Some(path) = document.meta.local_path().map(std::path::Path::to_path_buf) else {
         return Saved::Unnamed;
     };
     if document.meta.read_only {
-        return Saved::Failed("这个文件是只读打开的".into());
+        return Saved::Failed(tr("This file was opened read-only").into());
     }
     if !overwrite {
         if let Ok(now) = std::fs::metadata(&path) {
@@ -67,7 +68,7 @@ pub(crate) fn save(workspace: &mut Workspace, id: FileId, overwrite: bool) -> Sa
             workspace.mark_saved(id);
             Saved::Written
         }
-        Err(error) => Saved::Failed(format!("保存失败：{error}")),
+        Err(error) => Saved::Failed(tr_with("Could not save: {error}", &[("error", &error.to_string())])),
     }
 }
 

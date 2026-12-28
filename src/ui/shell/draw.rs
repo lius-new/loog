@@ -1,5 +1,6 @@
 //! Describes the whole window, and records where each thing in it is.
 
+use crate::features::localization::{tr, tr_dynamic, tr_with};
 use super::super::kit::{self, text_top};
 use super::super::code::{Composing, Folds};
 use super::widgets;
@@ -23,11 +24,11 @@ const TAB_ICON: f32 = 20.0;
 /// What the empty window offers: an icon, a label and what it does.
 pub(super) fn welcome() -> [(icondata::Icon, &'static str, Command); 5] {
     [
-        (icondata::VsFolderOpened, "打开文件夹…", Command::OpenFolder),
-        (icondata::VsFile, "打开文件…", Command::OpenFiles),
-        (icondata::VsNewFile, "新建文件", Command::NewFile),
-        (icondata::VsTerminalCmd, "打开命令面板", Command::Do(Action::OpenCommandPalette)),
-        (icondata::VsSettingsGear, "打开设置", Command::Do(Action::OpenSettings)),
+        (icondata::VsFolderOpened, tr("Open Folder…"), Command::OpenFolder),
+        (icondata::VsFile, tr("Open File…"), Command::OpenFiles),
+        (icondata::VsNewFile, tr("New File"), Command::NewFile),
+        (icondata::VsTerminalCmd, tr("Open Command Palette"), Command::Do(Action::OpenCommandPalette)),
+        (icondata::VsSettingsGear, tr("Open Settings"), Command::Do(Action::OpenSettings)),
     ]
 }
 
@@ -263,7 +264,7 @@ impl Shell {
             canvas.fill(head, c().active_line);
         }
         chevron(canvas, 14.0, head.y + head_h * 0.5, searching);
-        canvas.text(26.0, text_top(head, UI_SIZE), UI_SIZE, c().text_muted, "搜索");
+        canvas.text(26.0, text_top(head, UI_SIZE), UI_SIZE, c().text_muted, tr("Search"));
         self.hits.push(head, Hit::SideTab(Side::Search));
         if searching {
             self.draw_search(canvas, Rect::new(0.0, head.y + head_h, width, section - head_h));
@@ -276,7 +277,7 @@ impl Shell {
             let fill = if self.hovered(Hit::OpenFolder) { c().active_tab } else { c().surface };
             canvas.round(button, 4.0, fill);
             icons::draw(canvas, icondata::VsFolderOpened, button.x + 16.0, button.y + 14.0, 14.0, c().text_muted);
-            canvas.text(button.x + 30.0, text_top(button, UI_SIZE), UI_SIZE, c().text, "打开文件夹…");
+            canvas.text(button.x + 30.0, text_top(button, UI_SIZE), UI_SIZE, c().text, tr("Open Folder…"));
             self.hits.push(button, Hit::OpenFolder);
             self.draw_sidebar_edge(canvas, area);
             return;
@@ -362,7 +363,7 @@ impl Shell {
         canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
         let head = Rect::new(area.x, area.y, width, 28.0);
         canvas.font(Font::BOLD, |canvas| {
-            canvas.text(area.x + 12.0, text_top(head, UI_SIZE), UI_SIZE, c().text, "源代码管理");
+            canvas.text(area.x + 12.0, text_top(head, UI_SIZE), UI_SIZE, c().text, tr("Source Control"));
         });
         if self.git.repository().is_some() {
             for (index, (what, icon)) in [
@@ -518,7 +519,13 @@ impl Shell {
         self.hits.push(strip, Hit::TabStrip(pane));
         let Some(state) = self.workspace.pane(pane) else { return };
         let (items, shown, preview) = (state.items().to_vec(), state.active(), state.preview());
-        let labels = self.workspace.tab_labels(pane);
+        let mut labels = self.workspace.tab_labels(pane);
+        // Loog's own pages are named in the display language; files keep theirs.
+        for (view, label) in &mut labels {
+            if self.workspace.core.page(*view).is_some() {
+                *label = tr_dynamic(label);
+            }
+        }
         let widths: Vec<f32> = items
             .iter()
             .map(|view| {
@@ -673,17 +680,16 @@ impl Shell {
             .map(|d| d.format().label())
             .unwrap_or_default();
         let mut right = format!(
-            "行 {}，列 {}    {format}    {ending}    {}",
-            row + 1,
-            column + 1,
+            "{}    {format}    {ending}    {}",
+            tr_with("Ln {line}, Col {column}", &[("line", &(row + 1).to_string()), ("column", &(column + 1).to_string())]),
             meta.lang.display_name()
         );
         let count = editor.selections().len();
         if count > 1 {
-            right = format!("{count} 个光标    {right}");
+            right = format!("{}    {right}", tr_with("{count} cursors", &[("count", &count.to_string())]));
         }
         if meta.read_only {
-            right = format!("只读    {right}");
+            right = format!("{}    {right}", tr("Read-Only"));
         }
         Some(right)
     }
@@ -721,7 +727,7 @@ impl Shell {
         canvas.outline(area, 8.0, 1.0, c().surface, c().border);
         let hints = Rect::new(x, area.y + area.h - HINTS, width, HINTS);
         canvas.fill(Rect::new(x, hints.y, width, 1.0), c().border);
-        let keys = "↑ ↓ 选择    Enter 执行    Esc 关闭";
+        let keys = tr("↑ ↓ select    Enter run    Esc close");
         canvas.text(x + 14.0, text_top(hints, 11.0), 11.0, c().text_dim, keys);
         let total = format!("{} / {}", palette.shown.len(), palette.items.len());
         let taken = canvas.text_width(11.0, &total);

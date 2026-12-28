@@ -348,7 +348,7 @@ fn a_change_is_read_as_a_diff_and_committed() {
     frame(&mut view, &mut shell);
     click(&mut shell, Hit::Commit);
     wait(&mut shell, &|s| !s.git.busy && s.git.entries.is_empty());
-    assert_eq!(shell.message.as_deref(), Some("已提交 1 个文件"), "{:?}", shell.git.error);
+    assert_eq!(shell.message.as_deref(), Some("Committed 1 files"), "{:?}", shell.git.error);
     assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "second");
 
     git(&["branch", "other"]);
@@ -1163,4 +1163,28 @@ fn an_installed_preview_draws_its_file() {
     assert!(document.buffer.text().starts_with("name"));
     drop(shell);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn another_display_language_is_chosen_from_an_installed_pack() {
+    use crate::features::localization::{self, Locale};
+    // Text only this test reads: the language is global to the process.
+    let messages = localization::parse(r#"{"Display language": "显示语言"}"#).unwrap();
+    let (tag, label) = ("zh-CN".to_owned(), "简体中文".to_owned());
+    localization::set_available(vec![Locale { tag, label, messages }]);
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    assert_eq!(localization::tr("Display language"), "Display language");
+
+    shell.run(Command::Do(Action::SelectDisplayLanguage));
+    frame(&mut view, &mut shell);
+    shot(&view, "languages");
+    chord(&mut shell, Key::Down, false, false);
+    chord(&mut shell, Key::Enter, false, false);
+    assert_eq!(shell.settings.ui_language.as_deref(), Some("zh-CN"));
+    assert_eq!(localization::tr("Display language"), "显示语言");
+
+    shell.choose_language(None);
+    assert_eq!(localization::tr("Display language"), "Display language");
+    localization::set_available(Vec::new());
 }
