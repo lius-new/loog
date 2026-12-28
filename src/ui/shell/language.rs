@@ -142,7 +142,11 @@ impl Shell {
             || !delivered.saves_ready.is_empty()
             || !delivered.messages.is_empty()
             || !delivered.jumps.is_empty()
-            || !delivered.actions.is_empty();
+            || !delivered.actions.is_empty()
+            || !delivered.recent.is_empty();
+        for asked in delivered.recent {
+            self.recents.apply(asked);
+        }
         if delivered.changed && self.pages.extensions.frame.is_some() {
             self.refresh_extensions();
         }

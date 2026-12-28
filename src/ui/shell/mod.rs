@@ -13,7 +13,9 @@ mod history;
 mod history_graph;
 mod keymap_page;
 mod layout;
+mod restore;
 mod settings_page;
+mod start;
 mod language;
 mod panels;
 mod pointer;
@@ -56,6 +58,7 @@ const OPEN_FOLDER: u32 = 2;
 const SAVE_AS: u32 = 3;
 const IMPORT_EXTENSION: u32 = 4;
 const EXTENSION_FILE: u32 = 5;
+const CLONE_INTO: u32 = 6;
 
 /// Where the keys go when nothing is open over the window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -125,6 +128,9 @@ pub(crate) enum Command {
     Delete(PathBuf),
     ConfirmDelete(PathBuf),
     Reveal(PathBuf),
+    OpenRecent(crate::domain::recent::RecentId),
+    /// Clone the address into the folder, under the name.
+    Clone(String, PathBuf, String),
 }
 
 /// What is under a point of the last frame.
@@ -147,6 +153,12 @@ pub(crate) enum Hit {
     SidebarSash,
     Tree(usize),
     TreeArea,
+    /// A row of the recent list, and the button that takes it off.
+    Recent(usize),
+    RecentForget(usize),
+    /// The clone row of the side bar.
+    CloneRow,
+    CancelClone,
     OpenFolder,
     Welcome(usize),
     SideTab(Side),
@@ -255,6 +267,11 @@ struct Panels {
 pub(crate) struct Shell {
     pub(crate) workspace: Workspace,
     pub(crate) explorer: Explorer,
+    pub(crate) recents: super::recents::Recents,
+    /// Where the window's layout is kept between runs.
+    store: Option<restore::Store>,
+    /// The repository being cloned.
+    cloning: Option<super::cloning::Cloning>,
     pub(crate) code: Code,
     highlighter: Option<Worker>,
     session: Session,
@@ -336,6 +353,9 @@ impl Shell {
         Ok(Shell {
             workspace: Workspace::new(),
             explorer: Explorer::default(),
+            recents: Default::default(),
+            store: None,
+            cloning: None,
             code: Code::new(font)?,
             terminal_code: Code::new(font)?,
             pages: Pages::default(),
@@ -399,6 +419,7 @@ impl Shell {
     /// Opens what was named on the command line or dropped on the window.
     pub(crate) fn open_path(&mut self, path: PathBuf, mode: OpenMode) {
         if path.is_dir() {
+            self.recents.remember_folder(&path);
             self.explorer.open(path.clone());
             self.git.watch(path, self.waker.clone());
             self.sidebar = true;
@@ -706,6 +727,11 @@ impl App for Shell {
                 }
             }
             SAVE_AS => self.name_chosen(paths.into_iter().next()),
+            CLONE_INTO => {
+                if let Some(path) = paths.into_iter().next() {
+                    self.clone_into(path);
+                }
+            }
             IMPORT_EXTENSION => {
                 if let (Some(services), Some(path)) = (&self.language.services, paths.first()) {
                     services.import_extension(path);
@@ -728,6 +754,7 @@ impl App for Shell {
 
     fn close(&mut self) -> bool {
         if self.quitting || !self.workspace.core.documents.values().any(|d| d.is_dirty()) {
+            self.save_session();
             self.terminals.shutdown();
             return true;
         }
@@ -760,6 +787,7 @@ impl App for Shell {
             canvas.request(request);
         }
         self.window = (info.width, info.height);
+        self.note_session();
         theme::set(self.shown_theme());
         self.code.resize(canvas.scale());
         self.terminal_code.resize(canvas.scale());
@@ -834,6 +862,7 @@ impl Shell {
             // Highlighting or a search has something new.
             Event::Woken => {
                 self.search.take();
+                self.poll_clone();
                 if let Some(message) = self.git.take() {
                     self.message = Some(message);
                 }

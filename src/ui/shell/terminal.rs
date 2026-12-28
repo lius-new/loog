@@ -62,6 +62,13 @@ impl Terminals {
         Some(self.runtime.handle(tab.id(), tab.shell()))
     }
 
+    /// Puts back the terminals of an earlier session, each with a new shell.
+    pub(crate) fn restore(&mut self, model: TerminalModel, open: bool) {
+        self.model = model;
+        self.open = open;
+        self.runtime.synchronize(&self.model);
+    }
+
     pub(crate) fn add(&mut self, cwd: Option<PathBuf>) {
         self.model.add_at(self.shell, cwd);
         self.runtime.synchronize(&self.model);

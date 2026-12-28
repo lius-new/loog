@@ -3,7 +3,6 @@
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
 use super::controls::{inks, theme, mark_row};
-use loog_ui::display::virtual_list;
 use loog_ui::thread::tree_rows;
 use loog_ui::surfaces::tab_strip;
 use crate::ui::code::Code;
@@ -35,16 +34,6 @@ const TAB_PADDING: f32 = 12.0;
 const TAB_CLOSE: f32 = 22.0;
 /// A tab's file icon and the space after it.
 const TAB_ICON: f32 = 20.0;
-/// What the empty window offers: an icon, a label and what it does.
-pub(super) fn welcome() -> [(icondata::Icon, &'static str, Command); 5] {
-    [
-        (icondata::VsFolderOpened, tr("Open Folder…"), Command::OpenFolder),
-        (icondata::VsFile, tr("Open File…"), Command::OpenFiles),
-        (icondata::VsNewFile, tr("New File"), Command::NewFile),
-        (icondata::VsTerminalCmd, tr("Open Command Palette"), Command::Do(Action::OpenCommandPalette)),
-        (icondata::VsSettingsGear, tr("Open Settings"), Command::Do(Action::OpenSettings)),
-    ]
-}
 
 impl Shell {
     /// The sidebar's width while any of it is on screen.
@@ -330,18 +319,7 @@ impl Shell {
         let tree = Rect::new(0.0, area.y, width, area.h - section);
         self.hits.push(tree, Hit::TreeArea);
         let Some(root) = self.explorer.root() else {
-            let button = Rect::new(12.0, tree.y + 8.0, width - 24.0, 28.0);
-            let name = self.controls.name(Hit::OpenFolder);
-            let label = tr("Open Folder…");
-            let node = loog_ui::core::Node::new(name, loog_render::Role::Button, label, button, loog_ui::core::Behaviour::Press);
-            let look = self.controls.ui.add(node);
-            let style = loog_ui::forms::ButtonStyle {
-                variant: loog_ui::forms::Variant::Secondary,
-                icon: Some(loog_ui::icons::Icon::Folder),
-                ..Default::default()
-            };
-            loog_ui::forms::face(canvas, &mut self.controls.ui, button, label, style, look);
-            self.hits.push(button, Hit::OpenFolder);
+            self.draw_no_folder(canvas, tree);
             self.draw_sidebar_edge(canvas, area);
             return;
         };
@@ -597,46 +575,7 @@ impl Shell {
         if self.workspace.pane_count() > 1 && pane != self.workspace.active_pane() {
             return;
         }
-        let rows = welcome();
-        // The mark, the name in small wide letters, then what to start with.
-        // A short window gets the smaller mark.
-        let list = rows.len() as f32 * 30.0;
-        let full = area.h >= 104.0 + 80.0 + list + 48.0;
-        let (mark_w, mark_h, after) = if full { (148.0, 104.0, 38.0) } else { (104.0, 73.0, 20.0) };
-        let tall = mark_h + 26.0 + 16.0 + after + list;
-        let mut y = area.y + ((area.h - tall) * 0.5).max(8.0);
-        let center = area.x + area.w * 0.5;
-        canvas.clip(area, |canvas| {
-            icons::mark(canvas, Rect::new(center - mark_w * 0.5, y, mark_w, mark_h));
-            y += mark_h + 26.0;
-            let spaced = 4.0 * canvas.text_width(13.0, "L") + 3.0 * 5.5;
-            for (index, letter) in ["L", "O", "O", "G"].into_iter().enumerate() {
-                let x = center - spaced * 0.5 + index as f32 * (canvas.text_width(13.0, "L") + 5.5);
-                canvas.text(x, y, 13.0, c().text_muted, letter);
-            }
-            y += 16.0 + after;
-        });
-        let wide = 320.0_f32.min(area.w - 24.0);
-        // Only whole rows are offered.
-        let fit = (((area.y + area.h - y + 2.0) / 30.0).floor().max(0.0) as usize).min(rows.len());
-        let heights: Vec<f32> = vec![30.0; fit];
-        let o = loog_ui::display::List {
-            area: Rect::new(center - wide * 0.5, y, wide, fit as f32 * 30.0),
-            rows: loog_ui::display::Heights::Each(&heights),
-            shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
-        };
-        let places = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("draw-0"), o, &mut 0.0, |_| Some(Mark::Still), |canvas, ui, place| {
-            let (icon, label, _) = &rows[place.index];
-            let r = Rect::new(place.at.x, place.at.y, place.at.w, 28.0);
-            mark_row(canvas, ui, r, None);
-            icons::draw(canvas, *icon, r.x + 16.0, r.y + 14.0, 14.0, c().text_muted);
-            canvas.text(r.x + 34.0, text_top(r, UI_SIZE), UI_SIZE, c().text, label);
-        });
-        for place in places {
-            let r = Rect::new(place.at.x, place.at.y, place.at.w, 28.0);
-            self.hits.push(r, Hit::Welcome(place.index));
-        }
+        self.draw_welcome(canvas, area);
     }
 
     fn draw_tabs(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, strip: Rect) {
@@ -722,6 +661,7 @@ impl Shell {
             canvas.text_fit(left, y, r.w * 0.5, size, c().warning, message);
             left += canvas.text_width(size, message).min(r.w * 0.5) + 16.0;
         }
+        left += self.draw_clone_status(canvas, r, left);
         if !self.session.pending().is_empty() {
             let keys = crate::features::keys::chord::Keystroke::sequence_label(self.session.pending());
             canvas.text(left, y, size, c().text_muted, &keys);

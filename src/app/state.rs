@@ -83,6 +83,8 @@ pub(crate) struct AppState {
     pub(crate) jumps: Vec<super::language_ui::navigate::Place>,
     /// Commands of the window that an extension asked for.
     pub(crate) actions: Vec<Action>,
+    /// What extensions asked of the recent list.
+    pub(crate) recent_asked: Vec<crate::ui::recents::Asked>,
 }
 
 impl AppState {
@@ -106,6 +108,7 @@ impl AppState {
             edits: Vec::new(),
             jumps: Vec::new(),
             actions: Vec::new(),
+            recent_asked: Vec::new(),
         }
     }
 

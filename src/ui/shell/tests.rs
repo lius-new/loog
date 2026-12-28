@@ -115,7 +115,7 @@ fn a_highlight_fades_in() {
     let mut shell = shell();
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     view.frame(&mut shell, 0.0).unwrap();
-    let r = shell.hits.rect_of(&Hit::Welcome(2)).unwrap();
+    let r = shell.hits.rect_of(&Hit::Welcome(3)).unwrap();
     shell.event(Event::PointerMove { x: r.x + 4.0, y: r.y + 4.0 });
     let mut pictures = Vec::new();
     for time in [1.0, 1.06, 2.0] {
@@ -190,7 +190,7 @@ fn closing_changed_text_asks_first() {
     let mut shell = shell();
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     frame(&mut view, &mut shell);
-    click(&mut shell, Hit::Welcome(2));
+    click(&mut shell, Hit::Welcome(3));
     shell.event(Event::Text('a'));
     frame(&mut view, &mut shell);
     assert!(!shell.close());
@@ -1254,4 +1254,126 @@ fn another_display_language_is_chosen_from_an_installed_pack() {
     shell.choose_language(None);
     assert_eq!(localization::tr("Display language"), "Display language");
     localization::set_available(Vec::new());
+}
+
+#[test]
+fn what_was_opened_is_offered_again_and_can_be_taken_off() {
+    let folder = Folder::new("recent");
+    let session = folder.0.join("workspace.json");
+    let mut earlier = shell();
+    earlier.recents = crate::ui::recents::Recents::load(session.clone());
+    earlier.open_path(folder.0.join("src"), OpenMode::Permanent);
+
+    let mut shell = shell();
+    shell.recents = crate::ui::recents::Recents::load(session.clone());
+    let mut view = Offscreen::new(WIDTH, 800, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shot(&view, "welcome-recent");
+    click(&mut shell, Hit::Recent(0));
+    assert_eq!(shell.explorer.root().and_then(|r| r.file_name()), Some("src".as_ref()));
+    // The open folder stays in the list.
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::Recent(0)).is_some());
+    assert!(shell.hits.rect_of(&Hit::RecentForget(0)).is_none());
+
+    let mut other = self::shell();
+    other.recents = crate::ui::recents::Recents::load(session.clone());
+    frame(&mut view, &mut other);
+    let row = other.hits.rect_of(&Hit::Recent(0)).unwrap();
+    other.event(Event::PointerMove { x: row.x + 8.0, y: row.y + 8.0 });
+    frame(&mut view, &mut other);
+    click(&mut other, Hit::RecentForget(0));
+    assert!(crate::ui::recents::Recents::load(session).list.is_empty());
+}
+
+#[test]
+fn a_repository_is_cloned_and_opened() {
+    let folder = Folder::new("clone-from");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    let into = Folder::new("clone-into");
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::CloneRow);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Enter, false, false);
+    assert!(shell.prompt.as_ref().is_some_and(|p| p.error.is_some()), "an empty address is refused");
+    for c in folder.0.display().to_string().chars() {
+        shell.event(Event::Text(c));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    shell.paths(CLONE_INTO, vec![into.0.clone()]);
+    assert!(shell.prompt.is_none() && shell.dialog.is_none());
+    let target = into.0.join(folder.0.file_name().unwrap());
+    let limit = Instant::now() + std::time::Duration::from_secs(30);
+    while shell.explorer.root() != Some(target.as_path()) {
+        shell.event(Event::Woken);
+        assert!(shell.dialog.is_none(), "{:?}", shell.dialog.as_ref().map(|d| &d.message));
+        assert!(Instant::now() < limit, "the clone did not end");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(target.join("notes.txt").is_file());
+}
+
+#[test]
+fn the_window_comes_back_as_it_was_left() {
+    let folder = Folder::new("session");
+    let file = folder.0.join("workspace.json");
+    std::fs::write(&file, r#"{"recent_settings":["kept"]}"#).unwrap();
+    let main = folder.0.join("src").join("main.rs");
+    std::fs::write(&main, "fn main() {\n    one();\n}\n").unwrap();
+    let other = folder.0.join("other.txt");
+    std::fs::write(&other, "other\n").unwrap();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+
+    let mut first = shell();
+    first.keep_session(file.clone(), None);
+    first.open_path(folder.0.clone(), OpenMode::Permanent);
+    first.open_path(other.clone(), OpenMode::Permanent);
+    first.open_path(main.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut first);
+    chord(&mut first, Key::Char('\\'), true, false);
+    frame(&mut view, &mut first);
+    let pane = first.workspace.active_pane();
+    first.toggle_fold(pane, 0);
+    first.new_terminal();
+    frame(&mut view, &mut first);
+    let tabs = |shell: &Shell| -> Vec<usize> {
+        let panes = shell.workspace.pane_ids();
+        panes.iter().map(|&pane| shell.workspace.pane(pane).unwrap().items().len()).collect()
+    };
+    let left = tabs(&first);
+    assert!(first.close());
+
+    let mut second = shell();
+    second.keep_session(file.clone(), None);
+    frame(&mut view, &mut second);
+    assert_eq!(second.explorer.root(), first.explorer.root());
+    assert_eq!(tabs(&second), left);
+    assert_eq!(second.workspace.pane_count(), 2);
+    assert_eq!(second.workspace.active_path(), first.workspace.active_path());
+    let view_id = second.workspace.active().unwrap();
+    assert_eq!(second.saved_folds(view_id).len(), 1);
+    assert_eq!(second.terminals.model.tabs().len(), 1);
+    assert!(second.terminals.open);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("kept"));
+    shot(&view, "restored");
+    second.terminals.shutdown();
+
+    // Naming another folder at the start leaves the saved tabs out.
+    let mut third = shell();
+    third.keep_session(file, Some(&folder.0.join("src")));
+    assert!(third.explorer.root().is_none());
+    assert!(third.terminals.model.is_empty());
 }

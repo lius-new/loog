@@ -12,6 +12,8 @@ mod kit;
 mod palette;
 mod search;
 mod services;
+mod cloning;
+pub(crate) mod recents;
 mod shell;
 mod syntax_derive;
 pub(crate) mod theme;
@@ -34,6 +36,10 @@ pub(crate) fn run(path: Option<PathBuf>) -> Result<(), String> {
         shell.pages.settings.load_recent(file);
     }
     shell.apply_settings(&settings);
+    if let Some(file) = crate::infrastructure::session_filesystem::session_path() {
+        shell.recents = recents::Recents::load(file.clone());
+        shell.keep_session(file, path.as_deref());
+    }
     if let Some(path) = path {
         shell.open_path(path, OpenMode::Permanent);
     }

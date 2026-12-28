@@ -6,6 +6,7 @@ use loog_ui::display::fold_progress;
 use super::super::code::Pin;
 use super::super::indent_folds;
 use super::*;
+use crate::domain::workspace_session::SavedFold;
 use crate::domain::document::DocumentStamp;
 use loog_editor_core::normal::Movement;
 use loog_editor_core::text::{DisplayMap, Selection, TextBuffer};
@@ -53,6 +54,69 @@ pub(crate) struct Layouts {
     blocks: HashMap<FileId, (DocumentStamp, bool, Rc<Vec<Block>>)>,
     /// Documents whose wrapping was switched for this window.
     pub(super) wrapping: HashMap<FileId, bool>,
+}
+
+/// A short print of a line, to tell whether a fold still begins and ends as it did.
+fn line_print(buffer: &TextBuffer, line: usize) -> u64 {
+    let range = buffer.line_range(line);
+    let mut end = range.end.min(range.start + 256);
+    while end > range.start && !buffer.is_grapheme_boundary(end) {
+        end -= 1;
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ range.len() as u64;
+    for byte in buffer.slice(range.start..end).bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// Whether a saved fold still fits the text: it covers whole lines and begins
+/// and ends with the lines it was made on.
+fn still_fits(buffer: &TextBuffer, fold: &SavedFold) -> bool {
+    if fold.start >= fold.end || fold.end > buffer.len() {
+        return false;
+    }
+    let (first, last) = (buffer.line_of(fold.start), buffer.line_of(fold.end - 1));
+    last > first
+        && buffer.line_start(first) == fold.start
+        && (fold.end == buffer.len() || buffer.line_start(buffer.line_of(fold.end)) == fold.end)
+        && line_print(buffer, first) == fold.head
+        && line_print(buffer, last) == fold.tail
+}
+
+impl Shell {
+    /// The closed folds of a tab as the session remembers them.
+    pub(super) fn saved_folds(&self, view: ViewId) -> Vec<SavedFold> {
+        let Some(closed) = self.layouts.closed.get(&view) else { return Vec::new() };
+        let document = self.workspace.view_document(view).and_then(|id| self.workspace.core.documents.get(&id));
+        let Some(document) = document else { return Vec::new() };
+        let buffer = &document.buffer;
+        closed
+            .ranges
+            .iter()
+            .filter(|range| range.start < range.end && range.end <= buffer.len())
+            .map(|range| SavedFold {
+                start: range.start,
+                end: range.end,
+                head: line_print(buffer, buffer.line_of(range.start)),
+                tail: line_print(buffer, buffer.line_of(range.end - 1)),
+            })
+            .collect()
+    }
+
+    /// Closes again the folds of a tab that still fit its text.
+    pub(super) fn restore_folds(&mut self, view: ViewId, folds: &[SavedFold]) {
+        let Some(id) = self.workspace.view_document(view) else { return };
+        let Some(document) = self.workspace.core.documents.get(&id) else { return };
+        let ranges: Vec<Range<usize>> = folds
+            .iter()
+            .filter(|fold| still_fits(&document.buffer, fold))
+            .map(|fold| fold.start..fold.end)
+            .collect();
+        if !ranges.is_empty() {
+            self.layouts.closed.insert(view, Closed { stamp: document.stamp(id), ranges });
+        }
+    }
 }
 
 /// The whole lines a block covers.

@@ -53,6 +53,12 @@ pub struct ButtonStyle {
     pub icon: Option<Icon>,
     pub disabled: bool,
     pub loading: bool,
+    /// Icon and words from the left edge instead of the middle.
+    pub leading: bool,
+    /// The icon's colour, when not that of the words.
+    pub icon_ink: Option<Color>,
+    /// The face's colour at rest, when not the variant's.
+    pub fill: Option<Color>,
 }
 
 pub fn button_width(c: &mut Canvas<'_>, label: &str, style: ButtonStyle) -> f32 {
@@ -83,7 +89,10 @@ pub fn colours(ui: &Ui, variant: Variant, look: Look) -> (Color, Color, Color) {
 
 /// Draws the face of a button that is already a node.
 pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: ButtonStyle, look: Look) {
-    let (fill, ink, border) = colours(ui, style.variant, look);
+    let (mut fill, ink, border) = colours(ui, style.variant, look);
+    if let Some(rest) = style.fill {
+        fill = rest.mix(ui.theme.muted, look.glow);
+    }
     let fade = if style.disabled { 0.5 } else { 1.0 };
     c.opacity(fade, |c| {
         // Pressing pushes the face in; the words stay put.
@@ -92,7 +101,7 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
         let spot = if style.loading || style.icon.is_some() { 14.0 } else { 0.0 };
         let gap = if spot > 0.0 && !label.is_empty() { 6.0 } else { 0.0 };
         let text = c.text_width(size, label).min(r.w);
-        let start = r.x + (r.w - spot - gap - text) * 0.5;
+        let start = if style.leading { r.x + 12.0 } else { r.x + (r.w - spot - gap - text) * 0.5 };
         let (ix, tx) = if ui.rtl { (start + text + gap, start) } else { (start, start + spot + gap) };
         let mark = Rect::new(ix, r.y, spot, r.h);
         if style.loading {
@@ -103,7 +112,7 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
                 c.animate();
             }
         } else if let Some(which) = style.icon {
-            icon(c, mark, which, 16.0, ink);
+            icon(c, mark, which, 16.0, style.icon_ink.unwrap_or(ink));
         }
         let y = r.y + (r.h - size * 1.45) * 0.5;
         c.text(tx, y, size, ink, label);

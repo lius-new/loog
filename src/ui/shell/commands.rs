@@ -400,6 +400,14 @@ impl Shell {
         true
     }
 
+    /// The keys bound to `action` here, as they are written; empty when none are.
+    pub(super) fn shortcut_of(&self, action: Action) -> String {
+        let facts = self.facts();
+        let (path, on) = (focus_path(&facts), switches(&facts));
+        let env = Env { path: &path, switches: &on };
+        active::current().shortcut_for(action, &env).map(Keystroke::sequence_label).unwrap_or_default()
+    }
+
     fn open_commands(&mut self) {
         let facts = self.facts();
         let (path, on) = (focus_path(&facts), switches(&facts));
@@ -699,6 +707,13 @@ impl Shell {
                 self.discard_change(entry);
             }
             Command::Name(naming) => self.prompt_name(naming),
+            Command::OpenRecent(id) => self.open_recent(&id),
+            Command::Clone(url, target, name) => {
+                self.dialog = None;
+                if let Err(message) = self.start_clone(url, target, name) {
+                    self.message = Some(message);
+                }
+            }
             Command::Delete(path) => self.ask_delete(path),
             Command::ConfirmDelete(path) => {
                 self.dialog = None;
@@ -876,6 +891,7 @@ impl Shell {
                 }
                 self.serve();
             }
+            A::CloneRepository => self.prompt_name(files::Naming::Clone),
             A::ImportExtension => self.requests.push(Request::PickPaths {
                 tag: IMPORT_EXTENSION,
                 folder: false,

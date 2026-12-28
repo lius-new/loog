@@ -39,6 +39,7 @@ pub(crate) struct Delivered {
     pub(crate) jumps: Vec<Place>,
     pub(crate) edits: Vec<crate::app::language_ui::edit::Request>,
     pub(crate) actions: Vec<Action>,
+    pub(crate) recent: Vec<super::recents::Asked>,
     /// Something happened: what the extensions list and offer may differ.
     pub(crate) changed: bool,
     /// The theme the services hold, which is one they picked up when the
@@ -200,6 +201,7 @@ impl Services {
             delivered.jumps = std::mem::take(&mut app.jumps);
             delivered.edits = std::mem::take(&mut app.edits);
             delivered.actions = std::mem::take(&mut app.actions);
+            delivered.recent = std::mem::take(&mut app.recent_asked);
             delivered.theme = app.preferences.values().theme;
             delivered.palette = std::mem::take(&mut app.palette_asked);
             delivered.file_picks = std::mem::take(&mut app.file_picks);
@@ -208,6 +210,24 @@ impl Services {
             delivered.retired_previews = std::mem::take(&mut app.retired_previews);
         });
         delivered
+    }
+
+    /// What the recent list needs to know about the owner of an entry; nothing
+    /// while extensions are loading.
+    pub(crate) fn recent_status(&self, owner: &str, version: Option<&str>) -> Option<crate::app::extensions::RecentStatus> {
+        self.runtime.extensions().map(|host| host.recent_status(owner, version))
+    }
+
+    pub(crate) fn activate_recent(&self, owner: &str, key: &str) {
+        if let Some(host) = self.runtime.extensions() {
+            host.activate_recent(&self.context, owner, key);
+        }
+    }
+
+    pub(crate) fn recent_removed(&self, owner: &str, key: &str) {
+        if let Some(host) = self.runtime.extensions() {
+            host.recent_removed(&self.context, owner, key);
+        }
     }
 
     /// An open folder nobody has decided about yet.

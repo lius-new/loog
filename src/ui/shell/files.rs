@@ -19,11 +19,15 @@ pub(crate) enum Naming {
     Symbol(String),
     /// A file association, typed as a pattern and a language.
     Association,
+    /// The address of a repository to clone.
+    Clone,
 }
 
 pub(crate) struct Prompt {
     pub(crate) field: Field,
     pub(crate) naming: Naming,
+    /// What is wrong with what was typed.
+    pub(crate) error: Option<String>,
 }
 
 impl Shell {
@@ -66,7 +70,7 @@ impl Shell {
             field.edit.select_all();
         }
         self.popup = None;
-        self.prompt = Some(Prompt { field, naming });
+        self.prompt = Some(Prompt { field, naming, error: None });
     }
 
     pub(super) fn prompt_key(&mut self, key: Key, mods: Modifiers) -> bool {
@@ -82,6 +86,10 @@ impl Shell {
     fn accept_name(&mut self) {
         let Some(prompt) = &self.prompt else { return };
         let name = prompt.field.text().trim().to_owned();
+        if prompt.naming == Naming::Clone {
+            self.accept_clone_url(&name);
+            return;
+        }
         if name.is_empty() {
             return;
         }
@@ -103,7 +111,7 @@ impl Shell {
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Symbol(_) | Naming::Association => return,
+            Naming::Symbol(_) | Naming::Association | Naming::Clone => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -123,7 +131,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Symbol(_) | Naming::Association => return,
+            Naming::Symbol(_) | Naming::Association | Naming::Clone => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -223,7 +231,8 @@ impl Shell {
         let Some(prompt) = &self.prompt else { return };
         self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
         let width = 480.0_f32.min(self.window.0 - 32.0);
-        let area = Rect::new((self.window.0 - width) * 0.5, TITLE_H + 8.0, width, 72.0);
+        let tall = if prompt.error.is_some() { 92.0 } else { 72.0 };
+        let area = Rect::new((self.window.0 - width) * 0.5, TITLE_H + 8.0, width, tall);
         loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
         self.hits.push(area, Hit::Palette);
         let title = match &prompt.naming {
@@ -232,10 +241,15 @@ impl Shell {
             Naming::Rename(_) => tr("New name"),
             Naming::Symbol(_) => tr("Rename this symbol to"),
             Naming::Association => tr("A path pattern and a language, such as *.conf ini"),
+            Naming::Clone => tr("Clone Repository..."),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);
-        prompt.field.draw(canvas, field, "");
+        let hint = if prompt.naming == Naming::Clone { "https://…" } else { "" };
+        prompt.field.draw(canvas, field, hint);
+        if let Some(error) = &prompt.error {
+            canvas.text_fit(area.x + 12.0, area.y + 68.0, width - 24.0, 12.0, c().error, error);
+        }
     }
 }
 

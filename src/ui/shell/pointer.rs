@@ -111,7 +111,14 @@ impl Shell {
             Hit::Problems => self.show_dock(dock::Dock::Problems),
             Hit::Menu | Hit::Manage => {
                 let y = if hit == Hit::Menu { TITLE_H } else { self.window.1 - STATUS_H };
-                self.popup = Some(Popup {
+                // The menu at the title also offers what was opened before.
+                let recent: Vec<(String, Command)> = if hit == Hit::Menu {
+                    let entries = self.recents.list.entries().iter().take(start::RECENT_SHOWN);
+                    entries.map(|entry| (entry.label.clone(), Command::OpenRecent(entry.id()))).collect()
+                } else {
+                    Vec::new()
+                };
+                let mut popup = Popup {
                     x: 4.0,
                     y,
                     selected: None,
@@ -127,7 +134,10 @@ impl Shell {
                         (tr("Keyboard Shortcuts").into(), Command::Do(Action::OpenKeymap)),
                         (tr("Quit").into(), Command::Quit),
                     ],
-                });
+                };
+                let at = popup.rows.len() - 1;
+                popup.rows.splice(at..at, recent);
+                self.popup = Some(popup);
             }
             Hit::Minimize => self.requests.push(Request::Minimize),
             Hit::Maximize => self.requests.push(Request::ToggleMaximize),
@@ -264,8 +274,24 @@ impl Shell {
             Hit::ReplaceOne => self.replace_one(),
             Hit::ReplaceAll => self.replace_all(),
             Hit::OpenFolder => self.run(Command::OpenFolder),
+            Hit::Recent(index) => {
+                if let Some(id) = self.recents.list.entries().get(index).map(|entry| entry.id()) {
+                    self.open_recent(&id);
+                }
+            }
+            Hit::RecentForget(index) => {
+                if let Some(id) = self.recents.list.entries().get(index).map(|entry| entry.id()) {
+                    self.forget_recent(&id);
+                }
+            }
+            Hit::CloneRow => self.run(Command::Do(Action::CloneRepository)),
+            Hit::CancelClone => {
+                if let Some(clone) = &self.cloning {
+                    clone.cancel();
+                }
+            }
             Hit::Welcome(index) => {
-                if let Some((_, _, command)) = draw::welcome().get(index) {
+                if let Some((_, _, command)) = start::welcome().get(index) {
                     self.run(command.clone());
                 }
             }
