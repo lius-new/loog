@@ -34,9 +34,6 @@ pub(crate) enum ExtensionHit {
     Act(Action),
     Tab(DetailTab),
     Cancel,
-    Import,
-    Refresh,
-    Reload,
 }
 
 #[derive(Default)]
@@ -218,17 +215,6 @@ impl Shell {
         let Some(services) = &self.language.services else { return };
         match (hit, selected) {
             (ExtensionHit::Cancel, _) => services.cancel_install(),
-            (ExtensionHit::Refresh, _) => services.refresh_registry(true),
-            (ExtensionHit::Reload, _) => services.reload_extensions(),
-            (ExtensionHit::Import, _) => {
-                self.requests.push(Request::PickPaths {
-                    tag: IMPORT_EXTENSION,
-                    folder: false,
-                    multiple: false,
-                    filters: Vec::new(),
-                });
-                return;
-            }
             (ExtensionHit::Act(action), Some(id)) => match action {
                 Action::Enable => services.set_enabled(&id, true),
                 Action::Disable => services.set_enabled(&id, false),
@@ -288,32 +274,6 @@ impl Shell {
         self.pages.extensions.search.draw_box(canvas, &mut self.controls.ui, search, tr("Search extensions"), typing);
         self.hits.push(search, hit(ExtensionHit::Search));
 
-        // The buttons stack upwards when their words do not fit on one line.
-        let actions = [
-            (tr("Install from File…"), ExtensionHit::Import),
-            (tr("Refresh Catalog"), ExtensionHit::Refresh),
-            (tr("Reload"), ExtensionHit::Reload),
-        ];
-        let widths = actions.map(|(label, _)| canvas.text_width(UI_SIZE, label) + 24.0);
-        let room = list.w - 20.0;
-        let (mut lines, mut used) = (1, 0.0);
-        let placed = widths.map(|wide| {
-            if used > 0.0 && used + wide > room {
-                lines += 1;
-                used = 0.0;
-            }
-            let at = (lines - 1, used);
-            used += wide + 8.0;
-            at
-        });
-        let tall = 12.0 + lines as f32 * 28.0 + (lines - 1) as f32 * 6.0;
-        let foot = Rect::new(list.x, list.y + list.h - tall, list.w, tall);
-        for ((label, what), (line, taken)) in actions.into_iter().zip(placed) {
-            let right = foot.x + foot.w - 10.0 - taken;
-            let top = foot.y + 6.0 + (lines - 1 - line) as f32 * 34.0;
-            self.page_button(canvas, hit(what), (right, top), label, false);
-        }
-
         let rows = self.pages.extensions.rows();
         let ids: Vec<String> =
             rows.iter().filter_map(|row| row.as_ref().ok().map(|(id, _)| id.clone())).collect();
@@ -321,7 +281,7 @@ impl Shell {
             self.pages.extensions.selected = ids.first().cloned();
         }
         self.pages.extensions.listed = ids;
-        let inside = Rect::new(list.x, search.y + search.h + 8.0, list.w, foot.y - search.y - search.h - 8.0);
+        let inside = Rect::new(list.x, search.y + search.h + 8.0, list.w, list.y + list.h - search.y - search.h - 8.0);
         let height = |row: &Result<(String, bool), &str>| match row {
             Ok((_, true)) => TALL_ROW,
             _ => ROW,
