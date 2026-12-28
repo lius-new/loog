@@ -1377,3 +1377,15 @@ fn the_window_comes_back_as_it_was_left() {
     assert!(third.explorer.root().is_none());
     assert!(third.terminals.model.is_empty());
 }
+
+#[test]
+fn the_gear_menu_opens_above_the_gear() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Manage);
+    frame(&mut view, &mut shell);
+    let popup = shell.popup.as_ref().unwrap();
+    assert!(popup.y > 0.0 && popup.y + popup.height() <= HEIGHT as f32 - STATUS_H);
+    shot(&view, "gear-menu");
+}

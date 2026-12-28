@@ -709,7 +709,7 @@ impl Shell {
     fn draw_popup(&mut self, canvas: &mut Canvas<'_>) {
         let Some(popup) = &self.popup else { return };
         self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
-        let height = popup.rows.len() as f32 * 26.0 + 8.0;
+        let height = popup.height();
         let x = popup.x.min(self.window.0 - MENU_WIDTH - 4.0).max(0.0);
         let y = popup.y.min(self.window.1 - height - 4.0).max(0.0);
         let area = Rect::new(x, y, MENU_WIDTH, height);

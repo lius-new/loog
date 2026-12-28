@@ -242,6 +242,12 @@ pub(crate) struct Popup {
     pub(crate) selected: Option<usize>,
 }
 
+impl Popup {
+    pub(crate) fn height(&self) -> f32 {
+        self.rows.len() as f32 * 26.0 + 8.0
+    }
+}
+
 pub(crate) struct Dialog {
     pub(crate) title: String,
     pub(crate) message: String,

@@ -110,7 +110,6 @@ impl Shell {
             Hit::ToggleSidebar => self.sidebar = !self.sidebar,
             Hit::Problems => self.show_dock(dock::Dock::Problems),
             Hit::Menu | Hit::Manage => {
-                let y = if hit == Hit::Menu { TITLE_H } else { self.window.1 - STATUS_H };
                 // The menu at the title also offers what was opened before.
                 let recent: Vec<(String, Command)> = if hit == Hit::Menu {
                     let entries = self.recents.list.entries().iter().take(start::RECENT_SHOWN);
@@ -120,7 +119,7 @@ impl Shell {
                 };
                 let mut popup = Popup {
                     x: 4.0,
-                    y,
+                    y: TITLE_H,
                     selected: None,
                     rows: vec![
                         (tr("New File").into(), Command::NewFile),
@@ -137,6 +136,10 @@ impl Shell {
                 };
                 let at = popup.rows.len() - 1;
                 popup.rows.splice(at..at, recent);
+                // From the gear the menu opens upwards, clear of the status bar.
+                if hit == Hit::Manage {
+                    popup.y = self.window.1 - STATUS_H - 2.0 - popup.height();
+                }
                 self.popup = Some(popup);
             }
             Hit::Minimize => self.requests.push(Request::Minimize),
