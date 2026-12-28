@@ -345,10 +345,8 @@ impl Widgets {
                 canvas.text(r.x + 3.0, text_top(r, 12.0), 12.0, color, &letter.to_uppercase());
             }
             Kind::Button if item.children.is_empty() && p.padding == 0.0 => {
-                let lit = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 33), "", r).glow;
-                if lit > 0.0 {
-                    canvas.round(r, ui.theme.radius, ui.theme.selected.fade(lit));
-                }
+                let style = loog_ui::forms::ButtonStyle { hover: Some(ui.theme.selected), ..super::controls::quiet() };
+                super::controls::styled_face(canvas, ui, r, "", style);
                 canvas.font(font, |canvas| {
                     canvas.text_fit(r.x + 6.0, text_top(r, size), r.w - 11.0, size, color, text);
                 });

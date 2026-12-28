@@ -322,11 +322,16 @@ impl Shell {
             }
             Item::Back => {
                 let hit = SettingsHit::Back;
-                let at = Rect::new(row.x, row.y, 56.0, row.h);
-                let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(at, 31), "", at).glow;
-                let color = c().accent.mix(c().text_bright, lit);
-                canvas.text(row.x, row.y + 6.0, 12.0, color, tr("‹ Settings"));
-                targets.push((Rect::new(row.x, row.y, 56.0, row.h), hit));
+                let style = loog_ui::forms::ButtonStyle {
+                    variant: loog_ui::forms::Variant::Outline,
+                    size: loog_ui::forms::Size::Xs,
+                    icon: Some(loog_ui::icons::Icon::ChevronLeft),
+                    ..Default::default()
+                };
+                let wide = canvas.text_width(12.0, tr("Settings")) + 36.0;
+                let back = Rect::new(row.x, row.y + 2.0, wide, row.h - 4.0);
+                super::controls::styled_face(canvas, &mut self.controls.ui, back, tr("Settings"), style);
+                targets.push((back, hit));
             }
             Item::Suggestion(index, suggestion) => {
                 let hit = SettingsHit::Suggestion(*index);

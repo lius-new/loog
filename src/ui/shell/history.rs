@@ -3,7 +3,7 @@
 
 use crate::features::git::{DiffRequest, DiffTarget};
 use std::path::PathBuf;
-use super::controls::{mark_row};
+use super::controls::mark_row;
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
@@ -289,8 +289,10 @@ impl Shell {
         self.hits.push(filter, Hit::History(HistoryHit::Filter));
         let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
         let hit = Hit::History(HistoryHit::Refresh);
-        mark_row(canvas, &mut self.controls.ui, again, None);
-        icons::draw(canvas, icondata::VsRefresh, again.x + 11.0, again.y + again.h * 0.5, 14.0, c().text_muted);
+        let id = loog_ui::core::id("log refresh");
+        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, again, tr("Refresh"), false, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsRefresh, x, y, 14.0, ink.fade(0.75));
+        });
         self.hits.push(again, hit);
         let count = match (self.history.loading, self.history.more) {
             (true, _) => tr("Loading…").into(),

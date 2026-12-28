@@ -226,13 +226,12 @@ impl Shell {
             let text = if offer.installing { tr("Installing…") } else { tr("Install") };
             let wide = canvas.text_width(SIZE, text) + 20.0;
             let button = Rect::new(r.x + r.w - wide, y + 4.0, wide, BADGE);
-            if !offer.installing {
-                let look = loog_ui::kit::hot(&mut shell.controls.ui, loog_ui::kit::place_id(button, 22), text, button);
-                loog_ui::kit::row_fill(canvas, &shell.controls.ui, button, 4.0, look, None);
+            if offer.installing {
+                canvas.text(button.x + 10.0, text_top(button, SIZE), SIZE, c().text_dim, text);
+            } else {
+                super::controls::styled_face(canvas, &mut shell.controls.ui, button, text, super::controls::link());
                 shell.hits.push(button, Hit::Highlighting(HighlightHit::Install(installs)));
             }
-            let color = if offer.installing { c().text_dim } else { c().accent };
-            canvas.text(button.x + 10.0, text_top(button, SIZE), SIZE, color, text);
             installs += 1;
         };
         if !menu.recommended.is_empty() {
@@ -290,9 +289,7 @@ impl Shell {
         let link = tr("Open Extensions page");
         let wide = canvas.text_width(11.0, link);
         let button = Rect::new(foot.x + foot.w - wide - 4.0, y + 3.0, wide + 8.0, FOOT - 6.0);
-        let look = loog_ui::kit::hot(&mut this.controls.ui, loog_ui::core::id("highlight-extensions"), link, button);
-        loog_ui::kit::row_fill(canvas, &this.controls.ui, button, 4.0, look, None);
-        canvas.text(button.x + 4.0, text_top(foot, 11.0), 11.0, c().accent, link);
+        super::controls::styled_face(canvas, &mut this.controls.ui, button, link, super::controls::link());
         this.hits.push(button, Hit::Highlighting(HighlightHit::Extensions));
         });
         if !there {

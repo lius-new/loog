@@ -1,7 +1,7 @@
 //! The Keymap page: every action and its keys in one table, a search that
 //! takes words or keystrokes, and changes written straight to `keymap.json`.
 
-use super::controls::{theme, button_face, mark_row};
+use super::controls::{theme, button_face};
 use loog_ui::display::virtual_list;
 use loog_ui::kit::Mark;
 use loog_ui::forms::Variant;
@@ -305,8 +305,10 @@ impl Shell {
                 }
                 for (n, (text, hit)) in buttons.into_iter().enumerate() {
                     let button = Rect::new(x + n as f32 * 40.0, row.y + 2.0, 38.0, ROW - 4.0);
-                    mark_row(canvas, ui, button, None);
-                    canvas.text(button.x + 7.0, y, 12.0, c().text_muted.fade(shown), text);
+                    let style = loog_ui::forms::ButtonStyle { ink: Some(c().text_muted), size: loog_ui::forms::Size::Xs, ..super::controls::quiet() };
+                    canvas.opacity(shown, |canvas| {
+                        super::controls::styled_face(canvas, ui, button, text, style);
+                    });
                     targets.push((button, hit));
                 }
             } else {

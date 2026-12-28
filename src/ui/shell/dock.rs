@@ -1,7 +1,7 @@
 //! The panel under the panes: the terminals, the commit history, the output
 //! channels and the problems of the open files.
 
-use super::controls::{inks, mark_row};
+use super::controls::inks;
 use loog_ui::display::virtual_list;
 use loog_ui::surfaces::choice;
 use loog_ui::surfaces::choice_width;
@@ -115,8 +115,10 @@ impl Shell {
         }
         let hide = Rect::new(panel.x + panel.w - 30.0, panel.y + 4.0, 22.0, HEADER - 7.0);
         let hit = Hit::Dock(DockHit::Hide);
-        mark_row(canvas, &mut self.controls.ui, hide, None);
-        icons::draw(canvas, icondata::VsChromeMinimize, hide.x + 11.0, hide.y + hide.h * 0.5, 14.0, c().text_muted);
+        let id = loog_ui::core::id("dock hide");
+        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, hide, tr("Hide Panel"), false, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsChromeMinimize, x, y, 14.0, ink.fade(0.75));
+        });
         self.hits.push(hide, hit);
 
         // What is particular to the tab follows the tabs, after a rule.

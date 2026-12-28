@@ -146,9 +146,7 @@ impl Shell {
                 Command::Do(action) => self.shortcut_of(action),
                 _ => String::new(),
             };
-            let ui = &mut self.controls.ui;
-            let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 34), label, r);
-            loog_ui::kit::row_fill(canvas, ui, r, 8.0, look, None);
+            let look = super::controls::plate(canvas, &mut self.controls.ui, r);
             icons::draw(canvas, icon, r.x + 18.0, r.y + r.h * 0.5, 16.0, c().text_dim);
             let color = c().text_muted.mix(c().text_bright, look.glow);
             canvas.text(r.x + 37.0, text_top(r, 13.0), 13.0, color, label);
@@ -214,8 +212,7 @@ impl Shell {
         let shown = if unavailable.is_some() { 1.0 } else { look.glow };
         if removable && shown > 0.0 {
             let ui = &mut self.controls.ui;
-            let over = loog_ui::kit::hot(ui, loog_ui::kit::place_id(forget, 36), "", forget);
-            loog_ui::kit::row_fill(canvas, ui, forget, 4.0, over, None);
+            super::controls::plate(canvas, ui, forget);
             icons::draw(canvas, icondata::VsClose, forget.x + 10.0, forget.y + 10.0, 12.0, c().text_muted.fade(shown));
             self.hits.push(forget, Hit::RecentForget(index));
         }
@@ -270,9 +267,7 @@ impl Shell {
             return;
         }
         let keys = self.shortcut_of(Action::CloneRepository);
-        let ui = &mut self.controls.ui;
-        let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(row, 37), tr("Clone Repository..."), row);
-        loog_ui::kit::row_fill(canvas, ui, row, 4.0, look, None);
+        super::controls::plate(canvas, &mut self.controls.ui, row);
         icons::draw(canvas, icondata::VsSourceControl, row.x + 19.0, row.y + 15.0, 14.0, c().text_faint);
         let taken = canvas.text_width(9.0, &keys);
         let room = row.w - 46.0 - taken;
@@ -370,10 +365,7 @@ impl Shell {
         let label = tr("Cancel");
         let wide = canvas.text_width(12.0, label);
         let button = Rect::new(after - 4.0, bar.y, wide + 8.0, bar.h);
-        let ui = &mut self.controls.ui;
-        let look = loog_ui::kit::hot(ui, loog_ui::core::id("cancel-clone"), label, button);
-        loog_ui::kit::row_fill(canvas, ui, button, 4.0, look, None);
-        canvas.text(after, y, 12.0, c().accent, label);
+        super::controls::styled_face(canvas, &mut self.controls.ui, button, label, super::controls::link());
         self.hits.push(button, Hit::CancelClone);
         after + wide + 16.0 - x
     }

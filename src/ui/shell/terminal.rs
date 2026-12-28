@@ -1,6 +1,7 @@
 //! The terminals in the panel under the panes.
 
-use super::controls::{inks, mark_row};
+use super::super::icons;
+use super::controls::inks;
 use loog_ui::surfaces::choice;
 use loog_ui::surfaces::choice_width;
 use loog_ui::surfaces::Switcher;
@@ -288,8 +289,10 @@ impl Shell {
             x += wide + 4.0;
         }
         let new = Rect::new(x, tools.y + 3.0, 22.0, tools.h - 6.0);
-        mark_row(canvas, &mut self.controls.ui, new, None);
-        canvas.text(new.x + 7.0, text_top(new, 14.0), 14.0, c().text_muted, "+");
+        let id = loog_ui::core::id("terminal new");
+        loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, new, tr("New Terminal"), false, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsAdd, x, y, 14.0, ink.fade(0.75));
+        });
         self.hits.push(new, Hit::TerminalNew);
 
         let area = Rect::new(

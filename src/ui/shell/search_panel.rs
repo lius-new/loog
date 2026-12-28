@@ -16,7 +16,7 @@ use loog_ui::display::{
     Excerpt, Heading, Heights, List, Shape,
 };
 use loog_ui::forms::icon_button;
-use loog_ui::kit::{disclosure_of, hot, Mark};
+use loog_ui::kit::{disclosure_of, Mark};
 use std::path::Path;
 
 const HEAD: f32 = 24.0;
@@ -364,7 +364,7 @@ impl Shell {
         let side = self.search.options;
         // The arrow before the query opens the replacement under it.
         let arrow = Rect::new(left - 2.0, top, 18.0, FIELD);
-        hot(&mut self.controls.ui, id("search-replace-toggle"), tr("Toggle replace"), arrow);
+        super::controls::plate(canvas, &mut self.controls.ui, arrow);
         let turned = Rect::new(left - 1.0, top + FIELD * 0.5 - 8.0, 16.0, 16.0);
         let ink = c().text_dim;
         disclosure_of(canvas, &mut self.controls.ui, id("search-replace-arrow"), turned, 14.0, ink, self.search.replace_open);

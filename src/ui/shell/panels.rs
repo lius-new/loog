@@ -1,7 +1,8 @@
 //! The find bar over a pane and the search panel in the sidebar.
 
+use super::super::icons;
 use loog_ui::display::opened;
-use loog_ui::kit::{disclosure_of, hot};
+use loog_ui::kit::disclosure_of;
 use super::controls::{theme, pressed_face};
 use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
@@ -224,7 +225,7 @@ impl Shell {
         self.hits.push(field, Hit::FindField);
 
         let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
-        hot(&mut self.controls.ui, loog_ui::core::id("find-replace-toggle"), tr("Toggle replace"), open);
+        super::controls::plate(canvas, &mut self.controls.ui, open);
         let turned = Rect::new(open.x + 1.0, open.y + 4.0, 16.0, 16.0);
         let name = loog_ui::core::id("find-replace-arrow");
         disclosure_of(canvas, &mut self.controls.ui, name, turned, 14.0, c().text_dim, find.replacing);
@@ -250,9 +251,15 @@ impl Shell {
         };
         canvas.text_fit(x + 4.0, text_top(field, 12.0), 72.0, 12.0, c().text_muted, &count);
         x += 80.0;
-        for (hit, label) in [(Hit::FindPrevious, "↑"), (Hit::FindNext, "↓"), (Hit::FindClose, "×")] {
+        for (hit, icon, name) in [
+            (Hit::FindPrevious, icondata::VsArrowUp, tr("Previous Match")),
+            (Hit::FindNext, icondata::VsArrowDown, tr("Next Match")),
+            (Hit::FindClose, icondata::VsClose, tr("Close")),
+        ] {
             let r = Rect::new(x, field.y + 2.0, 22.0, 24.0);
-            pressed_face(canvas, &mut self.controls.ui, r, tr(label), false);
+            loog_ui::forms::icon_button(canvas, &mut self.controls.ui, loog_ui::kit::place_id(r, 44), r, name, false, |canvas, x, y, ink| {
+                icons::draw(canvas, icon, x, y, 14.0, ink.fade(0.75));
+            });
             self.hits.push(r, hit);
             x += 24.0;
         }
@@ -269,7 +276,8 @@ impl Shell {
             for (hit, label) in [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))] {
                 let w = canvas.text_width(12.0, label) + 16.0;
                 let r = Rect::new(x, row.y + 2.0, w, 24.0);
-                pressed_face(canvas, &mut self.controls.ui, r, tr(label), false);
+                let style = loog_ui::forms::ButtonStyle { size: loog_ui::forms::Size::Xs, ..super::controls::quiet() };
+                super::controls::styled_face(canvas, &mut self.controls.ui, r, label, style);
                 self.hits.push(r, hit);
                 x += w + 4.0;
             }

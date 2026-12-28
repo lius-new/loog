@@ -5,7 +5,7 @@ use super::super::theme::{c, UI_SIZE};
 use super::*;
 use loog_ui::core::{part, id, Behaviour, Look, Node, Ui};
 use loog_ui::display::{scroll_bar, split_grip};
-use loog_ui::forms::{checkbox_face, face, toggle_face, ButtonStyle, Tick, ToggleStyle, Variant};
+use loog_ui::forms::{checkbox_face, face, toggle_face, ButtonStyle, Size, Tick, ToggleStyle, Variant};
 use loog_render::Role;
 use loog_ui::kit::{hot, row_fill, place_id, Mark};
 use loog_ui::surfaces::Inks;
@@ -233,6 +233,34 @@ pub(super) fn button_face(
 ) {
     let look = hot(ui, place_id(r, 9), label, r);
     face(canvas, ui, r, label, ButtonStyle { variant, ..Default::default() }, look);
+}
+
+/// The library's button in a style of the caller's, for one that takes its own
+/// clicks. Returns how it stands, for what is drawn on it.
+pub(super) fn styled_face(
+    canvas: &mut Canvas<'_>,
+    ui: &mut Ui,
+    r: Rect,
+    label: &str,
+    style: ButtonStyle,
+) -> Look {
+    let look = hot(ui, place_id(r, 9), label, r);
+    face(canvas, ui, r, label, style, look);
+    look
+}
+
+/// A quiet button without words, for content of the caller's own.
+pub(super) fn plate(canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect) -> Look {
+    styled_face(canvas, ui, r, "", quiet())
+}
+
+pub(super) fn quiet() -> ButtonStyle {
+    ButtonStyle { variant: Variant::Ghost, ..Default::default() }
+}
+
+/// Words alone that act as a button, in the colour that says so.
+pub(super) fn link() -> ButtonStyle {
+    ButtonStyle { size: Size::Xs, ink: Some(c().accent), ..quiet() }
 }
 
 pub(super) fn tick_face(canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, on: bool) {

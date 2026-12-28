@@ -4,7 +4,7 @@ use super::search_panel::SearchTool;
 use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
-use super::controls::{inks, mark_row};
+use super::controls::inks;
 use loog_ui::thread::tree_rows_guided;
 use super::sticky::guides_pointed;
 use loog_ui::surfaces::{hover_panel, tab_strip};
@@ -224,9 +224,14 @@ impl Shell {
         let lead = if folder.is_some() { 3.0 + 18.0 } else { 5.0 + 24.0 };
         let wide = canvas.font(Font::BOLD, |canvas| canvas.text_width(UI_SIZE, &name));
         let button = Rect::new(6.0, middle - 12.0, lead + 7.0 + wide + 7.0 + 12.0 + 8.0, 24.0);
-        let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::core::id("title-menu"), &name, button).glow;
+        let (rest, lit) = if folder.is_some() {
+            (c().accent.with_alpha(41), c().accent.with_alpha(66))
+        } else {
+            (c().text_bright.with_alpha(13), c().text_bright.with_alpha(23))
+        };
+        let style = loog_ui::forms::ButtonStyle { fill: Some(rest), hover: Some(lit), ..super::controls::quiet() };
+        super::controls::styled_face(canvas, &mut self.controls.ui, button, "", style);
         if folder.is_some() {
-            canvas.round(button, 6.0, c().accent.with_alpha((41.0 + 25.0 * lit).round() as u8));
             let tile = Rect::new(button.x + 3.0, middle - 9.0, 18.0, 18.0);
             canvas.round(tile, 4.0, c().accent);
             let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
@@ -235,7 +240,6 @@ impl Shell {
                 canvas.text(tile.x + (18.0 - taken) * 0.5, text_top(tile, 11.0), 11.0, c().sidebar, &initial);
             });
         } else {
-            canvas.round(button, 6.0, c().text_bright.with_alpha((13.0 + 10.0 * lit).round() as u8));
             icons::mark(canvas, Rect::new(button.x + 5.0, middle - 8.5, 24.0, 17.0));
         }
         let at = button.x + lead + 7.0;
@@ -245,7 +249,8 @@ impl Shell {
         self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0);
 
         let toggle = Rect::new(width - WINDOW_BUTTON * 4.0, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
-        mark_row(canvas, &mut self.controls.ui, toggle, None);
+        let square = loog_ui::forms::ButtonStyle { radius: Some(0.0), ..super::controls::quiet() };
+        super::controls::styled_face(canvas, &mut self.controls.ui, toggle, "", square);
         let tint = if self.sidebar { c().text_soft } else { c().text_dim };
         icons::draw(canvas, icondata::VsLayoutSidebarLeft, toggle.x + 18.0, middle, 15.0, tint);
         self.hits.push(toggle, Hit::ToggleSidebar);
@@ -255,15 +260,12 @@ impl Shell {
             // The window's buttons sit against its edges, so they light up square.
             let mut ink = c().text_soft;
             if target == Hit::CloseWindow {
-                let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::core::id("title-close"), "", button).glow;
-                if lit > 0.0 {
-                    canvas.round(button, 0.0, c().error.fade(lit));
-                }
+                let style = loog_ui::forms::ButtonStyle { hover: Some(c().error), ..square };
+                let lit = super::controls::styled_face(canvas, &mut self.controls.ui, button, "", style).glow;
                 // Dark ink on the red reads badly in either theme.
                 ink = ink.mix(Color::rgb(0xffffff), lit);
             } else {
-                let look = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(button, 14), "", button);
-                loog_ui::kit::row_fill(canvas, &self.controls.ui, button, 0.0, look, None);
+                super::controls::styled_face(canvas, &mut self.controls.ui, button, "", square);
             }
             let icon = match target {
                 Hit::Minimize => icondata::VsChromeMinimize,
@@ -300,7 +302,7 @@ impl Shell {
             }
             let up = parts.len() - 1 - index;
             let area = Rect::new(x - if last { icon + 4.0 } else { 4.0 }, 6.0, wide + 8.0 + if last { icon } else { 0.0 }, TITLE_H - 12.0);
-            mark_row(canvas, &mut self.controls.ui, area, None);
+            super::controls::plate(canvas, &mut self.controls.ui, area);
             self.hits.push(area, Hit::Path(up));
             if last {
                 icons::file(canvas, part, x - icon + 7.0, TITLE_H * 0.5, 14.0, c().text_muted);
@@ -726,14 +728,14 @@ impl Shell {
         let y = text_top(r, size);
         let middle = r.y + r.h * 0.5;
         let gear = Rect::new(4.0, r.y, 26.0, r.h);
-        mark_row(canvas, &mut self.controls.ui, gear, None);
+        super::controls::plate(canvas, &mut self.controls.ui, gear);
         icons::draw(canvas, icondata::VsSettingsGear, gear.x + 13.0, middle, 14.0, c().text_muted);
         self.hits.push(gear, Hit::Manage);
         let mut left = 38.0;
         if let Some(branch) = self.branch() {
             let wide = canvas.text_width(size, &branch);
             let area = Rect::new(left - 4.0, r.y, wide + 24.0, r.h);
-            mark_row(canvas, &mut self.controls.ui, area, None);
+            super::controls::plate(canvas, &mut self.controls.ui, area);
             icons::draw(canvas, icondata::VsSourceControl, left + 6.0, middle, 13.0, c().text_muted);
             canvas.text(left + 16.0, y, size, c().text_muted, &branch);
             self.hits.push(area, Hit::Branch);
@@ -742,7 +744,7 @@ impl Shell {
                 let count = (count > 0).then(|| count.to_string());
                 let wide = count.as_ref().map_or(20.0, |count| canvas.text_width(size, count) + 24.0);
                 let area = Rect::new(left - 4.0, r.y, wide, r.h);
-                mark_row(canvas, &mut self.controls.ui, area, None);
+                super::controls::plate(canvas, &mut self.controls.ui, area);
                 icons::draw(canvas, icon, left + 6.0, middle, 13.0, c().accent);
                 if let Some(count) = &count {
                     canvas.text(left + 15.0, y, size, c().accent, count);
@@ -756,6 +758,8 @@ impl Shell {
         }
         let (errors, warnings) = self.problem_counts();
         let from = left;
+        let wide: f32 = [errors, warnings].iter().map(|n| canvas.text_width(size, &n.to_string()) + 28.0).sum();
+        super::controls::plate(canvas, &mut self.controls.ui, Rect::new(from - 4.0, r.y, wide, r.h));
         for (icon, count, color) in [
             (icondata::VsError, errors, c().error),
             (icondata::VsWarning, warnings, c().warning),
@@ -784,7 +788,7 @@ impl Shell {
             let taken = canvas.text_width(size, &text);
             let area = Rect::new(edge - taken - 8.0, r.y, taken + 16.0, r.h);
             if let Some(part) = part {
-                mark_row(canvas, &mut self.controls.ui, area, None);
+                super::controls::plate(canvas, &mut self.controls.ui, area);
                 self.hits.push(area, Hit::Status(part));
             }
             canvas.text(edge - taken, y, size, c().text_muted, &text);

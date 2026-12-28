@@ -60,6 +60,12 @@ pub struct ButtonStyle {
     pub icon_ink: Option<Color>,
     /// The face's colour at rest, when not the variant's.
     pub fill: Option<Color>,
+    /// The colour the face takes under the pointer, when not the theme's.
+    pub hover: Option<Color>,
+    /// The words' colour, when not the variant's.
+    pub ink: Option<Color>,
+    /// The corners, when not the theme's: none for a face against an edge.
+    pub radius: Option<f32>,
 }
 
 pub fn button_width(c: &mut Canvas<'_>, label: &str, style: ButtonStyle) -> f32 {
@@ -91,13 +97,17 @@ pub fn colours(ui: &Ui, variant: Variant, look: Look) -> (Color, Color, Color) {
 /// Draws the face of a button that is already a node.
 pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: ButtonStyle, look: Look) {
     let (mut fill, ink, border) = colours(ui, style.variant, look);
-    if let Some(rest) = style.fill {
-        fill = rest.mix(ui.theme.muted, look.glow);
+    let ink = style.ink.unwrap_or(ink);
+    let radius = style.radius.unwrap_or(ui.theme.radius);
+    match (style.fill, style.hover) {
+        (Some(rest), hover) => fill = rest.mix(hover.unwrap_or(ui.theme.muted), look.glow),
+        (None, Some(hover)) => fill = hover.fade(look.glow),
+        (None, None) => {}
     }
     let fade = if style.disabled { 0.5 } else { 1.0 };
     c.opacity(fade, |c| {
         // Pressing pushes the face in; the words stay put.
-        c.outline(r.inset(look.down), ui.theme.radius, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
+        c.outline(r.inset(look.down), radius, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
         let size = if style.size == Size::Md { ui.theme.text } else { style.size.text() };
         let spot = if style.loading || style.icon.is_some() { 14.0 } else { 0.0 };
         let gap = if spot > 0.0 && !label.is_empty() { 6.0 } else { 0.0 };
@@ -122,7 +132,7 @@ pub fn face(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: Button
             c.fill(Rect::new(tx + text * (1.0 - line) * 0.5, y + size * 1.25, text * line, 1.0), ink);
         }
     });
-    ring(c, ui, r, ui.theme.radius, look.ring);
+    ring(c, ui, r, radius, look.ring);
 }
 
 /// A ghost button that is only a mark, tinted while `on`, its name shown as the
