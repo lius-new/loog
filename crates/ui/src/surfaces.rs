@@ -245,6 +245,9 @@ pub struct MenuEntry<'a> {
     pub disabled: bool,
     /// A chevron at the right: the row opens a list beside this one.
     pub submenu: bool,
+    /// The compact look of a menu at the pointer: the label closer in, and a
+    /// highlight with smaller corners.
+    pub tight: bool,
 }
 
 /// What a caller draws at the start of a row, in the colour of its ink.
@@ -258,10 +261,11 @@ pub fn menu_entry(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, entry: MenuE
     let look = ui.add(node);
     let t = ui.theme;
     if !entry.disabled {
-        row_fill(c, ui, r, t.radius, look, marked.then_some(Mark::Current));
+        let radius = if entry.tight { 4.0 } else { t.radius };
+        row_fill(c, ui, r, radius, look, marked.then_some(Mark::Current));
     }
     let ink = if entry.disabled { t.muted_foreground.fade(0.55) } else { t.foreground };
-    let mut x = r.x + 10.0;
+    let mut x = r.x + if entry.tight { 6.0 } else { 10.0 };
     if let Some(checked) = entry.checked {
         if checked {
             icon(c, Rect::new(r.x + 6.0, r.y, 16.0, r.h), Icon::Check, 12.0, ink);

@@ -333,7 +333,7 @@ impl Shell {
             self.draw_sidebar_edge(canvas, area);
             return;
         };
-        let title = file_name(root);
+        let title = if self.explorer.roots().len() > 1 { tr("Workspace").to_owned() } else { file_name(root) };
         let top = Rect::new(0.0, tree.y + 2.0, width, ROW_H);
         chevron(canvas, &mut self.controls.ui, "side-root", 14.0, top.y + ROW_H * 0.5, true);
         canvas.font(Font::BOLD, |canvas| {

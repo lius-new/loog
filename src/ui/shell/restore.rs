@@ -33,11 +33,15 @@ impl Shell {
         let saved: Option<EditorLayout> = field(&session, "editor_layout");
         let keeps_layout = saved.is_none() && session.get("editor_layout").is_some_and(|v| !v.is_null());
         let folders: Vec<PathBuf> = field(&session, "open_folders");
-        let folder = folders.into_iter().map(recents::plain).find(|path| path.is_dir());
+        let mut folders = folders.into_iter().map(recents::plain).filter(|path| path.is_dir());
+        let folder = folders.next();
         let elsewhere = only.is_some_and(|path| path.is_dir() && Some(path) != folder.as_deref());
         if !elsewhere {
             if let Some(folder) = folder {
                 self.open_path(folder, OpenMode::Permanent);
+            }
+            for folder in folders {
+                self.explorer.add(folder);
             }
             if let Some(saved) = saved {
                 self.restore_editors(saved);
@@ -161,7 +165,7 @@ impl Shell {
     pub(super) fn note_session(&mut self) {
         let Some(store) = &self.store else { return };
         let mut hasher = DefaultHasher::new();
-        self.explorer.root().hash(&mut hasher);
+        self.explorer.roots().hash(&mut hasher);
         for pane in self.workspace.pane_ids() {
             if let Some(state) = self.workspace.pane(pane) {
                 format!("{pane:?} {:?} {:?}", state.items(), state.active()).hash(&mut hasher);
@@ -190,7 +194,7 @@ impl Shell {
                 fields.insert(name.to_owned(), value);
             }
         };
-        let folders: Vec<&Path> = self.explorer.root().into_iter().collect();
+        let folders = self.explorer.roots();
         put("open_folders", serde_json::to_value(folders));
         if !store.keeps_layout {
             put("editor_layout", serde_json::to_value(editors));

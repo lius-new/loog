@@ -29,6 +29,42 @@ impl Explorer {
         self.roots.first().map(PathBuf::as_path)
     }
 
+    pub(crate) fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
+    /// The folder of the window `path` is in; the innermost of nested ones.
+    pub(crate) fn root_of(&self, path: &Path) -> Option<&Path> {
+        self.roots.iter().filter(|root| path.starts_with(root)).max_by_key(|root| root.as_os_str().len()).map(PathBuf::as_path)
+    }
+
+    /// Shows `folder` beside what is open; false if it already was.
+    pub(crate) fn add(&mut self, folder: PathBuf) -> bool {
+        if self.roots.contains(&folder) {
+            return false;
+        }
+        // With one folder its contents are listed without it; with more each
+        // is a row, and starts open.
+        for root in self.roots.iter().chain([&folder]) {
+            self.cache.load(&ExplorerFilesystem, root);
+            self.cache.expand(key(root));
+        }
+        self.roots.push(folder);
+        self.turning = None;
+        self.rebuild();
+        true
+    }
+
+    pub(crate) fn remove(&mut self, folder: &Path) {
+        self.roots.retain(|root| root != folder);
+        if self.selected.as_ref().is_some_and(|path| path.starts_with(folder)) {
+            self.selected = None;
+        }
+        self.scroll = 0.0;
+        self.turning = None;
+        self.rebuild();
+    }
+
     /// Shows `folder` instead of what was open.
     pub(crate) fn open(&mut self, folder: PathBuf) {
         self.cache.clear();
@@ -51,6 +87,22 @@ impl Explorer {
             self.cache.load(&ExplorerFilesystem, path);
             self.cache.expand(name);
         }
+        self.rebuild();
+    }
+
+    /// Opens the folders `path` is in and chooses it.
+    pub(crate) fn reveal(&mut self, path: &Path) {
+        let Some(root) = self.root_of(path).map(Path::to_path_buf) else { return };
+        if self.roots.len() > 1 {
+            self.cache.expand(key(&root));
+        }
+        let folders: Vec<&Path> = path.ancestors().skip(1).take_while(|folder| *folder != root && folder.starts_with(&root)).collect();
+        for folder in folders.into_iter().rev() {
+            self.cache.load(&ExplorerFilesystem, folder);
+            self.cache.expand(key(folder));
+        }
+        self.turning = None;
+        self.selected = Some(path.to_path_buf());
         self.rebuild();
     }
 
@@ -80,8 +132,23 @@ impl Explorer {
 
     fn rebuild(&mut self) {
         let mut rows = Vec::new();
-        for root in &self.roots {
-            self.list(root, 0, &mut rows);
+        match self.roots.as_slice() {
+            [root] => self.list(root, 0, &mut rows),
+            roots => {
+                for root in roots {
+                    let expanded = self.cache.is_expanded(&key(root));
+                    rows.push(Row {
+                        name: root.file_name().map_or_else(|| root.display().to_string(), |name| name.to_string_lossy().into_owned()),
+                        path: root.clone(),
+                        depth: 0,
+                        is_dir: true,
+                        expanded,
+                    });
+                    if expanded || self.turning.as_ref().is_some_and(|(turning, _)| turning == root) {
+                        self.list(root, 1, &mut rows);
+                    }
+                }
+            }
         }
         self.rows = rows;
     }

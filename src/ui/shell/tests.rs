@@ -1439,6 +1439,13 @@ fn menus_open_from_the_title_the_path_the_status_bar_and_by_right_click() {
     assert!(shell.popup.is_none(), "a file of the list opens");
     shell.tree_menu(60.0, 80.0, Some(0));
     open(&mut shell, "menu-tree");
+    let pane = shell.workspace.active_pane();
+    let tab = shell.workspace.active().unwrap();
+    shell.tab_menu(330.0, 46.0, pane, tab);
+    assert!(shell.popup.as_ref().unwrap().rows.len() >= 14);
+    open(&mut shell, "menu-tab");
+    shell.tree_menu(60.0, 80.0, Some(1));
+    open(&mut shell, "menu-tree-file");
     shell.editor_menu(500.0, 100.0);
     open(&mut shell, "menu-editor");
     click(&mut shell, Hit::Status(StatusPart::Language));
@@ -1448,4 +1455,29 @@ fn menus_open_from_the_title_the_path_the_status_bar_and_by_right_click() {
     shot(&view, "menu-highlighting");
     chord(&mut shell, Key::Escape, false, false);
     assert!(!shell.covered());
+}
+
+#[test]
+fn a_folder_is_added_to_the_window_and_taken_out_again() {
+    let (folder, other) = (Folder::new("workspace-a"), Folder::new("workspace-b"));
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    let alone = shell.explorer.rows.len();
+    shell.add_folder(other.0.clone());
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.explorer.roots().len(), 2);
+    assert_eq!(shell.explorer.rows.len(), 2 * (alone + 1));
+    shell.tree_menu(60.0, 80.0, Some(0));
+    for _ in 0..30 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "menu-workspace");
+    shell.run(Command::RemoveFolder(folder.0.clone()));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.explorer.root(), Some(other.0.as_path()));
+    assert_eq!(shell.explorer.rows.len(), alone);
+    shell.run(Command::RemoveFolder(other.0.clone()));
+    frame(&mut view, &mut shell);
+    assert!(shell.explorer.root().is_none());
 }

@@ -39,13 +39,7 @@ impl Shell {
                 true
             }
             (Button::Secondary, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
-                self.popup = Some(Popup::new(x, y, vec![
-                        MenuItem::new(tr("Close"), Command::CloseTab(pane, view)),
-                        MenuItem::new(tr("Close Others"), Command::CloseOthers(pane, view)),
-                        MenuItem::new(tr("Split Right"), Command::Do(Action::SplitRight)),
-                        MenuItem::new(tr("Split Down"), Command::Do(Action::SplitDown)),
-                    ]));
-                self.workspace.core.activate(pane, view);
+                self.tab_menu(x, y, pane, view);
                 true
             }
             (Button::Secondary, Hit::Tree(row)) => {

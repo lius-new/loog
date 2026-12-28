@@ -58,6 +58,7 @@ use std::time::Instant;
 /// The dialogs whose answer comes back later.
 const OPEN_FILES: u32 = 1;
 const OPEN_FOLDER: u32 = 2;
+const ADD_FOLDER: u32 = 7;
 const SAVE_AS: u32 = 3;
 const IMPORT_EXTENSION: u32 = 4;
 const EXTENSION_FILE: u32 = 5;
@@ -110,7 +111,17 @@ pub(crate) enum Command {
     SaveAs,
     Quit,
     CloseTab(PaneId, ViewId),
-    CloseOthers(PaneId, ViewId),
+    /// Close these tabs of a pane, asking about the first with unsaved work.
+    CloseTabs(PaneId, Vec<ViewId>),
+    /// Bring a tab forward and do something with it.
+    TabDo(PaneId, ViewId, Action),
+    KeepOpen(PaneId, ViewId),
+    ReloadDisk(FileId),
+    KeepVersion(FileId),
+    RevealInTree(PathBuf),
+    /// Choose another folder to show beside the open ones.
+    AddFolder,
+    RemoveFolder(PathBuf),
     /// Close without asking.
     Discard(PaneId, ViewId),
     SaveAndClose(PaneId, ViewId),
@@ -486,6 +497,29 @@ impl Shell {
         self.follow = true;
     }
 
+    pub(crate) fn add_folder(&mut self, path: PathBuf) {
+        if self.explorer.root().is_none() {
+            return self.open_path(path, OpenMode::Permanent);
+        }
+        if path.is_dir() && self.explorer.add(path.clone()) {
+            self.recents.remember_folder(&path);
+            self.sidebar = true;
+        }
+    }
+
+    fn remove_folder(&mut self, path: &Path) {
+        let first = self.explorer.root() == Some(path);
+        self.explorer.remove(path);
+        if !first {
+            return;
+        }
+        // The repository shown is the first folder's.
+        match self.explorer.root().map(Path::to_path_buf) {
+            Some(root) => self.git.watch(root, self.waker.clone()),
+            None => self.git = Default::default(),
+        }
+    }
+
     /// The page the keys go to, if the active pane shows one.
     pub(crate) fn page_focus(&self) -> Option<crate::app::workspace::AppPage> {
         (self.focus == Focus::Text && !self.covered())
@@ -727,6 +761,12 @@ impl App for Shell {
             }
             return (!text.is_empty()).then_some(text);
         }
+        if !self.covered() && self.focus == Focus::Tree {
+            let path = self.explorer.selected.clone()?;
+            let text = path.display().to_string();
+            self.clipped = Some((path, cut));
+            return Some(text);
+        }
         if !self.covered() && self.focus == Focus::Terminal {
             // With nothing selected the chord goes to the shell.
             return if cut { None } else { self.terminal_selection() };
@@ -751,6 +791,14 @@ impl App for Shell {
             self.field_changed();
             return true;
         }
+        if !self.covered() && self.focus == Focus::Tree && self.clipped.is_some() {
+            let chosen = self.explorer.selected.clone().or_else(|| self.explorer.root().map(Path::to_path_buf));
+            let folder = chosen.and_then(|path| if path.is_dir() { Some(path) } else { path.parent().map(Path::to_path_buf) });
+            if let Some(folder) = folder {
+                self.paste_into(folder);
+            }
+            return true;
+        }
         if !self.covered() && self.focus == Focus::Terminal {
             return self.terminal_paste(text);
         }
@@ -765,6 +813,11 @@ impl App for Shell {
             OPEN_FILES | OPEN_FOLDER => {
                 for path in paths {
                     self.open_path(path, OpenMode::Permanent);
+                }
+            }
+            ADD_FOLDER => {
+                for path in paths {
+                    self.add_folder(path);
                 }
             }
             SAVE_AS => self.name_chosen(paths.into_iter().next()),

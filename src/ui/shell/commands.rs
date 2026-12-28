@@ -631,6 +631,13 @@ impl Shell {
             Command::Clip(path, cut) => self.clipped = Some((path, cut)),
             Command::PasteInto(folder) => self.paste_into(folder),
             Command::RefreshTree => self.explorer.refresh(),
+            Command::AddFolder => self.requests.push(Request::PickPaths {
+                tag: ADD_FOLDER,
+                folder: true,
+                multiple: false,
+                filters: Vec::new(),
+            }),
+            Command::RemoveFolder(path) => self.remove_folder(&path),
             Command::Open(path) => self.open_path(path, OpenMode::Permanent),
             Command::Copy(cut) => self.copied = loog_render::App::copy(self, cut),
             Command::Paste => self.requests.push(Request::Paste),
@@ -642,8 +649,9 @@ impl Shell {
                 self.focus = Focus::Terminal;
             }
             Command::Preview(path) => {
+                let markdown = crate::features::markdown::is_markdown_path(&path);
                 self.open_path(path, OpenMode::Permanent);
-                self.run(Command::Do(Action::ToggleMarkdown));
+                self.run(Command::Do(if markdown { Action::ToggleMarkdown } else { Action::ToggleSource }));
             }
             Command::Indentation(chosen) => self.indent_with(chosen),
             Command::LineEnding(ending) => {
@@ -673,16 +681,41 @@ impl Shell {
             }
             Command::Quit => self.requests.push(Request::Close),
             Command::CloseTab(pane, view) => self.close_tab(pane, view),
-            Command::CloseOthers(pane, keep) => {
-                let others: Vec<ViewId> = self
-                    .workspace
-                    .pane(pane)
-                    .map(|p| p.items().iter().copied().filter(|v| *v != keep).collect())
-                    .unwrap_or_default();
-                for view in others {
-                    if !self.workspace.is_view_dirty(view) {
+            Command::CloseTabs(pane, views) => {
+                let mut unsaved = None;
+                for view in views {
+                    if self.workspace.is_view_dirty(view) {
+                        unsaved.get_or_insert(view);
+                    } else {
                         self.workspace.close_item(pane, view);
                     }
+                }
+                self.follow = true;
+                if let Some(view) = unsaved {
+                    self.close_tab(pane, view);
+                }
+            }
+            Command::TabDo(pane, view, action) => {
+                self.workspace.core.activate(pane, view);
+                self.run(Command::Do(action));
+            }
+            Command::KeepOpen(pane, view) => {
+                self.workspace.core.promote_preview(pane, view);
+            }
+            Command::ReloadDisk(id) => {
+                if let Err(error) = self.workspace.accept_disk_version(id) {
+                    self.message = Some(error);
+                }
+            }
+            Command::KeepVersion(id) => {
+                self.workspace.keep_editor_version(id);
+            }
+            Command::RevealInTree(path) => {
+                self.explorer.reveal(&path);
+                (self.sidebar, self.side) = (true, Side::Files);
+                if let Some(row) = self.explorer.rows.iter().position(|row| row.path == path) {
+                    let room = self.window.1 - TITLE_H - STATUS_H - ROW_H * 3.0;
+                    self.explorer.scroll = (row as f32 * ROW_H - room * 0.5).max(0.0);
                 }
             }
             Command::Discard(pane, view) => self.workspace.close_item(pane, view),

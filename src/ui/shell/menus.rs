@@ -13,6 +13,40 @@ use loog_ui::surfaces::{menu_entry, menu_rule, MenuEntry, ENTRY_HEIGHT, RULE_HEI
 
 const WIDTH: f32 = 288.0;
 const PADDING: f32 = 4.0;
+
+/// The measures of a menu; each kind keeps the ones it has always had.
+#[derive(Clone, Copy, Default)]
+enum Look {
+    /// The lists of the title bar and the status bar.
+    #[default]
+    List,
+    /// The menu of a tab or of the file tree: compact rows.
+    Context,
+    /// The menu of the text.
+    Editor,
+}
+
+struct Measures {
+    width: f32,
+    row: f32,
+    rule: f32,
+    /// What a row is in from the sides of the menu.
+    side: f32,
+    /// What a rule is in from them.
+    rule_side: f32,
+    radius: f32,
+}
+
+impl Look {
+    fn measures(self) -> Measures {
+        let (width, row, rule, side, rule_side, radius) = match self {
+            Look::List => (WIDTH, ENTRY_HEIGHT, RULE_HEIGHT, PADDING, PADDING, 8.0),
+            Look::Context => (232.0, 22.0, 5.0, PADDING, 10.0, 8.0),
+            Look::Editor => (230.0, 28.0, 0.0, PADDING, PADDING, 8.0),
+        };
+        Measures { width, row, rule, side, rule_side, radius }
+    }
+}
 /// The room of the button that takes a row off its list.
 const REMOVE: f32 = 22.0;
 const RECENT_ROWS: usize = 8;
@@ -80,6 +114,7 @@ impl MenuItem {
 }
 
 pub(crate) struct Popup {
+    look: Look,
     pub(crate) x: f32,
     pub(crate) y: f32,
     /// The lower edge the menu stands on, for one that opens upwards.
@@ -94,17 +129,23 @@ pub(crate) struct Popup {
 
 impl Popup {
     pub(crate) fn new(x: f32, y: f32, rows: Vec<MenuItem>) -> Popup {
-        Popup { x, y, above: None, rows, selected: None, scroll: 0, child: None }
+        Popup { look: Look::List, x, y, above: None, rows, selected: None, scroll: 0, child: None }
+    }
+
+    fn looking(mut self, look: Look) -> Popup {
+        self.look = look;
+        self
     }
 
     /// The rows that fit in a window this high.
     fn fitting(&self, window: f32) -> std::ops::Range<usize> {
         let room = window - TITLE_H - STATUS_H - PADDING * 2.0;
+        let measures = self.look.measures();
         let mut used = 0.0;
         let first = self.scroll.min(self.rows.len().saturating_sub(1));
         let mut end = first;
         for row in &self.rows[first..] {
-            used += ENTRY_HEIGHT + if row.rule { RULE_HEIGHT } else { 0.0 };
+            used += measures.row + if row.rule { measures.rule } else { 0.0 };
             if used > room {
                 break;
             }
@@ -113,20 +154,27 @@ impl Popup {
         first..end.max(first + 1).min(self.rows.len())
     }
 
-    fn height_of(rows: &[MenuItem]) -> f32 {
-        rows.iter().map(|row| ENTRY_HEIGHT + if row.rule { RULE_HEIGHT } else { 0.0 }).sum::<f32>()
+    fn height_of(look: Look, rows: &[MenuItem]) -> f32 {
+        let measures = look.measures();
+        rows.iter().map(|row| measures.row + if row.rule { measures.rule } else { 0.0 }).sum::<f32>()
             + PADDING * 2.0
     }
 
     /// Where the menu is drawn in a window of this size.
     pub(crate) fn area(&self, window: (f32, f32)) -> Rect {
-        let height = Self::height_of(&self.rows[self.fitting(window.1)]);
-        let x = self.x.min(window.0 - WIDTH - 4.0).max(4.0);
+        let height = Self::height_of(self.look, &self.rows[self.fitting(window.1)]);
+        let width = self.look.measures().width;
+        // A menu at the pointer turns to its other side where it would not fit.
+        let flips = matches!(self.look, Look::Context);
+        let x = if flips && self.x + width > window.0 { self.x - width } else { self.x };
+        let y = if flips && self.y + height > window.1 { self.y - height } else { self.y };
+        let inset = if matches!(self.look, Look::List) { 4.0 } else { 0.0 };
+        let x = x.min(window.0 - width - inset).max(inset);
         let y = match self.above {
-            Some(edge) => (edge - height).max(4.0),
-            None => self.y.min(window.1 - height - 4.0).max(4.0),
+            Some(edge) => (edge - height).max(inset),
+            None => y.min(window.1 - height - inset).max(inset),
         };
-        Rect::new(x, y, WIDTH, height)
+        Rect::new(x, y, width, height)
     }
 
     /// Scrolls so that `row` is in sight.
@@ -224,6 +272,8 @@ impl Shell {
         let mut open = MenuItem::new(tr("Open Folder…"), Command::OpenFolder).icon(icondata::VsFolderOpened);
         open.rule = !rows.is_empty();
         rows.push(open);
+        let add = MenuItem::new(tr("Add Folder to Workspace…"), Command::AddFolder);
+        rows.push(add.icon(icondata::VsNewFolder));
         self.popup = Some(Popup::new(6.0, TITLE_H + 2.0, rows));
     }
 
@@ -252,57 +302,121 @@ impl Shell {
         let rows = vec![
             self.entry("Undo", Action::Undo).enabled(undo),
             self.entry("Redo", Action::Redo).enabled(redo),
-            MenuItem::new(tr("Cut"), Command::Copy(true)).hint(self.shortcut_of(Action::Cut)).enabled(selected).ruled(),
+            MenuItem::new(tr("Cut"), Command::Copy(true)).hint(self.shortcut_of(Action::Cut)).enabled(selected),
             MenuItem::new(tr("Copy"), Command::Copy(false)).hint(self.shortcut_of(Action::Copy)).enabled(selected),
             MenuItem::new(tr("Paste"), Command::Paste).hint(self.shortcut_of(Action::Paste)),
             self.entry("Select All", Action::SelectAll),
-            self.entry("Fold Selection", Action::FoldSelection).enabled(lines).ruled(),
-            self.entry("Format Document", Action::Format).ruled(),
+            self.entry("Fold Selection", Action::FoldSelection).enabled(lines),
+            self.entry("Format Document", Action::Format),
             self.entry("Format Selection", Action::FormatSelections).enabled(selected),
         ];
-        self.popup = Some(Popup::new(x, y, rows));
+        self.popup = Some(Popup::new(x, y, rows).looking(Look::Editor));
     }
 
     /// The menu of a file or folder of the tree, or with no row of its root.
     pub(super) fn tree_menu(&mut self, x: f32, y: f32, row: Option<usize>) {
         let Some(root) = self.explorer.root().map(Path::to_path_buf) else { return };
         let row = row.and_then(|row| self.explorer.rows.get(row)).map(|row| (row.path.clone(), row.is_dir));
-        let item = row.is_some();
-        let (target, is_dir) = row.unwrap_or((root.clone(), true));
-        if item {
+        let (target, is_dir) = row.clone().unwrap_or((root.clone(), true));
+        if row.is_some() {
             self.explorer.selected = Some(target.clone());
         }
+        // A folder of the window is taken out of it, not cut, renamed or deleted.
+        let is_root = self.explorer.roots().contains(&target);
+        let item = row.is_some() && !is_root;
+        let root = self.explorer.root_of(&target).map_or(root, Path::to_path_buf);
         let folder = if is_dir { target.clone() } else { target.parent().map_or(root.clone(), Path::to_path_buf) };
         let relative = target.strip_prefix(&root).unwrap_or(&target).display().to_string();
         let row = |label: &'static str, command| MenuItem::new(tr(label), command);
-        let reveal = row("Reveal in File Explorer", Command::Reveal(target.clone())).icon(icondata::VsGoToFile);
-        let terminal = row("Open in Terminal", Command::TerminalAt(folder.clone())).icon(icondata::VsTerminal);
+        let reveal = row("Reveal in File Explorer", Command::Reveal(target.clone()));
+        let terminal = row("Open in Terminal", Command::TerminalAt(folder.clone()));
         let mut rows = Vec::new();
         if is_dir {
-            rows.push(row("New File", Command::Name(Naming::File(folder.clone()))).icon(icondata::VsNewFile));
-            rows.push(row("New Folder", Command::Name(Naming::Folder(folder.clone()))).icon(icondata::VsNewFolder));
-            rows.push(row("Refresh Explorer", Command::RefreshTree).icon(icondata::VsRefresh));
+            rows.push(row("New File", Command::Name(Naming::File(folder.clone()))));
+            rows.push(row("New Folder", Command::Name(Naming::Folder(folder.clone()))));
+            rows.push(row("Refresh Explorer", Command::RefreshTree));
             rows.push(reveal.ruled());
         } else {
             rows.push(reveal);
         }
         rows.push(terminal);
-        rows.push(row("Cut", Command::Clip(target.clone(), true)).icon(icondata::VsMove).enabled(item).ruled());
-        rows.push(row("Copy", Command::Clip(target.clone(), false)).icon(icondata::VsCopy).enabled(item));
-        if self.clipped.is_some() {
-            rows.push(row("Paste", Command::PasteInto(folder)).icon(icondata::VsFiles));
+        rows.push(row("Cut", Command::Clip(target.clone(), true)).enabled(item).ruled());
+        rows.push(row("Copy", Command::Clip(target.clone(), false)).enabled(item));
+        if is_dir {
+            rows.push(row("Add Folder From Workspace", Command::AddFolder).ruled());
+            rows.push(row("Remove Folder From Workspace", Command::RemoveFolder(target.clone())).enabled(is_root));
         }
         rows.push(row("Copy Path", Command::CopyText(target.display().to_string())).ruled());
         rows.push(row("Copy Relative Path", Command::CopyText(relative)));
-        rows.push(row("Rename", Command::Name(Naming::Rename(target.clone()))).icon(icondata::VsEdit).enabled(item).ruled());
-        rows.push(row("Delete", Command::Delete(target.clone())).icon(icondata::VsTrash).enabled(item));
+        rows.push(row("Rename", Command::Name(Naming::Rename(target.clone()))).enabled(item).ruled());
+        rows.push(row("Delete", Command::Delete(target.clone())).enabled(item));
         let name = target.to_string_lossy().to_lowercase();
         if !is_dir && crate::features::markdown::is_markdown_path(&target) {
-            rows.push(row("Preview Markdown", Command::Preview(target)).icon(icondata::VsOpenPreview).ruled());
+            rows.push(row("Preview Markdown", Command::Preview(target)).ruled());
         } else if !is_dir && name.ends_with(".svg") {
-            rows.push(row("Toggle SVG Preview", Command::Preview(target)).icon(icondata::VsOpenPreview).ruled());
+            rows.push(row("Toggle SVG Preview", Command::Preview(target)).ruled());
         }
-        self.popup = Some(Popup::new(x, y, rows));
+        self.popup = Some(Popup::new(x, y, rows).looking(Look::Context));
+    }
+
+    /// The menu of a tab.
+    pub(super) fn tab_menu(&mut self, x: f32, y: f32, pane: PaneId, view: ViewId) {
+        let Some(held) = self.workspace.pane(pane) else { return };
+        let items: Vec<ViewId> = held.items().to_vec();
+        let preview = held.is_preview(view);
+        let Some(at) = items.iter().position(|item| *item == view) else { return };
+        let Some(meta) = self.workspace.view_meta(view) else { return };
+        let path = meta.local_path().map(Path::to_path_buf);
+        // Built-in pages have no file to show twice, copy or look for.
+        let page = self.workspace.page(view).is_some();
+        let diff = self.workspace.is_diff(view);
+        let split = !page && self.workspace.is_file(view);
+        let document = self.workspace.view_document(view);
+        let conflict = !page && document.is_some_and(|id| self.workspace.has_disk_conflict(id));
+        let missing = document.is_some_and(|id| self.workspace.is_missing_on_disk(id));
+        let relative = path.as_deref().and_then(|path| Some((path, self.explorer.root_of(path)?))).and_then(|(path, root)| path.strip_prefix(root).ok());
+        let others: Vec<ViewId> = items.iter().copied().filter(|item| *item != view).collect();
+        let right = items[at + 1..].to_vec();
+        let saved: Vec<ViewId> = items.iter().copied().filter(|item| !self.workspace.is_view_dirty(*item)).collect();
+        let row = |label: &'static str, command: Option<Command>| MenuItem {
+            label: tr(label).to_owned(),
+            disabled: command.is_none(),
+            command,
+            ..Default::default()
+        };
+        let on_tab = |action| Command::TabDo(pane, view, action);
+        let close = |label, views: Vec<ViewId>| row(label, (!views.is_empty()).then(|| Command::CloseTabs(pane, views)));
+        let shown = path.clone().filter(|_| !page);
+        let mut rows = vec![
+            row("Keep Open", preview.then_some(Command::KeepOpen(pane, view))),
+            row("Split Right", split.then(|| on_tab(Action::SplitRight))).ruled(),
+            row("Split Down", split.then(|| on_tab(Action::SplitDown))),
+            row("Reload from Disk", document.filter(|_| conflict && !missing).map(Command::ReloadDisk)).ruled(),
+            row("Keep Editor Version", document.filter(|_| conflict).map(Command::KeepVersion)),
+            row("Close", Some(Command::CloseTab(pane, view))).ruled(),
+            close("Close Others", others),
+            close("Close to the Right", right),
+            close("Close Saved", saved),
+            close("Close All", items.clone()),
+            row("Copy Path", shown.as_ref().map(|path| Command::CopyText(path.display().to_string()))).ruled(),
+            row("Copy Relative Path", relative.filter(|_| !page).map(|path| Command::CopyText(path.display().to_string()))),
+            row("Reveal in File Tree", path.clone().filter(|_| !diff && !page && relative.is_some()).map(Command::RevealInTree)).ruled(),
+            row("Reveal in File Explorer", shown.filter(|_| !diff).map(Command::Reveal)),
+        ];
+        // The other forms the file opens in, only where it has them.
+        if let Some(path) = path.filter(|_| !page && !diff) {
+            let preview = document.and_then(|id| self.workspace.core.documents.get(&id)).is_some_and(|d| d.preview.is_some());
+            let renders = self.language.services.as_ref().is_some_and(|services| {
+                services.preview_renderer(&path, None).is_some_and(|found| found.is_ok())
+            });
+            if preview || renders {
+                let label = if preview { "Open as Text" } else { "Open as Preview" };
+                rows.push(row(label, Some(on_tab(Action::ToggleSource))).ruled());
+            } else if crate::features::markdown::is_markdown_path(&path) {
+                rows.push(row("Toggle Markdown Preview", Some(on_tab(Action::ToggleMarkdown))).ruled());
+            }
+        }
+        self.popup = Some(Popup::new(x, y, rows).looking(Look::Context));
     }
 
     /// The list under a part of the path in the title bar: what is in a
@@ -331,7 +445,7 @@ impl Shell {
             return;
         }
         let area = level.area(window);
-        let before: f32 = Popup::height_of(&level.rows[level.fitting(window.1).start..index]) - PADDING * 2.0;
+        let before: f32 = Popup::height_of(level.look, &level.rows[level.fitting(window.1).start..index]) - PADDING * 2.0;
         let right = area.x + area.w - 2.0;
         let x = if right + WIDTH + 4.0 <= window.0 { right } else { area.x - WIDTH + 2.0 };
         let rows = folder_rows(&folder, current.as_deref());
@@ -439,24 +553,28 @@ impl Shell {
             let shown = level.fitting(window.1);
             let marked = [level.selected, level.child.as_ref().map(|(index, _)| *index)];
             let rows: Vec<(usize, MenuItem)> = shown.map(|at| (at, level.rows[at].clone())).collect();
-            loog_ui::kit::framed(canvas, &theme(), area, 8.0, c().surface);
+            let look = level.look;
+            let measures = look.measures();
+            loog_ui::kit::framed(canvas, &theme(), area, measures.radius, c().surface);
             self.hits.push(area, Hit::Panel);
             let mut y = area.y + PADDING;
             for (index, row) in rows {
-                let inner = area.x + PADDING;
-                if row.rule {
-                    menu_rule(canvas, &self.controls.ui, Rect::new(inner, y, area.w - PADDING * 2.0, RULE_HEIGHT));
-                    y += RULE_HEIGHT;
+                if row.rule && measures.rule > 0.0 {
+                    let line = Rect::new(area.x + measures.rule_side, y, area.w - measures.rule_side * 2.0, measures.rule);
+                    menu_rule(canvas, &self.controls.ui, line);
+                    y += measures.rule;
                 }
-                let r = Rect::new(inner, y, area.w - PADDING * 2.0, ENTRY_HEIGHT);
-                y += ENTRY_HEIGHT;
-                self.draw_menu_row(canvas, depth, index, r, &row, marked.contains(&Some(index)));
+                let r = Rect::new(area.x + measures.side, y, area.w - measures.side * 2.0, measures.row);
+                y += measures.row;
+                let tight = !matches!(look, Look::List);
+                self.draw_menu_row(canvas, depth, index, r, &row, marked.contains(&Some(index)), tight);
             }
             depth += 1;
         }
     }
 
-    fn draw_menu_row(&mut self, canvas: &mut Canvas<'_>, depth: usize, index: usize, r: Rect, row: &MenuItem, marked: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_menu_row(&mut self, canvas: &mut Canvas<'_>, depth: usize, index: usize, r: Rect, row: &MenuItem, marked: bool, tight: bool) {
         let hit = if depth == 0 { Hit::MenuRow(index) } else { Hit::SubRow(depth, index) };
         let name = self.controls.name(hit);
         let room = if row.remove.is_some() { REMOVE } else { 0.0 };
@@ -466,6 +584,7 @@ impl Shell {
             checked: row.checked,
             disabled: row.disabled,
             submenu: row.folder.is_some(),
+            tight,
         };
         let glyph = row.glyph.clone();
         let mut lead = |canvas: &mut Canvas<'_>, at: Rect, ink: Color| {
