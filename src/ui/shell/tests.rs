@@ -2303,3 +2303,92 @@ fn a_hint_is_never_up_with_what_lies_over_its_button() {
         shell.close_terminal(id);
     }
 }
+
+#[test]
+fn a_terminal_dragged_off_its_strip_gets_a_place_of_its_own() {
+    use crate::domain::application_layout::Placement;
+    use crate::domain::pane_layout::Direction;
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('`'), true, false);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::TerminalTool(super::terminal::Tool::New));
+    frame(&mut view, &mut shell);
+    let ids = shell.terminals.ids();
+    assert_eq!(ids.len(), 2);
+    // Takes a tab off its strip and lets go on the zone of the miniature.
+    let drag = |shell: &mut Shell, view: &mut Offscreen, id: u64, wanted: &dyn Fn(&Placement) -> bool, name: &str| {
+        frame(view, shell);
+        let tab = shell.hits.rect_of(&Hit::TerminalTab(id)).unwrap();
+        let (x, y) = (tab.x + 10.0, tab.y + tab.h * 0.5);
+        shell.event(Event::press(x, y));
+        shell.event(Event::PointerMove { x, y: y - 80.0 });
+        let zone = shell.terminal_map.as_ref().expect("the miniature").zone(wanted).expect("a zone");
+        let (x, y) = (zone.x + zone.w * 0.5, zone.y + zone.h * 0.5);
+        shell.event(Event::PointerMove { x, y });
+        frame(view, shell);
+        shot(view, name);
+        shell.event(Event::release(x, y));
+        frame(view, shell);
+        assert!(shell.terminal_map.is_none() && shell.drag.is_none());
+    };
+    let edge = |placement: &Placement| *placement == Placement::Outer(Direction::Right);
+    drag(&mut shell, &mut view, ids[1], &edge, "terminal-map");
+    shot(&view, "terminal-free");
+    // It has a region at the right edge, and the panel keeps the other.
+    let &[(region, area)] = shell.free.regions.as_slice() else { panic!("{:?}", shell.free.regions) };
+    assert!((area.x + area.w - WIDTH as f32).abs() < 1.0, "{area:?}");
+    assert_eq!(shell.region_ids(region), [ids[1]]);
+    assert_eq!(shell.region_ids(super::free::DOCK), [ids[0]]);
+    assert_eq!(shell.terminals.grids.len(), 2);
+    assert!(shell.hits.rect_of(&Hit::TerminalStrip(region)).is_some());
+    // A split there stays there.
+    let split = shell.hits.rect_of(&Hit::TerminalStrip(region)).unwrap();
+    assert!(split.y < area.y + 30.0);
+    shell.run(Command::Terminal(super::terminal::TerminalAct::Split(ids[1])));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.region_ids(region).len(), 2);
+    // Its list of terminals, and closing all of them, stay within it.
+    let listed = |shell: &mut Shell, view: &mut Offscreen, of: u64| {
+        shell.terminals.select(of);
+        shell.terminal_sessions_menu();
+        frame(view, shell);
+        let rows = shell.popup.take().unwrap().rows.len();
+        frame(view, shell);
+        rows
+    };
+    assert_eq!(listed(&mut shell, &mut view, ids[1]), 2);
+    assert_eq!(listed(&mut shell, &mut view, ids[0]), 1);
+    // Its edge is dragged.
+    let (grip_index, grip) = (0..shell.free.dividers.len())
+        .find_map(|index| {
+            let rect = shell.hits.rect_of(&Hit::FreeSash(index, false))?;
+            ((rect.x + rect.w * 0.5 - area.x).abs() < 1.0).then_some((index, rect))
+        })
+        .expect("the edge of the region");
+    let (x, y) = (grip.x + grip.w * 0.5, grip.y + grip.h * 0.5);
+    shell.event(Event::press(x, y));
+    assert!(shell.drag == Some(Drag::FreeSash(grip_index)));
+    shell.event(Event::PointerMove { x: x - 60.0, y });
+    shell.event(Event::release(x - 60.0, y));
+    frame(&mut view, &mut shell);
+    assert!(shell.free.regions[0].1.w > area.w + 40.0, "{:?}", shell.free.regions);
+    // Escape lets go of a drag without moving anything.
+    let tab = shell.hits.rect_of(&Hit::TerminalTab(ids[1])).unwrap();
+    shell.event(Event::press(tab.x + 10.0, tab.y + tab.h * 0.5));
+    shell.event(Event::PointerMove { x: 400.0, y: 200.0 });
+    assert!(shell.terminal_map.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.terminal_map.is_none() && shell.drag.is_none());
+    // Back among the panel's tabs, the usual layout returns.
+    for id in shell.region_ids(region) {
+        let home = |placement: &Placement| matches!(placement, Placement::Tabs(4));
+        drag(&mut shell, &mut view, id, &home, "terminal-map-back");
+    }
+    assert!(shell.free.tree.is_none() && shell.free.regions.is_empty());
+    assert_eq!(shell.region_ids(super::free::DOCK).len(), 3);
+    for id in shell.terminals.ids() {
+        shell.close_terminal(id);
+    }
+}

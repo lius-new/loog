@@ -12,6 +12,7 @@ mod git_panel;
 pub(crate) mod controls;
 mod disk;
 mod dock;
+mod free;
 mod history;
 mod history_actions;
 mod history_cards;
@@ -44,6 +45,7 @@ mod sticky;
 mod surfaces;
 mod terminal;
 mod terminal_input;
+mod terminal_map;
 mod terminal_view;
 mod widgets;
 pub(crate) use menus::MenuItem;
@@ -250,7 +252,11 @@ pub(crate) enum Hit {
     TerminalTab(u64),
     TerminalClose(u64),
     /// Where the panel's terminal tabs are.
-    TerminalStrip,
+    /// The tabs of the bottom panel (0) or of a region of terminals.
+    TerminalStrip(u64),
+    /// An edge between two parts of a freely arranged window, and whether it
+    /// lies across.
+    FreeSash(usize, bool),
     TerminalTool(terminal::Tool),
     /// The edge between two screens side by side.
     TerminalSplitSash(u64, u64),
@@ -345,6 +351,7 @@ pub(crate) enum Drag {
     Terminal(u64),
     /// Selecting text in the field that has the keys.
     Field,
+    FreeSash(usize),
     TerminalSash,
     TerminalSplit(u64, u64),
     /// A terminal's tab being put elsewhere in the strip: taken `grab` from its
@@ -471,6 +478,10 @@ pub(crate) struct Shell {
     file_picks: std::collections::VecDeque<crate::app::palette::FilePick>,
     picking: Option<crate::app::palette::FilePick>,
     pub(crate) popup: Option<menus::Popup>,
+    /// How the window is arranged once a terminal left the bottom panel.
+    pub(super) free: free::Free,
+    /// The miniature a dragged terminal is dropped on.
+    pub(super) terminal_map: Option<terminal_map::Map>,
     highlighting: Option<highlighting::Highlighting>,
     /// Whether the language services panel is open.
     language_panel: bool,
@@ -566,6 +577,8 @@ impl Shell {
             file_picks: Default::default(),
             picking: None,
             popup: None,
+            free: Default::default(),
+            terminal_map: None,
             highlighting: None,
             language_panel: false,
             indentation: Default::default(),
@@ -796,8 +809,9 @@ impl Shell {
                 std::mem::replace(scroll, next) != next
             }
             Some(Hit::TerminalGrid(id)) => self.terminal_wheel(id, x, y, down),
-            Some(Hit::TerminalStrip | Hit::TerminalTab(_) | Hit::TerminalClose(_)) => {
-                self.scroll_terminal_tabs((down + across) * 60.0)
+            Some(Hit::TerminalStrip(_) | Hit::TerminalTab(_) | Hit::TerminalClose(_)) => {
+                let region = self.region_at(x, y);
+                self.scroll_terminal_tabs(region, (down + across) * 60.0)
             }
             Some(Hit::Dock(hit)) => self.dock_wheel(hit, down),
             Some(Hit::History(hit)) => self.history_wheel(hit, down),

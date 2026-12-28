@@ -77,7 +77,7 @@ impl DockState {
 impl Shell {
     pub(super) fn show_dock(&mut self, tab: Dock) {
         if tab == Dock::Terminal {
-            if self.terminals.model.is_empty() {
+            if self.region_ids(super::free::DOCK).is_empty() {
                 return self.new_terminal();
             }
             self.focus = Focus::Terminal;
@@ -137,7 +137,7 @@ impl Shell {
         let body = Rect::new(panel.x, panel.y + HEADER, panel.w, (panel.h - HEADER).max(1.0));
         output::hub().observe(self.dock.tab == Dock::Output);
         match self.dock.tab {
-            Dock::Terminal => self.draw_terminal(canvas, tools, body),
+            Dock::Terminal => self.draw_terminal_in(canvas, tools, body, super::free::DOCK),
             Dock::Commits => self.draw_history(canvas, tools, body),
             Dock::Output => self.draw_output(canvas, tools, body),
             Dock::Problems => self.draw_problems(canvas, tools, body),

@@ -64,6 +64,9 @@ impl Shell {
 
     /// Places the panes, so that input and drawing agree on where things are.
     pub(super) fn layout(&mut self) {
+        if self.layout_free() {
+            return self.layout_panes();
+        }
         // The panels are the library's docked ones: they say what room they take.
         let body = Rect::new(0.0, TITLE_H, self.window.0, (self.window.1 - TITLE_H - STATUS_H).max(1.0));
         let width = self.sidebar_width.min(self.window.0 * 0.6);
@@ -80,6 +83,15 @@ impl Shell {
         self.panels.dock = docked(ui, id("panel-dock"), middle, PanelSide::Bottom, self.terminals.open, dock);
         let height = (body.h - self.panels.dock.shown).max(1.0);
         self.pane_area = Rect::new(middle.x, TITLE_H, middle.w, height);
+        let all = body.h;
+        let sidebar = self.sidebar_shown();
+        let git = self.git_shown();
+        self.free.files = Rect::new(0.0, TITLE_H, sidebar, all);
+        self.free.git = Rect::new(self.window.0 - git, TITLE_H, git, all);
+        self.layout_panes();
+    }
+
+    fn layout_panes(&mut self) {
         let area = self.pane_area;
         let outer = geometry::Rect {
             left: area.x,
@@ -119,14 +131,21 @@ impl Shell {
         }
         self.refresh_matches();
         // A maximized panel covers the panes, which are then not drawn.
-        let covered_panes = self.terminals.covering >= 1.0 && self.terminals.open;
+        let free = self.free.tree.is_some();
+        let covered_panes = !free && self.terminals.covering >= 1.0 && self.terminals.open;
         if !covered_panes {
             for pane in leaves(self.workspace.layout()) {
                 self.draw_pane(canvas, pane);
             }
             self.draw_find(canvas);
         }
-        if self.terminals.open || panels.dock.shown > 0.0 {
+        self.follow_terminal_find();
+        if free {
+            let area = self.free.dock;
+            if area.h > 0.0 {
+                canvas.clip(area, |canvas| self.draw_dock(canvas, area));
+            }
+        } else if self.terminals.open || panels.dock.shown > 0.0 {
             let mut area = self.pane_area;
             let height = self.terminal_height();
             // The panes keep a pixel of their own; a maximized panel takes it too.
@@ -153,6 +172,8 @@ impl Shell {
             self.hits.push(grip, Hit::Sash(index));
         }
         self.draw_sashes(canvas);
+        self.draw_free(canvas);
+        self.draw_terminal_map(canvas);
         self.draw_language(canvas);
         self.draw_notice_line(canvas);
         self.draw_status(canvas);
@@ -208,8 +229,19 @@ impl Shell {
 
     fn set_cursor(&self, canvas: &mut Canvas<'_>) {
         use loog_render::Cursor;
+        if let Some(map) = &self.terminal_map {
+            return canvas.cursor(if map.takes() { Cursor::Move } else { Cursor::NotAllowed });
+        }
         if matches!(self.drag, Some(Drag::TerminalTab { to: Some(_), .. })) {
             return canvas.cursor(Cursor::Move);
+        }
+        let lies = match (self.drag, self.hits.at(self.pointer.0, self.pointer.1)) {
+            (Some(Drag::FreeSash(index)), _) => self.free.dividers.get(index).map(|d| d.axis == crate::domain::pane_layout::Axis::Vertical),
+            (None, Some(Hit::FreeSash(_, across))) => Some(across),
+            _ => None,
+        };
+        if let Some(across) = lies {
+            return canvas.cursor(if across { Cursor::ResizeVertical } else { Cursor::ResizeHorizontal });
         }
         let target = match self.drag {
             Some(Drag::Sash(index)) => Some(Hit::Sash(index)),
@@ -385,14 +417,14 @@ impl Shell {
     }
 
     fn draw_sidebar(&mut self, canvas: &mut Canvas<'_>) {
-        let width = self.sidebar_shown();
-        let area = Rect::new(0.0, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
+        let area = self.free.files;
+        let width = area.w;
         canvas.fill(area, c().sidebar);
         // The search section sits under the tree, shut until asked for.
         let section = self.search_section(area.h);
-        self.draw_search_section(canvas, Rect::new(0.0, area.y + area.h - section, width, section));
+        self.draw_search_section(canvas, Rect::new(area.x, area.y + area.h - section, width, section));
 
-        let tree = Rect::new(0.0, area.y, width, area.h - section);
+        let tree = Rect::new(area.x, area.y, width, area.h - section);
         self.hits.push(tree, Hit::TreeArea);
         let Some(root) = self.explorer.root() else {
             self.draw_no_folder(canvas, tree);
@@ -400,10 +432,10 @@ impl Shell {
             return;
         };
         let title = if self.explorer.roots().len() > 1 { tr("Workspace").to_owned() } else { file_name(root) };
-        let top = Rect::new(0.0, tree.y + 2.0, width, ROW_H);
-        chevron(canvas, &mut self.controls.ui, "side-root", 14.0, top.y + ROW_H * 0.5, true);
+        let top = Rect::new(area.x, tree.y + 2.0, width, ROW_H);
+        chevron(canvas, &mut self.controls.ui, "side-root", area.x + 14.0, top.y + ROW_H * 0.5, true);
         canvas.font(Font::BOLD, |canvas| {
-            canvas.text_fit(26.0, text_top(top, UI_SIZE), width - 34.0, UI_SIZE, c().text, &title);
+            canvas.text_fit(area.x + 26.0, text_top(top, UI_SIZE), width - 34.0, UI_SIZE, c().text, &title);
         });
         // A workspace of several folders has no one path; its rows each have.
         if self.explorer.roots().len() == 1 && !self.covered() {
@@ -411,10 +443,10 @@ impl Shell {
             let root = root.to_path_buf();
             let ui = &mut self.controls.ui;
             ui.pointed(target, &title, top);
-            path_tip(canvas, ui, target, Rect::new(26.0, top.y, width - 34.0, ROW_H), &root);
+            path_tip(canvas, ui, target, Rect::new(area.x + 26.0, top.y, width - 34.0, ROW_H), &root);
         }
 
-        let list = Rect::new(0.0, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
+        let list = Rect::new(area.x, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
         let active = self.workspace.active_path().map(Path::to_path_buf);
         let changes = self.git.repository().cloned();
         // The repository's root comes back in Windows' verbatim form, which the
@@ -573,8 +605,7 @@ impl Shell {
     }
 
     fn draw_git_drawer(&mut self, canvas: &mut Canvas<'_>) {
-        let width = self.git_shown();
-        let area = Rect::new(self.window.0 - width, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
+        let area = self.free.git;
         canvas.fill(area, c().sidebar);
         canvas.fill(Rect::new(area.x, area.y, 1.0, area.h), c().border);
         self.draw_git(canvas, area);
@@ -582,8 +613,8 @@ impl Shell {
     }
 
     fn draw_sidebar_edge(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        canvas.fill(Rect::new(area.w - 1.0, area.y, 1.0, area.h), c().border);
-        self.hits.push(Rect::new(area.w - 3.0, area.y, 6.0, area.h), Hit::SidebarSash);
+        canvas.fill(Rect::new(area.x + area.w - 1.0, area.y, 1.0, area.h), c().border);
+        self.hits.push(Rect::new(area.x + area.w - 3.0, area.y, 6.0, area.h), Hit::SidebarSash);
     }
 
     fn draw_pane(&mut self, canvas: &mut Canvas<'_>, pane: PaneId) {

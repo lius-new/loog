@@ -157,6 +157,11 @@ impl Shell {
         if self.popup.is_some() {
             return self.menu_key(key);
         }
+        // Escape lets a dragged terminal go back where it was.
+        if key == Key::Escape && self.terminal_map.take().is_some() {
+            self.drag = None;
+            return true;
+        }
         if self.notice_key(key) {
             return true;
         }

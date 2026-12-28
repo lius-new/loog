@@ -32,8 +32,9 @@ const DRAG_STEP: f32 = 18.0;
 const PANE_LEAST: f32 = 120.0;
 
 /// The box the tabs move in when they do not fit.
-fn tab_box() -> u64 {
-    loog_ui::core::id("terminal tabs")
+/// The scrolled strip of tabs of a place.
+fn tab_box(region: u64) -> u64 {
+    loog_ui::core::part(loog_ui::core::id("terminal tabs"), region as usize)
 }
 
 /// What of `r` lies within `bounds`.
@@ -65,10 +66,11 @@ impl Shell {
         name: &'static str,
         icon: icondata::Icon,
         ink_of: Option<Color>,
+        region: u64,
     ) {
-        let id = loog_ui::core::part(loog_ui::core::id("terminal tool"), tool as usize);
+        let id = loog_ui::core::part(loog_ui::core::part(loog_ui::core::id("terminal tool"), region as usize), tool as usize);
         let on = match tool {
-            Tool::Find => self.terminals.find.is_some(),
+            Tool::Find => self.terminals.find.as_ref().is_some_and(|find| self.region_of(find.target) == region),
             Tool::Maximize => self.terminals.maximized,
             _ => false,
         };
@@ -80,12 +82,19 @@ impl Shell {
 
     /// The terminals' own tabs and buttons go after the panel's, and the
     /// screens of the chosen group below.
-    pub(super) fn draw_terminal(&mut self, canvas: &mut Canvas<'_>, tools: Rect, panel: Rect) {
-        self.follow_terminal_find();
-        let strip = self.draw_terminal_tools(canvas, tools);
-        self.draw_terminal_tabs(canvas, strip);
+    pub(super) fn draw_terminal_in(&mut self, canvas: &mut Canvas<'_>, tools: Rect, panel: Rect, region: u64) {
+        let strip = self.draw_terminal_tools(canvas, tools, region);
+        self.draw_terminal_tabs(canvas, strip, region);
 
-        let group = self.terminals.group();
+        let shown = self.region_active(region);
+        let of = shown.and_then(|id| self.terminals.tab(id)).map(|tab| tab.group_id());
+        let group: Vec<(u64, f32)> = self
+            .region_ids(region)
+            .into_iter()
+            .filter_map(|id| self.terminals.tab(id))
+            .filter(|tab| Some(tab.group_id()) == of)
+            .map(|tab| (tab.id(), tab.width_weight()))
+            .collect();
         let total: f32 = group.iter().map(|(_, weight)| *weight).sum();
         let least = PANE_LEAST.min(panel.w / group.len().max(1) as f32);
         let free = (panel.w - least * group.len() as f32).max(0.0);
@@ -130,8 +139,8 @@ impl Shell {
     }
 
     /// The buttons at the right of the header; returns the room left for tabs.
-    fn draw_terminal_tools(&mut self, canvas: &mut Canvas<'_>, tools: Rect) -> Rect {
-        let running = self.terminals.model.active_id().is_some_and(|id| self.terminals.running.contains(&id));
+    fn draw_terminal_tools(&mut self, canvas: &mut Canvas<'_>, tools: Rect, region: u64) -> Rect {
+        let running = self.region_active(region).is_some_and(|id| self.terminals.running.contains(&id));
         let new = tr("New Terminal");
         let maximize = if self.terminals.maximized { tr("Restore Panel") } else { tr("Maximize Panel") };
         let maximize_icon =
@@ -145,7 +154,10 @@ impl Shell {
         buttons.push((Tool::Split, tr("Split Terminal"), icondata::VsSplitHorizontal, None));
         buttons.push((Tool::Find, tr("Find in Terminal"), icondata::VsSearch, None));
         buttons.push((Tool::More, tr("More Actions"), icondata::VsEllipsis, None));
-        buttons.push((Tool::Maximize, maximize, maximize_icon, None));
+        // The panel alone is maximized.
+        if region == super::free::DOCK {
+            buttons.push((Tool::Maximize, maximize, maximize_icon, None));
+        }
 
         // A rule parts what acts on the sessions, on this terminal and on the panel.
         let ruled = |tool: Tool| matches!(tool, Tool::Split | Tool::Maximize);
@@ -166,15 +178,15 @@ impl Shell {
                 x += RULE;
             }
             let r = Rect::new(x, tools.y + 3.0, BUTTON, tools.h - 6.0);
-            self.terminal_tool(canvas, r, tool, name, icon, ink);
+            self.terminal_tool(canvas, r, tool, name, icon, ink, region);
             x += BUTTON + GAP;
         }
         Rect::new(tools.x, tools.y, (right - tools.x).max(0.0), tools.h)
     }
 
-    fn draw_terminal_tabs(&mut self, canvas: &mut Canvas<'_>, mut strip: Rect) {
-        let ids = self.terminals.ids();
-        let active = self.terminals.model.active_id();
+    fn draw_terminal_tabs(&mut self, canvas: &mut Canvas<'_>, mut strip: Rect, region: u64) {
+        let ids = self.region_ids(region);
+        let active = self.region_active(region);
         let renamed = self.terminals.rename.as_ref().map(|(id, _)| *id);
         let tabs: Vec<(u64, String, f32)> = ids
             .into_iter()
@@ -186,13 +198,13 @@ impl Shell {
             })
             .collect();
         let needed: f32 = tabs.iter().map(|tab| tab.2 + 4.0).sum();
-        self.terminals.tabs_width = needed;
+        self.terminals.tabs_width.insert(region, needed);
         if needed > strip.w {
             strip.w = (strip.w - BUTTON - 4.0).max(0.0);
             let r = Rect::new(strip.x + strip.w + 4.0, strip.y + 3.0, BUTTON, strip.h - 6.0);
-            self.terminal_tool(canvas, r, Tool::Sessions, tr("All Terminals"), icondata::VsListFlat, None);
+            self.terminal_tool(canvas, r, Tool::Sessions, tr("All Terminals"), icondata::VsListFlat, None, region);
         }
-        self.hits.push(strip, Hit::TerminalStrip);
+        self.hits.push(strip, Hit::TerminalStrip(region));
         // Before the tabs are laid out, so that what was hidden can be pressed
         // as soon as it shows.
         // Which tab is followed by one that is side by side with it.
@@ -205,7 +217,7 @@ impl Shell {
             rest.push((*id, start, *wide));
             start += wide + 4.0;
         }
-        self.terminals.places = rest;
+        self.terminals.places.insert(region, rest);
         let dragged = match self.drag {
             Some(Drag::TerminalTab { id, grab, to: Some(to), .. }) => Some((id, grab, to)),
             _ => None,
@@ -232,9 +244,9 @@ impl Shell {
         let mut places = Vec::new();
         let terminals = &self.terminals;
         let how = FadeBox::new(needed, strip.h);
-        fade_box(canvas, &mut self.controls.ui, tab_box(), strip, how, |canvas, ui, at| {
+        fade_box(canvas, &mut self.controls.ui, tab_box(region), strip, how, |canvas, ui, at| {
             for (index, (id, label, wide)) in drawn {
-                let key = loog_ui::core::part(tab_box(), id as usize);
+                let key = loog_ui::core::part(tab_box(region), id as usize);
                 let held = dragged.filter(|(dragged, ..)| *dragged == id);
                 // A held tab is under the pointer; let go, it slides home from there.
                 let toward = held.map_or(offsets[index], |(_, grab, _)| {
@@ -291,9 +303,11 @@ impl Shell {
     }
 
     pub(super) fn press_terminal_tab(&mut self, id: u64, x: f32, y: f32) {
-        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip) else { return };
-        let scrolled = self.controls.ui.scroll(tab_box()).offset;
-        let Some(&(_, start, _)) = self.terminals.places.iter().find(|place| place.0 == id) else { return };
+        let region = self.region_of(id);
+        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip(region)) else { return };
+        let scrolled = self.controls.ui.scroll(tab_box(region)).offset;
+        let places = self.terminals.places.get(&region);
+        let Some(&(_, start, _)) = places.and_then(|places| places.iter().find(|place| place.0 == id)) else { return };
         let grab = x - (strip.x - scrolled + start);
         self.drag = Some(Drag::TerminalTab { id, grab, from: (x, y), to: None });
     }
@@ -310,47 +324,58 @@ impl Shell {
         if to.is_none() && (x - from.0).hypot(y - from.1) < DRAG_LEAST {
             return false;
         }
-        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip) else { return false };
-        let places = &self.terminals.places;
+        let region = self.region_of(id);
+        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip(region)) else { return false };
+        // Off the strip the miniature takes over, until the pointer is back on
+        // the strip itself.
+        let slack = if self.terminal_map.is_some() { 0.0 } else { DRAG_SLACK };
+        if y < strip.y - slack || y >= strip.y + strip.h + slack {
+            if self.terminal_map.is_none() {
+                self.open_terminal_map(id);
+                self.drag = Some(Drag::TerminalTab { id, grab, from, to: None });
+            }
+            if let Some(map) = &mut self.terminal_map {
+                map.point(x, y);
+            }
+            return true;
+        }
+        self.terminal_map = None;
+        let Some(places) = self.terminals.places.get(&region) else { return false };
         let Some(source) = places.iter().position(|place| place.0 == id) else { return false };
         // Near an end of a strip that scrolls, the tabs out of sight come by.
         if x < strip.x + DRAG_EDGE {
-            self.scroll_terminal_tabs(-DRAG_STEP);
+            self.scroll_terminal_tabs(region, -DRAG_STEP);
         } else if x > strip.x + strip.w - DRAG_EDGE {
-            self.scroll_terminal_tabs(DRAG_STEP);
+            self.scroll_terminal_tabs(region, DRAG_STEP);
         }
-        let scrolled = self.controls.ui.scroll(tab_box()).offset;
-        let places = &self.terminals.places;
+        let scrolled = self.controls.ui.scroll(tab_box(region)).offset;
+        let Some(places) = self.terminals.places.get(&region) else { return false };
         let centre = x - grab + places[source].2 * 0.5 - (strip.x - scrolled);
         // How many of the others have their middle before this one's.
         let slot = |at: f32| {
             let crossed = places.partition_point(|(_, start, wide)| start + wide * 0.5 < at);
             crossed - usize::from(source < crossed)
         };
-        // Carried well off the strip, the tab goes back where it was. A little
-        // over a middle before changing places, so that it does not flicker.
-        let next = if y < strip.y - DRAG_SLACK || y > strip.y + strip.h + DRAG_SLACK {
-            source
+        // A little over a middle before changing places, so that it does not
+        // flicker.
+        let current = to.unwrap_or(source);
+        let (back, on) = (slot(centre - 4.0), slot(centre + 4.0));
+        let next = if back > current {
+            back
+        } else if on < current {
+            on
         } else {
-            let current = to.unwrap_or(source);
-            let (back, on) = (slot(centre - 4.0), slot(centre + 4.0));
-            if back > current {
-                back
-            } else if on < current {
-                on
-            } else {
-                current
-            }
+            current
         };
         self.drag = Some(Drag::TerminalTab { id, grab, from, to: Some(next) });
         true
     }
 
     /// Moves the tabs that do not fit, and says whether they moved.
-    pub(super) fn scroll_terminal_tabs(&mut self, by: f32) -> bool {
-        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip) else { return false };
-        let needed = self.terminals.tabs_width;
-        self.controls.ui.scroll(tab_box()).by(by, needed, strip.w)
+    pub(super) fn scroll_terminal_tabs(&mut self, region: u64, by: f32) -> bool {
+        let Some(strip) = self.hits.rect_of(&Hit::TerminalStrip(region)) else { return false };
+        let needed = self.terminals.tabs_width.get(&region).copied().unwrap_or_default();
+        self.controls.ui.scroll(tab_box(region)).by(by, needed, strip.w)
     }
 
     /// The whole name of a hovered tab and where it runs.
@@ -620,6 +645,18 @@ impl Shell {
         }
     }
 
+    /// A header's button was pressed: what it does, it does to the terminal of
+    /// that header's place.
+    pub(super) fn aim_tool(&mut self, tool: Tool, x: f32, y: f32) {
+        let region = self.region_at(x, y);
+        let shown = self.region_active(region);
+        if let Some(id) = shown {
+            self.terminals.select(id);
+        }
+        self.free.into = shown.filter(|_| region != super::free::DOCK);
+        self.terminals.pressed_tool = self.hits.rect_at(x, y).map(|at| (tool, at));
+    }
+
     pub(super) fn terminal_tool_click(&mut self, tool: Tool) {
         let active = self.terminals.model.active_id();
         match tool {
@@ -679,7 +716,7 @@ impl Shell {
 
     /// There is one find box, and it searches the terminal in focus: of a
     /// split, the pane last clicked.
-    fn follow_terminal_find(&mut self) {
+    pub(super) fn follow_terminal_find(&mut self) {
         // A press in a pane may be the start of a selection there.
         if matches!(self.drag, Some(Drag::Terminal(_))) {
             return;

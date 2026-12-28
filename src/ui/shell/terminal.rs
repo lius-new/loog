@@ -39,7 +39,8 @@ pub(crate) enum TerminalAct {
     Close(u64),
     CloseOthers(u64),
     CloseRight(u64),
-    CloseAll,
+    /// Every terminal of the place the given one is in.
+    CloseAll(u64),
     Rename(u64),
     Purposes(u64),
     Purpose(u64, Option<&'static str>),
@@ -187,13 +188,15 @@ pub(crate) struct Terminals {
     pub(super) rename: Option<(u64, super::super::kit::Field)>,
     /// Where each tab of the header rests: its terminal, how far from the start
     /// of the strip, and how wide.
-    pub(super) places: Vec<(u64, f32, f32)>,
+    pub(super) places: std::collections::HashMap<u64, Vec<(u64, f32, f32)>>,
     /// How far the panel is on its way to covering the panes, 0 to 1.
     pub(super) covering: f32,
     /// The find box closed last, while it goes.
     pub(super) find_leaving: Option<TerminalFind>,
     /// How wide the tabs of the header are, all told.
-    pub(super) tabs_width: f32,
+    pub(super) tabs_width: std::collections::HashMap<u64, f32>,
+    /// The header button pressed last, under which its menu opens.
+    pub(super) pressed_tool: Option<(Tool, Rect)>,
     /// The workspace folder last chosen to start a terminal in.
     last_root: Option<PathBuf>,
     watcher: Option<Watcher>,
@@ -223,9 +226,10 @@ impl Default for Terminals {
             cell: (8.0, 16.0),
             find: None,
             rename: None,
-            tabs_width: 0.0,
+            tabs_width: Default::default(),
+            pressed_tool: None,
             covering: 0.0,
-            places: Vec::new(),
+            places: Default::default(),
             find_leaving: None,
             last_root: None,
             watcher: None,
@@ -415,8 +419,10 @@ impl Shell {
 
     /// Shows the panel on a terminal of its own and gives it the keys.
     fn reveal_terminal(&mut self, id: u64) {
-        self.terminals.open = true;
-        self.dock.tab = Dock::Terminal;
+        if !self.place_beside(id) {
+            self.terminals.open = true;
+            self.dock.tab = Dock::Terminal;
+        }
         self.terminals.select(id);
         self.focus = Focus::Terminal;
     }
@@ -482,8 +488,8 @@ impl Shell {
             TerminalAct::Close(id) => self.close_terminal(id),
             TerminalAct::CloseOthers(id) => self.close_terminals(id, MenuAction::Others),
             TerminalAct::CloseRight(id) => self.close_terminals(id, MenuAction::Right),
-            TerminalAct::CloseAll => {
-                for id in self.terminals.ids() {
+            TerminalAct::CloseAll(of) => {
+                for id in self.region_ids(self.region_of(of)) {
                     self.close_terminal(id);
                 }
             }
@@ -509,7 +515,7 @@ impl Shell {
     }
 
     fn close_terminals(&mut self, target: u64, action: MenuAction) {
-        let strip = self.terminals.ids();
+        let strip = self.region_ids(self.region_of(target));
         for id in close_targets_in(&self.terminals.model, target, action, &strip) {
             self.close_terminal(id);
         }
@@ -517,7 +523,7 @@ impl Shell {
 
     /// The menu of a tab.
     pub(super) fn terminal_tab_menu(&mut self, x: f32, y: f32, id: u64) {
-        let strip = self.terminals.ids();
+        let strip = self.region_ids(self.region_of(id));
         let any = |action| !close_targets_in(&self.terminals.model, id, action, &strip).is_empty();
         let row = |label: &'static str, act| MenuItem::new(tr(label), Command::Terminal(act));
         let rows = vec![
@@ -526,7 +532,7 @@ impl Shell {
             row("Close", TerminalAct::Close(id)).ruled(),
             row("Close Others", TerminalAct::CloseOthers(id)).enabled(any(MenuAction::Others)),
             row("Close to the Right", TerminalAct::CloseRight(id)).enabled(any(MenuAction::Right)),
-            row("Close All", TerminalAct::CloseAll),
+            row("Close All", TerminalAct::CloseAll(id)),
         ];
         self.popup = Some(context_menu(x, y, rows));
     }
@@ -547,7 +553,8 @@ impl Shell {
     fn under_tool(&self, tool: Tool, rows: Vec<MenuItem>) -> super::menus::Popup {
         const WIDTH: f32 = 224.0;
         const GAP: f32 = 4.0;
-        let at = self.hits.rect_of(&Hit::TerminalTool(tool));
+        let pressed = self.terminals.pressed_tool.filter(|(pressed, _)| *pressed == tool).map(|(_, at)| at);
+        let at = pressed.or_else(|| self.hits.rect_of(&Hit::TerminalTool(tool)));
         let button = at.unwrap_or(Rect::new(self.pointer.0, self.pointer.1, 0.0, 0.0));
         let mut menu = list_menu(button.x + button.w - WIDTH, button.y + button.h + GAP, rows);
         menu.measures.width = WIDTH;
@@ -593,9 +600,10 @@ impl Shell {
 
     pub(super) fn terminal_sessions_menu(&mut self) {
         let active = self.terminals.model.active_id();
+        // Those of the place whose header was pressed, and no others.
+        let region = active.map_or(super::free::DOCK, |id| self.region_of(id));
         let rows = self
-            .terminals
-            .ids()
+            .region_ids(region)
             .into_iter()
             .map(|id| {
                 let command = Command::Terminal(TerminalAct::Show(id));

@@ -45,12 +45,22 @@ impl<T: Clone + PartialEq> Hits<T> {
         });
     }
 
+    /// Drops the places of the targets `keep` turns down.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&T) -> bool) {
+        self.0.retain(|(_, target)| keep(target));
+    }
+
     pub(crate) fn push(&mut self, rect: Rect, target: T) {
         self.0.push((rect, target));
     }
 
     pub(crate) fn at(&self, x: f32, y: f32) -> Option<T> {
         self.0.iter().rev().find(|(r, _)| contains(*r, x, y)).map(|(_, t)| t.clone())
+    }
+
+    /// The area of what answers at a point.
+    pub(crate) fn rect_at(&self, x: f32, y: f32) -> Option<Rect> {
+        self.0.iter().rev().find(|(r, _)| contains(*r, x, y)).map(|(r, _)| *r)
     }
 
     pub(crate) fn rect_of(&self, target: &T) -> Option<Rect> {

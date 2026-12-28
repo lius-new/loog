@@ -199,8 +199,12 @@ impl Shell {
                 self.press_terminal_tab(id, x, y);
             }
             Hit::TerminalClose(id) => self.close_terminal(id),
-            Hit::TerminalStrip => return false,
-            Hit::TerminalTool(tool) => self.terminal_tool_click(tool),
+            Hit::TerminalStrip(_) => return false,
+            Hit::TerminalTool(tool) => {
+                self.aim_tool(tool, x, y);
+                self.terminal_tool_click(tool);
+            }
+            Hit::FreeSash(index, _) => self.drag = Some(Drag::FreeSash(index)),
             Hit::TerminalSplitSash(left, right) => self.drag = Some(Drag::TerminalSplit(left, right)),
             Hit::TerminalFind(0) => self.close_terminal_find(),
             Hit::TerminalFind(step) => self.step_terminal_search(i32::from(step)),
@@ -462,6 +466,7 @@ impl Shell {
                 true
             }
             Some(Drag::TerminalSplit(left, right)) => self.drag_terminal_split(left, right, x),
+            Some(Drag::FreeSash(index)) => self.drag_free_sash(index, x, y),
             Some(Drag::TerminalTab { id, grab, from, to }) => self.drag_terminal_tab(id, grab, from, to, x, y),
             Some(Drag::TerminalSash) => {
                 let height = self.window.1 - STATUS_H - y;
@@ -512,8 +517,17 @@ impl Shell {
                 self.drop_change(entry, active, x, y);
                 return true;
             }
+            Some(Drag::TerminalTab { id, .. }) if self.terminal_map.is_some() => {
+                self.drop_terminal(id);
+                return true;
+            }
             Some(Drag::TerminalTab { id, to: Some(to), .. }) => {
-                self.terminals.model.move_to(id, to);
+                // `to` counts within the tab's own strip.
+                let beside = self.region_ids(self.region_of(id)).get(to).copied();
+                let at = beside.and_then(|beside| self.terminals.ids().iter().position(|&one| one == beside));
+                if let Some(at) = at {
+                    self.terminals.model.move_to(id, at);
+                }
                 return true;
             }
             _ => return true,
