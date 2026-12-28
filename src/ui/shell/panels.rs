@@ -1,19 +1,14 @@
 //! The find bar over a pane and the search panel in the sidebar.
 
-use super::controls::{theme, button_face, pressed_face};
-use loog_ui::display::virtual_list;
-use loog_ui::kit::Mark;
-use loog_ui::forms::Variant;
+use super::controls::{theme, pressed_face};
 use crate::features::localization::{tr, tr_with};
 use super::super::find::Find;
 use super::super::kit::{text_top, Field};
 use super::*;
-use crate::features::search::Request as SearchRequest;
 use loog_editor_core::text::{EditKind, Selection};
 use loog_render::{Key, Modifiers};
 
 const FIND_WIDTH: f32 = 420.0;
-const SEARCH_TOP: f32 = 128.0;
 /// The toggles of a search, as their buttons read.
 const OPTIONS: [&str; 3] = ["Aa", "ab", ".*"];
 
@@ -38,6 +33,8 @@ impl Shell {
             Focus::Replace => self.find.as_mut().map(|find| &mut find.replacement),
             Focus::Query => Some(&mut self.search.query),
             Focus::SearchReplace => Some(&mut self.search.replacement),
+            Focus::SearchInclude => Some(&mut self.search.include),
+            Focus::SearchExclude => Some(&mut self.search.exclude),
             Focus::Commit => Some(&mut self.git.message),
             Focus::LogFilter => Some(&mut self.history.filter),
             Focus::Widget => self.widgets.field(),
@@ -66,7 +63,7 @@ impl Shell {
         }
         match self.focus {
             Focus::Find => self.select_match_near(),
-            Focus::Query => self.run_search(),
+            Focus::Query | Focus::SearchInclude | Focus::SearchExclude => self.run_search(),
             Focus::Widget => self.widget_typed(),
             Focus::Text => {
                 self.pages.settings.scroll = 0.0;
@@ -116,7 +113,7 @@ impl Shell {
         find.update(id, buffer.version(), buffer.text());
     }
 
-    fn select_range(&mut self, range: std::ops::Range<usize>) {
+    pub(super) fn select_range(&mut self, range: std::ops::Range<usize>) {
         let pane = self.workspace.active_pane();
         if let Some(mut editor) = self.workspace.editor_mut(pane) {
             editor.set_selection(Selection::spanning(range.start, range.end));
@@ -198,108 +195,14 @@ impl Shell {
         true
     }
 
-    pub(super) fn open_search(&mut self) {
-        let selected = self
-            .workspace
-            .active_editor()
-            .and_then(|editor| editor.selected_text())
-            .filter(|text| !text.contains('\n'))
-            .map(str::to_owned);
-        self.sidebar = true;
-        self.side = Side::Search;
-        self.focus = Focus::Query;
-        if let Some(text) = selected {
-            self.search.query.set(&text);
-            self.run_search();
-        }
-        self.search.query.edit.select_all();
-    }
-
-    pub(super) fn run_search(&mut self) {
-        let Some(root) = self.explorer.root().map(Path::to_path_buf) else {
-            self.search.problem = Some(tr("Open a folder first").into());
-            return;
-        };
-        // Unsaved text is searched as it stands in the window.
-        let buffers = self
-            .workspace
-            .core
-            .documents
-            .values()
-            .filter(|d| d.is_dirty() && !d.buffer.is_file_backed())
-            .filter_map(|d| {
-                Some(crate::features::search::BufferSnapshot {
-                    path: d.meta.local_path()?.to_path_buf(),
-                    text: d.buffer.text_snapshot(),
-                    version: d.buffer.version(),
-                    pieces: None,
-                })
-            })
-            .collect();
-        let spec = self.search.options.spec(self.search.query.text());
-        let request = SearchRequest { spec, roots: vec![root], buffers };
-        self.search.start(request, self.waker.clone());
-    }
-
-    pub(super) fn toggle_option(&mut self, index: usize, search: bool) {
-        let options = if search {
-            &mut self.search.options
-        } else {
-            let Some(find) = &mut self.find else { return };
-            &mut find.options
-        };
+    pub(super) fn toggle_option(&mut self, index: usize) {
+        let Some(find) = &mut self.find else { return };
         match index {
-            0 => options.case_sensitive = !options.case_sensitive,
-            1 => options.whole_word = !options.whole_word,
-            _ => options.regex = !options.regex,
+            0 => find.options.case_sensitive = !find.options.case_sensitive,
+            1 => find.options.whole_word = !find.options.whole_word,
+            _ => find.options.regex = !find.options.regex,
         }
-        if search {
-            self.run_search();
-        } else {
-            self.select_match_near();
-        }
-    }
-
-    pub(super) fn search_step(&mut self, by: isize) {
-        let count = self.search.rows.len() as isize;
-        if count == 0 {
-            return;
-        }
-        let next = (self.search.selected as isize + by).clamp(0, count - 1) as usize;
-        self.search.selected = next;
-        let height = self.window.1 - TITLE_H - STATUS_H - SEARCH_TOP;
-        let top = next as f32 * ROW_H;
-        self.search.scroll = self.search.scroll.clamp((top + ROW_H - height).max(0.0), top);
-    }
-
-    pub(super) fn open_result(&mut self, row: usize, mode: OpenMode) {
-        let Some((path, range)) = self.search.target(row) else { return };
-        self.search.selected = row;
-        self.open_path(path, mode);
-        if let Some(range) = range {
-            self.select_range(range);
-        }
-    }
-
-    pub(super) fn search_key(&mut self, key: Key) -> bool {
-        match (self.focus, key) {
-            (Focus::Query, Key::Enter) => self.run_search(),
-            (Focus::Query, Key::Down) if !self.search.rows.is_empty() => self.focus = Focus::Results,
-            (Focus::Query, Key::Escape) => self.focus = Focus::Text,
-            (Focus::Query, Key::Tab) => self.focus = Focus::SearchReplace,
-            (Focus::SearchReplace, Key::Tab) => self.focus = Focus::Query,
-            (Focus::SearchReplace, Key::Escape) => self.focus = Focus::Text,
-            (Focus::SearchReplace, Key::Enter) => self.ask_replace_everywhere(),
-            (Focus::Results, Key::Up) if self.search.selected == 0 => self.focus = Focus::Query,
-            (Focus::Results, Key::Up) => self.search_step(-1),
-            (Focus::Results, Key::Down) => self.search_step(1),
-            (Focus::Results, Key::Enter) => {
-                self.open_result(self.search.selected, OpenMode::Permanent);
-            }
-            (Focus::Results, Key::Escape) => self.focus = Focus::Query,
-            _ => return false,
-        }
-        true
+        self.select_match_near();
     }
 
     pub(super) fn draw_find(&mut self, canvas: &mut Canvas<'_>) {
@@ -363,82 +266,6 @@ impl Shell {
         }
     }
 
-    /// The search panel, below the sidebar's header.
-    pub(super) fn draw_search(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
-        self.hits.push(area, Hit::SearchArea);
-        let width = area.w;
-        let field = Rect::new(8.0, area.y + 4.0, width - 16.0, 28.0);
-        draw_field(canvas, &self.search.query, field, tr("Search in folder"), self.focus == Focus::Query);
-        self.hits.push(field, Hit::SearchField);
-        let replacing = Rect::new(8.0, area.y + 36.0, width - 16.0, 28.0);
-        let focused = self.focus == Focus::SearchReplace;
-        draw_field(canvas, &self.search.replacement, replacing, tr("Replace with"), focused);
-        self.hits.push(replacing, Hit::SearchReplaceField);
-        let label = tr("Replace all");
-        let wide = canvas.text_width(12.0, label) + 16.0;
-        let all = Rect::new(width - wide - 8.0, area.y + 68.0, wide, 22.0);
-        button_face(canvas, &mut self.controls.ui, all, label, Variant::Secondary);
-        self.hits.push(all, Hit::SearchReplaceAll);
-        let options = self.search.options;
-        let on = [options.case_sensitive, options.whole_word, options.regex];
-        for (index, label) in OPTIONS.iter().enumerate() {
-            let r = Rect::new(8.0 + index as f32 * 28.0, area.y + 68.0, 26.0, 22.0);
-            pressed_face(canvas, &mut self.controls.ui, r, tr(label), on[index]);
-            self.hits.push(r, Hit::SearchOption(index));
-        }
-        let summary = self.search.problem.clone().unwrap_or_else(|| self.search.summary());
-        let line = Rect::new(8.0, area.y + 92.0, width - 16.0, 18.0);
-        canvas.text_fit(line.x, text_top(line, 12.0), line.w, 12.0, c().text_dim, &summary);
-
-        let top = area.y + SEARCH_TOP - ROW_H;
-        let list = Rect::new(0.0, top, width, area.y + area.h - top);
-        let o = loog_ui::display::List {
-            area: list,
-            rows: loog_ui::display::Heights::Even(self.search.rows.len(), ROW_H),
-            shape: loog_ui::display::Shape::Edge,
-            scrollbar: false,
-        };
-        let (rows, results) = (&self.search.rows, &self.search.results);
-        let (chosen, focused) = (self.search.selected, self.focus == Focus::Results);
-        let mark = |index| {
-            if chosen == index && focused {
-                Some(Mark::Selected)
-            } else {
-                None
-            }
-        };
-        let mut scroll = self.search.scroll;
-        let shown = virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("panels-0"), o, &mut scroll, mark, |canvas, _, row| {
-            let r = row.at;
-            let y = text_top(r, UI_SIZE);
-            match rows[row.index] {
-                super::super::search::Row::File(file) => {
-                    let name = results.files[file].name();
-                    canvas.text_fit(12.0, y, width - 56.0, UI_SIZE, c().text, &name);
-                    let count = results.files[file].matches.len().to_string();
-                    let taken = canvas.text_width(12.0, &count);
-                    canvas.text(width - taken - 12.0, y, 12.0, c().text_dim, &count);
-                }
-                super::super::search::Row::Match(file, at) => {
-                    let found = &results.files[file].matches[at];
-                    let preview = found.preview.trim_start();
-                    let cut = found.preview.len() - preview.len();
-                    let from = found.highlight.start.saturating_sub(cut).min(preview.len());
-                    let to = found.highlight.end.saturating_sub(cut).min(preview.len());
-                    if preview.is_char_boundary(from) && preview.is_char_boundary(to) {
-                        let left = 24.0 + canvas.text_width(UI_SIZE, &preview[..from]);
-                        let wide = canvas.text_width(UI_SIZE, &preview[from..to]);
-                        canvas.fill(Rect::new(left, r.y + 2.0, wide, r.h - 4.0), c().highlight());
-                    }
-                    canvas.text_fit(24.0, y, width - 32.0, UI_SIZE, c().text_muted, preview);
-                }
-            }
-        });
-        self.search.scroll = scroll;
-        for row in shown {
-            self.hits.push(row.seen, Hit::SearchRow(row.index));
-        }
-    }
 }
 
 /// A field, with its caret only when it has the keys.
@@ -448,10 +275,34 @@ pub(super) fn draw_field(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeh
         return;
     }
     loog_ui::forms::input_box(canvas, &theme(), r);
+    draw_resting(canvas, field, r, placeholder);
+}
+
+/// A field whose box is `r` and whose words stay within `text`, edged when it
+/// has the keys or is in error.
+pub(super) fn draw_field_marked(
+    canvas: &mut Canvas<'_>,
+    ui: &mut loog_ui::core::Ui,
+    field: &Field,
+    r: Rect,
+    text: Rect,
+    placeholder: &str,
+    focused: bool,
+    invalid: bool,
+) {
+    let entry = loog_ui::forms::Entry { invalid, ..Default::default() };
+    loog_ui::forms::field_frame(canvas, ui, loog_ui::kit::place_id(r, 16), r, entry, focused);
+    if focused {
+        field.draw_bare(canvas, text, placeholder);
+    } else {
+        draw_resting(canvas, field, text, placeholder);
+    }
+}
+
+fn draw_resting(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeholder: &str) {
     let (text, color) = match field.text() {
         "" => (placeholder, c().text_faint),
         text => (text, c().text),
     };
     canvas.text_fit(r.x + 8.0, text_top(r, UI_SIZE), r.w - 16.0, UI_SIZE, color, text);
 }
-

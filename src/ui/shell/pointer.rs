@@ -195,12 +195,13 @@ impl Shell {
             Hit::SearchReplaceField => self.focus = Focus::SearchReplace,
             Hit::SearchReplaceAll => self.ask_replace_everywhere(),
             Hit::SearchArea | Hit::Panel => return false,
-            Hit::SearchOption(index) => self.toggle_option(index, true),
-            Hit::SearchRow(row) => {
-                let mode = if clicks >= 2 { OpenMode::Permanent } else { OpenMode::Preview };
-                self.open_result(row, mode);
-                self.focus = if clicks < 2 { Focus::Results } else { Focus::Text };
+            Hit::SearchTool(search_panel::SearchTool::Thumb) => {
+                let held = self.hits.rect_of(&hit).map_or(0.0, |thumb| y - thumb.y);
+                self.drag = Some(Drag::SearchThumb(held));
             }
+            Hit::SearchTool(tool) => self.press_search_tool(tool),
+            Hit::SearchOption(index) => self.toggle_search_option(index),
+            Hit::SearchRow(row) => self.press_result(row, clicks),
             Hit::FindField => self.focus = Focus::Find,
             Hit::ReplaceField => self.focus = Focus::Replace,
             Hit::ReplaceToggle => {
@@ -209,7 +210,7 @@ impl Shell {
                 }
                 self.focus = Focus::Find;
             }
-            Hit::FindOption(index) => self.toggle_option(index, false),
+            Hit::FindOption(index) => self.toggle_option(index),
             Hit::FindPrevious => self.find_step(false),
             Hit::FindNext => self.find_step(true),
             Hit::FindClose => self.close_find(),
@@ -383,6 +384,14 @@ impl Shell {
             Some(Drag::Sidebar) => {
                 let width = x.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
                 std::mem::replace(&mut self.sidebar_width, width) != width
+            }
+            Some(Drag::SearchSplit) => {
+                self.drag_search(y);
+                true
+            }
+            Some(Drag::SearchThumb(held)) => {
+                self.drag_search_thumb(y, held);
+                true
             }
             Some(Drag::Tab(..)) | None => false,
         };

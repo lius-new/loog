@@ -1,5 +1,6 @@
 //! Describes the whole window, and records where each thing in it is.
 
+use super::search_panel::SearchTool;
 use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
@@ -170,12 +171,14 @@ impl Shell {
         let target = match self.drag {
             Some(Drag::Sash(index)) => Some(Hit::Sash(index)),
             Some(Drag::Sidebar) => Some(Hit::SidebarSash),
+            Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
             _ => self.hover,
         };
         match target {
             Some(Hit::Code(_)) => canvas.cursor(Cursor::Text),
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
+            Some(Hit::SearchTool(SearchTool::Split)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::Sash(index)) => match self.sashes.get(index).map(|s| s.axis) {
                 Some(crate::domain::pane_layout::Axis::Horizontal) => {
                     canvas.cursor(Cursor::ResizeHorizontal)
@@ -318,18 +321,8 @@ impl Shell {
         let area = Rect::new(0.0, TITLE_H, width, self.window.1 - TITLE_H - STATUS_H);
         canvas.fill(area, c().sidebar);
         // The search section sits under the tree, shut until asked for.
-        let searching = self.side == Side::Search;
-        let head_h = 24.0;
-        let section = if searching { (area.h * 0.65).floor() } else { head_h };
-        let head = Rect::new(0.0, area.y + area.h - section, width, head_h);
-        canvas.fill(Rect::new(0.0, head.y, width, 1.0), c().border);
-        mark_row(canvas, &mut self.controls.ui, head, None);
-        chevron(canvas, &mut self.controls.ui, "side-search", 14.0, head.y + head_h * 0.5, searching);
-        canvas.text(26.0, text_top(head, UI_SIZE), UI_SIZE, c().text_muted, tr("Search"));
-        self.hits.push(head, Hit::SideTab(Side::Search));
-        if searching {
-            self.draw_search(canvas, Rect::new(0.0, head.y + head_h, width, section - head_h));
-        }
+        let section = self.search_section(area.h);
+        self.draw_search_section(canvas, Rect::new(0.0, area.y + area.h - section, width, section));
 
         let tree = Rect::new(0.0, area.y, width, area.h - section);
         self.hits.push(tree, Hit::TreeArea);
@@ -900,7 +893,7 @@ fn category_color(category: &str) -> Color {
 }
 
 /// The arrow of a folder or a section, turning between right and down.
-fn chevron(canvas: &mut Canvas<'_>, ui: &mut Ui, name: &str, x: f32, y: f32, open: bool) {
+pub(super) fn chevron(canvas: &mut Canvas<'_>, ui: &mut Ui, name: &str, x: f32, y: f32, open: bool) {
     let r = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
     disclosure_of(canvas, ui, loog_ui::core::id(name), r, 14.0, c().text_dim, open);
 }

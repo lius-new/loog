@@ -24,6 +24,7 @@ mod pointer;
 mod preview;
 mod refactor;
 mod replace_all;
+mod search_panel;
 mod surfaces;
 mod terminal;
 mod widgets;
@@ -74,6 +75,8 @@ pub(crate) enum Focus {
     Replace,
     Query,
     SearchReplace,
+    SearchInclude,
+    SearchExclude,
     Results,
     Terminal,
     /// The message of the next commit.
@@ -191,6 +194,7 @@ pub(crate) enum Hit {
     Branch,
     Preview(PaneId),
     SearchArea,
+    SearchTool(search_panel::SearchTool),
     SearchField,
     SearchReplaceField,
     SearchReplaceAll,
@@ -262,6 +266,9 @@ pub(crate) enum Drag {
     Thumb(PaneId, f32),
     Sash(usize),
     Sidebar,
+    SearchSplit,
+    /// Holding the thumb of the search results this far below its top.
+    SearchThumb(f32),
     Tab(PaneId, ViewId),
     /// Selecting text in a terminal.
     Terminal,
@@ -686,12 +693,7 @@ impl Shell {
                 let next = (self.git.scroll + down * ROW_H * 3.0).max(0.0);
                 std::mem::replace(&mut self.git.scroll, next) != next
             }
-            Some(Hit::SearchRow(_) | Hit::SearchArea) => {
-                let height = self.window.1 - TITLE_H - STATUS_H - 96.0;
-                let most = (self.search.rows.len() as f32 * ROW_H - height).max(0.0);
-                let next = (self.search.scroll + down * ROW_H * 3.0).clamp(0.0, most);
-                std::mem::replace(&mut self.search.scroll, next) != next
-            }
+            Some(Hit::SearchRow(_) | Hit::SearchArea | Hit::SearchTool(_)) => self.scroll_search(down),
             Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
             Some(Hit::Tree(_) | Hit::TreeArea) => {
                 let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;

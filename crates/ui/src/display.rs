@@ -133,6 +133,12 @@ pub fn folding_within(
     c.clip(span(cut, view.y + view.h), |c| c.shifted(0.0, -hidden, |c| content(c, hidden)));
 }
 
+/// How far something that folds has opened, 0 to 1, moving as `open` changes;
+/// for who lays out around it.
+pub fn opened(ui: &mut Ui, id: Id, open: bool) -> f32 {
+    ui.ease(id, channel::SIZE, f32::from(u8::from(open)), MOVE)
+}
+
 /// What a collapsible shows: `content`, which fills `area`, opening and closing
 /// as `open` changes. Returns the height it takes for now.
 pub fn folding(
@@ -143,7 +149,7 @@ pub fn folding(
     area: Rect,
     content: impl FnOnce(&mut Canvas<'_>, &mut Ui),
 ) -> f32 {
-    let p = ui.ease(id, channel::SIZE, f32::from(u8::from(open)), MOVE);
+    let p = opened(ui, id, open);
     if p <= 0.0 {
         return 0.0;
     }
@@ -156,6 +162,117 @@ pub fn folding(
     }
     ui.ghost = was;
     (area.h * p).round()
+}
+
+// ---- rows of a panel -----------------------------------------------------------
+
+/// The arrow a section or a group of rows folds behind.
+fn fold_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, open: bool) {
+    let color = ui.theme.muted_foreground;
+    disclosure_of(c, ui, id, Rect::new(x - 8.0, y - 8.0, 16.0, 16.0), 14.0, color, open);
+}
+
+/// The bar of a section of a panel: arrow, title and a figure after it. `r` is
+/// what presses it; who calls takes the press.
+#[allow(clippy::too_many_arguments)]
+pub fn section_bar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, title: &str, figure: &str, size: f32, open: bool) {
+    let t = ui.theme;
+    hot(ui, id, title, r);
+    fold_mark(c, ui, part(id, 1), r.x + 14.0, r.y + r.h * 0.5, open);
+    let room = (r.w - 30.0).max(0.0);
+    c.text_fit(r.x + 26.0, line_top(r, size), room, size, t.muted_foreground, title);
+    let x = r.x + 26.0 + c.text_width(size, title) + 6.0;
+    if !figure.is_empty() && x + 8.0 < r.x + r.w {
+        c.text(x, line_top(r, 10.0), 10.0, t.muted_foreground.fade(0.7), figure);
+    }
+}
+
+/// The row that heads a group in a list: arrow, the caller's icon, a name, what
+/// is said of it in passing and how many are in the group.
+pub struct Heading<'a> {
+    pub name: &'a str,
+    pub detail: &'a str,
+    pub count: &'a str,
+    pub open: bool,
+}
+
+pub fn heading_row(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    o: Heading<'_>,
+    mark: impl FnOnce(&mut Canvas<'_>, f32, f32),
+) {
+    let t = ui.theme;
+    let y = r.y + r.h * 0.5;
+    fold_mark(c, ui, id, r.x + 15.0, y, o.open);
+    mark(c, r.x + 32.0, y);
+    let style = Badge { variant: Variant::Secondary, small: true, ..Default::default() };
+    let wide = badge_width(c, o.count, style);
+    let right = r.x + r.w - 12.0;
+    badge(c, ui, part(id, 1), right - wide, y - 8.0, o.count, style);
+    let left = r.x + 45.0;
+    let room = (right - wide - 8.0 - left).max(0.0);
+    c.text_fit(left, line_top(r, t.text), room, t.text, t.foreground, o.name);
+    let used = c.text_width(t.text, o.name).min(room);
+    if r.w > 260.0 && room - used > 20.0 {
+        c.text_fit(left + used + 8.0, line_top(r, 10.0), room - used - 8.0, 10.0, t.muted_foreground, o.detail);
+    }
+}
+
+/// A numbered line of a list with the part `found` of it lit and kept in sight,
+/// however far along the line it is. The chosen one is barred at its start.
+pub struct Excerpt<'a> {
+    pub number: &'a str,
+    pub text: &'a str,
+    pub found: std::ops::Range<usize>,
+    pub lit: Color,
+    pub chosen: bool,
+    /// Room left at the end for a button of the caller's.
+    pub reserve: f32,
+}
+
+pub fn excerpt_row(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, o: Excerpt<'_>) {
+    let t = ui.theme;
+    if o.chosen {
+        c.fill(Rect::new(r.x, r.y, 2.0, r.h), t.primary);
+    }
+    let wide = c.text_width(10.0, o.number);
+    c.text(r.x + 52.0 - wide, line_top(r, 10.0), 10.0, t.muted_foreground, o.number);
+
+    let raw = o.text.replace('\t', " ");
+    let indent = raw.len() - raw.trim_start().len();
+    // The indentation goes, unless what was found is in it.
+    let cut = if indent <= o.found.start { indent } else { 0 };
+    let line = &raw[cut..];
+    let from = o.found.start.saturating_sub(cut).min(line.len());
+    let to = o.found.end.saturating_sub(cut).min(line.len()).max(from);
+    if !line.is_char_boundary(from) || !line.is_char_boundary(to) {
+        return;
+    }
+    let area = Rect::new(r.x + 62.0, r.y, (r.w - 62.0 - o.reserve).max(0.0), r.h);
+    // A long line starts far enough back for the find to be a quarter in.
+    let mut start = 0;
+    if c.text_width(t.text, line) > area.w {
+        let target = c.text_width(t.text, &line[..from]) - area.w * 0.25;
+        if target > 0.0 {
+            for (at, _) in line[..from].char_indices() {
+                if c.text_width(t.text, &line[..at]) > target {
+                    break;
+                }
+                start = at;
+            }
+        }
+    }
+    let lead = if start > 0 { "…" } else { "" };
+    let shown = format!("{lead}{}", &line[start..]);
+    let left = c.text_width(t.text, lead) + c.text_width(t.text, &line[start..from]);
+    let wide = c.text_width(t.text, &line[from..to]).max(2.0);
+    c.clip(area, |c| {
+        c.fill(Rect::new(area.x + left, r.y + 3.0, wide, r.h - 6.0), o.lit);
+        c.text_fit(area.x, line_top(r, t.text), area.w, t.text, t.foreground, &shown);
+    });
 }
 
 // ---- C38 Alert --------------------------------------------------------------------
@@ -257,26 +374,37 @@ pub struct Badge {
     pub variant: Variant,
     pub icon: Option<Icon>,
     pub spinner: bool,
+    /// Sixteen tall, for a count set into a row.
+    pub small: bool,
+}
+
+/// How wide [`badge`] is.
+pub fn badge_width(c: &mut Canvas<'_>, text: &str, o: Badge) -> f32 {
+    let mark = if o.icon.is_some() || o.spinner { 16.0 } else { 0.0 };
+    let (size, padding, least) = if o.small { (10.0, 10.0, 16.0) } else { (SMALL, 18.0, 0.0) };
+    (c.text_width(size, text).ceil() + mark + padding).max(least)
 }
 
 /// Returns its width; a \`Link\` one can be pressed.
 pub fn badge(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, text: &str, o: Badge) -> f32 {
     let mark = if o.icon.is_some() || o.spinner { 16.0 } else { 0.0 };
-    let w = c.text_width(SMALL, text).ceil() + mark + 18.0;
-    let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, 22.0);
+    let w = badge_width(c, text, o);
+    let (size, height) = if o.small { (10.0, 16.0) } else { (SMALL, 22.0) };
+    let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, height);
     let link = o.variant == Variant::Link;
     let behaviour = if link { Behaviour::Press } else { Behaviour::Still };
     let look = ui.add(Node::new(id, if link { Role::Link } else { Role::Text }, text, r, behaviour));
     let (fill, ink, border) = forms::colours(ui, o.variant, look);
-    c.outline(r, 11.0, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
+    c.outline(r, height * 0.5, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
     let spot = flip(ui, Rect::new(r.x + 7.0, r.y, 14.0, 22.0), r);
     if o.spinner {
         turning(c, ui, spot.x + 6.0, spot.y + 11.0, 5.0, ink);
     } else if let Some(which) = o.icon {
         icon(c, spot, which, 12.0, ink);
     }
-    c.text(r.x + 9.0 + if ui.rtl { 0.0 } else { mark }, r.y + 2.5, SMALL, ink, text);
-    ring(c, ui, r, 11.0, look.ring);
+    let (left, top) = if o.small { ((w - mark - c.text_width(size, text)) * 0.5, (height - size * 1.45) * 0.5) } else { (9.0, 2.5) };
+    c.text(r.x + left + if ui.rtl { 0.0 } else { mark }, r.y + top, size, ink, text);
+    ring(c, ui, r, height * 0.5, look.ring);
     w
 }
 

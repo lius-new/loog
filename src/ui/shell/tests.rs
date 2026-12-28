@@ -272,14 +272,14 @@ fn find_replaces_and_search_opens_what_it_finds() {
         shell.event(Event::Text(c));
     }
     let limit = Instant::now() + std::time::Duration::from_secs(10);
-    while !shell.search.results.complete {
+    while !shell.search.results().complete {
         shell.event(Event::Woken);
         assert!(Instant::now() < limit, "the search did not finish");
         std::thread::yield_now();
     }
     frame(&mut view, &mut shell);
     shot(&view, "search");
-    assert_eq!(shell.search.results.matches, 2, "{:?}", shell.search.problem);
+    assert_eq!(shell.search.results().matches, 2, "{:?}", shell.search.model.status().error);
     click(&mut shell, Hit::SearchRow(1));
     frame(&mut view, &mut shell);
     assert!(shell.workspace.active_path().unwrap().ends_with("main.rs"));
@@ -769,11 +769,13 @@ fn every_match_in_the_folder_is_replaced_and_files_are_copied_and_moved() {
         shell.event(Event::Text(c));
     }
     let limit = Instant::now() + std::time::Duration::from_secs(10);
-    while !shell.search.results.complete {
+    while !shell.search.results().complete {
         shell.event(Event::Woken);
         assert!(Instant::now() < limit, "the search did not finish");
         std::thread::yield_now();
     }
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchTool(search_panel::SearchTool::Replace));
     frame(&mut view, &mut shell);
     click(&mut shell, Hit::SearchReplaceField);
     for c in "1".chars() {
@@ -1550,4 +1552,85 @@ fn the_palette_is_driven_as_it_was_before() {
     shot(&view, "palette-none");
     chord(&mut shell, Key::Escape, false, false);
     assert!(shell.palette.is_none());
+}
+
+#[test]
+fn the_search_section_works_as_it_did_before() {
+    use search_panel::SearchTool;
+    let folder = Folder::new("search");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    fn settle(view: &mut Offscreen, shell: &mut Shell) {
+        let limit = Instant::now() + std::time::Duration::from_secs(10);
+        frame(view, shell);
+        while shell.search.model.status().running {
+            shell.event(Event::Woken);
+            assert!(Instant::now() < limit, "the search did not finish");
+            std::thread::yield_now();
+        }
+        for _ in 0..30 {
+            frame(view, shell);
+        }
+    }
+    chord(&mut shell, Key::Char('F'), true, true);
+    for c in "answer".chars() {
+        shell.event(Event::Text(c));
+    }
+    settle(&mut view, &mut shell);
+    shot(&view, "search-found");
+    assert_eq!(shell.search.results().matches, 2);
+    let rows = shell.search.rows.len();
+
+    // Down leaves the query for the first match and shows it.
+    chord(&mut shell, Key::Down, false, false);
+    assert_eq!(shell.focus, Focus::Results);
+    assert!(shell.search.chosen().is_some());
+    chord(&mut shell, Key::Down, false, false);
+    assert_eq!(shell.search.selected.as_ref().map(|(_, at)| *at), Some(1));
+    settle(&mut view, &mut shell);
+
+    // A file folds, and all of them at once.
+    click(&mut shell, Hit::SearchRow(0));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.search.rows.len(), 1, "shut once the fold has arrived");
+    click(&mut shell, Hit::SearchTool(SearchTool::CollapseAll));
+    assert_eq!(shell.search.rows.len(), rows);
+
+    // Replace and the filters open under the query.
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchTool(SearchTool::Replace));
+    assert_eq!(shell.focus, Focus::SearchReplace);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchTool(SearchTool::Filters));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchTool(SearchTool::Exclude));
+    for c in "*.rs".chars() {
+        shell.event(Event::Text(c));
+    }
+    settle(&mut view, &mut shell);
+    assert_eq!(shell.search.results().matches, 0);
+    shot(&view, "search-filtered");
+    click(&mut shell, Hit::SearchTool(SearchTool::ResetFilters));
+    settle(&mut view, &mut shell);
+    assert_eq!(shell.search.results().matches, 2);
+
+    // Alt+C matches case.
+    shell.focus = Focus::Query;
+    shell.event(Event::Key {
+        key: Key::Char('C'),
+        mods: Modifiers { alt: true, ..Default::default() },
+    });
+    assert!(shell.search.options.case_sensitive);
+    settle(&mut view, &mut shell);
+    click(&mut shell, Hit::SearchTool(SearchTool::Filters));
+    assert!(!shell.search.filters_open);
+    chord(&mut shell, Key::Down, false, false);
+    settle(&mut view, &mut shell);
+    shot(&view, "search-chosen");
+
+    click(&mut shell, Hit::SearchTool(SearchTool::Clear));
+    assert!(shell.search.query.text().is_empty() && shell.search.rows.is_empty());
 }

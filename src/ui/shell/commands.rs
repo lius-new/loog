@@ -48,7 +48,10 @@ impl Shell {
             branch: false,
             palette: self.palette.is_some(),
             commit: self.focus == Focus::Commit,
-            search: matches!(self.focus, Focus::Query | Focus::SearchReplace | Focus::Results),
+            search: matches!(
+                self.focus,
+                Focus::Query | Focus::SearchReplace | Focus::SearchInclude | Focus::SearchExclude | Focus::Results
+            ),
             search_results: self.focus == Focus::Results,
             other_input: false,
             terminal: self.focus == Focus::Terminal,
@@ -68,7 +71,7 @@ impl Shell {
     }
 
     /// Feeds one keystroke to the key files; whether anything was bound to it.
-    fn stroke(&mut self, stroke: Keystroke) -> bool {
+    pub(super) fn stroke(&mut self, stroke: Keystroke) -> bool {
         let facts = self.facts();
         let (path, on) = (focus_path(&facts), switches(&facts));
         let env = Env { path: &path, switches: &on };
@@ -208,7 +211,11 @@ impl Shell {
             let taken = match self.focus {
                 Focus::Tree => self.tree_key(key, mods),
                 Focus::Find | Focus::Replace => self.find_key(key, mods),
-                Focus::Query | Focus::SearchReplace | Focus::Results => self.search_key(key),
+                Focus::Query
+                | Focus::SearchReplace
+                | Focus::SearchInclude
+                | Focus::SearchExclude
+                | Focus::Results => self.search_key(key, mods),
                 Focus::Commit => self.commit_key(key, mods),
                 Focus::LogFilter => {
                     if key == Key::Escape {
@@ -836,15 +843,17 @@ impl Shell {
             A::OpenSearch => self.open_search(),
             A::SearchNext => self.search_step(1),
             A::SearchPrevious => self.search_step(-1),
-            A::SearchOpen => self.open_result(self.search.selected, OpenMode::Permanent),
+            A::SearchOpen => self.open_selected(),
             A::SearchCancel => {
-                self.search.stop();
-                self.focus = Focus::Text;
+                if !self.search.halt() {
+                    self.focus = Focus::Text;
+                }
             }
-            A::SearchRefresh => self.run_search(),
-            A::SearchToggleCase => self.toggle_option(0, true),
-            A::SearchToggleWord => self.toggle_option(1, true),
-            A::SearchToggleRegex => self.toggle_option(2, true),
+            A::SearchRefresh => self.search_again(),
+            A::SearchToggleFilters => self.toggle_search_filters(),
+            A::SearchToggleCase => self.toggle_search_option(0),
+            A::SearchToggleWord => self.toggle_search_option(1),
+            A::SearchToggleRegex => self.toggle_search_option(2),
             A::OpenCommandPalette => self.open_commands(),
             A::ToggleProjectSymbols => self.open_quick(),
             A::CloseOverlay => {

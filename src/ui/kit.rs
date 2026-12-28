@@ -32,6 +32,16 @@ impl<T: Clone + PartialEq> Hits<T> {
         self.0.truncate(len);
     }
 
+    /// Drops what was pushed since there were `len` and lies wholly from `y`
+    /// down, where it was clipped away.
+    pub(crate) fn cut_below(&mut self, len: usize, y: f32) {
+        let mut at = 0;
+        self.0.retain(|(rect, _)| {
+            at += 1;
+            at <= len || rect.y < y
+        });
+    }
+
     pub(crate) fn push(&mut self, rect: Rect, target: T) {
         self.0.push((rect, target));
     }
