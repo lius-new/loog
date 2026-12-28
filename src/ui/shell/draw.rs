@@ -928,7 +928,7 @@ impl Shell {
                 bare,
             }, |canvas, x, y| icons::draw(canvas, icondata::BsCommand, x, y, 15.0, c().accent));
         self.hits.push(place.area, Hit::Palette);
-        palette.field.draw_bare(canvas, place.field, &palette.placeholder);
+        palette.field.draw_bare(canvas, &mut self.controls.ui, place.field, &palette.placeholder, true);
         for (index, x, y) in &place.arrows {
             let open = choices[*index].and_then(|c| c.expanded) == Some(true);
             let name = format!("palette-arrow {}", palette.items[palette.shown[palette.top + index]].title);

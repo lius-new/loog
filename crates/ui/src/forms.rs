@@ -8,7 +8,7 @@ use crate::icons::Icon;
 use crate::kit::*;
 use crate::motion::{channel, MOVE, PANEL};
 use crate::overlay::Side;
-use loog_render::{Canvas, Color, Key, Rect, Role, Shadow};
+use loog_render::{Canvas, Color, Key, Rect, Role, Shadow, TextEdit};
 
 // ---- C01 Button -------------------------------------------------------------
 
@@ -589,8 +589,6 @@ impl Default for Entry<'_> {
     }
 }
 
-const LINE: f32 = 20.0;
-
 pub fn field_frame(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, focused: bool) {
     let t = ui.theme;
     let f = ui.fade(id, channel::FOCUS, focused, MOVE);
@@ -603,24 +601,72 @@ pub fn field_frame(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_
     }
 }
 
+/// The text of a field whose words and keys the caller keeps.
+#[derive(Clone, Copy)]
+pub struct Typed<'a> {
+    pub edit: &'a TextEdit,
+    /// What an input method is composing at the caret.
+    pub compose: &'a str,
+    pub focused: bool,
+}
+
 /// The editable text inside `r`. `list` are the items the arrow keys choose
 /// among, if it filters a list.
 pub fn editable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, list: Vec<Id>) {
-    let t = ui.theme;
     let focused = ui.focused() == Some(id);
     let (compose, compose_caret) = if focused { ui.compose() } else { ("", 0) };
     let compose = compose.to_string();
-    let edit = ui.edit(id);
+    let edit = ui.edit(id).clone();
+    let stops = text_area(c, ui, id, r, &edit, &compose, compose_caret, focused, o);
+    let display = |s: &str| if o.secret { "•".repeat(s.chars().count()) } else { s.to_string() };
+    let behaviour = Behaviour::Field { multiline: o.multiline, max: o.max };
+    let name = if o.name.is_empty() { o.placeholder } else { o.name };
+    let mut node = Node::new(id, Role::TextField, name, r.inset(-6.0), behaviour);
+    node.value = Some(display(edit.text()));
+    (node.disabled, node.stops, node.filter, node.list) = (o.disabled, stops, o.filter, list);
+    node.submits = o.submit;
+    ui.add(node);
+}
+
+/// The text of a field alone, for who keeps it: nothing here takes the keys or
+/// the pointer.
+pub fn text_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) {
+    text_area(c, ui, id, r, typed.edit, typed.compose, typed.compose.len(), typed.focused, o);
+}
+
+/// A field as [`input`] shows it, for who keeps its words.
+pub fn input_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed<'_>, o: Entry<'_>) {
+    c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
+        field_frame(c, ui, id, r, o, typed.focused);
+        text_face(c, ui, id, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), typed, o);
+    });
+}
+
+/// Draws the text and returns where the caret can stand in it.
+#[allow(clippy::too_many_arguments)]
+fn text_area(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    edit: &TextEdit,
+    compose: &str,
+    compose_caret: usize,
+    focused: bool,
+    o: Entry<'_>,
+) -> Vec<(f32, f32, usize)> {
+    let t = ui.theme;
+    let line = (t.text * 1.4).round();
     let (real, caret, selection) = (edit.text().to_string(), edit.caret(), edit.selection());
     let mut shown = real.clone();
-    shown.insert_str(caret, &compose);
+    shown.insert_str(caret, compose);
     let caret_shown = caret + compose_caret.min(compose.len());
 
     // Lines of the shown text.
     let lines: Vec<std::ops::Range<usize>> = if o.multiline {
         let widths: std::collections::HashMap<char, f32> = shown
             .chars()
-            .map(|ch| (ch, c.text_width(TEXT, ch.encode_utf8(&mut [0; 4]))))
+            .map(|ch| (ch, c.text_width(t.text, ch.encode_utf8(&mut [0; 4]))))
             .collect();
         loog_render::text::wrap(&shown, r.w, |ch| widths.get(&ch).copied().unwrap_or(0.0))
     } else {
@@ -632,14 +678,14 @@ pub fn editable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, 
     // Scroll so that the caret shows.
     let caret_line = line_of(caret_shown);
     let before_caret = display(&shown[lines[caret_line].start..caret_shown]);
-    let caret_x = c.text_width(TEXT, &before_caret);
+    let caret_x = c.text_width(t.text, &before_caret);
     let moved = ui.number(part(id, 2)) as usize != caret_shown + 1;
     ui.set_number(part(id, 2), (caret_shown + 1) as f32);
-    let content = lines.len() as f32 * LINE;
+    let content = lines.len() as f32 * line;
     let (mut scroll_x, scroll_y) = if o.multiline {
         if moved {
-            let top = caret_line as f32 * LINE;
-            ui.scroll(id).reveal(top, top + LINE, content, r.h);
+            let top = caret_line as f32 * line;
+            ui.scroll(id).reveal(top, top + line, content, r.h);
         }
         (0.0, ui.region(id, r, content))
     } else {
@@ -649,18 +695,18 @@ pub fn editable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, 
         scroll_x = scroll_x.min(caret_x).max(caret_x - r.w + 2.0).max(0.0);
         ui.set_number(part(id, 3), scroll_x);
     }
-    let top = if o.multiline { r.y - scroll_y } else { r.y + (r.h - LINE) * 0.5 };
+    let top = if o.multiline { r.y - scroll_y } else { r.y + (r.h - line) * 0.5 };
 
     // Where the caret can stand.
     let mut stops = Vec::new();
-    for (row, line) in lines.iter().enumerate() {
-        let y = top + row as f32 * LINE + LINE * 0.5;
-        let text = &shown[line.clone()];
+    for (row, span) in lines.iter().enumerate() {
+        let y = top + row as f32 * line + line * 0.5;
+        let text = &shown[span.clone()];
         let mut x = r.x - scroll_x;
-        stops.push((x, y, line.start));
+        stops.push((x, y, span.start));
         for (i, ch) in text.char_indices() {
-            x += c.text_width(TEXT, display(ch.encode_utf8(&mut [0; 4])).as_str());
-            stops.push((x, y, line.start + i + ch.len_utf8()));
+            x += c.text_width(t.text, display(ch.encode_utf8(&mut [0; 4])).as_str());
+            stops.push((x, y, span.start + i + ch.len_utf8()));
         }
     }
     // Offsets are in the text itself, not counting what is being composed.
@@ -670,44 +716,46 @@ pub fn editable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>, 
         }
     }
 
-    let behaviour = Behaviour::Field { multiline: o.multiline, max: o.max };
-    let name = if o.name.is_empty() { o.placeholder } else { o.name };
-    let mut node = Node::new(id, Role::TextField, name, r.inset(-6.0), behaviour);
-    node.value = Some(display(&real));
-    (node.disabled, node.stops, node.filter, node.list) = (o.disabled, stops, o.filter, list);
-    node.submits = o.submit;
-    ui.add(node);
-
     let area = Rect::new(r.x - 2.0, r.y, r.w + 4.0, r.h);
     c.clip(area, |c| {
         if shown.is_empty() {
-            c.text_fit(r.x, top, r.w, TEXT, t.muted_foreground, o.placeholder);
+            c.text_fit(r.x, top, r.w, t.text, t.muted_foreground, o.placeholder);
         }
-        for (row, line) in lines.iter().enumerate() {
-            let y = top + row as f32 * LINE;
-            if y + LINE < r.y || y > r.y + r.h {
+        for (row, span) in lines.iter().enumerate() {
+            let y = top + row as f32 * line;
+            if y + line < r.y || y > r.y + r.h {
                 continue;
             }
             let x = r.x - scroll_x;
-            let text = &shown[line.clone()];
+            let text = &shown[span.clone()];
             if focused && compose.is_empty() && !selection.is_empty() {
-                let from = selection.start.clamp(line.start, line.end) - line.start;
-                let to = selection.end.clamp(line.start, line.end) - line.start;
+                let from = selection.start.clamp(span.start, span.end) - span.start;
+                let to = selection.end.clamp(span.start, span.end) - span.start;
                 if to > from {
-                    let a = c.text_width(TEXT, &display(&text[..from]));
-                    let b = c.text_width(TEXT, &display(&text[..to]));
-                    c.fill(Rect::new(x + a, y, b - a, LINE), t.ring.fade(0.35));
+                    let a = c.text_width(t.text, &display(&text[..from]));
+                    let b = c.text_width(t.text, &display(&text[..to]));
+                    c.fill(Rect::new(x + a, y, b - a, line), t.ring.fade(0.35));
                 }
             }
-            c.text(x, y, TEXT, t.foreground, &display(text));
+            if focused || o.multiline {
+                c.text(x, y, t.text, t.foreground, &display(text));
+            } else {
+                c.text_fit(r.x, y, r.w, t.text, t.foreground, &display(text));
+            }
         }
         if focused {
             let x = r.x - scroll_x + caret_x;
-            let y = top + caret_line as f32 * LINE;
-            c.fill(Rect::new(x, y + 2.0, 1.5, LINE - 4.0), t.foreground);
-            c.text_input(Rect::new(x, y, 1.0, LINE));
+            let y = top + caret_line as f32 * line;
+            c.fill(Rect::new(x, y + 2.0, 1.5, line - 4.0), t.foreground);
+            c.text_input(Rect::new(x, y, 1.0, line));
+            // What is being composed is underlined up to the caret.
+            if !compose.is_empty() {
+                let wide = c.text_width(t.text, &compose[..compose_caret.min(compose.len())]);
+                c.fill(Rect::new(x - wide, y + line - 2.0, wide, 1.0), t.foreground);
+            }
         }
     });
+    stops
 }
 
 pub fn input(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: Entry<'_>) {
@@ -1039,6 +1087,30 @@ pub fn select(
     value.checked_sub(1)
 }
 
+/// [`select`] for who keeps the value: shows `chosen` and returns what was
+/// just picked instead of it.
+#[allow(clippy::too_many_arguments)]
+pub fn select_held(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    name: &str,
+    items: &[Item<'_>],
+    chosen: Option<usize>,
+    o: Entry<'_>,
+) -> Option<usize> {
+    // What the list holds, and what it was last told, each one more than it is.
+    let (value, told) = (part(id, 101), part(id, 102));
+    let (now, was) = (ui.number(value) as usize, ui.number(told) as usize);
+    let picked = (was != 0 && now + 1 != was).then(|| now.checked_sub(1)).flatten();
+    let shown = picked.or(chosen).map_or(0, |at| at + 1);
+    ui.set_number(value, shown as f32);
+    ui.set_number(told, (shown + 1) as f32);
+    select(c, ui, id, r, name, "", items, o);
+    picked
+}
+
 /// The plain one: what a platform's own select looks like.
 pub fn native_select(
     c: &mut Canvas<'_>,
@@ -1120,6 +1192,114 @@ pub fn combobox(
         }
     }
     mask
+}
+
+// ---- searched lists ----------------------------------------------------------
+
+/// What a [`search_list`] says. The caller narrows the rows by
+/// [`search_query`] and draws each one itself.
+pub struct Listing {
+    pub placeholder: String,
+    /// How many rows what has been typed leaves.
+    pub rows: usize,
+    /// Said in place of the rows when there are none.
+    pub empty: String,
+    /// Said at the foot, beside the button that closes the list.
+    pub foot: String,
+    pub cancel: String,
+}
+
+/// What has been typed into the search of the list `id`.
+pub fn search_query(ui: &Ui, id: Id) -> String {
+    ui.text(part(id, 103)).to_string()
+}
+
+/// A button that opens the list `id`.
+pub fn opener(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, label: &str, style: ButtonStyle) {
+    let popup = part(id, 100);
+    let mut node = Node::new(id, Role::ComboBox, label, r, Behaviour::Open(popup));
+    node.expanded = Some(ui.is_open(popup));
+    let look = ui.add(node);
+    face(c, ui, r, label, style, look);
+}
+
+/// A search box over rows of the caller's own, beside `anchor`, opened by an
+/// [`opener`] of the same name. Returns the row just picked.
+pub fn search_list(
+    _c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    anchor: Rect,
+    o: Listing,
+    row: impl Fn(&mut Canvas<'_>, &mut Ui, Rect, usize) + 'static,
+) -> Option<usize> {
+    const ROW: f32 = 28.0;
+    const HEAD: f32 = 42.0;
+    const FOOT: f32 = 32.0;
+    const SEEN: usize = 8;
+    let (popup, store, search) = (part(id, 100), part(id, 101), part(id, 103));
+    let picked = (ui.number(store) as usize).checked_sub(1);
+    if picked.is_some() {
+        ui.set_number(store, 0.0);
+    }
+    if !ui.showing(popup) {
+        if !ui.text(search).is_empty() {
+            ui.set_text(search, "");
+        }
+        if ui.number(part(search, 1)) != 0.0 {
+            ui.set_number(part(search, 1), 0.0);
+        }
+        return picked;
+    }
+    let tall = HEAD + o.rows.clamp(1, SEEN) as f32 * ROW + FOOT;
+    let area = beside(ui, anchor, (anchor.w, tall), Side::Bottom);
+    ui.popup(popup, area, move |ui, c| {
+        backing(c, ui, popup, area);
+        let marked = (ui.number(part(search, 1)) as usize).min(o.rows.saturating_sub(1));
+        let list: Vec<Id> = (0..o.rows).map(|at| part(store, at)).collect();
+        let frame = Rect::new(area.x + 12.0, area.y + 8.0, area.w - 24.0, 26.0);
+        input_box(c, &ui.theme, frame);
+        let entry = Entry { name: &o.placeholder, placeholder: &o.placeholder, ..Default::default() };
+        editable(c, ui, search, Rect::new(frame.x + 8.0, frame.y + 3.0, frame.w - 16.0, 20.0), entry, list);
+        let below = Rect::new(area.x + 1.0, area.y + HEAD, area.w - 2.0, area.h - HEAD - FOOT);
+        if o.rows == 0 {
+            let words = Rect::new(below.x + 12.0, below.y, below.w - 24.0, ROW);
+            label(c, ui, words, ui.theme.text, ui.theme.muted_foreground, &o.empty);
+        } else {
+            let content = o.rows as f32 * ROW;
+            // The marked row is brought into view when the keys move it.
+            if ui.number(part(id, 105)) as usize != marked + 1 {
+                ui.set_number(part(id, 105), (marked + 1) as f32);
+                let top = marked as f32 * ROW;
+                ui.scroll(part(id, 104)).reveal(top, top + ROW, content, below.h);
+            }
+            let offset = ui.region(part(id, 104), below, content);
+            ui.clipped(c, below, |ui, c| {
+                for at in 0..o.rows {
+                    let r = Rect::new(below.x, below.y + at as f32 * ROW - offset, below.w, ROW);
+                    if r.y + r.h < below.y || r.y > below.y + below.h {
+                        continue;
+                    }
+                    let item = part(store, at);
+                    let mut node = Node::new(item, Role::ListItem, &o.placeholder, r, Behaviour::Pick(store, at + 1));
+                    node.closes = Some(popup);
+                    let look = ui.add(node);
+                    row_fill(c, ui, r, 0.0, look, (look.focused || marked == at).then_some(Mark::Current));
+                    row(c, ui, r, at);
+                }
+            });
+        }
+        let foot = Rect::new(area.x, area.y + area.h - FOOT, area.w, FOOT);
+        c.fill(Rect::new(foot.x, foot.y, foot.w, 1.0), ui.theme.border);
+        let words = Rect::new(foot.x + 12.0, foot.y, foot.w - 100.0, foot.h);
+        label(c, ui, words, SMALL, ui.theme.muted_foreground, &o.foot);
+        let r = Rect::new(foot.x + foot.w - 80.0, foot.y + 5.0, 68.0, 22.0);
+        let node = Node::new(part(id, 106), Role::Button, &o.cancel, r, Behaviour::Close(popup));
+        let look = ui.add(node);
+        let style = ButtonStyle { variant: Variant::Ghost, size: Size::Sm, ..Default::default() };
+        face(c, ui, r, &o.cancel, style, look);
+    });
+    picked
 }
 
 // ---- C07 Field ---------------------------------------------------------------
@@ -1418,11 +1598,16 @@ fn switch_track(c: &mut Canvas<'_>, t: &Theme, r: Rect, on: f32, at: f32, down: 
     c.round(Rect::new(x, r.y + 2.0, r.h - 4.0 + stretch, r.h - 4.0), r.h * 0.5 - 2.0, thumb);
 }
 
-/// A switch filling `r` that shows `on`, sliding when that changes.
-pub fn switch_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool) {
+/// A switch alone at the start of `r`, for who presses it and keeps its value:
+/// the small one where `r` is too narrow for the other.
+pub fn switch_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool, look: Look) {
     let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
     let t = ui.theme;
-    switch_track(c, &t, r, v, v, 0.0, t.primary_foreground);
+    let (w, h) = if r.w < 36.0 { (28.0, 16.0) } else { (36.0, 20.0) };
+    let track = Rect::new(r.x, r.y + (r.h - h) * 0.5, w, h);
+    let at = if ui.rtl { 1.0 - v } else { v };
+    switch_track(c, &t, track, v, at, look.down, t.background);
+    ring(c, ui, track, h * 0.5, look.ring);
 }
 
 /// The dot of a radio button alone, centred on `at`, chosen `v` of the way.
@@ -1438,26 +1623,20 @@ pub fn radio_dot(c: &mut Canvas<'_>, ui: &Ui, (x, y): (f32, f32), v: f32, look: 
 }
 
 /// A tick box filling `r` that shows on, off or, with `None`, partly on.
-pub fn check_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: Option<bool>) {
+pub fn check_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: Option<bool>, look: Look) {
     let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on != Some(false))), MOVE);
     let mark = if on.is_none() { Icon::Minus } else { Icon::Check };
-    check_box(c, ui, r, v, mark, Look::default(), false);
+    let (x, y) = r.center();
+    check_box(c, ui, Rect::new(x - 8.0, y - 8.0, 16.0, 16.0), v, mark, look, false);
 }
 
-/// A radio button's dot filling `r`.
-pub fn radio_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool) {
+/// A radio button's dot in the middle of `r`.
+pub fn radio_mark(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, on: bool, look: Look) {
     let v = ui.ease(id, channel::VALUE, f32::from(u8::from(on)), MOVE);
-    radio_dot(c, ui, r.center(), v, Look::default(), false);
+    radio_dot(c, ui, r.center(), v, look, false);
 }
 
 /// The box text is typed into, for who draws the text.
 pub fn input_box(c: &mut Canvas<'_>, t: &Theme, r: Rect) {
     c.outline(r, t.radius, 1.0, t.background, t.border);
-}
-
-/// The box of a field that chooses from a list, its arrow at the end.
-pub fn select_box(c: &mut Canvas<'_>, t: &Theme, r: Rect, glow: f32, arrow: Color) {
-    let fill = t.background.mix(t.muted, glow);
-    c.outline(r, t.radius, 1.0, fill, t.border);
-    icon(c, Rect::new(r.x + r.w - 24.0, r.y, 20.0, r.h), Icon::ChevronDown, 12.0, arrow);
 }

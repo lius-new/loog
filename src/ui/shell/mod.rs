@@ -6,6 +6,7 @@ mod draw;
 mod extension_palette;
 mod extensions_page;
 mod files;
+mod font_stack;
 mod git_diff;
 mod git_panel;
 pub(crate) mod controls;
@@ -87,6 +88,8 @@ pub(crate) enum Focus {
     LogFilter,
     /// A text input of a view an extension shows.
     Widget,
+    /// No field has the keys: a blank place was pressed.
+    Nowhere,
 }
 
 /// What the sidebar shows.
@@ -578,9 +581,14 @@ impl Shell {
 
     /// The page the keys go to, if the active pane shows one.
     pub(crate) fn page_focus(&self) -> Option<crate::app::workspace::AppPage> {
-        (self.focus == Focus::Text && !self.covered())
+        (matches!(self.focus, Focus::Text | Focus::Nowhere) && !self.covered())
             .then(|| self.workspace.core.pane_page(self.workspace.active_pane()))
             .flatten()
+    }
+
+    /// Whether the search field of the page in `pane` takes what is typed.
+    pub(super) fn page_typing(&self, pane: PaneId) -> bool {
+        self.focus == Focus::Text && self.workspace.active_pane() == pane
     }
 
     pub(crate) fn pane_area_of(&self, pane: PaneId) -> Option<Rect> {
@@ -994,6 +1002,9 @@ impl App for Shell {
 
 impl Shell {
     fn handle(&mut self, event: Event) -> bool {
+        if matches!(event, Event::PointerDown { .. } | Event::PointerUp { .. } | Event::PointerMove { .. } | Event::Wheel { .. } | Event::Key { .. } | Event::Text(_)) && self.controls.listing(event) {
+            return true;
+        }
         if let Some(clicked) = self.controls.pointer(event) {
             if let Some(hit) = clicked {
                 self.clicked(hit);

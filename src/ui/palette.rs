@@ -26,8 +26,6 @@ pub(crate) enum Choice {
     Path(PathBuf, std::ops::Range<usize>),
     /// One of the code actions on offer.
     Action(usize),
-    /// A font for the setting named.
-    Family(&'static str, String),
     Branch { name: String, remote: bool },
     /// A command of an extension.
     Extension(String),

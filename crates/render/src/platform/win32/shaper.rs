@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A longer line is shaped only this far, so that one huge line cannot stall a frame.
@@ -155,9 +156,11 @@ impl TextShaper {
         }
         // The reference `FontFace` holds keeps `raw` the address of this face.
         let font = FontFace::retain(raw)?;
-        // Zero is not used, so that an id never looks unset.
+        // Glyphs are cached by this number, so no two faces may share one, whichever
+        // shaper made them. Zero is not used, so that an id never looks unset.
+        static FACES: AtomicU32 = AtomicU32::new(1);
         let face = Rc::new(Face {
-            id: self.faces.len() as u32 + 1,
+            id: FACES.fetch_add(1, Ordering::Relaxed),
             raw,
             font,
             writer: self.writer.clone(),

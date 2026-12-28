@@ -1,15 +1,44 @@
 //! Clicking and dragging.
 
+use super::dock::DockHit;
+use super::extensions_page::ExtensionHit;
+use super::history::HistoryHit;
+use super::keymap_page::KeymapHit;
+use super::settings_page::SettingsHit;
 use crate::features::localization::tr;
 use super::*;
 use loog_editor_core::text::{Assoc, Selection};
 use loog_extension_host::PaletteTrigger;
 use crate::features::extensions::ui::PointerPhase;
 
+/// Whether nothing at this place does anything when pressed.
+fn blank(hit: Option<Hit>) -> bool {
+    matches!(
+        hit,
+        None | Some(
+            Hit::Panel
+                | Hit::GitArea
+                | Hit::SearchArea
+                | Hit::Settings(_, SettingsHit::Blank)
+                | Hit::Keymap(_, KeymapHit::Blank)
+                | Hit::Extensions(_, ExtensionHit::Blank)
+                | Hit::History(HistoryHit::NavArea | HistoryHit::LogArea | HistoryHit::DetailArea)
+                | Hit::Dock(DockHit::OutputArea | DockHit::ProblemsArea)
+        )
+    )
+}
+
 impl Shell {
     pub(super) fn pressed(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
         self.pointer = (x, y);
-        let Some(hit) = self.hits.at(x, y) else { return false };
+        // A press on a blank place takes the keys from the field that has them.
+        let target = self.hits.at(x, y);
+        if button == Button::Primary && blank(target) && !self.covered() && self.field().is_some() {
+            self.focus_widget(None);
+            self.focus = Focus::Nowhere;
+            return true;
+        }
+        let Some(hit) = target else { return false };
         if let Hit::Widget(spot) = hit {
             self.press_widget(spot, x, y, button);
             return true;

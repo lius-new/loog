@@ -997,14 +997,20 @@ fn settings_are_changed_on_their_page_and_take_effect() {
     assert!(shell.code.whitespace);
     shot(&view, "settings-search");
 
-    // A choice opens a menu, and picking from it is saved.
+    // A choice opens the library's list, and picking from it is saved.
     shell.pages.settings.search.set("line ending");
     frame(&mut view, &mut shell);
     click(&mut shell, hit(SettingsHit::Choose(index("editor.new_file_line_ending"))));
     frame(&mut view, &mut shell);
     frame(&mut view, &mut shell);
     shot(&view, "menu");
-    click(&mut shell, Hit::MenuRow(1));
+    let chosen = shell.hits.rect_of(&hit(SettingsHit::Choose(index("editor.new_file_line_ending")))).unwrap();
+    // The second row of the list, which lies under the box.
+    let (x, y) = (chosen.x + 20.0, chosen.y + chosen.h + 4.0 + 4.0 + 45.0);
+    shell.event(Event::PointerMove { x, y });
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+    frame(&mut view, &mut shell);
     frame(&mut view, &mut shell);
     assert_eq!(shell.settings.editor.new_file_line_ending.core(), loog_editor_core::text::LineEnding::Crlf);
 
@@ -1868,4 +1874,85 @@ fn a_drag_lights_up_nothing_it_passes() {
     shell.event(Event::PointerMove { x: x - 40.0, y: 46.0 });
     frame(&mut view, &mut shell);
     assert!(pictures[0] != view.pixels().unwrap());
+}
+
+#[test]
+fn a_press_on_a_blank_place_takes_the_keys_from_a_field() {
+    use crate::ui::shell::settings_page::SettingsHit;
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(Action::OpenSettings));
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let hit = |hit| Hit::Settings(pane, hit);
+    shell.event(Event::Text('a'));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.pages.settings.search.text(), "a");
+    // The left margin of the page, beside everything on it.
+    let area = shell.hits.rect_of(&hit(SettingsHit::Blank)).unwrap();
+    let (x, y) = (area.x + 4.0, area.y + area.h - 4.0);
+    assert_eq!(shell.hits.at(x, y), Some(hit(SettingsHit::Blank)));
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+    shell.event(Event::Text('b'));
+    frame(&mut view, &mut shell);
+    shot(&view, "blurred");
+    assert_eq!(shell.pages.settings.search.text(), "a");
+    // The field takes them again when pressed.
+    click(&mut shell, hit(SettingsHit::Search));
+    shell.event(Event::Text('c'));
+    assert_eq!(shell.pages.settings.search.text(), "ac");
+}
+
+#[test]
+fn fonts_are_added_from_a_searched_list_ordered_and_removed() {
+    use crate::ui::shell::font_stack::{FontAct, FontTarget};
+    use crate::ui::shell::settings_page::SettingsHit;
+    let folder = Folder::new("fonts");
+    let mut shell = shell();
+    shell.settings_file = Some(folder.0.join("settings.json"));
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(Action::OpenSettings));
+    frame(&mut view, &mut shell);
+    shell.pages.settings.search.set("font family");
+    frame(&mut view, &mut shell);
+    shot(&view, "fonts");
+    let pane = shell.workspace.active_pane();
+    let hit = |target, act| Hit::Settings(pane, SettingsHit::Font(target, act));
+    let editor = |act| hit(FontTarget::Editor, act);
+
+    // Typed into the list's own search, and Enter takes the first match.
+    for name in ["consolas", "courier new"] {
+        click(&mut shell, editor(FontAct::Add));
+        frame(&mut view, &mut shell);
+        for letter in name.chars() {
+            shell.event(Event::Text(letter));
+        }
+        frame(&mut view, &mut shell);
+        frame(&mut view, &mut shell);
+        shot(&view, "fonts-list");
+        chord(&mut shell, Key::Enter, false, false);
+        frame(&mut view, &mut shell);
+        frame(&mut view, &mut shell);
+    }
+    let stack = |shell: &Shell| shell.settings.editor_font.family.to_lowercase();
+    assert_eq!(stack(&shell), "consolas, courier new");
+    shot(&view, "fonts-stack");
+    click(&mut shell, editor(FontAct::Up(1)));
+    frame(&mut view, &mut shell);
+    assert_eq!(stack(&shell), "courier new, consolas");
+    click(&mut shell, editor(FontAct::Remove(0)));
+    frame(&mut view, &mut shell);
+    assert_eq!(stack(&shell), "consolas");
+    click(&mut shell, editor(FontAct::Reset));
+    frame(&mut view, &mut shell);
+    assert_eq!(stack(&shell), "");
+    // Escape leaves the list with nothing added.
+    click(&mut shell, editor(FontAct::Add));
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    assert_eq!(stack(&shell), "");
 }

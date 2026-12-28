@@ -216,6 +216,7 @@ impl Shell {
         let width = PAGE_WIDTH.min(area.w - 48.0).max(320.0);
         let left = area.x + (area.w - width) * 0.5;
         let search = Rect::new(left, area.y + 16.0, width - 96.0, SEARCH_H);
+        let typing = self.page_typing(pane);
         let state = &mut self.pages.keymap;
         if state.recording {
             loog_ui::kit::framed(canvas, &theme(), search, 4.0, c().bg);
@@ -226,7 +227,7 @@ impl Shell {
             };
             canvas.text(search.x + 8.0, text_top(search, UI_SIZE), UI_SIZE, color, &text);
         } else {
-            state.search.draw(canvas, search, tr("Filter by name, shortcut or context"));
+            state.search.draw_box(canvas, &mut self.controls.ui, search, tr("Filter by name, shortcut or context"), typing);
         }
         let record = Rect::new(search.x + search.w + 8.0, search.y, 88.0, SEARCH_H);
         let on = self.pages.keymap.recording;

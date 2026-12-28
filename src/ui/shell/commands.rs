@@ -230,7 +230,7 @@ impl Shell {
                     self.focus_widget(None);
                     true
                 }
-                Focus::Text | Focus::Terminal | Focus::Widget => false,
+                Focus::Text | Focus::Terminal | Focus::Widget | Focus::Nowhere => false,
             };
             if taken {
                 return true;
@@ -351,9 +351,6 @@ impl Shell {
                 self.jump(path, |text| range.start.min(text.len())..range.end.min(text.len()))
             }
             Choice::Action(index) => self.choose_action(index),
-            Choice::Family(key, family) => {
-                self.change_setting(key, settings_page::Change::Family(family));
-            }
             Choice::Theme(id) => self.choose_theme(id),
             Choice::Language(tag) => self.choose_language(tag),
             Choice::Row(does) => {

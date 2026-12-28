@@ -462,8 +462,9 @@ impl Shell {
         }
         for (side_by_side, label, short) in [(true, tr("Split"), "S"), (false, tr("Inline"), "I")] {
             let spot = take(if narrow { 24.0 } else { 52.0 });
-            let variant = if split == side_by_side { Variant::Secondary } else { Variant::Ghost };
-            self.control(canvas, spot, if narrow { short } else { label }, variant, Hit::DiffLayout(side_by_side));
+            let label = if narrow { short } else { label };
+            super::controls::pressed_face(canvas, &mut self.controls.ui, spot, label, split == side_by_side);
+            self.hits.push(spot, Hit::DiffLayout(side_by_side));
         }
         if split && bar.w >= 400.0 {
             let spot = take(22.0);
@@ -898,6 +899,7 @@ impl Shell {
                 let name = if taken { tr("Leave out of commit") } else { tr("Include in commit") };
                 let state = if taken { CheckState::Checked } else { CheckState::Unchecked };
                 super::git_panel::tick(canvas, &mut self.controls.ui, id, tick, name, state, true);
+                self.controls.named(id, Hit::DiffTick(pane, section, at));
                 self.hits.push(tick, Hit::DiffTick(pane, section, at));
             }
         });

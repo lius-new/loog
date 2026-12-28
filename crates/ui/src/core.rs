@@ -400,6 +400,11 @@ impl Ui {
     }
 
     /// Whether the control was activated since the last frame.
+    /// The controls activated since the last frame, the newest last.
+    pub fn activations(&self) -> &[Id] {
+        &self.fired
+    }
+
     pub fn fired(&self, id: Id) -> bool {
         !self.ghost && self.fired.contains(&id)
     }

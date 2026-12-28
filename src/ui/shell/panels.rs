@@ -220,7 +220,7 @@ impl Shell {
         self.hits.push(bar, Hit::Panel);
 
         let field = Rect::new(bar.x + 22.0, bar.y + 4.0, (width - 254.0).max(80.0), 28.0);
-        draw_field(canvas, &find.query, field, tr("Find"), focus == Focus::Find);
+        draw_field(canvas, &mut self.controls.ui, &find.query, field, tr("Find"), focus == Focus::Find);
         self.hits.push(field, Hit::FindField);
 
         let open = Rect::new(bar.x + 2.0, field.y + 2.0, 18.0, 24.0);
@@ -263,7 +263,7 @@ impl Shell {
             let was = self.controls.ui.look_only(!find.replacing);
             canvas.clip(bar, |canvas| {
             let row = Rect::new(field.x, field.y + 32.0, field.w, 28.0);
-            draw_field(canvas, &find.replacement, row, tr("Replace with"), focus == Focus::Replace);
+            draw_field(canvas, &mut self.controls.ui, &find.replacement, row, tr("Replace with"), focus == Focus::Replace);
             self.hits.push(row, Hit::ReplaceField);
             let mut x = row.x + row.w + 4.0;
             for (hit, label) in [(Hit::ReplaceOne, tr("Replace")), (Hit::ReplaceAll, tr("Replace all"))] {
@@ -284,13 +284,8 @@ impl Shell {
 }
 
 /// A field, with its caret only when it has the keys.
-pub(super) fn draw_field(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeholder: &str, focused: bool) {
-    if focused {
-        field.draw(canvas, r, placeholder);
-        return;
-    }
-    loog_ui::forms::input_box(canvas, &theme(), r);
-    draw_resting(canvas, field, r, placeholder);
+pub(super) fn draw_field(canvas: &mut Canvas<'_>, ui: &mut loog_ui::core::Ui, field: &Field, r: Rect, placeholder: &str, focused: bool) {
+    field.draw_box(canvas, ui, r, placeholder, focused);
 }
 
 /// A field whose box is `r` and whose words stay within `text`, edged when it
@@ -307,17 +302,5 @@ pub(super) fn draw_field_marked(
 ) {
     let entry = loog_ui::forms::Entry { invalid, ..Default::default() };
     loog_ui::forms::field_frame(canvas, ui, loog_ui::kit::place_id(r, 16), r, entry, focused);
-    if focused {
-        field.draw_bare(canvas, text, placeholder);
-    } else {
-        draw_resting(canvas, field, text, placeholder);
-    }
-}
-
-fn draw_resting(canvas: &mut Canvas<'_>, field: &Field, r: Rect, placeholder: &str) {
-    let (text, color) = match field.text() {
-        "" => (placeholder, c().text_faint),
-        text => (text, c().text),
-    };
-    canvas.text_fit(r.x + 8.0, text_top(r, UI_SIZE), r.w - 16.0, UI_SIZE, color, text);
+    field.draw_bare(canvas, ui, text, placeholder, focused);
 }

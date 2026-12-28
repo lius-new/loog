@@ -285,7 +285,7 @@ impl Shell {
         }
         let filter = Rect::new(tools.x, tools.y + 2.0, 240.0_f32.min(tools.w - 120.0).max(80.0), tools.h - 4.0);
         let focused = self.focus == Focus::LogFilter;
-        panels::draw_field(canvas, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
+        panels::draw_field(canvas, &mut self.controls.ui, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
         self.hits.push(filter, Hit::History(HistoryHit::Filter));
         let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
         let hit = Hit::History(HistoryHit::Refresh);

@@ -3,7 +3,7 @@
 
 use super::super::theme::{c, UI_SIZE};
 use super::*;
-use loog_ui::core::{id, Behaviour, Look, Node, Ui};
+use loog_ui::core::{part, id, Behaviour, Look, Node, Ui};
 use loog_ui::display::{scroll_bar, split_grip};
 use loog_ui::forms::{checkbox_face, face, toggle_face, ButtonStyle, Tick, ToggleStyle, Variant};
 use loog_render::Role;
@@ -44,6 +44,11 @@ pub(crate) struct Controls {
     /// The scrollbar under the pointer, and whether that has just changed.
     bar: Option<u64>,
     pub(super) stirred: bool,
+    /// A press on a component that only lends its look is down.
+    felt: bool,
+    /// The lists of the selects drawn so far. Menus and dialogs are not among
+    /// them: the window drives those.
+    lists: std::collections::HashSet<u64>,
 }
 
 impl Default for Controls {
@@ -51,7 +56,7 @@ impl Default for Controls {
         let mut ui = Ui::new(theme());
         ui.bars_on_hover = true;
         ui.plain_splits = true;
-        Controls { ui, shown: Vec::new(), floor: 0, bar: None, stirred: false }
+        Controls { ui, shown: Vec::new(), floor: 0, bar: None, stirred: false, felt: false, lists: Default::default() }
     }
 }
 
@@ -120,9 +125,30 @@ impl Controls {
         self.bar.is_some()
     }
 
+    /// Remembers the list the select named `id` opens.
+    pub(super) fn list_of(&mut self, id: u64) {
+        self.lists.insert(part(id, 100));
+    }
+
+    /// Gives an event to an open list of the library, which has the pointer and
+    /// the keys until it closes. False when none is open.
+    pub(super) fn listing(&mut self, event: Event) -> bool {
+        let open = self.lists.iter().any(|list| self.ui.is_open(*list));
+        if open {
+            self.ui.event(event);
+        }
+        open
+    }
+
     /// Takes an event of the pointer. Says what was clicked, if anything, or
     /// nothing at all when the pointer is not the components' to handle.
     pub(super) fn pointer(&mut self, event: Event) -> Option<Option<Hit>> {
+        // A look that was pressed comes up again; the click is the window's.
+        if self.felt && matches!(event, Event::PointerUp { button: Button::Primary, .. }) {
+            self.felt = false;
+            self.ui.event(event);
+            return None;
+        }
         // Held, whoever takes the drag: nothing else lights up on the way.
         match event {
             Event::PointerDown { x, y, button: Button::Primary, .. } => self.ui.hold((x, y)),
@@ -157,10 +183,21 @@ impl Controls {
             _ => false,
         };
         if !taken {
+            // Shown pressed, though the window is the one that clicks.
+            if let Event::PointerDown { x, y, button: Button::Primary, .. } = event {
+                let button = |at| self.ui.nodes().iter().any(|n| n.id == at && n.role == Role::Button);
+                if self.ui.under(x, y).is_some_and(button) {
+                    self.felt = true;
+                    self.ui.event(event);
+                }
+            }
             return None;
         }
+        // Only what this event activated: more than one may come between frames.
+        let before = self.ui.activations().len();
         self.ui.event(event);
-        let fired = self.shown.iter().find(|(name, _)| self.ui.fired(*name));
+        let new = &self.ui.activations()[before..];
+        let fired = self.shown.iter().find(|(name, _)| new.contains(name));
         Some(fired.map(|(_, hit)| *hit))
     }
 }

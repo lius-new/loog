@@ -284,7 +284,8 @@ impl Shell {
         canvas.fill(Rect::new(list.x + list.w, list.y, 1.0, list.h), c().border);
 
         let search = Rect::new(list.x + 10.0, list.y + 10.0, list.w - 20.0, 30.0);
-        self.pages.extensions.search.draw(canvas, search, tr("Search extensions"));
+        let typing = self.page_typing(pane);
+        self.pages.extensions.search.draw_box(canvas, &mut self.controls.ui, search, tr("Search extensions"), typing);
         self.hits.push(search, hit(ExtensionHit::Search));
 
         // The buttons stack upwards when their words do not fit on one line.

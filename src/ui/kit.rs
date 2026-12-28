@@ -1,8 +1,10 @@
 //! What every part of the window is made of: places that can be clicked, a
 //! one-line text field and a scrollbar.
 
-use super::shell::controls::theme;
 use super::theme::*;
+use loog_ui::core::{id, Ui};
+use loog_ui::forms::{input_face, text_face, Entry, Typed};
+use loog_ui::kit::place_id;
 use loog_render::{Canvas, Key, Modifiers, Rect, TextEdit};
 
 pub(crate) fn contains(r: Rect, x: f32, y: f32) -> bool {
@@ -84,104 +86,34 @@ impl Field {
         self.edit.key(key, mods)
     }
 
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str) {
-        loog_ui::forms::input_box(canvas, &theme(), r);
-        self.draw_bare(canvas, r, placeholder);
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str) {
+        self.draw_box(canvas, ui, r, placeholder, true);
+    }
+
+    /// The field with its box, lit while it has the keys.
+    pub(crate) fn draw_box(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
+        let entry = Entry { placeholder, secret: self.masked, ..Default::default() };
+        input_face(canvas, ui, place_id(r, 27), r, self.typed(focused), entry);
+    }
+
+    fn typed(&self, focused: bool) -> Typed<'_> {
+        let compose = if focused { self.composing.as_str() } else { "" };
+        Typed { edit: &self.edit, compose, focused }
+    }
+
+    /// Text of several lines filling `r`, the box of which the caller draws.
+    pub(crate) fn draw_lines(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
+        let entry = Entry { placeholder, multiline: true, ..Default::default() };
+        // The first line sits in the middle of a box one line high.
+        let inset = ((r.h.min(36.0) - (UI_SIZE * 1.4).round()) * 0.5).floor().max(0.0);
+        let text = Rect::new(r.x + 8.0, r.y + inset, (r.w - 16.0).max(0.0), (r.h - inset - 4.0).max(0.0));
+        text_face(canvas, ui, id("git message text"), text, self.typed(focused), entry);
     }
 
     /// The text alone, for a field set into a surface.
-    /// Text of several lines from the top of `r`, scrolled to keep the caret
-    /// in sight; with `keys` the caret shows.
-    pub(crate) fn draw_lines(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str, keys: bool) {
-        const LINE: f32 = 16.0;
-        let size = UI_SIZE;
-        let inner = Rect::new(r.x + 8.0, r.y + 4.0, (r.w - 16.0).max(0.0), (r.h - 8.0).max(0.0));
-        // One line sits in the middle of the box.
-        let text = self.edit.text();
-        let lines = text.split('\n').count();
-        let top = if lines == 1 { r.y + (r.h.min(36.0) - LINE) * 0.5 } else { inner.y };
-        let caret = self.edit.caret().min(text.len());
-        let row = text[..caret].matches('\n').count();
-        let fitting = (inner.h / LINE).floor().max(1.0) as usize;
-        let first = (row + 1).saturating_sub(fitting);
-        let selection = self.edit.selection();
-        canvas.clip(inner, |canvas| {
-            if text.is_empty() && self.composing.is_empty() {
-                canvas.text(inner.x, text_top(Rect::new(inner.x, top, inner.w, LINE), size), size, c().text_faint, placeholder);
-            }
-            let mut start = 0;
-            for (at, line) in text.split('\n').enumerate() {
-                let end = start + line.len();
-                if at >= first {
-                    let slot = Rect::new(inner.x, top + (at - first) as f32 * LINE, inner.w, LINE);
-                    let y = text_top(slot, size);
-                    let here = keys && at == row;
-                    let split = if here { caret - start } else { line.len() };
-                    let before = canvas.text_width(size, &line[..split]);
-                    let typed = if here { canvas.text_width(size, &self.composing) } else { 0.0 };
-                    let shift = if here { (before + typed - inner.w + 2.0).max(0.0) } else { 0.0 };
-                    let x = inner.x - shift;
-                    let (from, to) = (selection.start.clamp(start, end), selection.end.clamp(start, end));
-                    if keys && from < to {
-                        let left = canvas.text_width(size, &line[..from - start]);
-                        let right = canvas.text_width(size, &line[..to - start]);
-                        canvas.fill(Rect::new(x + left, slot.y, right - left, LINE), c().selection);
-                    }
-                    canvas.text(x, y, size, c().text, &line[..split]);
-                    if here {
-                        canvas.text(x + before, y, size, c().text, &self.composing);
-                        canvas.text(x + before + typed, y, size, c().text, &line[split..]);
-                        let shape = Rect::new(x + before + typed, slot.y + 1.0, 1.5, LINE - 2.0);
-                        canvas.fill(shape, c().text_bright);
-                        canvas.text_input(shape);
-                    }
-                }
-                start = end + 1;
-            }
-        });
-    }
-
-    pub(crate) fn draw_bare(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str) {
-        let size = UI_SIZE;
-        let inner = Rect::new(r.x + 8.0, r.y, r.w - 16.0, r.h);
-        let y = text_top(r, size);
-        let typed_text = self.edit.text();
-        let at = self.edit.caret().min(typed_text.len());
-        let selection = self.edit.selection();
-        // A masked field shows a dot for each character and keeps its places.
-        let dots = self.masked.then(|| "•".repeat(typed_text.chars().count()));
-        let place = |byte: usize| match &dots {
-            Some(_) => typed_text[..byte].chars().count() * "•".len(),
-            None => byte,
-        };
-        let text = dots.as_deref().unwrap_or(typed_text);
-        let caret = place(at);
-        let selection = place(selection.start)..place(selection.end);
-        let before = canvas.text_width(size, &text[..caret]);
-        let typed = canvas.text_width(size, &self.composing);
-        // Keeps the caret in view when the text is wider than the field.
-        let shift = (before + typed - inner.w + 2.0).max(0.0);
-        let x = inner.x - shift;
-        canvas.clip(inner, |canvas| {
-            if text.is_empty() && self.composing.is_empty() {
-                canvas.text(inner.x, y, size, c().text_faint, placeholder);
-            }
-            if !selection.is_empty() {
-                let from = canvas.text_width(size, &text[..selection.start]);
-                let to = canvas.text_width(size, &text[..selection.end]);
-                canvas.fill(Rect::new(x + from, r.y + 4.0, to - from, r.h - 8.0), c().selection);
-            }
-            if self.composing.is_empty() {
-                canvas.text(x, y, size, c().text, text);
-            } else {
-                canvas.text(x, y, size, c().text, &text[..caret]);
-                canvas.text(x + before, y, size, c().text, &self.composing);
-                canvas.fill(Rect::new(x + before, r.y + r.h - 6.0, typed, 1.0), c().text);
-                canvas.text(x + before + typed, y, size, c().text, &text[caret..]);
-            }
-            let shape = Rect::new(x + before + typed, r.y + 5.0, 1.5, r.h - 10.0);
-            canvas.fill(shape, c().text_bright);
-            canvas.text_input(shape);
-        });
+    pub(crate) fn draw_bare(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
+        let entry = Entry { placeholder, secret: self.masked, ..Default::default() };
+        let text = Rect::new(r.x + 8.0, r.y, (r.w - 16.0).max(0.0), r.h);
+        text_face(canvas, ui, place_id(r, 28), text, self.typed(focused), entry);
     }
 }

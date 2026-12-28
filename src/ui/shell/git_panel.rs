@@ -1067,6 +1067,7 @@ impl Shell {
         let mut ui = std::mem::take(&mut self.controls.ui);
         tick(canvas, &mut ui, loog_ui::core::id("git tick all"), spot, name, ticked, true);
         self.controls.ui = ui;
+        self.controls.named(loog_ui::core::id("git tick all"), Hit::ChangesTick);
         self.hits.push(spot, Hit::ChangesTick);
     }
 
@@ -1144,7 +1145,7 @@ impl Shell {
                 } else {
                     tr("Include in commit")
                 };
-                let id = loog_ui::core::id(&format!("git tick {}", path.display()));
+                let id = tick_id(path);
                 tick(canvas, ui, id, spot, name, choice, takeable);
             }
         }
@@ -1188,6 +1189,8 @@ impl Shell {
                     let spot = Rect::new(from + place as f32 * BUTTON_W, top, BUTTON_W, height);
                     self.hits.push(spot, Hit::ChangeAct(entry, *act));
                 }
+                // The box takes its own press, so that it gives under it.
+                self.controls.named(tick_id(&change.request.path), Hit::ChangeTick(entry));
                 self.hits.push(Rect::new(right - 26.0, top, 20.0, height), Hit::ChangeTick(entry));
             }
         }
@@ -1236,7 +1239,7 @@ impl Shell {
         };
         let height = (36.0 + 18.0 * e).min(inner.h);
         let text = Rect::new(inner.x + 1.0, inner.y, (inner.w - 2.0 - 27.0 * (1.0 - e)).max(0.0), height);
-        self.git.message.draw_lines(canvas, text, placeholder, focused);
+        self.git.message.draw_lines(canvas, &mut self.controls.ui, text, placeholder, focused);
         if e < 0.3 {
             let (x, y) = (inner.x + inner.w - 16.5, inner.y + 17.5);
             icons::draw(canvas, icondata::VsNewline, x, y, 13.0, c().text_faint);
@@ -1299,6 +1302,11 @@ fn change_color(kind: ChangeKind) -> Color {
     }
 }
 
+/// The name the box of a change goes by.
+fn tick_id(path: &Path) -> loog_ui::core::Id {
+    loog_ui::core::id(&format!("git tick {}", path.display()))
+}
+
 /// The library's box, ticked, empty or partly ticked.
 pub(super) fn tick(
     canvas: &mut Canvas<'_>,
@@ -1315,7 +1323,8 @@ pub(super) fn tick(
     let mark = if state == CheckState::Partial { Icon::Minus } else { Icon::Check };
     let (x, y) = spot.center();
     canvas.opacity(if enabled { 1.0 } else { 0.4 }, |canvas| {
-        let b = Rect::new(x - 6.0, y - 6.0, 12.0, 12.0);
+        // The size a check box has in the library.
+        let b = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
         loog_ui::forms::check_box(canvas, ui, b, v, mark, look, false);
     });
 }

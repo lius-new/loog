@@ -222,7 +222,7 @@ impl Shell {
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);
         let hint = if prompt.naming == Naming::Clone { "https://…" } else { "" };
-        prompt.field.draw(canvas, field, hint);
+        prompt.field.draw(canvas, &mut shell.controls.ui, field, hint);
         if let Some(error) = &prompt.error {
             canvas.text_fit(area.x + 12.0, area.y + 68.0, width - 24.0, 12.0, c().error, error);
         }

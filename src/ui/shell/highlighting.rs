@@ -255,7 +255,7 @@ impl Shell {
         canvas.text(left + 18.0, text_top(toggle, 11.0), 11.0, c().text_faint, &title);
         this.hits.push(toggle, Hit::Highlighting(HighlightHit::ToggleMore));
         let field = Rect::new(card.x + card.w - PAD - 168.0, y + 5.0, 168.0, 24.0);
-        panel.field.draw(canvas, field, tr("Filter"));
+        panel.field.draw(canvas, &mut this.controls.ui, field, tr("Filter"));
         this.hits.push(field, Hit::Highlighting(HighlightHit::Field));
         y += MORE;
         // The list shows as far as it has unfolded, and takes presses only

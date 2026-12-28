@@ -353,7 +353,7 @@ impl Widgets {
                     canvas.text_fit(r.x + 6.0, text_top(r, size), r.w - 11.0, size, color, text);
                 });
             }
-            Kind::TextInput => self.input(canvas, &node, r, hits),
+            Kind::TextInput => self.input(canvas, ui, &node, r, hits),
             Kind::Block | Kind::Row | Kind::Column | Kind::Button => {
                 self.flow(canvas, ui, item, r, p.kind == Kind::Column, hits);
             }
@@ -466,15 +466,18 @@ impl Widgets {
                     CheckState::On => Some(true),
                     CheckState::Partial => None,
                 };
-                loog_ui::forms::check_mark(canvas, ui, loog_ui::kit::place_id(r, 16), r, on);
+                let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 20), label, r);
+                loog_ui::forms::check_mark(canvas, ui, loog_ui::kit::place_id(r, 16), r, on, look);
             }
             ControlRole::Radio(on) => {
                 clicks = true;
-                loog_ui::forms::radio_mark(canvas, ui, loog_ui::kit::place_id(r, 17), r, on);
+                let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 20), label, r);
+                loog_ui::forms::radio_mark(canvas, ui, loog_ui::kit::place_id(r, 17), r, on, look);
             }
             ControlRole::Switch(on) => {
                 clicks = true;
-                loog_ui::forms::switch_mark(canvas, ui, loog_ui::kit::place_id(r, 18), r, on);
+                let look = loog_ui::kit::hot(ui, loog_ui::kit::place_id(r, 20), label, r);
+                loog_ui::forms::switch_mark(canvas, ui, loog_ui::kit::place_id(r, 18), r, on, look);
             }
             ControlRole::Badge | ControlRole::KeyCap => {
                 loog_ui::kit::framed(canvas, &theme(), r, 4.0, palette.surface);
@@ -564,7 +567,7 @@ impl Widgets {
         hits.push(r, Hit::Widget(self.spots.len() - 1));
     }
 
-    fn input(&mut self, canvas: &mut Canvas<'_>, node: &Node, r: Rect, hits: &mut Hits<Hit>) {
+    fn input(&mut self, canvas: &mut Canvas<'_>, ui: &mut Ui, node: &Node, r: Rect, hits: &mut Hits<Hit>) {
         let key = node.origin.public_id();
         let given = node.properties.text.clone().unwrap_or_default();
         let typed = self.fields.entry(key).or_default();
@@ -575,16 +578,8 @@ impl Widgets {
             }
             typed.given = given;
         }
-        if self.focused.as_ref() == Some(&node.origin) {
-            typed.field.draw(canvas, r, node.properties.label.as_deref().unwrap_or_default());
-        } else {
-            loog_ui::forms::input_box(canvas, &theme(), r);
-            let (shown, ink) = match typed.field.text() {
-                "" => (node.properties.label.as_deref().unwrap_or_default(), c().text_faint),
-                text => (text, c().text),
-            };
-            canvas.text_fit(r.x + 8.0, text_top(r, UI_SIZE), r.w - 16.0, UI_SIZE, ink, shown);
-        }
+        let focused = self.focused.as_ref() == Some(&node.origin);
+        typed.field.draw_box(canvas, ui, r, node.properties.label.as_deref().unwrap_or_default(), focused);
         self.spot(node, r, Does::Input);
         hits.push(r, Hit::Widget(self.spots.len() - 1));
     }

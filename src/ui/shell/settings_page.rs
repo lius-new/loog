@@ -1,12 +1,13 @@
 //! The Settings page: a search box, what was changed lately and an index of the
 //! areas; each area lists its settings directly.
 
+use super::font_stack::{FontAct, FontTarget, Fonts};
 use super::controls::{theme, button_face, mark_row};
 use loog_ui::forms::Variant;
 use super::super::kit::{text_top, Field};
 use super::super::palette::{Choice, Item as PaletteItem, Palette};
 use super::*;
-use crate::features::settings::font::{join_stack, parse_stack};
+use crate::features::settings::font::join_stack;
 use crate::features::settings::registry::{self, Area, Custom, Def, Kind, List, Value};
 use crate::features::settings::search::{self, Query, Searchable, Suggestion};
 use crate::features::settings::theme_id::ThemeId;
@@ -59,8 +60,8 @@ pub(crate) enum Change {
     Reset,
     Scale(Option<u16>),
     Shell(ShellKind),
-    /// The family text is drawn in first; the others stay as fallbacks.
-    Family(String),
+    /// The names of a font stack, the first drawn with first.
+    Stack(Vec<String>),
     AddEncoding(String),
     Remove(usize),
     Shift(usize, bool),
@@ -82,6 +83,7 @@ pub(crate) enum SettingsHit {
     ListAdd(usize),
     ListRemove(usize, usize),
     ListShift(usize, usize, bool),
+    Font(FontTarget, FontAct),
 }
 
 #[derive(Default)]
@@ -91,6 +93,7 @@ pub(crate) struct SettingsPage {
     pub(crate) scroll: f32,
     /// Keys of the settings changed here, the latest first.
     recent: Vec<String>,
+    pub(super) fonts: Fonts,
 }
 
 enum Item {
@@ -98,6 +101,8 @@ enum Item {
     Back,
     Group(&'static str),
     Row(usize, bool),
+    /// A font stack, as tall as it is.
+    Font(usize, bool, f32),
     Entry(usize, usize, registry::Entry),
     Add(usize),
     Message(&'static str),
@@ -109,6 +114,7 @@ impl Item {
     fn height(&self) -> f32 {
         match self {
             Item::Row(..) => ROW,
+            Item::Font(_, _, tall) => *tall,
             Item::Areas(_) => 36.0,
             Item::Heading(_) => 40.0,
             _ => 28.0,
@@ -149,7 +155,7 @@ impl SettingsPage {
             }
             for def in found {
                 if let Some(index) = defs.iter().position(|d| d.key == def.key) {
-                    push_row(&mut items, settings, index, true);
+                    push_row(&mut items, settings, self.fonts.custom, index, true);
                 }
             }
             return items;
@@ -170,7 +176,7 @@ impl SettingsPage {
                 items.push(Item::Message(tr("Settings you change appear here")));
             }
             for index in recent {
-                push_row(&mut items, settings, index, true);
+                push_row(&mut items, settings, self.fonts.custom, index, true);
             }
             items.push(Item::Heading(tr("All Settings")));
             items.extend(Area::ALL.into_iter().map(Item::Areas));
@@ -184,14 +190,19 @@ impl SettingsPage {
                 items.push(Item::Group(def.group));
             }
             last = def.group;
-            push_row(&mut items, settings, index, false);
+            push_row(&mut items, settings, self.fonts.custom, index, false);
         }
         items
     }
 }
 
 /// A setting and, for a list, its entries under it.
-fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, index: usize, crumb: bool) {
+fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, custom: bool, index: usize, crumb: bool) {
+    if let Some(target) = FontTarget::of(registry::defs()[index].kind) {
+        let tall = super::font_stack::height(settings, custom, target);
+        items.push(Item::Font(index, crumb, tall));
+        return;
+    }
     items.push(Item::Row(index, crumb));
     if let Kind::List(list) = registry::defs()[index].kind {
         for (at, entry) in list.entries(settings).into_iter().enumerate() {
@@ -210,10 +221,6 @@ fn searchable(def: &'static Def) -> Searchable {
     }
 }
 
-fn first_family(stack: &str) -> String {
-    parse_stack(stack).into_iter().next().unwrap_or_else(|| tr("Default").to_owned())
-}
-
 fn shown_number(value: i64, unit: &str, ratio: bool) -> String {
     if ratio {
         format!("{:.2}", value as f64 / 100.0).trim_end_matches('0').trim_end_matches('.').to_owned()
@@ -222,6 +229,11 @@ fn shown_number(value: i64, unit: &str, ratio: bool) -> String {
     } else {
         format!("{value} {unit}")
     }
+}
+
+/// The name the list of a setting goes by.
+fn select_id(index: usize) -> loog_ui::core::Id {
+    loog_ui::core::id(&format!("setting choice {index}"))
 }
 
 impl Shell {
@@ -237,10 +249,6 @@ impl Shell {
             },
             Kind::Custom(Custom::UiScale) => {
                 self.settings.ui_scale.map_or_else(|| tr("Auto").to_owned(), |v| format!("{v}%"))
-            }
-            Kind::Custom(Custom::EditorFontFamily) => first_family(&self.settings.editor_font.family),
-            Kind::Custom(Custom::TerminalFontFamily) => {
-                first_family(&self.settings.terminal_font.family)
             }
             Kind::Custom(Custom::DefaultShell) => self
                 .shell_options()
@@ -264,7 +272,8 @@ impl Shell {
         let width = PAGE_WIDTH.min(area.w - 48.0).max(200.0);
         let left = area.x + (area.w - width) * 0.5;
         let search = Rect::new(left, area.y + 16.0, width, SEARCH_H);
-        self.pages.settings.search.draw(canvas, search, tr("Search settings (@changed, @recent, #area)"));
+        let typing = self.page_typing(pane);
+        self.pages.settings.search.draw_box(canvas, &mut self.controls.ui, search, tr("Search settings (@changed, @recent, #area)"), typing);
         self.hits.push(search, page(SettingsHit::Search));
 
         let list = Rect::new(area.x, search.y + SEARCH_H + 8.0, area.w, (area.h - SEARCH_H - 24.0).max(0.0));
@@ -344,6 +353,13 @@ impl Shell {
                 targets.push((row, hit));
             }
             Item::Row(index, crumb) => self.draw_setting(canvas, *index, *crumb, row, targets),
+            Item::Font(index, crumb, _) => {
+                let def = &registry::defs()[*index];
+                if let Some(target) = FontTarget::of(def.kind) {
+                    let note = if *crumb { tr(def.area.name()) } else { "" };
+                    self.draw_font_stack(canvas, *index, target, note, row, targets);
+                }
+            }
             Item::Entry(index, at, entry) => {
                 canvas.text_fit(row.x + 16.0, text_top(row, UI_SIZE), row.w * 0.5, UI_SIZE, c().text_soft, &entry.main);
                 canvas.text(row.x + 16.0 + row.w * 0.5, text_top(row, 12.0), 12.0, c().text_dim, &entry.detail);
@@ -400,6 +416,9 @@ impl Shell {
         let under = Rect::new(row.x, row.y + row.h - 1.0, row.w, 1.0);
         canvas.round(under, 0.0, c().active_line);
 
+        // Under Reset, so that a press on the row is felt by the switch.
+        let felt = matches!(def.kind, Kind::Switch).then(|| loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(row, 30), "", row));
+
         if def.is_changed(&self.settings) {
             let hit = SettingsHit::Reset(index);
             let reset = Rect::new(control.x - 60.0, control.y, 48.0, control.h);
@@ -409,8 +428,7 @@ impl Shell {
 
         match (def.kind, def.get(&self.settings)) {
             (Kind::Switch, Value::Bool(on)) => {
-                let track = Rect::new(control.x, control.y + 2.0, 36.0, 24.0);
-                loog_ui::forms::switch_mark(canvas, &mut self.controls.ui, loog_ui::kit::place_id(track, 10), track, on);
+                loog_ui::forms::switch_mark(canvas, &mut self.controls.ui, loog_ui::kit::place_id(control, 10), control, on, felt.unwrap_or_default());
                 targets.push((row, SettingsHit::Toggle(index)));
                 // Reset lies over the row and stays clickable.
                 if def.is_changed(&self.settings) {
@@ -433,10 +451,19 @@ impl Shell {
             (Kind::List(_), _) => {}
             _ => {
                 let hit = SettingsHit::Choose(index);
-                let lit = loog_ui::kit::hot(&mut self.controls.ui, loog_ui::kit::place_id(control, 32), "", control).glow;
-                loog_ui::forms::select_box(canvas, &theme(), control, lit, c().text_dim);
-                let label = self.chosen_label(def);
-                canvas.text_fit(control.x + 8.0, text_top(control, 12.0), control.w - 28.0, 12.0, c().text, &label);
+                let entry = loog_ui::forms::Entry::default();
+                if let Some((labels, changes, chosen)) = self.choices(def) {
+                    let id = select_id(index);
+                    let items: Vec<_> = labels.iter().map(|label| loog_ui::forms::Item::Option(label)).collect();
+                    // The library opens the list, so the press on the box is its own.
+                    self.controls.list_of(id);
+                    self.controls.named(id, Hit::Settings(self.workspace.active_pane(), hit));
+                    let picked = loog_ui::forms::select_held(canvas, &mut self.controls.ui, id, control, tr(def.label), &items, chosen, entry);
+                    if let Some(change) = picked.and_then(|at| changes.into_iter().nth(at)) {
+                        self.change_setting(def.key, change);
+                        canvas.animate();
+                    }
+                }
                 targets.push((control, hit));
             }
         }
@@ -470,7 +497,9 @@ impl Shell {
                 }
             }
             SettingsHit::Reset(index) => self.change_setting(defs[index].key, Change::Reset),
-            SettingsHit::Choose(index) => self.choose_setting(index),
+            // The library has opened the list.
+            SettingsHit::Choose(_) => {}
+            SettingsHit::Font(target, act) => self.font_act(target, act),
             SettingsHit::ListAdd(index) => match defs[index].kind {
                 Kind::List(List::Encodings) => {
                     let rows = List::available_encodings(&self.settings)
@@ -500,42 +529,35 @@ impl Shell {
         self.popup = Some(super::menus::list_menu(rect.x, rect.y + rect.h + 2.0, rows));
     }
 
-    fn choose_setting(&mut self, index: usize) {
-        let def = &registry::defs()[index];
-        let row = |label: String, change| (label, Command::Setting(def.key, change));
-        let rows: Vec<(String, Command)> = match def.kind {
-            Kind::Choice(options) => options
-                .iter()
-                .map(|(id, label)| {
-                    row(tr(label).to_owned(), Change::Set(Value::Text((*id).to_owned())))
-                })
-                .collect(),
-            Kind::Custom(Custom::UiScale) => std::iter::once(row(tr("Auto").into(), Change::Scale(None)))
-                .chain(SCALES.map(|v| row(format!("{v}%"), Change::Scale(Some(v)))))
-                .collect(),
-            Kind::Custom(Custom::DefaultShell) => self
-                .shell_options()
-                .into_iter()
-                .map(|(kind, label)| row(label, Change::Shell(kind)))
-                .collect(),
-            // Too many for a menu.
-            Kind::Custom(Custom::EditorFontFamily | Custom::TerminalFontFamily) => {
-                let items = crate::infrastructure::svg_options::font_families()
-                    .into_iter()
-                    .map(|family| PaletteItem {
-                        category: String::new(),
-                        title: family.clone(),
-                        detail: String::new(),
-                        shortcut: String::new(),
-                        choice: Choice::Family(def.key, family),
-                    })
-                    .collect();
-                self.palette = Some(Palette::new(items, tr("Select a font")));
-                return;
+    /// What a setting chosen from a short list offers: the labels, what each
+    /// sets, and which is set now.
+    fn choices(&self, def: &Def) -> Option<(Vec<String>, Vec<Change>, Option<usize>)> {
+        let now = def.get(&self.settings);
+        Some(match def.kind {
+            Kind::Choice(options) => {
+                let chosen = options.iter().position(|(id, _)| matches!(&now, Value::Text(set) if set == id));
+                let labels = options.iter().map(|(_, label)| tr(label).to_owned()).collect();
+                let changes = options.iter().map(|(id, _)| Change::Set(Value::Text((*id).to_owned()))).collect();
+                (labels, changes, chosen)
             }
-            _ => return,
-        };
-        self.open_options(Hit::Settings(self.workspace.active_pane(), SettingsHit::Choose(index)), rows);
+            Kind::Custom(Custom::UiScale) => {
+                let set = self.settings.ui_scale;
+                let chosen = match set {
+                    None => Some(0),
+                    Some(set) => SCALES.iter().position(|v| *v == set).map(|at| at + 1),
+                };
+                let labels = std::iter::once(tr("Auto").to_owned()).chain(SCALES.map(|v| format!("{v}%"))).collect();
+                let changes = std::iter::once(Change::Scale(None)).chain(SCALES.map(|v| Change::Scale(Some(v)))).collect();
+                (labels, changes, chosen)
+            }
+            Kind::Custom(Custom::DefaultShell) => {
+                let options = self.shell_options();
+                let chosen = options.iter().position(|(kind, _)| *kind == self.settings.default_shell);
+                let (changes, labels) = options.into_iter().map(|(kind, label)| (Change::Shell(kind), label)).unzip();
+                (labels, changes, chosen)
+            }
+            _ => return None,
+        })
     }
 
     pub(super) fn accept_suggestion(&mut self, index: usize) {
@@ -554,16 +576,13 @@ impl Shell {
             (Change::Reset, _) => def.reset(&mut next),
             (Change::Scale(scale), _) => next.ui_scale = scale,
             (Change::Shell(kind), _) => next.default_shell = kind,
-            (Change::Family(name), Kind::Custom(custom)) => {
+            (Change::Stack(names), Kind::Custom(custom)) => {
                 let font = if custom == Custom::TerminalFontFamily {
                     &mut next.terminal_font
                 } else {
                     &mut next.editor_font
                 };
-                let mut stack = parse_stack(&font.family);
-                stack.retain(|known| *known != name);
-                stack.insert(0, name);
-                font.family = join_stack(&stack);
+                font.family = join_stack(&names);
             }
             (Change::AddEncoding(id), _) => List::add_encoding(&mut next, &id),
             (Change::Remove(at), Kind::List(list)) => list.remove(&mut next, at),

@@ -20,7 +20,7 @@ const FOLD_PAD: f32 = 3.0;
 const SCROLLBAR: f32 = 12.0;
 /// Shaped lines kept before the cache starts over.
 const CACHED_LINES: usize = 1024;
-const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
+pub(crate) const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
 
 pub(crate) struct Code {
     shaper: TextShaper,
