@@ -229,6 +229,24 @@ impl Code {
     }
 
     /// The height of everything, with room to scroll the last line to the top.
+    /// Where the text itself shows in a pane: right of the gutter and left of
+    /// the vertical scrollbar.
+    pub(crate) fn text_area(&self, buffer: &TextBuffer, view: Rect) -> Rect {
+        let left = self.gutter(buffer);
+        Rect::new(view.x + left, view.y, (view.w - left - SCROLLBAR).max(0.0), view.h)
+    }
+
+    /// How far the text can be moved sideways: what of its longest line is past
+    /// the edge. Wrapped text does not move.
+    pub(crate) fn most_across(&self, buffer: &TextBuffer, map: &DisplayMap, view: Rect) -> f32 {
+        if map.wrapped() {
+            return 0.0;
+        }
+        // Room after the line's end for the caret.
+        let length = PADDING + (buffer.max_line_display_width() + 4) as f32 * self.column;
+        (length - self.text_area(buffer, view).w).max(0.0)
+    }
+
     pub(crate) fn content_height(&self, map: &DisplayMap, view: Rect) -> f32 {
         (map.len() - 1) as f32 * self.line_height + view.h
     }

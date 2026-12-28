@@ -2605,3 +2605,33 @@ fn markdown_is_wrapped_unless_the_user_says_otherwise() {
     frame(&mut view, &mut shell);
     assert!(!shell.editor_settings(pane).soft_wrap);
 }
+
+#[test]
+fn a_long_line_has_a_scrollbar_across() {
+    let folder = Folder::new("across");
+    let long = format!("short\nlet line = \"{}\";\n", "abcdefghij".repeat(40));
+    std::fs::write(folder.0.join("long.rs"), long).unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.join("long.rs"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    let area = shell.pane_area_of(pane).unwrap();
+    let from = (area.x + 120.0, area.y + area.h - 4.0);
+    shell.event(Event::PointerMove { x: from.0, y: from.1 });
+    frame(&mut view, &mut shell);
+    shell.event(Event::press(from.0, from.1));
+    frame(&mut view, &mut shell);
+    shell.event(Event::PointerMove { x: from.0 + 4000.0, y: from.1 });
+    frame(&mut view, &mut shell);
+    shot(&view, "across");
+    shell.event(Event::release(from.0 + 4000.0, from.1));
+    frame(&mut view, &mut shell);
+
+    // Dragged to the end: as far as the longest line goes, and no further.
+    let (x, _) = shell.workspace.scroll(pane);
+    assert!(x > 1000.0, "{x}");
+    shell.scroll_pane(pane, x + 500.0, 0.0);
+    assert_eq!(shell.workspace.scroll(pane).0, x);
+    assert_eq!(shell.workspace.active_editor().unwrap().cursor(), 0);
+}

@@ -726,6 +726,8 @@ impl Shell {
             code.draw_pinned(canvas, editor.buffer(), &map, view, &spans, &pins);
         });
         let content = code.content_height(&map, area);
+        let text_area = code.text_area(editor.buffer(), area);
+        let across = code.most_across(editor.buffer(), &map, area);
         let gutter = code.gutter(editor.buffer());
         let line_height = code.line_height;
         self.hits.push(area, Hit::Code(pane));
@@ -737,8 +739,10 @@ impl Shell {
         }
         let name = loog_ui::core::id(&format!("bar code {pane:?}"));
         let next = scroll_bar(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
-        if next != view.scroll.1 {
-            self.scroll_pane(pane, view.scroll.0, next);
+        let name = loog_ui::core::id(&format!("bar code across {pane:?}"));
+        let along = scroll_bar(canvas, &mut self.controls.ui, name, text_area, text_area.w + across, view.scroll.0, true);
+        if next != view.scroll.1 || along != view.scroll.0 {
+            self.scroll_pane(pane, along, next);
         }
     }
 

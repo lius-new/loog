@@ -697,7 +697,9 @@ impl Shell {
         let Some(area) = self.pane_area_of(pane) else { return false };
         let Some(map) = self.display_map(pane) else { return false };
         let most = (self.code.content_height(&map, area) - area.h).max(0.0);
-        let x = if map.wrapped() { 0.0 } else { x.max(0.0) };
+        let across = self.workspace.editor(pane).map_or(0.0, |editor| self.code.most_across(editor.buffer(), &map, area));
+        // A caret followed past what the widest line suggests stays in view.
+        let x = if map.wrapped() { 0.0 } else { x.clamp(0.0, across.max(self.workspace.scroll(pane).0)) };
         let next = (x, y.clamp(0.0, most));
         let changed = next != self.workspace.scroll(pane);
         self.workspace.set_scroll(pane, next.0, next.1);
