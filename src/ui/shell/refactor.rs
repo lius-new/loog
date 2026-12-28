@@ -138,6 +138,7 @@ impl Shell {
                             continue;
                         };
                         items.push(Item {
+                            category: String::new(),
                             title: format!("{}:{}", file_name(&path), location.span.start.line + 1),
                             detail: path.display().to_string(),
                             shortcut: String::new(),
@@ -201,6 +202,7 @@ impl Shell {
             .iter()
             .enumerate()
             .map(|(index, (_, action))| Item {
+                category: String::new(),
                 title: action.title.clone(),
                 detail: action.kind.clone().unwrap_or_default(),
                 shortcut: String::new(),
@@ -324,6 +326,7 @@ impl Shell {
             for problem in found.iter() {
                 let line = text[..problem.range.start.min(text.len())].matches('\n').count() + 1;
                 items.push(Item {
+                    category: String::new(),
                     title: problem.message.lines().next().unwrap_or_default().to_owned(),
                     detail: format!("{}:{line}", file_name(&path)),
                     shortcut: String::new(),

@@ -75,8 +75,13 @@ impl Field {
     }
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str) {
-        let size = UI_SIZE;
         loog_ui::forms::input_box(canvas, &theme(), r);
+        self.draw_bare(canvas, r, placeholder);
+    }
+
+    /// The text alone, for a field set into a surface.
+    pub(crate) fn draw_bare(&self, canvas: &mut Canvas<'_>, r: Rect, placeholder: &str) {
+        let size = UI_SIZE;
         let inner = Rect::new(r.x + 8.0, r.y, r.w - 16.0, r.h);
         let y = text_top(r, size);
         let typed_text = self.edit.text();

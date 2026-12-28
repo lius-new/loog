@@ -175,11 +175,11 @@ fn the_palette_runs_a_command() {
     frame(&mut view, &mut shell);
     chord(&mut shell, Key::Char('P'), true, true);
     assert!(shell.palette.is_some());
-    for c in "toggle_drawer".chars() {
+    for c in "toggle drawer".chars() {
         shell.event(Event::Text(c));
     }
     frame(&mut view, &mut shell);
-    shot(&view, "palette");
+    shot(&view, "palette-typed");
     chord(&mut shell, Key::Enter, false, false);
     assert!(shell.palette.is_none() && !shell.sidebar);
     frame(&mut view, &mut shell);
@@ -1492,4 +1492,62 @@ fn the_maximize_button_is_named_to_the_system() {
     assert!(shell.maximize_button(x, y));
     assert!(!shell.maximize_button(x - r.w, y));
     assert!(!shell.caption(x, y));
+}
+
+#[test]
+fn the_palette_is_driven_as_it_was_before() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    let open = |shell: &mut Shell| chord(shell, Key::Char('P'), true, true);
+    open(&mut shell);
+    let count = shell.palette.as_ref().unwrap().shown.len();
+    assert_eq!(shell.palette.as_ref().unwrap().header(0), Some("Workspace"));
+    // Ctrl+N and Ctrl+P step; a step off the first row wraps to the last.
+    chord(&mut shell, Key::Char('N'), true, false);
+    assert_eq!(shell.palette.as_ref().unwrap().selected, 1);
+    chord(&mut shell, Key::Char('P'), true, false);
+    chord(&mut shell, Key::Up, false, false);
+    let list = shell.palette.as_ref().unwrap();
+    assert_eq!(list.selected, count - 1);
+    assert_eq!(list.top + list.rows_from(list.top), count);
+    // A page stops at the end.
+    chord(&mut shell, Key::PageDown, false, false);
+    assert_eq!(shell.palette.as_ref().unwrap().selected, count - 1);
+    // The shortcut that opens the list closes it.
+    open(&mut shell);
+    assert!(shell.palette.is_none());
+
+    // Resting the pointer on a row chooses it.
+    open(&mut shell);
+    frame(&mut view, &mut shell);
+    let row = shell.hits.rect_of(&Hit::PaletteRow(2)).unwrap();
+    shell.event(Event::PointerMove { x: row.x + 40.0, y: row.y + row.h * 0.5 });
+    assert_eq!(shell.palette.as_ref().unwrap().selected, 2);
+
+    // What was run is listed first, under its own name.
+    for c in "toggle drawer".chars() {
+        shell.event(Event::Text(c));
+    }
+    assert!(!shell.palette.as_ref().unwrap().matched[0].is_empty());
+    chord(&mut shell, Key::Enter, false, false);
+    open(&mut shell);
+    let list = shell.palette.as_ref().unwrap();
+    assert_eq!(list.header(0), Some("Recent"));
+    assert_eq!(list.items[list.shown[0]].title, "Toggle Drawer");
+    for _ in 0..30 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "palette-recent");
+
+    for c in "zzzzqq".chars() {
+        shell.event(Event::Text(c));
+    }
+    assert!(shell.palette.as_ref().unwrap().shown.is_empty());
+    for _ in 0..30 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "palette-none");
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.palette.is_none());
 }

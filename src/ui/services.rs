@@ -350,7 +350,8 @@ impl Services {
         for (owner, of) in &published {
             rows.extend(of.entries.iter().map(|entry| ExtensionRow {
                 title: entry.title.clone(),
-                detail: entry.category.clone(),
+                category: entry.category.clone(),
+                detail: entry.detail.clone().unwrap_or_default(),
                 does: Does::Published {
                     owner: owner.clone(),
                     generation: of.generation,
@@ -364,19 +365,21 @@ impl Services {
             }
             rows.extend(entries.into_iter().map(|entry| ExtensionRow {
                 title: entry.title,
-                detail: entry.category,
+                category: entry.category,
+                detail: entry.detail.unwrap_or_default(),
                 does: Does::Retained { owner: owner.clone(), id: entry.id },
             }));
         }
         for row in host.runnable_rows(language) {
-            let mut detail = row.owner_name.clone();
+            let mut category = row.owner_name.clone();
             for name in &row.item.group {
-                detail.push_str(" › ");
-                detail.push_str(name);
+                category.push_str(" › ");
+                category.push_str(name);
             }
             rows.push(ExtensionRow {
                 title: row.item.label.clone(),
-                detail,
+                category,
+                detail: row.item.detail.clone().unwrap_or_default(),
                 does: Does::Runnable {
                     owner: row.owner,
                     generation: row.generation,

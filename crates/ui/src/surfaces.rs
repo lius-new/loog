@@ -1516,8 +1516,12 @@ pub fn choice(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, size: f32, 
 
 // ---- command palette ---------------------------------------------------------
 
-const PALETTE_ROW: f32 = 28.0;
+const PALETTE_ROW: f32 = 26.0;
+const QUERY: f32 = 40.0;
+const HEADER: f32 = 22.0;
+const LIST_PAD: f32 = 4.0;
 const HINTS: f32 = 28.0;
+const EMPTY: f32 = 64.0;
 const NOTE: f32 = 24.0;
 
 #[derive(Default)]
@@ -1528,12 +1532,22 @@ pub struct Command<'a> {
     pub marked: bool,
     /// How far it is indented, in steps.
     pub depth: u8,
+    /// The colour of the initial.
+    pub tint: Option<Color>,
+    /// The characters of the title the query matched.
+    pub matched: &'a [usize],
+    /// Room for a mark of the caller's own, in place of an initial.
+    pub slot: bool,
+    /// Whether the word at the end stands out.
+    pub accented: bool,
     /// Whether it is unfolded, if it folds.
     pub open: Option<bool>,
     /// The initial of where it comes from.
     pub source: Option<&'a str>,
-    /// Named once at the end of the first row of a group.
-    pub group: Option<&'a str>,
+    /// The name of the group this row begins, on a line above it.
+    pub header: Option<&'a str>,
+    /// A word at the row's end, for a row without keys.
+    pub trailing: Option<&'a str>,
     /// A button at the end of the row.
     pub action: Option<&'a str>,
     /// The keys that run it, in the order pressed.
@@ -1548,19 +1562,29 @@ pub struct Palette<'a> {
     pub note: Option<&'a str>,
     pub hint: &'a str,
     pub count: &'a str,
+    /// Said in place of a list nothing matched.
+    pub empty: Option<&'a str>,
+    /// Whether there is no list at all: the field is the whole answer.
+    pub bare: bool,
 }
 
 pub struct PalettePlace {
     pub area: Rect,
-    /// Where the words are typed.
+    /// Where the words are typed; nothing frames it.
     pub field: Rect,
     pub rows: Vec<Rect>,
     /// The row and place of each button drawn.
     pub actions: Vec<(usize, Rect)>,
+    /// The row and centre of each slot and each fold arrow left to the caller.
+    pub slots: Vec<(usize, f32, f32)>,
+    pub arrows: Vec<(usize, f32, f32)>,
+    /// Where the count ends, for a mark drawn in its place.
+    pub end: (f32, f32),
 }
 
-/// The palette: what was chosen so far and a field, the rows that fit, and a
-/// strip of keys. `lead` draws the mark before the field.
+/// The palette: what was chosen so far, a field and the count, the rows that fit
+/// under the names of their groups, and a strip of keys. `lead` draws the mark
+/// before the field, centred on the point given.
 pub fn palette(
     c: &mut Canvas<'_>,
     ui: &mut Ui,
@@ -1570,19 +1594,29 @@ pub fn palette(
 ) -> PalettePlace {
     let t = ui.theme;
     let size = t.text;
-    let width = 600.0_f32.min(o.window.0 - 32.0);
+    let width = 620.0_f32.min(o.window.0 - 24.0);
     let x = (o.window.0 - width) * 0.5;
     let top = o.top;
     let foot = if o.note.is_some() { NOTE } else { 0.0 };
-    let area = Rect::new(x, top, width, 48.0 + o.rows.len() as f32 * PALETTE_ROW + foot + HINTS);
-    framed(c, &t, area, t.radius * 2.0, t.card);
+    let headers = o.rows.iter().filter(|one| one.header.is_some()).count();
+    let list = if o.bare {
+        0.0
+    } else if o.rows.is_empty() {
+        EMPTY
+    } else {
+        LIST_PAD * 2.0 + o.rows.len() as f32 * PALETTE_ROW + headers as f32 * HEADER
+    };
+    let area = Rect::new(x, top, width, QUERY + 1.0 + list + foot + HINTS);
+    framed(c, &t, area, 8.0, t.card);
     let hints = Rect::new(x, area.y + area.h - HINTS, width, HINTS);
     c.fill(Rect::new(x, hints.y, width, 1.0), t.border);
     c.text(x + 14.0, line_top(hints, 11.0), 11.0, inks.dim, o.hint);
+    let query = Rect::new(x, top, width, QUERY);
     let taken = c.text_width(11.0, o.count);
-    c.text(x + width - 14.0 - taken, line_top(hints, 11.0), 11.0, inks.dim, o.count);
-    lead(c, x + 18.0, top + 23.0);
-    let mut left = x + 34.0;
+    c.text(x + width - 14.0 - taken, line_top(query, 11.0), 11.0, inks.dim, o.count);
+    c.fill(Rect::new(x, top + QUERY, width, 1.0), t.border);
+    lead(c, x + 22.0, top + QUERY * 0.5);
+    let mut left = x + 38.0;
     for tag in o.tags {
         let w = c.text_width(12.0, tag).min(width / 4.0);
         let r = Rect::new(left, top + 8.0, w + 16.0, 30.0);
@@ -1590,30 +1624,54 @@ pub fn palette(
         c.text_fit(r.x + 8.0, line_top(r, 12.0), w + 1.0, 12.0, inks.dim, tag);
         left += r.w + 4.0;
     }
-    let field = Rect::new(left, top + 8.0, x + width - 8.0 - left, 30.0);
+    let field = Rect::new(left, top + 5.0, x + width - 24.0 - taken - left, 30.0);
     if let Some(note) = o.note {
         c.text_fit(x + 18.0, hints.y - foot + 4.0, width - 36.0, 12.0, inks.dim, note);
     }
     let mut rows = Vec::new();
     let mut actions = Vec::new();
+    let mut slots = Vec::new();
+    let mut arrows = Vec::new();
+    if let Some(empty) = o.empty.filter(|_| o.rows.is_empty()) {
+        let line = Rect::new(x, top + QUERY + 1.0, width, EMPTY);
+        let wide = c.text_width(size, empty).min(width - 28.0);
+        c.text_fit(x + (width - wide) * 0.5, line_top(line, size), wide + 1.0, size, inks.dim, empty);
+    }
+    let mut down = top + QUERY + 1.0 + LIST_PAD;
     for (index, one) in o.rows.iter().enumerate() {
-        let r = Rect::new(x + 8.0, top + 44.0 + index as f32 * PALETTE_ROW, width - 16.0, PALETTE_ROW);
+        if let Some(header) = one.header {
+            let line = Rect::new(x, down + 2.0, width, HEADER - 2.0);
+            c.font(Font::BOLD, |c| {
+                c.text_fit(x + 14.0, line_top(line, 11.0), width - 28.0, 11.0, inks.faint, &header.to_uppercase());
+            });
+            down += HEADER;
+        }
+        let r = Rect::new(x + 1.0, down, width - 2.0, PALETTE_ROW);
+        down += PALETTE_ROW;
         rows.push(r);
         let look = hot(ui, place_id(r, 8), one.title, r);
-        row_fill(c, ui, r, t.radius, look, one.marked.then_some(Mark::Selected));
-        let y = line_top(r, size);
-        let mut left = r.x + 10.0 + f32::from(one.depth) * 14.0;
-        if let Some(open) = one.open {
-            c.text(left, y, size, inks.dim, if open { "▾" } else { "▸" });
-            left += 16.0;
+        row_fill(c, ui, r, 0.0, look, one.marked.then_some(Mark::Selected));
+        if one.marked {
+            c.round(Rect::new(r.x, r.y + 3.0, 2.0, r.h - 6.0), 1.0, t.primary);
         }
-        let mut right = r.x + r.w - 10.0;
+        let y = line_top(r, size);
+        let mut left = r.x + 13.0 + f32::from(one.depth) * 14.0;
+        if let Some(open) = one.open {
+            let _ = open;
+            arrows.push((index, left + 6.0, r.y + r.h * 0.5));
+            left += 18.0;
+        }
+        let mut right = r.x + r.w - 13.0;
         if let Some(source) = one.source {
-            let chip = Rect::new(left, r.y + 6.0, 16.0, 16.0);
-            c.round(chip, t.radius, t.primary.with_alpha(36));
+            let chip = Rect::new(left, r.y + 5.0, 16.0, 16.0);
+            let tint = one.tint.unwrap_or(t.primary);
+            c.round(chip, t.radius, tint.with_alpha(40));
             let wide = c.text_width(10.0, source);
-            c.text(chip.x + (16.0 - wide) * 0.5, line_top(chip, 10.0), 10.0, t.primary, source);
-            left += 24.0;
+            c.text(chip.x + (16.0 - wide) * 0.5, line_top(chip, 10.0), 10.0, tint, source);
+            left += 26.0;
+        } else if one.slot {
+            slots.push((index, left + 8.0, r.y + r.h * 0.5));
+            left += 26.0;
         }
         // It comes and goes with the pointer on the row.
         if let Some(hint) = one.action.filter(|_| look.glow > 0.0) {
@@ -1630,26 +1688,49 @@ pub fn palette(
         if !one.keys.is_empty() {
             for key in one.keys.iter().rev() {
                 let wide = c.text_width(11.0, key) + 10.0;
-                let cap = Rect::new(right - wide, r.y + 5.0, wide, 18.0);
+                let cap = Rect::new(right - wide, r.y + 4.0, wide, 18.0);
                 framed(c, &t, cap, t.radius, t.background);
                 c.text(cap.x + 5.0, line_top(cap, 11.0), 11.0, t.muted_foreground, key);
                 right -= wide + 4.0;
             }
             right -= 8.0;
         }
-        if let Some(group) = one.group.filter(|group| !group.is_empty()) {
-            let w = c.text_width(12.0, group);
-            c.text(right - w, y, 12.0, inks.dim, group);
+        if let Some(word) = one.trailing.filter(|word| !word.is_empty() && one.keys.is_empty()) {
+            let w = c.text_width(11.0, word);
+            let ink = if one.accented { t.primary } else { inks.faint };
+            c.text(right - w, line_top(r, 11.0), 11.0, ink, word);
             right -= w + 12.0;
         }
         let room = right - left;
         let color = if one.dim { inks.faint } else { t.foreground };
-        c.text_fit(left, y, room, size, color, one.title);
+        if one.matched.is_empty() || c.text_width(size, one.title) > room {
+            c.text_fit(left, y, room, size, color, one.title);
+        } else {
+            // The matched characters are drawn apart from the rest.
+            let (mut x, mut from) = (left, 0);
+            let ends: Vec<(usize, bool)> = one.title.char_indices().enumerate().map(|(place, (at, _))| (at, one.matched.contains(&place))).collect();
+            for (place, &(at, lit)) in ends.iter().enumerate() {
+                let to = ends.get(place + 1).map_or(one.title.len(), |next| next.0);
+                if ends.get(place + 1).is_some_and(|next| next.1 == lit) {
+                    continue;
+                }
+                let _ = at;
+                let run = &one.title[from..to];
+                if lit {
+                    c.font(Font::BOLD, |c| c.text(x, y, size, t.primary, run));
+                } else {
+                    c.text(x, y, size, color, run);
+                }
+                x += c.text_width(size, run);
+                from = to;
+            }
+        }
         let used = c.text_width(size, one.title) + 16.0;
         if room - used > 40.0 {
             c.text_fit(left + used, y, room - used, 12.0, inks.faint, one.detail);
         }
     }
-    PalettePlace { area, field, rows, actions }
+    let end = (x + width - 14.0, top + QUERY * 0.5);
+    PalettePlace { area, field, rows, actions, slots, arrows, end }
 }
 

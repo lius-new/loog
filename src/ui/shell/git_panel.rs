@@ -39,6 +39,7 @@ impl Shell {
                         detail: if branch.remote { tr("Remote").into() } else { String::new() },
                         shortcut: String::new(),
                         choice: Choice::Branch { name: branch.name.clone(), remote: branch.remote },
+                        category: String::new(),
                         title: branch.name,
                     })
                     .collect();

@@ -1,5 +1,6 @@
 //! Describes the whole window, and records where each thing in it is.
 
+use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
 use super::controls::{inks, theme, mark_row};
@@ -25,7 +26,6 @@ use crate::features::git::ChangeKind;
 use crate::ui::palette::Choice;
 use loog_extension_host::PaletteIcon;
 
-pub(super) const PALETTE_ROWS: usize = 12;
 const WINDOW_BUTTON: f32 = 36.0;
 /// The source control drawer at the right.
 const GIT_W: f32 = 300.0;
@@ -738,59 +738,87 @@ impl Shell {
         let Some(palette) = &self.palette else { return };
         self.hits.push(Rect::new(0.0, 0.0, self.window.0, self.window.1), Hit::Backdrop);
         loog_ui::surfaces::block(&mut self.controls.ui, loog_ui::core::id("under-palette"));
-        let top = TITLE_H + 8.0;
-        let count = palette.shown.len().saturating_sub(palette.top).min(PALETTE_ROWS);
+        let top = (self.window.1 * 0.13).max(36.0);
         let session = palette.session.as_ref();
         let inactive = session.is_some_and(|s| s.inactive);
-        let titles: Vec<String> = (palette.top..palette.top + count)
-            .map(|row| {
-                let mut title = palette.items[palette.shown[row]].title.clone();
-                let choice = session.and_then(|s| s.choices.get(palette.shown[row]));
-                if choice.is_some_and(|choice| choice.icon == Some(PaletteIcon::Folder)) {
-                    title.push('/');
-                }
-                title
+        let typed = palette.field.text().trim();
+        // A session that takes text, or has no rows yet, has nothing to count or list.
+        let bare = session.is_some_and(|s| {
+            matches!(s.mode, PaletteMode::Text | PaletteMode::Secret) || palette.shown.is_empty() && typed.is_empty()
+        });
+        let count = if bare { 0 } else { palette.rows_from(palette.top) };
+        let at = palette.top..palette.top + count;
+        let choices: Vec<Option<&PaletteChoice>> = at
+            .clone()
+            .map(|row| session.and_then(|s| s.choices.get(palette.shown[row])))
+            .collect();
+        // A command wears the initial of where it comes from; a row of a tree
+        // wears a folder or a file instead.
+        let marks: Vec<Option<(String, Color)>> = at
+            .clone()
+            .zip(&choices)
+            .map(|(row, choice)| {
+                let item = &palette.items[palette.shown[row]];
+                let name = match &item.choice {
+                    Choice::Run(_) => item.category.as_str(),
+                    Choice::Extension(_) | Choice::Row(_) => tr("Extension"),
+                    Choice::Picked(_) if choice.is_some_and(|c| c.icon.is_none()) => tr("Extension"),
+                    _ => return None,
+                };
+                let initial = name.chars().take(1).flat_map(char::to_uppercase).collect();
+                Some((initial, category_color(name)))
             })
             .collect();
-        // A command wears the initial of where it comes from.
-        let sources: Vec<Option<String>> = (palette.top..palette.top + count)
-            .map(|row| {
+        let rows: Vec<loog_ui::surfaces::Command<'_>> = at
+            .clone()
+            .zip(&choices)
+            .zip(&marks)
+            .map(|((row, choice), mark)| {
                 let item = &palette.items[palette.shown[row]];
-                matches!(item.choice, Choice::Run(_) | Choice::Extension(_)).then(|| {
-                    let source = item.detail.split(['.', ':']).next().unwrap_or_default();
-                    source.chars().take(1).flat_map(char::to_uppercase).collect()
-                })
-            })
-            .collect();
-        let rows: Vec<loog_ui::surfaces::Command<'_>> = titles
-            .iter()
-            .zip(&sources)
-            .enumerate()
-            .map(|(index, (title, source))| {
-                let row = palette.top + index;
-                let item = &palette.items[palette.shown[row]];
-                let choice = session.and_then(|s| s.choices.get(palette.shown[row]));
-                // A group is named once, at the end of its first row.
-                let before = index.checked_sub(1).map(|_| palette.shown[row - 1]);
-                let previous = before.and_then(|at| session.and_then(|s| s.choices.get(at)));
-                let group = choice
-                    .filter(|choice| previous.is_none_or(|previous| previous.group != choice.group))
-                    .and_then(|choice| choice.group.as_deref());
+                let extension = matches!(item.choice, Choice::Extension(_) | Choice::Row(_) | Choice::Picked(_));
+                let tree = choice.is_some_and(|c| c.icon.is_some());
+                let word = choice.and_then(|c| c.trailing.as_deref());
                 loog_ui::surfaces::Command {
-                    title,
+                    title: &item.title,
                     detail: &item.detail,
-                    dim: choice.is_some_and(|choice| choice.dim),
+                    dim: choice.is_some_and(|c| c.dim),
                     marked: palette.selected == row && !inactive,
-                    depth: choice.map_or(0, |choice| choice.depth.into()),
-                    open: choice.and_then(|choice| choice.expanded),
-                    source: source.as_deref(),
-                    group,
-                    action: choice.and_then(|choice| choice.action.as_deref()),
-                    keys: item.shortcut.split(['+', ' ']).filter(|key| !key.is_empty()).collect(),
+                    depth: choice.map_or(0, |c| c.depth.into()),
+                    open: choice.and_then(|c| c.expanded),
+                    source: mark.as_ref().map(|(initial, _)| initial.as_str()),
+                    tint: mark.as_ref().map(|(_, tint)| *tint),
+                    slot: tree,
+                    matched: &palette.matched[row],
+                    header: palette.header(row),
+                    trailing: match &item.choice {
+                        _ if word.is_some() => word,
+                        _ if tree => None,
+                        Choice::Run(_) => Some(item.category.as_str()),
+                        _ if extension => Some(tr("Extension")),
+                        _ => None,
+                    },
+                    accented: extension,
+                    action: choice.and_then(|c| c.action.as_deref()),
+                    keys: item.shortcut.split(['+', ' ']).filter(|key| !key.is_empty() && choice.is_none()).collect(),
                 }
             })
             .collect();
-        let total = format!("{} / {}", palette.shown.len(), palette.items.len());
+        let busy = session.and_then(|s| (s.activity != PaletteActivity::Idle).then_some(s.activity));
+        // Where the chosen row stands among the matches.
+        let total = if bare || busy.is_some() {
+            String::new()
+        } else if palette.shown.is_empty() {
+            "0".to_owned()
+        } else if inactive {
+            palette.shown.len().to_string()
+        } else {
+            format!("{} / {}", palette.selected + 1, palette.shown.len())
+        };
+        let empty = if typed.is_empty() {
+            tr("No commands").to_owned()
+        } else {
+            tr_with("No commands match \"{query}\"", &[("query", typed)])
+        };
         let place = loog_ui::surfaces::palette(canvas, &mut self.controls.ui, &inks(), loog_ui::surfaces::Palette {
                 window: self.window,
                 top,
@@ -798,11 +826,36 @@ impl Shell {
                 tags: session.map(|s| s.tags.as_slice()).unwrap_or_default(),
                 rows: &rows,
                 note: session.and_then(|s| s.note.as_deref()),
-                hint: tr("↑ ↓ select    Enter run    Esc close"),
+                hint: tr("↑ ↓ Select    Tab Complete    Enter Run    Esc Close"),
                 count: &total,
-            }, |canvas, x, y| icons::draw(canvas, icondata::VsTerminalCmd, x, y, 15.0, c().accent));
+                empty: Some(&empty),
+                bare,
+            }, |canvas, x, y| icons::draw(canvas, icondata::BsCommand, x, y, 15.0, c().accent));
         self.hits.push(place.area, Hit::Palette);
-        palette.field.draw(canvas, place.field, &palette.placeholder);
+        palette.field.draw_bare(canvas, place.field, &palette.placeholder);
+        for (index, x, y) in &place.arrows {
+            let open = choices[*index].and_then(|c| c.expanded) == Some(true);
+            let name = format!("palette-arrow {}", palette.items[palette.shown[palette.top + index]].title);
+            chevron(canvas, &mut self.controls.ui, &name, *x, *y, open);
+        }
+        for (index, x, y) in &place.slots {
+            let Some(choice) = choices[*index] else { continue };
+            let ink = if choice.dim { c().text_faint } else { c().text_muted };
+            if choice.icon == Some(PaletteIcon::Folder) {
+                let folder = if choice.expanded == Some(true) { icondata::VsFolderOpened } else { icondata::VsFolder };
+                icons::draw(canvas, folder, *x, *y, 15.0, ink);
+            } else {
+                icons::file(canvas, &choice.title, *x, *y, 16.0, ink);
+            }
+        }
+        // Work behind the list, or its failure, takes the count's place.
+        match busy {
+            Some(PaletteActivity::Busy) => {
+                loog_ui::display::spinner(canvas, &mut self.controls.ui, loog_ui::core::id("palette-busy"), place.end.0 - 16.0, place.end.1 - 8.0, 16.0);
+            }
+            Some(_) => icons::draw(canvas, icondata::VsError, place.end.0 - 8.0, place.end.1, 15.0, c().error),
+            None => {}
+        }
         for (index, r) in place.rows.iter().enumerate() {
             self.hits.push(*r, Hit::PaletteRow(palette.top + index));
         }
@@ -836,6 +889,14 @@ impl Shell {
             self.control(canvas, r, label, variant, Hit::DialogButton(index));
         }
     }
+}
+
+/// A colour for a category, the same every time.
+fn category_color(category: &str) -> Color {
+    let p = c();
+    let ansi = |at: usize| Color::rgb(p.ansi[at]);
+    let choices = [p.accent, ansi(4), ansi(5), ansi(3), ansi(2), ansi(6)];
+    choices[category.bytes().map(usize::from).sum::<usize>() % choices.len()]
 }
 
 /// The arrow of a folder or a section, turning between right and down.

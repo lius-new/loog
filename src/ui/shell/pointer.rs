@@ -241,10 +241,7 @@ impl Shell {
                 self.answer_session(Some(row), PaletteTrigger::Click);
             }
             Hit::PaletteAction(row) => self.answer_session(Some(row), PaletteTrigger::Action),
-            Hit::PaletteRow(row) => {
-                let choice = self.palette.as_ref().and_then(|p| p.choice(row));
-                self.choose(choice);
-            }
+            Hit::PaletteRow(row) => self.choose_row(row),
             Hit::Palette => return false,
             // Taken before this match.
             Hit::Widget(_) | Hit::Surface(_) | Hit::SurfaceStatus(_) => {}
@@ -332,6 +329,11 @@ impl Shell {
         }
         let hover = self.hits.at(x, y);
         let changed = std::mem::replace(&mut self.hover, hover) != hover;
+        // The pointer chooses the row it moves onto; a list scrolled under it
+        // keeps the row the keys left.
+        if let (Some(Hit::PaletteRow(row) | Hit::PaletteAction(row)), Some(palette)) = (hover, &mut self.palette) {
+            palette.hover(row);
+        }
         // Resting on a row of a menu lists its folder, and leaving it closes the list.
         if changed && self.popup.is_some() {
             match hover {

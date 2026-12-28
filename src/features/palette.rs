@@ -1,5 +1,7 @@
 //! Command palette catalog and fuzzy search: what can be run, and how a
 //! query ranks it. Pure data; the palette's state and drawing live elsewhere.
+use std::borrow::Cow;
+
 use crate::features::keys::actions::{ACTIONS, Action};
 use crate::features::settings::theme_id::ThemeId;
 
@@ -216,11 +218,45 @@ fn fuzzy(query: &[char], title: &str) -> Option<(i32, Vec<usize>)> {
     ))
 }
 
+/// What the search reads of a row.
+pub trait Listed {
+    /// Names the row among the recent ones.
+    fn id(&self) -> Cow<'_, str>;
+    fn title(&self) -> &str;
+    fn category(&self) -> &str;
+    fn description(&self) -> &str;
+}
+
+impl Listed for Entry {
+    fn id(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.id)
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn category(&self) -> &str {
+        &self.category
+    }
+
+    fn description(&self) -> &str {
+        &self.description
+    }
+}
+
 /// The entries `query` selects, best first. An empty query lists everything,
 /// recently run entries first (most recent first), then in catalog order.
-pub fn search(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Hit> {
+pub fn search<E: Listed>(entries: &[E], query: &str, recent: &[String]) -> Vec<Hit> {
     let query = query.trim();
-    let recency = |entry: &Entry| recent.iter().position(|id| *id == entry.id);
+    // Only asked for when there are recent rows: an id may have to be built.
+    let recency = |entry: &E| {
+        if recent.is_empty() {
+            return None;
+        }
+        let id = entry.id();
+        recent.iter().position(|recent| *recent == id)
+    };
     let mut scored: Vec<(i32, Option<usize>, Hit)> = Vec::new();
     if query.is_empty() {
         for (index, entry) in entries.iter().enumerate() {
@@ -236,14 +272,14 @@ pub fn search(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Hit> {
         // Recent first, then each category together in the order they first appear.
         let mut categories: Vec<&str> = Vec::new();
         for entry in entries {
-            if !categories.contains(&entry.category.as_str()) {
-                categories.push(&entry.category);
+            if !categories.contains(&entry.category()) {
+                categories.push(entry.category());
             }
         }
         let group = |index: usize| {
             categories
                 .iter()
-                .position(|category| *category == entries[index].category)
+                .position(|category| *category == entries[index].category())
                 .unwrap_or(usize::MAX)
         };
         scored.sort_by_key(|(_, recent, hit)| {
@@ -258,11 +294,11 @@ pub fn search(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Hit> {
         .map(str::to_owned)
         .collect();
     for (index, entry) in entries.iter().enumerate() {
-        if let Some((score, positions)) = fuzzy(&wanted, &entry.title) {
+        if let Some((score, positions)) = fuzzy(&wanted, entry.title()) {
             scored.push((score + 100, recency(entry), Hit { index, positions }));
         } else {
             // Not in the title: the description may still say what it does.
-            let haystack = format!("{} {}", entry.category, entry.description).to_lowercase();
+            let haystack = format!("{} {}", entry.category(), entry.description()).to_lowercase();
             if terms.iter().all(|term| haystack.contains(term)) {
                 scored.push((
                     0,
@@ -286,7 +322,7 @@ pub fn search(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Hit> {
     // category stands, so the list can name each group once.
     let mut order: Vec<&str> = Vec::new();
     for (_, _, hit) in &scored {
-        let category = entries[hit.index].category.as_str();
+        let category = entries[hit.index].category();
         if !order.contains(&category) {
             order.push(category);
         }
@@ -294,7 +330,7 @@ pub fn search(entries: &[Entry], query: &str, recent: &[String]) -> Vec<Hit> {
     let rank = |hit: &Hit| {
         order
             .iter()
-            .position(|category| *category == entries[hit.index].category)
+            .position(|category| *category == entries[hit.index].category())
             .unwrap_or(usize::MAX)
     };
     let mut hits: Vec<Hit> = scored.into_iter().map(|(_, _, hit)| hit).collect();

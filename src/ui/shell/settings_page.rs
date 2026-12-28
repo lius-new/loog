@@ -521,6 +521,7 @@ impl Shell {
                 let items = crate::infrastructure::svg_options::font_families()
                     .into_iter()
                     .map(|family| PaletteItem {
+                        category: String::new(),
                         title: family.clone(),
                         detail: String::new(),
                         shortcut: String::new(),
@@ -597,6 +598,7 @@ impl Shell {
             .map(|id| {
                 let theme = id.theme();
                 PaletteItem {
+                    category: String::new(),
                     title: theme.name.to_owned(),
                     detail: if id == current { tr("Current theme").into() } else { theme.id.to_owned() },
                     shortcut: String::new(),
@@ -637,6 +639,7 @@ impl Shell {
                     tag.clone().unwrap_or_default()
                 };
                 PaletteItem {
+                    category: String::new(),
                     title: label,
                     detail,
                     shortcut: String::new(),

@@ -358,6 +358,8 @@ pub(crate) struct Shell {
     offered: refactor::Offered,
     clipped: Option<(PathBuf, bool)>,
     pub(crate) palette: Option<Palette>,
+    /// Commands run lately from the list, the latest first.
+    palette_recent: Vec<String>,
     /// The extension session the palette was last showing.
     open_session: Option<(String, u64, u64)>,
     /// The input mode an extension announced, which key rules can ask for.
@@ -438,6 +440,7 @@ impl Shell {
             offered: Vec::new(),
             clipped: None,
             palette: None,
+            palette_recent: Vec::new(),
             open_session: None,
             input_mode: None,
             widgets: Default::default(),
@@ -654,9 +657,7 @@ impl Shell {
             return self.scroll_menu(x, y, down.signum() as isize * 3);
         }
         if let Some(palette) = &mut self.palette {
-            let by = down.signum() as isize * 3;
-            let last = palette.shown.len().saturating_sub(1) as isize;
-            palette.top = (palette.top as isize + by).clamp(0, last) as usize;
+            palette.scroll(down.signum() as isize * 3);
             return true;
         }
         if self.covered() {

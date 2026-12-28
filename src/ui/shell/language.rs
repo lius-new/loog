@@ -97,6 +97,7 @@ fn color(severity: Severity) -> Color {
 fn add_symbols(items: &mut Vec<Item>, symbols: &[reply::Symbol], text: &str, depth: usize) {
     for symbol in symbols {
         items.push(Item {
+            category: String::new(),
             title: format!("{}{}", "    ".repeat(depth), symbol.name),
             detail: symbol.detail.clone().unwrap_or_default(),
             shortcut: String::new(),

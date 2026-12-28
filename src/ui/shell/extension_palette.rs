@@ -1,7 +1,6 @@
 //! The command palette as extensions use it: the lists they open and answer for,
 //! and the files they ask to be chosen.
 
-use crate::features::localization::tr;
 use super::super::palette::{Choice, Item, Palette, Session};
 use super::*;
 use crate::app::palette::{Asked, FilePick};
@@ -26,6 +25,7 @@ impl Shell {
                         mode: view.mode,
                         tags: Vec::new(),
                         note: None,
+                        activity: PaletteActivity::Idle,
                         reported: String::new(),
                         inactive: view.mode == PaletteMode::Browse,
                         choices: Vec::new(),
@@ -124,11 +124,8 @@ impl Shell {
         let Some(list) = &self.palette else { return };
         let Some(session) = &list.session else { return };
         if session.mode == PaletteMode::Choose {
-            // Elsewhere Tab writes the row's title into the field.
-            let title = list.shown.get(list.selected).map(|&i| list.items[i].title.clone());
-            if let (Some(title), Some(list)) = (title, &mut self.palette) {
-                list.field.set(&title);
-                list.filter();
+            if let Some(list) = &mut self.palette {
+                list.complete();
             }
             return;
         }
@@ -192,14 +189,14 @@ fn show(list: &mut Palette, view: PaletteView) {
     }
     session.mode = view.mode;
     session.tags = view.tags;
-    session.note = view.note.or_else(|| {
-        (view.activity == PaletteActivity::Busy).then(|| tr("Working…").to_owned())
-    });
+    session.note = view.note;
+    session.activity = view.activity;
     session.choices = grouped(view.choices);
     list.items = session
         .choices
         .iter()
         .map(|choice| Item {
+            category: choice.group.clone().unwrap_or_default(),
             title: choice.title.clone(),
             detail: choice.detail.clone().unwrap_or_default(),
             shortcut: choice.trailing.clone().unwrap_or_default(),
@@ -213,10 +210,7 @@ fn show(list: &mut Palette, view: PaletteView) {
         list.field.set(&text);
         session.reported = text;
     }
-    list.shown = (0..list.items.len()).collect();
-    list.selected = 0;
-    list.top = 0;
-    list.filter();
+    list.search();
     let wanted = view.selected.or(kept);
     let session = list.session.as_mut().expect("still the session's list");
     let found = wanted.and_then(|id| {
@@ -225,7 +219,7 @@ fn show(list: &mut Palette, view: PaletteView) {
     if let Some(row) = found {
         session.inactive = false;
         list.selected = row;
-        list.top = (row + 1).saturating_sub(draw::PALETTE_ROWS);
+        list.follow();
     }
 }
 

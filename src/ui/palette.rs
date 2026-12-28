@@ -1,6 +1,10 @@
 //! A list to choose from by typing: commands, or the files of the folder.
 
+use std::borrow::Cow;
+
 use super::kit::Field;
+use crate::features::localization::tr;
+use crate::features::palette::{self as catalog, Hit, Listed};
 use loog_extension_host::{PaletteChoice, PaletteMode};
 use crate::features::keys::actions::Action;
 use std::path::{Path, PathBuf};
@@ -45,9 +49,14 @@ pub(crate) enum Does {
 
 pub(crate) struct ExtensionRow {
     pub(crate) title: String,
+    pub(crate) category: String,
     pub(crate) detail: String,
     pub(crate) does: Does,
 }
+
+/// Lines, headers among them, the list shows at once.
+pub(crate) const LINES: usize = 12;
+const RECENT_LIMIT: usize = 8;
 
 /// A list an extension opened and answers for.
 pub(crate) struct Session {
@@ -57,8 +66,9 @@ pub(crate) struct Session {
     pub(crate) mode: PaletteMode,
     /// Short labels before the field, such as the steps taken.
     pub(crate) tags: Vec<String>,
-    /// What the session is doing, when it is not idle.
+    /// What the session says it is doing.
     pub(crate) note: Option<String>,
+    pub(crate) activity: loog_extension_host::PaletteActivity,
     /// What the extension was last told is typed.
     pub(crate) reported: String,
     /// A browsing list has no row chosen until the person moves to one.
@@ -80,6 +90,8 @@ impl Session {
 
 pub(crate) struct Item {
     pub(crate) title: String,
+    /// The group the row is listed under; empty for none.
+    pub(crate) category: String,
     /// Shown faintly after the title, and matched too.
     pub(crate) detail: String,
     pub(crate) shortcut: String,
@@ -91,85 +103,196 @@ pub(crate) struct Palette {
     pub(crate) items: Vec<Item>,
     /// The items that match, best first.
     pub(crate) shown: Vec<usize>,
+    /// The characters of each shown title the query spelled.
+    pub(crate) matched: Vec<Vec<usize>>,
     pub(crate) selected: usize,
     /// The first row in view.
     pub(crate) top: usize,
     pub(crate) placeholder: String,
     pub(crate) session: Option<Session>,
+    /// Ids of the commands run lately, the latest first. Empty in other lists.
+    pub(crate) recent: Vec<String>,
+    /// Whether what is chosen here is remembered as recent.
+    pub(crate) records: bool,
+}
+
+impl Listed for Item {
+    fn id(&self) -> Cow<'_, str> {
+        Cow::Owned(format!("{}/{}", self.category, self.title))
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn category(&self) -> &str {
+        &self.category
+    }
+
+    fn description(&self) -> &str {
+        &self.detail
+    }
 }
 
 impl Palette {
     pub(crate) fn new(items: Vec<Item>, placeholder: &'static str) -> Palette {
-        let shown = (0..items.len()).collect();
-        Palette {
+        let mut palette = Palette {
             field: Field::default(),
             items,
-            shown,
+            shown: Vec::new(),
+            matched: Vec::new(),
             selected: 0,
             top: 0,
             placeholder: placeholder.to_owned(),
             session: None,
-        }
+            recent: Vec::new(),
+            records: false,
+        };
+        palette.search();
+        palette
+    }
+
+    /// The command list, which keeps what was run lately at its head.
+    pub(crate) fn commands(items: Vec<Item>, placeholder: &'static str, recent: &[String]) -> Palette {
+        let mut palette = Palette::new(items, placeholder);
+        palette.recent = recent.to_vec();
+        palette.records = true;
+        palette.search();
+        palette
     }
 
     /// Call after the text of the field changed.
     pub(crate) fn filter(&mut self) {
-        // What is typed into a list that does not filter is the answer itself.
+        // What is typed into a list that does not filter is the answer itself,
+        // and a browsing session orders its own rows.
         if self.session.as_ref().is_some_and(|session| !session.filters()) {
             return;
         }
-        let query = self.field.text().to_lowercase();
-        let mut scored: Vec<(usize, usize)> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| {
-                let title = score(&item.title.to_lowercase(), &query);
-                let detail = score(&item.detail.to_lowercase(), &query).map(|s| s + 1000);
-                title.into_iter().chain(detail).min().map(|s| (s, index))
-            })
-            .collect();
-        scored.sort_unstable();
-        self.shown = scored.into_iter().map(|(_, index)| index).collect();
+        self.search();
+    }
+
+    /// Lists what matches the field, from the top.
+    pub(crate) fn search(&mut self) {
+        let browsing = self.session.as_ref().is_some_and(|session| session.mode == PaletteMode::Browse);
+        let hits = if browsing {
+            (0..self.items.len()).map(|index| Hit { index, positions: Vec::new() }).collect()
+        } else {
+            catalog::search(&self.items, self.field.text(), &self.recent)
+        };
+        (self.shown, self.matched) = hits.into_iter().map(|hit| (hit.index, hit.positions)).unzip();
         self.selected = 0;
         self.top = 0;
     }
 
+    /// The group a row is listed under.
+    fn group(&self, row: usize) -> &str {
+        let item = &self.items[self.shown[row]];
+        let lately = !self.recent.is_empty()
+            && self.field.text().trim().is_empty()
+            && self.recent.iter().any(|id| *id == item.id());
+        if lately { tr("Recent") } else { &item.category }
+    }
+
+    /// The name above a row, when it begins a group. Matches of a typed query
+    /// are named only once they come from more than one group.
+    pub(crate) fn header(&self, row: usize) -> Option<&str> {
+        let name = self.group(row);
+        if name.is_empty() || row > 0 && self.group(row - 1) == name {
+            return None;
+        }
+        let browsing = self.session.as_ref().is_some_and(|session| session.mode == PaletteMode::Browse);
+        let grouped = browsing
+            || self.field.text().trim().is_empty()
+            || (1..self.shown.len()).any(|row| self.group(row) != self.group(0));
+        grouped.then_some(name)
+    }
+
+    /// How many rows fit from `top`, their headers counted.
+    pub(crate) fn rows_from(&self, top: usize) -> usize {
+        let mut lines = 0;
+        (top..self.shown.len())
+            .take_while(|&row| {
+                lines += 1 + usize::from(self.header(row).is_some());
+                lines <= LINES
+            })
+            .count()
+    }
+
+    /// The furthest the list scrolls: the last row at its foot.
+    fn last_top(&self) -> usize {
+        let mut top = self.shown.len().saturating_sub(LINES);
+        while top + self.rows_from(top) < self.shown.len() {
+            top += 1;
+        }
+        top
+    }
+
+    /// Scrolls no further than it takes to show the chosen row.
+    pub(crate) fn follow(&mut self) {
+        self.top = self.top.min(self.selected).min(self.last_top());
+        while self.selected >= self.top + self.rows_from(self.top).max(1) {
+            self.top += 1;
+        }
+    }
+
+    /// The wheel moves the list; the chosen row stays the one it was.
+    pub(crate) fn scroll(&mut self, rows: isize) {
+        self.top = (self.top as isize + rows).clamp(0, self.last_top() as isize) as usize;
+    }
+
+    /// One step wraps around the ends; a page stops at them.
     pub(crate) fn step(&mut self, by: isize) {
-        // The first move in a browsing list only chooses the row already marked.
-        if let Some(session) = self.session.as_mut().filter(|session| session.inactive) {
-            session.inactive = false;
+        let count = self.shown.len() as isize;
+        if count == 0 {
             return;
         }
-        if !self.shown.is_empty() {
-            let count = self.shown.len() as isize;
-            self.selected = (self.selected as isize + by).rem_euclid(count) as usize;
+        let mut selected = self.selected as isize;
+        // With no row chosen the first step lands on the first or last.
+        if let Some(session) = self.session.as_mut().filter(|session| session.inactive) {
+            session.inactive = false;
+            selected = if by == 1 { count - 1 } else { 0 };
         }
+        self.selected = if by.abs() == 1 {
+            (selected + by).rem_euclid(count)
+        } else {
+            (selected + by).clamp(0, count - 1)
+        } as usize;
+        self.follow();
+    }
+
+    /// The pointer moved onto `row`, which chooses it.
+    pub(crate) fn hover(&mut self, row: usize) {
+        if row < self.shown.len() {
+            self.selected = row;
+            if let Some(session) = &mut self.session {
+                session.inactive = false;
+            }
+        }
+    }
+
+    /// Takes the name of the chosen row into the field.
+    pub(crate) fn complete(&mut self) {
+        let Some(&index) = self.shown.get(self.selected) else { return };
+        let title = self.items[index].title.clone();
+        self.field.set(&title);
+        self.filter();
+    }
+
+    /// Remembers the row as run lately.
+    pub(crate) fn remember(&self, row: usize, recent: &mut Vec<String>) {
+        if !self.records {
+            return;
+        }
+        let Some(&index) = self.shown.get(row) else { return };
+        let id = self.items[index].id().into_owned();
+        recent.retain(|other| *other != id);
+        recent.insert(0, id);
+        recent.truncate(RECENT_LIMIT);
     }
 
     pub(crate) fn choice(&self, row: usize) -> Option<Choice> {
         self.shown.get(row).map(|&index| self.items[index].choice.clone())
     }
-}
-
-/// How well `query` matches, lower being better: the letters in order, counting
-/// what lies between them.
-fn score(text: &str, query: &str) -> Option<usize> {
-    if query.is_empty() {
-        return Some(0);
-    }
-    if let Some(at) = text.find(query) {
-        return Some(at);
-    }
-    let mut rest = text.char_indices();
-    let mut gaps = 0;
-    let mut previous = None;
-    for wanted in query.chars().filter(|c| !c.is_whitespace()) {
-        let (at, _) = rest.find(|&(_, c)| c == wanted)?;
-        gaps += previous.map_or(at, |p| at - p - 1);
-        previous = Some(at);
-    }
-    Some(100 + gaps)
 }
 
 /// Every file below `root`, named relative to it.
@@ -196,21 +319,9 @@ pub(crate) fn files(root: &Path) -> Vec<Item> {
                 .and_then(Path::parent)
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
-            items.push(Item { title: name, detail, shortcut: String::new(), choice: Choice::Open(path) });
+            items.push(Item { title: name, category: String::new(), detail, shortcut: String::new(), choice: Choice::Open(path) });
         }
     }
     items.sort_by(|a, b| (&a.detail, &a.title).cmp(&(&b.detail, &b.title)));
     items
-}
-
-#[cfg(test)]
-mod tests {
-    use super::score;
-
-    #[test]
-    fn closer_matches_rank_first() {
-        assert!(score("save all", "save") < score("select all", "sal"));
-        assert_eq!(score("abc", "d"), None);
-        assert!(score("split right", "spr").is_some());
-    }
 }

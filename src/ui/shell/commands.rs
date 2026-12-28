@@ -3,10 +3,11 @@
 use crate::features::localization::{tr, tr_with};
 use super::super::keys;
 use super::super::palette::{self, Choice, Item, Palette};
+use crate::features::palette as catalog;
 use super::*;
 use crate::app::multicursor;
 use crate::domain::pane_layout::Direction;
-use crate::features::keys::actions::{Action as A, ACTIONS};
+use crate::features::keys::actions::Action as A;
 use crate::features::keys::active;
 use crate::features::keys::focus_path::{focus_path, switches, ContextFacts};
 use crate::features::keys::rules::Env;
@@ -262,46 +263,64 @@ impl Shell {
     }
 
 
-    fn palette_key(&mut self, key: Key, mods: Modifiers) -> bool {
-        let Some(palette) = &mut self.palette else { return false };
-        match key {
-            Key::Up => palette.step(-1),
-            Key::Down => palette.step(1),
-            Key::PageUp => palette.step(-10),
-            Key::PageDown => palette.step(10),
-            Key::Enter if palette.session.is_some() => {
-                let inactive = palette.session.as_ref().is_some_and(|session| session.inactive);
-                let row = (!inactive).then_some(palette.selected);
-                self.answer_session(row, PaletteTrigger::Enter);
-                return true;
-            }
-            Key::Tab if palette.session.is_some() => {
-                self.complete_session();
-                return true;
-            }
-            Key::Enter => {
-                let choice = palette.choice(palette.selected);
-                self.choose(choice);
-                return true;
-            }
-            Key::Escape => self.palette = None,
-            _ => {
-                let before = palette.field.text().to_owned();
-                if !palette.field.key(key, mods) {
-                    return false;
-                }
-                if palette.field.text() != before {
-                    palette.filter();
-                }
-                return true;
-            }
+    /// What the other form of the file in front would be opened as.
+    fn source_label(&self) -> Option<&'static str> {
+        let path = self.workspace.active_path()?;
+        let preview = self.workspace.active_document()
+            .and_then(|id| self.workspace.core.documents.get(&id))
+            .is_some_and(|document| document.preview.is_some());
+        let renders = || self.language.services.as_ref().is_some_and(|services| {
+            services.preview_renderer(path, None).is_some_and(|found| found.is_ok())
+        });
+        if preview {
+            Some("Open as Text")
+        } else {
+            renders().then_some("Open as Preview")
         }
-        if let Some(palette) = &mut self.palette {
-            // Keeps the selected row among the ones shown.
-            let rows = draw::PALETTE_ROWS;
-            palette.top = palette.top.clamp((palette.selected + 1).saturating_sub(rows), palette.selected);
+    }
+
+    /// The keys of the open list. Those the keymap binds come first, so that
+    /// the rest edit the field.
+    fn palette_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        if keys::pressed(key, mods).is_some_and(|stroke| self.stroke(stroke)) {
+            return true;
+        }
+        let Some(palette) = &mut self.palette else { return false };
+        let before = palette.field.text().to_owned();
+        if !palette.field.key(key, mods) {
+            return false;
+        }
+        if palette.field.text() != before {
+            palette.filter();
         }
         true
+    }
+
+    /// Enter on the open list.
+    pub(super) fn palette_confirm(&mut self) {
+        let Some(palette) = &self.palette else { return };
+        if let Some(session) = &palette.session {
+            // With no row chosen the field alone is the answer.
+            let row = (!session.inactive).then_some(palette.selected);
+            self.answer_session(row, PaletteTrigger::Enter);
+        } else {
+            self.choose_row(palette.selected);
+        }
+    }
+
+    pub(super) fn palette_complete(&mut self) {
+        if self.palette.as_ref().is_some_and(|palette| palette.session.is_some()) {
+            self.complete_session();
+        } else if let Some(palette) = &mut self.palette {
+            palette.complete();
+        }
+    }
+
+    pub(super) fn choose_row(&mut self, row: usize) {
+        let Some(palette) = &self.palette else { return };
+        palette.remember(row, &mut self.palette_recent);
+        let choice = palette.choice(row);
+        self.choose(choice);
     }
 
     pub(super) fn choose(&mut self, choice: Option<Choice>) {
@@ -402,31 +421,22 @@ impl Shell {
         let (path, on) = (focus_path(&facts), switches(&facts));
         let env = Env { path: &path, switches: &on };
         let keymap = active::current();
-        let mut items: Vec<Item> = ACTIONS
-            .iter()
-            .filter(|meta| !meta.takes_argument && !meta.name.starts_with("menu."))
-            .filter_map(|meta| {
-                let action = Action::from_name(meta.name).ok()?;
-                let shortcut = keymap
-                    .shortcut_for(action, &env)
-                    .map(Keystroke::sequence_label)
-                    .unwrap_or_default();
-                Some(Item {
-                    title: tr(meta.description).to_owned(),
-                    detail: meta.name.to_owned(),
-                    shortcut,
-                    choice: Choice::Run(action),
-                })
+        let extensions = self.language.services.as_ref().map(|services| services.commands()).unwrap_or_default();
+        let mut items: Vec<Item> = catalog::catalog(&extensions)
+            .into_iter()
+            .filter_map(|entry| {
+                let (choice, shortcut) = match entry.target {
+                    catalog::Target::Action(action) => {
+                        let keys = keymap.shortcut_for(action, &env).or_else(|| keymap.any_shortcut(action));
+                        let shortcut = keys.map(Keystroke::sequence_label);
+                        (Choice::Run(action), shortcut.unwrap_or_default())
+                    }
+                    catalog::Target::Extension(command) => (Choice::Extension(command), String::new()),
+                    _ => return None,
+                };
+                Some(Item { title: entry.title, category: entry.category, detail: entry.description, shortcut, choice })
             })
             .collect();
-        if let Some(services) = &self.language.services {
-            items.extend(services.commands().into_iter().map(|(command, title)| Item {
-                title,
-                detail: command.clone(),
-                shortcut: String::new(),
-                choice: Choice::Extension(command),
-            }));
-        }
         if let Some(services) = &self.language.services {
             let language = self
                 .workspace
@@ -435,12 +445,30 @@ impl Shell {
                 .map(|document| document.meta.lang.definition().name.to_string());
             items.extend(services.extension_rows(language.as_deref()).into_iter().map(|row| Item {
                 title: row.title,
+                category: row.category,
                 detail: row.detail,
                 shortcut: String::new(),
                 choice: Choice::Row(row.does),
             }));
         }
-        self.palette = Some(Palette::new(items, tr("Type a command")));
+        // The other form of the file in front is offered only where it has one,
+        // and named after it.
+        let source = self.source_label();
+        let toggle = Action::ToggleSource;
+        items.retain_mut(|item| match (&item.choice, source) {
+            (Choice::Run(action), Some(label)) if *action == toggle => {
+                item.title = tr(label).to_owned();
+                true
+            }
+            (Choice::Run(action), None) => *action != toggle,
+            _ => true,
+        });
+        // Nothing opened before it stays over the list.
+        self.popup = None;
+        self.prompt = None;
+        self.highlighting = None;
+        self.language.info = None;
+        self.palette = Some(Palette::commands(items, tr("Search commands"), &self.palette_recent));
     }
 
     fn open_quick(&mut self) {
@@ -823,6 +851,19 @@ impl Shell {
                 self.palette = None;
                 self.popup = None;
             }
+            A::MenuSelectNext | A::MenuSelectPrevious | A::MenuPageDown | A::MenuPageUp => {
+                let by = match action {
+                    A::MenuSelectNext => 1,
+                    A::MenuSelectPrevious => -1,
+                    A::MenuPageDown => super::super::palette::LINES as isize,
+                    _ => -(super::super::palette::LINES as isize),
+                };
+                if let Some(palette) = &mut self.palette {
+                    palette.step(by);
+                }
+            }
+            A::MenuConfirm => self.palette_confirm(),
+            A::MenuConfirmTab => self.palette_complete(),
             A::MenuCancel => {
                 self.palette = None;
                 self.popup = None;
