@@ -9,7 +9,12 @@ use loog_editor_core::text::{Assoc, DisplayMap, Editor, Selection, TextBuffer};
 use loog_render::{platform::win32::TextShaper, Canvas, Color, Line, Rect};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
-const PADDING: f32 = 8.0;
+const PADDING: f32 = 4.0;
+/// Either side of the numbers: from the edge, and to the fold arrows.
+const NUMBER_PAD: f32 = 7.0;
+/// The fold arrows, and what is left after them.
+const FOLD: f32 = 10.0;
+const FOLD_PAD: f32 = 3.0;
 /// Room the scrollbar takes from a wrapped row.
 const SCROLLBAR: f32 = 12.0;
 /// Shaped lines kept before the cache starts over.
@@ -147,8 +152,8 @@ impl Code {
     }
 
     pub(crate) fn gutter(&self, buffer: &TextBuffer) -> f32 {
-        let digits = buffer.line_count().to_string().len().max(2);
-        self.column * (digits + 2) as f32
+        let digits = (buffer.line_count().max(1).ilog10() + 1).max(2);
+        NUMBER_PAD + (digits as f32 * self.column).ceil() + NUMBER_PAD + FOLD + FOLD_PAD
     }
 
     /// The height of everything, with room to scroll the last line to the top.
@@ -260,7 +265,7 @@ impl Code {
             let baseline = top + self.line_height * 0.5 + self.font_size * 0.36;
             canvas.fill(Rect::new(area.x, top, area.w, self.line_height), c().bg);
             let number = self.shape(&(pin.line + 1).to_string());
-            let number_left = area.x + gutter - self.column - number.width / self.scale;
+            let number_left = area.x + gutter - FOLD - FOLD_PAD - NUMBER_PAD - number.width / self.scale;
             canvas.line_glyphs(number_left, baseline, &number, c().text_faint);
             let row = map.row(buffer, pin.row);
             let line = self.row(buffer, &row.range);
@@ -331,7 +336,7 @@ impl Code {
             let folded = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok() && !goes_on;
             if !shown.continuation {
                 let number = self.shape(&(row + 1).to_string());
-                let number_left = area.x + gutter - self.column - number.width / self.scale;
+                let number_left = area.x + gutter - FOLD - FOLD_PAD - NUMBER_PAD - number.width / self.scale;
                 let number_color = if current { c().text } else { c().text_faint };
                 canvas.line_glyphs(number_left, baseline, &number, number_color);
                 let closed = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok();
@@ -339,7 +344,7 @@ impl Code {
                 let turning = folds.turn.filter(|turn| turn.0 == row).map(|turn| turn.1);
                 if closed || open || turning.is_some() {
                     // In the empty column between the number and the text.
-                    let (x, y) = (area.x + gutter - self.column * 0.5, top + self.line_height * 0.5);
+                    let (x, y) = (area.x + gutter - FOLD_PAD - FOLD * 0.5, top + self.line_height * 0.5);
                     let arrow = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
                     let shown = turning.unwrap_or(if closed { 0.0 } else { 1.0 });
                     let color = c().text_muted.mix(c().text_dim, shown);
