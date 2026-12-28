@@ -378,38 +378,71 @@ impl Shell {
                 _ => ("M", c().warning),
             })
         };
+        // A folder opening or closing shows part of the way.
+        let turning = self.explorer.turning().map(|(first, inside, path, closing)| {
+            let name = id(&format!("tree fold {closing} {}", path.display()));
+            let p = loog_ui::display::fold_progress(&mut self.controls.ui, name, closing);
+            (first, inside, closing, p)
+        });
+        let turning = match turning {
+            Some((.., closing, p)) if p == if closing { 0.0 } else { 1.0 } => {
+                self.explorer.settle();
+                None
+            }
+            turning => turning.map(|(first, inside, _, p)| (first, inside, p)),
+        };
         let rows = &self.explorer.rows;
         let (selected, focused) = (&self.explorer.selected, self.focus == Focus::Tree);
-        let shown = tree_rows(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), list, ROW_H, rows.len(), &mut self.explorer.scroll, |index| {
-                let row = &rows[index];
-                if focused && selected.as_ref() == Some(&row.path) {
-                    Some(Mark::Selected)
-                } else if active.as_deref() == Some(row.path.as_path()) {
-                    Some(Mark::Current)
-                } else {
-                    None
-                }
-            }, |index| {
-                let row = &rows[index];
-                let change = change_of(row);
-                let plain = if row.is_dir { c().text_soft } else { c().text_muted };
-                loog_ui::thread::Branch {
-                    depth: row.depth,
-                    name: &row.name,
-                    color: change.map_or(plain, |(_, tint)| tint),
-                    letter: change,
-                }
-            }, |canvas, ui, index, x, y| {
-                let row = &rows[index];
-                if row.is_dir {
-                    let name = format!("tree {}", row.path.display());
-                    chevron(canvas, ui, &name, x, y, row.expanded);
-                } else {
-                    icons::file(canvas, &row.name, x, y, 16.0, c().text_muted);
-                }
-            });
+        let scrolled = self.explorer.scroll;
+        let mut shown = Vec::new();
+        let mut tree = |canvas: &mut Canvas<'_>, below: f32| {
+            let area = Rect::new(list.x, list.y, list.w, list.h + below);
+            shown = tree_rows(canvas, &mut self.controls.ui, loog_ui::core::id("draw-1"), area, ROW_H, rows.len(), &mut self.explorer.scroll, |index| {
+                    let row = &rows[index];
+                    if focused && selected.as_ref() == Some(&row.path) {
+                        Some(Mark::Selected)
+                    } else if active.as_deref() == Some(row.path.as_path()) {
+                        Some(Mark::Current)
+                    } else {
+                        None
+                    }
+                }, |index| {
+                    let row = &rows[index];
+                    let change = change_of(row);
+                    let plain = if row.is_dir { c().text_soft } else { c().text_muted };
+                    loog_ui::thread::Branch {
+                        depth: row.depth,
+                        name: &row.name,
+                        color: change.map_or(plain, |(_, tint)| tint),
+                        letter: change,
+                    }
+                }, |canvas, ui, index, x, y| {
+                    let row = &rows[index];
+                    if row.is_dir {
+                        let name = format!("tree {}", row.path.display());
+                        chevron(canvas, ui, &name, x, y, row.expanded);
+                    } else {
+                        icons::file(canvas, &row.name, x, y, 16.0, c().text_muted);
+                    }
+                });
+        };
+        match turning {
+            Some((first, inside, p)) => {
+                folding_within(canvas, list, list.y + first as f32 * ROW_H - scrolled, inside as f32 * ROW_H, p, tree);
+            }
+            None => tree(canvas, 0.0),
+        }
         for row in shown {
-            self.hits.push(row.seen, Hit::Tree(row.index));
+            // What follows a folder part of the way has moved up.
+            let mut seen = row.seen;
+            if let Some((first, inside, p)) = turning {
+                if row.index >= first + inside {
+                    seen.y -= inside as f32 * ROW_H * (1.0 - p);
+                } else if row.index >= first {
+                    continue;
+                }
+            }
+            self.hits.push(seen, Hit::Tree(row.index));
         }
         self.draw_sidebar_edge(canvas, area);
     }

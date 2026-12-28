@@ -19,6 +19,9 @@ pub(crate) struct Explorer {
     pub(crate) rows: Vec<Row>,
     pub(crate) selected: Option<PathBuf>,
     pub(crate) scroll: f32,
+    /// The folder that is opening or closing, and whether it is closing. What
+    /// is in a closing folder stays listed until it has gone from view.
+    turning: Option<(PathBuf, bool)>,
 }
 
 impl Explorer {
@@ -34,18 +37,38 @@ impl Explorer {
         self.roots = vec![folder];
         self.selected = None;
         self.scroll = 0.0;
+        self.turning = None;
         self.rebuild();
     }
 
     pub(crate) fn toggle(&mut self, path: &Path) {
         let name = key(path);
-        if self.cache.is_expanded(&name) {
+        let closing = self.cache.is_expanded(&name);
+        self.turning = Some((path.to_path_buf(), closing));
+        if closing {
             self.cache.collapse(&name);
         } else {
             self.cache.load(&ExplorerFilesystem, path);
             self.cache.expand(name);
         }
         self.rebuild();
+    }
+
+    /// The rows inside the folder that is opening or closing, as the first and
+    /// how many, with the folder and whether it closes.
+    pub(crate) fn turning(&self) -> Option<(usize, usize, &Path, bool)> {
+        let (path, closing) = self.turning.as_ref()?;
+        let at = self.rows.iter().position(|row| row.path == *path)?;
+        let depth = self.rows[at].depth;
+        let inside = self.rows[at + 1..].iter().take_while(|row| row.depth > depth).count();
+        Some((at + 1, inside, path, *closing))
+    }
+
+    /// The folder has finished opening or closing.
+    pub(crate) fn settle(&mut self) {
+        if self.turning.take().is_some_and(|(_, closing)| closing) {
+            self.rebuild();
+        }
     }
 
     /// Reads the open folders again.
@@ -69,6 +92,7 @@ impl Explorer {
         for entry in listing.iter() {
             let path = directory.join(entry.name);
             let expanded = entry.is_dir && self.cache.is_expanded(&key(&path));
+            let leaving = self.turning.as_ref().is_some_and(|(turning, closing)| *closing && *turning == path);
             rows.push(Row {
                 name: entry.name.to_owned(),
                 depth,
@@ -76,7 +100,7 @@ impl Explorer {
                 expanded,
                 path: path.clone(),
             });
-            if expanded {
+            if expanded || leaving {
                 self.list(&path, depth + 1, rows);
             }
         }
