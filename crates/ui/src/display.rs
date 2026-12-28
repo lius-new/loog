@@ -1,0 +1,995 @@
+//! Layout and display: C37 to C58.
+
+use crate::core::{part, Behaviour, Id, Node, Ui};
+use crate::forms::{self, button, ButtonStyle, Size, Tick, Variant};
+use crate::effects::ScrollFade;
+use crate::icons::Icon;
+use crate::kit::*;
+use crate::kit::chevron as chevron_at;
+use crate::motion::{channel, HOVER, MOVE, PANEL};
+use crate::surfaces::{self, Menu};
+use loog_render::{Canvas, Color, Cursor, Font, Image, ImageStyle, Key, Path, Rect, Role};
+use std::time::Duration;
+
+fn still(ui: &mut Ui, id: Id, role: Role, name: &str, r: Rect) {
+    ui.add(Node::new(id, role, name, r, Behaviour::Still));
+}
+
+/// A turning arc, or a resting one when motion is to be reduced.
+pub fn turning(c: &mut Canvas<'_>, ui: &Ui, x: f32, y: f32, radius: f32, color: Color) {
+    let turn = if ui.reduced_motion { 0.0 } else { (ui.time * 360.0 % 360.0) as f32 };
+    c.stroke_path(&Path::new().arc(x, y, radius, turn, turn + 270.0), (radius / 3.0).max(1.5), color);
+    if !ui.reduced_motion {
+        c.animate();
+    }
+}
+
+// ---- C37 Accordion, C45 Collapsible ----------------------------------------------
+
+/// Title, what it reveals, and whether it is disabled.
+pub type Fold = (&'static str, &'static str, bool);
+
+/// Returns the height used. Without \`multiple\`, opening one closes the rest.
+pub fn accordion(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, items: &[Fold], multiple: bool, bordered: bool) -> f32 {
+    let t = ui.theme;
+    if !multiple {
+        if let Some(wanted) = (0..items.len()).find(|&i| ui.fired(part(id, i)) && ui.flag(part(id, i))) {
+            (0..items.len()).filter(|&i| i != wanted).for_each(|i| ui.set_flag(part(id, i), false));
+        }
+    }
+    // How far each one is unfolded.
+    let unfolded: Vec<f32> =
+        (0..items.len()).map(|i| ui.ease(part(id, i), channel::SIZE, f32::from(u8::from(ui.flag(part(id, i)))), MOVE)).collect();
+    let height: f32 = unfolded.iter().map(|p| (40.0 + 36.0 * p).round()).sum();
+    if bordered {
+        c.outline(Rect::new(at.x, at.y, at.w, height), t.radius, 1.0, t.background, t.border);
+    }
+    let pad = if bordered { 12.0 } else { 0.0 };
+    let mut y = at.y;
+    for (i, &(title, body, disabled)) in items.iter().enumerate() {
+        let item = part(id, i);
+        let open = ui.flag(item);
+        let r = Rect::new(at.x + pad, y, at.w - pad * 2.0, 40.0);
+        let mut node = Node::new(item, Role::Button, title, r, Behaviour::Toggle);
+        (node.expanded, node.disabled) = (Some(open), disabled);
+        let look = ui.add(node);
+        let (words, chevron) = lead(ui, r, r.w - 24.0, 8.0);
+        c.opacity(if disabled { 0.45 } else { 1.0 }, |c| {
+            label(c, ui, words, TEXT, t.foreground, title);
+            chevron_at(c, chevron, 16.0, t.muted_foreground, unfolded[i]);
+        });
+        if look.glow > 0.0 {
+            let w = c.text_width(TEXT, title);
+            c.fill(Rect::new(words.x, r.y + 30.0, w * look.glow, 1.0), t.foreground);
+        }
+        ring(c, ui, r, 6.0, look.ring);
+        y += 40.0;
+        let p = unfolded[i];
+        if p > 0.0 {
+            let text = Rect::new(r.x, y, r.w, 32.0);
+            if open {
+                still(ui, part(item, 1), Role::Text, body, text);
+            }
+            c.clip(Ui::unfolded(Rect::new(r.x, y, r.w, 36.0), p), |c| {
+                c.opacity(p, |c| label(c, ui, text, TEXT, t.muted_foreground, body));
+            });
+            y += (40.0 + 36.0 * p).round() - 40.0;
+        }
+        if i + 1 < items.len() {
+            c.fill(Rect::new(at.x, y - 1.0, at.w, 1.0), t.border);
+        }
+    }
+    height
+}
+
+/// A button that shows or hides what follows. Returns whether it is open.
+pub fn collapsible(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str) -> bool {
+    let t = ui.theme;
+    let open = ui.flag(id);
+    let mut node = Node::new(id, Role::Button, text, r, Behaviour::Toggle);
+    node.expanded = Some(open);
+    let look = ui.add(node);
+    if look.glow > 0.0 {
+        c.round(r, 6.0, t.muted.fade(look.glow));
+    }
+    let (words, chevron) = lead(ui, r.inset(6.0), r.w - 36.0, 8.0);
+    label(c, ui, words, TEXT, t.foreground, text);
+    icon(c, chevron, Icon::ChevronsUpDown, 14.0, t.muted_foreground);
+    ring(c, ui, r, 6.0, look.ring);
+    open
+}
+
+/// What a collapsible shows: `content`, which fills `area`, opening and closing
+/// as `open` changes. Returns the height it takes for now.
+pub fn folding(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    open: bool,
+    area: Rect,
+    content: impl FnOnce(&mut Canvas<'_>, &mut Ui),
+) -> f32 {
+    let p = ui.ease(id, channel::SIZE, f32::from(u8::from(open)), MOVE);
+    if p <= 0.0 {
+        return 0.0;
+    }
+    let was = ui.ghost;
+    ui.ghost |= !open;
+    if p >= 1.0 {
+        content(c, ui);
+    } else {
+        ui.clipped(c, Ui::unfolded(area, p), |ui, c| c.opacity(p, |c| content(c, ui)));
+    }
+    ui.ghost = was;
+    (area.h * p).round()
+}
+
+// ---- C38 Alert --------------------------------------------------------------------
+
+/// Returns \`true\` when its action is pressed.
+pub fn alert(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, title: &str, text: &str, destructive: bool, action: &str) -> bool {
+    let t = ui.theme;
+    c.outline(r, t.radius, 1.0, t.card, t.border);
+    still(ui, id, Role::Group, title, r);
+    let ink = if destructive { t.destructive } else { t.foreground };
+    let (mark, rest) = lead(ui, r.inset(12.0), 18.0, 10.0);
+    icon(c, Rect::new(mark.x, mark.y, 18.0, 20.0), if destructive { Icon::Alert } else { Icon::Info }, 17.0, ink);
+    let room = if action.is_empty() { rest.w } else { rest.w - 90.0 };
+    let (words, side) = lead(ui, rest, room, if action.is_empty() { 0.0 } else { 10.0 });
+    label(c, ui, Rect::new(words.x, words.y, words.w, 20.0), TEXT, ink, title);
+    label(c, ui, Rect::new(words.x, words.y + 22.0, words.w, 18.0), SMALL, t.muted_foreground, text);
+    if action.is_empty() {
+        return false;
+    }
+    let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, ..Default::default() };
+    button(c, ui, part(id, 1), Rect::new(side.x, side.y, 80.0, 30.0), action, style)
+}
+
+// ---- C39 Aspect Ratio --------------------------------------------------------------
+
+/// The box of \`ratio\` (width over height) that is \`width\` wide.
+pub fn aspect_ratio(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, width: f32, ratio: f32, image: &Image, name: &str) -> Rect {
+    let r = Rect::new(x, y, width, width / ratio);
+    still(ui, id, Role::Image, name, r);
+    c.image(r, image, ImageStyle { radius: ui.theme.radius, ..Default::default() });
+    r
+}
+
+// ---- C40 Avatar ----------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub struct Avatar<'a> {
+    pub name: &'a str,
+    /// Without one, the initials show.
+    pub image: Option<&'a Image>,
+    pub size: f32,
+    pub badge: bool,
+}
+
+pub fn initials(name: &str) -> String {
+    name.split_whitespace().take(2).filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
+}
+
+pub fn avatar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, a: Avatar<'_>) {
+    let t = ui.theme;
+    let r = Rect::new(x, y, a.size, a.size);
+    still(ui, id, Role::Image, a.name, r);
+    match a.image {
+        Some(image) => c.image(r, image, ImageStyle { radius: a.size * 0.5, ..Default::default() }),
+        None => {
+            c.round(r, a.size * 0.5, t.muted);
+            centered(c, r, a.size * 0.38, t.foreground, &initials(a.name));
+        }
+    }
+    if a.badge {
+        let d = a.size * 0.3;
+        let (bx, by) = (x + a.size - d * 0.5, y + a.size - d * 0.5);
+        c.circle(bx, by, d * 0.5 + 1.5, t.background);
+        c.circle(bx, by, d * 0.5, ui.accent(Color::rgb(0x16a34a)));
+    }
+}
+
+/// Overlapping avatars, the ones past \`most\` counted.
+/// `x` is the leading edge: the right one when laying out from the right.
+pub fn avatar_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, names: &[&str], most: usize) {
+    let rtl = ui.rtl;
+    let place = |i: usize| if rtl { x - 36.0 - i as f32 * 28.0 } else { x + i as f32 * 28.0 };
+    let t = ui.theme;
+    let shown = names.len().min(most);
+    for (i, name) in names.iter().take(shown).enumerate() {
+        let at = place(i);
+        let (px, py) = ui.pointer();
+        let over = Rect::new(at, y, 28.0, 36.0).contains(px, py);
+        let lift = -5.0 * ui.fade(part(id, i), channel::HOVER, over, HOVER);
+        c.shifted(0.0, lift, |c| {
+            c.circle(at + 18.0, y + 18.0, 20.0, t.background);
+            avatar(c, ui, part(id, i), at, y, Avatar { name, image: None, size: 36.0, badge: false });
+        });
+    }
+    if names.len() > shown {
+        let r = Rect::new(place(shown), y, 36.0, 36.0);
+        let more = format!("+{}", names.len() - shown);
+        c.circle(r.x + 18.0, y + 18.0, 20.0, t.background);
+        c.round(r, 18.0, t.muted);
+        centered(c, r, SMALL, t.foreground, &more);
+        still(ui, part(id, 999), Role::Text, &more, r);
+    }
+}
+
+// ---- C41 Badge ----------------------------------------------------------------------
+
+#[derive(Clone, Copy, Default)]
+pub struct Badge {
+    pub variant: Variant,
+    pub icon: Option<Icon>,
+    pub spinner: bool,
+}
+
+/// Returns its width; a \`Link\` one can be pressed.
+pub fn badge(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, text: &str, o: Badge) -> f32 {
+    let mark = if o.icon.is_some() || o.spinner { 16.0 } else { 0.0 };
+    let w = c.text_width(SMALL, text).ceil() + mark + 18.0;
+    let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, 22.0);
+    let link = o.variant == Variant::Link;
+    let behaviour = if link { Behaviour::Press } else { Behaviour::Still };
+    let look = ui.add(Node::new(id, if link { Role::Link } else { Role::Text }, text, r, behaviour));
+    let (fill, ink, border) = forms::colours(ui, o.variant, look);
+    c.outline(r, 11.0, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
+    let spot = flip(ui, Rect::new(r.x + 7.0, r.y, 14.0, 22.0), r);
+    if o.spinner {
+        turning(c, ui, spot.x + 6.0, spot.y + 11.0, 5.0, ink);
+    } else if let Some(which) = o.icon {
+        icon(c, spot, which, 12.0, ink);
+    }
+    c.text(r.x + 9.0 + if ui.rtl { 0.0 } else { mark }, r.y + 2.5, SMALL, ink, text);
+    ring(c, ui, r, 11.0, look.ring);
+    w
+}
+
+// ---- C42 Card -------------------------------------------------------------------------
+
+/// Frame, heading, optional action and footer. Returns where the content goes.
+pub fn card(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, title: &str, description: &str, action: &str, footer: &[&str], small: bool) -> Rect {
+    let t = ui.theme;
+    let pad = if small { 10.0 } else { 18.0 };
+    forms::lift(c, r, t.radius + 2.0);
+    c.outline(r, t.radius + 2.0, 1.0, t.card, t.border);
+    still(ui, id, Role::Group, title, r);
+    let inner = r.inset(pad);
+    let room = if action.is_empty() { inner.w } else { inner.w - 70.0 };
+    let (words, side) = lead(ui, Rect::new(inner.x, inner.y, inner.w, 40.0), room, 0.0);
+    label(c, ui, Rect::new(words.x, words.y, words.w, 22.0), if small { TEXT } else { 16.0 }, t.foreground, title);
+    label(c, ui, Rect::new(words.x, words.y + 22.0, words.w, 18.0), SMALL, t.muted_foreground, description);
+    if !action.is_empty() {
+        let style = ButtonStyle { size: Size::Sm, variant: Variant::Link, ..Default::default() };
+        button(c, ui, part(id, 1), Rect::new(side.x, side.y, 70.0, 30.0), action, style);
+    }
+    let mut bottom = inner.y + inner.h;
+    if !footer.is_empty() {
+        bottom -= 34.0;
+        let mut x = inner.x;
+        for (i, text) in footer.iter().enumerate() {
+            let variant = if i == 0 { Variant::Default } else { Variant::Outline };
+            let style = ButtonStyle { size: Size::Sm, variant, ..Default::default() };
+            let w = forms::button_width(c, text, style).max(72.0);
+            button(c, ui, part(id, 10 + i), flip(ui, Rect::new(x, bottom + 4.0, w, 30.0), inner), text, style);
+            x += w + 8.0;
+        }
+    }
+    Rect::new(inner.x, inner.y + 48.0, inner.w, (bottom - inner.y - 56.0).max(0.0))
+}
+
+// ---- C43 Carousel ----------------------------------------------------------------------
+
+#[derive(Clone, Copy, Default)]
+pub struct Carousel {
+    pub vertical: bool,
+    pub wraps: bool,
+}
+
+/// One slide at a time out of \`count\`. Returns the one shown.
+pub fn carousel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, count: usize, o: Carousel) -> usize {
+    let t = ui.theme;
+    let (previous, next, area, slid) = (part(id, 1), part(id, 2), part(id, 3), part(id, 4));
+    let mut index = ui.number(id) as usize;
+    let back = |i: usize| if i > 0 { i - 1 } else if o.wraps { count - 1 } else { 0 };
+    let forward = |i: usize| if i + 1 < count { i + 1 } else if o.wraps { 0 } else { i };
+    if ui.fired(previous) {
+        index = back(index);
+    }
+    if ui.fired(next) {
+        index = forward(index);
+    }
+    // A pull of a fifth of the slide turns the page.
+    let pulled = match (ui.pressed() == Some(area), ui.drag()) {
+        (true, Some((from, to))) => {
+            let by = if o.vertical { to.1 - from.1 } else { to.0 - from.0 };
+            ui.set_number(slid, by);
+            by
+        }
+        _ => {
+            let by = ui.number(slid) * if ui.rtl && !o.vertical { -1.0 } else { 1.0 };
+            let extent = if o.vertical { r.h } else { r.w };
+            if by.abs() > extent * 0.2 {
+                index = if by < 0.0 { forward(index) } else { back(index) };
+            }
+            ui.set_number(slid, 0.0);
+            0.0
+        }
+    };
+    ui.set_number(id, index as f32);
+
+    let mut node = Node::new(area, Role::Group, "轮播", r, Behaviour::Press);
+    node.value = Some(format!("第 {} 页，共 {count} 页", index + 1));
+    let (before, after) = match (o.vertical, ui.rtl) {
+        (true, _) => (Key::Up, Key::Down),
+        (false, false) => (Key::Left, Key::Right),
+        (false, true) => (Key::Right, Key::Left),
+    };
+    node.keys = vec![(before, previous), (after, next)];
+    let look = ui.add(node);
+    // Where the strip stands, in slides: under the finger while pulled, and
+    // gliding to its place when let go.
+    let sign = if ui.rtl && !o.vertical { -1.0 } else { 1.0 };
+    let extent = if o.vertical { r.h } else { r.w };
+    let held = ui.pressed() == Some(area);
+    let goal = index as f32 - pulled * sign / extent.max(1.0);
+    let stands = ui.ease(area, channel::X, goal, if held { 0.0 } else { PANEL });
+    c.clip_round(r, t.radius, |c| {
+        c.fill(r, t.muted);
+        let from = (stands.floor() - 1.0).max(0.0) as usize;
+        for near in from..(stands.ceil() as usize + 2).min(count) {
+            let step = (near as f32 - stands) * sign * extent;
+            let (dx, dy) = if o.vertical { (0.0, step) } else { (step, 0.0) };
+            let slide = r.offset(dx, dy).inset(6.0);
+            c.outline(slide, t.radius, 1.0, t.card, t.border);
+            centered(c, slide, 36.0, t.foreground, &(near + 1).to_string());
+        }
+    });
+    ring(c, ui, r, t.radius, look.ring);
+    let rtl = ui.rtl;
+    let side = move |first: bool| {
+        if o.vertical {
+            Rect::new(r.x + r.w * 0.5 - 16.0, if first { r.y - 38.0 } else { r.y + r.h + 6.0 }, 32.0, 32.0)
+        } else {
+            let left = first != rtl;
+            Rect::new(if left { r.x - 38.0 } else { r.x + r.w + 6.0 }, r.y + r.h * 0.5 - 16.0, 32.0, 32.0)
+        }
+    };
+    let arrows = match (o.vertical, ui.rtl) {
+        (true, _) => [Icon::ChevronUp, Icon::ChevronDown],
+        (false, false) => [Icon::ChevronLeft, Icon::ChevronRight],
+        (false, true) => [Icon::ChevronRight, Icon::ChevronLeft],
+    };
+    for (first, button_id, name, mark) in [(true, previous, "上一张", arrows[0]), (false, next, "下一张", arrows[1])] {
+        let stuck = !o.wraps && if first { index == 0 } else { index + 1 == count };
+        let at = side(first);
+        let mut node = Node::new(button_id, Role::Button, name, at, Behaviour::Press);
+        node.disabled = stuck;
+        let look = ui.add(node);
+        let style = ButtonStyle { variant: Variant::Outline, icon: Some(mark), disabled: stuck, ..Default::default() };
+        forms::face(c, ui, at, "", style, look);
+    }
+    for i in 0..count {
+        let spacing = 12.0;
+        let x = r.x + r.w * 0.5 + (i as f32 - (count as f32 - 1.0) * 0.5) * spacing;
+        let v = ui.ease(part(id, 100 + i), channel::VALUE, f32::from(u8::from(i == index)), MOVE);
+        c.circle(x, r.y + r.h - 14.0, 3.0 + v, t.border.mix(t.foreground, v));
+    }
+    index
+}
+
+// ---- C44 Chart -------------------------------------------------------------------------
+
+/// Grouped bars with a grid, axes, legend, and a readout for the bar pointed
+/// at or walked to with the arrows.
+pub fn chart(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, labels: &[&str], series: &[(&str, &[f32])]) {
+    let t = ui.theme;
+    let colours = [t.primary, ui.accent(Color::rgb(0x2563eb)), ui.accent(Color::rgb(0x16a34a))];
+    still(ui, id, Role::Group, "柱状图", r);
+    let top = series.iter().flat_map(|s| s.1.iter()).copied().fold(1.0, f32::max);
+    let top = (top / 100.0).ceil() * 100.0;
+    let plot = Rect::new(r.x + 40.0, r.y + 8.0, r.w - 48.0, r.h - 52.0);
+    for step in 0..=4 {
+        let y = plot.y + plot.h - plot.h * step as f32 / 4.0;
+        c.fill(flip(ui, Rect::new(plot.x, y, plot.w, 1.0), r), t.border);
+        let scale = flip(ui, Rect::new(r.x, y - 9.0, 36.0, 18.0), r);
+        label(c, ui, scale, SMALL, t.muted_foreground, &format!("{}", top * step as f32 / 4.0));
+    }
+    let group = plot.w / labels.len() as f32;
+    let bar = (group * 0.7) / series.len() as f32;
+    let mut readout = None;
+    // The bars rise from the axis when the chart turns up.
+    let risen = ui.fade(id, channel::SIZE, true, PANEL * 1.5);
+    for (i, name) in labels.iter().enumerate() {
+        let x = plot.x + group * i as f32 + group * 0.15;
+        let under = flip(ui, Rect::new(x, plot.y + plot.h + 4.0, group * 0.7, 18.0), r);
+        centered(c, under, SMALL, t.muted_foreground, name);
+        for (s, &(series_name, values)) in series.iter().enumerate() {
+            let value = values[i];
+            let h = plot.h * value / top;
+            let shape = flip(ui, Rect::new(x + bar * s as f32 + 1.0, plot.y + plot.h - h, bar - 2.0, h), r);
+            let item = part(id, s * 100 + i);
+            let mut node = Node::new(item, Role::ListItem, &format!("{name} {series_name}"), shape, Behaviour::Press);
+            node.value = Some(format!("{value}"));
+            // One row: the arrows walk the bars in order.
+            node.columns = (labels.len() * series.len()).max(2);
+            let look = ui.add(node);
+            let fill = colours[s % colours.len()];
+            let tall = (shape.h * risen).round();
+            let bar_now = Rect::new(shape.x, shape.y + shape.h - tall, shape.w, tall);
+            c.corners(bar_now, [4.0, 4.0, 0.0, 0.0], &loog_render::Paint::Solid(fill.fade(1.0 - 0.25 * look.glow)));
+            if look.hover || look.focused {
+                readout = Some((shape, format!("{name} {series_name}：{value}")));
+            }
+            ring(c, ui, shape, 4.0, look.ring);
+        }
+    }
+    let mut x = plot.x;
+    for (s, &(name, _)) in series.iter().enumerate() {
+        let swatch = flip(ui, Rect::new(x, r.y + r.h - 14.0, 10.0, 10.0), r);
+        c.round(swatch, 2.0, colours[s % colours.len()]);
+        let w = c.text_width(SMALL, name);
+        let words = flip(ui, Rect::new(x + 16.0, r.y + r.h - 18.0, w, 18.0), r);
+        c.text(words.x, words.y, SMALL, t.foreground, name);
+        x += w + 40.0;
+    }
+    let p = ui.fade(part(id, 9001), channel::SHOW, readout.is_some(), MOVE);
+    if let Some((shape, text)) = readout {
+        let w = c.text_width(SMALL, &text) + 20.0;
+        let at = Rect::new((shape.x + shape.w * 0.5 - w * 0.5).max(r.x), (shape.y - 30.0).max(r.y), w, 26.0);
+        ui.later(move |ui, c| {
+            ui.arriving(c, p, 0.0, 6.0, |ui, c| {
+                surface(c, ui, at);
+                still(ui, part(id, 9000), Role::Text, &text, at);
+                c.text(at.x + 10.0, at.y + 4.0, SMALL, ui.theme.foreground, &text);
+            });
+        });
+    }
+}
+
+// ---- C46 Data Table, C57 Table -------------------------------------------------------
+
+/// The wash behind the row the pointer is on, over one `chosen` as far as that.
+fn under_pointer(c: &mut Canvas<'_>, ui: &mut Ui, row: Id, r: Rect, chosen: f32) {
+    let (x, y) = ui.pointer();
+    let glow = ui.fade(row, channel::HOVER, r.contains(x, y), HOVER);
+    let strength = chosen.max(0.6 * glow);
+    if strength > 0.0 {
+        c.fill(r, ui.theme.muted.fade(strength));
+    }
+}
+
+/// A plain table with a caption, a header, rows and a footer.
+pub fn table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, caption: &str, head: &[&str], rows: &[&[&str]], footer: (&str, &str), actions: &'static [Menu]) {
+    let t = ui.theme;
+    let extra = if actions.is_empty() { 0.0 } else { 40.0 };
+    let width = (at.w - extra) / head.len() as f32;
+    let height = 30.0 * (rows.len() + 2) as f32;
+    still(ui, id, Role::Group, caption, Rect::new(at.x, at.y, at.w, height));
+    let cell = |ui: &Ui, col: usize, y: f32| flip(ui, Rect::new(at.x + 8.0 + width * col as f32, y, width - 16.0, 30.0), at);
+    for (i, name) in head.iter().enumerate() {
+        label(c, ui, cell(ui, i, at.y), SMALL, t.muted_foreground, name);
+    }
+    for (row, cells) in rows.iter().enumerate() {
+        let y = at.y + 30.0 * (row + 1) as f32;
+        under_pointer(c, ui, part(id, 2000 + row), Rect::new(at.x, y, at.w, 30.0), 0.0);
+        c.fill(Rect::new(at.x, y, at.w, 1.0), t.border);
+        for (i, text) in cells.iter().enumerate() {
+            label(c, ui, cell(ui, i, y), TEXT, t.foreground, text);
+        }
+        still(ui, part(id, row), Role::ListItem, &cells.join(" "), flip(ui, Rect::new(at.x, y, at.w - extra, 30.0), at));
+        if !actions.is_empty() {
+            let trigger = part(id, 500 + row);
+            let popup = part(trigger, 100);
+            let spot = flip(ui, Rect::new(at.x + at.w - 32.0, y + 2.0, 26.0, 26.0), at);
+            let mut node = Node::new(trigger, Role::Button, &format!("{} 的操作", cells[0]), spot, Behaviour::Open(popup));
+            node.expanded = Some(ui.is_open(popup));
+            let look = ui.add(node);
+            icon(c, spot, Icon::Dots, 16.0, t.foreground);
+            ring(c, ui, spot, 6.0, look.ring);
+            if ui.showing(popup) {
+                surfaces::menu_at(ui, popup, spot, actions);
+            }
+        }
+    }
+    let y = at.y + 30.0 * (rows.len() + 1) as f32;
+    c.fill(Rect::new(at.x, y, at.w, 30.0), t.muted);
+    label(c, ui, cell(ui, 0, y), TEXT, t.foreground, footer.0);
+    label(c, ui, cell(ui, head.len() - 1, y), TEXT, t.foreground, footer.1);
+    let note = Rect::new(at.x, y + 34.0, at.w, 20.0);
+    centered(c, note, SMALL, t.muted_foreground, caption);
+}
+
+pub struct Row {
+    pub cells: [&'static str; 3],
+    pub amount: f32,
+}
+
+/// Filtering, sorting by a header, paging, hiding columns, choosing rows and a
+/// menu on each row.
+pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'static str; 3], rows: &[Row], actions: &'static [Menu]) {
+    let t = ui.theme;
+    let filter = part(id, 1);
+    let query = ui.text(filter).to_lowercase();
+    let entry = forms::Entry { name: "筛选邮箱", placeholder: "筛选邮箱…", ..Default::default() };
+    forms::input(c, ui, filter, flip(ui, Rect::new(at.x, at.y, 220.0, 34.0), at), entry);
+
+    // Which columns show.
+    let columns = part(id, 2);
+    let popup = part(columns, 100);
+    let r = flip(ui, Rect::new(at.x + at.w - 90.0, at.y, 90.0, 34.0), at);
+    surfaces::opener(c, ui, columns, r, "显示列", popup);
+    let hidden: Vec<bool> = (0..3).map(|i| ui.flag(part(id, 10 + i))).collect();
+    if ui.showing(popup) {
+        let area = beside(ui, r, (160.0, 100.0), crate::overlay::Side::Bottom);
+        ui.popup(popup, area, move |ui, c| {
+            backing(c, ui, popup, area);
+            for (i, name) in head.iter().enumerate() {
+                let item = part(id, 10 + i);
+                let r = Rect::new(area.x + 8.0, area.y + 6.0 + i as f32 * 30.0, area.w - 16.0, 28.0);
+                let on = !ui.flag(item);
+                let mut node = Node::new(item, Role::MenuItem, &format!("显示{name}"), r, Behaviour::Toggle);
+                node.checked = Some(on);
+                let look = ui.add(node);
+                let strength = if look.focused { 1.0 } else { look.glow };
+                if strength > 0.0 {
+                    c.round(r, 6.0, ui.theme.muted.fade(strength));
+                }
+                if on {
+                    icon(c, Rect::new(r.x, r.y, 22.0, r.h), Icon::Check, 12.0, ui.theme.foreground);
+                }
+                label(c, ui, Rect::new(r.x + 26.0, r.y, r.w - 26.0, r.h), TEXT, ui.theme.foreground, name);
+            }
+        });
+    }
+
+    let mut shown: Vec<usize> =
+        (0..rows.len()).filter(|&i| rows[i].cells[0].to_lowercase().contains(&query)).collect();
+    // Sorting: column + 1, negative when descending.
+    let order = part(id, 3);
+    for i in 0..3 {
+        if ui.fired(part(id, 20 + i)) {
+            let now = ui.number(order);
+            ui.set_number(order, if now == (i + 1) as f32 { -now } else { (i + 1) as f32 });
+        }
+    }
+    let by = ui.number(order);
+    if by != 0.0 {
+        let col = by.abs() as usize - 1;
+        shown.sort_by(|&a, &b| {
+            let o = if col == 2 { rows[a].amount.total_cmp(&rows[b].amount) } else { rows[a].cells[col].cmp(rows[b].cells[col]) };
+            if by < 0.0 { o.reverse() } else { o }
+        });
+    }
+
+    // Paging.
+    let per = part(id, 4);
+    let size = [10usize, 20, 50][(ui.number(part(per, 101)) as usize).saturating_sub(1).min(2)];
+    let pages = shown.len().div_ceil(size).max(1);
+    let page_id = part(id, 5);
+    let (previous, next) = (part(id, 6), part(id, 7));
+    let mut page = ui.number(page_id) as usize;
+    if ui.fired(previous) {
+        page = page.saturating_sub(1);
+    }
+    if ui.fired(next) {
+        page += 1;
+    }
+    page = page.min(pages - 1);
+    ui.set_number(page_id, page as f32);
+    let visible: Vec<usize> = shown.iter().skip(page * size).take(size).copied().collect();
+
+    // Choosing rows.
+    let all = part(id, 8);
+    if ui.fired(all) {
+        let on = ui.flag(all);
+        visible.iter().for_each(|&i| ui.set_flag(part(id, 1000 + i), on));
+    } else {
+        let every = !visible.is_empty() && visible.iter().all(|&i| ui.flag(part(id, 1000 + i)));
+        ui.set_flag(all, every);
+    }
+
+    let top = at.y + 44.0;
+    let cols: Vec<usize> = (0..3).filter(|&i| !hidden[i]).collect();
+    let width = (at.w - 80.0) / cols.len().max(1) as f32;
+    let cell = |ui: &Ui, col: usize, y: f32| flip(ui, Rect::new(at.x + 36.0 + width * col as f32, y, width - 8.0, 28.0), at);
+    let tick = |ui: &Ui, y: f32| flip(ui, Rect::new(at.x + 4.0, y + 2.0, 24.0, 24.0), at);
+    forms::checkbox(c, ui, all, tick(ui, top), "", Tick::default());
+    ui.rename(all, "全选");
+    for (n, &i) in cols.iter().enumerate() {
+        let r = cell(ui, n, top);
+        let header = part(id, 20 + i);
+        let mut node = Node::new(header, Role::Button, head[i], r, Behaviour::Press);
+        node.value = (by.abs() as usize == i + 1).then(|| if by > 0.0 { "升序".into() } else { "降序".into() });
+        let look = ui.add(node);
+        label(c, ui, r, SMALL, if look.hover { t.foreground } else { t.muted_foreground }, head[i]);
+        if by.abs() as usize == i + 1 {
+            let w = c.text_width(SMALL, head[i]);
+            let mark = flip(ui, Rect::new(r.x + w + 4.0, r.y, 14.0, r.h), r);
+            icon(c, mark, if by > 0.0 { Icon::ArrowUp } else { Icon::ArrowDown }, 12.0, t.foreground);
+        }
+        ring(c, ui, r, 4.0, look.ring);
+    }
+    // The rows scroll if the page is longer than the space.
+    let body = Rect::new(at.x, top + 30.0, at.w, (at.h - 116.0).max(60.0));
+    let offset = ui.region(part(id, 9), body, visible.len() as f32 * 28.0);
+    ui.clipped(c, body, |ui, c| {
+        for (row, &i) in visible.iter().enumerate() {
+            let y = body.y + row as f32 * 28.0 - offset;
+            if y + 28.0 < body.y || y > body.y + body.h {
+                continue;
+            }
+            let item = part(id, 1000 + i);
+            let chosen = ui.ease(item, channel::VALUE, f32::from(u8::from(ui.flag(item))), MOVE);
+            under_pointer(c, ui, part(id, 4000 + i), Rect::new(at.x, y, at.w, 28.0), chosen);
+            c.fill(Rect::new(at.x, y, at.w, 1.0), t.border);
+            forms::checkbox(c, ui, item, tick(ui, y), "", Tick::default());
+            ui.rename(item, &format!("选择 {}", rows[i].cells[0]));
+            for (n, &col) in cols.iter().enumerate() {
+                label(c, ui, cell(ui, n, y), TEXT, t.foreground, rows[i].cells[col]);
+            }
+            still(ui, part(id, 2000 + i), Role::ListItem, &rows[i].cells.join(" "), flip(ui, Rect::new(at.x + 36.0, y, at.w - 80.0, 28.0), at));
+            let trigger = part(id, 3000 + i);
+            let popup = part(trigger, 100);
+            let spot = flip(ui, Rect::new(at.x + at.w - 32.0, y + 1.0, 26.0, 26.0), at);
+            let mut node = Node::new(trigger, Role::Button, &format!("{} 的操作", rows[i].cells[0]), spot, Behaviour::Open(popup));
+            node.expanded = Some(ui.is_open(popup));
+            let look = ui.add(node);
+            icon(c, spot, Icon::Dots, 16.0, t.foreground);
+            ring(c, ui, spot, 6.0, look.ring);
+            if ui.showing(popup) {
+                surfaces::menu_at(ui, popup, spot, actions);
+            }
+        }
+    });
+
+    let y = at.y + at.h - 34.0;
+    let chosen = (0..rows.len()).filter(|&i| ui.flag(part(id, 1000 + i))).count();
+    let summary = format!("已选 {chosen} / {} 行，第 {} / {pages} 页", shown.len(), page + 1);
+    label(c, ui, flip(ui, Rect::new(at.x, y, 240.0, 34.0), at), SMALL, t.muted_foreground, &summary);
+    let sizes = [forms::Item::Option("每页 10"), forms::Item::Option("每页 20"), forms::Item::Option("每页 50")];
+    if ui.number(part(per, 101)) == 0.0 {
+        ui.set_number(part(per, 101), 1.0);
+    }
+    let r = flip(ui, Rect::new(at.x + at.w - 300.0, y, 120.0, 32.0), at);
+    forms::select(c, ui, per, r, "每页条数", "", &sizes, forms::Entry::default());
+    for (i, (button_id, text, off)) in
+        [(previous, "上一页", page == 0), (next, "下一页", page + 1 >= pages)].into_iter().enumerate()
+    {
+        let r = flip(ui, Rect::new(at.x + at.w - 170.0 + i as f32 * 86.0, y, 80.0, 32.0), at);
+        let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, disabled: off, ..Default::default() };
+        button(c, ui, button_id, r, text, style);
+    }
+}
+
+// ---- C48 Empty, C49 Item, C50 Kbd ------------------------------------------------------
+
+/// What to show where there is nothing: media, words and what to do about it.
+pub fn empty(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, mark: Icon, title: &str, text: &str, actions: &[&str], filled: bool) -> Option<usize> {
+    let t = ui.theme;
+    if filled {
+        c.round(r, t.radius, t.muted);
+    } else {
+        c.dashed(r, t.radius, 1.0, 5.0, 4.0, 0.0, &loog_render::Paint::Solid(t.border));
+    }
+    still(ui, id, Role::Group, title, r);
+    let spot = Rect::new(r.x + r.w * 0.5 - 20.0, r.y + 16.0, 40.0, 40.0);
+    c.round(spot, 8.0, if filled { t.background } else { t.muted });
+    icon(c, spot, mark, 20.0, t.foreground);
+    centered(c, Rect::new(r.x, r.y + 64.0, r.w, 22.0), 16.0, t.foreground, title);
+    centered(c, Rect::new(r.x, r.y + 88.0, r.w, 18.0), SMALL, t.muted_foreground, text);
+    let mut pressed = None;
+    let widths: Vec<f32> = actions.iter().map(|a| c.text_width(TEXT, a) + 28.0).collect();
+    let mut x = r.x + (r.w - widths.iter().sum::<f32>() - 8.0 * actions.len().saturating_sub(1) as f32) * 0.5;
+    for (i, action) in actions.iter().enumerate() {
+        let variant = if i == 0 { Variant::Default } else { Variant::Outline };
+        let style = ButtonStyle { size: Size::Sm, variant, ..Default::default() };
+        let at = flip(ui, Rect::new(x, r.y + 116.0, widths[i], 30.0), r);
+        if button(c, ui, part(id, i), at, action, style) {
+            pressed = Some(i);
+        }
+        x += widths[i] + 8.0;
+    }
+    pressed
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Surface {
+    #[default]
+    Plain,
+    Outline,
+    Muted,
+}
+
+pub enum Media<'a> {
+    Icon(Icon),
+    Avatar(&'a str),
+    Image(&'a Image),
+}
+
+/// A row of media, title, description and an action. As a link the whole row
+/// can be pressed. Returns \`true\` when it, or its action, was.
+pub fn item(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, media: Media<'_>, title: &str, text: &str, surface_kind: Surface, action: &str, link: bool) -> bool {
+    let t = ui.theme;
+    let behaviour = if link { Behaviour::Press } else { Behaviour::Still };
+    let fired = link && ui.fired(id);
+    let look = ui.add(Node::new(id, if link { Role::Link } else { Role::ListItem }, title, r, behaviour));
+    match surface_kind {
+        Surface::Plain => {}
+        Surface::Outline => c.outline(r, t.radius, 1.0, t.background, t.border),
+        Surface::Muted => c.round(r, t.radius, t.muted),
+    }
+    if look.glow > 0.0 && link {
+        c.round(r, t.radius, t.muted.fade(look.glow));
+    }
+    let small = r.h < 48.0;
+    let size = if small { 20.0 } else { 36.0 };
+    let (spot, rest) = lead(ui, r.inset(if small { 6.0 } else { 10.0 }), size, 10.0);
+    let spot = Rect::new(spot.x, r.y + (r.h - size) * 0.5, size, size);
+    match media {
+        Media::Icon(which) => icon(c, spot, which, size * 0.55, t.foreground),
+        Media::Avatar(name) => {
+            c.round(spot, size * 0.5, t.muted);
+            centered(c, spot, size * 0.4, t.foreground, &initials(name));
+        }
+        Media::Image(image) => c.image(spot, image, ImageStyle { radius: 6.0, ..Default::default() }),
+    }
+    let room = if action.is_empty() { rest.w } else { rest.w - 80.0 };
+    let (words, side) = lead(ui, rest, room, 0.0);
+    let two = !small && !text.is_empty();
+    let title_at = Rect::new(words.x, if two { r.y + r.h * 0.5 - 19.0 } else { r.y }, words.w, if two { 20.0 } else { r.h });
+    label(c, ui, title_at, TEXT, t.foreground, title);
+    if two {
+        label(c, ui, Rect::new(words.x, r.y + r.h * 0.5 + 1.0, words.w, 18.0), SMALL, t.muted_foreground, text);
+    }
+    ring(c, ui, r, t.radius, look.ring);
+    if action.is_empty() {
+        return fired;
+    }
+    let style = ButtonStyle { size: Size::Xs, variant: Variant::Outline, ..Default::default() };
+    let at = Rect::new(side.x + side.w - 70.0, r.y + (r.h - 24.0) * 0.5, 70.0, 24.0);
+    button(c, ui, part(id, 1), flip(ui, at, side), action, style) || fired
+}
+
+/// Key caps side by side, a chord. Returns the width.
+/// `x` is the leading edge. Returns the width.
+pub fn kbd_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, keys: &[&str]) -> f32 {
+    let rtl = ui.rtl;
+    let place = |from: f32, w: f32| if rtl { x + x - from - w } else { from };
+    let mut at = x;
+    for (i, key) in keys.iter().enumerate() {
+        if i > 0 {
+            let w = c.text_width(SMALL, "+");
+            c.text(place(at, w), y + 2.0, SMALL, ui.theme.muted_foreground, "+");
+            at += w + 4.0;
+        }
+        let w = (c.text_width(SMALL, key) + 10.0).max(22.0);
+        forms::kbd(c, ui, Rect::new(place(at, w), y, w, 22.0), key);
+        at += w + 4.0;
+    }
+    still(ui, id, Role::Text, &keys.join("+"), Rect::new(place(x, at - x), y, at - x, 22.0));
+    at - x
+}
+
+// ---- C51 Progress, C52 Resizable ----------------------------------------------------
+
+pub fn progress(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, value: f32) {
+    let t = ui.theme;
+    let value = value.clamp(0.0, 100.0);
+    let bar = Rect::new(r.x, r.y + r.h - 8.0, r.w, 8.0);
+    let mut node = Node::new(id, Role::ProgressBar, name, bar, Behaviour::Still);
+    node.value = Some(format!("{value:.0}%"));
+    ui.add(node);
+    if r.h > 16.0 {
+        let line = Rect::new(r.x, r.y, r.w, r.h - 12.0);
+        label(c, ui, line, TEXT, t.foreground, name);
+        let text = format!("{value:.0}%");
+        let w = c.text_width(TEXT, &text);
+        c.text(if ui.rtl { r.x } else { r.x + r.w - w }, r.y, TEXT, t.muted_foreground, &text);
+    }
+    c.round(bar, 4.0, t.muted);
+    // The bar runs to a new value.
+    let at = ui.ease(id, channel::VALUE, value, PANEL);
+    let fill = Rect::new(bar.x, bar.y, bar.w * at / 100.0, bar.h);
+    c.round(flip(ui, fill, bar), 4.0, t.primary);
+}
+
+/// Two panes and the handle between them. Returns both.
+pub fn resizable(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str, vertical: bool) -> (Rect, Rect) {
+    let t = ui.theme;
+    let value = ui.number_or(id, 50.0);
+    // A slider counts upwards, the split downwards.
+    let split = if vertical { 100.0 - value } else { value } / 100.0;
+    let (first, second, handle) = if vertical {
+        let at = r.y + r.h * split;
+        (
+            Rect::new(r.x, r.y, r.w, at - r.y - 3.0),
+            Rect::new(r.x, at + 3.0, r.w, r.y + r.h - at - 3.0),
+            Rect::new(r.x, at - 5.0, r.w, 10.0),
+        )
+    } else {
+        let at = r.x + r.w * split;
+        let a = Rect::new(r.x, r.y, at - r.x - 3.0, r.h);
+        let b = Rect::new(at + 3.0, r.y, r.x + r.w - at - 3.0, r.h);
+        (flip(ui, a, r), flip(ui, b, r), flip(ui, Rect::new(at - 5.0, r.y, 10.0, r.h), r))
+    };
+    c.outline(r, t.radius, 1.0, t.background, t.border);
+    let behaviour = Behaviour::Slide { min: 15.0, max: 85.0, step: 1.0, vertical };
+    let mut node = Node::new(id, Role::Slider, name, handle, behaviour);
+    (node.value, node.track) = (Some(format!("{value:.0}")), Some(r));
+    let look = ui.add(node);
+    if look.hover || look.pressed {
+        ui.set_cursor(if vertical { Cursor::ResizeVertical } else { Cursor::ResizeHorizontal });
+    }
+    let (cx, cy) = handle.center();
+    let line = if vertical { Rect::new(r.x, cy, r.w, 1.0) } else { Rect::new(cx, r.y, 1.0, r.h) };
+    c.fill(line, t.border);
+    let grip = if vertical { Rect::new(cx - 14.0, cy - 6.0, 28.0, 12.0) } else { Rect::new(cx - 6.0, cy - 14.0, 12.0, 28.0) };
+    let held = look.glow.max(look.down);
+    c.round(grip.inset(-2.0 * held), 4.0 + held, t.border.mix(t.muted_foreground, held));
+    ring(c, ui, grip, 4.0, look.ring);
+    (first, second)
+}
+
+// ---- C53 Scroll Area -------------------------------------------------------------------
+
+/// Draws \`content\` (handed its top left corner) through a window that scrolls,
+/// with a bar that can be dragged and arrow keys while focused.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_area(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    name: &str,
+    length: f32,
+    across: bool,
+    content: impl FnOnce(&mut Canvas<'_>, &mut Ui, f32, f32),
+) {
+    scroll_area_faded(c, ui, id, r, name, length, across, ScrollFade::NONE, content);
+}
+
+/// A [`scroll_area`] whose content fades at the ends there is more behind.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_area_faded(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    name: &str,
+    length: f32,
+    across: bool,
+    fade: ScrollFade,
+    content: impl FnOnce(&mut Canvas<'_>, &mut Ui, f32, f32),
+) {
+    let t = ui.theme;
+    let view = if across { r.w } else { r.h };
+    let thumb_id = part(id, 1);
+    let most = (length - view).max(0.0);
+    let size = (view * view / length.max(view)).max(24.0);
+    // Dragging the thumb, measured from where it was when taken hold of.
+    if let (true, Some((from, to))) = (ui.pressed() == Some(thumb_id), ui.drag()) {
+        let held = part(id, 2);
+        if ui.number(held) == 0.0 {
+            let now = ui.scroll(id).offset;
+            ui.set_number(held, now + 1.0);
+        }
+        let start = ui.number(held) - 1.0;
+        let by = match across {
+            true if ui.rtl => from.0 - to.0,
+            true => to.0 - from.0,
+            false => to.1 - from.1,
+        };
+        ui.scroll(id).offset = (start + by * most / (view - size).max(1.0)).clamp(0.0, most);
+    } else {
+        ui.set_number(part(id, 2), 0.0);
+    }
+    c.outline(r, t.radius, 1.0, t.background, t.border);
+    let offset = if across { ui.region_across(id, r, length) } else { ui.region(id, r, length) };
+    let mut node = Node::new(id, Role::Group, name, r, Behaviour::Press);
+    node.value = Some(format!("{offset:.0}"));
+    let look = ui.add(node);
+    ui.faded(c, r.inset(1.0), across, fade.edges(offset, length, view), |ui, c| {
+        let (x, y) = if across { (r.x - offset, r.y) } else { (r.x, r.y - offset) };
+        content(c, ui, x, y);
+    });
+    ring(c, ui, r, t.radius, look.ring);
+    if most > 0.0 {
+        let at = (view - size) * offset / most;
+        let thumb = if across {
+            Rect::new(r.x + at, r.y + r.h - 8.0, size, 6.0)
+        } else {
+            Rect::new(r.x + r.w - 8.0, r.y + at, 6.0, size)
+        };
+        let thumb = flip(ui, thumb, r);
+        let mut node = Node::new(thumb_id, Role::Slider, &format!("{name}的滚动条"), thumb, Behaviour::Press);
+        // The keys that scroll belong to the region.
+        node.forward = Some(id);
+        let look = ui.add(node);
+        let held = look.glow.max(look.down);
+        let wide = if across {
+            Rect::new(thumb.x, thumb.y - held, thumb.w, thumb.h + held)
+        } else {
+            Rect::new(thumb.x - held, thumb.y, thumb.w + held, thumb.h)
+        };
+        c.round(wide, 3.0, t.border.mix(t.muted_foreground, held));
+    }
+}
+
+// ---- C54 Separator, C55 Skeleton, C56 Spinner -------------------------------------------
+
+pub fn separator(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect) {
+    still(ui, id, Role::Separator, "分隔线", r);
+    let line = if r.w >= r.h { Rect::new(r.x, r.y, r.w, 1.0) } else { Rect::new(r.x, r.y, 1.0, r.h) };
+    c.fill(line, ui.theme.border);
+}
+
+/// A placeholder that breathes while the real thing loads.
+pub fn skeleton(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, radius: f32) {
+    still(ui, id, Role::ProgressBar, "加载中", r);
+    let phase = if ui.reduced_motion { 1.0 } else { 0.65 + 0.35 * (ui.time * 3.0).cos() as f32 };
+    // High contrast has no in-between shades to breathe through.
+    let fill = if ui.high_contrast { ui.theme.muted } else { ui.theme.muted.mix(ui.theme.border, phase) };
+    c.round(r, radius, fill);
+    if !ui.reduced_motion {
+        c.animate_every(Duration::from_millis(66));
+    }
+}
+
+pub fn spinner(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, size: f32) {
+    still(ui, id, Role::ProgressBar, "加载中", Rect::new(x, y, size, size));
+    let color = ui.theme.foreground;
+    turning(c, ui, x + size * 0.5, y + size * 0.5, size * 0.42, color);
+}
+
+// ---- C58 Typography ------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub enum Block<'a> {
+    Heading(u8, &'a str),
+    Paragraph(&'a str),
+    Lead(&'a str),
+    Quote(&'a str),
+    Bullet(&'a str),
+    Code(&'a str),
+}
+
+/// Lays blocks of prose down \`r\`, wrapping. Returns the height used.
+pub fn typography(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, blocks: &[Block<'_>]) -> f32 {
+    let t = ui.theme;
+    let mut y = r.y;
+    for (i, &block) in blocks.iter().enumerate() {
+        let (text, size, ink, indent) = match block {
+            Block::Heading(level, s) => (s, [28.0, 22.0, 18.0][usize::from(level.clamp(1, 3)) - 1], t.foreground, 0.0),
+            Block::Paragraph(s) => (s, TEXT, t.foreground, 0.0),
+            Block::Lead(s) => (s, 17.0, t.muted_foreground, 0.0),
+            Block::Quote(s) => (s, TEXT, t.muted_foreground, 14.0),
+            Block::Bullet(s) => (s, TEXT, t.foreground, 18.0),
+            Block::Code(s) => (s, SMALL, t.foreground, 8.0),
+        };
+        let area = flip(ui, Rect::new(r.x + indent, y, r.w - indent, (r.y + r.h - y).max(0.0)), r);
+        let align = if ui.rtl { loog_render::Align::End } else { loog_render::Align::Start };
+        if let Block::Code(s) = block {
+            let w = c.font(Font::MONO, |c| c.text_width(size, s)) + 16.0;
+            c.round(flip(ui, Rect::new(r.x, y - 1.0, w, 22.0), r), 4.0, t.muted);
+        }
+        let font = match block {
+            Block::Heading(..) => Font::BOLD,
+            Block::Quote(_) => Font::ITALIC,
+            Block::Code(_) => Font::MONO,
+            _ => Font::default(),
+        };
+        let used = c.font(font, |c| selectable(c, ui, part(id, i), area, size, ink, align, text));
+        match block {
+            Block::Quote(_) => c.fill(flip(ui, Rect::new(r.x, y, 3.0, used), r), t.border),
+            Block::Bullet(_) => {
+                let dot = flip(ui, Rect::new(r.x + 4.0, y + size * 0.6, 5.0, 5.0), r);
+                c.round(dot, 2.5, t.foreground);
+            }
+            _ => {}
+        }
+        y += used + 8.0;
+    }
+    y - r.y
+}

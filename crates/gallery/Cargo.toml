@@ -1,0 +1,11 @@
+[package]
+name = "loog-gallery"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "A window showing every component of loog-ui, and their tests"
+
+[dependencies]
+loog-render = { path = "../render" }
+loog-ui = { path = "../ui" }

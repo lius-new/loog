@@ -9,7 +9,7 @@ repository = "https://github.com/lius-new/loog"
 readme = "README.md"
 
 [workspace]
-members = ["crates/editor-core", "crates/extension-api", "crates/extension-host", "crates/workspace-api", "crates/workspace-tests", "crates/markdown-tests", "crates/text-core", "crates/render"]
+members = ["crates/editor-core", "crates/extension-api", "crates/extension-host", "crates/workspace-api", "crates/workspace-tests", "crates/markdown-tests", "crates/text-core", "crates/render", "crates/ui", "crates/gallery"]
 default-members = [".", "crates/editor-core"]
 exclude = ["vendor/vt100", "vendor/tree-sitter"]
 resolver = "3"

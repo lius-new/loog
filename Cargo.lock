@@ -1560,6 +1560,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loog-gallery"
+version = "0.1.0"
+dependencies = [
+ "loog-render",
+ "loog-ui",
+]
+
+[[package]]
 name = "loog-markdown-tests"
 version = "0.1.0"
 dependencies = [
@@ -1584,6 +1592,13 @@ dependencies = [
  "regex",
  "serde",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "loog-ui"
+version = "0.1.0"
+dependencies = [
+ "loog-render",
 ]
 
 [[package]]
