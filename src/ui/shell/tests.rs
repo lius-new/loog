@@ -244,6 +244,44 @@ fn code_is_coloured_once_the_highlighter_has_read_it() {
 }
 
 #[test]
+fn the_outline_lists_headings_and_follows_the_caret() {
+    let folder = Folder::new("outline");
+    std::fs::write(folder.0.join("guide.md"), "# Guide\n\ntext\n\n## Zebra\n\n## Apple\n\n### Deep\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("guide.md"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Outline(OutlineHit::Head));
+    frame(&mut view, &mut shell);
+    let tree = shell.outline.tree.clone();
+    assert_eq!(tree.len(), 4);
+    let rows = |shell: &Shell| (0..4).filter(|&node| shell.hits.rect_of(&Hit::Outline(OutlineHit::Row(node))).is_some()).count();
+    assert_eq!(rows(&shell), 4);
+    shot(&view, "outline");
+
+    // A row takes the caret to its heading.
+    click(&mut shell, Hit::Outline(OutlineHit::Row(2)));
+    let caret = shell.workspace.active_editor().unwrap().cursor();
+    assert_eq!(caret, tree.node(2).unwrap().select.start);
+    assert_eq!(shell.focus, Focus::Text);
+
+    let top = |shell: &Shell, node| shell.hits.rect_of(&Hit::Outline(OutlineHit::Row(node))).unwrap().y;
+    frame(&mut view, &mut shell);
+    assert!(top(&shell, 1) < top(&shell, 2));
+    click(&mut shell, Hit::Outline(OutlineHit::Sort));
+    frame(&mut view, &mut shell);
+    assert!(top(&shell, 2) < top(&shell, 1), "Apple before Zebra");
+
+    click(&mut shell, Hit::Outline(OutlineHit::Fold(0)));
+    frame(&mut view, &mut shell);
+    assert_eq!(rows(&shell), 1);
+    click(&mut shell, Hit::Outline(OutlineHit::ExpandAll));
+    frame(&mut view, &mut shell);
+    assert_eq!(rows(&shell), 4);
+}
+
+#[test]
 fn find_replaces_and_search_opens_what_it_finds() {
     let folder = Folder::new("find");
     let mut shell = shell();
@@ -858,7 +896,18 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     let after = shell.workspace.active_editor().unwrap().buffer().text().to_owned();
     assert!(after.contains("42;\n    another\n") || after.contains("42;\n    answer\n"), "{after}");
 
+    // The Outline section lists what the server says the file holds.
     shell.run(Command::Do(Action::OpenOutline));
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while shell.outline.tree.is_empty() {
+        frame(&mut view, &mut shell);
+        shell.event(Event::Tick);
+        assert!(Instant::now() < limit, "no symbols for the outline");
+        std::thread::yield_now();
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "outline-symbols");
+    shell.run(Command::Do(Action::ToggleOutline));
     shell.event(Event::Tick);
     chord(&mut shell, Key::Enter, false, false);
     let editor = shell.workspace.active_editor().unwrap();

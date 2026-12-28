@@ -561,6 +561,10 @@ pub struct Branch<'a> {
     pub color: Color,
     /// A letter at the end of the row.
     pub letter: Option<(&'a str, Color)>,
+    /// Room left before the name for more than one mark of the caller's.
+    pub lead: f32,
+    /// Said faintly after the name, as far as there is room.
+    pub detail: &'a str,
 }
 
 /// A tree given as its rows from the top, unfolded ones already listed. `icon`
@@ -613,8 +617,14 @@ pub fn tree_rows_guided<'a>(
         if let Some((letter, tint)) = one.letter {
             c.text(r.x + r.w - 18.0, line_top(r, 11.0), 11.0, tint, letter);
         }
-        let room = r.x + r.w - x - 42.0;
-        c.text_fit(x + 20.0, line_top(r, t.text), room, t.text, one.color, one.name);
+        let from = x + 20.0 + one.lead;
+        let room = r.x + r.w - from - 22.0;
+        c.text_fit(from, line_top(r, t.text), room, t.text, one.color, one.name);
+        let used = c.text_width(t.text, one.name) + 8.0;
+        if !one.detail.is_empty() && room - used > 16.0 {
+            let faint = t.muted_foreground.fade(0.7);
+            c.text_fit(from + used, line_top(r, t.text), room - used, t.text, faint, one.detail);
+        }
     })
 }
 

@@ -209,6 +209,7 @@ impl Shell {
             (Hit::GitSash, Drag::GitSash, false, 3.5),
             (Hit::TerminalSash, Drag::TerminalSash, true, 3.5),
             (Hit::SearchTool(SearchTool::Split), Drag::SearchSplit, true, 3.5),
+            (Hit::Outline(OutlineHit::Split), Drag::OutlineSplit, true, 3.5),
             (Hit::HistorySash(0), Drag::HistorySash(0), false, 3.5),
             (Hit::HistorySash(1), Drag::HistorySash(1), false, 3.5),
             (Hit::HistorySash(2), Drag::HistorySash(2), true, 3.5),
@@ -251,6 +252,7 @@ impl Shell {
             Some(Drag::HistorySash(which)) => Some(Hit::HistorySash(which)),
             Some(Drag::SearchSplit) => Some(Hit::SearchTool(SearchTool::Split)),
             Some(Drag::TerminalSash) => Some(Hit::TerminalSash),
+            Some(Drag::OutlineSplit) => Some(Hit::Outline(OutlineHit::Split)),
             Some(Drag::TerminalSplit(left, right)) => Some(Hit::TerminalSplitSash(left, right)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
             // What else is dragged keeps the arrow wherever it goes.
@@ -263,7 +265,7 @@ impl Shell {
         match target {
             Some(Hit::Code(_)) => canvas.cursor(Cursor::Text),
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
-            Some(Hit::SearchTool(SearchTool::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
+            Some(Hit::SearchTool(SearchTool::Split) | Hit::Outline(OutlineHit::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::GitSash | Hit::DiffSash | Hit::TerminalSplitSash(..)) => canvas.cursor(Cursor::ResizeHorizontal),
             // Text to select, or a link a click opens.
@@ -421,10 +423,11 @@ impl Shell {
         let width = area.w;
         canvas.fill(area, c().sidebar);
         // The search section sits under the tree, shut until asked for.
-        let section = self.search_section(area.h);
-        self.draw_search_section(canvas, Rect::new(area.x, area.y + area.h - section, width, section));
+        let (section, outline) = self.section_heights(area.h);
+        self.draw_outline_section(canvas, Rect::new(area.x, area.y + area.h - outline, width, outline));
+        self.draw_search_section(canvas, Rect::new(area.x, area.y + area.h - outline - section, width, section));
 
-        let tree = Rect::new(area.x, area.y, width, area.h - section);
+        let tree = Rect::new(area.x, area.y, width, (area.h - section - outline).max(0.0));
         self.hits.push(tree, Hit::TreeArea);
         let Some(root) = self.explorer.root() else {
             self.draw_no_folder(canvas, tree);
@@ -515,6 +518,8 @@ impl Shell {
                 name: &rows[index].name,
                 color: change.map_or(plain, |(_, tint)| tint),
                 letter: change,
+                lead: 0.0,
+                detail: "",
             }
         };
         let icon_of = |canvas: &mut Canvas<'_>, ui: &mut Ui, index: usize, x: f32, y: f32| {

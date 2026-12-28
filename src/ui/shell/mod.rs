@@ -42,6 +42,7 @@ mod refactor;
 mod replace_all;
 mod search_panel;
 mod sticky;
+mod outline;
 mod surfaces;
 mod terminal;
 mod terminal_input;
@@ -57,6 +58,7 @@ use super::code::{Code, View};
 use super::explorer::Explorer;
 use super::find::Find;
 use super::search::Search;
+pub(crate) use outline::OutlineHit;
 use super::kit::Hits;
 use super::palette::Palette;
 use super::theme::{self, *};
@@ -236,6 +238,7 @@ pub(crate) enum Hit {
     SearchReplaceAll,
     SearchOption(usize),
     SearchRow(usize),
+    Outline(OutlineHit),
     FindField,
     ReplaceField,
     ReplaceToggle,
@@ -346,6 +349,7 @@ pub(crate) enum Drag {
     /// A change of the list, on its way to a pane once it moves.
     Change { entry: usize, from: (f32, f32), active: bool },
     SearchSplit,
+    OutlineSplit,
     Tab(PaneId, ViewId),
     /// Selecting text in a terminal.
     Terminal(u64),
@@ -434,6 +438,7 @@ pub(crate) struct Shell {
     /// The find bar closed last, while it goes.
     pub(super) find_leaving: Option<Find>,
     pub(crate) search: Search,
+    pub(super) outline: outline::OutlineState,
     pub(crate) terminals: terminal::Terminals,
     /// What the panel the terminals are in shows.
     controls: controls::Controls,
@@ -553,6 +558,7 @@ impl Shell {
             find: None,
             find_leaving: None,
             search: Search::default(),
+            outline: Default::default(),
             terminals: terminal::Terminals::default(),
             controls: Default::default(),
             dock: Default::default(),
@@ -847,8 +853,11 @@ impl Shell {
             }
             Some(Hit::SearchRow(_) | Hit::SearchArea | Hit::SearchTool(_)) => self.scroll_search(down),
             Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
+            Some(Hit::Outline(_)) => self.scroll_outline(down),
             Some(Hit::Tree(_) | Hit::TreeArea) => {
-                let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;
+                // What the sections under the tree leave of it.
+                let whole = self.window.1 - TITLE_H - STATUS_H;
+                let height = self.hits.rect_of(&Hit::TreeArea).map_or(whole, |tree| tree.h) - ROW_H;
                 let most = (self.explorer.rows.len() as f32 * ROW_H - height).max(0.0);
                 let next = (self.explorer.scroll + down * ROW_H * 3.0).clamp(0.0, most);
                 std::mem::replace(&mut self.explorer.scroll, next) != next
@@ -1096,7 +1105,7 @@ impl App for Shell {
 
     fn wake(&self) -> Wake {
         let keys = self.pending_keys.map(|(at, _)| at.saturating_duration_since(Instant::now()));
-        match keys.into_iter().chain(self.language.due()).chain(self.terminal_due()).min() {
+        match keys.into_iter().chain(self.language.due()).chain(self.terminal_due()).chain(self.outline.due()).min() {
             Some(after) => Wake::After(after),
             None => Wake::Idle,
         }
@@ -1185,7 +1194,8 @@ impl Shell {
             Event::Tick => {
                 let answered = self.poll_language();
                 let ticked = self.terminal_tick();
-                self.expire_keys() || answered || ticked
+                let outlined = self.poll_outline();
+                self.expire_keys() || answered || ticked || outlined
             }
         };
         changed || std::mem::take(&mut self.controls.stirred)

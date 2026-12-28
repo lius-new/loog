@@ -148,6 +148,7 @@ impl Shell {
             Hit::Manage => self.manage_menu(),
             Hit::Notice(hit) => self.notice_hit(hit),
             Hit::Path(up) => self.path_menu(up),
+            Hit::Outline(hit) => self.press_outline(hit),
             Hit::Status(part) => self.status_menu(part),
             Hit::Highlighting(hit) => self.highlight_hit(hit),
             Hit::Services(hit) => self.service_hit(hit),
@@ -489,6 +490,10 @@ impl Shell {
             Some(Drag::Sidebar) => {
                 let width = x.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
                 std::mem::replace(&mut self.sidebar_width, width) != width
+            }
+            Some(Drag::OutlineSplit) => {
+                self.drag_outline(y);
+                true
             }
             Some(Drag::SearchSplit) => {
                 self.drag_search(y);

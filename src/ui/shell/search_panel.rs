@@ -4,6 +4,7 @@ use super::super::icons;
 use super::super::kit::text_top;
 use super::super::search::{Row, MATCH_ROW};
 use super::super::theme::c;
+use super::outline::{HEAD, MIN_BODY, MIN_TREE};
 use super::panels::draw_field_marked;
 use super::*;
 use crate::features::localization::{tr, tr_with};
@@ -19,12 +20,7 @@ use loog_ui::forms::icon_button;
 use loog_ui::kit::{disclosure_of, Mark};
 use std::path::Path;
 
-const HEAD: f32 = 24.0;
 const FIELD: f32 = 24.0;
-/// The tree never shrinks below this while the section is open.
-const MIN_TREE: f32 = 88.0;
-/// The open section keeps room for its fields and a few rows.
-const MIN_BODY: f32 = 66.0;
 const META: f32 = 10.0;
 
 /// What of the section a press lands on.
@@ -46,19 +42,14 @@ pub(crate) enum SearchTool {
 }
 
 impl Shell {
-    /// How much of a sidebar `height` tall the section takes, its bar included.
-    pub(super) fn search_section(&mut self, height: f32) -> f32 {
-        let room = (height - MIN_TREE - HEAD).max(0.0);
-        let body = (height * self.search.share - HEAD).max(MIN_BODY).min(room).floor();
-        let p = opened(&mut self.controls.ui, id("search-open"), self.side == Side::Search);
-        HEAD + (body * p).round()
-    }
-
     /// The divider above the open section follows the pointer.
     pub(super) fn drag_search(&mut self, y: f32) {
-        let height = self.window.1 - TITLE_H - STATUS_H;
+        let sidebar = self.free.files;
+        let height = sidebar.h;
         if height > 0.0 {
-            let bottom = self.window.1 - STATUS_H;
+            // The Outline section stands below this one.
+            let below = self.hits.rect_of(&Hit::Outline(OutlineHit::Head)).map_or(0.0, |head| sidebar.y + sidebar.h - head.y);
+            let bottom = sidebar.y + sidebar.h - below;
             self.search.share = ((bottom - y) / height).clamp((HEAD + MIN_BODY) / height, 1.0);
         }
     }
@@ -309,8 +300,8 @@ impl Shell {
         // Opening or shutting, the body is laid out whole and shows as far as
         // the section has come.
         let full = {
-            let height = self.window.1 - TITLE_H - STATUS_H;
-            let room = (height - MIN_TREE - HEAD).max(0.0);
+            let height = self.free.files.h;
+            let room = (height - MIN_TREE - 2.0 * HEAD).max(0.0);
             (height * self.search.share - HEAD).max(MIN_BODY).min(room).floor()
         };
         if area.h <= HEAD {
@@ -689,7 +680,7 @@ impl Shell {
 
 /// A button of the section that is only an icon.
 #[allow(clippy::too_many_arguments)]
-fn tool_button(
+pub(super) fn tool_button(
     canvas: &mut Canvas<'_>,
     ui: &mut loog_ui::core::Ui,
     hits: &mut Hits<Hit>,
