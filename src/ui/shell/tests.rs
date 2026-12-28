@@ -2548,3 +2548,60 @@ fn a_terminal_dragged_off_its_strip_gets_a_place_of_its_own() {
         shell.close_terminal(id);
     }
 }
+
+#[test]
+fn a_folders_project_settings_apply_to_what_is_in_it() {
+    use crate::features::terminal::ShellKind;
+    let folder = Folder::new("project-settings");
+    let file = folder.0.join(".loog/settings.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{ "default_shell": "bash",
+             "editor": { "soft_wrap": true, "tab_width": 8 },
+             "file_associations": [{ "pattern": "*.txt", "language": "rust" }] }"#,
+    )
+    .unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+
+    let pane = shell.workspace.active_pane();
+    let settings = shell.editor_settings(pane);
+    assert!(settings.soft_wrap);
+    assert_eq!(settings.tab_width, 8);
+    assert_eq!(shell.workspace.active_meta().unwrap().lang.name(), "rust");
+    assert_eq!(shell.project_shell(&folder.0), Some(ShellKind::Bash));
+
+    // What is saved to the file takes effect at once.
+    std::fs::write(&file, r#"{ "editor": { "tab_width": 3 } }"#).unwrap();
+    shell.open_path(file.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let id = shell.workspace.active_document().unwrap();
+    shell.saved_file(id);
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.editor_settings(pane).tab_width, 3);
+    assert_ne!(shell.workspace.active_meta().unwrap().lang.name(), "rust");
+    assert_eq!(shell.project_shell(&folder.0), None);
+}
+
+#[test]
+fn markdown_is_wrapped_unless_the_user_says_otherwise() {
+    let folder = Folder::new("markdown-wrap");
+    std::fs::write(folder.0.join("guide.md"), "# Guide\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.join("guide.md"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let pane = shell.workspace.active_pane();
+    assert!(shell.editor_settings(pane).soft_wrap);
+
+    let mut settings = shell.settings.clone();
+    settings.editor_languages.insert("markdown".into(), serde_json::from_str(r#"{ "soft_wrap": false }"#).unwrap());
+    shell.apply_settings(&settings);
+    frame(&mut view, &mut shell);
+    assert!(!shell.editor_settings(pane).soft_wrap);
+}

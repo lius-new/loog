@@ -412,6 +412,7 @@ impl Shell {
         let shell = self
             .terminals
             .chosen
+            .or_else(|| folder.as_deref().and_then(|folder| self.project_shell(folder)))
             .or_else(|| self.terminals.model.active().map(|tab| tab.shell()));
         let id = self.terminals.add(shell, folder);
         self.reveal_terminal(id);

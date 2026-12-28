@@ -38,6 +38,7 @@ mod notices;
 mod panels;
 mod pointer;
 mod preview;
+mod projects;
 mod refactor;
 mod replace_all;
 mod search_panel;
@@ -472,6 +473,10 @@ pub(crate) struct Shell {
     pub(crate) terminal_code: Code,
     /// What each open document was last set up with.
     configured: std::collections::HashMap<FileId, crate::features::settings::editing::EditorSettings>,
+    /// The project settings of the folders that have them, and the folders they
+    /// were last read for.
+    projects: Vec<(PathBuf, crate::infrastructure::project_settings::ProjectSettings)>,
+    project_roots: Vec<PathBuf>,
     /// Folders whose trust has been asked about since the window opened.
     asked: Vec<PathBuf>,
     offered: refactor::Offered,
@@ -554,6 +559,8 @@ impl Shell {
             settings_file: None,
             keymap_file: None,
             configured: Default::default(),
+            projects: Vec::new(),
+            project_roots: Vec::new(),
             highlighter: None,
             session: Session::default(),
             pending_keys: None,
@@ -1102,6 +1109,7 @@ impl App for Shell {
         theme::set(self.shown_theme());
         self.code.resize(canvas.scale());
         self.terminal_code.resize(canvas.scale());
+        self.follow_projects();
         self.configure_documents();
         self.layout();
         if std::mem::take(&mut self.follow) {

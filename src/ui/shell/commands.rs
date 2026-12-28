@@ -688,7 +688,7 @@ impl Shell {
         self.requests.push(Request::Close);
     }
 
-    fn open_config(&mut self, path: Option<PathBuf>) {
+    pub(super) fn open_config(&mut self, path: Option<PathBuf>) {
         let Some(path) = path else {
             self.tell(Severity::Error, tr("The user settings folder was not found"));
             return;
@@ -960,6 +960,7 @@ impl Shell {
             A::OpenSettingsFile => {
                 self.open_config(crate::infrastructure::settings_filesystem::ensure_user_file().ok());
             }
+            A::OpenProjectSettingsFile => self.open_project_settings(),
             A::OpenKeymapFile => {
                 self.open_config(crate::infrastructure::keymap_filesystem::ensure_user_file().ok());
             }

@@ -213,7 +213,7 @@ impl Code {
 
     /// The cells a wrapped row of a pane this wide holds.
     pub(crate) fn columns(&self, buffer: &TextBuffer, width: f32) -> usize {
-        let room = width - self.gutter(buffer) - PADDING * 2.0 - SCROLLBAR;
+        let room = width - self.gutter(buffer) - PADDING - SCROLLBAR;
         (room / self.column).floor().max(4.0) as usize
     }
 

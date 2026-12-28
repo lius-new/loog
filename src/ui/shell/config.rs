@@ -8,6 +8,7 @@ use crate::features::keys::active;
 use crate::features::settings::editing::{EditorOverrides, EditorSettings, Ending};
 use loog_editor_core::text::LineEnding;
 use crate::infrastructure::keymap_filesystem::{self, UserKeymap};
+use crate::infrastructure::project_settings::{self, ProjectSettings};
 use crate::infrastructure::settings_filesystem;
 
 impl Shell {
@@ -30,8 +31,8 @@ impl Shell {
             services.apply_settings(settings);
         }
         crate::features::localization::select(settings.ui_language.as_deref());
-        self.configured.clear();
-        self.configure_documents();
+        // Language associations and the projects' say over documents go on top.
+        self.read_projects();
         self.terminals.shell = settings.default_shell;
         self.terminals.set_profiles(settings.terminal_profiles.clone());
     }
@@ -70,7 +71,8 @@ impl Shell {
             .collect();
         for id in new {
             let Some(document) = self.workspace.core.documents.get_mut(&id) else { continue };
-            let mut settings = effective(&self.settings, document);
+            let project = document.meta.local_path().and_then(|path| super::projects::project_of(&self.projects, path));
+            let mut settings = effective(&self.settings, project, document);
             if let Some(chosen) = self.indentation.get(&id) {
                 chosen.apply(&mut settings);
             }
@@ -143,6 +145,9 @@ impl Shell {
             return;
         };
         self.tell_saved(id, &path);
+        if project_settings::is_settings_file(&path) {
+            self.read_projects();
+        }
         if self.keymap_file.as_ref() == Some(&path) {
             self.reload_keymap();
         } else if self.settings_file.as_ref() == Some(&path) {
@@ -154,11 +159,14 @@ impl Shell {
 
 fn effective(
     all: &settings_filesystem::Settings,
+    project: Option<&ProjectSettings>,
     document: &crate::domain::workspace::OpenDocument,
 ) -> EditorSettings {
     let mut settings = all.editor;
     EditorOverrides {
-        soft_wrap: document.meta.lang.definition().editor.soft_wrap,
+        // Prose is wrapped unless its description says otherwise: whichever
+        // extension describes Markdown, it reads the same.
+        soft_wrap: document.meta.lang.definition().editor.soft_wrap.or_else(|| (document.meta.lang.name() == "markdown").then_some(true)),
         ..Default::default()
     }
     .apply(&mut settings);
@@ -187,6 +195,16 @@ fn effective(
     .apply(&mut settings);
     if file.indent_size_from_tab {
         settings.indent_size = settings.tab_width;
+    }
+    // What the folder's project settings say beats all of that.
+    if let Some(project) = project {
+        let language = document.meta.lang.name();
+        let named = project.overrides.get("editor_languages").and_then(|all| all.get(language));
+        for value in [project.overrides.get("editor"), named].into_iter().flatten() {
+            if let Ok(overrides) = serde_json::from_value::<EditorOverrides>(value.clone()) {
+                overrides.apply(&mut settings);
+            }
+        }
     }
     settings
 }
