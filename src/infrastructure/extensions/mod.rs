@@ -127,6 +127,13 @@ pub enum Job {
         /// `(start, end, reversed)` in bytes.
         carets: Vec<(u64, u64, bool)>,
     },
+    /// How a write the extension asked for ended.
+    Written {
+        id: String,
+        generation: u64,
+        ticket: u64,
+        status: loog_extension_host::WriteStatus,
+    },
     /// What the person did over a canvas the extension made.
     Canvas {
         id: String,
@@ -409,6 +416,13 @@ pub enum Event {
         id: String,
         generation: u64,
         edit: AcceptedEdit,
+    },
+    /// The guest asked to change the focused document (`loog:editor/write`).
+    WriteRequested {
+        id: String,
+        generation: u64,
+        ticket: u64,
+        request: loog_extension_host::WriteRequest,
     },
     /// A provider answered. The application decides whether the answer is
     /// still current before using it.
@@ -814,6 +828,19 @@ impl Worker {
                 let delivered = self
                     .slot(&id, generation)
                     .map(|slot| slot.instance.deliver_hook(hook, keys));
+                if delivered.is_some() {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
+            Job::Written {
+                id,
+                generation,
+                ticket,
+                status,
+            } => {
+                let delivered = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_write(ticket, status));
                 if delivered.is_some() {
                     self.deliver(&id, generation, Vec::new());
                 }
@@ -1559,6 +1586,7 @@ fn round_events(
         || slot.instance.has_canvas_events()
         || slot.instance.has_selection_events()
         || slot.instance.has_hook_events()
+        || slot.instance.has_write_events()
         || slot.instance.has_command_events()
         || slot.instance.has_runnable_events();
     let mut events = Vec::new();
@@ -1738,6 +1766,14 @@ fn output_events(slot: &mut Slot, id: &str, generation: u64, events: &mut Vec<Ev
             id: id.to_owned(),
             generation,
             provided: answer,
+        });
+    }
+    for (ticket, request) in slot.instance.take_writes() {
+        events.push(Event::WriteRequested {
+            id: id.to_owned(),
+            generation,
+            ticket,
+            request,
         });
     }
     for edit in accepted {

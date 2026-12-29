@@ -35,6 +35,79 @@ impl ExtensionService {
         )
     }
 
+    /// The hook that takes the editor's keys: named by the extension that owns input, and
+    /// only one it declared, under its `input` grant.
+    pub(crate) fn input_capture(&self) -> Option<String> {
+        let (owner, _) = self.input_mode()?;
+        let package = self.packages.get(&owner)?;
+        let (_, keys) = self.context_keys.get(&owner)?;
+        let hook = keys.iter().find_map(|(key, value)| match value {
+            loog_extension_host::ContextValue::Text(hook)
+                if key == crate::features::extensions::input::CAPTURE_KEY =>
+            {
+                Some(hook)
+            }
+            _ => None,
+        })?;
+        let declared = package.manifest.contributes.hooks.iter().any(|h| &h.id == hook);
+        (declared && self.authorize(package, "input").is_ok()).then(|| hook.clone())
+    }
+
+    /// An extension asked to change the focused document. What can be told here is: its
+    /// grants and whether it saw this load of the document. The window, which has the
+    /// document, does the rest.
+    pub(super) fn write_requested(
+        &mut self,
+        app: &mut AppState,
+        id: &str,
+        generation: u64,
+        ticket: u64,
+        request: loog_extension_host::WriteRequest,
+    ) -> Vec<Effect> {
+        use loog_extension_host::{WriteRejection, WriteStatus};
+        let Some(package) = self.packages.get(id) else {
+            return vec![];
+        };
+        if !package.lifecycle.accepts(generation) {
+            return vec![];
+        }
+        let granted = !package.disabled
+            && ["documents.read", "workspace.edit"]
+                .iter()
+                .all(|capability| self.authorize(package, capability).is_ok());
+        let seen = package
+            .document_views
+            .get(&request.document)
+            .filter(|stamp| stamp.lifecycle == request.lifecycle);
+        let file = self
+            .seen
+            .iter()
+            .find(|(_, seen)| **seen == request.document)
+            .map(|(file, _)| *file);
+        let refused = match (granted, seen, file) {
+            (false, ..) => WriteRejection::Denied,
+            (true, Some(stamp), Some(file)) => {
+                app.writes.push(crate::features::extensions::input::Write {
+                    extension: id.to_owned(),
+                    generation,
+                    ticket,
+                    file,
+                    incarnation: stamp.incarnation,
+                    version: request.version,
+                    action: request.action,
+                });
+                return vec![];
+            }
+            _ => WriteRejection::Stale,
+        };
+        vec![Effect::Submit(Job::Written {
+            id: id.to_owned(),
+            generation,
+            ticket,
+            status: WriteStatus::Rejected(refused),
+        })]
+    }
+
     /// A key rule sent `keys` to `hook`. Nothing waits for an answer: the key is handled. Only
     /// a running extension that declared the hook and holds the `input` grant is told.
     pub fn run_hook(&mut self, hook: &str, keys: &str) -> Vec<Effect> {

@@ -2,8 +2,8 @@ use super::*;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct ViewStamp {
     version: u64,
-    incarnation: u64,
-    lifecycle: u64,
+    pub(super) incarnation: u64,
+    pub(super) lifecycle: u64,
     path: String,
     language: String,
     variant: Option<String>,

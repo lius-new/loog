@@ -463,6 +463,9 @@ impl ExtensionService {
             documents,
         };
         let result = workspace_edits::commit(app, &transaction, &self.limits);
+        if result.is_ok() {
+            app.committed.push(transaction);
+        }
         let package = self.packages.get_mut(id).expect("package exists");
         match result {
             Ok(receipt) => {

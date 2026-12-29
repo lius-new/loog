@@ -184,6 +184,11 @@ impl Shell {
             self.apply_request(request);
         }
         self.input_mode = delivered.input_mode;
+        self.input_capture = delivered.input_capture;
+        for transaction in delivered.committed {
+            self.commit_extension_text(&transaction);
+        }
+        self.apply_writes(delivered.writes);
         for owner in delivered.retired_previews {
             self.retire_surfaces(owner.as_deref());
         }

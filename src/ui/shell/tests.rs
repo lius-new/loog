@@ -3304,3 +3304,82 @@ fn an_agent_component_tells_what_was_asked_of_it() {
         told("remove", "0"),
     ]);
 }
+
+#[test]
+fn an_extension_captures_typing_and_writes_text_and_selections() {
+    use crate::features::extensions::input::Write;
+    use loog_extension_host::{
+        WriteAction, WriteCaret, WriteChange, WriteEdit, WriteGroup, WriteRange,
+    };
+    let folder = Folder::new("extension-input");
+    let mut shell = shell();
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    let file = shell.workspace.active_document().unwrap();
+    let text = |shell: &Shell| shell.workspace.active_editor().unwrap().buffer().text().to_owned();
+
+    shell.input_mode = Some(("a.b".into(), "normal".into()));
+    shell.input_capture = Some("a.b.keys".into());
+    shell.event(Event::Text('j'));
+    chord(&mut shell, Key::Enter, false, false);
+    assert_eq!(text(&shell), "one\ntwo\n");
+    shell.input_capture = None;
+
+    let write = |shell: &mut Shell, action| {
+        let document = &shell.workspace.core.documents[&file];
+        let write = Write {
+            extension: "a.b".into(),
+            generation: 1,
+            ticket: 1,
+            file,
+            incarnation: document.incarnation,
+            version: document.buffer.version(),
+            action,
+        };
+        shell.apply_writes(vec![write]);
+    };
+    let change = |range: (u64, u64), new: &str, caret: (u64, u64), group| {
+        WriteAction::Change(WriteChange {
+            edits: vec![WriteEdit {
+                range: WriteRange { start: range.0, end: range.1 },
+                text: new.into(),
+            }],
+            selections: vec![WriteCaret {
+                range: WriteRange { start: caret.0, end: caret.1 },
+                reversed: false,
+            }],
+            group,
+        })
+    };
+    write(&mut shell, change((0, 3), "first", (0, 5), Some(WriteGroup::Open)));
+    assert_eq!(text(&shell), "first\ntwo\n");
+    assert_eq!(shell.workspace.active_editor().unwrap().selection(), Some(0..5));
+    // Typing inside the open step belongs to it.
+    shell.event(Event::Text('1'));
+    write(&mut shell, change((1, 1), "!", (2, 2), Some(WriteGroup::Close)));
+    assert_eq!(text(&shell), "1!\ntwo\n");
+    write(&mut shell, WriteAction::Undo);
+    assert_eq!(text(&shell), "one\ntwo\n");
+    write(&mut shell, WriteAction::Redo);
+    assert_eq!(text(&shell), "1!\ntwo\n");
+
+    // A range outside the text changes nothing, and neither does an old version.
+    write(&mut shell, change((0, 99), "", (0, 0), None));
+    let stale = Write {
+        extension: "a.b".into(),
+        generation: 1,
+        ticket: 2,
+        file,
+        incarnation: shell.workspace.core.documents[&file].incarnation,
+        version: 0,
+        action: WriteAction::Undo,
+    };
+    shell.apply_writes(vec![stale]);
+    assert_eq!(text(&shell), "1!\ntwo\n");
+
+    // The step an extension left open ends when it stops owning input.
+    write(&mut shell, change((0, 0), "a", (1, 1), Some(WriteGroup::Open)));
+    shell.input_mode = None;
+    shell.apply_writes(Vec::new());
+    let pane = shell.workspace.active_pane();
+    assert!(!shell.workspace.editor_mut(pane).unwrap().in_group());
+}

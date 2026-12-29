@@ -307,6 +307,18 @@ impl Shell {
         Ok(())
     }
 
+    /// Makes in the window a change an extension's command made to the services' copy.
+    pub(super) fn commit_extension_text(&mut self, transaction: &TextTransaction) {
+        let Some(services) = &mut self.language.services else { return };
+        match services.commit(&mut self.workspace, transaction) {
+            Ok(()) => self.follow = true,
+            Err(error) => {
+                services.mirror_again();
+                self.tell(Severity::Error, format!("{}: {error}", transaction.title));
+            }
+        }
+    }
+
     /// The problems of every open file, to go to one of them.
     pub(super) fn list_problems(&mut self) {
         let mut files: Vec<_> = self

@@ -625,3 +625,63 @@ fn items_need_the_tasks_grant() {
     );
     assert!(f.service.runnable_rows(None).is_empty());
 }
+
+#[test]
+fn input_is_captured_and_written_only_for_a_granted_extension_that_saw_the_document() {
+    use crate::features::extensions::input::{CAPTURE_KEY, MODE_KEY};
+    use loog_extension_host::{
+        ContextValue::Text, WriteAction, WriteRejection, WriteRequest, WriteStatus,
+    };
+    let mut f = hook_fixture("input-writes");
+    f.run("example.tools.uppercase");
+    f.pump_until(|f| f.service.packages["example.tools"].lifecycle.state() == State::Active);
+    f.observe();
+    let generation = f.service.packages["example.tools"].lifecycle.generation();
+
+    // Capture needs the owner of a mode, and a hook it declared.
+    let keys = |hook: &str| {
+        vec![
+            (MODE_KEY.to_owned(), Text("normal".into())),
+            (CAPTURE_KEY.to_owned(), Text(hook.into())),
+        ]
+    };
+    let set = |f: &mut Fixture, keys| {
+        f.service
+            .context_keys_changed("example.tools".into(), generation, keys)
+    };
+    set(&mut f, keys("example.tools.other"));
+    assert_eq!(f.service.input_capture(), None);
+    set(&mut f, keys("example.tools.mode")[1..].to_vec());
+    assert_eq!(f.service.input_capture(), None);
+    set(&mut f, keys("example.tools.mode"));
+    assert_eq!(f.service.input_capture().as_deref(), Some("example.tools.mode"));
+
+    let document = *f.service.packages["example.tools"]
+        .document_views
+        .keys()
+        .next()
+        .expect("the open document was synchronized");
+    let request = |lifecycle| WriteRequest {
+        document,
+        lifecycle,
+        version: 0,
+        action: WriteAction::Undo,
+    };
+    let lifecycle = f.service.packages["example.tools"].document_views[&document].lifecycle;
+    let effects = f.service.write_requested(&mut f.app, "example.tools", generation, 1, request(lifecycle));
+    assert!(effects.is_empty());
+    assert_eq!(f.app.writes.len(), 1);
+
+    let rejected = |effects: &[Effect], reason| {
+        matches!(effects, [Effect::Submit(Job::Written { status: WriteStatus::Rejected(r), .. })]
+            if *r == reason)
+    };
+    // Another load of the document is not the one it saw.
+    let effects = f.service.write_requested(&mut f.app, "example.tools", generation, 2, request(lifecycle + 1));
+    assert!(rejected(&effects, WriteRejection::Stale));
+    f.service.grants = Grants::default();
+    let effects = f.service.write_requested(&mut f.app, "example.tools", generation, 3, request(lifecycle));
+    assert!(rejected(&effects, WriteRejection::Denied));
+    assert_eq!(f.service.input_capture(), None);
+    assert_eq!(f.app.writes.len(), 1);
+}

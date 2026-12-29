@@ -357,6 +357,48 @@ impl<'a> EditorMut<'a> {
         })
     }
 
+    /// Apply `edits` and then select `selections`, the primary one first, given in the
+    /// offsets of the resulting text. Undo gives back the selections from before, redo
+    /// these. Without selections they stay where the edits put them; without edits only
+    /// the selections move.
+    pub fn write(
+        &mut self,
+        edits: Vec<Edit>,
+        selections: Vec<Selection>,
+    ) -> Result<(), EditError> {
+        if self.read_only && !edits.is_empty() {
+            return Err(EditError::ReadOnly);
+        }
+        let mut selections = selections.into_iter();
+        let primary = selections.next();
+        let others: Vec<Selection> = selections.collect();
+        let caret = self.selection.cursor;
+        let changed = !edits.is_empty() && {
+            let changes = self.edit(EditKind::Other, edits, |changes, _| {
+                primary.unwrap_or_else(|| Selection::caret(changes.map(caret, Assoc::After)))
+            })?;
+            !changes.is_empty() && changes.undoable()
+        };
+        let Some(primary) = primary else {
+            return Ok(());
+        };
+        if !changed {
+            self.set_selections(primary, others);
+            return Ok(());
+        }
+        self.install_selections(primary, others);
+        let after = self.secondary.as_deref().cloned().unwrap_or_default();
+        self.buffer
+            .history_mut()
+            .update_selections(*self.selection, after);
+        Ok(())
+    }
+
+    /// Whether an explicit undo group is open.
+    pub fn in_group(&self) -> bool {
+        self.buffer.in_group()
+    }
+
     /// Convert only newline spans, mapping all view positions through the edit.
     pub fn set_line_ending(&mut self, ending: super::options::LineEnding) -> Result<(), EditError> {
         if self.read_only {
@@ -570,6 +612,32 @@ impl<'a> EditorMut<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_write_edits_and_selects_as_one_undo_step() {
+        use super::*;
+        let mut buffer = TextBuffer::new("one two");
+        let mut selection = Selection::caret(1);
+        let mut extra = Vec::new();
+        let mut editor =
+            EditorMut::new(&mut buffer, &mut selection, Vec::new()).with_secondary(&mut extra);
+        let edits = vec![Edit::replace(0..3, "1"), Edit::replace(4..7, "2")];
+        editor
+            .write(edits, vec![Selection::caret(0), Selection::caret(2)])
+            .unwrap();
+        assert_eq!(editor.buffer().text(), "1 2");
+        let at = |editor: &EditorMut<'_>| {
+            editor.selections().iter().map(|s| s.cursor).collect::<Vec<_>>()
+        };
+        assert_eq!(at(&editor), [0, 2]);
+        editor.write(Vec::new(), vec![Selection::caret(3)]).unwrap();
+        assert_eq!(at(&editor), [3]);
+        editor.undo().unwrap();
+        assert_eq!(editor.buffer().text(), "one two");
+        assert_eq!(at(&editor), [1]);
+        editor.redo().unwrap();
+        assert_eq!(at(&editor), [0, 2]);
+    }
+
     #[test]
     fn replacement_and_metadata_undo_as_one_step_between_normal_edits() {
         use super::*;

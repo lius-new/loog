@@ -442,6 +442,12 @@ impl ExtensionService {
                 generation,
                 edit,
             } => self.edit_requested(app, &id, generation, edit),
+            Event::WriteRequested {
+                id,
+                generation,
+                ticket,
+                request,
+            } => self.write_requested(app, &id, generation, ticket, request),
             Event::Failed {
                 id,
                 generation,

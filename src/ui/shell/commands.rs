@@ -147,6 +147,9 @@ impl Shell {
         if self.covered() || self.focus != Focus::Text {
             return false;
         }
+        if self.captured(c.encode_utf8(&mut [0; 4])) {
+            return true;
+        }
         self.type_text(c.encode_utf8(&mut [0; 4]));
         true
     }
@@ -292,6 +295,16 @@ impl Shell {
                     return true;
                 }
             }
+        }
+        // An extension that captures input takes the editor's own keys before the key
+        // rules that edit with them. Shortcuts with Ctrl, Alt or Meta stay with the rules.
+        if self.input_capture.is_some()
+            && !(mods.ctrl || mods.alt || mods.meta)
+            && !matches!(key, Key::F(_))
+            && self.session.pending().is_empty()
+            && keys::pressed(key, mods).is_some_and(|stroke| self.captured(&stroke.exact_notation()))
+        {
+            return true;
         }
         if keys::pressed(key, mods).is_some_and(|stroke| self.stroke(stroke)) {
             return true;

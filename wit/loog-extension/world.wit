@@ -725,6 +725,7 @@ world extension-workspace {
     import loog:notify/notifications@0.1.0;
     import loog:recent/entries@0.1.0;
     import loog:editor/selection@0.1.0;
+    import loog:editor/write@0.1.0;
     import loog:input/hooks@0.1.0;
     import loog:commands/registry@0.1.0;
     import loog:tasks/runnables@0.1.0;

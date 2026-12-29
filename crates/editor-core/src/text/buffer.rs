@@ -533,6 +533,17 @@ impl TextBuffer {
         self.history.can_redo()
     }
 
+    pub(super) fn in_group(&self) -> bool {
+        self.history.in_group()
+    }
+
+    /// Ends every explicit undo group, for one whose owner is gone.
+    pub fn close_groups(&mut self) {
+        if self.history.in_group() {
+            self.history_mut().close_groups();
+        }
+    }
+
     /// Start a new undo step with the next edit, unless an explicit group
     /// is open.
     pub fn break_undo_group(&mut self) {

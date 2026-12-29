@@ -38,6 +38,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:notify/notifications@0.1.0",
     "loog:recent/entries@0.1.0",
     "loog:editor/selection@0.1.0",
+    "loog:editor/write@0.1.0",
     "loog:input/hooks@0.1.0",
     "loog:commands/registry@0.1.0",
     "loog:tasks/runnables@0.1.0",
@@ -547,6 +548,17 @@ impl Instance {
     }
     pub fn has_hook_events(&self) -> bool {
         self.store.data().hook_events.has_events()
+    }
+    /// Writes to the focused document asked for since the last call, each with its ticket.
+    pub fn take_writes(&mut self) -> Vec<(u64, WriteRequest)> {
+        self.store.data_mut().writes.take_requests()
+    }
+    /// The application made the change of `ticket`, or refused it.
+    pub fn deliver_write(&mut self, ticket: u64, status: WriteStatus) {
+        self.store.data_mut().writes.answer(ticket, status);
+    }
+    pub fn has_write_events(&self) -> bool {
+        self.store.data().writes.has_events()
     }
     /// What the extension asked of other extensions this round.
     pub fn take_command_requests(&mut self) -> Vec<CommandRequest> {

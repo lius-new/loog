@@ -53,6 +53,9 @@ pub(crate) struct Delivered {
     pub(crate) saves_ready: Vec<(FileId, bool)>,
     /// The extension that owns input, and its mode.
     pub(crate) input_mode: Option<(String, String)>,
+    pub(crate) input_capture: Option<String>,
+    pub(crate) committed: Vec<TextTransaction>,
+    pub(crate) writes: Vec<crate::features::extensions::input::Write>,
     pub(crate) retired_previews: Vec<Option<String>>,
 }
 
@@ -243,6 +246,9 @@ impl Services {
             delivered.file_picks = std::mem::take(&mut app.file_picks);
             delivered.saves_ready = std::mem::take(&mut app.saves_ready);
             delivered.input_mode = app.extension_input.mode.clone();
+            delivered.input_capture = app.extension_input.capture.clone();
+            delivered.committed = std::mem::take(&mut app.committed);
+            delivered.writes = std::mem::take(&mut app.writes);
             delivered.retired_previews = std::mem::take(&mut app.retired_previews);
         });
         delivered
@@ -585,6 +591,22 @@ impl Services {
             std::mem::swap(&mut app.workspace, workspace);
         });
         done
+    }
+
+    /// Answers a write an extension asked for.
+    pub(crate) fn written(
+        &self,
+        write: &crate::features::extensions::input::Write,
+        status: loog_extension_host::WriteStatus,
+    ) {
+        if let Some(host) = self.runtime.extensions() {
+            host.written(write.extension.clone(), write.generation, write.ticket, status);
+        }
+    }
+
+    /// Copies the documents again the next time, after the copy and the window parted.
+    pub(crate) fn mirror_again(&mut self) {
+        self.mirrored = Default::default();
     }
 
     /// Runs what a code action asks of the service that offered it.

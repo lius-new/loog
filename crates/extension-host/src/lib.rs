@@ -85,6 +85,13 @@ mod commands;
 mod hook_events;
 mod runnables;
 mod selection;
+mod writes;
+pub use bindings::loog::editor::selection::{Caret as WriteCaret, Range as WriteRange};
+pub use bindings::loog::editor::write::{
+    Action as WriteAction, Change as WriteChange, Edit as WriteEdit, Group as WriteGroup,
+    Outcome as WriteOutcome, Rejection as WriteRejection, Request as WriteRequest,
+    Status as WriteStatus,
+};
 pub use bindings::loog::editor::selection::Event as SelectionEvent;
 pub use bindings::loog::ui::canvas::{
     Button as CanvasButton, Event as CanvasEvent, Phase as CanvasPhase,

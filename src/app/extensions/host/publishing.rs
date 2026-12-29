@@ -133,12 +133,32 @@ impl ExtensionHost {
     /// Publish which extension owns input and its mode, so the key engine sees it as the
     /// focus path's `input_mode` scope. Returns whether it changed.
     pub(crate) fn publish_input_mode(&self, app: &mut AppState) -> bool {
-        let mode = self.inner.service.lock().unwrap().input_mode();
-        if app.extension_input.mode == mode {
+        let (mode, capture) = {
+            let service = self.inner.service.lock().unwrap();
+            (service.input_mode(), service.input_capture())
+        };
+        if app.extension_input.mode == mode && app.extension_input.capture == capture {
             return false;
         }
         app.extension_input.mode = mode;
+        app.extension_input.capture = capture;
         true
+    }
+
+    /// The window's answer to a write an extension asked for.
+    pub(crate) fn written(
+        &self,
+        id: String,
+        generation: u64,
+        ticket: u64,
+        status: loog_extension_host::WriteStatus,
+    ) {
+        self.submit(vec![Effect::Submit(Job::Written {
+            id,
+            generation,
+            ticket,
+            status,
+        })]);
     }
 
     /// Publish the enabled contribution set before syncing open documents and

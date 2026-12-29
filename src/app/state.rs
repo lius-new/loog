@@ -81,6 +81,11 @@ pub(crate) struct AppState {
     pub(crate) published: BTreeMap<String, super::palette::Published>,
     /// Changes to files waiting for the window to make them.
     pub(crate) edits: Vec<super::language_ui::edit::Request>,
+    /// Changes an extension's command made to this copy of the documents, for the window
+    /// to make in its own.
+    pub(crate) committed: Vec<super::workspace_edits::TextTransaction>,
+    /// Writes extensions asked of the focused document.
+    pub(crate) writes: Vec<crate::features::extensions::input::Write>,
     /// Places to go to.
     pub(crate) jumps: Vec<super::language_ui::navigate::Place>,
     /// Commands of the window that an extension asked for.
@@ -109,6 +114,8 @@ impl AppState {
             retired_previews: Vec::new(),
             published: BTreeMap::new(),
             edits: Vec::new(),
+            committed: Vec::new(),
+            writes: Vec::new(),
             jumps: Vec::new(),
             actions: Vec::new(),
             recent_asked: Vec::new(),

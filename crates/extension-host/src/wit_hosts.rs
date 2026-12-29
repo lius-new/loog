@@ -352,6 +352,18 @@ impl bindings::loog::input::hooks::Host for HostState {
     }
 }
 
+impl bindings::loog::editor::write::Host for HostState {
+    fn submit(&mut self, request: bindings::loog::editor::write::Request) -> Result<u64, String> {
+        self.unrestricted("writing to the document")
+            .map_err(|error| error.message)?;
+        self.writes.submit(request)
+    }
+
+    fn poll(&mut self) -> Vec<bindings::loog::editor::write::Outcome> {
+        self.writes.poll()
+    }
+}
+
 impl bindings::loog::editor::selection::Host for HostState {
     fn acquire(&mut self) -> Option<u64> {
         self.selections.acquire()

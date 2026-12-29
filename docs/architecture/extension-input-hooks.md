@@ -76,6 +76,39 @@ Tests: queue, action id, manifest rules, scope matching, running-extension and g
 and mode ownership. A guest test reads the keys in order. No check in the real
 application.
 
+## Capture and writes (2026-12-29)
+
+Two generic capabilities for an extension that drives editing.
+
+**Capture.** The extension that owns input (it sets `input.mode`) may also set the context
+key `input.capture` to one of its declared hooks. While it is set and the editor has focus,
+these go to that hook instead of the editor, through `loog:input/hooks`:
+
+- every typed character, as itself (`A`, `;`, `" "`);
+- every key that does not type and has no Ctrl, Alt or Meta, in key file notation
+  (`escape`, `shift+left`, `enter`). Function keys are not taken.
+
+One character means typed text; more means notation. Give capture a hook of its own, so
+captured keys are told apart from keys a rule sent. Shortcuts with Ctrl, Alt or Meta still
+go through the key rules, user rules included; unmodified keys do not while capture is on.
+Fields, the palette, the terminal, pasting and the mouse are never captured. Clearing the
+key, for an insert mode, gives typing back to the editor. Keys typed before the extension
+has cleared or set it go where the old value says. Losing the `input` grant, stopping or
+disabling the extension ends capture.
+
+**Writes.** `loog:editor/write` changes the focused document without a command call:
+edits and selections in one step against a document version, undo and redo, and an undo
+step that stays open across writes and typing (`group`). It needs `documents.read` and
+`workspace.edit`. The window applies the write and answers with the new version or a
+rejection. An open step is closed when the extension stops owning input; undo closes it
+too. At most 64 writes are unanswered, and the key queue holds 64 events, so an extension
+that keeps keys while a write is pending must drain the queue each round.
+
+Changes made by a command's `apply-edit` are now made in the window's documents as well.
+
+Not built: caret shape, clipboard, and a way to scroll without writing. Nothing has been
+tried in a real window, and no extension uses these yet.
+
 ## P3.3: Vim
 
 **Decision (2026-12-29): the built-in Vim is removed, and Vim is to be written as an

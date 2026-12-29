@@ -1,6 +1,7 @@
 //! The window: what is open, and how input reaches it.
 
 mod commands;
+mod extension_input;
 mod config;
 mod draw;
 mod extension_palette;
@@ -489,6 +490,10 @@ pub(crate) struct Shell {
     open_session: Option<(String, u64, u64)>,
     /// The input mode an extension announced, which key rules can ask for.
     input_mode: Option<(String, String)>,
+    /// The hook that takes the editor's keys instead of the editor.
+    input_capture: Option<String>,
+    /// The document whose undo step an extension's write left open.
+    write_group: Option<crate::domain::identity::FileId>,
     widgets: widgets::Widgets,
     surfaces: surfaces::Surfaces,
     /// Text a preview asked to have put on the clipboard.
@@ -606,6 +611,8 @@ impl Shell {
             palette_recent: Vec::new(),
             open_session: None,
             input_mode: None,
+            input_capture: None,
+            write_group: None,
             widgets: Default::default(),
             surfaces: Default::default(),
             copied: None,
@@ -809,6 +816,7 @@ impl Shell {
             self.typed_for_completion(last);
         }
     }
+
 
     /// Whether something is open over the window and takes its input.
     pub(crate) fn covered(&self) -> bool {

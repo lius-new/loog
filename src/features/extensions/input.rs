@@ -6,12 +6,32 @@ pub struct Input {
     /// `(extension id, mode name)`: the extension that sets the context key
     /// [`MODE_KEY`] to text, first by id when several do.
     pub mode: Option<(String, String)>,
+    /// The hook of that extension which takes the editor's keys: its context key
+    /// [`CAPTURE_KEY`], when it names a hook the extension declared.
+    pub capture: Option<String>,
     /// The keys that matched the key rule being run, in key file notation.
     pub typed: String,
 }
 
 /// The context key through which an extension announces its input mode.
 pub const MODE_KEY: &str = "input.mode";
+
+/// The context key naming the hook that takes the editor's keys while it is set.
+pub const CAPTURE_KEY: &str = "input.capture";
+
+/// A write an extension asked the window to make (`loog:editor/write`), after its grant
+/// and the document's identity were checked.
+#[derive(Clone)]
+pub struct Write {
+    pub extension: String,
+    pub generation: u64,
+    pub ticket: u64,
+    pub file: crate::domain::identity::FileId,
+    /// The load of the document the extension saw.
+    pub incarnation: u64,
+    pub version: u64,
+    pub action: loog_extension_host::WriteAction,
+}
 
 /// The mode among the context keys of the running extensions, `(id, keys)`.
 pub fn mode_of<'a>(
