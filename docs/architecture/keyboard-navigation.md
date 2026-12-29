@@ -68,13 +68,23 @@ and a key file can bind it: `explorer.*`, `git.*`, `diff.*`, `terminal.*`, `outl
 acts on what the matching control would: the row selected in the file tree while it has the
 keys, otherwise the file in front.
 
+The defaults follow VS Code on Windows where it has a key for the same thing.
+
 | Keys | Command |
 | --- | --- |
+| `Ctrl+Shift+P` or `F1`, `Ctrl+P`, `Ctrl+T`, `Ctrl+G` | command palette, file by name, symbol in the workspace, go to line |
 | `Ctrl+O`, `Ctrl+K Ctrl+O`, `Ctrl+N`, `Ctrl+R` | open a file, open a folder, new file, open recent |
-| `Ctrl+P`, `Ctrl+T`, `Ctrl+G` | file by name, symbol in the workspace, go to line |
-| `Ctrl+Shift+S`, `Ctrl+K S`, `Ctrl+H`, `Ctrl+Q` | save as, save all, replace, quit |
-| `Alt+G` then `S` `A` `D` `O` `F` `L` `P` `B` `Z` `V` | source control: include file, include all, discard, open changes, fetch, pull, push, branch, stash, diff layout |
-| `Alt+PageDown`, `Alt+PageUp` | next and previous change of a diff |
-| ``Ctrl+Shift+` ``, `Ctrl+Shift+5`, `Ctrl+PageDown`, `Ctrl+PageUp`, `Ctrl+Shift+J` | terminal: new, split, next, previous, maximize |
+| `Ctrl+Shift+S`, `Ctrl+K S`, `Ctrl+K Ctrl+Shift+S`, `Ctrl+Shift+W` | save as, save all, save without extensions, close the window |
+| `Alt+1`…`Alt+9`, `Ctrl+PageUp`, `Ctrl+PageDown` | the tab at that position, previous and next tab |
+| `Ctrl+W` or `Ctrl+F4`, `Ctrl+Shift+T`, `Ctrl+K W`, `Ctrl+K Ctrl+W` | close the tab, reopen it, close the pane's tabs, close all |
+| `Ctrl+1`, `Ctrl+2`, `Ctrl+3`, `Ctrl+Alt+Left`, `Ctrl+Alt+Right` | focus a pane, move the tab to the pane beside |
+| `Ctrl+J`, `Ctrl+Shift+H`, `F4`, `Shift+F4` | terminal panel, replace in files, next and previous search result |
+| `Ctrl+K Ctrl+T`, `Ctrl+K M`, `Ctrl+K V`, `Ctrl+K P` | theme, language of the file, Markdown preview to the side, copy the path |
+| `Ctrl+L`, `Ctrl+Shift+L`, `Ctrl+]`, `Ctrl+[` | select the line, select all occurrences, indent, outdent |
+| `Ctrl+Enter`, `Ctrl+Shift+Enter`, `Alt+F12` | new line below, above, peek the definition |
+| `F7` or `Alt+F5`, `Shift+F7` or `Shift+Alt+F5` | next and previous change of a diff |
+| ``Ctrl+Shift+` ``, `Ctrl+Shift+5`, `Ctrl+Shift+J` | terminal: new, split, maximize |
+| `Alt+G` then `H` `S` `A` `D` `O` `F` `L` `P` `B` `Z` `V` | source control, which VS Code gives no keys: history, include file, include all, discard, open changes, fetch, pull, push, branch, stash, diff layout |
 
-While a terminal has the keys, the chords a shell reads stay with the shell.
+While a terminal has the keys, the chords a shell reads stay with the shell, and
+`Ctrl+PageUp` and `Ctrl+PageDown` move between terminals.

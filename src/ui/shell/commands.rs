@@ -609,7 +609,7 @@ impl Shell {
             return;
         }
         if let Some((pane, view)) = saving.close {
-            self.workspace.close_item(pane, view);
+            self.close_item(pane, view);
         }
         let dirty = self.workspace.core.documents.values().any(|d| d.is_dirty());
         if saving.quit && self.saving.is_empty() && !dirty {
@@ -671,7 +671,7 @@ impl Shell {
         }
         if self.save(id, true) {
             if let Some((pane, view)) = then_close {
-                self.workspace.close_item(pane, view);
+                self.close_item(pane, view);
             }
         }
     }
@@ -684,7 +684,7 @@ impl Shell {
             .into_iter()
             .any(|id| self.workspace.core.documents.get(&id).is_some_and(|d| d.is_dirty()));
         if !lost {
-            self.workspace.close_item(pane, view);
+            self.close_item(pane, view);
             self.follow = true;
             return;
         }
@@ -837,7 +837,7 @@ impl Shell {
                     if self.workspace.is_view_dirty(view) {
                         unsaved.get_or_insert(view);
                     } else {
-                        self.workspace.close_item(pane, view);
+                        self.close_item(pane, view);
                     }
                 }
                 self.follow = true;
@@ -870,13 +870,13 @@ impl Shell {
             }
             Command::Zoom(file, scale) => self.zoom_picture(file, scale),
             Command::Backdrop(file, backdrop) => self.picture_backdrop(file, backdrop),
-            Command::Discard(pane, view) => self.workspace.close_item(pane, view),
+            Command::Discard(pane, view) => self.close_item(pane, view),
             Command::SaveAndClose(pane, view) => {
                 if let Some(id) = self.workspace.view_document(view) {
                     if self.workspace.is_untitled(id) {
                         self.ask_name(id, Some((pane, view)));
                     } else if self.save(id, false) {
-                        self.workspace.close_item(pane, view);
+                        self.close_item(pane, view);
                     } else if let Some(saving) = self.saving.get_mut(&id) {
                         saving.close = Some((pane, view));
                     }

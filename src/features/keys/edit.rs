@@ -537,31 +537,31 @@ mod tests {
         let text = bind(
             USER_TEMPLATE,
             &place,
-            &keys("alt+f5"),
+            &keys("alt+f9"),
             action("editor.undo"),
         )
         .unwrap();
         assert!(text.contains("// Your Loog key bindings"), "{text}");
-        assert!(text.contains("\"alt+f5\": \"editor.undo\""), "{text}");
-        assert_eq!(run(&stack(&text), EDITOR, "alt+f5"), Some("editor.undo"));
+        assert!(text.contains("\"alt+f9\": \"editor.undo\""), "{text}");
+        assert_eq!(run(&stack(&text), EDITOR, "alt+f9"), Some("editor.undo"));
     }
 
     #[test]
     fn an_empty_file_becomes_a_key_file() {
         let place = Place::new(&["editor"], None);
-        let text = bind("", &place, &keys("alt+f5"), action("editor.undo")).unwrap();
-        assert_eq!(run(&stack(&text), EDITOR, "alt+f5"), Some("editor.undo"));
+        let text = bind("", &place, &keys("alt+f9"), action("editor.undo")).unwrap();
+        assert_eq!(run(&stack(&text), EDITOR, "alt+f9"), Some("editor.undo"));
     }
 
     #[test]
     fn bindings_for_one_place_share_a_rule() {
         let place = Place::new(&["editor"], None);
-        let text = bind("", &place, &keys("alt+f5"), action("editor.undo")).unwrap();
+        let text = bind("", &place, &keys("alt+f9"), action("editor.undo")).unwrap();
         let text = bind(&text, &place, &keys("alt+f6"), action("editor.redo")).unwrap();
         assert_eq!(read_rules(&text).unwrap().len(), 1, "{text}");
-        let text = bind(&text, &place, &keys("alt+f5"), action("editor.redo")).unwrap();
-        assert!(text.matches("alt+f5").count() == 1, "{text}");
-        assert_eq!(run(&stack(&text), EDITOR, "alt+f5"), Some("editor.redo"));
+        let text = bind(&text, &place, &keys("alt+f9"), action("editor.redo")).unwrap();
+        assert!(text.matches("alt+f9").count() == 1, "{text}");
+        assert_eq!(run(&stack(&text), EDITOR, "alt+f9"), Some("editor.redo"));
     }
 
     #[test]
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_users_own_binding_is_deleted_by_unbinding_it() {
         let place = Place::new(&["editor"], None);
-        let text = bind("", &place, &keys("alt+f5"), action("editor.undo")).unwrap();
+        let text = bind("", &place, &keys("alt+f9"), action("editor.undo")).unwrap();
         let keymap = stack(&text);
         let row = keymap
             .refs()
@@ -608,8 +608,8 @@ mod tests {
             .find(|row| row.is_user())
             .unwrap();
         let text = unbind(&text, &row).unwrap();
-        assert!(!text.contains("alt+f5"), "{text}");
-        assert_eq!(run(&stack(&text), EDITOR, "alt+f5"), None);
+        assert!(!text.contains("alt+f9"), "{text}");
+        assert_eq!(run(&stack(&text), EDITOR, "alt+f9"), None);
     }
 
     #[test]
@@ -636,11 +636,11 @@ mod tests {
     #[test]
     fn reset_removes_the_users_bindings_for_the_action() {
         let place = Place::new(&["editor"], None);
-        let text = bind("", &place, &keys("alt+f5"), action("editor.undo")).unwrap();
+        let text = bind("", &place, &keys("alt+f9"), action("editor.undo")).unwrap();
         let text = bind(&text, &place, &keys("alt+f6"), action("editor.redo")).unwrap();
         let text = reset(&text, action("editor.undo"), &lower()).unwrap();
         assert!(
-            !text.contains("alt+f5") && text.contains("alt+f6"),
+            !text.contains("alt+f9") && text.contains("alt+f6"),
             "{text}"
         );
     }
@@ -649,7 +649,7 @@ mod tests {
     fn a_file_in_the_old_list_format_is_refused_and_left_alone() {
         let old = r#"[ { "context": "Editor", "bindings": { "ctrl-q": "editor::Undo" } } ]"#;
         let place = Place::new(&["editor"], None);
-        assert!(bind(old, &place, &keys("alt+f5"), action("editor.undo")).is_err());
+        assert!(bind(old, &place, &keys("alt+f9"), action("editor.undo")).is_err());
     }
 
     #[test]

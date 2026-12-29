@@ -492,6 +492,8 @@ pub(crate) struct Shell {
     code_state: code_commands::CodeState,
     /// Where jumps were made from, for going back.
     places: crate::app::jump_history::History,
+    /// Files of the tabs closed, the last one first to come back.
+    closed: Vec<PathBuf>,
     clipped: Option<(PathBuf, bool)>,
     pub(crate) palette: Option<Palette>,
     /// Commands run lately from the list, the latest first.
@@ -622,6 +624,7 @@ impl Shell {
             offered: Vec::new(),
             code_state: Default::default(),
             places: Default::default(),
+            closed: Vec::new(),
             clipped: None,
             palette: None,
             palette_recent: Vec::new(),

@@ -4,6 +4,8 @@
 use super::git_panel::GitAct;
 use super::terminal::TerminalAct;
 use super::*;
+use loog_editor_core::commands::{self as core, Command as Editing};
+use loog_editor_core::text::Selection;
 use crate::domain::notification_center::Severity;
 use crate::domain::pane_layout::Direction;
 use crate::features::git::ChangeGroup;
@@ -59,6 +61,44 @@ impl Shell {
             A::Quit => self.run(Command::Quit),
             A::SaveAs => self.run(Command::SaveAs),
             A::SaveAll => self.save_every(),
+            A::ReplaceInFiles => {
+                self.open_search();
+                self.search.replace_open = true;
+                self.focus = Focus::SearchReplace;
+            }
+            A::ReopenClosedItem => self.reopen_closed(),
+            A::CloseAllItems => self.close_all(self.workspace.active_pane()),
+            A::CloseAllPanesItems => {
+                for pane in self.workspace.core.pane_ids() {
+                    // One question at a time.
+                    if self.dialog.is_none() {
+                        self.close_all(pane);
+                    }
+                }
+            }
+            A::FocusFirstPane => self.focus_pane(0),
+            A::FocusSecondPane => self.focus_pane(1),
+            A::FocusThirdPane => self.focus_pane(2),
+            A::SelectLine => self.select_line(),
+            A::SelectAllOccurrences => {
+                self.edit(|editor| {
+                    let mut count = 0;
+                    loop {
+                        crate::app::multicursor::select_next(editor);
+                        let now = editor.selections().len();
+                        // The first step only takes the word under the caret.
+                        if now == count {
+                            break;
+                        }
+                        count = now;
+                    }
+                });
+            }
+            A::InsertLineBelow => self.insert_line(false),
+            A::InsertLineAbove => self.insert_line(true),
+            A::IndentLines => self.indent_lines(),
+            A::OutdentLines => self.run(Command::Do(A::Backtab)),
+
             A::GoToLine => self.prompt_name(files::Naming::Line),
 
             A::ExplorerNewFile => self.name_in_folder(files::Naming::File),
@@ -209,6 +249,90 @@ impl Shell {
         for id in dirty {
             self.save_document(id);
         }
+    }
+
+    /// Closes a tab, remembering its file so it can be opened again.
+    pub(super) fn close_item(&mut self, pane: PaneId, view: ViewId) {
+        let path = self
+            .workspace
+            .view_document(view)
+            .and_then(|id| self.workspace.core.documents.get(&id))
+            .and_then(|document| document.meta.local_path().map(Path::to_path_buf));
+        self.workspace.close_item(pane, view);
+        if let Some(path) = path {
+            self.closed.push(path);
+        }
+    }
+
+    fn reopen_closed(&mut self) {
+        while let Some(path) = self.closed.pop() {
+            let open = self.workspace.core.documents.values().any(|d| d.meta.local_path() == Some(path.as_path()));
+            if !open && path.is_file() {
+                self.open_path(path, OpenMode::Permanent);
+                return;
+            }
+        }
+        self.tell(Severity::Info, tr("No closed tab to reopen"));
+    }
+
+    fn close_all(&mut self, pane: PaneId) {
+        let views = self.workspace.core.pane(pane).map(|p| p.items().to_vec()).unwrap_or_default();
+        if !views.is_empty() {
+            self.run(Command::CloseTabs(pane, views));
+        }
+    }
+
+    fn focus_pane(&mut self, index: usize) {
+        if let Some(pane) = self.workspace.core.pane_ids().get(index).copied() {
+            self.workspace.core.activate_pane(pane);
+            self.focus = Focus::Text;
+        }
+    }
+
+    fn select_line(&mut self) {
+        self.edit(|editor| {
+            let range = editor.selection().unwrap_or(editor.cursor()..editor.cursor());
+            let start = editor.line_start(editor.line_of(range.start));
+            let text = editor.buffer().text();
+            let end = text[range.end..].find('\n').map_or(text.len(), |at| range.end + at + 1);
+            editor.set_selection(Selection::spanning(start, end));
+        });
+    }
+
+    fn insert_line(&mut self, above: bool) {
+        self.edit(|editor| {
+            let line = editor.line_of(editor.cursor());
+            if above && line == 0 {
+                editor.set_selection(Selection::caret(0));
+                core::apply(editor, Editing::Enter);
+                editor.set_selection(Selection::caret(0));
+                return;
+            }
+            let at = editor.line_end(if above { line - 1 } else { line });
+            editor.set_selection(Selection::caret(at));
+            core::apply(editor, Editing::Enter);
+        });
+    }
+
+    fn indent_lines(&mut self) {
+        self.edit(|editor| {
+            if editor.selection().is_some() || editor.has_secondary() {
+                core::apply(editor, Editing::Indent(false));
+                return;
+            }
+            let cursor = editor.cursor();
+            let line = editor.line_of(cursor);
+            let (start, end) = (editor.line_start(line), editor.line_end(line));
+            if start == end {
+                core::apply(editor, Editing::Indent(false));
+                return;
+            }
+            let length = editor.buffer().text().len();
+            editor.set_selection(Selection::spanning(start, end));
+            core::apply(editor, Editing::Indent(false));
+            let added = editor.buffer().text().len() - length;
+            editor.set_selection(Selection::caret(cursor + added));
+        });
     }
 
     fn list_recent(&mut self) {

@@ -3576,3 +3576,64 @@ fn code_commands_go_places_and_back_select_list_and_fill_snippets() {
     chord(&mut shell, Key::Tab, false, false);
     assert_eq!(cursor(&shell), text(&shell).len());
 }
+
+#[test]
+fn line_commands_and_closed_tabs_behave_as_vs_code_has_them() {
+    let folder = Folder::new("vscode-commands");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(main.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let text = |shell: &Shell| shell.workspace.active_editor().unwrap().buffer().text().to_owned();
+    let selected = |shell: &Shell| shell.workspace.active_editor().unwrap().selected_text().map(str::to_owned);
+    let caret = |shell: &mut Shell, at: usize| {
+        let pane = shell.workspace.active_pane();
+        shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at));
+    };
+    let run = |shell: &mut Shell, action: Action| shell.run(Command::Do(action));
+
+    // On blank space there is no word to look for, and the command still ends.
+    let at = text(&shell).find("    let").unwrap() + 1;
+    caret(&mut shell, at);
+    run(&mut shell, Action::SelectAllOccurrences);
+
+    let at = text(&shell).find("answer").unwrap() + 1;
+    caret(&mut shell, at);
+    run(&mut shell, Action::SelectAllOccurrences);
+    let pane = shell.workspace.active_pane();
+    assert_eq!(shell.workspace.editor(pane).unwrap().selections().len(), 2);
+    chord(&mut shell, Key::Escape, false, false);
+
+    caret(&mut shell, 0);
+    run(&mut shell, Action::SelectLine);
+    assert_eq!(selected(&shell).as_deref(), Some("//! 示例 😀\n"));
+    run(&mut shell, Action::SelectLine);
+    assert_eq!(selected(&shell).as_deref(), Some("//! 示例 😀\nfn main() {\n"));
+
+    caret(&mut shell, 0);
+    run(&mut shell, Action::InsertLineAbove);
+    assert!(text(&shell).starts_with("\n//!"), "{}", text(&shell));
+    run(&mut shell, Action::Undo);
+    run(&mut shell, Action::InsertLineBelow);
+    assert!(text(&shell).starts_with("//! 示例 😀\n\nfn"), "{}", text(&shell));
+    run(&mut shell, Action::Undo);
+
+    let at = text(&shell).find("main").unwrap();
+    caret(&mut shell, at);
+    run(&mut shell, Action::IndentLines);
+    assert!(text(&shell).lines().any(|line| line.starts_with(' ') && line.trim_start().starts_with("fn main")), "{}", text(&shell));
+    assert_eq!(selected(&shell), None);
+    run(&mut shell, Action::OutdentLines);
+    assert!(text(&shell).contains("\nfn main"));
+
+    run(&mut shell, Action::CloseAllPanesItems);
+    if shell.dialog.is_some() {
+        let discard = shell.dialog.as_ref().unwrap().buttons[1].1.clone();
+        shell.run(discard);
+    }
+    assert!(shell.workspace.active_path().is_none());
+    run(&mut shell, Action::ReopenClosedItem);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.active_path(), Some(main.as_path()));
+}

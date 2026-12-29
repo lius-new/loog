@@ -345,6 +345,20 @@ OpenFolder => "workspace.open_folder", "Open a folder";
     ExtensionInstall => "extensions.install", "Install or update the selected extension";
     ExtensionUninstall => "extensions.uninstall", "Uninstall the selected extension";
 
+ReplaceInFiles => "workspace.replace_in_files", "Search and replace across workspace files";
+    ReopenClosedItem => "pane.reopen_closed_item", "Reopen the tab closed last";
+    CloseAllItems => "pane.close_all_items", "Close every tab of the pane";
+    CloseAllPanesItems => "workspace.close_all_items", "Close every tab of every pane";
+    FocusFirstPane => "workspace.focus_first_pane", "Focus the first pane";
+    FocusSecondPane => "workspace.focus_second_pane", "Focus the second pane";
+    FocusThirdPane => "workspace.focus_third_pane", "Focus the third pane";
+    SelectLine => "editor.select_line", "Select the line, then the lines after it";
+    SelectAllOccurrences => "editor.select_all_occurrences", "Select every occurrence of the selection";
+    InsertLineBelow => "editor.insert_line_below", "New line below the current one";
+    InsertLineAbove => "editor.insert_line_above", "New line above the current one";
+    IndentLines => "editor.indent_lines", "Indent the lines";
+    OutdentLines => "editor.outdent_lines", "Outdent the lines";
+
     DialogConfirm => "dialog.confirm", "Confirm the open dialog";
     DialogCancel => "dialog.cancel", "Dismiss the open dialog";
     DialogSecondary => "dialog.secondary", "Choose the dialog's secondary option";
