@@ -2635,3 +2635,35 @@ fn a_long_line_has_a_scrollbar_across() {
     assert_eq!(shell.workspace.scroll(pane).0, x);
     assert_eq!(shell.workspace.active_editor().unwrap().cursor(), 0);
 }
+
+#[test]
+fn the_caret_glides_to_where_it_is_sent_and_blinks_there() {
+    let folder = Folder::new("caret");
+    std::fs::write(folder.0.join("lines.txt"), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.join("lines.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+
+    // Pictures just after a move down the file, part of the way, and after.
+    let mut moved = |shell: &mut Shell, at: f64| {
+        for _ in 0..5 {
+            chord(shell, Key::Down, false, false);
+        }
+        [0.0, 0.04, 0.2, 0.6, 1.1].map(|after| {
+            view.frame(shell, at + after).unwrap();
+            view.pixels().unwrap()
+        })
+    };
+    let [_, midway, there, hidden, back] = moved(&mut shell, 1000.0);
+    assert!(midway != there, "the caret does not travel");
+    assert!(there != hidden, "the caret does not blink");
+    assert!(there == back);
+
+    // Turned off, it is where it belongs at once, and still blinks.
+    shell.settings.smooth_caret = false;
+    chord(&mut shell, Key::Home, true, false);
+    let [first, midway, there, hidden, _] = moved(&mut shell, 2000.0);
+    assert!(first == there && midway == there);
+    assert!(there != hidden);
+}

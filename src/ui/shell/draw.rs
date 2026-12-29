@@ -700,6 +700,12 @@ impl Shell {
         let settings = self.editor_settings(pane);
         self.code.indent = settings.indent_guides.then_some(if settings.use_tabs { settings.tab_width } else { settings.indent_size }.max(1));
         self.code.tab = settings.tab_width.max(1);
+        self.code.caret.now = self.controls.ui.time;
+        // Several carets move as one and a selection follows the pointer: neither glides.
+        let dragging = matches!(self.drag, Some(Drag::Text(_)));
+        let single = self.workspace.editor(pane).is_some_and(|editor| editor.selections().len() == 1);
+        self.code.caret.glides = self.settings.smooth_caret && !self.controls.ui.reduced_motion && !dragging && single;
+        self.code.caret.blinks = !self.terminals.away;
         let Some(editor) = self.workspace.editor(pane) else { return };
         let code = &mut self.code;
         // The arrow of a block on its way turns with it. Its rows start under
@@ -710,7 +716,7 @@ impl Shell {
             let view = View { area: Rect::new(area.x, area.y, area.w, area.h + below), ..view };
             let folds = Folds { headers: &headers, pointed, turn };
             let composing = Some(Composing { ..composing });
-            code.draw(canvas, &editor, &map, view, &spans, focused, &marks, &underlines, composing, folds);
+            code.draw(canvas, &editor, &map, view, &spans, focused, &marks, &underlines, composing, folds, pane);
         };
         canvas.clip(area, |canvas| {
             match unfolding {

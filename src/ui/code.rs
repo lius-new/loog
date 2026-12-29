@@ -7,6 +7,8 @@ use crate::features::settings::font::{parse_stack, FontSettings};
 use crate::features::syntax::TokenSpan;
 use super::indent::Spacing;
 use loog_editor_core::text::{Assoc, DisplayMap, Editor, Selection, TextBuffer};
+use super::caret::{CaretMotion, Within};
+use crate::domain::identity::PaneId;
 use loog_render::{platform::win32::TextShaper, Canvas, Color, Line, Rect};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
@@ -47,6 +49,7 @@ pub(crate) struct Code {
     pub(crate) brackets: bool,
     /// Marks blanks.
     pub(crate) whitespace: bool,
+    pub(crate) caret: CaretMotion,
 }
 
 /// Where a pane's text is shown.
@@ -104,6 +107,7 @@ impl Code {
             tab: 4,
             brackets: true,
             whitespace: false,
+            caret: CaretMotion::default(),
         };
         code.set_size(size);
         Ok(code)
@@ -379,6 +383,7 @@ impl Code {
         underlines: &[(Range<usize>, Color)],
         composing: Option<Composing<'_>>,
         folds: Folds<'_>,
+        pane: PaneId,
     ) {
         let buffer = editor.buffer();
         let area = view.area;
@@ -394,6 +399,8 @@ impl Code {
         let spacing = self.indent.map(|spaces| Spacing { tab: self.tab.max(1), spaces });
         // The guide of the block the caret is in stands out.
         let active = spacing.and_then(|spacing| spacing.active(buffer, cursor_line));
+        // Carets are painted over every row, as one on its way crosses them.
+        let mut carets = Vec::new();
         for at_row in self.visible(map, view) {
             let top = area.y + at_row as f32 * self.line_height - view.scroll.1;
             let baseline = top + self.line_height * 0.5 + self.font_size * 0.36;
@@ -546,13 +553,39 @@ impl Code {
                     }
                     let x = origin + line.x_of(cursor - range.start) / scale;
                     let caret = Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0);
-                    canvas.fill(caret, c().text_bright);
+                    carets.push((index, caret));
                     if index == 0 {
                         canvas.text_input(caret);
                     }
                 }
             });
         }
+        if focused {
+            self.draw_carets(canvas, buffer, view, text_area, pane, &carets);
+        }
+    }
+
+    /// Paints the carets as they show at this moment; the first one leads.
+    fn draw_carets(&mut self, canvas: &mut Canvas<'_>, buffer: &TextBuffer, view: View, text_area: Rect, pane: PaneId, carets: &[(usize, Rect)]) {
+        let Some(&(_, lead)) = carets.iter().find(|(index, _)| *index == 0) else {
+            // Out of sight: nothing is left to glide from when it is back.
+            self.caret.lose();
+            canvas.clip(text_area, |canvas| carets.iter().for_each(|&(_, caret)| canvas.fill(caret, c().text_bright)));
+            return;
+        };
+        // Where it is in the text, which scrolling does not change.
+        let (left, top) = (view.area.x - view.scroll.0, view.area.y - view.scroll.1);
+        let within = Within { pane, text: buffer.snapshot_identity(), version: buffer.version() };
+        let (at, on) = self.caret.place(canvas, within, (lead.x - left, lead.y - top));
+        if !on {
+            return;
+        }
+        canvas.clip(text_area, |canvas| {
+            for &(index, caret) in carets {
+                let caret = if index == 0 { Rect::new(left + at.0, top + at.1, caret.w, caret.h) } else { caret };
+                canvas.fill(caret, c().text_bright);
+            }
+        });
     }
 }
 

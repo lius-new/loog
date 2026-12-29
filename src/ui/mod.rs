@@ -1,5 +1,6 @@
 //! The window and what is in it.
 
+mod caret;
 mod code;
 mod icons;
 mod indent;
